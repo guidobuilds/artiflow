@@ -287,11 +287,19 @@ export function createSceneApp(options: EditingOptions) {
   ): Promise<
     | { readonly kind: "ok"; readonly document: DeliveryDocumentInput; readonly summary: DeliverySummary }
     | { readonly kind: "unavailable" }
+    | { readonly kind: "scene_invalid"; readonly reason: string }
     | { readonly kind: "not_an_artboard"; readonly frameId: string }
     | { readonly kind: "source_unavailable"; readonly frameId: string; readonly reason: string }
   > => {
     const opened = await openDraft({ store, storage, artifactId: row.id });
-    if (!opened.ok) return { kind: "unavailable" };
+    if (!opened.ok) {
+      if (opened.kind !== "error" || opened.reason !== "draft_state_invalid") return { kind: "unavailable" };
+      const stored = await store.readDraft(row.id);
+      const state = stored?.state;
+      const raw = isRecord(state) && "scene" in state ? state.scene : null;
+      const checked = validateScene(raw);
+      return { kind: "scene_invalid", reason: checked.ok ? opened.reason : checked.reason };
+    }
     const current = opened.value;
     if (current.scene === null) return { kind: "unavailable" };
     const included = includedDeliveryFrames(current.scene);
@@ -351,6 +359,8 @@ export function createSceneApp(options: EditingOptions) {
     if (notEditor) return notEditor;
     const delivery = await deliveryOf(gate.userId, row);
     if (delivery.kind === "unavailable") return c.json({ error: "artifact_unavailable" }, 500);
+    if (delivery.kind === "scene_invalid")
+      return c.json({ error: "delivery_scene_invalid", reason: delivery.reason }, 409);
     if (delivery.kind === "not_an_artboard")
       return c.json({ error: "delivery_frame_not_an_artboard", frameId: delivery.frameId }, 409);
     if (delivery.kind === "source_unavailable")

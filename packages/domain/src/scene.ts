@@ -137,7 +137,8 @@ export type SceneRefusalReason =
   | "invalid_guides"
   | "invalid_override"
   | "invalid_system"
-  | "invalid_delivery";
+  | "invalid_delivery"
+  | "delivery_start_frame_unmarked";
 
 export type SceneRefusalDetail = {
   version?: number;
@@ -329,7 +330,11 @@ const copyValue = (value: unknown): unknown => {
   return copy;
 };
 
-export function deliveryRefusal(value: unknown, where: string, frames: ReadonlySet<string>): SceneRefusal | null {
+export function deliveryRefusal(
+  value: unknown,
+  where: string,
+  frames: ReadonlyMap<string, DeliveryStatus | undefined>,
+): SceneRefusal | null {
   if (!isRecord(value)) return refusal("invalid_delivery", where);
   for (const key of Object.keys(value))
     if (!(SCENE_DELIVERY_KEYS as readonly string[]).includes(key))
@@ -339,6 +344,11 @@ export function deliveryRefusal(value: unknown, where: string, frames: ReadonlyS
       return refusal("invalid_delivery", `${where}.startFrameId`, { property: "startFrameId" });
     if (!frames.has(value.startFrameId))
       return refusal("invalid_delivery", `${where}.startFrameId`, {
+        property: "startFrameId",
+        frameId: value.startFrameId,
+      });
+    if (frames.get(value.startFrameId) === undefined)
+      return refusal("delivery_start_frame_unmarked", `${where}.startFrameId`, {
         property: "startFrameId",
         frameId: value.startFrameId,
       });
@@ -367,6 +377,7 @@ export function validateScene(input: unknown): SceneResult<Scene> {
   const ids = new Set<string>();
   const pageIds = new Set<string>();
   const frameIds = new Set<string>();
+  const frameMarks = new Map<string, DeliveryStatus | undefined>();
   let nodeCount = 0;
   if (input.pages !== undefined) {
     const pages = pagesRefusal(input.pages, ids);
@@ -399,6 +410,7 @@ export function validateScene(input: unknown): SceneResult<Scene> {
       return refusal("malformed_scene", `${at}.locked`);
     if (frame.delivery !== undefined && !isDeliveryStatus(frame.delivery))
       return refusal("invalid_delivery", `${at}.delivery`, { property: "delivery", frameId: frame.id });
+    frameMarks.set(frame.id, isDeliveryStatus(frame.delivery) ? frame.delivery : undefined);
     for (const key of GEOMETRY_KEYS) if (!finite(frame[key])) return refusal("non_finite_number", `${at}.${key}`);
     if ((frame.w as number) <= 0 || (frame.h as number) <= 0)
       return refusal("malformed_scene", (frame.w as number) <= 0 ? `${at}.w` : `${at}.h`);
@@ -434,7 +446,7 @@ export function validateScene(input: unknown): SceneResult<Scene> {
   }
 
   if (input.delivery !== undefined) {
-    const delivery = deliveryRefusal(input.delivery, "delivery", frameIds);
+    const delivery = deliveryRefusal(input.delivery, "delivery", frameMarks);
     if (delivery !== null) return delivery;
   }
 

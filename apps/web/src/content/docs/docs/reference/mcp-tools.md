@@ -846,11 +846,13 @@ reach the prototype:
   silently.
 - A Design records what a handoff carries: a frame takes an optional `delivery` of `approved` or
   `exploratory`, and the scene takes an optional `delivery` with `startFrameId` — the frame a
-  reviewer opens first, which must name a frame of the same scene — and `notes`, at most 2000
+  reviewer opens first, which must name a marked frame of the same scene — and `notes`, at most 2000
   characters. `set_scene_delivery` stores the handoff or removes it with `null`, and
   `update_frame` with `props.delivery` marks one frame or clears it with `null`. A scene delivery
-  naming a frame the scene does not hold refuses with `invalid_delivery` and its `frameId`, so no
-  batch ever leaves a dangling start frame. A frame with no mark is undecided: `scene_outline`
+  naming a frame the scene does not hold refuses with `invalid_delivery` and its `frameId`, and one
+  naming a frame with no mark — or clearing the mark of the start frame — refuses with
+  `delivery_start_frame_unmarked` and its `frameId`, so no batch ever leaves a dangling start frame
+  and a start is never silently replaced by another proposal. A frame with no mark is undecided: `scene_outline`
   answers `delivery` on the frames that declare one and, once the design marks a delivery, the
   handoff with its start frame, notes, the tally of approved, exploratory and undecided frames and
   `summary` — the same portable, deterministic text an export embeds, so a textual client can

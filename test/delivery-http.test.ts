@@ -346,6 +346,20 @@ test("a source the exporter cannot read refuses by name and never leaks bytes", 
   assert.equal((await copy.text()).includes(UNREADABLE_HTML), false);
 });
 
+test("a stored handoff that names an unmarked frame refuses instead of pointing elsewhere", async () => {
+  const stored = sceneWith([fontedFrame("home", "Home", { delivery: "approved" }), fontedFrame("draft", "Draft")], {
+    startFrameId: "draft",
+    notes: "Legacy handoff.",
+  });
+  const response = await delivery(worldOf({ scene: stored }), "?format=html");
+  assert.equal(response.status, 409);
+  assert.deepEqual(await bodyOf(response), {
+    error: "delivery_scene_invalid",
+    reason: "delivery_start_frame_unmarked",
+  });
+  assert.equal((await delivery(worldOf({ scene: stored }))).status, 409);
+});
+
 test("a marked frame that is not an artboard refuses by name", async () => {
   const scene = sceneWith([
     { id: "hand", name: "Hand drawn", x: 0, y: 0, w: 100, h: 100, nodes: [], delivery: "approved" },

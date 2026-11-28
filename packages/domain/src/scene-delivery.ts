@@ -34,11 +34,9 @@ export const includedDeliveryFrames = (scene: Pick<Scene, "frames">): SceneFrame
 
 export const deliveryStartFrame = (scene: Pick<Scene, "frames" | "delivery">): SceneFrame | null => {
   const requested = scene.delivery?.startFrameId;
-  if (requested !== undefined) {
-    const frame = scene.frames.find((entry) => entry.id === requested);
-    if (frame !== undefined) return frame;
-  }
-  return approvedFrames(scene)[0] ?? null;
+  if (requested === undefined) return null;
+  const frame = scene.frames.find((entry) => entry.id === requested);
+  return frame !== undefined && frame.delivery !== undefined ? frame : null;
 };
 
 export function markFrameDelivery(scene: Scene, frameId: string, status: DeliveryStatus | null): Scene {

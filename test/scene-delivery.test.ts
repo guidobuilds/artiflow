@@ -67,7 +67,12 @@ test("an unknown delivery mark is refused with the frame and property", () => {
 });
 
 test("the scene delivery records a start frame and handoff notes", () => {
-  const scene = checked(sceneOf({ delivery: { startFrameId: "two", notes: "Ready for review" } }));
+  const scene = checked(
+    sceneOf({
+      frames: [frameOf("one", { delivery: "approved" }), frameOf("two", { delivery: "exploratory" })],
+      delivery: { startFrameId: "two", notes: "Ready for review" },
+    }),
+  );
   assert.deepEqual(sceneDeliveryOf(scene), { startFrameId: "two", notes: "Ready for review" });
 });
 
@@ -124,8 +129,18 @@ test("marks, tally and start frame read the delivery state", () => {
     exploratoryFrames(scene).map((frame) => frame.id),
     ["two"],
   );
-  assert.equal(deliveryStartFrame(scene)?.id, "one");
-  assert.equal(deliveryStartFrame(checked(sceneOf({ delivery: { startFrameId: "two" } })))?.id, "two");
+  assert.equal(deliveryStartFrame(scene), null, "no explicit start means no start, never a substitute");
+  assert.equal(
+    deliveryStartFrame(
+      checked(
+        sceneOf({
+          frames: [frameOf("one", { delivery: "approved" }), frameOf("two", { delivery: "exploratory" })],
+          delivery: { startFrameId: "two" },
+        }),
+      ),
+    )?.id,
+    "two",
+  );
   assert.equal(deliveryStartFrame(checked(sceneOf())), null);
 });
 
@@ -140,15 +155,51 @@ test("a frame mark is set and cleared without touching other frames", () => {
   assert.equal(markFrameDelivery(scene, "missing", "approved"), scene);
 });
 
+test("the start frame has to be one of the marked frames", () => {
+  const refusal = refusalOf(sceneOf({ delivery: { startFrameId: "two" } }));
+  assert.equal(refusal.reason, "delivery_start_frame_unmarked");
+  assert.equal(refusal.path, "delivery.startFrameId");
+  assert.deepEqual(refusal.detail, { property: "startFrameId", frameId: "two" });
+});
+
+test("the delivery operation refuses a start frame that carries no mark", () => {
+  const scene = checked(sceneOf({ frames: [frameOf("one", { delivery: "approved" }), frameOf("two")] }));
+  const refused = applySceneOperations(scene, [
+    { op: "set_scene_delivery", delivery: { startFrameId: "two", notes: "Ship it" } },
+  ]);
+  assert.equal(refused.ok, false);
+  if (refused.ok) return;
+  assert.equal(refused.reason, "delivery_start_frame_unmarked");
+  assert.equal(refused.opIndex, 0);
+  assert.deepEqual(refused.detail, { property: "startFrameId", frameId: "two", path: "delivery.startFrameId" });
+});
+
+test("clearing the mark of the start frame is refused instead of leaving it dangling", () => {
+  const scene = checked(
+    sceneOf({
+      frames: [frameOf("one", { delivery: "approved" }), frameOf("two", { delivery: "exploratory" })],
+      delivery: { startFrameId: "one" },
+    }),
+  );
+  const refused = applySceneOperations(scene, [{ op: "update_frame", id: "one", props: { delivery: null } }]);
+  assert.equal(refused.ok, false);
+  if (refused.ok) return;
+  assert.equal(refused.reason, "delivery_start_frame_unmarked");
+  assert.equal(refused.opIndex, 0);
+  assert.equal(refused.detail.frameId, "one");
+});
+
 test("scene delivery notes are set and cleared", () => {
-  const scene = checked(sceneOf());
+  const scene = checked(sceneOf({ frames: [frameOf("one", { delivery: "approved" }), frameOf("two")] }));
   const marked = markSceneDelivery(scene, { startFrameId: "one", notes: "Handoff" });
   assert.deepEqual(sceneDeliveryOf(marked), { startFrameId: "one", notes: "Handoff" });
   assert.equal(sceneDeliveryOf(markSceneDelivery(marked, null)), null);
 });
 
 test("the scene delivery operation sets, validates and clears the handoff", () => {
-  const scene = checked(sceneOf());
+  const scene = checked(
+    sceneOf({ frames: [frameOf("one", { delivery: "approved" }), frameOf("two", { delivery: "exploratory" })] }),
+  );
   const applied = applySceneOperations(scene, [
     { op: "set_scene_delivery", delivery: { startFrameId: "two", notes: "Ship it" } },
   ]);
@@ -206,7 +257,9 @@ test("a frame delivery change survives a diff and replay", () => {
 });
 
 test("removing a frame leaves no dangling start frame", () => {
-  const scene = checked(sceneOf({ delivery: { startFrameId: "two" } }));
+  const scene = checked(
+    sceneOf({ frames: [frameOf("one"), frameOf("two", { delivery: "approved" })], delivery: { startFrameId: "two" } }),
+  );
   const removed = applySceneOperations(scene, [{ op: "remove_frame", id: "two" }]);
   assert.equal(removed.ok, false);
   if (removed.ok) return;

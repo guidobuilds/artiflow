@@ -532,7 +532,10 @@ function setSceneDelivery(draft: Scene, raw: Record<string, unknown>): Step {
     delete draft.delivery;
     return { ok: true, touched: [] };
   }
-  const checked = deliveryRefusal(raw.delivery, "delivery", new Set(draft.frames.map((frame) => frame.id)));
+  const marks = new Map<string, DeliveryStatus | undefined>(
+    draft.frames.map((frame) => [frame.id, isDeliveryStatus(frame.delivery) ? frame.delivery : undefined]),
+  );
+  const checked = deliveryRefusal(raw.delivery, "delivery", marks);
   if (checked !== null) return stepRefusal(checked.reason, { ...checked.detail, path: checked.path });
   adopt(draft, { ...draft, delivery: clone(raw.delivery) as SceneDelivery });
   return { ok: true, touched: [] };

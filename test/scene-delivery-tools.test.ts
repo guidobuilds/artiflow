@@ -93,7 +93,7 @@ test("marks alone are a delivery even with no handoff notes", async () => {
   const outcome = await sceneOutlineOf(portsOf(marksOnly), { artifactId: ARTIFACT_ID, ownerId: OWNER });
   assert.equal(outcome.ok, true);
   if (!outcome.ok) return;
-  assert.equal(outcome.value.delivery?.startFrameId, "home");
+  assert.equal(outcome.value.delivery?.startFrameId, null, "marks alone name no start frame");
   assert.equal(outcome.value.delivery?.notes, null);
   assert.equal(outcome.value.delivery?.summary.includes("- Home (home): approved"), true);
 });

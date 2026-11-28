@@ -163,6 +163,11 @@ test("the copy is sealed: no network, no external asset, no editing script", () 
   assert.equal(html.includes("frame-src data:"), true);
   assert.equal(DELIVERY_DOCUMENT_CSP.includes("default-src 'none'"), true);
   assert.equal(DELIVERY_DOCUMENT_CSP.includes("script-src"), false);
+  assert.equal(
+    DELIVERY_DOCUMENT_CSP.includes("frame-ancestors"),
+    false,
+    "frame-ancestors is ignored in a meta policy: the copy is for a local open, not for embedding",
+  );
   for (const forbidden of ["http://", "https://", "<link", "<img", "srcset", "selection-bridge", "overrides-bridge"])
     assert.equal(html.includes(forbidden), false, `the copy carries no ${forbidden}`);
 
@@ -179,6 +184,47 @@ test("every resource the copy references is inline", () => {
   assert.notEqual(references.length, 0, "the copy embeds its artboards");
   for (const reference of references)
     assert.equal(reference.startsWith("data:"), true, `only inline data: references, saw ${reference.slice(0, 24)}`);
+});
+
+test("a fluid artboard exports at the canvas viewport width, not at the frame width", () => {
+  const fluid = {
+    ...SCENE,
+    frames: [
+      { ...frame("home", "Home"), delivery: "approved", source: { ...source(SOURCE_REVISION_ONE), mode: "fluid" } },
+    ],
+  } as unknown as Scene;
+  const html = renderDeliveryDocument(inputOf({ scene: fluid }));
+  const wrapper = /<div class="delivery-artboard" style="width:(\d+)px;height:(\d+)px">/.exec(html);
+  assert.deepEqual([wrapper?.[1], wrapper?.[2]], ["320", "240"], "the box keeps the canvas geometry");
+  const iframe = /<iframe[^>]*width="(\d+)"[^>]*style="width:(\d+)px;height:(\d+)px"/.exec(html);
+  assert.deepEqual([iframe?.[1], iframe?.[2], iframe?.[3]], ["1280", "1280", "240"]);
+});
+
+test("a fixed artboard keeps its own width", () => {
+  const fixed = {
+    ...SCENE,
+    frames: [{ ...frame("home", "Home"), delivery: "approved", source: source(SOURCE_REVISION_ONE) }],
+  } as unknown as Scene;
+  const html = renderDeliveryDocument(inputOf({ scene: fixed }));
+  const iframe = /<iframe[^>]*width="(\d+)"[^>]*style="width:(\d+)px/.exec(html);
+  assert.deepEqual([iframe?.[1], iframe?.[2]], ["320", "320"]);
+});
+
+test("an unknown revision says so instead of printing v0", () => {
+  const html = renderDeliveryDocument(inputOf({ revisionNumber: null }));
+  assert.equal(html.includes("Revision unknown"), true);
+  assert.equal(html.includes("Revision v0"), false);
+  const manifest = manifestOf(html);
+  assert.equal(manifest.revisionNumber, null);
+});
+
+test("a start frame outside the delivery never points at another screen", () => {
+  const inconsistent = { ...SCENE, delivery: { startFrameId: "draft", notes: "Handoff" } } as unknown as Scene;
+  const html = renderDeliveryDocument(inputOf({ scene: inconsistent }));
+  assert.equal(html.includes("Start: no start."), true);
+  assert.equal(html.includes("Starts here"), false);
+  assert.equal(manifestOf(html).startFrameId, null);
+  assert.equal(html.includes("Start: <strong>"), false);
 });
 
 test("the copy is byte-identical for the same delivery", () => {

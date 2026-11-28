@@ -1,6 +1,12 @@
 import { designLookupOf } from "@artiflow/domain/design-system";
 import { deliverySummary, deliverySummaryText, includedDeliveryFrames } from "@artiflow/domain/scene-delivery";
-import type { DeliveryStatus, Scene, SceneFrame } from "@artiflow/domain/scene";
+import {
+  artboardViewportWidth,
+  type ArtboardViewportWidth,
+  type DeliveryStatus,
+  type Scene,
+  type SceneFrame,
+} from "@artiflow/domain/scene";
 import { appliedOverridesOf } from "@artiflow/domain/scene-overrides";
 
 import { withDocumentPolicy } from "../artifact.ts";
@@ -9,6 +15,8 @@ import { designSystemStyleTag, overridesBridgeScript } from "../overrides-bridge
 import type { SceneArtboardContent, SceneArtboards } from "./scene.ts";
 
 export const DELIVERY_MANIFEST_FORMAT = "artiflow.delivery/1";
+
+const DELIVERY_ARTBOARD_VIEWPORT: ArtboardViewportWidth = 1280;
 
 export const DELIVERY_DOCUMENT_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-src data:; base-uri 'none'; form-action 'none'";
@@ -142,7 +150,10 @@ const sealedArtboard = (entry: DeliveryIncludedFrame, scene: Scene): string => {
   const bridge = overrides.length === 0 ? "" : overridesBridgeScript({ overrides });
   const sealed = `${withDocumentPolicy(entry.content.html)}${designSystemStyleTag(scene.system)}${bridge}`;
   const bytes = Buffer.from(sealed, "utf8").toString("base64");
-  return `<div class="delivery-artboard" style="width:${entry.frame.w}px;height:${entry.frame.h}px"><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="${escapeAttribute(entry.frame.name)}" width="${entry.frame.w}" height="${entry.frame.h}" src="data:text/html;base64,${bytes}"></iframe></div>`;
+  const source = entry.frame.source;
+  const width =
+    source === undefined ? entry.frame.w : artboardViewportWidth(source, DELIVERY_ARTBOARD_VIEWPORT, entry.frame.w);
+  return `<div class="delivery-artboard" style="width:${entry.frame.w}px;height:${entry.frame.h}px"><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="${escapeAttribute(entry.frame.name)}" width="${width}" height="${entry.frame.h}" style="width:${width}px;height:${entry.frame.h}px" src="data:text/html;base64,${bytes}"></iframe></div>`;
 };
 
 export function renderDeliveryDocument(input: DeliveryDocumentInput): string {
@@ -150,14 +161,18 @@ export function renderDeliveryDocument(input: DeliveryDocumentInput): string {
   const manifest = deliveryManifestOf(input);
   const summary = deliverySummary(deliveredSceneOf(input));
   const start = included.find((entry) => entry.frame.id === manifest.startFrameId);
+  const revisionText = input.revisionNumber === null ? "Revision unknown" : `Revision v${input.revisionNumber}`;
   const counts = [
     `<span class="chip chip-approved">Approved ${summary.tally.approved}</span>`,
     `<span class="chip chip-exploratory">Exploratory ${summary.tally.exploratory}</span>`,
   ].join("");
+  const requestedStart = input.scene.delivery?.startFrameId ?? null;
   const startLine =
-    start === undefined
-      ? `<span>Start: none.</span>`
-      : `<span>Start: <strong>${escapeAttribute(start.frame.name)}</strong></span>`;
+    start !== undefined
+      ? `<span>Start: <strong>${escapeAttribute(start.frame.name)}</strong></span>`
+      : requestedStart === null
+        ? `<span>Start: none.</span>`
+        : `<span>Start: no start.</span>`;
   const notes =
     summary.notes === null || summary.notes === ""
       ? ""
@@ -193,7 +208,7 @@ export function renderDeliveryDocument(input: DeliveryDocumentInput): string {
 <header>
 <p class="delivery-kicker">Delivery · ${escapeAttribute(input.artifactId)}</p>
 <h1>${escapeAttribute(input.title)}</h1>
-<p class="delivery-meta">${startLine}<span>Revision v${input.revisionNumber ?? 0} <code>${escapeAttribute(input.revisionId)}</code></span><span>Draft seq ${input.seq}</span></p>
+<p class="delivery-meta">${startLine}<span>${revisionText} <code>${escapeAttribute(input.revisionId)}</code></span><span>Draft seq ${input.seq}</span></p>
 <p class="delivery-counts">${counts}</p>
 </header>
 ${notes}

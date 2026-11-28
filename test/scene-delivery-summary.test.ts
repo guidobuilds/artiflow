@@ -81,11 +81,20 @@ test("a repeated pinned revision is listed once", () => {
   ]);
 });
 
-test("the summary starts at the first approved frame when nothing is named", () => {
+test("the summary has no start when the handoff names none", () => {
   const summary = deliverySummary(scene([frame("one", "One"), frame("two", "Two", { delivery: "approved" })]));
-  assert.equal(summary.startFrameId, "two");
+  assert.equal(summary.startFrameId, null);
   assert.equal(deliverySummary(scene([])).title, "Design");
   assert.equal(deliverySummary(scene([])).startFrameId, null);
+});
+
+test("the summary never substitutes another frame for an unusable start", () => {
+  const marked = deliverySummary(scene([frame("one", "One", { delivery: "approved" })], { startFrameId: "missing" }));
+  assert.equal(marked.startFrameId, null);
+  const unmarked = deliverySummary(
+    scene([frame("one", "One", { delivery: "approved" }), frame("two", "Two")], { startFrameId: "two" }),
+  );
+  assert.equal(unmarked.startFrameId, null, "a start frame without a mark is not a start");
 });
 
 test("the portable text carries the tally, decisions and pins", () => {
@@ -96,7 +105,7 @@ test("the portable text carries the tally, decisions and pins", () => {
           frame("home", "Home", { delivery: "approved", source: source(ARTIFACT_ONE, REVISION_ONE) }),
           frame("spec", "Spec", { page: "flows" }),
         ],
-        { notes: "One direction approved." },
+        { startFrameId: "home", notes: "One direction approved." },
       ),
     ),
   );
