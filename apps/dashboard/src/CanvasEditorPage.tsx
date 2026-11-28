@@ -17,6 +17,12 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import DeleteModal from "./DeleteModal.tsx";
 import { DesignSystemPanel } from "./design-system-panel.tsx";
 import { ArtboardCard, ArtboardOverrideEditor } from "./artboard-frame.tsx";
+import {
+  frameIsInteractive,
+  interactionHeldOn,
+  interactionToggle,
+  type ArtboardInteraction,
+} from "./artboard-interaction.ts";
 import ShareModal from "./ShareModal.tsx";
 import { invalidateLibrary, libraryOwnedQuery } from "./query/library.ts";
 import {
@@ -243,6 +249,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
   const [pageActionsOpen, setPageActionsOpen] = useState(false);
   const [canvasActionsOpen, setCanvasActionsOpen] = useState(false);
+  const [interaction, setInteraction] = useState<ArtboardInteraction | null>(null);
   const [guidesVisible, setGuidesVisible] = useState(false);
   const [activePage, setActivePage] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -311,6 +318,10 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const looseNodes = scene.nodes ?? [];
   const visibleNotes = pages.length === 0 ? looseNodes : pageContent.notes;
   const frame: SceneFrame | null = frames.find((entry) => entry.id === activeFrame) ?? frames[0] ?? null;
+  const artboardView = { frameId: frame?.id ?? null, pageId: page?.id ?? null };
+  useEffect(() => {
+    setInteraction((current) => interactionHeldOn(current, artboardView));
+  }, [artboardView.frameId, artboardView.pageId]);
   const layout = surfaceLayout(frames, visibleNotes);
   const hasSurface = frames.length > 0 || visibleNotes.length > 0;
   const fitZoom = fitScale(
@@ -618,6 +629,10 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
         return;
       }
       if (event.key === "Escape") {
+        if (interaction !== null) {
+          setInteraction(null);
+          return;
+        }
         setHelpOpen(false);
         endTextEdit();
         marqueeStart.current = null;
@@ -638,7 +653,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     };
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [selected, readOnly, scene, stepFrame, editScene, endTextEdit, redo, undo]);
+  }, [selected, readOnly, scene, stepFrame, editScene, endTextEdit, redo, undo, interaction]);
 
   const startDrag = (event: ReactPointerEvent<HTMLElement>, node: SceneNode, mode: Mode) => {
     if (readOnly || event.button !== 0) return;
@@ -1265,7 +1280,17 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                       {entry.source === undefined ? (
                         entry.nodes.map((node) => nodeMarkup(node, active))
                       ) : (
-                        <ArtboardCard designId={initial.artifactId} frame={entry} seq={state.seq} />
+                        <ArtboardCard
+                          designId={initial.artifactId}
+                          frame={entry}
+                          seq={state.seq}
+                          interactive={frameIsInteractive(interaction, entry.id)}
+                          onInteractionToggle={() =>
+                            setInteraction((current) =>
+                              interactionToggle(current, { frameId: entry.id, pageId: artboardView.pageId }),
+                            )
+                          }
+                        />
                       )}
                     </div>
                   );
