@@ -388,7 +388,13 @@ scene lo resuelven, y un documento que no las declara se comporta exactamente co
   declara `page` y un nodo suelto declara `page`; los ids comparten el espacio del scene, así que una
   página nunca reutiliza el id de un frame o de un nodo. El contenido sin `page` pertenece a la
   primera página declarada, de modo que agregar páginas a un Diseño existente no esconde nada. Una
-  página de diseño es una sección del mismo Diseño, no una página HTML autónoma. En el visor, el
+  página de diseño es una sección del mismo Diseño, no una página HTML autónoma. En el editor, el
+  panel **Pages** del ángulo superior izquierdo es la única lista de páginas: marca la activa, crea
+  una nueva y ofrece renombrar, reordenar y eliminar solo su página activa. Eliminar respeta las
+  reglas del formato: se deshabilita para una página con contenido y para la última página de un
+  Diseño v2. El mismo panel deja el bloqueo, el traslado de la selección a otra página y las guías
+  (una acción de vista) junto a la selección, y esconde las capas de un artboard de nodos o las
+  notas del lienzo detrás de un desplegable contextual, sin listar todos los frames. En el visor, el
   enlace acepta `?page=<id>`, la vista general dibuja solo esa página y ofrece un conmutador; sin
   `pages`, se ve el lienzo único de siempre. Una página pedida que no existe no cae a la primera:
   el visor responde 404 y, si el documento se renderiza igual, muestra «This design page is not
