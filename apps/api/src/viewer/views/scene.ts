@@ -10,6 +10,7 @@ import {
   type RectNode,
   type Scene,
   type SceneCanvasNode,
+  type SceneV2,
   type SceneFrame,
   type SceneNode,
   type TextNode,
@@ -18,7 +19,7 @@ import {
 import { isArtboardAnchor } from "@artiflow/domain/comment-anchors";
 import { designLookupOf } from "@artiflow/domain/design-system";
 import { emptyLookup, type DesignSystemLookup } from "@artiflow/domain/design-values";
-import { appliedOverridesOf } from "@artiflow/domain/scene-overrides";
+import { appliedArtboardOverridesOf, appliedOverridesOf } from "@artiflow/domain/scene-overrides";
 import { designRequestReference, designRequestStatus, designRequestStatusLabel } from "@artiflow/domain/design-request";
 import { presentsSlides } from "@artiflow/domain/kinds";
 import { guideLines, scenePageContent, scenePages } from "@artiflow/domain/scene-pages";
@@ -31,6 +32,13 @@ import { artboardControllerScript } from "./artboard-controller.ts";
 import { canvasControllerScript } from "./canvas-controller.ts";
 import { designRequestControllerScript, SCENE_REQUEST_STORAGE_KEY } from "../design-request-controller.ts";
 import { selectionBridgeScript } from "../selection-bridge-script.ts";
+import {
+  artboardIdentityOf,
+  htmlDigestOf,
+  renderSceneOf,
+  type SceneArtboardIdentity,
+  type SceneRenderFrame,
+} from "../render-scene.ts";
 import { designSystemStyleTag, overridesBridgeScript } from "../overrides-bridge-script.ts";
 import { deckControllerScript } from "./deck-controller.ts";
 
@@ -161,7 +169,7 @@ const renderOrphans = (orphans: readonly SceneThreadOrphan[]): string =>
 
 type FramePlacement = { x: number; y: number };
 
-export type SceneArtboardUnavailableReason = "forbidden" | "missing" | "too_large" | "not_html";
+export type SceneArtboardUnavailableReason = "forbidden" | "missing" | "too_large" | "not_html" | "invalid";
 
 export type SceneArtboardContent =
   | {
@@ -179,6 +187,7 @@ const ARTBOARD_UNAVAILABLE_TEXT: Record<SceneArtboardUnavailableReason, string> 
   missing: "The linked page is no longer available.",
   too_large: "This proposal is too large to show here.",
   not_html: "The linked page is not an HTML page.",
+  invalid: "This proposal has no html to show.",
 };
 
 const revisionLabel = (number: number | null, revisionId: string): string =>
@@ -192,10 +201,21 @@ const sourcePageOf = (
 ): string =>
   Buffer.from(`${withDocumentPolicy(content.html)}${design}${overrides}${bridge}`, "utf8").toString("base64");
 
-const overridesScriptOf = (frame: SceneFrame, lookup: DesignSystemLookup): string => {
-  const overrides = appliedOverridesOf(frame, lookup);
+const overridesScriptOf = (frame: SceneRenderFrame, lookup: DesignSystemLookup): string => {
+  const inline = frame.artboard;
+  const overrides =
+    inline === undefined
+      ? appliedOverridesOf(frame, lookup)
+      : inline.overrides === undefined
+        ? []
+        : appliedArtboardOverridesOf({ html: inline.html, overrides: inline.overrides }, htmlDigestOf, lookup);
   return overrides.length === 0 ? "" : overridesBridgeScript({ overrides });
 };
+
+const referenceLabelOf = (identity: SceneArtboardIdentity, artboard: SceneArtboardContent | undefined): string =>
+  identity.kind === "inline"
+    ? identity.htmlDigest.slice(0, 8)
+    : revisionLabel(artboard?.kind === "ready" ? artboard.revisionNumber : null, identity.revisionId);
 
 type ArtboardBridge = { readonly nonce: string; readonly script: string };
 
@@ -205,12 +225,18 @@ const NO_DESIGN: ArtboardDesign = { style: "", lookup: emptyLookup };
 
 const artboardThreadPins = (
   threads: readonly { id: string; anchor?: unknown }[],
-  frame: SceneFrame,
-): { id: string; number: number; selector: string; textHint: string; x: number; y: number }[] =>
-  threads.flatMap((thread, index) => {
+  frame: SceneRenderFrame,
+): { id: string; number: number; selector: string; textHint: string; x: number; y: number }[] => {
+  const identity = artboardIdentityOf(frame);
+  if (identity === null) return [];
+  return threads.flatMap((thread, index) => {
     const anchor = thread.anchor;
     if (!isArtboardAnchor(anchor) || anchor.boardId !== frame.id) return [];
-    if (frame.source === undefined || frame.source.revisionId !== anchor.revisionId) return [];
+    const pinned =
+      anchor.htmlDigest !== undefined
+        ? identity.kind === "inline" && identity.htmlDigest === anchor.htmlDigest
+        : identity.kind === "source" && identity.revisionId === anchor.revisionId;
+    if (!pinned) return [];
     return [
       {
         id: thread.id,
@@ -222,9 +248,10 @@ const artboardThreadPins = (
       },
     ];
   });
+};
 
 const artboardBridgeOf = (
-  frame: SceneFrame,
+  frame: SceneRenderFrame,
   threads: readonly { id: string; anchor?: unknown }[],
   request: DesignRequestShellConfig | undefined,
 ): ArtboardBridge | undefined => {
@@ -278,25 +305,25 @@ const renderBarActions = (frame: SceneFrame, view: SceneRenderView): string => {
 };
 
 const artboardWidthOf = (
-  frame: SceneFrame,
-  source: ArtboardSource,
+  frame: SceneRenderFrame,
+  identity: SceneArtboardIdentity,
   content: SceneArtboardContent | undefined,
   view: SceneRenderView,
 ): number =>
   content === undefined || content.kind !== "ready"
     ? frame.w
-    : artboardViewportWidth(source, initialViewportOf(frame, source.mode, view), frame.w);
+    : artboardViewportWidth({ mode: identity.mode }, initialViewportOf(frame, identity.mode, view), frame.w);
 
 const renderArtboard = (
-  frame: SceneFrame,
-  source: ArtboardSource,
+  frame: SceneRenderFrame,
+  identity: SceneArtboardIdentity,
   content: SceneArtboardContent | undefined,
   view: SceneRenderView,
   boxWidth: number,
   bridge?: ArtboardBridge | undefined,
   design: ArtboardDesign = NO_DESIGN,
 ): string => {
-  const width = artboardWidthOf(frame, source, content, view);
+  const width = artboardWidthOf(frame, identity, content, view);
   if (content === undefined || content.kind === "unavailable") {
     const reason = content === undefined ? "forbidden" : content.reason;
     return `<div class="scene-artboard scene-artboard-unavailable" role="status" style="width:${px(boxWidth)};height:${px(frame.h)}"><p>${ARTBOARD_UNAVAILABLE_TEXT[reason]}</p><span class="scene-artboard-name">${escapeAttribute(frame.name)}</span></div>`;
@@ -304,14 +331,14 @@ const renderArtboard = (
   const bar =
     view.kind === "play"
       ? ""
-      : source.mode === "fluid"
-        ? renderViewportControls(frame, initialViewportOf(frame, source.mode, view), view)
+      : identity.mode === "fluid"
+        ? renderViewportControls(frame, initialViewportOf(frame, identity.mode, view), view)
         : `<span class="scene-artboard-bar" role="group" aria-label="Artboard ${escapeAttribute(frame.name)}"><span class="scene-artboard-mode">Fixed ${num(frame.w)}</span>${renderBarActions(frame, view)}</span>`;
   return `<div class="scene-artboard" style="width:${px(boxWidth)};height:${px(frame.h)}"><iframe class="scene-artboard-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${escapeAttribute(frame.name)}" src="data:text/html;base64,${sourcePageOf(content, bridge?.script ?? "", design.style, overridesScriptOf(frame, design.lookup))}" style="width:${num(width)}px;height:100%"></iframe>${bar}</div>`;
 };
 
 const renderFrame = (
-  frame: SceneFrame,
+  frame: SceneRenderFrame,
   visible: boolean,
   images?: SceneImages,
   pins: readonly SceneThreadPin[] = [],
@@ -322,15 +349,12 @@ const renderFrame = (
   bridge?: ArtboardBridge | undefined,
   design: ArtboardDesign = NO_DESIGN,
 ): string => {
-  const source = frame.source;
+  const identity = artboardIdentityOf(frame);
   const framed = view.kind !== "canvas";
-  const revisionName =
-    source === undefined
-      ? ""
-      : ` · ${revisionLabel(artboard?.kind === "ready" ? artboard.revisionNumber : null, source.revisionId)}`;
-  const label = `${frame.name}, ${num(frame.w)} by ${num(frame.h)}${source === undefined ? "" : `, ${source.mode} artboard`}`;
+  const revisionName = identity === null ? "" : ` · ${referenceLabelOf(identity, artboard)}`;
+  const label = `${frame.name}, ${num(frame.w)} by ${num(frame.h)}${identity === null ? "" : `, ${identity.mode} artboard`}`;
   const boxWidth =
-    source === undefined || view.kind === "canvas" ? frame.w : artboardWidthOf(frame, source, artboard, view);
+    identity === null || view.kind === "canvas" ? frame.w : artboardWidthOf(frame, identity, artboard, view);
   const styleOf = (width: string): string =>
     placement === null
       ? width === ""
@@ -338,7 +362,7 @@ const renderFrame = (
         : ` style="${width}"`
       : ` style="left:${px(placement.x)};top:${px(placement.y)}${width === "" ? "" : `;${width}`}"`;
   const placed = placement === null ? "" : ` data-frame-x="${num(placement.x)}" data-frame-y="${num(placement.y)}"`;
-  const artboardAttribute = source === undefined ? "" : ' data-artboard="true"';
+  const artboardAttribute = identity === null ? "" : ' data-artboard="true"';
   const activeAttribute = active ? ' data-scene-active="true"' : "";
   const lock = frame.locked === true && view.kind !== "play" ? '<span class="scene-frame-lock">Locked</span>' : "";
   const name =
@@ -348,10 +372,10 @@ const renderFrame = (
   const pinMarks = framed ? "" : renderPins(pins);
   return `<section class="scene-frame" id="frame-${escapeAttribute(frame.id)}" data-frame-id="${escapeAttribute(frame.id)}" data-frame-w="${num(frame.w)}" data-frame-h="${num(frame.h)}"${artboardAttribute}${activeAttribute}${placed}${styleOf(framed ? `width:${px(boxWidth)}` : "")}${visible ? "" : " hidden"} aria-label="${escapeAttribute(label)}">
 ${name}
-<div class="scene-frame-body${source === undefined ? "" : " scene-artboard-host"}" style="width:${px(boxWidth)};height:${px(frame.h)}">${
-    source === undefined
+<div class="scene-frame-body${identity === null ? "" : " scene-artboard-host"}" style="width:${px(boxWidth)};height:${px(frame.h)}">${
+    identity === null
       ? `${frame.nodes.map((node) => renderNode(node, images)).join("")}${pinMarks}`
-      : renderArtboard(frame, source, artboard, view, boxWidth, bridge, design)
+      : renderArtboard(frame, identity, artboard, view, boxWidth, bridge, design)
   }</div>
 </section>`;
 };
@@ -487,7 +511,7 @@ export type SceneRequestThread = {
 };
 
 export function renderSceneDocument(
-  scene: Scene,
+  scene: Scene | SceneV2,
   frameId?: string,
   images?: SceneImages,
   threads: readonly SceneRequestThread[] = [],
@@ -497,20 +521,21 @@ export function renderSceneDocument(
   request?: DesignRequestShellConfig | undefined,
   pageId?: string | null,
 ): string {
+  const render = renderSceneOf(scene);
   const slides = presentsSlides(kind);
   const framed = view.kind !== "canvas" && !slides;
-  const pages = slides ? [] : scenePages(scene);
+  const pages = slides ? [] : scenePages(render);
   const extended =
     pages.length > 0 ||
-    scene.guides !== undefined ||
-    scene.frames.some((frame) => frame.locked === true) ||
-    (scene.nodes ?? []).some((node) => node.annotation !== undefined);
-  const pageContent = scenePageContent(scene, pageId ?? null);
+    render.guides !== undefined ||
+    render.frames.some((frame) => frame.locked === true) ||
+    (render.nodes ?? []).some((node) => node.annotation !== undefined);
+  const pageContent = scenePageContent(render, pageId ?? null);
   const pageMissing = !framed && pageContent.missing;
   const showPageNav = !framed && pages.length > 0;
   const paged = showPageNav && !pageMissing;
-  const pageFrames = showPageNav ? pageContent.frames : scene.frames;
-  const pageNotes = showPageNav ? pageContent.notes : (scene.nodes ?? []);
+  const pageFrames = showPageNav ? pageContent.frames : render.frames;
+  const pageNotes = showPageNav ? pageContent.notes : (render.nodes ?? []);
   const activePage = paged ? pageContent.page : null;
   const renderView: SceneRenderView = framed ? view : CANVAS_RENDER_VIEW;
   const origin = images === undefined ? null : originOf(images.origin);
@@ -522,39 +547,44 @@ export function renderSceneDocument(
   const selected = pageFrames.find((frame) => frame.id === frameId) ?? pageFrames[0];
   const selectedId = selected === undefined ? null : selected.id;
   const selectedIndex = selected === undefined ? 0 : pageFrames.indexOf(selected);
-  const placement = sceneThreadPlacement(scene, threads);
+  const placement = sceneThreadPlacement(render, threads);
   const orphans = renderOrphans(placement.orphans);
   const pinsOf = (id: string): SceneThreadPin[] => placement.pins.filter((pin) => pin.frameId === id);
   const surface = slides ? null : surfaceLayout(pageFrames, looseNodes);
   const design: ArtboardDesign = {
-    style: designSystemStyleTag(scene.system),
-    lookup: designLookupOf(scene.system),
+    style: designSystemStyleTag(render.system),
+    lookup: designLookupOf(render.system),
   };
   const surfaceOrigin = surface === null ? NO_OFFSET : surface.origin;
-  const artboardOf = (frame: SceneFrame): SceneArtboardContent | undefined => {
+  const artboardOf = (frame: SceneRenderFrame): SceneArtboardContent | undefined => {
+    const inline = frame.artboard;
+    if (inline !== undefined)
+      return inline.html === ""
+        ? { kind: "unavailable", reason: "invalid" }
+        : { kind: "ready", html: inline.html, revisionNumber: null, origin: null };
     if (frame.source === undefined) return undefined;
     return Object.hasOwn(artboards, frame.id) ? artboards[frame.id] : undefined;
   };
-  const hasArtboards = pageFrames.some((frame) => frame.source !== undefined);
+  const hasArtboards = pageFrames.some((frame) => artboardIdentityOf(frame) !== null);
   if (hasArtboards) policy = `${policy}; frame-src data:`;
   const requestPanelVisible = !slides && view.kind !== "play" && request !== undefined;
   const selectionEnabled = requestPanelVisible && request.canComment;
-  const bridgeOf = (frame: SceneFrame): ArtboardBridge | undefined =>
-    selectionEnabled && frame.source !== undefined && artboardOf(frame)?.kind === "ready"
-      ? artboardBridgeOf(frame, threads, request)
-      : undefined;
+  const bridgeOf = (frame: SceneRenderFrame): ArtboardBridge | undefined =>
+    !selectionEnabled || artboardOf(frame)?.kind !== "ready" ? undefined : artboardBridgeOf(frame, threads, request);
   const requestFrames = selectionEnabled
-    ? scene.frames.flatMap((frame) => {
+    ? render.frames.flatMap((frame) => {
         const bridge = bridgeOf(frame);
-        if (bridge === undefined || frame.source === undefined) return [];
+        const identity = artboardIdentityOf(frame);
+        if (bridge === undefined || identity === null) return [];
         const content = artboardOf(frame);
         return [
           {
             id: frame.id,
-            revisionId: frame.source.revisionId,
-            revisionNumber: content?.kind === "ready" ? content.revisionNumber : null,
             name: frame.name,
             bridgeNonce: bridge.nonce,
+            revisionId: identity.kind === "source" ? identity.revisionId : null,
+            htmlDigest: identity.kind === "inline" ? identity.htmlDigest : null,
+            revisionNumber: content?.kind === "ready" ? content.revisionNumber : null,
           },
         ];
       })
@@ -563,7 +593,7 @@ export function renderSceneDocument(
     const found = surface === null ? undefined : surface.placements.find((entry) => entry.frameId === id);
     return found === undefined ? { x: 0, y: 0 } : { x: found.x, y: found.y };
   };
-  const requested = frameId !== undefined && scene.frames.some((frame) => frame.id === frameId) ? frameId : null;
+  const requested = frameId !== undefined && render.frames.some((frame) => frame.id === frameId) ? frameId : null;
   const decorationOf = (node: SceneCanvasNode): NodeDecoration =>
     node.annotation === undefined
       ? NO_DECORATION
@@ -606,9 +636,9 @@ export function renderSceneDocument(
   const surfaceSize = `data-surface-w="${num(surface === null ? 0 : surface.width)}" data-surface-h="${num(surface === null ? 0 : surface.height)}"`;
   const indexHidden = pageFrames.length === 0 ? " hidden" : "";
   const guides =
-    surface === null || scene.guides === undefined || framed
+    surface === null || render.guides === undefined || framed
       ? []
-      : guideLines(scene.guides, { w: surface.width, h: surface.height });
+      : guideLines(render.guides, { w: surface.width, h: surface.height });
   const pagesOf = (): string => {
     if (!showPageNav || pages.length === 0) return "";
     return `<nav class="scene-pages" id="scene-pages" aria-label="Design pages">${pages
@@ -623,7 +653,7 @@ export function renderSceneDocument(
   const guidesOf = (): string =>
     guides.length === 0
       ? ""
-      : `<div class="scene-guides" data-guides-kind="${escapeAttribute(scene.guides?.kind ?? "grid")}" aria-hidden="true">${guides
+      : `<div class="scene-guides" data-guides-kind="${escapeAttribute(render.guides?.kind ?? "grid")}" aria-hidden="true">${guides
           .map(
             (line) =>
               `<span style="left:${px(line.x)};top:${px(line.y)};width:${px(line.w)};height:${px(line.h)}"></span>`,
@@ -655,7 +685,7 @@ ${surfaceOf()}
 ${pagesOf()}<nav class="scene-index" id="frame-index" aria-label="Frames" hidden></nav>`
       : slides
         ? `<div class="scene-stage scene-slides" id="stage">
-<div class="scene-tools"><button type="button" id="prev" title="Previous slide">Back</button><button type="button" id="next" title="Next slide">Forward</button><button type="button" id="strip" aria-pressed="false" title="Show the slide list">Slides</button>${renderCounter(selectedIndex, scene.frames.length)}</div>
+<div class="scene-tools"><button type="button" id="prev" title="Previous slide">Back</button><button type="button" id="next" title="Next slide">Forward</button><button type="button" id="strip" aria-pressed="false" title="Show the slide list">Slides</button>${renderCounter(selectedIndex, render.frames.length)}</div>
 ${slidesOf.join("\n")}
 </div>
 <nav class="scene-index" id="frame-index" aria-label="Slides" hidden>${renderIndex(pageFrames, selectedId)}</nav>`
@@ -667,14 +697,14 @@ ${pagesOf()}<nav class="scene-index" id="frame-index" aria-label="Frames"${index
   const requestOf = (thread: SceneRequestThread, index: number): string => {
     const anchor = thread.anchor;
     if (!isArtboardAnchor(anchor) || request === undefined) return "";
-    const frame = scene.frames.find((candidate) => candidate.id === anchor.boardId);
+    const frame = render.frames.find((candidate) => candidate.id === anchor.boardId);
     const content = frame === undefined ? undefined : artboardOf(frame);
     const available = content !== undefined && content.kind === "ready";
-    const sourceRevisionId = frame?.source?.revisionId ?? null;
-    const status = designRequestStatus({
-      anchoredRevisionId: anchor.revisionId,
-      currentSourceRevisionId: sourceRevisionId,
-    });
+    const identity = frame === undefined ? null : artboardIdentityOf(frame);
+    const anchoredRevisionId = anchor.htmlDigest ?? anchor.revisionId ?? "";
+    const currentSourceRevisionId =
+      identity === null ? null : identity.kind === "inline" ? identity.htmlDigest : identity.revisionId;
+    const status = designRequestStatus({ anchoredRevisionId, currentSourceRevisionId });
     const label = available ? designRequestStatusLabel(status) : "Not available";
     const state = available ? status : "unavailable";
     const name = frame?.name ?? anchor.boardId;
@@ -689,7 +719,7 @@ ${pagesOf()}<nav class="scene-index" id="frame-index" aria-label="Frames"${index
           design: { id: request.designId, title: request.designTitle },
           link,
           artboard: { frameId: anchor.boardId, name },
-          revision: { id: anchor.revisionId, number: content.revisionNumber },
+          revision: { id: anchoredRevisionId, number: content.revisionNumber },
           selection: {
             selector: anchor.selector,
             textHint: anchor.textHint,
@@ -755,7 +785,7 @@ ${slides ? deckControllerScript() : canvasControllerScript()}
 }
 
 export type SceneViewInput = {
-  readonly scene: Scene;
+  readonly scene: Scene | SceneV2;
   readonly frameId?: string | undefined;
   readonly images?: SceneImages | undefined;
   readonly threads?: readonly SceneRequestThread[];

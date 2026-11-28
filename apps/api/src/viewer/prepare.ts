@@ -1,6 +1,6 @@
 import {
-  artboardAnchorNeedsRedaction,
-  artboardAnchorSourceId,
+  artboardAnchorNeedsRedactionOf,
+  artboardAnchorSourceIdOf,
   artboardSourceIsReadable,
   isArtboardAnchor,
   isSceneAnchor,
@@ -13,6 +13,7 @@ import type { Scene } from "@artiflow/domain/scene";
 import { commentDocument, listComments } from "../adapters/postgres/comments-repo.ts";
 import type { AppDb } from "../adapters/postgres/db/client.ts";
 import { viewerActionsAssets, viewerCommentsAssets } from "./assets.ts";
+import { artboardIdentitiesOf } from "./render-scene.ts";
 import {
   bridgeNonce,
   bridgePins,
@@ -132,11 +133,12 @@ async function redactUnreadableArtboardAnchors(
   const anchored = config.threads.filter((thread) => isArtboardAnchor(thread.anchor));
   if (anchored.length === 0) return config;
   const scene = input.publishedScene === undefined ? null : await input.publishedScene();
+  const identities = scene === null ? {} : artboardIdentitiesOf(scene);
   const readable = new Map<string, boolean>();
   if (scene !== null) {
     const sources = new Set(
       anchored.flatMap((thread) => {
-        const sourceId = artboardAnchorSourceId(scene, thread.anchor as ArtboardPointAnchor);
+        const sourceId = artboardAnchorSourceIdOf(identities[(thread.anchor as ArtboardPointAnchor).boardId]);
         return sourceId === null ? [] : [sourceId];
       }),
     );
@@ -150,7 +152,10 @@ async function redactUnreadableArtboardAnchors(
   const readableSource = (sourceId: string): boolean => readable.get(sourceId) === true;
   const hiddenIds = new Set(
     anchored
-      .filter((thread) => artboardAnchorNeedsRedaction(scene, thread.anchor as ArtboardPointAnchor, readableSource))
+      .filter((thread) => {
+        const anchor = thread.anchor as ArtboardPointAnchor;
+        return artboardAnchorNeedsRedactionOf(identities[anchor.boardId], anchor, readableSource);
+      })
       .map((thread) => thread.id),
   );
   if (hiddenIds.size === 0) return config;
@@ -285,7 +290,9 @@ async function prepareSession(input: ViewerPreparation, request: SessionRequest)
   const access = input.artifact.ownerId === request.viewerId ? "owner" : session.access;
   const management = managementOf(input, request, access);
   const comments =
-    input.embed || input.pinned === true ? { kind: "none" as const } : await sessionCommentsPlan(input, request, session.loaded);
+    input.embed || input.pinned === true
+      ? { kind: "none" as const }
+      : await sessionCommentsPlan(input, request, session.loaded);
   return modelOf(
     input,
     access,

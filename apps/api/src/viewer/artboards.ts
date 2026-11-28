@@ -1,6 +1,7 @@
-import type { Scene } from "@artiflow/domain/scene";
+import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 
+import { renderSceneOf } from "./render-scene.ts";
 import type { SceneArtboardContent, SceneArtboards } from "./views/scene.ts";
 
 export const ARTBOARD_MAX_INLINE_BYTES = 1024 * 1024;
@@ -49,13 +50,21 @@ const statusOf = async (
 };
 
 export async function resolveSceneArtboards(
-  scene: Scene,
+  scene: Scene | SceneV2,
   viewerId: string | null,
   deps: ArtboardReadDeps,
 ): Promise<SceneArtboards> {
   const resolved: Record<string, SceneArtboardContent> = {};
   const cache = new Map<string, Promise<SceneArtboardContent>>();
-  for (const frame of scene.frames) {
+  for (const frame of renderSceneOf(scene).frames) {
+    const inline = frame.artboard;
+    if (inline !== undefined) {
+      resolved[frame.id] =
+        inline.html === ""
+          ? unavailable("invalid")
+          : { kind: "ready", html: inline.html, revisionNumber: null, origin: deps.origin };
+      continue;
+    }
     const source = frame.source;
     if (source === undefined) continue;
     if (viewerId === null) {

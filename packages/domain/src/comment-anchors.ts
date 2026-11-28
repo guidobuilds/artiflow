@@ -2,6 +2,7 @@ import MarkdownIt from "markdown-it";
 
 import { KIND_CAPABILITIES, anchorKindsFor, type ArtifactKind } from "./kinds.ts";
 import type { Scene } from "./scene.ts";
+import { SCENE_HTML_DIGEST_PATTERN } from "./scene-overrides.ts";
 
 const quoteMarkdown = new MarkdownIt({ html: true });
 
@@ -20,7 +21,8 @@ export type SlidePointAnchor = { kind: "slide-point"; slideId: string; nodeId: s
 export type ArtboardPointAnchor = {
   kind: "artboard-point";
   boardId: string;
-  revisionId: string;
+  revisionId?: string;
+  htmlDigest?: string;
   selector: string;
   textHint: string;
   x: number;
@@ -33,6 +35,11 @@ export type CommentAnchorKind = AnyCommentAnchor["kind"];
 export type SceneAnchor = BoardPointAnchor | SlidePointAnchor;
 
 const anchorsOf = (kind: ArtifactKind): readonly CommentAnchorKind[] => KIND_CAPABILITIES[kind]?.anchors ?? [];
+
+const artboardIdentityKeyIsValid = (revisionId: unknown, htmlDigest: unknown): boolean =>
+  revisionId === undefined
+    ? typeof htmlDigest === "string" && SCENE_HTML_DIGEST_PATTERN.test(htmlDigest)
+    : htmlDigest === undefined && nonEmptyString(revisionId);
 
 export const ANCHOR_KINDS_BY_DOCUMENT: Record<ArtifactKind, readonly CommentAnchorKind[]> = {
   markdown: anchorsOf("markdown"),
@@ -53,6 +60,54 @@ export const isSceneAnchor = (anchor: unknown): anchor is SceneAnchor =>
 export const isArtboardAnchor = (anchor: unknown): anchor is ArtboardPointAnchor =>
   typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === "artboard-point";
 export type ArtboardAnchorRefusalReason = "unknown_frame" | "unknown_source" | "revision_mismatch";
+
+export type ArtboardIdentity =
+  | { readonly kind: "source"; readonly artifactId: string; readonly revisionId: string }
+  | { readonly kind: "inline"; readonly htmlDigest: string };
+
+export type ArtboardIdentities = Readonly<Record<string, ArtboardIdentity>>;
+
+export function artboardAnchorRefusalOf(
+  identity: ArtboardIdentity | undefined,
+  anchor: ArtboardPointAnchor,
+): ArtboardAnchorRefusalReason | null {
+  if (identity === undefined) return "unknown_frame";
+  if (anchor.htmlDigest !== undefined)
+    return identity.kind === "inline" && identity.htmlDigest === anchor.htmlDigest ? null : "revision_mismatch";
+  if (identity.kind === "inline") return "unknown_source";
+  return anchor.revisionId === identity.revisionId ? null : "revision_mismatch";
+}
+
+export const artboardAnchorSourceIdOf = (identity: ArtboardIdentity | undefined): string | null =>
+  identity === undefined || identity.kind === "inline" ? null : identity.artifactId;
+
+export const pinnedArtboardAnchorSourceOf = (
+  identity: ArtboardIdentity | undefined,
+  anchor: ArtboardPointAnchor,
+): string | null =>
+  identity === undefined || identity.kind === "inline" || identity.revisionId !== anchor.revisionId
+    ? null
+    : identity.artifactId;
+
+export const artboardAnchorNeedsRedactionOf = (
+  identity: ArtboardIdentity | undefined,
+  anchor: ArtboardPointAnchor,
+  canReadSource: (sourceId: string) => boolean,
+): boolean => {
+  if (identity === undefined) return true;
+  if (identity.kind === "inline") return false;
+  return !canReadSource(identity.artifactId);
+};
+
+export const sourceArtboardIdentitiesOf = (scene: Scene): ArtboardIdentities => {
+  const identities: Record<string, ArtboardIdentity> = {};
+  for (const frame of scene.frames) {
+    const source = frame.source;
+    if (source === undefined) continue;
+    identities[frame.id] = { kind: "source", artifactId: source.artifactId, revisionId: source.revisionId };
+  }
+  return identities;
+};
 export function artboardAnchorRefusal(scene: Scene, anchor: ArtboardPointAnchor): ArtboardAnchorRefusalReason | null {
   const frame = scene.frames.find((candidate) => candidate.id === anchor.boardId);
   if (frame === undefined) return "unknown_frame";
@@ -165,7 +220,7 @@ export function anchorShapeIsValid(anchor: unknown): boolean {
   if (candidate.kind === "artboard-point")
     return (
       nonEmptyString(candidate.boardId) &&
-      nonEmptyString(candidate.revisionId) &&
+      artboardIdentityKeyIsValid(candidate.revisionId, candidate.htmlDigest) &&
       typeof candidate.selector === "string" &&
       typeof candidate.textHint === "string" &&
       (candidate.selector !== "" || candidate.textHint !== "") &&

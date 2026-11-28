@@ -42,7 +42,14 @@ export function designRequestControllerScript(): string {
     const host = document.querySelector('[data-frame-id="' + (window.CSS && CSS.escape ? CSS.escape(entry.id) : entry.id) + '"]');
     const element = host === null ? null : host.querySelector("iframe");
     if (element === null || element.contentWindow === null) continue;
-    frames.push({ id: entry.id, name: typeof entry.name === "string" ? entry.name : "", revisionId: entry.revisionId, nonce: entry.bridgeNonce, element });
+    frames.push({
+      id: entry.id,
+      name: typeof entry.name === "string" ? entry.name : "",
+      revisionId: typeof entry.revisionId === "string" ? entry.revisionId : null,
+      htmlDigest: typeof entry.htmlDigest === "string" ? entry.htmlDigest : null,
+      nonce: entry.bridgeNonce,
+      element,
+    });
   }
   if (frames.length === 0) return;
   const frameOf = (source) => {
@@ -99,7 +106,7 @@ export function designRequestControllerScript(): string {
     title.textContent = "Request a change in " + (draft.name || "this artboard");
     const where = document.createElement("p");
     where.className = "scene-request-draft-where";
-    where.textContent = "Element " + (draft.selection.selector || "identified by its text") + " · revision " + draft.revisionId;
+    where.textContent = "Element " + (draft.selection.selector || "identified by its text") + " · revision " + (draft.htmlDigest === null ? draft.revisionId : draft.htmlDigest.slice(0, 8));
     const label = document.createElement("label");
     label.className = "scene-request-draft-label";
     label.textContent = "What should change?";
@@ -144,6 +151,7 @@ export function designRequestControllerScript(): string {
           type: "submit",
           frameId: draft.frameId,
           revisionId: draft.revisionId,
+          htmlDigest: draft.htmlDigest,
           selection: {
             selector: selection.selector,
             textHint: selection.textHint,
@@ -217,7 +225,14 @@ export function designRequestControllerScript(): string {
     }
     const selection = selectionOf(data, entry);
     if (selection === null) return;
-    draft = { frameId: entry.id, name: entry.name, revisionId: entry.revisionId, selection, body: "" };
+    draft = {
+      frameId: entry.id,
+      name: entry.name,
+      revisionId: entry.revisionId,
+      htmlDigest: entry.htmlDigest,
+      selection,
+      body: "",
+    };
     setSelecting(false);
     showDraft();
   });

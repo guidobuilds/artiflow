@@ -73,12 +73,19 @@ export const artboardPointAnchorSchema = z
   .object({
     kind: z.literal("artboard-point"),
     boardId: z.string().min(1).max(MAX_ANCHOR_TARGET),
-    revisionId: z.string().min(1).max(MAX_ANCHOR_TARGET),
+    revisionId: z.string().min(1).max(MAX_ANCHOR_TARGET).optional(),
+    htmlDigest: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
     selector: z.string().max(MAX_ELEMENT_SELECTOR),
     textHint: z.string().max(MAX_ELEMENT_TEXT_HINT),
     x: ratio,
     y: ratio,
     viewportWidth,
+  })
+  .refine(({ revisionId, htmlDigest }) => (revisionId === undefined) !== (htmlDigest === undefined), {
+    message: "artboard_anchor_needs_identity",
   })
   .refine(({ selector, textHint }) => selector !== "" || textHint !== "", {
     message: "artboard_anchor_needs_locator",

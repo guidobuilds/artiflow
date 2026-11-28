@@ -119,12 +119,14 @@ test("the manifest names the design, the exported revision and every included fr
         name: "Home",
         status: "approved",
         source: { artifactId: SOURCE_ARTIFACT, revisionId: SOURCE_REVISION_ONE, sha256: SOURCE_SHA },
+        htmlSha256: null,
       },
       {
         frameId: "promo",
         name: "Promo",
         status: "exploratory",
         source: { artifactId: SOURCE_ARTIFACT, revisionId: SOURCE_REVISION_TWO, sha256: null },
+        htmlSha256: null,
       },
     ],
   });
@@ -153,7 +155,7 @@ test("the manifest never carries a token, a cookie or another artifact", () => {
     "title",
   ]);
   for (const entry of manifest.frames as Record<string, unknown>[])
-    assert.deepEqual(Object.keys(entry).sort(), ["frameId", "name", "source", "status"]);
+    assert.deepEqual(Object.keys(entry).sort(), ["frameId", "htmlSha256", "name", "source", "status"]);
 });
 
 test("the copy is sealed: no network, no external asset, no editing script", () => {

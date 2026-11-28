@@ -36,7 +36,12 @@ import { refreshArtboardPlan, resolveSceneArtboards } from "../viewer/artboards.
 import { originOf } from "../viewer/artifact.ts";
 import { artboardPickPage } from "../viewer/artboard-pick.ts";
 import { designSystemStyleTag } from "../viewer/overrides-bridge-script.ts";
-import { deliveryManifestOf, renderDeliveryDocument, type DeliveryDocumentInput } from "../viewer/views/delivery.ts";
+import {
+  deliveryManifestOf,
+  deliveryRefusalOf,
+  renderDeliveryDocument,
+  type DeliveryDocumentInput,
+} from "../viewer/views/delivery.ts";
 
 const requireScene = (c: Context, row: DocRow): Response | null =>
   rendersScene(row.kind) ? null : c.json({ error: "wrong_kind" }, 409);
@@ -290,6 +295,7 @@ export function createSceneApp(options: EditingOptions) {
     | { readonly kind: "scene_invalid"; readonly reason: string }
     | { readonly kind: "not_an_artboard"; readonly frameId: string }
     | { readonly kind: "source_unavailable"; readonly frameId: string; readonly reason: string }
+    | { readonly kind: "frame_without_html"; readonly frameId: string }
   > => {
     const opened = await openDraft({ store, storage, artifactId: row.id });
     if (!opened.ok) {
@@ -331,20 +337,19 @@ export function createSceneApp(options: EditingOptions) {
       if (content === undefined) return { kind: "source_unavailable", frameId: frame.id, reason: "forbidden" };
       if (content.kind !== "ready") return { kind: "source_unavailable", frameId: frame.id, reason: content.reason };
     }
-    return {
-      kind: "ok",
-      document: {
-        artifactId: row.id,
-        title: row.title ?? "Design",
-        scene: single,
-        revisionId: row.revisionId as string,
-        revisionNumber: row.revisionNumber,
-        seq: current.seq,
-        artboards,
-        digests,
-      },
-      summary: deliverySummary(single),
+    const document: DeliveryDocumentInput = {
+      artifactId: row.id,
+      title: row.title ?? "Design",
+      scene: single,
+      revisionId: row.revisionId as string,
+      revisionNumber: row.revisionNumber,
+      seq: current.seq,
+      artboards,
+      digests,
     };
+    const refused = deliveryRefusalOf(document);
+    if (refused !== null) return { kind: "frame_without_html", frameId: refused.frameId };
+    return { kind: "ok", document, summary: deliverySummary(single) };
   };
 
   app.get("/api/artifacts/:id/delivery", async (c) => {
@@ -365,6 +370,8 @@ export function createSceneApp(options: EditingOptions) {
       return c.json({ error: "delivery_frame_not_an_artboard", frameId: delivery.frameId }, 409);
     if (delivery.kind === "source_unavailable")
       return c.json({ error: "delivery_source_unavailable", frameId: delivery.frameId, reason: delivery.reason }, 409);
+    if (delivery.kind === "frame_without_html")
+      return c.json({ error: "delivery_frame_without_html", frameId: delivery.frameId }, 409);
     if (c.req.query("format") === "html") {
       const slug =
         (row.title ?? "design")

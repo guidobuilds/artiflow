@@ -53,7 +53,7 @@ export const isDeliveryStatus = (value: unknown): value is DeliveryStatus =>
   typeof value === "string" && (DELIVERY_STATUSES as readonly string[]).includes(value);
 
 export const artboardViewportWidth = (
-  source: ArtboardSource,
+  source: Pick<ArtboardSource, "mode">,
   viewport: ArtboardViewportWidth,
   frameWidth: number,
 ): number => (source.mode === "fixed" ? frameWidth : viewport);

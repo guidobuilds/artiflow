@@ -74,7 +74,7 @@ El artifact que reúne propuestas. Se guarda como una **escena** JSON versionada
 
 - **Canvas**: la vista general donde se acomodan y comparan artboards y notas. No es un objeto persistido aparte: es un modo de ver el Diseño.
 - **Página de diseño**: una sección del mismo Diseño que agrupa artboards y notas (`pages`). No confundir con una **Página HTML**: la página de diseño vive dentro de un Diseño; la Página HTML es un artifact independiente.
-- **Artboard**: una pantalla, variante o recorrido que ocupa un lugar en el canvas. Puede ser una **referencia viva** a una revisión HTML (`source`) o un frame declarativo con nodos. En el lenguaje del producto, «artboard» suele implicar la referencia viva; un frame sin `source` es un frame de composición.
+- **Artboard**: una pantalla, variante o recorrido que ocupa un lugar en el canvas. Puede ser una **referencia viva** a una revisión HTML (`source`, formato v1), un **artboard con HTML inline** (`html` + `mode`, formato v2) o un frame declarativo con nodos. En el lenguaje del producto, «artboard» suele implicar una vista HTML; un frame sin vista es un frame de composición.
 - **Nota**: un nodo de lienzo con semántica. `title` es un título de **varios** artboards (exige al menos dos targets); `note` es un sticky. No aparecen en Focus ni en Play.
 - **Guía**: overlay de columnas, filas o grid para alinear. No cambia la geometría y no aparece en Play.
 
@@ -101,7 +101,7 @@ Un Diseño puede tener varias variantes, y cada variante evoluciona por revision
 - `revisionId`: la revisión **fijada**. Publicar una revisión nueva del origen no cambia el artboard.
 - `mode`: `fixed` conserva el ancho del frame; `fluid` se prueba a 390 o 1280 y reacomoda el contenido.
 
-El HTML del origen nunca se copia dentro del Diseño ni se reescribe. El artboard conserva su enlace autónomo y sus permisos.
+En el formato v1 el HTML del origen nunca se copia dentro del Diseño ni se reescribe, y el artboard conserva el enlace y los permisos de la Página HTML. El formato v2 reemplaza esa referencia por el HTML inline (ver «Formato v2»).
 
 ### Focus y Play
 
@@ -212,6 +212,18 @@ Una escena es el JSON que se guarda como revisión del Diseño. Forma actual (ca
 - Los localizadores aceptados son `#id` sin escapes, un único selector de atributo (`[data-testid="cta"]`) o el texto del elemento. `.cta`, `#a .b` y combinadores se rechazan.
 - Un token referenciado que ya no existe no aplica nada; el campo queda sin valor resuelto.
 - Un `startFrameId` que no está marcado para entrega se rechaza (`invalid_delivery`).
+
+### Formato v2 (lectura, migración y render)
+
+El formato escrito hoy sigue siendo v1 (`formatVersion: 1`). El formato v2 ya se lee, se migra y se renderiza, y será el que se escriba cuando el editor y las rutas se muden.
+
+- `formatVersion: 2` exige `pages` (1–40, ids y nombres válidos): un Diseño nunca queda sin páginas.
+- Un artboard v2 es `{ id, name, x, y, w, h, html, mode }`: `html` es el documento UTF-8 completo (no vacío, hasta 1 MiB por artboard y 8 MiB por escena) y `mode` es `fixed` o `fluid`. No existe `source` en v2: rechazarlo es un error nombrado.
+- `html` y `nodes` son mutuamente exclusivos: un frame con nodos sigue siendo un frame heredado válido dentro de la página.
+- Los overrides usan `htmlDigest` (sha256 hex del HTML) en lugar de `sourceRevisionId`; comparar el digest actual con el guardado decide el estado stale.
+- Un ancla `artboard-point` de un artboard inline identifica la propuesta por `htmlDigest`, no por la revisión de un artifact externo.
+- La entrega manifiesta el `htmlSha256` del HTML inline en lugar del `source`; un frame incluido sin HTML se rechaza con `frame_without_html` y su frame id.
+- `page` sigue siendo opcional en un frame v2: sin `page`, el frame pertenece a la **primera** página. Todo `page` presente debe nombrar una página existente. La migración escribe siempre la página explícita, así que un documento migrado no depende de esa regla.
 
 ---
 
