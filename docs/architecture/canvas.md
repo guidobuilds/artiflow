@@ -521,6 +521,40 @@ sigue siendo la de siempre.
   deck, HTML, Markdown y MCP Apps siguen usando el mismo render: el sistema sólo agrega la declaración
   inerte de variables y estilos ya resueltos en el artboard.
 
+### 2.15 Marcas de entrega y traspaso
+
+Un Diseño no sólo se mira: se entrega. Dos piezas opcionales del scene registran qué se aprueba y con
+qué contexto se traspasa, sin tocar la geometría ni el prototipo:
+
+- **Marca por frame.** Un frame declara `delivery`: `approved` o `exploratory`. Es una decisión de
+  entrega, no del artboard: no cambia el `source` fijado, no viaja al HTML de origen y no la aplica
+  ningún puente. Un frame sin la clave está **sin decidir**, que es distinto de exploratorio: el
+  resumen los cuenta por separado en vez de asumir un valor por defecto.
+- **Traspaso de la escena.** `scene.delivery` declara `startFrameId` —el frame que el revisor abre
+  primero— y `notes`, hasta 2000 caracteres. Esas son las únicas dos claves: una clave desconocida se
+  rechaza con `invalid_delivery` y su `property`, en vez de guardarse como campo ignorado.
+  `startFrameId` tiene que nombrar un frame de la misma escena; si el frame desaparece en un lote y
+  el traspaso lo sigue nombrando, el motor rechaza **el lote completo** con `invalid_delivery` y su
+  `frameId`, así que nunca queda un frame de arranque colgando. `scene_delivery` con `null` borra el
+  traspaso, y un `notes` vacío no se inventa: el resumen lo omite.
+- **Operaciones.** `update_frame` acepta `props.delivery` (`approved`, `exploratory` o `null` para
+  borrar la marca) y `set_scene_delivery` guarda o borra el traspaso completo. Las dos se validan en
+  el mismo motor de operaciones que el resto del scene, así que un valor inválido o un
+  `startFrameId` que no existe rechaza el lote sin escribir nada.
+- **Lectura por MCP.** `scene_outline` agrega `delivery` al frame que declara una marca, y el
+  traspaso (`startFrameId`, `notes`) con el recuento `tally` de aprobados, exploratorios y sin decidir
+  cuando la escena lo declara; `scene_read` repite la marca del frame que se lee. Nada de eso aparece
+  en un documento que no lo usa, así que las respuestas anteriores no cambian de forma. La lectura
+  sigue exigiendo el scope de lectura y la escritura el de escritura: marcar una entrega es editar el
+  Diseño.
+- **Resumen portable.** `deliverySummary` y `deliverySummaryText` arman el traspaso como texto
+  determinista —título, recuento, frame de arranque, notas, una línea por frame con su decisión y la
+  lista de revisiones fijadas— para que el resumen se pueda pegar fuera del producto sin arrastrar la
+  escena completa. Las revisiones se listan una vez aunque varios frames fijen la misma.
+- **Compatibilidad.** Los dos campos son opcionales y se conservan como cualquier campo desconocido:
+  un documento sin `delivery` se valida, se lee y se renderiza igual que antes, y el visor todavía no
+  dibuja la marca.
+
 ## 3. Modelo actual y arquitectura actual
 
 ### 3.1 DER actual
