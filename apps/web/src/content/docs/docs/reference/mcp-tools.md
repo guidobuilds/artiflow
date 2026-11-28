@@ -866,6 +866,13 @@ reach the prototype:
   Focus and Play, and they are never allowed inside a frame. Removing a frame a title explains
   refuses with `invalid_annotation` until the title is retargeted, so the batch never prunes targets
   silently.
+- An **artboard** frame takes an optional `isInteractive` boolean that declares the artboard meant to
+  be used, not only looked at. It is a mark and never a gate: an absent flag reads as `false`, the
+  viewer still offers Play on every artboard, and the flag only drives the `Interactive` mark on the
+  artboard bar. It exists on v2 artboard frames only, so `isInteractive` on a node frame or a value
+  that is not a boolean refuses with `invalid_interactivity` and its `frameId`, and a v1 scene never
+  carries one. Nothing is migrated: `scene_read` answers the flag on the frames that declare it and
+  an absent flag stays absent instead of being written back as `false`.
 - A Design records what a handoff carries: a frame takes an optional `delivery` of `approved` or
   `exploratory`, and the scene takes an optional `delivery` with `startFrameId` — the frame a
   reviewer opens first, which must name a marked frame of the same scene — and `notes`, at most 2000

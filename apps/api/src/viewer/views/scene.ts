@@ -2,6 +2,7 @@ import {
   ARTBOARD_VIEWPORT_WIDTHS,
   TEXT_ALIGNS,
   artboardViewportWidth,
+  frameIsInteractiveOf,
   surfaceLayout,
   type ArtboardSource,
   type ArtboardViewportWidth,
@@ -302,13 +303,19 @@ const renderViewportControls = (frame: SceneFrame, active: ArtboardViewportWidth
       `<button type="button" class="scene-artboard-width" data-artboard-width="${num(width)}" aria-pressed="${width === active ? "true" : "false"}">${num(width)}</button>`,
   ).join("")}<span class="scene-artboard-mode">Fluid</span>${renderBarActions(frame, view)}</span>`;
 
+const interactiveMarkOf = (frame: SceneFrame): string =>
+  frameIsInteractiveOf(frame)
+    ? '<span class="scene-artboard-mode scene-artboard-interactive" data-artboard-interactive="true">Interactive</span>'
+    : "";
+
 const renderBarActions = (frame: SceneFrame, view: SceneRenderView): string => {
   if (view.kind === "play") return "";
+  const mark = interactiveMarkOf(frame);
   const enter =
     view.kind === "canvas"
       ? `<button type="button" class="scene-artboard-enter" data-scene-enter="focus" data-scene-target="${escapeAttribute(frame.id)}">Focus</button><button type="button" class="scene-artboard-enter" data-scene-enter="play" data-scene-target="${escapeAttribute(frame.id)}">Play</button>`
       : "";
-  return `${enter}<button type="button" class="scene-artboard-back" data-scene-exit="true">Back to canvas</button>`;
+  return `${mark}${enter}<button type="button" class="scene-artboard-back" data-scene-exit="true">Back to canvas</button>`;
 };
 
 const artboardWidthOf = (

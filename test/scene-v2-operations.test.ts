@@ -6,6 +6,8 @@ import {
   SCENE_MAX_ARTBOARD_HTML_BYTES,
   SCENE_MAX_TOTAL_HTML_BYTES,
   canonicalScene,
+  frameIsInteractiveOf,
+  readScene,
   type ArtboardMode,
   type Scene,
   type SceneArtboardFrame,
@@ -94,6 +96,32 @@ test("an inline artboard edits its html and mode and moves between pages", () =>
   assert.equal(frame.html, HTML_B);
   assert.equal(frame.mode, "fixed");
   assert.equal(frame.page, "page-2");
+});
+
+test("isInteractive travels through add_frame, update_frame and the canonical round trip", () => {
+  const added = apply(v2Scene(), [
+    { op: "add_frame", frame: { ...artboard("c", HTML_B), isInteractive: true } as never },
+  ]);
+  const flagged = added.scene.frames.find((entry) => entry.id === "c") as SceneArtboardFrame;
+  assert.equal(frameIsInteractiveOf(flagged), true);
+  const unflagged = apply(added.scene, [{ op: "update_frame", id: "c", props: { isInteractive: false } }]);
+  const cleared = unflagged.scene.frames.find((entry) => entry.id === "c") as SceneArtboardFrame;
+  assert.equal(frameIsInteractiveOf(cleared), false);
+  const untouched = unflagged.scene.frames.find((entry) => entry.id === "a") as SceneArtboardFrame;
+  assert.equal("isInteractive" in untouched, false, "another frame keeps no flag it never had");
+  const canonical = canonicalScene(unflagged.scene);
+  const reparsed = readScene(canonical, { acceptV2: true });
+  if (!reparsed.ok || reparsed.value.version !== 2) throw new Error("unreachable");
+  assert.equal(canonicalScene(reparsed.value.scene), canonical);
+  const roundTripped = reparsed.value.scene.frames.find((entry) => entry.id === "c") as SceneArtboardFrame;
+  assert.equal(frameIsInteractiveOf(roundTripped), false);
+});
+
+test("a non-boolean isInteractive is refused by the scene engine", () => {
+  assert.equal(
+    refused(v2Scene(), [{ op: "update_frame", id: "a", props: { isInteractive: "yes" } }]).reason,
+    "invalid_interactivity",
+  );
 });
 
 test("html on a v1 scene is refused as a legacy format", () => {

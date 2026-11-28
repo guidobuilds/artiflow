@@ -96,6 +96,7 @@ const sceneFrame = z.looseObject({
   page: sceneId.optional(),
   locked: z.boolean().optional(),
   delivery: sceneDeliveryStatus.optional(),
+  isInteractive: z.boolean().optional(),
 });
 const sceneDocument = z.looseObject({
   formatVersion: z.number().int().min(1),
@@ -115,6 +116,7 @@ const sceneFramePatch = z.looseObject({
   page: sceneId.nullable().optional(),
   locked: z.boolean().optional(),
   delivery: sceneDeliveryStatus.nullable().optional(),
+  isInteractive: z.boolean().optional(),
 });
 const sceneNodePatch = z.looseObject({
   x: z.number().optional(),

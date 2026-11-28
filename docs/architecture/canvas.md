@@ -1734,6 +1734,60 @@ Piezas: `packages/domain/src/interior-protocol.ts` (roles, lista blanca, caminos
 validación de mensajes), `apps/api/src/viewer/interior-bridge-script.ts` (el puente),
 `packages/domain/src/artboard-serialize.ts` (tokenizador, escritura, identidad).
 
+### 16.3 Play e `isInteractive`: la marca, no la puerta
+
+**El problema.** Hay dos modelos vivos para decir "este artboard se usa, no solo se mira".
+
+| Modelo                   | Cómo lo expresa                                                               | Consecuencia                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Artiflow, hoy            | El wrapper del viewer ofrece **Play siempre**, en todo artboard fijo o fluido | Nadie pierde la vista viva; el sistema no registra qué artboard es interactivo               |
+| Claude, `is_interactive` | Un flag en la especificación del lienzo                                       | La intención viaja con el documento y el consumidor puede distinguir estático de interactivo |
+
+**La decisión: adoptar el flag como marca del modelo v2, no como puerta.** Un frame artboard
+acepta `isInteractive` (camelCase, booleano, **opcional**). Ausente equivale a `false` y el
+ausente no se escribe: el motor nunca materializa un `false` que el autor no declaró. El flag
+**no** habilita ni quita Play: el viewer sigue ofreciendo Play en todo artboard, y lo único que
+cambia en la interfaz es la marca `Interactive` en la barra del artboard cuando el flag es
+explícitamente `true`. Es lo más fiel a los dos modelos a la vez: la vista viva sigue siendo un
+derecho del revisor, y la intención del autor queda legible para el resto del sistema.
+
+**Por qué así.**
+
+- _A favor de adoptar el flag_: es la única señal machine-readable de "esto se usa"; sin él, el
+  delivery y el export no pueden distinguir una propuesta interactiva de una lámina de referencia,
+  y el nombre coincide con la especificación de Claude, así que un cliente MCP que ya la conoce no
+  tiene que aprender otro vocabulario.
+- _A favor de no convertirlo en puerta_: atar Play al flag rompe el camino que ya existe (cualquier
+  artboard se puede probar), y un flag olvidado dejaría al revisor sin poder abrir la propuesta que
+  vino a ver. Un flag que esconde funcionalidad es un flag que puede dejarte afuera.
+- _En contra de adoptar el flag_: agrega una segunda fuente de verdad junto al botón del wrapper, y
+  por eso el alcance se fija acá como marca y no como comportamiento: mientras el flag no decida
+  nada de la vista, las dos fuentes no pueden contradecirse.
+
+**Reglas del modelo.**
+
+- `isInteractive` existe **solo** en frames artboard de un documento v2. Un frame con `nodes` que
+  lo declara, o un valor que no es booleano, se rechaza con `invalid_interactivity` y su `frameId`.
+- Un documento v1 no lo lleva y no cambia: la validación v1 no se toca, y `frameIsInteractiveOf`
+  devuelve `false` para cualquier frame v1.
+- Sin migración: al ser opcional y no alterar el comportamiento de la escena, los lienzos v1 y v2
+  existentes siguen leyéndose igual, y un documento sin el flag conserva exactamente sus bytes
+  canónicos.
+- Round-trip: el flag viaja por `add_frame`, `update_frame` y `replace_scene`, y sobrevive la
+  serialización canónica ida y vuelta sin ganar ni perder el campo (tests `scene-v2`,
+  `scene-v2-operations`, `scene-v2-mcp`).
+
+**Lo que queda deliberadamente afuera de este corte.** El manifiesto de delivery
+(`GET /api/artifacts/:id/delivery`, sección de delivery del handoff) todavía no usa el flag para su
+"Enable": tocar ese pipeline es un cambio de contrato de entrega y merece su propio corte, con su
+propio test de export. Tampoco hay toggle en el editor del dashboard: el flag se escribe por MCP
+(`add_frame`/`update_frame`/`replace_scene`) y el editor lo preserva porque reconstruye desde la
+escena. Queda como follow-up explícito, no como deuda silenciosa.
+
+Piezas: `packages/domain/src/scene.ts` (`isInteractive`, `frameIsInteractiveOf`,
+`validateSceneV2`), `packages/mcp-server/src/scene-tools.ts` (esquema de `add_frame` y
+`update_frame`), `apps/api/src/viewer/views/scene.ts` (la marca en la barra).
+
 ## 17. Glosario
 
 - **Artefacto** — el objeto con dueño. Tiene un tipo y una revisión publicada.

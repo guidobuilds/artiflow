@@ -116,6 +116,19 @@ test("focus and play keep working with inline artboards", () => {
   assert.equal(frameTag(play, "a").includes("scene-artboard-frame"), true);
 });
 
+test("an interactive artboard carries the mark and Play stays available for every artboard", () => {
+  const base = inlineScene();
+  const flagged = inlineScene({
+    frames: base.frames.map((frame) => (frame.id === "a" ? { ...frame, isInteractive: true } : frame)),
+  });
+  const flaggedTag = frameTag(renderSceneDocument(flagged, "a"), "a");
+  assert.match(flaggedTag, /data-artboard-interactive="true"/);
+  assert.match(flaggedTag, /data-scene-enter="play"/, "the flag never takes Play away");
+  const plainTag = frameTag(renderSceneDocument(inlineScene(), "a"), "a");
+  assert.equal(plainTag.includes("data-artboard-interactive"), false);
+  assert.match(plainTag, /data-scene-enter="play"/, "an artboard without the flag still plays");
+});
+
 test("a deep link for an inline artboard addresses the frame, not another artifact", () => {
   const href = sceneViewHref("/artifact/design-1", {
     view: "focus",
