@@ -1537,6 +1537,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
           <ArtboardOverrideEditor
             designId={initial.artifactId}
             frame={frame}
+            system={scene.system}
             disabled={readOnly}
             onAdd={(target) =>
               commitOverrides(addFrameOverride(session.current?.state.scene ?? scene, frame.id, target))
