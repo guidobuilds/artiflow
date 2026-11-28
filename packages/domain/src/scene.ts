@@ -149,6 +149,7 @@ export type SceneArtboardFrame = {
   locked?: boolean;
   overrides?: SceneArtboardOverrides;
   delivery?: DeliveryStatus;
+  isInteractive?: boolean;
 } & SceneUnknowns;
 
 export type SceneV2NodeFrame = {
@@ -199,6 +200,9 @@ export const frameArtboardModeOf = (frame: SceneAnyFrame): ArtboardMode | null =
   return (frame as SceneFrame).source?.mode ?? null;
 };
 
+export const frameIsInteractiveOf = (frame: SceneAnyFrame | undefined): boolean =>
+  frame !== undefined && (frame as SceneArtboardFrame).isInteractive === true;
+
 export type SceneReadOptions = { readonly acceptV2: true };
 
 export type SceneRefusalReason =
@@ -229,6 +233,7 @@ export type SceneRefusalReason =
   | "invalid_override"
   | "invalid_system"
   | "invalid_delivery"
+  | "invalid_interactivity"
   | "delivery_start_frame_unmarked";
 
 export type SceneRefusalDetail = {
@@ -658,6 +663,11 @@ export function validateSceneV2(input: unknown): SceneResult<SceneV2> {
       return refusal("malformed_scene", `${at}.locked`);
     if (frame.delivery !== undefined && !isDeliveryStatus(frame.delivery))
       return refusal("invalid_delivery", `${at}.delivery`, { property: "delivery", frameId: frame.id });
+    if (frame.isInteractive !== undefined && typeof frame.isInteractive !== "boolean")
+      return refusal("invalid_interactivity", `${at}.isInteractive`, {
+        property: "isInteractive",
+        frameId: frame.id,
+      });
     frameMarks.set(frame.id, isDeliveryStatus(frame.delivery) ? frame.delivery : undefined);
     for (const key of GEOMETRY_KEYS) if (!finite(frame[key])) return refusal("non_finite_number", `${at}.${key}`);
     if ((frame.w as number) <= 0 || (frame.h as number) <= 0)
@@ -674,6 +684,11 @@ export function validateSceneV2(input: unknown): SceneResult<SceneV2> {
     }
     if ("mode" in frame)
       return refusal("invalid_artboard_mode", `${at}.mode`, { frameId: frame.id as string, property: "mode" });
+    if ("isInteractive" in frame)
+      return refusal("invalid_interactivity", `${at}.isInteractive`, {
+        property: "isInteractive",
+        frameId: frame.id as string,
+      });
     if (frame.overrides !== undefined)
       return refusal("invalid_override", `${at}.overrides`, {
         property: "overrides",

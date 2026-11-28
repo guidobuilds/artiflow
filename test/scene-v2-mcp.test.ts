@@ -242,3 +242,38 @@ test("scene_apply accepts inline html, mode and a v2 scene payload", () => {
   });
   assert.equal(legacy.success, true);
 });
+
+test("scene_apply takes isInteractive on an artboard frame and refuses a non-boolean", () => {
+  const flagged = sceneApplyInput.safeParse({
+    artifactId: ARTIFACT,
+    baseSeq: 4,
+    idempotencyKey: "i1",
+    ops: [
+      {
+        op: "add_frame",
+        frame: { id: "c", name: "C", x: 0, y: 0, w: 390, h: 640, html: HTML, mode: "fixed", isInteractive: true },
+      },
+      { op: "update_frame", id: "c", props: { isInteractive: false } },
+    ],
+  });
+  assert.equal(flagged.success, true, flagged.success ? "" : flagged.error.message);
+  const replaced = sceneApplyInput.safeParse({
+    artifactId: ARTIFACT,
+    baseSeq: 4,
+    idempotencyKey: "i2",
+    ops: [{ op: "replace_scene", scene: v2Scene() }],
+  });
+  assert.equal(replaced.success, true);
+  const nonBoolean = sceneApplyInput.safeParse({
+    artifactId: ARTIFACT,
+    baseSeq: 4,
+    idempotencyKey: "i3",
+    ops: [
+      {
+        op: "add_frame",
+        frame: { id: "c", name: "C", x: 0, y: 0, w: 390, h: 640, html: HTML, mode: "fixed", isInteractive: "yes" },
+      },
+    ],
+  });
+  assert.equal(nonBoolean.success, false);
+});

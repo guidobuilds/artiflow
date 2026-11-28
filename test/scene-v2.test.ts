@@ -8,6 +8,7 @@ import {
   SCENE_MAX_PAGES,
   SCENE_MAX_TOTAL_HTML_BYTES,
   canonicalScene,
+  frameIsInteractiveOf,
   readScene,
   validateScene,
   validateSceneV2,
@@ -82,6 +83,13 @@ const refused = (input: unknown): string => {
   return result.reason;
 };
 
+const frameAt = (scene: SceneV2, index: number): SceneArtboardFrame => {
+  const frame = scene.frames[index];
+  assert.notEqual(frame, undefined);
+  if (frame === undefined || !("html" in frame)) throw new Error("unreachable");
+  return frame as SceneArtboardFrame;
+};
+
 const legacy = (): Record<string, unknown> => ({
   formatVersion: SCENE_V1,
   frames: [
@@ -122,6 +130,40 @@ test("v2 canonical bytes do not depend on key order and survive a round trip", (
   assert.equal(reparsed.ok, true, reparsed.ok ? "" : `${reparsed.reason} at ${reparsed.path}`);
   if (!reparsed.ok || reparsed.value.version !== 2) throw new Error("unreachable");
   assert.equal(canonicalScene(reparsed.value.scene), canonical);
+});
+
+test("isInteractive survives a canonical round trip and an absent flag is never written as false", () => {
+  const flagged = accepted({
+    formatVersion: SCENE_V2,
+    pages: [{ id: "page-1", name: "One" }],
+    frames: [
+      artboard("a", { page: "page-1", isInteractive: true }),
+      artboard("b", { page: "page-1", x: 430, html: CHECKOUT, isInteractive: false }),
+      artboard("c", { page: "page-1", x: 860 }),
+    ],
+  });
+  assert.equal(frameIsInteractiveOf(frameAt(flagged, 0)), true);
+  assert.equal(frameIsInteractiveOf(frameAt(flagged, 1)), false);
+  assert.equal(frameIsInteractiveOf(frameAt(flagged, 2)), false);
+  assert.equal("isInteractive" in frameAt(flagged, 2), false, "the default is absence, not a stored false");
+  const canonical = canonicalScene(flagged);
+  const reparsed = readScene(canonical, { acceptV2: true });
+  assert.equal(reparsed.ok, true, reparsed.ok ? "" : `${reparsed.reason} at ${reparsed.path}`);
+  if (!reparsed.ok || reparsed.value.version !== 2) throw new Error("unreachable");
+  assert.equal(canonicalScene(reparsed.value.scene), canonical);
+  assert.equal(frameIsInteractiveOf(frameAt(reparsed.value.scene, 0)), true);
+  assert.equal(frameIsInteractiveOf(frameAt(reparsed.value.scene, 1)), false);
+  assert.equal("isInteractive" in frameAt(reparsed.value.scene, 2), false);
+});
+
+test("a v1 frame is never interactive, because the flag only exists on v2 artboards", () => {
+  const validated = validateScene(legacy());
+  assert.equal(validated.ok, true, validated.ok ? "" : `${validated.reason} at ${validated.path}`);
+  if (!validated.ok) throw new Error("unreachable");
+  const frame = validated.value.frames[0];
+  assert.notEqual(frame, undefined);
+  if (frame === undefined) throw new Error("unreachable");
+  assert.equal(frameIsInteractiveOf(frame), false);
 });
 
 test("artboard html keeps its exact bytes, including newlines and non-ascii text", () => {
@@ -200,6 +242,27 @@ const withMalformedDigest = (): Record<string, unknown> => ({
   frames: [artboard("a", { overrides: { htmlDigest: DIGEST.toUpperCase(), entries: [] } })],
 });
 
+const withNonBooleanInteractive = (): Record<string, unknown> => ({
+  ...document(),
+  frames: [artboard("a", { isInteractive: "yes" })],
+});
+
+const withInteractiveNodeFrame = (): Record<string, unknown> => ({
+  ...document(),
+  frames: [
+    {
+      id: "a",
+      name: "Legacy",
+      x: 0,
+      y: 0,
+      w: 390,
+      h: 640,
+      nodes: [{ id: "n1", type: "rect", x: 0, y: 0, w: 10, h: 10, fill: "#fff" }],
+      isInteractive: true,
+    },
+  ],
+});
+
 const withNodeFrameOverrides = (): Record<string, unknown> => ({
   ...document(),
   frames: [
@@ -243,6 +306,8 @@ const REFUSALS: readonly [string, () => Record<string, unknown>, string][] = [
   ["an artboard without a mode", withMissingMode, "invalid_artboard_mode"],
   ["an uppercase html digest", withMalformedDigest, "invalid_html_digest"],
   ["overrides on a node frame", withNodeFrameOverrides, "invalid_override"],
+  ["a non-boolean isInteractive", withNonBooleanInteractive, "invalid_interactivity"],
+  ["isInteractive on a node frame", withInteractiveNodeFrame, "invalid_interactivity"],
   ["a canvas note on a missing page", withNoteOnMissingPage, "unknown_page"],
   [`${SCENE_MAX_PAGES + 1} pages`, withTooManyPages, "page_limit"],
 ];
