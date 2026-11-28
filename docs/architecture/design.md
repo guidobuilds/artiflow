@@ -226,6 +226,7 @@ El formato escrito hoy sigue siendo v1 (`formatVersion: 1`). El formato v2 ya se
 - `page` sigue siendo opcional en un frame v2: sin `page`, el frame pertenece a la **primera** página. Todo `page` presente debe nombrar una página existente. La migración escribe siempre la página explícita, así que un documento migrado no depende de esa regla.
 - El motor de escena ya opera v2: `add_frame` y `update_frame` aceptan `html` y `mode`, `props.page` mueve un artboard entre páginas, `apply_component` y los overrides usan el `htmlDigest`, `remove_page` rechaza la última página de un v2 (`last_page`) y escribir `html` sobre un documento v1 se rechaza con `legacy_format`. El formato que produce una escritura normal sigue siendo v1.
 - `scene_read` no entrega el HTML completo por defecto: devuelve `mode`, `htmlSha256` y `htmlBytes`, y el HTML sólo cuando entra en la ventana de lectura o con `includeHtml`. `scene_outline` informa `htmlBytes` por artboard inline.
+- Ya no existe la ruta de refresh de source ni el chip de revisión fijada con «Update to latest revision»: el picker de un artboard inline sirve su HTML desde el borrador y un artboard v1 sigue resolviendo su `source` como lectura heredada.
 
 ---
 

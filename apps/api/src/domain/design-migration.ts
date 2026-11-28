@@ -6,6 +6,7 @@ import { rendersScene } from "@artiflow/domain/kinds";
 import {
   SCENE_MAX_ARTBOARD_HTML_BYTES,
   canonicalScene,
+  frameSourceOf,
   type ArtboardSource,
   type Scene,
   type SceneRefusalReason,
@@ -18,7 +19,7 @@ import { MAX_ARTIFACT_BYTES, artifactRevisions } from "../adapters/postgres/db/a
 import { commentDocument } from "../adapters/postgres/comments-repo.ts";
 import type { Storage } from "../adapters/storage/client.ts";
 import { getRevisionBytes } from "../adapters/storage/s3.ts";
-import { openDraft, type DocumentStore } from "./documents/service.ts";
+import { openDraft, type DocumentStore, type SceneUpgrade } from "./documents/service.ts";
 
 export const ARTBOARD_SOURCE_REFUSALS = [
   "source_not_readable",
@@ -130,6 +131,50 @@ export type MigrateDesignDraftInput = {
 
 export const sha256Hex = (html: string): string => createHash("sha256").update(html, "utf8").digest("hex");
 
+export type SceneMigrationOutcome =
+  | { readonly ok: true; readonly scene: SceneV2 }
+  | { readonly ok: false; readonly reason: string; readonly frameId?: string };
+
+export type DesignSceneMigrator = (scene: Scene) => Promise<SceneMigrationOutcome>;
+
+export const designSceneMigratorOf = (input: {
+  db: AppDb;
+  storage: Storage;
+  userId: string;
+  htmlDigest?: SceneHtmlDigest;
+}): DesignSceneMigrator => {
+  const reader = pinnedArtboardHtmlReader({ db: input.db, storage: input.storage, userId: input.userId });
+  return async (scene) => {
+    const html = new Map<string, string>();
+    for (const frame of scene.frames) {
+      const source = frameSourceOf(frame);
+      if (source === null) continue;
+      const read = await reader(source, frame.id);
+      if (!read.ok) return { ok: false, reason: read.reason, frameId: frame.id };
+      html.set(frame.id, read.html);
+    }
+    const migrated = migrateScene(scene, {
+      readArtboardHtml: (_source, frameId) => html.get(frameId) ?? null,
+      htmlDigest: input.htmlDigest ?? sha256Hex,
+    });
+    return migrated.ok
+      ? { ok: true, scene: migrated.value }
+      : { ok: false, reason: migrated.reason, frameId: migrated.detail.frameId };
+  };
+};
+
+export const sceneUpgradeOf = (input: {
+  db: AppDb;
+  storage: Storage;
+  userId: string;
+  authorKind?: "person" | "agent";
+  htmlDigest?: SceneHtmlDigest;
+}): SceneUpgrade => ({
+  migrate: designSceneMigratorOf(input),
+  authorKind: input.authorKind ?? "person",
+  authorId: input.userId,
+});
+
 export async function migrateDesignDraft(input: MigrateDesignDraftInput): Promise<DesignMigrationResult> {
   const opened = await openDraft({
     store: input.store,
@@ -147,8 +192,8 @@ export async function migrateDesignDraft(input: MigrateDesignDraftInput): Promis
 
   const html = new Map<string, string>();
   for (const frame of draft.scene.frames) {
-    const source = frame.source;
-    if (source === undefined) continue;
+    const source = frameSourceOf(frame);
+    if (source === null) continue;
     const read = await input.reader(source, frame.id);
     if (!read.ok) return { ok: false, reason: read.reason, frameId: frame.id };
     html.set(frame.id, read.html);

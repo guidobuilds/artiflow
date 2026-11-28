@@ -38,7 +38,7 @@ import {
   sceneAnchorIsOrphaned,
   sceneAnchorRefusal,
 } from "@artiflow/domain/comment-anchors";
-import type { Scene } from "@artiflow/domain/scene";
+import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 import { drizzleDocumentStore, openDraft, type DocumentStore } from "../domain/documents/service.ts";
 import { artboardIdentitiesOf } from "../viewer/render-scene.ts";
 
@@ -60,7 +60,7 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
   const db = database.db;
   const documents = documentStore ?? drizzleDocumentStore(database);
   const app = new Hono();
-  const currentScene = async (artifactId: string): Promise<Scene | null> => {
+  const currentScene = async (artifactId: string): Promise<Scene | SceneV2 | null> => {
     const opened = await openDraft({ store: documents, storage, artifactId });
     return opened.ok ? opened.value.scene : null;
   };

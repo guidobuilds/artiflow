@@ -31,7 +31,9 @@ import {
   sceneBlockIndex,
   sceneBytes,
   validateScene,
+  validateSceneV2,
   type Scene,
+  type SceneV2,
 } from "@artiflow/domain/scene";
 import {
   applySceneOperations,
@@ -57,12 +59,13 @@ export type DocumentFailure = {
   reason: string;
   currentSeq?: number;
   opIndex?: number;
+  frameId?: string;
 };
 export type DocumentResult<T> = { ok: true; value: T } | DocumentFailure;
 
 export type DocumentOperationsBatch = DocumentOperation[] | SceneOperation[];
 export type DraftTextContent = { formatVersion: number; text: string };
-export type DraftSceneContent = { formatVersion: number; scene: Scene };
+export type DraftSceneContent = { formatVersion: number; scene: Scene | SceneV2 };
 export type DocumentDraftContent = DraftTextContent | DraftSceneContent;
 
 export type ArtifactDocumentState = {
@@ -141,8 +144,15 @@ export type OpenedDraft = {
   formatVersion: number;
   kind: string;
   text: string;
-  scene: Scene | null;
+  scene: Scene | SceneV2 | null;
 };
+
+export type SceneUpgrade = {
+  migrate: (scene: Scene) => Promise<{ ok: true; scene: SceneV2 } | { ok: false; reason: string; frameId?: string }>;
+  authorKind: DocumentAuthorKind;
+  authorId: string;
+};
+
 export type SnapshotAtSeq = {
   seqTo: number;
   storageKey: string;
@@ -175,7 +185,13 @@ export type FreezeOutcome = {
   sizeBytes: number | null;
 };
 
-export type OpenDraftInput = { store: DocumentStore; storage: Storage; artifactId: string; now?: Date };
+export type OpenDraftInput = {
+  store: DocumentStore;
+  storage: Storage;
+  artifactId: string;
+  now?: Date;
+  upgrade?: SceneUpgrade;
+};
 
 export type ApplyOperationsInput = OpenDraftInput & {
   authorKind: DocumentAuthorKind;
@@ -267,13 +283,18 @@ const openedOf = (artifactId: string, seq: number, kind: string, content: Docume
       }
     : { artifactId, seq, formatVersion: content.formatVersion, kind, text: content.text, scene: null };
 
+const sceneContentOf = (value: unknown): DocumentResult<Scene | SceneV2> => {
+  const checked = isRecord(value) && value.formatVersion === 2 ? validateSceneV2(value) : validateScene(value);
+  return checked.ok ? ok(checked.value) : fail("error", "draft_state_invalid");
+};
+
 const draftContentOf = (record: DraftRecord): DocumentResult<DocumentDraftContent> => {
   const state = record.state;
   if (!isRecord(state)) return fail("error", "draft_state_invalid");
   if ("scene" in state) {
-    const checked = validateScene(state.scene);
-    if (!checked.ok) return fail("error", "draft_state_invalid");
-    return ok({ formatVersion: record.formatVersion, scene: checked.value });
+    const scene = sceneContentOf(state.scene);
+    if (!scene.ok) return scene;
+    return ok({ formatVersion: record.formatVersion, scene: scene.value });
   }
   if (typeof state.text !== "string") return fail("error", "draft_state_invalid");
   return ok({ formatVersion: record.formatVersion, text: state.text });
@@ -299,9 +320,9 @@ async function materialise(input: {
     if (!decoded.ok) return fail("error", "snapshot_is_not_valid_utf8");
     const formatVersion = artifact.latestSnapshot.formatVersion;
     if (rendersScene(kind)) {
-      const parsed = readScene(decoded.text);
+      const parsed = readScene(decoded.text, { acceptV2: true });
       if (!parsed.ok) return fail("error", "snapshot_is_not_valid_scene");
-      content = { formatVersion, scene: parsed.value };
+      content = { formatVersion, scene: parsed.value.scene };
     } else {
       content = { formatVersion, text: decoded.text };
     }
@@ -579,7 +600,7 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
 const replaceWholeDocument = (formatVersion: number, text: string) =>
   applyDocumentOperations({ formatVersion, text: "" }, [{ op: "replace_document", text }]);
 
-const replaceWholeScene = (scene: Scene, replacement: Scene) =>
+const replaceWholeScene = (scene: Scene | SceneV2, replacement: Scene | SceneV2) =>
   applySceneOperations(scene, [{ op: "replace_scene", scene: replacement }]);
 
 const restored = (input: {
@@ -686,7 +707,7 @@ async function restoreScene(
   const { store, storage, artifactId, authorKind, authorId, idempotencyKey } = input;
   const pinned = input.scene;
   if (pinned === undefined) return fail("validation", "scene_required");
-  const checked = validateScene(pinned);
+  const checked = isRecord(pinned) && pinned.formatVersion === 2 ? validateSceneV2(pinned) : validateScene(pinned);
   if (!checked.ok) return fail("validation", "scene_invalid");
   const now = input.now ?? new Date();
   const opened = await openDraft({ store, storage, artifactId, now });

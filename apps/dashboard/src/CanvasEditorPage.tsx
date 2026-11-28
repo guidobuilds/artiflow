@@ -16,7 +16,7 @@ import { TextLink } from "@/components/ui/text-link.tsx";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import DeleteModal from "./DeleteModal.tsx";
 import { DesignSystemPanel } from "./design-system-panel.tsx";
-import { ArtboardCard, ArtboardOverrideEditor, ArtboardUpdateAction } from "./artboard-frame.tsx";
+import { ArtboardCard, ArtboardOverrideEditor } from "./artboard-frame.tsx";
 import ShareModal from "./ShareModal.tsx";
 import { invalidateLibrary, libraryOwnedQuery } from "./query/library.ts";
 import {
@@ -1429,9 +1429,6 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                             {entry.w}×{entry.h}
                           </span>
                         </button>
-                        {entry.source === undefined ? null : (
-                          <ArtboardUpdateAction designId={initial.artifactId} frame={entry} disabled={readOnly} />
-                        )}
                         {current ? (
                           <div role="group" aria-label="Layers" className="canvas-layers-list">
                             {layerRowList.length === 0 ? (
