@@ -9,6 +9,7 @@ import {
   isStyleColorValue,
   isStyleFontSizeValue,
   isStyleSpacingValue,
+  isStyleTokenRef,
   isTokenKind,
   targetFits,
   tokenValueIssueOf,
@@ -25,6 +26,7 @@ import {
   baseOverridesOf,
   setFrameOverrides,
   type SceneFrameOverrides,
+  type SceneOverride,
 } from "./scene-overrides.ts";
 import type { Scene, SceneFrame, SceneRefusal, SceneRefusalDetail } from "./scene.ts";
 
@@ -69,6 +71,16 @@ export type ComponentUsage = {
 };
 
 export type DanglingComponentRef = { frameId: string; frameName: string; componentId: string };
+
+export type TokenStyleKey = "color" | "fontSize" | "spacing";
+
+export type DanglingTokenRef = {
+  token: string;
+  styleKey: TokenStyleKey;
+} & (
+  | { where: "frame"; frameId: string; frameName: string; key: string }
+  | { where: "component"; componentId: string; componentName: string }
+);
 
 export type ComponentUsageReport = {
   components: ComponentUsage[];
@@ -258,6 +270,40 @@ export const componentUsageOf = (scene: Pick<Scene, "system" | "frames">): Compo
   return { components, dangling };
 };
 
+export const danglingTokenRefsOf = (scene: Scene): DanglingTokenRef[] => {
+  const known = new Set(designTokensOf(scene.system).map((token) => token.id));
+  const refsOf = (style: SceneOverrideStyle | undefined): { token: string; styleKey: TokenStyleKey }[] => {
+    if (style === undefined) return [];
+    return TOKEN_STYLE_KEYS.flatMap((styleKey) => {
+      const value = style[styleKey];
+      return isStyleTokenRef(value) && !known.has(value.token.trim()) ? [{ token: value.token.trim(), styleKey }] : [];
+    });
+  };
+  return [
+    ...scene.frames.flatMap((frame) =>
+      (frame.overrides?.entries ?? []).flatMap((entry) =>
+        refsOf(entry.style).map((ref) => ({
+          where: "frame" as const,
+          frameId: frame.id,
+          frameName: frame.name,
+          key: entry.key,
+          ...ref,
+        })),
+      ),
+    ),
+    ...designComponentsOf(scene.system).flatMap((component) =>
+      component.entries.flatMap((entry) =>
+        refsOf(entry.style).map((ref) => ({
+          where: "component" as const,
+          componentId: component.id,
+          componentName: component.name,
+          ...ref,
+        })),
+      ),
+    ),
+  ];
+};
+
 const withSystem = (scene: Scene, system: DesignSystem | null): Scene => {
   if (system === null || (system.tokens.length === 0 && system.components.length === 0)) {
     if (scene.system === undefined) return scene;
@@ -317,10 +363,63 @@ export const updateDesignToken = (scene: Scene, id: string, patch: DesignTokenPa
   });
 };
 
+export const TOKEN_STYLE_KEYS = ["color", "fontSize", "spacing"] as const;
+
+const referencesToken = (value: unknown, id: string): boolean => isStyleTokenRef(value) && value.token.trim() === id;
+
+const styleWithoutTokenRef = (style: SceneOverrideStyle, id: string): SceneOverrideStyle | null => {
+  let changed = false;
+  const next: SceneOverrideStyle = { ...style };
+  if (referencesToken(style.color, id)) {
+    delete next.color;
+    changed = true;
+  }
+  if (referencesToken(style.fontSize, id)) {
+    delete next.fontSize;
+    changed = true;
+  }
+  if (referencesToken(style.spacing, id)) {
+    delete next.spacing;
+    changed = true;
+  }
+  return changed ? next : null;
+};
+
+const stripTokenRefFromFrame = (scene: Scene, frameId: string, id: string): Scene => {
+  const frame = scene.frames.find((candidate) => candidate.id === frameId);
+  if (frame === undefined || frame.overrides === undefined) return scene;
+  const entries = frame.overrides.entries.map((entry) => {
+    const style = entry.style === undefined ? null : styleWithoutTokenRef(entry.style, id);
+    if (style === null) return entry;
+    const next: SceneOverride = { ...entry };
+    if (Object.keys(style).length === 0) delete next.style;
+    else next.style = style;
+    return next;
+  });
+  if (entries.every((entry, index) => entry === frame.overrides?.entries[index])) return scene;
+  return setFrameOverrides(scene, frameId, { ...frame.overrides, entries });
+};
+
 export const removeDesignToken = (scene: Scene, id: string): Scene => {
   const system = systemOf(scene);
   if (!system.tokens.some((entry) => entry.id === id)) return scene;
-  return withSystem(scene, { ...system, tokens: system.tokens.filter((entry) => entry.id !== id) });
+  const components = system.components.map((component) => {
+    const entries = component.entries.map((entry) => {
+      const style = entry.style === undefined ? null : styleWithoutTokenRef(entry.style, id);
+      if (style === null) return entry;
+      const next: DesignComponentEntry = { selector: entry.selector, textHint: entry.textHint };
+      if (entry.text !== undefined) next.text = entry.text;
+      if (Object.keys(style).length > 0) next.style = style;
+      return next;
+    });
+    return entries.some((entry, index) => entry !== component.entries[index]) ? { ...component, entries } : component;
+  });
+  const cleared = withSystem(scene, {
+    ...system,
+    tokens: system.tokens.filter((entry) => entry.id !== id),
+    components,
+  });
+  return cleared.frames.reduce((next, frame) => stripTokenRefFromFrame(next, frame.id, id), cleared);
 };
 
 export const addDesignComponent = (scene: Scene, component: DesignComponent): Scene => {

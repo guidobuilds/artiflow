@@ -485,8 +485,12 @@ sigue siendo la de siempre.
   sus revisiones nunca se reescriben.
 - **Referencia a un token.** Dentro de un estilo, un valor puede ser literal (`#ff6a2b`, `18`, `4`) o
   `{ "token": "primary" }`. La escena guarda la referencia, no el valor: cambiar el token alcanza a
-  todas las propuestas que lo nombran, sin tocarlas una por una. Un token que ya no existe no aplica
-  nada para ese campo; no se adivina un valor.
+  todas las propuestas que lo nombran, sin tocarlas una por una. El editor de elementos muestra el
+  valor ya resuelto —el que aplica el artboard— y confirmar el campo sin cambiarlo conserva la
+  referencia: sólo un valor literal distinto la reemplaza. Un token que ya no existe no aplica nada
+  para ese campo; no se adivina un valor. Borrar un token quita las referencias que deja, igual que
+  borrar un componente desata sus instancias, y `danglingTokenRefsOf` informa las que una escena
+  guardada todavía nombre, tanto en las propuestas como en las entradas de un componente.
 - **Componentes.** Un componente es un preset con nombre: hasta 20 entradas, cada una con un
   localizador (`#hero`, `[data-block="hero"]` o el texto del elemento) y los mismos campos de estilo
   que un override. Se aplica a un artboard atando su id en el frame, con lo que hereda la regla de
