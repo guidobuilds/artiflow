@@ -95,6 +95,26 @@ const looseCanvasText = (frames: Record<string, unknown>[], nodes: Record<string
 
 const HOME = (): Record<string, unknown> => frameOf("f1", "Home", [rectNode("n1")], 100);
 
+const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
+const SOURCE_REVISION = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
+const ARTBOARD = (): Record<string, unknown> => ({
+  ...frameOf("f2", "Artboard", [], 900),
+  source: { artifactId: SOURCE_ARTIFACT, revisionId: SOURCE_REVISION, mode: "fixed" },
+});
+const DESIGN_SYSTEM = {
+  tokens: [
+    { id: "primary", kind: "color", name: "Primary", value: "#ff6a2b" },
+    { id: "gap", kind: "spacing", name: "Gap", value: 4 },
+  ],
+  components: [
+    {
+      id: "card",
+      name: "Card",
+      entries: [{ selector: "#card", textHint: "", style: { color: { token: "primary" } } }],
+    },
+  ],
+};
+
 type FakeRevision = SnapshotRecord & { id: string; revision: number };
 type FakeOperation = OperationRecord & { id: string };
 type FakeArtifact = {
@@ -534,6 +554,7 @@ test("the scene tools refuse every kind that is not a scene with wrong_kind", as
     const { callTool } = await connect(canvasWorkspace({ kind, text: markdown }).backend);
     for (const [name, args] of [
       ["scene_outline", { artifactId: ARTIFACT }],
+      ["scene_system", { artifactId: ARTIFACT }],
       ["artifact_get_scene", { artifactId: ARTIFACT }],
       ["scene_read", { artifactId: ARTIFACT, frameId: "home" }],
       ["scene_apply", { artifactId: ARTIFACT, baseSeq: 0, idempotencyKey: "k", ops: [{ op: "remove_node", id: "a" }] }],
@@ -697,11 +718,11 @@ test("scene_read refuses a frame past the byte cap instead of truncating it", as
   assert.equal((narrowed.frame as ToolPayload).nodeCount, 1);
 });
 
-test("the scene tools are registered as two reads and one writer next to the artifact tools", async () => {
+test("the scene tools are registered as three reads and one writer next to the artifact tools", async () => {
   const { names, tools } = await connect(canvasWorkspace({ text: canvasText([HOME()]) }).backend);
   assert.deepEqual(names.slice().sort(), [...ARTIFACT_TOOL_NAMES].sort());
-  assert.deepEqual([...SCENE_TOOL_NAMES], ["scene_outline", "scene_read", "scene_apply"]);
-  for (const name of ["scene_outline", "scene_read"] as const) {
+  assert.deepEqual([...SCENE_TOOL_NAMES], ["scene_outline", "scene_system", "scene_read", "scene_apply"]);
+  for (const name of ["scene_outline", "scene_system", "scene_read"] as const) {
     const tool = tools.find((candidate) => candidate.name === name);
     assert.ok(tool, `${name} is advertised`);
     assert.equal(tool?.annotations?.readOnlyHint, true, `${name} reads and says so`);
@@ -722,6 +743,7 @@ test("scene_apply requires the write scope and the scene reads require the read 
   const writer = await connect(workspace.backend, ["artifacts:write"]);
   for (const [name, args] of [
     ["scene_outline", { artifactId: ARTIFACT }],
+    ["scene_system", { artifactId: ARTIFACT }],
     ["scene_read", { artifactId: ARTIFACT, frameId: "f1" }],
   ] as [string, ToolPayload][]) {
     const payload = refused(await writer.callTool(name, args), "insufficient_scope");
@@ -795,6 +817,85 @@ test("scene_apply applies a batch, answers the boxes and both reads show the cha
   assert.deepEqual([nodes[0]?.x, nodes[0]?.y], [40, 30], "the moved node reads at its new position");
   assert.equal(workspace.revisions.length, 1, "below the freeze threshold nothing is published");
   assert.equal(workspace.storage.objects.size, 1, "no snapshot object without a freeze");
+});
+
+test("scene_system answers the empty design system of a design that has none", async () => {
+  const { callTool } = await connect(canvasWorkspace({ text: canvasText([HOME()]) }).backend);
+  const system = ok(await callTool("scene_system", { artifactId: ARTIFACT }));
+  assert.deepEqual(system.tokens, []);
+  assert.deepEqual(system.components, []);
+  assert.deepEqual(system.dangling, []);
+  assert.equal(system.css, "", "no tokens means no declared variables");
+  assert.equal(system.seq, 0);
+});
+
+test("an agent stores the system, binds a preset and reads where it is used", async () => {
+  const workspace = canvasWorkspace({ text: canvasText([HOME(), ARTBOARD()]) });
+  const { callTool } = await connect(workspace.backend);
+  const applied = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "system-1",
+      ops: [
+        { op: "set_system", system: DESIGN_SYSTEM },
+        { op: "apply_component", frameId: "f2", componentId: "card" },
+      ],
+    }),
+  );
+  assert.equal(applied.applied, 2);
+  const system = ok(await callTool("scene_system", { artifactId: ARTIFACT }));
+  assert.deepEqual(system.tokens, DESIGN_SYSTEM.tokens);
+  assert.equal(system.css, ":root{--af-color-primary:#ff6a2b;--af-spacing-gap:4px}");
+  const components = system.components as ToolPayload[];
+  assert.deepEqual(components[0]?.usedBy, [{ frameId: "f2", frameName: "Artboard" }]);
+  assert.deepEqual(components[0]?.entries, DESIGN_SYSTEM.components[0]?.entries);
+  assert.deepEqual(system.dangling, []);
+
+  const removed = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: system.seq,
+      idempotencyKey: "system-2",
+      ops: [{ op: "remove_component", frameId: "f2", componentId: "card" }],
+    }),
+  );
+  assert.equal(removed.applied, 1);
+  const after = ok(await callTool("scene_system", { artifactId: ARTIFACT }));
+  assert.deepEqual((after.components as ToolPayload[])[0]?.usedBy, []);
+});
+
+test("an invalid token or an unknown component refuses by name through scene_apply", async () => {
+  const workspace = canvasWorkspace({ text: canvasText([HOME(), ARTBOARD()]) });
+  const { callTool } = await connect(workspace.backend);
+  const invalidToken = refused(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "bad-token",
+      ops: [
+        {
+          op: "set_system",
+          system: { tokens: [{ id: "primary", kind: "color", name: "Primary", value: "url(x)" }], components: [] },
+        },
+      ],
+    }),
+    "invalid_operation",
+  );
+  assert.equal(invalidToken.message, "invalid_system");
+  const unknown = refused(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "unknown-component",
+      ops: [{ op: "apply_component", frameId: "f2", componentId: "card" }],
+    }),
+    "invalid_operation",
+  );
+  assert.equal(unknown.message, "unknown_component");
+  const system = ok(await callTool("scene_system", { artifactId: ARTIFACT }));
+  assert.deepEqual(system.tokens, [], "a refused batch stores no token");
+  assert.deepEqual(system.components, [], "a refused batch stores no component");
 });
 
 test("a stale baseSeq refuses with the current sequence and changes nothing", async () => {
@@ -1402,7 +1503,15 @@ test("an agent organizes a design into pages with notes, guides and a locked art
       artifactId: ARTIFACT,
       baseSeq: applied.seq,
       idempotencyKey: "organize-2",
-      ops: [{ op: "replace_scene", scene: { ...JSON.parse(canvasText([HOME(), frameOf("f2", "Approved", [], 400)])), guides: { kind: "grid", count: 4 } } }],
+      ops: [
+        {
+          op: "replace_scene",
+          scene: {
+            ...JSON.parse(canvasText([HOME(), frameOf("f2", "Approved", [], 400)])),
+            guides: { kind: "grid", count: 4 },
+          },
+        },
+      ],
     }),
   );
   assert.equal(guides.applied, 1);

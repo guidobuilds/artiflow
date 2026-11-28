@@ -1,5 +1,17 @@
 import { z } from "zod";
 
+import {
+  DESIGN_MAX_COMPONENTS,
+  DESIGN_MAX_COMPONENT_ENTRIES,
+  DESIGN_MAX_NAME,
+  DESIGN_MAX_TOKENS,
+  componentUsageOf,
+  designSystemCss,
+  designTokensOf,
+  type DesignComponent,
+  type DesignToken,
+} from "@artiflow/domain/design-system";
+import { DESIGN_TOKEN_KINDS } from "@artiflow/domain/design-values";
 import { rendersScene } from "@artiflow/domain/kinds";
 import {
   NODE_TYPES,
@@ -95,6 +107,36 @@ const sceneNodePatch = z.looseObject({
 });
 
 const scenePagePatch = z.looseObject({ name: z.string().min(1).max(200).optional() });
+const designId = z.string().min(1).max(40);
+const designStyleValue = z.union([z.string().max(200), z.number(), z.looseObject({ token: designId })]);
+const designToken = z.looseObject({
+  id: designId,
+  kind: z.enum(DESIGN_TOKEN_KINDS),
+  name: z.string().min(1).max(DESIGN_MAX_NAME),
+  value: z.union([z.string().max(200), z.number()]),
+});
+const designComponentEntry = z.looseObject({
+  selector: z.string().max(512),
+  textHint: z.string().max(120),
+  text: z.string().max(400).optional(),
+  style: z
+    .looseObject({
+      color: designStyleValue.optional(),
+      fontSize: designStyleValue.optional(),
+      align: z.enum(["left", "center", "right"]).optional(),
+      spacing: designStyleValue.optional(),
+    })
+    .optional(),
+});
+const designComponent = z.looseObject({
+  id: designId,
+  name: z.string().min(1).max(DESIGN_MAX_NAME),
+  entries: z.array(designComponentEntry).max(DESIGN_MAX_COMPONENT_ENTRIES),
+});
+const designSystemInput = z.looseObject({
+  tokens: z.array(designToken).max(DESIGN_MAX_TOKENS),
+  components: z.array(designComponent).max(DESIGN_MAX_COMPONENTS),
+});
 
 export const sceneOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("add_frame"), frame: sceneFrame }),
@@ -128,6 +170,9 @@ export const sceneOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("update_page"), id: sceneId, props: scenePagePatch }),
   z.object({ op: z.literal("remove_page"), id: sceneId }),
   z.object({ op: z.literal("reorder_page"), id: sceneId, index: z.number().int().min(0) }),
+  z.object({ op: z.literal("set_system"), system: designSystemInput.nullable() }),
+  z.object({ op: z.literal("apply_component"), frameId: sceneId, componentId: sceneId }),
+  z.object({ op: z.literal("remove_component"), frameId: sceneId, componentId: sceneId }),
   z.object({ op: z.literal("replace_scene"), scene: sceneDocument }),
 ]);
 
@@ -140,6 +185,8 @@ export const sceneReadInput = z.object({
   frameId: z.string().min(1).max(200).optional(),
   nodeIds: z.array(z.string().min(1).max(200)).min(1).max(MAX_SCENE_READ_NODES).optional(),
 });
+
+export const sceneSystemInput = z.object({ artifactId: sceneArtifactId });
 
 export const sceneApplyInput = z.object({
   artifactId: sceneArtifactId,
@@ -163,6 +210,7 @@ const objectFragmentOf = (schema: z.ZodType): SceneJsonObject => {
 };
 
 export const sceneOutlineInputSchema = objectFragmentOf(sceneOutlineInput);
+export const sceneSystemInputSchema = objectFragmentOf(sceneSystemInput);
 export const sceneReadInputSchema = objectFragmentOf(sceneReadInput);
 export const sceneApplyInputSchema = objectFragmentOf(sceneApplyInput);
 
@@ -170,10 +218,7 @@ export type SceneRefusalBody = { error: string; message: string } & Record<strin
 
 export type SceneOutcome<T> = { ok: true; value: T } | { ok: false; refusal: SceneRefusalBody };
 
-export type SceneToolPorts = Pick<
-  McpBackend,
-  "selectReadRevision" | "documentDraft" | "sceneApply" | "artboardStates"
->;
+export type SceneToolPorts = Pick<McpBackend, "selectReadRevision" | "documentDraft" | "sceneApply" | "artboardStates">;
 
 export type LoadedScene = { revisionId: string; kind: string; seq: number; scene: Scene };
 
@@ -426,6 +471,49 @@ export async function sceneReadOf(
       },
     };
   return { ok: true, value: { artifactId, revisionId, seq, frame: projected } };
+}
+
+export type SceneSystemComponent = {
+  id: string;
+  name: string;
+  entries: DesignComponent["entries"];
+  usedBy: { frameId: string; frameName: string }[];
+};
+
+export type SceneSystemValue = {
+  artifactId: string;
+  revisionId: string;
+  seq: number;
+  formatVersion: number;
+  tokens: DesignToken[];
+  css: string;
+  components: SceneSystemComponent[];
+  dangling: { frameId: string; frameName: string; componentId: string }[];
+};
+
+export type SceneSystemRequest = { artifactId: string; ownerId: string };
+
+export async function sceneSystemOf(
+  ports: SceneToolPorts,
+  input: SceneSystemRequest,
+): Promise<SceneOutcome<SceneSystemValue>> {
+  const loaded = await loadScene(ports, input.ownerId, input.artifactId);
+  if (!loaded.ok) return loaded;
+  const scene = loaded.value.scene;
+  const report = componentUsageOf(scene);
+  return {
+    ok: true,
+    value: {
+      artifactId: input.artifactId,
+      revisionId: loaded.value.revisionId,
+      seq: loaded.value.seq,
+      formatVersion: scene.formatVersion,
+      tokens: designTokensOf(scene.system),
+      css: designSystemCss(scene.system),
+      components: report.components,
+      dangling: report.dangling,
+    },
+  };
 }
 
 export type SceneActor = { ownerId: string; authorKind: McpDocumentAuthorKind; authorId: string };
