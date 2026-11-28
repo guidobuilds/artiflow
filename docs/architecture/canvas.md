@@ -248,7 +248,8 @@ caracteres de control, hasta 200 caracteres) en `packages/domain/src/scene-link.
 comprueba el target contra la escena: un `frame` o una `page` que el Diseño no tiene, o un valor mal
 formado, responden 404 con su propia vista y **no** caen al canvas ni muestran otro contenido; un
 `view` desconocido o un `width` no soportado se normalizan al canvas, y `play` exige que el frame sea
-un artboard vivo. Las dos rutas del visor (`/artifact/:id` y el enlace compartido `/share/:token`)
+un artboard vivo (`frameArtboardModeOf`: un `source` v1 o un `html` v2 dentro de la escena; un frame
+de nodos no lo es). Las dos rutas del visor (`/artifact/:id` y el enlace compartido `/share/:token`)
 usan el mismo plan, así que el enlace de Focus y Play respeta los permisos que ya aplicaba cada ruta y
 un lector sin acceso al origen sigue viendo el estado no disponible.
 

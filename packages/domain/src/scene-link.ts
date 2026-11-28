@@ -1,4 +1,9 @@
-import { ARTBOARD_VIEWPORT_WIDTHS, type ArtboardViewportWidth, type SceneFrames } from "./scene.ts";
+import {
+  ARTBOARD_VIEWPORT_WIDTHS,
+  frameArtboardModeOf,
+  type ArtboardViewportWidth,
+  type SceneFrames,
+} from "./scene.ts";
 
 export const SCENE_VIEWS = ["canvas", "focus", "play"] as const;
 export type SceneView = (typeof SCENE_VIEWS)[number];
@@ -87,6 +92,7 @@ export const planSceneView = (scene: SceneFrames, link: SceneLink): SceneViewPla
   const frame = link.frameId === null ? undefined : scene.frames.find((entry) => entry.id === link.frameId);
   if (frame === undefined) return { kind: "canvas", frameId: null, page: link.page };
   if (link.view === "canvas") return { kind: "canvas", frameId: frame.id, page: link.page };
-  if (link.view === "play" && frame.source === undefined) return { kind: "canvas", frameId: frame.id, page: link.page };
+  if (link.view === "play" && frameArtboardModeOf(frame) === null)
+    return { kind: "canvas", frameId: frame.id, page: link.page };
   return { kind: link.view, frameId: frame.id, width: link.width ?? DEFAULT_ARTBOARD_VIEWPORT };
 };
