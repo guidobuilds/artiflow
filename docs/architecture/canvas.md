@@ -238,9 +238,31 @@ Decisiones que sostienen la entrega:
 - **El editor dibuja el artboard, no una ficha.** La tarjeta del canvas pide el HTML ya sellado al
   mismo endpoint que el selector de elementos (`GET /api/artifacts/:id/frames/:frameId/pick`) y lo
   muestra dentro de un `iframe` con `sandbox="allow-scripts"` sin `allow-same-origin` y
-  `referrer-policy: no-referrer`, que toma el ancho y el alto del frame y nunca recibe el puntero: el
-  puntero, la rueda y el zoom siguen siendo del canvas. El HTML no se inyecta en el DOM del padre y
-  la tarjeta no le impone ninguna barra: `Focus` y `Play` son dos accesos compactos en la esquina.
+  `referrer-policy: no-referrer`, que toma el ancho y el alto del frame. El HTML no se inyecta en el
+  DOM del padre y la tarjeta no le impone ninguna barra: `Interact`, `Focus` y `Play` son tres
+  accesos compactos en la esquina.
+- **Interact: el artboard real, sin perder el canvas.** Por defecto el `iframe` y su contenedor
+  llevan `pointer-events: none` y `tabIndex: -1`, así que el puntero, la rueda y el zoom siguen
+  siendo del canvas y un click en el cuerpo del artboard sigue seleccionando y arrastrando el
+  frame. `Interact` activa un solo artboard a la vez (`artboard-interaction.ts`: `interactionToggle`
+  guarda artboard y página) y le devuelve el puntero y el teclado: el `iframe` pasa a
+  `pointer-events: auto` y a `tabIndex: 0`, y deja de arrastrar el frame —el contenedor corta el
+  `pointerdown` en vez de usarlo como manija—. Abrir `Interact` selecciona el artboard que entra
+  (`showFrame`), así que el activo y el inspector siguen al artboard que recibe los eventos y no al
+  que estaba seleccionado: entrar desde un frame que no era el activo deja ese frame activo y vivo,
+  y no remonta su `iframe` —el preview se guarda por frame, no por frame activo—. El modo se sale
+  con el mismo control ya rotulado **Back to editing**, con la barra **Back to editing** del canvas,
+  con `Escape` cuando el foco está fuera del `iframe`, al pulsar cualquier otro artboard
+  (`selectionLeavesInteraction`) y al cambiar de artboard o de página (`interactionHeldOn`). Un
+  solo effect lo sostiene o lo cierra; ninguno lo vuelve a abrir. Escape no cruza el borde del
+  `iframe` —el HTML sellado es otro documento y no se le inyecta nada—, así que la salida alcanzable
+  con teclado y con mouse es el botón: en el orden de tabulación queda inmediatamente después del
+  `iframe`, al que sigue el primer tab stop del artboard. La barra del canvas vive sobre la
+  herramienta de edición, fuera de la superficie que el paneo y el zoom transforman, así que el
+  control al pie del artboard puede quedar fuera de pantalla sin dejar a nadie sin salida. Cambiar
+  de modo no reescribe `srcDoc` ni remonta el `iframe`: solo cambian `data-interactive`, `tabIndex`
+  y la clase, así que el documento no se recarga ni se trunca. El sandbox, el `referrerPolicy` y la
+  CSP no cambian.
   La tarjeta vuelve a pedir el HTML cuando la escena guarda: la identidad del frame no cambia aunque
   cambien el HTML o sus overrides, así que la clave del preview es frame + referencia + overrides +
   `seq` confirmado.
@@ -388,7 +410,15 @@ scene lo resuelven, y un documento que no las declara se comporta exactamente co
   declara `page` y un nodo suelto declara `page`; los ids comparten el espacio del scene, así que una
   página nunca reutiliza el id de un frame o de un nodo. El contenido sin `page` pertenece a la
   primera página declarada, de modo que agregar páginas a un Diseño existente no esconde nada. Una
-  página de diseño es una sección del mismo Diseño, no una página HTML autónoma. En el visor, el
+  página de diseño es una sección del mismo Diseño, no una página HTML autónoma. En el editor, el
+  panel **Pages** del ángulo superior izquierdo es la única lista de páginas: marca la activa y crea
+  una nueva; renombrar, reordenar y eliminar viven detrás del botón de acciones de esa misma página.
+  Eliminar respeta las reglas del formato: se deshabilita para una página con contenido y para la
+  última página de un Diseño v2. Un único desplegable **Canvas actions** mantiene el resto fuera de
+  la altura por defecto del panel: el bloqueo, el traslado de la selección a otra página y las capas
+  de un artboard de nodos o las notas del lienzo. Así el panel nunca lista todos los frames. Las guías
+  son un menú de vista junto al botón `?`: elegir el tipo que declara el Diseño y mostrarlas u
+  ocultarlas son dos decisiones separadas. En el visor, el
   enlace acepta `?page=<id>`, la vista general dibuja solo esa página y ofrece un conmutador; sin
   `pages`, se ve el lienzo único de siempre. Una página pedida que no existe no cae a la primera:
   el visor responde 404 y, si el documento se renderiza igual, muestra «This design page is not
@@ -440,9 +470,11 @@ por byte.
 - **Cómo se elige el elemento.** En el editor la persona pulsa **Pick an element on the artboard**:
   el servidor entrega la misma página sellada del artboard, con el script de overrides y el puente
   de selección de los pedidos de cambio, y el editor recibe el localizador que produce ese puente.
-  El puente sólo describe el elemento (no edita, no escribe): el editor decide. Esta selección para
-  editar vive sólo en el editor: **ni Focus ni Play la ofrecen**, y Play tampoco muestra ningún
-  control de edición.
+  El puente sólo describe el elemento (no edita, no escribe): el editor decide. El puente no se
+  queda con el click por su cuenta: sólo previene el default y describe cuando el contenedor le
+  mandó el modo selector, así que el mismo HTML del endpoint `pick` sigue siendo navegable fuera de
+  ese modo. Esta selección para editar vive sólo en el editor: **ni Focus ni Play la ofrecen**, y
+  Play tampoco muestra ningún control de edición.
 - **Qué localizadores se aceptan.** Tres formas, las mismas que resuelve el puente: `#id` con un
   identificador que no necesite escapes, un único selector de atributo (`[data-block="hero"]`,
   `[data-testid="cta"]`) o el texto del elemento como pista. Cualquier otro selector (`.cta`,

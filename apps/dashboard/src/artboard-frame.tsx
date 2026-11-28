@@ -45,7 +45,19 @@ import {
 
 const ALIGN_OPTIONS = ["left", "center", "right"] as const satisfies readonly TextAlign[];
 
-export function ArtboardCard({ designId, frame, seq }: { designId: string; frame: SceneFrame; seq: number }) {
+export function ArtboardCard({
+  designId,
+  frame,
+  seq,
+  interactive,
+  onInteractionToggle,
+}: {
+  designId: string;
+  frame: SceneFrame;
+  seq: number;
+  interactive: boolean;
+  onInteractionToggle: () => void;
+}) {
   const key = artboardPreviewKeyOf(designId, frame, seq);
   const [preview, setPreview] = useState<ArtboardPreviewState>(ARTBOARD_PREVIEW_LOADING);
   useEffect(() => {
@@ -60,8 +72,17 @@ export function ArtboardCard({ designId, frame, seq }: { designId: string; frame
   }, [key, designId, frame.id]);
   if (frame.source === undefined) return null;
   const viewerPath = `/artifact/${encodeURIComponent(designId)}`;
+  const live = interactive && preview.status === "ready";
   return (
-    <div className="canvas-artboard" aria-label={`Live artboard ${frame.name}`} data-artboard-preview={preview.status}>
+    <div
+      className="canvas-artboard"
+      aria-label={`Live artboard ${frame.name}`}
+      data-artboard-preview={preview.status}
+      data-interactive={live ? "true" : "false"}
+      onPointerDown={(event) => {
+        if (live) event.stopPropagation();
+      }}
+    >
       {preview.status === "ready" ? (
         <iframe
           className="canvas-artboard-preview"
@@ -69,7 +90,7 @@ export function ArtboardCard({ designId, frame, seq }: { designId: string; frame
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           loading="lazy"
-          tabIndex={-1}
+          tabIndex={live ? 0 : -1}
           style={{ width: frame.w, height: frame.h }}
           srcDoc={preview.preview.html}
         />
@@ -81,6 +102,20 @@ export function ArtboardCard({ designId, frame, seq }: { designId: string; frame
         </p>
       )}
       <div className="canvas-artboard-links" onPointerDown={(event) => event.stopPropagation()}>
+        <button
+          type="button"
+          className="canvas-artboard-link canvas-artboard-interact"
+          aria-pressed={live}
+          disabled={preview.status !== "ready"}
+          title={
+            live
+              ? "Back to editing: the artboard stops receiving clicks and keys."
+              : "Interact: clicks and keys reach the artboard HTML instead of the canvas."
+          }
+          onClick={onInteractionToggle}
+        >
+          {live ? "Back to editing" : "Interact"}
+        </button>
         <a
           className="canvas-artboard-link"
           href={sceneViewHref(viewerPath, { view: "focus", frameId: frame.id, width: 390, page: null })}

@@ -10,6 +10,7 @@ import {
   assignFramePage,
   assignNotePage,
   bringToFront,
+  canRemoveScenePage,
   frameIsLocked,
   fitScale,
   getScene,
@@ -1194,7 +1195,7 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /removeNode\(/);
   assert.match(page, /updateTextNode\(/);
   assert.match(page, /fitScale\(/);
-  assert.match(page, /aria-label="Frames"/);
+  assert.match(page, /aria-label="Design pages"/);
   assert.match(page, /aria-label="Canvas zoom"/);
   assert.match(page, /event\.key === "ArrowRight"/);
   assert.match(page, /event\.key === "ArrowLeft"/);
@@ -1229,7 +1230,7 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /wheelPan\(/);
   assert.match(page, /label="Fit surface"/);
   assert.match(page, /aria-label="Layers"/);
-  assert.match(page, /aria-expanded=\{framesOpen\}/);
+  assert.match(page, /aria-expanded=\{canvasActionsOpen\}/);
   assert.match(page, /event\.altKey/);
   assert.match(page, /event\.key === "ArrowUp"/);
   assert.match(page, /event\.key === "ArrowDown"/);
@@ -1465,7 +1466,7 @@ test("a shift click on the canvas adds to the selection instead of starting a na
   assert.doesNotMatch(inspector, /user-select: none/, "the text in the inspector stays selectable");
 });
 
-test("the canvas chrome is one 40px bar, a frames chip, an edit pill, the zoom corner and a shortcuts button", () => {
+test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom corner and a shortcuts button", () => {
   const page = canvasPage();
   const css = source("../apps/dashboard/src/styles/globals.css");
 
@@ -1490,11 +1491,103 @@ test("the canvas chrome is one 40px bar, a frames chip, an edit pill, the zoom c
 
   assert.doesNotMatch(page, /className="canvas-frames"/, "the frames row under the canvas is gone");
   assert.doesNotMatch(page, /layersOpen/, "layers no longer have a column of their own");
-  const panel = between(page, '<nav aria-label="Frames"', "</nav>");
-  assert.match(panel, /onClick=\{\(\) => showFrame\(entry\.id\)\}/, "a frame row switches the active frame");
-  assert.match(panel, /aria-label="Layers"/, "the active frame lists its layers inside the chip");
+  assert.equal(
+    (page.match(/<nav aria-label="Design pages"/g) ?? []).length,
+    1,
+    "the pages panel is the only page list on the canvas",
+  );
+  assert.doesNotMatch(page, /className="canvas-pages"/, "the horizontal page bar and its scrollbar are gone");
+  assert.doesNotMatch(page, /aria-label="Frames"/, "no frames list survives beside the pages panel");
+  const panel = between(page, '<nav aria-label="Design pages"', "</nav>");
+  assert.match(panel, /onClick=\{\(\) => showPage\(entry\.id\)\}/, "a page row switches the active page");
+  assert.match(panel, /aria-current=\{current \? "true" : undefined\}/, "the active page is marked");
+  assert.match(panel, /label="New page"/, "the panel creates a page");
+  assert.match(panel, /aria-label="Page actions"/, "the active page carries one clear actions button");
+  assert.match(
+    panel,
+    /aria-expanded=\{pageActionsOpen\}/,
+    "the page actions button says whether the block below it is open",
+  );
+  assert.match(
+    panel,
+    /aria-controls=\{`page-actions-\$\{entry\.id\}`\}/,
+    "the button names the block it opens for keyboard and screen readers",
+  );
+  assert.match(
+    panel,
+    /\{current && pageActionsOpen \? \(/,
+    "rename, reorder and removal stay collapsed until the page asks for them",
+  );
+  assert.match(panel, /aria-label="Page name"/, "the active page is renamed in place");
+  assert.match(panel, /label="Move page up"/, "the active page moves up");
+  assert.match(panel, /label="Move page down"/, "the active page moves down");
+  assert.match(panel, /label="Remove page"/, "the active page offers its own removal instead of sharing one bar");
+  assert.match(
+    panel,
+    /disabled=\{readOnly \|\| !canRemoveScenePage\(scene, entry\.id\)\}/,
+    "removal stays disabled for a page that holds content, or for the last page of a design",
+  );
+  assert.match(panel, /Canvas actions/, "the secondary controls live behind one labelled disclosure");
+  assert.match(panel, /\{canvasActionsOpen \? \(/, "that disclosure is closed by default");
+  assert.match(panel, /aria-label="Move selection to page"/, "the selection moves to another page from the panel");
+  assert.match(
+    panel,
+    /label=\{frame !== null && frameIsLocked\(frame\) \? "Unlock artboard" : "Lock artboard"\}/,
+    "lock sits next to the selection and the active artboard it toggles",
+  );
+  assert.doesNotMatch(panel, /Alignment guides|guideLines/, "guides leave the pages panel for the view controls");
+  const guides = between(page, '<div className="canvas-guides-menu">', "</div>");
+  assert.match(
+    guides,
+    /className="canvas-help canvas-guides-button" aria-label="Alignment guides"/,
+    "the guides menu sits with the shortcuts button at the bottom left, away from the zoom corner",
+  );
+  for (const item of ["No guides", "Columns", "Rows", "Grid"])
+    assert.equal(guides.includes(item), true, `the guides menu offers ${item}`);
+  assert.match(guides, /checked=\{scene\.guides === undefined\}/, "the menu marks the guides a design carries");
+  assert.match(guides, /checked=\{scene\.guides\?\.kind === "columns"\}/, "the menu marks the chosen kind");
+  assert.match(guides, /disabled=\{readOnly\}/, "a read-only canvas cannot change the guides it carries");
+  assert.match(
+    guides,
+    /checked=\{guidesVisible\}[\s\S]*?onClick=\{\(\) => setGuidesVisible\(\(visible\) => !visible\)\}/,
+    "showing the guides is a view toggle of its own, separate from the kind it persists",
+  );
+  assert.match(
+    guides,
+    /onClick=\{\(\) => chooseGuides\(""\)\}/,
+    "clearing the guides writes the scene, so the persisted kind and its visibility stay independent",
+  );
+  assert.match(panel, /aria-label="Layers"/, "the active artboard lists its layers inside the panel");
   assert.match(panel, /looseRowList\.map\(layerRow\)/, "the canvas-level nodes get their own group");
-  assert.match(css, /\.canvas-frames-panel \{[^}]*top: 12px;[^}]*left: 12px;/, "the chip floats top left");
+  assert.doesNotMatch(panel, /frames\.map\(/, "the panel never lists every frame");
+  assert.doesNotMatch(panel, /canvas-panel-group/, "no section of the panel stays expanded by default");
+  const collapsed = panel.slice(0, panel.indexOf("{canvasActionsOpen ? ("));
+  for (const control of ["<select", "canvas-layers"])
+    assert.equal(collapsed.includes(control), false, `the closed panel keeps ${control} out of its default height`);
+  const head = between(panel, '<div className="canvas-pages-head">', "</div>");
+  assert.match(head, /label="New page"/, "the header keeps only the pages title, the count and the new page action");
+  assert.equal(head.includes("<select"), false, "the header carries no control of its own");
+  assert.match(
+    css,
+    /\.canvas-pages-panel \{[^}]*top: 12px;[^}]*left: 12px;[^}]*flex-direction: column;/,
+    "the panel replaces the frames chip in the same top-left corner and stacks vertically",
+  );
+  assert.match(css, /\.canvas-pages-panel \.editor-icon \{[^}]*width: 26px;/, "the panel actions stay compact");
+  assert.match(
+    css,
+    /\.canvas-guides-menu \{[^}]*bottom: 20px;[^}]*left: 56px;/,
+    "the guides menu is anchored beside the shortcuts button, not in the zoom corner",
+  );
+  assert.doesNotMatch(
+    between(css, ".canvas-zoom {", "}"),
+    /canvas-guides/,
+    "the guides menu leaves the zoom group untouched for the other change landing there",
+  );
+  assert.match(
+    css,
+    /@media \(max-width: 800px\) \{\s*\.canvas-pages-panel \{\s*width: 188px;/,
+    "a narrow screen narrows the panel instead of hiding it",
+  );
 
   const pill = between(page, 'role="toolbar" aria-label="Edit"', "</div>");
   assert.match(pill, /label="Add text"/);
@@ -1505,7 +1598,7 @@ test("the canvas chrome is one 40px bar, a frames chip, an edit pill, the zoom c
 
   assert.match(
     between(page, "const onWheel =", "event.preventDefault();"),
-    /closest\("\.canvas-frames-panel, \.canvas-shortcuts"\)\) return;/,
+    /closest\("\.canvas-pages-panel, \.canvas-shortcuts"\)\) return;/,
     "a wheel over a floating panel scrolls the panel instead of panning the canvas",
   );
   assert.match(page, /event\.key === "\?"/, "the ? key toggles the shortcuts");
@@ -2001,10 +2094,10 @@ test("a locked artboard ignores the moves, resizes and removals the editor asks 
 
 test("design pages group artboards and notes without touching their geometry", () => {
   const scene = organizeScene();
-  const twoPages = addScenePage(
-    addScenePage(scene, { id: "page-explore", name: "Exploration" }),
-    { id: "page-approved", name: "Approved" },
-  );
+  const twoPages = addScenePage(addScenePage(scene, { id: "page-explore", name: "Exploration" }), {
+    id: "page-approved",
+    name: "Approved",
+  });
   assert.deepEqual(
     twoPages.pages?.map((page) => page.name),
     ["Exploration", "Approved"],
@@ -2020,7 +2113,10 @@ test("design pages group artboards and notes without touching their geometry", (
   );
   const before = scene.frames[0] as SceneFrame;
   const after = assigned.frames[0] as SceneFrame;
-  assert.deepEqual({ x: after.x, y: after.y, w: after.w, h: after.h }, { x: before.x, y: before.y, w: before.w, h: before.h });
+  assert.deepEqual(
+    { x: after.x, y: after.y, w: after.w, h: after.h },
+    { x: before.x, y: before.y, w: before.w, h: before.h },
+  );
 
   const renamed = renameScenePage(assigned, "page-approved", "Approved v2");
   assert.equal(renamed.pages?.[1]?.name, "Approved v2");
@@ -2030,4 +2126,15 @@ test("design pages group artboards and notes without touching their geometry", (
     ["page-approved", "page-explore"],
   );
   assert.equal(removeScenePage(reordered, "page-approved"), reordered, "a page that holds content is never removed");
+
+  const lonePage = addScenePage({ ...organizeScene(), frames: [], nodes: [] }, { id: "page-only", name: "Only" });
+  assert.equal(canRemoveScenePage(lonePage, "page-only"), false, "a design never loses its last page");
+
+  const emptySecond = addScenePage(lonePage, { id: "page-empty", name: "Empty" });
+  assert.equal(canRemoveScenePage(emptySecond, "page-empty"), true, "an empty page of a two-page design is removable");
+  assert.equal(
+    removeScenePage(emptySecond, "page-empty").pages?.length,
+    1,
+    "removing the empty page keeps the first one",
+  );
 });

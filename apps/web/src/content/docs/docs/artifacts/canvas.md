@@ -192,12 +192,17 @@ at a time, zoom to fit, drag to move, handles to resize, and a save that sends t
 
 The editor keeps the surface as large as the window allows. The top bar holds the artiflow mark (back to
 the library), the document name and its save state. The name opens the document menu: Share, Open in
-viewer, Reload from server and Delete. Over the surface float the frames chip (top left), the edit pill
-(bottom centre), the zoom (bottom right) and a `?` button (bottom left) that lists every shortcut. The chip
-expands into the frame list, with the active frame's layers and the canvas-level nodes under it. The pill
-adds text and rectangles and deletes the selection. With more than one node selected, it also shows the
-count and the front and back actions. The text inspector opens on the right only while a text node is
-selected.
+viewer, Reload from server and Delete. Over the surface float the pages panel (top left), the edit pill
+(bottom centre), the zoom (bottom right) and a `?` button (bottom left) that lists every shortcut. The
+pages panel is the only list of pages: it marks the active page and creates a page, and it keeps rename,
+reorder and removal behind that page's own actions button — never for a page that holds content, and never
+for the last page of a design. A single `Canvas actions` disclosure keeps the rest out of the default
+panel: lock and the choice of page for the selection, and the layers of the active artboard and the
+canvas-level nodes, so the panel never lists every frame. Alignment guides are a view menu beside the `?`
+button: choosing the kind a design carries and showing or hiding it are two separate choices. The pill
+adds text and rectangles and deletes the selection. With more
+than one node selected, it also shows the count and the front and back actions. The text inspector opens
+on the right only while a text node is selected.
 
 In the read-only viewer, one frame is visible at a time, scaled to fit. Move between frames with the arrow keys, page up and
 down, home and end, by clicking the frame index, or by opening `?frame=<frame-id>`. Wheel zooms

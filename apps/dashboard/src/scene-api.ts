@@ -404,6 +404,7 @@ export {
   addScenePage,
   assignFramePage,
   assignNotePage,
+  canRemoveScenePage,
   guideLines,
   pageHasContent,
   removeScenePage,

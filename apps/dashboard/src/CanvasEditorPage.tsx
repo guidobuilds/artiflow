@@ -17,6 +17,13 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import DeleteModal from "./DeleteModal.tsx";
 import { DesignSystemPanel } from "./design-system-panel.tsx";
 import { ArtboardCard, ArtboardOverrideEditor } from "./artboard-frame.tsx";
+import {
+  frameIsInteractive,
+  interactionHeldOn,
+  interactionToggle,
+  selectionLeavesInteraction,
+  type ArtboardInteraction,
+} from "./artboard-interaction.ts";
 import ShareModal from "./ShareModal.tsx";
 import { invalidateLibrary, libraryOwnedQuery } from "./query/library.ts";
 import {
@@ -44,6 +51,7 @@ import {
   assignFramePage,
   assignNotePage,
   bringToFront,
+  canRemoveScenePage,
   fitScale,
   frameIsLocked,
   getScene,
@@ -240,9 +248,11 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const [fitted, setFitted] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
-  const [framesOpen, setFramesOpen] = useState(false);
-  const [activePage, setActivePage] = useState<string | null>(null);
+  const [pageActionsOpen, setPageActionsOpen] = useState(false);
+  const [canvasActionsOpen, setCanvasActionsOpen] = useState(false);
+  const [interaction, setInteraction] = useState<ArtboardInteraction | null>(null);
   const [guidesVisible, setGuidesVisible] = useState(false);
+  const [activePage, setActivePage] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [systemOpen, setSystemOpen] = useState(false);
   const [panel, setPanel] = useState<"share" | "delete" | null>(null);
@@ -309,6 +319,12 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const looseNodes = scene.nodes ?? [];
   const visibleNotes = pages.length === 0 ? looseNodes : pageContent.notes;
   const frame: SceneFrame | null = frames.find((entry) => entry.id === activeFrame) ?? frames[0] ?? null;
+  const artboardView = { frameId: frame?.id ?? null, pageId: page?.id ?? null };
+  const interactiveArtboard =
+    interaction === null ? null : (frames.find((entry) => entry.id === interaction.frameId) ?? null);
+  useEffect(() => {
+    setInteraction((current) => interactionHeldOn(current, artboardView));
+  }, [artboardView.frameId, artboardView.pageId]);
   const layout = surfaceLayout(frames, visibleNotes);
   const hasSurface = frames.length > 0 || visibleNotes.length > 0;
   const fitZoom = fitScale(
@@ -374,7 +390,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     if (element === null) return;
     const onWheel = (event: WheelEvent) => {
       if (!hasSurface) return;
-      if (event.target instanceof Element && event.target.closest(".canvas-frames-panel, .canvas-shortcuts")) return;
+      if (event.target instanceof Element && event.target.closest(".canvas-pages-panel, .canvas-shortcuts")) return;
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
         const bounds = element.getBoundingClientRect();
@@ -418,6 +434,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
 
   const showPage = (id: string) => {
     setActivePage(id);
+    setPageActionsOpen(false);
     setSelected([]);
     const target = scene.frames.find((entry) => (entry.page ?? pages[0]?.id) === id);
     setActiveFrame(target?.id ?? null);
@@ -429,6 +446,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     if (next === scene) return;
     editScene(next);
     setActivePage(id);
+    setPageActionsOpen(false);
   };
 
   const renamePage = (name: string) => {
@@ -450,6 +468,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     if (next === scene) return;
     editScene(next);
     setActivePage(null);
+    setPageActionsOpen(false);
   };
 
   const assignSelectionToPage = (id: string) => {
@@ -468,7 +487,6 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
 
   const chooseGuides = (kind: string) => {
     editScene(setSceneGuides(scene, kind === "" ? null : { ...DEFAULT_SCENE_GUIDES, kind: kind as SceneGuideKind }));
-    setGuidesVisible(kind !== "");
   };
 
   const commitEdit = useCallback((before: Scene) => {
@@ -614,6 +632,10 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
         return;
       }
       if (event.key === "Escape") {
+        if (interaction !== null) {
+          setInteraction(null);
+          return;
+        }
         setHelpOpen(false);
         endTextEdit();
         marqueeStart.current = null;
@@ -634,7 +656,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     };
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [selected, readOnly, scene, stepFrame, editScene, endTextEdit, redo, undo]);
+  }, [selected, readOnly, scene, stepFrame, editScene, endTextEdit, redo, undo, interaction]);
 
   const startDrag = (event: ReactPointerEvent<HTMLElement>, node: SceneNode, mode: Mode) => {
     if (readOnly || event.button !== 0) return;
@@ -883,6 +905,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const startFrameDrag = (event: ReactPointerEvent<HTMLDivElement>, entry: SceneFrame) => {
     if (readOnly || event.button !== 0 || spaceHeld.current) return;
     event.stopPropagation();
+    if (selectionLeavesInteraction(interaction, entry.id)) setInteraction(null);
     frameDragged.current = false;
     if (startGroupDrag(event, entry)) {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -977,7 +1000,10 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const layerRowList = frame === null ? [] : layerRows(frame);
   const looseRowList = layerRows({ nodes: visibleNotes });
   const inspectorOpen = selectedNode?.type === "text" || (frame !== null && frame.source !== undefined);
-  const frameIndex = frame === null ? -1 : frames.findIndex((entry) => entry.id === frame.id);
+  const pageHome = pages[0]?.id;
+  const pageItemCount = (id: string): number =>
+    scene.frames.filter((entry) => (entry.page ?? pageHome) === id).length +
+    (scene.nodes ?? []).filter((entry) => (entry.page ?? pageHome) === id).length;
   const nodeTypeOf = (id: string): SceneNode["type"] | null => locateNode(scene, id)?.node.type ?? null;
   const viewerHref = `/artifact/${encodeURIComponent(initial.artifactId)}`;
 
@@ -1216,118 +1242,6 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
       ) : null}
       <div className={`canvas-workspace${inspectorOpen ? " canvas-inspector-open" : ""}`}>
         <div className="canvas-stage-wrap" ref={stage}>
-          <nav aria-label="Design pages" className="canvas-pages">
-            {pages.length === 0 ? null : (
-              <>
-                {pages.map((entry) => (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    className="canvas-page-button"
-                    aria-current={entry.id === page?.id ? "true" : undefined}
-                    onClick={() => showPage(entry.id)}
-                  >
-                    {entry.name}
-                  </button>
-                ))}
-                <button type="button" className="canvas-page-action" onClick={createPage} disabled={readOnly}>
-                  + Page
-                </button>
-                {page === null ? null : (
-                  <>
-                    <label className="canvas-page-field">
-                      Page name
-                      <input
-                        value={page.name}
-                        aria-label="Page name"
-                        disabled={readOnly}
-                        onChange={(event) => renamePage(event.target.value)}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="canvas-page-action"
-                      aria-label="Move page left"
-                      disabled={readOnly}
-                      onClick={() => movePage(-1)}
-                    >
-                      ←
-                    </button>
-                    <button
-                      type="button"
-                      className="canvas-page-action"
-                      aria-label="Move page right"
-                      disabled={readOnly}
-                      onClick={() => movePage(1)}
-                    >
-                      →
-                    </button>
-                    <button
-                      type="button"
-                      className="canvas-page-action"
-                      aria-label="Remove page"
-                      disabled={readOnly}
-                      onClick={dropPage}
-                    >
-                      ×
-                    </button>
-                    <label className="canvas-page-field">
-                      Move selection to
-                      <select
-                        value={frame?.page ?? page.id}
-                        aria-label="Move selection to page"
-                        disabled={readOnly}
-                        onChange={(event) => assignSelectionToPage(event.target.value)}
-                      >
-                        {pages.map((entry) => (
-                          <option key={entry.id} value={entry.id}>
-                            {entry.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </>
-                )}
-              </>
-            )}
-            {pages.length === 0 ? (
-              <button type="button" className="canvas-page-action" onClick={createPage} disabled={readOnly}>
-                Organize in pages
-              </button>
-            ) : null}
-            <span aria-hidden="true" className="canvas-pill-separator" />
-            <button
-              type="button"
-              className="canvas-page-action"
-              aria-pressed={frame !== null && frameIsLocked(frame)}
-              disabled={readOnly || frame === null}
-              onClick={toggleFrameLock}
-            >
-              {frame !== null && frameIsLocked(frame) ? "Unlock" : "Lock"}
-            </button>
-            <select
-              className="canvas-page-select"
-              aria-label="Alignment guides"
-              value={scene.guides?.kind ?? ""}
-              disabled={readOnly}
-              onChange={(event) => chooseGuides(event.target.value)}
-            >
-              <option value="">No guides</option>
-              <option value="columns">Columns</option>
-              <option value="rows">Rows</option>
-              <option value="grid">Grid</option>
-            </select>
-            {scene.guides === undefined ? null : (
-              <button
-                type="button"
-                className="canvas-page-action"
-                aria-pressed={guidesVisible}
-                onClick={() => setGuidesVisible((visible) => !visible)}
-              >
-                Guides
-              </button>
-            )}
-          </nav>
           <div
             className="canvas-stage"
             onPointerDown={startStageGesture}
@@ -1370,7 +1284,22 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                       {entry.source === undefined ? (
                         entry.nodes.map((node) => nodeMarkup(node, active))
                       ) : (
-                        <ArtboardCard designId={initial.artifactId} frame={entry} seq={state.seq} />
+                        <ArtboardCard
+                          designId={initial.artifactId}
+                          frame={entry}
+                          seq={state.seq}
+                          interactive={frameIsInteractive(interaction, entry.id)}
+                          onInteractionToggle={() => {
+                            if (interaction !== null && interaction.frameId === entry.id) {
+                              setInteraction(null);
+                              return;
+                            }
+                            showFrame(entry.id);
+                            setInteraction((current) =>
+                              interactionToggle(current, { frameId: entry.id, pageId: artboardView.pageId }),
+                            );
+                          }}
+                        />
                       )}
                     </div>
                   );
@@ -1390,68 +1319,167 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
               style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
             />
           )}
-          <nav aria-label="Frames" className="canvas-frames-panel" data-open={framesOpen}>
-            <button
-              type="button"
-              className="canvas-frames-toggle"
-              aria-expanded={framesOpen}
-              aria-label={
-                frame === null
-                  ? "Frames and layers"
-                  : `Frames and layers: ${frame.name}, ${frameIndex + 1} of ${frames.length}`
-              }
-              onClick={() => setFramesOpen((open) => !open)}
-            >
-              <Icon name="layers" className="size-3.5" />
-              <span className="canvas-frames-current">{framesOpen ? "Frames" : (frame?.name ?? "No frames")}</span>
-              <span className="canvas-frames-count">
-                {framesOpen || frame === null ? frames.length : `${frameIndex + 1}/${frames.length}`}
+          <nav aria-label="Design pages" className="canvas-pages-panel">
+            <div className="canvas-pages-head">
+              <h2 className="canvas-pages-title">Pages</h2>
+              <span aria-hidden="true" className="canvas-pages-count">
+                {pages.length}
               </span>
-              <Icon name="chev" className="canvas-frames-chev size-3.5" />
-            </button>
-            {framesOpen ? (
-              <div className="canvas-frames-body">
-                <ol className="canvas-frames-list">
-                  {frames.map((entry, index) => {
-                    const current = entry.id === frame?.id;
-                    return (
-                      <li key={entry.id}>
+              <IconAction icon="plus" label="New page" disabled={readOnly} onClick={createPage} />
+            </div>
+            {pages.length === 0 ? (
+              <div className="canvas-pages-empty">
+                <p>One canvas, no pages yet. Pages keep a large design organized.</p>
+                <button type="button" className="canvas-page-action" disabled={readOnly} onClick={createPage}>
+                  Organize in pages
+                </button>
+              </div>
+            ) : (
+              <ol className="canvas-pages-list">
+                {pages.map((entry, index) => {
+                  const current = entry.id === page?.id;
+                  return (
+                    <li key={entry.id}>
+                      <div className="canvas-page-line" data-active={current ? "true" : undefined}>
                         <button
                           type="button"
-                          className="canvas-frame-row"
-                          data-target={entry.id}
+                          className="canvas-page-row"
                           aria-current={current ? "true" : undefined}
-                          onClick={() => showFrame(entry.id)}
+                          title={entry.name}
+                          onClick={() => showPage(entry.id)}
                         >
-                          <span className="canvas-frame-index">{index + 1}</span>
-                          <span className="canvas-frame-name">{entry.name}</span>
-                          <span className="canvas-frame-size">
-                            {entry.w}×{entry.h}
-                          </span>
+                          <span className="canvas-page-name">{entry.name}</span>
+                          <span className="canvas-page-count">{pageItemCount(entry.id)}</span>
                         </button>
                         {current ? (
-                          <div role="group" aria-label="Layers" className="canvas-layers-list">
-                            {layerRowList.length === 0 ? (
-                              <p className="canvas-layers-empty">This frame has no nodes yet.</p>
-                            ) : (
-                              layerRowList.map(layerRow)
-                            )}
-                          </div>
+                          <button
+                            type="button"
+                            className="canvas-page-more"
+                            aria-label="Page actions"
+                            aria-expanded={pageActionsOpen}
+                            aria-controls={`page-actions-${entry.id}`}
+                            onClick={() => setPageActionsOpen((open) => !open)}
+                          >
+                            <Icon name="more" className="size-3.5" />
+                          </button>
                         ) : null}
-                      </li>
-                    );
-                  })}
-                </ol>
+                      </div>
+                      {current && pageActionsOpen ? (
+                        <div
+                          id={`page-actions-${entry.id}`}
+                          role="group"
+                          aria-label="Page actions"
+                          className="canvas-page-actions"
+                        >
+                          <label className="canvas-page-field">
+                            Page name
+                            <input
+                              value={entry.name}
+                              aria-label="Page name"
+                              disabled={readOnly}
+                              onChange={(event) => renamePage(event.target.value)}
+                            />
+                          </label>
+                          <div className="canvas-page-actions-row">
+                            <IconAction
+                              icon="chev"
+                              className="canvas-page-step canvas-page-up"
+                              label="Move page up"
+                              disabled={readOnly || index === 0}
+                              onClick={() => movePage(-1)}
+                            />
+                            <IconAction
+                              icon="chev"
+                              className="canvas-page-step"
+                              label="Move page down"
+                              disabled={readOnly || index === pages.length - 1}
+                              onClick={() => movePage(1)}
+                            />
+                            <IconAction
+                              icon="trash"
+                              className="canvas-page-step canvas-page-remove"
+                              label="Remove page"
+                              disabled={readOnly || !canRemoveScenePage(scene, entry.id)}
+                              onClick={dropPage}
+                            />
+                          </div>
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            <button
+              type="button"
+              className="canvas-panel-toggle"
+              aria-expanded={canvasActionsOpen}
+              aria-controls="canvas-actions"
+              onClick={() => setCanvasActionsOpen((open) => !open)}
+            >
+              <Icon name="more" className="size-3.5" />
+              <span className="canvas-panel-toggle-label">Canvas actions</span>
+              <Icon name="chev" className="canvas-panel-chev size-3.5" />
+            </button>
+            {canvasActionsOpen ? (
+              <div id="canvas-actions" role="group" aria-label="Canvas actions" className="canvas-panel-secondary">
+                <p className="canvas-panel-heading">Selection</p>
+                <div className="canvas-selection-row">
+                  <IconAction
+                    icon="lock"
+                    label={frame !== null && frameIsLocked(frame) ? "Unlock artboard" : "Lock artboard"}
+                    aria-pressed={frame !== null && frameIsLocked(frame)}
+                    className={frame !== null && frameIsLocked(frame) ? "canvas-lock-on" : undefined}
+                    disabled={readOnly || frame === null}
+                    onClick={toggleFrameLock}
+                  />
+                  <span className="canvas-selection-name">{frame?.name ?? "No artboard"}</span>
+                </div>
+                <label className="canvas-page-field">
+                  Move to
+                  <select
+                    aria-label="Move selection to page"
+                    value={frame?.page ?? page?.id ?? ""}
+                    disabled={readOnly || pages.length === 0}
+                    onChange={(event) => assignSelectionToPage(event.target.value)}
+                  >
+                    {pages.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="canvas-panel-heading">Layers</p>
+                {frame === null ? null : (
+                  <div role="group" aria-label="Layers" className="canvas-layers-list">
+                    {layerRowList.length === 0 ? (
+                      <p className="canvas-layers-empty">This artboard has no nodes yet.</p>
+                    ) : (
+                      layerRowList.map(layerRow)
+                    )}
+                  </div>
+                )}
                 {looseRowList.length === 0 ? null : (
                   <div role="group" aria-label="Canvas layers" className="canvas-layers-list canvas-layers-loose">
                     <p className="canvas-layers-heading">Canvas</p>
                     {looseRowList.map(layerRow)}
                   </div>
                 )}
-                <p className="canvas-frames-hint">Drag to reorder · Alt+↑/↓ moves the selection</p>
+                <p className="canvas-layers-hint">Drag to reorder · Alt+↑/↓ moves the selection</p>
               </div>
             ) : null}
           </nav>
+          {interactiveArtboard === null ? null : (
+            <div className="canvas-artboard-exit" data-artboard-exit={interactiveArtboard.id}>
+              <p className="canvas-artboard-exit-label">
+                {interactiveArtboard.name} is live: clicks and keys go to its HTML.
+              </p>
+              <button type="button" className="canvas-artboard-exit-action" onClick={() => setInteraction(null)}>
+                Back to editing
+              </button>
+            </div>
+          )}
           <div role="toolbar" aria-label="Edit" className="canvas-pill">
             <IconAction
               icon="text"
@@ -1509,6 +1537,50 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
               onClose={() => setSystemOpen(false)}
             />
           ) : null}
+          <div className="canvas-guides-menu">
+            <Menu
+              label="Alignment guides"
+              trigger={
+                <button type="button" className="canvas-help canvas-guides-button" aria-label="Alignment guides">
+                  <Icon name="grid" className="size-4" />
+                </button>
+              }
+            >
+              <MenuHead>Alignment guides</MenuHead>
+              <MenuItem checked={scene.guides === undefined} disabled={readOnly} onClick={() => chooseGuides("")}>
+                No guides
+              </MenuItem>
+              <MenuItem
+                checked={scene.guides?.kind === "columns"}
+                disabled={readOnly}
+                onClick={() => chooseGuides("columns")}
+              >
+                Columns
+              </MenuItem>
+              <MenuItem
+                checked={scene.guides?.kind === "rows"}
+                disabled={readOnly}
+                onClick={() => chooseGuides("rows")}
+              >
+                Rows
+              </MenuItem>
+              <MenuItem
+                checked={scene.guides?.kind === "grid"}
+                disabled={readOnly}
+                onClick={() => chooseGuides("grid")}
+              >
+                Grid
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem
+                checked={guidesVisible}
+                disabled={scene.guides === undefined}
+                onClick={() => setGuidesVisible((visible) => !visible)}
+              >
+                Show guides
+              </MenuItem>
+            </Menu>
+          </div>
           <button
             type="button"
             className="canvas-help"

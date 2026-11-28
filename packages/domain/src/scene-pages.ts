@@ -149,6 +149,9 @@ export function removeScenePage(scene: Scene, id: string): Scene {
   );
 }
 
+export const canRemoveScenePage = (scene: Scene, id: string): boolean =>
+  scenePages(scene).length > 1 && removeScenePage(scene, id) !== scene;
+
 export const assignFramePage = (scene: Scene, frameId: string, pageId: string | null): Scene => {
   if (pageId !== null && !scenePages(scene).some((page) => page.id === pageId)) return scene;
   return {
