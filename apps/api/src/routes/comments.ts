@@ -28,9 +28,9 @@ import {
   acceptsSceneAnchors,
   anchorKindAllowed,
   anchorText,
-  artboardAnchorRefusal,
-  artboardAnchorNeedsRedaction,
-  artboardAnchorSourceId,
+  artboardAnchorNeedsRedactionOf,
+  artboardAnchorRefusalOf,
+  artboardAnchorSourceIdOf,
   artboardSourceIsReadable,
   isArtboardAnchor,
   isSceneAnchor,
@@ -38,8 +38,9 @@ import {
   sceneAnchorIsOrphaned,
   sceneAnchorRefusal,
 } from "@artiflow/domain/comment-anchors";
-import type { Scene } from "@artiflow/domain/scene";
+import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 import { drizzleDocumentStore, openDraft, type DocumentStore } from "../domain/documents/service.ts";
+import { artboardIdentitiesOf } from "../viewer/render-scene.ts";
 
 type Options = {
   database: Database;
@@ -59,7 +60,7 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
   const db = database.db;
   const documents = documentStore ?? drizzleDocumentStore(database);
   const app = new Hono();
-  const currentScene = async (artifactId: string): Promise<Scene | null> => {
+  const currentScene = async (artifactId: string): Promise<Scene | SceneV2 | null> => {
     const opened = await openDraft({ store: documents, storage, artifactId });
     return opened.ok ? opened.value.scene : null;
   };
@@ -89,12 +90,13 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
     const { doc, userId } = result;
     const rows = await listComments(db, doc.id, true);
     const scene = acceptsSceneAnchors(doc.kind) ? await currentScene(doc.id) : null;
+    const identities = scene === null ? {} : artboardIdentitiesOf(scene);
     const readable = new Map<string, boolean>();
     if (scene !== null) {
       const sources = new Set(
         rows.flatMap((row) => {
           const anchor = row.anchor;
-          const sourceId = isArtboardAnchor(anchor) ? artboardAnchorSourceId(scene, anchor) : null;
+          const sourceId = isArtboardAnchor(anchor) ? artboardAnchorSourceIdOf(identities[anchor.boardId]) : null;
           return sourceId === null ? [] : [sourceId];
         }),
       );
@@ -108,7 +110,9 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
     const anchorOf = (anchor: unknown): unknown => {
       if (!isArtboardAnchor(anchor)) return anchor;
       const readableSource = (sourceId: string): boolean => readable.get(sourceId) === true;
-      return artboardAnchorNeedsRedaction(scene, anchor, readableSource) ? redactArtboardAnchor(anchor) : anchor;
+      return artboardAnchorNeedsRedactionOf(identities[anchor.boardId], anchor, readableSource)
+        ? redactArtboardAnchor(anchor)
+        : anchor;
     };
     const serialize = (row: Row) => ({
       id: row.id,
@@ -206,13 +210,17 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
       if (anchor !== null && isArtboardAnchor(anchor)) {
         const scene = await currentScene(doc.id);
         if (scene === null) return c.json({ error: "artifact_unavailable" }, 500);
-        const refusal = artboardAnchorRefusal(scene, anchor);
+        if (!scene.frames.some((candidate) => candidate.id === anchor.boardId))
+          return c.json({ error: "unknown_frame" }, 400);
+        const identity = artboardIdentitiesOf(scene)[anchor.boardId];
+        if (identity === undefined) return c.json({ error: "unknown_source" }, 400);
+        const refusal = artboardAnchorRefusalOf(identity, anchor);
         if (refusal !== null) return c.json({ error: refusal }, 400);
-        const frame = scene.frames.find((candidate) => candidate.id === anchor.boardId);
-        const source = frame?.source;
-        if (source === undefined) return c.json({ error: "unknown_source" }, 400);
-        const sourceDocument = await commentDocument(client, userId, source.artifactId, "shared");
-        if (!artboardSourceIsReadable(sourceDocument)) return c.json({ error: "source_unavailable" }, 403);
+        const sourceId = artboardAnchorSourceIdOf(identity);
+        if (sourceId !== null) {
+          const sourceDocument = await commentDocument(client, userId, sourceId, "shared");
+          if (!artboardSourceIsReadable(sourceDocument)) return c.json({ error: "source_unavailable" }, 403);
+        }
       }
       if (parentId === null) {
         const expectedRevisionId = typeof body.expectedRevisionId === "string" ? body.expectedRevisionId.trim() : "";

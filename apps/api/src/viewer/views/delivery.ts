@@ -5,13 +5,14 @@ import {
   type ArtboardViewportWidth,
   type DeliveryStatus,
   type Scene,
-  type SceneFrame,
+  type SceneV2,
 } from "@artiflow/domain/scene";
-import { appliedOverridesOf } from "@artiflow/domain/scene-overrides";
+import { appliedArtboardOverridesOf, appliedOverridesOf } from "@artiflow/domain/scene-overrides";
 
 import { withDocumentPolicy } from "../artifact.ts";
 import { escapeAttribute } from "../chrome/theme.ts";
 import { designSystemStyleTag, overridesBridgeScript } from "../overrides-bridge-script.ts";
+import { artboardIdentityOf, htmlDigestOf, renderSceneOf, type SceneRenderFrame } from "../render-scene.ts";
 import type { SceneArtboardContent, SceneArtboards } from "./scene.ts";
 
 export const DELIVERY_MANIFEST_FORMAT = "artiflow.delivery/1";
@@ -32,6 +33,7 @@ export type DeliveryManifestFrame = {
   readonly name: string;
   readonly status: DeliveryStatus;
   readonly source: DeliveryManifestSource | null;
+  readonly htmlSha256: string | null;
 };
 
 export type DeliveryManifest = {
@@ -48,16 +50,17 @@ export type DeliveryManifest = {
 };
 
 export type DeliveryIncludedFrame = {
-  readonly frame: SceneFrame;
+  readonly frame: SceneRenderFrame;
   readonly status: DeliveryStatus;
   readonly content: Extract<SceneArtboardContent, { kind: "ready" }> | null;
   readonly sha256: string | null;
+  readonly htmlSha256: string | null;
 };
 
 export type DeliveryDocumentInput = {
   readonly artifactId: string;
   readonly title: string;
-  readonly scene: Scene;
+  readonly scene: Scene | SceneV2;
   readonly revisionId: string;
   readonly revisionNumber: number | null;
   readonly seq: number;
@@ -93,25 +96,53 @@ h1{margin:6px 0 0;font-size:30px;line-height:1.15}
 
 const statusLabel = (status: DeliveryStatus): string => (status === "approved" ? "Approved" : "Exploratory");
 
-const includedFramesOf = (input: DeliveryDocumentInput): DeliveryIncludedFrame[] =>
-  includedDeliveryFrames(input.scene).flatMap((frame) => {
-    const status = frame.delivery;
+type ReadyArtboard = Extract<SceneArtboardContent, { kind: "ready" }>;
+
+const readyContentOf = (frame: SceneRenderFrame, artboards: SceneArtboards): ReadyArtboard | null => {
+  const inline = frame.artboard;
+  if (inline !== undefined)
+    return inline.html === "" ? null : { kind: "ready", html: inline.html, revisionNumber: null, origin: null };
+  const content = artboards[frame.id];
+  return content !== undefined && content.kind === "ready" ? content : null;
+};
+
+const includedFramesOf = (input: DeliveryDocumentInput): DeliveryIncludedFrame[] => {
+  const frames = renderSceneOf(input.scene).frames;
+  return includedDeliveryFrames({ frames }).flatMap((marked) => {
+    const status = marked.delivery;
     if (status === undefined) return [];
-    const content = input.artboards[frame.id];
+    const frame: SceneRenderFrame = frames.find((entry) => entry.id === marked.id) ?? (marked as SceneRenderFrame);
+    const inline = frame.artboard;
     return [
       {
         frame,
         status,
-        content: content !== undefined && content.kind === "ready" ? content : null,
-        sha256: input.digests[frame.id] ?? null,
+        content: readyContentOf(frame, input.artboards),
+        sha256: inline === undefined ? (input.digests[frame.id] ?? null) : null,
+        htmlSha256: inline === undefined ? null : inline.digest,
       },
     ];
   });
+};
 
-const deliveredSceneOf = (input: DeliveryDocumentInput): Scene => ({
-  ...input.scene,
-  frames: includedFramesOf(input).map((entry) => entry.frame),
-});
+export type DeliveryRefusal = {
+  readonly ok: false;
+  readonly reason: "frame_without_html";
+  readonly frameId: string;
+};
+
+export const deliveryRefusalOf = (input: DeliveryDocumentInput): DeliveryRefusal | null => {
+  for (const entry of includedFramesOf(input)) {
+    if (entry.content === null) return { ok: false, reason: "frame_without_html", frameId: entry.frame.id };
+  }
+  return null;
+};
+
+const deliveredSceneOf = (input: DeliveryDocumentInput): Scene =>
+  ({
+    ...renderSceneOf(input.scene),
+    frames: includedFramesOf(input).map((entry) => entry.frame),
+  }) as Scene;
 
 export function deliveryManifestOf(input: DeliveryDocumentInput): DeliveryManifest {
   const summary = deliverySummary(deliveredSceneOf(input));
@@ -137,22 +168,30 @@ export function deliveryManifestOf(input: DeliveryDocumentInput): DeliveryManife
               revisionId: entry.frame.source.revisionId,
               sha256: entry.sha256,
             },
+      htmlSha256: entry.htmlSha256,
     })),
   };
 }
 
 const scriptJson = (value: unknown): string => JSON.stringify(value).replace(/</g, "\\u003c");
 
-const sealedArtboard = (entry: DeliveryIncludedFrame, scene: Scene): string => {
+const sealedArtboard = (entry: DeliveryIncludedFrame, scene: Scene | SceneV2): string => {
   if (entry.content === null) return "";
-  const lookup = designLookupOf(scene.system);
-  const overrides = appliedOverridesOf(entry.frame, lookup);
+  const render = renderSceneOf(scene);
+  const inline = entry.frame.artboard;
+  const lookup = designLookupOf(render.system);
+  const overrides =
+    inline === undefined
+      ? appliedOverridesOf(entry.frame, lookup)
+      : inline.overrides === undefined
+        ? []
+        : appliedArtboardOverridesOf({ html: inline.html, overrides: inline.overrides }, htmlDigestOf, lookup);
   const bridge = overrides.length === 0 ? "" : overridesBridgeScript({ overrides });
-  const sealed = `${withDocumentPolicy(entry.content.html)}${designSystemStyleTag(scene.system)}${bridge}`;
+  const sealed = `${withDocumentPolicy(entry.content.html)}${designSystemStyleTag(render.system)}${bridge}`;
   const bytes = Buffer.from(sealed, "utf8").toString("base64");
-  const source = entry.frame.source;
+  const identity = artboardIdentityOf(entry.frame);
   const width =
-    source === undefined ? entry.frame.w : artboardViewportWidth(source, DELIVERY_ARTBOARD_VIEWPORT, entry.frame.w);
+    identity === null ? entry.frame.w : artboardViewportWidth(identity, DELIVERY_ARTBOARD_VIEWPORT, entry.frame.w);
   return `<div class="delivery-artboard" style="width:${entry.frame.w}px;height:${entry.frame.h}px"><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="${escapeAttribute(entry.frame.name)}" width="${width}" height="${entry.frame.h}" style="width:${width}px;height:${entry.frame.h}px" src="data:text/html;base64,${bytes}"></iframe></div>`;
 };
 
@@ -166,7 +205,7 @@ export function renderDeliveryDocument(input: DeliveryDocumentInput): string {
     `<span class="chip chip-approved">Approved ${summary.tally.approved}</span>`,
     `<span class="chip chip-exploratory">Exploratory ${summary.tally.exploratory}</span>`,
   ].join("");
-  const requestedStart = input.scene.delivery?.startFrameId ?? null;
+  const requestedStart = renderSceneOf(input.scene).delivery?.startFrameId ?? null;
   const startLine =
     start !== undefined
       ? `<span>Start: <strong>${escapeAttribute(start.frame.name)}</strong></span>`

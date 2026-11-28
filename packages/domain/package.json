@@ -18,6 +18,8 @@
     "./markdown": "./src/markdown.ts",
     "./markdown-doc": "./src/markdown-doc.ts",
     "./scene": "./src/scene.ts",
+    "./scene-migration": "./src/scene-migration.ts",
+    "./scene-artboard": "./src/scene-artboard.ts",
     "./scene-pages": "./src/scene-pages.ts",
     "./scene-delivery": "./src/scene-delivery.ts",
     "./scene-link": "./src/scene-link.ts",

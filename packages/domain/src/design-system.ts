@@ -28,7 +28,7 @@ import {
   type SceneFrameOverrides,
   type SceneOverride,
 } from "./scene-overrides.ts";
-import type { Scene, SceneFrame, SceneRefusal, SceneRefusalDetail } from "./scene.ts";
+import type { Scene, SceneAnyFrame, SceneFrame, SceneRefusal, SceneRefusalDetail } from "./scene.ts";
 
 export const DESIGN_MAX_TOKENS = 60;
 export const DESIGN_MAX_COMPONENTS = 24;
@@ -260,7 +260,10 @@ export const designSystemCss = (system: DesignSystem | undefined): string => {
   return declarations.length === 0 ? "" : `:root{${declarations.join(";")}}`;
 };
 
-export const componentUsageOf = (scene: Pick<Scene, "system" | "frames">): ComponentUsageReport => {
+export const componentUsageOf = (scene: {
+  readonly system?: DesignSystem;
+  readonly frames: readonly SceneAnyFrame[];
+}): ComponentUsageReport => {
   const known = new Set(designComponentsOf(scene.system).map((component) => component.id));
   const components = designComponentsOf(scene.system).map((component) => ({
     id: component.id,
@@ -273,7 +276,7 @@ export const componentUsageOf = (scene: Pick<Scene, "system" | "frames">): Compo
     ),
   }));
   const dangling = scene.frames.flatMap((frame) =>
-    (frame.overrides?.componentIds ?? []).flatMap((componentId) =>
+    (frame.overrides?.componentIds ?? []).flatMap((componentId: string) =>
       known.has(componentId) ? [] : [{ frameId: frame.id, frameName: frame.name, componentId }],
     ),
   );

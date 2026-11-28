@@ -11,6 +11,8 @@ export const DESIGN_REQUEST_STORAGE_KEY = "viewer-design-request-data";
 
 const literal = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
 
+const HTML_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
+
 export function designRequestShellScript(): string {
   return `(() => {
   const CHANNEL = ${literal(DESIGN_BRIDGE_CHANNEL)};
@@ -21,6 +23,7 @@ export function designRequestShellScript(): string {
   const BODY_MAX = ${literal(MAX_REQUEST_TEXT)};
   const FRAME_MAX = ${literal(DESIGN_ID_MAX_LENGTH)};
   const ERROR_MAX = ${literal(DESIGN_REQUEST_ID_MAX_LENGTH)};
+  const HTML_DIGEST = ${HTML_DIGEST_PATTERN};
   const node = document.getElementById(${literal(DESIGN_REQUEST_STORAGE_KEY)});
   if (node === null) return;
   let config = null;
@@ -62,17 +65,19 @@ export function designRequestShellScript(): string {
     if (value.selector.trim() === "" && value.textHint.trim() === "") return null;
     return value;
   };
-  const SUBMIT_KEYS = ["channel", "version", "nonce", "type", "frameId", "revisionId", "selection", "body"];
+  const SUBMIT_KEYS = ["channel", "version", "nonce", "type", "frameId", "revisionId", "htmlDigest", "selection", "body"];
   const submitOf = (data) => {
     if (data === null || typeof data !== "object") return null;
     if (data.channel !== CHANNEL || data.version !== VERSION || data.nonce !== config.nonce) return null;
     if (data.type !== "submit" || !onlyKeys(data, SUBMIT_KEYS)) return null;
     const frameId = text(data.frameId, FRAME_MAX);
     const revisionId = text(data.revisionId, FRAME_MAX);
+    const htmlDigest = typeof data.htmlDigest === "string" && HTML_DIGEST.test(data.htmlDigest) ? data.htmlDigest : null;
     const selection = selectionOf(data.selection);
     const body = text(data.body, BODY_MAX);
-    if (frameId === null || revisionId === null || selection === null || body === null) return null;
-    return { frameId, revisionId, selection, body };
+    if (frameId === null || selection === null || body === null) return null;
+    if ((revisionId === null) === (htmlDigest === null)) return null;
+    return { frameId, revisionId, htmlDigest, selection, body };
   };
   let saving = false;
   const save = async (submit) => {
@@ -90,7 +95,7 @@ export function designRequestShellScript(): string {
           anchor: {
             kind: "artboard-point",
             boardId: submit.frameId,
-            revisionId: submit.revisionId,
+            ...(submit.htmlDigest === null ? { revisionId: submit.revisionId } : { htmlDigest: submit.htmlDigest }),
             selector: submit.selection.selector,
             textHint: submit.selection.textHint,
             x: submit.selection.point.x,

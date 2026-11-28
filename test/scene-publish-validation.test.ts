@@ -16,10 +16,11 @@ const ARTIFACT = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 const UPLOAD = "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e";
 const REVISION = "c3d4e5f6-a7b8-4c9d-8e1f-2a3b4c5d6e7f";
 const encoder = new TextEncoder();
-const EMPTY_DESIGN = JSON.stringify({ formatVersion: 1, frames: [] });
+const EMPTY_DESIGN = JSON.stringify({ formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [] });
 const FRAMED_DESIGN = JSON.stringify({
-  formatVersion: 1,
-  frames: [{ id: "home", name: "Checkout A", x: 0, y: 0, w: 375, h: 812, nodes: [] }],
+  formatVersion: 2,
+  pages: [{ id: "page-1", name: "Page 1" }],
+  frames: [{ id: "home", name: "Checkout A", x: 0, y: 0, w: 375, h: 812, nodes: [], page: "page-1" }],
 });
 
 type Row = {
@@ -85,11 +86,7 @@ const rowsFor = (held: World, tables: readonly unknown[], projection?: Record<st
 
 type Chain = PromiseLike<unknown[]> & Record<string, unknown>;
 
-const selectBuilder = (
-  held: World,
-  tables: readonly unknown[],
-  projection?: Record<string, unknown>,
-): Chain => {
+const selectBuilder = (held: World, tables: readonly unknown[], projection?: Record<string, unknown>): Chain => {
   const next = (added: readonly unknown[]): Chain => selectBuilder(held, added, projection);
   let builder: Chain;
   const chain: Record<string, unknown> = {
@@ -103,7 +100,10 @@ const selectBuilder = (
     for: () => builder,
     $dynamic: () => builder,
   };
-  builder = Object.assign(Promise.resolve().then(() => rowsFor(held, tables, projection)), chain) as Chain;
+  builder = Object.assign(
+    Promise.resolve().then(() => rowsFor(held, tables, projection)),
+    chain,
+  ) as Chain;
   return builder;
 };
 
@@ -136,7 +136,10 @@ const insertBuilder = (held: World, table: unknown): Chain => {
     onConflictDoNothing: () => builder,
     returning: () => Promise.resolve(inserted),
   };
-  builder = Object.assign(Promise.resolve().then(() => inserted), chain) as Chain;
+  builder = Object.assign(
+    Promise.resolve().then(() => inserted),
+    chain,
+  ) as Chain;
   return builder;
 };
 
@@ -163,7 +166,10 @@ const updateBuilder = (held: World, table: unknown): Chain => {
     where: () => builder,
     returning: () => Promise.resolve().then(() => rows),
   };
-  builder = Object.assign(Promise.resolve().then(() => rows), chain) as Chain;
+  builder = Object.assign(
+    Promise.resolve().then(() => rows),
+    chain,
+  ) as Chain;
   return builder;
 };
 

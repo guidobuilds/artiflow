@@ -77,14 +77,16 @@ const fontedFrame = (id: string, name: string, extra: Record<string, unknown> = 
   y: 0,
   w: 320,
   h: 240,
-  nodes: [],
-  source: { artifactId: SOURCE_ID, revisionId: SOURCE_REVISION, mode: "fixed" },
+  html: SOURCE_HTML,
+  mode: "fixed",
+  page: "page-1",
   ...extra,
 });
 
 const sceneWith = (frames: Record<string, unknown>[], delivery?: Record<string, unknown>): Scene =>
   ({
-    formatVersion: SCENE_FORMAT_VERSION,
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "One" }],
     frames,
     ...(delivery === undefined ? {} : { delivery }),
   }) as unknown as Scene;
@@ -273,11 +275,12 @@ test("an editor reads the manifest and the portable summary of the delivery", as
     ],
     "only the marked frames are part of the delivery",
   );
-  assert.deepEqual((manifest.frames as Record<string, unknown>[])[0]?.source, {
-    artifactId: SOURCE_ID,
-    revisionId: SOURCE_REVISION,
-    sha256: world.sourceSha,
-  });
+  assert.equal((manifest.frames as Record<string, unknown>[])[0]?.source, null, "an inline artboard names no artifact");
+  assert.equal(
+    (manifest.frames as Record<string, unknown>[])[0]?.htmlSha256,
+    digestOf(new TextEncoder().encode(SOURCE_HTML)),
+    "the manifest carries the digest of the html that travels inside the design",
+  );
   const summary = body.summary as Record<string, unknown>;
   assert.equal(summary.startFrameId, "home");
   assert.equal(summary.notes, "Home approved; Promo exploratory.");
@@ -299,7 +302,7 @@ test("an editor reads the manifest and the portable summary of the delivery", as
       "",
       "## Pinned revisions",
       "",
-      `- ${SOURCE_ID}@${SOURCE_REVISION}`,
+      "- none",
       "",
     ].join("\n"),
   );
@@ -332,17 +335,16 @@ test("a reader or a commenter cannot export", async () => {
   assert.equal(copy.status, 403);
 });
 
-test("a source the exporter cannot read refuses by name and never leaks bytes", async () => {
+test("the export reads the inline html and never another artifact", async () => {
   const response = await delivery(worldOf({ sources: "unreadable" }));
-  assert.equal(response.status, 409);
+  assert.equal(response.status, 200, "an inline artboard needs no source read");
   const body = await bodyOf(response);
-  assert.equal(body.error, "delivery_source_unavailable");
-  assert.equal(body.frameId, "home");
-  assert.equal(body.reason, "forbidden");
+  const manifest = body.manifest as Record<string, unknown>;
+  assert.equal((manifest.frames as Record<string, unknown>[])[0]?.htmlSha256 !== null, true);
   assert.equal(JSON.stringify(body).includes(UNREADABLE_HTML), false);
 
   const copy = await delivery(worldOf({ sources: "unreadable" }), "?format=html");
-  assert.equal(copy.status, 409);
+  assert.equal(copy.status, 200);
   assert.equal((await copy.text()).includes(UNREADABLE_HTML), false);
 });
 

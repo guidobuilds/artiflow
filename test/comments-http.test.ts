@@ -69,7 +69,8 @@ const sessionAuth = {
 } as unknown as LibraryOptions["auth"];
 
 const CANVAS_SCENE: Scene = {
-  formatVersion: SCENE_FORMAT_VERSION,
+  formatVersion: 2,
+  pages: [{ id: "page-1", name: "Page 1" }],
   frames: [
     {
       id: "home",
@@ -78,10 +79,11 @@ const CANVAS_SCENE: Scene = {
       y: 0,
       w: 400,
       h: 300,
+      page: "page-1",
       nodes: [{ id: "live", type: "rect", x: 40, y: 20, w: 100, h: 60, fill: "#ffffff" }],
     },
   ],
-};
+} as unknown as Scene;
 
 const BOARD_ROW = {
   ...commentRow,

@@ -14,11 +14,7 @@ import {
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
-import type {
-  ArtifactDocumentState,
-  DocumentStore,
-  DraftRecord,
-} from "../apps/api/src/domain/documents/service.ts";
+import type { ArtifactDocumentState, DocumentStore, DraftRecord } from "../apps/api/src/domain/documents/service.ts";
 import { createEditingApp, type EditingOptions } from "../apps/api/src/routes/editing.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
@@ -38,20 +34,23 @@ const TOKEN = "b".repeat(43);
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-const sceneOf = (label: string): Scene => ({
-  formatVersion: SCENE_FORMAT_VERSION,
-  frames: [
-    {
-      id: "home",
-      name: `Home ${label}`,
-      x: 0,
-      y: 0,
-      w: 400,
-      h: 300,
-      nodes: [{ id: "line", type: "text", x: 10, y: 10, w: 240, h: 40, text: label }],
-    },
-  ],
-});
+const sceneOf = (label: string): Scene =>
+  ({
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "home",
+        name: `Home ${label}`,
+        x: 0,
+        y: 0,
+        w: 400,
+        h: 300,
+        page: "page-1",
+        nodes: [{ id: "line", type: "text", x: 10, y: 10, w: 240, h: 40, text: label }],
+      },
+    ],
+  }) as unknown as Scene;
 
 const BEFORE = sceneOf("Checkout A");
 const AFTER = sceneOf("Checkout B");
@@ -101,18 +100,21 @@ type Chain = Promise<unknown[]> & {
 
 const chainOf = (read: (conditions: unknown[]) => unknown[]): Chain => {
   const conditions: unknown[] = [];
-  const node = Object.assign(Promise.resolve().then(() => read(conditions)), {
-    leftJoin: () => node,
-    innerJoin: () => node,
-    where: (condition?: unknown) => {
-      if (condition !== undefined) conditions.push(condition);
-      return node;
+  const node = Object.assign(
+    Promise.resolve().then(() => read(conditions)),
+    {
+      leftJoin: () => node,
+      innerJoin: () => node,
+      where: (condition?: unknown) => {
+        if (condition !== undefined) conditions.push(condition);
+        return node;
+      },
+      orderBy: () => node,
+      limit: () => node,
+      for: () => node,
+      $dynamic: () => node,
     },
-    orderBy: () => node,
-    limit: () => node,
-    for: () => node,
-    $dynamic: () => node,
-  }) as unknown as Chain;
+  ) as unknown as Chain;
   return node;
 };
 
@@ -166,10 +168,7 @@ const matched = (row: Record<string, unknown>, conditions: unknown[]): boolean =
   conditions.flatMap(equalitiesOf).every(({ column, value }) => row[column] === value);
 
 const liveOnly = (row: Record<string, unknown>, conditions: unknown[]): boolean => {
-  const text = conditions
-    .map(textOf)
-    .join(" ")
-    .replace(/\s+/g, " ");
+  const text = conditions.map(textOf).join(" ").replace(/\s+/g, " ");
   if (!/revokedAt is null/i.test(text)) return true;
   return row.revokedAt === null || row.revokedAt === undefined;
 };
@@ -262,8 +261,7 @@ const worldOf = (input: { kind?: string; bytes?: Uint8Array; revisionCount?: num
 
 const dbOf = (world: World): Database => {
   const rowsFor = (table: unknown, conditions: unknown[]): unknown[] => {
-    const keep = (row: Record<string, unknown>): boolean =>
-      matched(row, conditions) && liveOnly(row, conditions);
+    const keep = (row: Record<string, unknown>): boolean => matched(row, conditions) && liveOnly(row, conditions);
     if (table === artifacts) return [world.artifact].filter(keep);
     if (table === artifactRevisions) return world.revisions.filter(keep);
     if (table === artifactPublicLinks) return world.links.filter(keep);
@@ -287,9 +285,7 @@ const dbOf = (world: World): Database => {
         where: (condition: unknown) => ({
           returning: async (): Promise<unknown[]> => {
             const revokedAt = values.revokedAt instanceof Date ? values.revokedAt : new Date();
-            const changed = world.links.filter(
-              (row) => matched(row, [condition]) && liveOnly(row, [condition]),
-            );
+            const changed = world.links.filter((row) => matched(row, [condition]) && liveOnly(row, [condition]));
             for (const row of changed) row.revokedAt = revokedAt;
             return changed.map((row) => ({ id: row.id }));
           },
@@ -302,7 +298,9 @@ const dbOf = (world: World): Database => {
 };
 
 const sessionFor = (userId: string | null) =>
-  ({ api: { getSession: async () => (userId === null ? null : { user: { id: userId } }) } }) as unknown as LibraryOptions["auth"];
+  ({
+    api: { getSession: async () => (userId === null ? null : { user: { id: userId } }) },
+  }) as unknown as LibraryOptions["auth"];
 
 type Reply = { status: number; body: string; json: Record<string, unknown> | null };
 
@@ -463,7 +461,10 @@ test("comparing two revisions shows the same artboard in A and B, each labelled"
   const foreign = await view(world, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${FOREIGN_REVISION}`);
   assert.equal(foreign.status, 404, "a revision outside this design cannot be compared");
 
-  const unknownFrame = await view(world, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}&frame=nope`);
+  const unknownFrame = await view(
+    world,
+    `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}&frame=nope`,
+  );
   assert.equal(unknownFrame.status, 404, "an artboard that either side lacks is not compared");
 
   const documentPage = worldOf({ kind: "markdown", bytes: new TextEncoder().encode("# Notes\n") });
@@ -640,12 +641,22 @@ test("only an editor of the design can restore, and only its own revisions", asy
   assert.equal(store.commits.length, 0);
 
   const ownerWorld = worldOf();
-  const missing = await restore(ownerWorld, store, { expectedRevisionId: NEW_REVISION }, { revisionId: MISSING_REVISION });
+  const missing = await restore(
+    ownerWorld,
+    store,
+    { expectedRevisionId: NEW_REVISION },
+    { revisionId: MISSING_REVISION },
+  );
   assert.equal(missing.status, 404);
   assert.equal(missing.json?.error, "revision_not_found");
   assert.equal(store.commits.length, 0);
 
-  const foreign = await restore(ownerWorld, store, { expectedRevisionId: NEW_REVISION }, { revisionId: FOREIGN_REVISION });
+  const foreign = await restore(
+    ownerWorld,
+    store,
+    { expectedRevisionId: NEW_REVISION },
+    { revisionId: FOREIGN_REVISION },
+  );
   assert.equal(foreign.status, 404, "a revision of another artifact is never restored here");
   assert.equal(store.commits.length, 0);
 

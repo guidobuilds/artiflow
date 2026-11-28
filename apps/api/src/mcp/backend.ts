@@ -56,6 +56,7 @@ import {
 import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
 import { storeArtifactAsset } from "../routes/assets.ts";
 import { currentSourceRevisionOf, sourceArtifactOf } from "../routes/artboard-sources.ts";
+import { sceneUpgradeOf } from "../domain/design-migration.ts";
 import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
 import type { Storage } from "../adapters/storage/client.ts";
 
@@ -155,7 +156,12 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         kind: kind ?? "markdown",
       });
       if (!written.ok) return { ok: false, kind: written.kind, reason: written.reason };
-      const opened = await openDraft({ store: documents, storage, artifactId: written.value.artifactId });
+      const opened = await openDraft({
+        store: documents,
+        storage,
+        artifactId: written.value.artifactId,
+        upgrade: sceneUpgradeOf({ db: database.db, storage, userId: ownerId }),
+      });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
         ok: true,
@@ -173,7 +179,12 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
     documentOpen: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentState>> => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
-      const opened = await openDraft({ store: documents, storage, artifactId });
+      const opened = await openDraft({
+        store: documents,
+        storage,
+        artifactId,
+        upgrade: sceneUpgradeOf({ db: database.db, storage, userId: ownerId }),
+      });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
         ok: true,
@@ -188,7 +199,12 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
     documentDraft: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentDraft>> => {
       const state = await ownedState(ownerId, artifactId);
       if (!state.ok) return state;
-      const opened = await openDraft({ store: documents, storage, artifactId });
+      const opened = await openDraft({
+        store: documents,
+        storage,
+        artifactId,
+        upgrade: sceneUpgradeOf({ db: database.db, storage, userId: ownerId }),
+      });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
         ok: true,
@@ -290,32 +306,38 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
       };
     },
     artboardStates: async (requesterId: string, refs: readonly McpArtboardRef[]): Promise<McpArtboardState[]> => {
-    const states: McpArtboardState[] = [];
-    for (const ref of refs) {
-      const row = await sourceArtifactOf(db, requesterId, ref.artifactId, ref.revisionId);
-      if (row === null) {
-        states.push({ ...ref, status: "unavailable", revisionNumber: null, currentRevisionId: null, currentRevisionNumber: null });
-        continue;
+      const states: McpArtboardState[] = [];
+      for (const ref of refs) {
+        const row = await sourceArtifactOf(db, requesterId, ref.artifactId, ref.revisionId);
+        if (row === null) {
+          states.push({
+            ...ref,
+            status: "unavailable",
+            revisionNumber: null,
+            currentRevisionId: null,
+            currentRevisionNumber: null,
+          });
+          continue;
+        }
+        const latest = await currentSourceRevisionOf(db, requesterId, ref.artifactId);
+        states.push({
+          ...ref,
+          status:
+            row.deletedAt !== null
+              ? "missing"
+              : row.kind !== "html"
+                ? "not_html"
+                : row.revisionId === ref.revisionId
+                  ? "ready"
+                  : "missing",
+          revisionNumber: row.revisionNumber,
+          currentRevisionId: latest?.revisionId ?? null,
+          currentRevisionNumber: latest?.revisionNumber ?? null,
+        });
       }
-      const latest = await currentSourceRevisionOf(db, requesterId, ref.artifactId);
-      states.push({
-        ...ref,
-        status:
-          row.deletedAt !== null
-            ? "missing"
-            : row.kind !== "html"
-              ? "not_html"
-              : row.revisionId === ref.revisionId
-                ? "ready"
-                : "missing",
-        revisionNumber: row.revisionNumber,
-        currentRevisionId: latest?.revisionId ?? null,
-        currentRevisionNumber: latest?.revisionNumber ?? null,
-      });
-    }
-    return states;
-  },
-  uploadAsset: async (input: McpAssetUploadInput): Promise<McpResult<McpAssetStored>> => {
+      return states;
+    },
+    uploadAsset: async (input: McpAssetUploadInput): Promise<McpResult<McpAssetStored>> => {
       const state = await getCurrentState(db, input.artifactId, input.ownerId);
       if (!state.ok) return { ok: false, kind: state.kind, reason: state.reason };
       if (state.value.deletedAt) return { ok: false, kind: "gone", reason: "artifact_deleted" };

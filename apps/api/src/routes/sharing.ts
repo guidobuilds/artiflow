@@ -27,7 +27,7 @@ import { htmlView } from "../viewer/views/html.ts";
 import { markdownView, renderMarkdownFragment } from "../viewer/views/markdown.ts";
 import { renderViewOf, sceneView } from "../viewer/views/scene.ts";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
-import { readScene, type Scene } from "@artiflow/domain/scene";
+import { frameNodesOf, readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
 import { rendersInlineMarkdown, rendersScene, viewerFor } from "@artiflow/domain/kinds";
 import { cookieMutationGuard, Rollback, sessionUserId } from "../http/index.ts";
@@ -249,9 +249,14 @@ export async function canReadArtifact(db: AppDb, userId: string, artifactId: str
   );
 }
 
-export async function sceneAssetDigests(db: AppDb, artifactId: string, scene: Scene): Promise<ReadonlySet<string>> {
+export async function sceneAssetDigests(
+  db: AppDb,
+  artifactId: string,
+  scene: Scene | SceneV2,
+): Promise<ReadonlySet<string>> {
   const used = new Set<string>();
-  for (const frame of scene.frames) for (const node of frame.nodes) if (node.type === "image") used.add(node.assetId);
+  for (const frame of scene.frames)
+    for (const node of frameNodesOf(frame)) if (node.type === "image") used.add(node.assetId);
   if (used.size === 0) return used;
   const rows = await db
     .select({ sha256: artifactAssets.assetSha256 })
@@ -565,8 +570,9 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       });
     }
     if (viewerFor(row.kind) === "scene") {
-      const scene = readScene(new TextDecoder().decode(read.value.bytes));
+      const scene = readScene(new TextDecoder().decode(read.value.bytes), { acceptV2: true });
       if (!scene.ok) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+      const sceneValue = scene.value.scene;
       const origin = originOf(c.req.url);
       const images =
         origin === null
@@ -574,7 +580,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
           : {
               origin,
               artifactId: row.artifactId,
-              digests: await sceneAssetDigests(db, row.artifactId, scene.value),
+              digests: await sceneAssetDigests(db, row.artifactId, sceneValue),
               token,
             };
       const model = await prepareViewer({
@@ -587,12 +593,12 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         banner,
       });
       const link = parseSceneLink(new URL(c.req.url).searchParams);
-      const gap = sceneLinkGap(scene.value, link);
+      const gap = sceneLinkGap(sceneValue, link);
       if (gap !== null)
         return c.html(missingTargetPage(gap, `/share/${encodeURIComponent(token)}`), 404, NOT_FOUND_HEADERS);
-      const plan = planSceneView(scene.value, link);
+      const plan = planSceneView(sceneValue, link);
       const page = sceneView(model, {
-        scene: scene.value,
+        scene: sceneValue,
         frameId: plan.frameId ?? undefined,
         view: renderViewOf(plan),
         images,

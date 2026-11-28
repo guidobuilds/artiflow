@@ -76,7 +76,7 @@ export async function createFromExample(input: {
       artifactId: design.artifactId,
       title: design.title,
       kind: design.kind,
-      bytes: new TextEncoder().encode(design.scene(sources)),
+      bytes: new TextEncoder().encode(design.scene),
     });
     if (!result.ok)
       return {

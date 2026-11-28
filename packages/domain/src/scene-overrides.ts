@@ -18,7 +18,14 @@ import {
   type SceneOverrideStyle,
   type SceneOverrideTarget,
 } from "./design-values.ts";
-import type { Scene, SceneFrame, SceneRefusal, SceneRefusalDetail } from "./scene.ts";
+import type {
+  Scene,
+  SceneArtboardFrame,
+  SceneArtboardOverrides,
+  SceneFrame,
+  SceneRefusal,
+  SceneRefusalDetail,
+} from "./scene.ts";
 
 export {
   DESIGN_MAX_ID_LENGTH,
@@ -52,6 +59,8 @@ export const SCENE_MAX_OVERRIDES = 40;
 export const SCENE_MAX_FRAME_COMPONENTS = 8;
 
 export const SCENE_OVERRIDE_FRAME_KEYS = ["sourceRevisionId", "entries", "variant", "componentIds"] as const;
+export const SCENE_ARTBOARD_OVERRIDE_KEYS = ["htmlDigest", "entries", "variant", "componentIds"] as const;
+export const SCENE_HTML_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
 export const SCENE_OVERRIDE_KEYS = ["key", "selector", "textHint", "text", "style"] as const;
 export const SCENE_OVERRIDE_STYLE_KEYS = ["color", "fontSize", "align", "spacing"] as const;
 export const SCENE_VARIANTS = ["compact", "comfortable", "spacious", "warm", "cool"] as const;
@@ -70,6 +79,8 @@ export type SceneFrameOverrides = {
   variant?: SceneVariantId;
   componentIds?: string[];
 };
+
+export type SceneOverridesRecord = SceneFrameOverrides | SceneArtboardOverrides;
 
 export type SceneOverrideStatus = "absent" | "current" | "stale";
 
@@ -99,9 +110,18 @@ export const overridesStatusOf = (frame: Pick<SceneFrame, "source" | "overrides"
   return frame.source.revisionId === frame.overrides.sourceRevisionId ? "current" : "stale";
 };
 
-const presetEntriesOf = (frame: Pick<SceneFrame, "overrides">, lookup?: DesignSystemLookup): SceneOverride[] => {
-  const overrides = frame.overrides;
-  if (overrides === undefined || lookup === undefined) return [];
+export type SceneHtmlDigest = (html: string) => string;
+
+export const artboardOverridesStatusOf = (
+  frame: Pick<SceneArtboardFrame, "html" | "overrides">,
+  htmlDigest: SceneHtmlDigest,
+): SceneOverrideStatus => {
+  if (frame.overrides === undefined) return "absent";
+  return htmlDigest(frame.html) === frame.overrides.htmlDigest ? "current" : "stale";
+};
+
+const componentPresetsOf = (overrides: SceneOverridesRecord, lookup?: DesignSystemLookup): SceneOverride[] => {
+  if (lookup === undefined) return [];
   const merged = new Map<string, SceneOverride>();
   for (const id of overrides.componentIds ?? []) {
     for (const preset of lookup.component(id) ?? []) {
@@ -127,14 +147,10 @@ const mergeSceneOverrides = (preset: SceneOverride, local: SceneOverride): Scene
   return next;
 };
 
-export const appliedOverridesOf = (
-  frame: Pick<SceneFrame, "source" | "overrides">,
-  lookup?: DesignSystemLookup,
-): AppliedOverride[] => {
-  if (frame.overrides === undefined || overridesStatusOf(frame) !== "current") return [];
+const appliedEntriesOf = (overrides: SceneOverridesRecord, lookup?: DesignSystemLookup): AppliedOverride[] => {
   const merged = new Map<string, SceneOverride>();
-  for (const entry of presetEntriesOf(frame, lookup)) merged.set(entry.key, entry);
-  for (const entry of frame.overrides.entries) {
+  for (const entry of componentPresetsOf(overrides, lookup)) merged.set(entry.key, entry);
+  for (const entry of overrides.entries) {
     const preset = merged.get(entry.key);
     merged.set(entry.key, preset === undefined ? entry : mergeSceneOverrides(preset, entry));
   }
@@ -143,8 +159,25 @@ export const appliedOverridesOf = (
     selector: entry.selector,
     textHint: entry.textHint,
     text: entry.text,
-    style: resolvedStyleOf(entry, frame.overrides?.variant, lookup),
+    style: resolvedStyleOf(entry, overrides.variant, lookup),
   }));
+};
+
+export const appliedOverridesOf = (
+  frame: Pick<SceneFrame, "source" | "overrides">,
+  lookup?: DesignSystemLookup,
+): AppliedOverride[] => {
+  if (frame.overrides === undefined || overridesStatusOf(frame) !== "current") return [];
+  return appliedEntriesOf(frame.overrides, lookup);
+};
+
+export const appliedArtboardOverridesOf = (
+  frame: Pick<SceneArtboardFrame, "html" | "overrides">,
+  htmlDigest: SceneHtmlDigest,
+  lookup?: DesignSystemLookup,
+): AppliedOverride[] => {
+  if (frame.overrides === undefined || artboardOverridesStatusOf(frame, htmlDigest) !== "current") return [];
+  return appliedEntriesOf(frame.overrides, lookup);
 };
 
 export type SceneOverrideStyleIssue = "color" | "fontSize" | "align" | "spacing";
@@ -218,12 +251,7 @@ function componentIdsRefusalOf(value: unknown, where: string): SceneRefusal | nu
   return null;
 }
 
-export function overridesRefusal(value: unknown, where: string): SceneRefusal | null {
-  if (!isRecord(value)) return refusal("invalid_override", where);
-  const unknown = unknownKeyOf(value, SCENE_OVERRIDE_FRAME_KEYS);
-  if (unknown !== null) return refusal("unsupported_property", `${where}.${unknown}`, { property: unknown });
-  if (typeof value.sourceRevisionId !== "string" || value.sourceRevisionId === "")
-    return refusal("invalid_override", `${where}.sourceRevisionId`, { property: "sourceRevisionId" });
+function overridesBodyRefusal(value: Record<string, unknown>, where: string): SceneRefusal | null {
   if (!Array.isArray(value.entries)) return refusal("invalid_override", `${where}.entries`, { property: "entries" });
   if (value.entries.length > SCENE_MAX_OVERRIDES)
     return refusal("invalid_override", `${where}.entries`, { property: "entries", limit: SCENE_MAX_OVERRIDES });
@@ -243,6 +271,24 @@ export function overridesRefusal(value: unknown, where: string): SceneRefusal | 
     if (componentIds !== null) return componentIds;
   }
   return null;
+}
+
+export function overridesRefusal(value: unknown, where: string): SceneRefusal | null {
+  if (!isRecord(value)) return refusal("invalid_override", where);
+  const unknown = unknownKeyOf(value, SCENE_OVERRIDE_FRAME_KEYS);
+  if (unknown !== null) return refusal("unsupported_property", `${where}.${unknown}`, { property: unknown });
+  if (typeof value.sourceRevisionId !== "string" || value.sourceRevisionId === "")
+    return refusal("invalid_override", `${where}.sourceRevisionId`, { property: "sourceRevisionId" });
+  return overridesBodyRefusal(value, where);
+}
+
+export function artboardOverridesRefusal(value: unknown, where: string): SceneRefusal | null {
+  if (!isRecord(value)) return refusal("invalid_override", where);
+  const unknown = unknownKeyOf(value, SCENE_ARTBOARD_OVERRIDE_KEYS);
+  if (unknown !== null) return refusal("unsupported_property", `${where}.${unknown}`, { property: unknown });
+  if (typeof value.htmlDigest !== "string" || !SCENE_HTML_DIGEST_PATTERN.test(value.htmlDigest))
+    return refusal("invalid_html_digest", `${where}.htmlDigest`, { property: "htmlDigest" });
+  return overridesBodyRefusal(value, where);
 }
 
 const withFrame = (scene: Scene, frameId: string, change: (frame: SceneFrame) => SceneFrame): Scene => {

@@ -9,7 +9,7 @@ import { getRevisionBytes, putRevisionBytes, newRevisionStorageKey } from "../ad
 import { setRevisionCas, type RevisionInput } from "../domain/commits.ts";
 import { revisionHistory, revisionRow } from "../domain/revisions.ts";
 import { editsDocumentInApp, rendersScene } from "@artiflow/domain/kinds";
-import { readScene, type Scene } from "@artiflow/domain/scene";
+import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { diffDocumentOperations } from "@artiflow/domain/document-operations";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { isJsonContentType, isUuid } from "../http/index.ts";
@@ -23,6 +23,7 @@ import {
   textAt,
   type DocumentStore,
 } from "../domain/documents/service.ts";
+import { sceneUpgradeOf } from "../domain/design-migration.ts";
 import type { DocumentResponse, RevisionListResponse, SavedRevision } from "@artiflow/contracts/document";
 import type { createAuth } from "../auth.ts";
 import {
@@ -98,8 +99,6 @@ async function revisionCount(db: AppDb, artifactId: string): Promise<number> {
   return rows[0]?.count ?? 0;
 }
 
-
-
 export type DocGate = { userId: string; row: DocRow };
 
 export type EditingSession = {
@@ -163,10 +162,10 @@ export function createEditingApp(options: EditingOptions) {
     editsDocumentInApp(row.kind) ? null : c.json({ error: "wrong_kind" }, 409);
   const requireRestorable = (c: Context, row: DocRow): Response | null =>
     editsDocumentInApp(row.kind) || rendersScene(row.kind) ? null : c.json({ error: "wrong_kind" }, 409);
-  const revisionContent = (kind: string, bytes: Uint8Array): { text: string } | { scene: Scene } | null => {
+  const revisionContent = (kind: string, bytes: Uint8Array): { text: string } | { scene: Scene | SceneV2 } | null => {
     if (rendersScene(kind)) {
-      const parsed = readScene(new TextDecoder().decode(bytes));
-      return parsed.ok ? { scene: parsed.value } : null;
+      const parsed = readScene(new TextDecoder().decode(bytes), { acceptV2: true });
+      return parsed.ok ? { scene: parsed.value.scene } : null;
     }
     const decoded = decodeMarkdownText(bytes);
     return decoded.ok ? { text: decoded.text } : null;
@@ -296,7 +295,12 @@ export function createEditingApp(options: EditingOptions) {
         sha256,
       } satisfies SavedRevision);
     }
-    const opened = await openDraft({ store: documents, storage, artifactId: row.id });
+    const opened = await openDraft({
+      store: documents,
+      storage,
+      artifactId: row.id,
+      upgrade: sceneUpgradeOf({ db: database.db, storage, userId }),
+    });
     if (!opened.ok)
       return opened.kind === "not_found"
         ? c.json({ error: "not_found" }, 404)

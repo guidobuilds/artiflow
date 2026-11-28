@@ -1,6 +1,6 @@
-import type { Scene } from "@artiflow/domain/scene";
-import type { SceneOperation } from "@artiflow/domain/scene-operations";
+import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 
+import { renderSceneOf } from "./render-scene.ts";
 import type { SceneArtboardContent, SceneArtboards } from "./views/scene.ts";
 
 export const ARTBOARD_MAX_INLINE_BYTES = 1024 * 1024;
@@ -49,13 +49,21 @@ const statusOf = async (
 };
 
 export async function resolveSceneArtboards(
-  scene: Scene,
+  scene: Scene | SceneV2,
   viewerId: string | null,
   deps: ArtboardReadDeps,
 ): Promise<SceneArtboards> {
   const resolved: Record<string, SceneArtboardContent> = {};
   const cache = new Map<string, Promise<SceneArtboardContent>>();
-  for (const frame of scene.frames) {
+  for (const frame of renderSceneOf(scene).frames) {
+    const inline = frame.artboard;
+    if (inline !== undefined) {
+      resolved[frame.id] =
+        inline.html === ""
+          ? unavailable("invalid")
+          : { kind: "ready", html: inline.html, revisionNumber: null, origin: deps.origin };
+      continue;
+    }
     const source = frame.source;
     if (source === undefined) continue;
     if (viewerId === null) {
@@ -68,34 +76,4 @@ export async function resolveSceneArtboards(
     resolved[frame.id] = await pending;
   }
   return resolved;
-}
-
-export type ArtboardRefreshPlan =
-  | { readonly kind: "noop"; readonly revisionId: string; readonly revisionNumber: number }
-  | { readonly kind: "update"; readonly op: SceneOperation; readonly revisionNumber: number }
-  | { readonly kind: "refused"; readonly error: "unknown_frame" | "not_an_artboard" };
-
-export function refreshArtboardPlan(input: {
-  readonly draft: Scene;
-  readonly frameId: string;
-  readonly currentRevisionId: string;
-  readonly currentRevisionNumber: number;
-}): ArtboardRefreshPlan {
-  const frame = input.draft.frames.find((entry) => entry.id === input.frameId);
-  if (frame === undefined) return { kind: "refused", error: "unknown_frame" };
-  const source = frame.source;
-  if (source === undefined) return { kind: "refused", error: "not_an_artboard" };
-  if (source.revisionId === input.currentRevisionId)
-    return { kind: "noop", revisionId: input.currentRevisionId, revisionNumber: input.currentRevisionNumber };
-  return {
-    kind: "update",
-    revisionNumber: input.currentRevisionNumber,
-    op: {
-      op: "update_frame",
-      id: frame.id,
-      props: {
-        source: { artifactId: source.artifactId, revisionId: input.currentRevisionId, mode: source.mode },
-      },
-    },
-  };
 }
