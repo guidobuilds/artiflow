@@ -2138,3 +2138,81 @@ test("design pages group artboards and notes without touching their geometry", (
     "removing the empty page keeps the first one",
   );
 });
+
+test("the artboard keeps the canvas gestures and adds the interior selection on the same press", () => {
+  const page = canvasPage();
+
+  const startFrameDrag = between(page, "const startFrameDrag =", "const onFrameDragMove");
+  assert.match(
+    startFrameDrag,
+    /startInteriorPress\(event, entry\);/,
+    "the frame press records where the pointer landed for the interior hit-test",
+  );
+  assert.equal(
+    startFrameDrag.indexOf("startInteriorPress(event, entry)") < startFrameDrag.indexOf("startGroupDrag(event, entry)"),
+    true,
+    "the interior point is taken before the press is routed to a group or frame gesture",
+  );
+
+  const frameMove = between(page, "const onFramePointerMove =", "const onFramePointerUp");
+  assert.match(frameMove, /hoverInterior\(event\);/, "a move over the artboard refreshes the hover outline");
+  assert.equal(
+    frameMove.indexOf("hoverInterior(event)") < frameMove.indexOf("onFrameDragMove(event)"),
+    true,
+    "the hover never waits for a frame write",
+  );
+  const frameUp = between(page, "const onFramePointerUp =", "const onFramePointerCancel");
+  assert.match(frameUp, /selectInteriorAtPress\(\);/, "a release that never dragged selects the element under it");
+  assert.equal(
+    frameUp.indexOf("endFrameDrag(event)") < frameUp.indexOf("selectInteriorAtPress()"),
+    true,
+    "the frame release runs first, so a drag is never read as a click",
+  );
+
+  const hover = between(page, "const hoverInterior =", "\n  const startInteriorPress");
+  assert.match(
+    hover,
+    /if \(!interiorEditing \|\| target === null\) return;/,
+    "no hit-test on a live or absent artboard",
+  );
+  assert.match(
+    hover,
+    /drag\.current !== null \|\| frameDrag\.current !== null \|\| panDrag\.current !== null \|\| spaceHeld\.current/,
+    "a moving canvas asks for nothing",
+  );
+  assert.match(hover, /interiorHoverDue\(interiorHoverAt\.current, now\)/, "hover hit-tests are throttled");
+  const selectAtPress = between(page, "const selectInteriorAtPress =", "\n  const layout");
+  assert.match(
+    selectAtPress,
+    /if \(frameDragged\.current \|\| nodeDragged\.current\) return;/,
+    "a drag of the frame or of a node is not a click on an element",
+  );
+
+  const escape = between(page, 'if (event.key === "Escape") {', "\n      const delta =");
+  assert.match(escape, /interiorSelection !== null \|\| interiorHover !== null \|\| interiorAction !== null/);
+  assert.equal(
+    escape.indexOf("setInteriorSelection(null)") < escape.indexOf("setSelected([])"),
+    true,
+    "Escape drops the interior selection before the canvas selection",
+  );
+
+  const clear = between(page, "useEffect(() => {", "const requestInteriorHit");
+  assert.match(clear, /setInteriorSelection\(null\);/, "the interior selection starts each frame and page empty");
+  assert.match(clear, /\[artboardView\.frameId, artboardView\.pageId\]/, "changing frame or page clears it");
+
+  assert.match(
+    page,
+    /interiorOverlayOf\(\{ box: interiorFocusBox\.hit\.box, placement: placementOf\(artboardFrame\.id\), scale \}\)/,
+    "the overlay is placed through the surface transform instead of a recomputed snapshot",
+  );
+  assert.match(page, /className="canvas-interior-handle"/, "the selection draws its corner handles on the overlay");
+  assert.match(page, /role="toolbar"/, "the quick bar is one toolbar");
+  assert.match(page, /INTERIOR_QUICK_ACTIONS\.map/, "every reading action is a toolbar button");
+  assert.match(
+    page,
+    /interiorChannel=\{entry\.id === artboardFrame\?\.id \? interiorChannel : undefined\}/,
+    "only the active artboard card owns the bridge channel",
+  );
+  assert.match(page, /onInteriorReply=\{onInteriorReply\}/, "the card hands the hit-test replies back");
+  assert.match(page, /interiorAction=\{interiorAction\}/, "the inspector opens on the chosen section");
+});

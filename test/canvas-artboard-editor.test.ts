@@ -136,3 +136,48 @@ test("the canvas preview cannot take the pointer of the canvas", () => {
   const block = css.slice(start, css.indexOf("}", start));
   assert.match(block, /pointer-events: none/);
 });
+
+test("the live artboard carries the interior bridge and only answers for its own frame", () => {
+  const card = source("../apps/dashboard/src/artboard-frame.tsx");
+
+  assert.match(
+    card,
+    /interiorDocumentOf\(session\.html, session\.nonce\)/,
+    "the picked page is served with the interior bridge for that nonce",
+  );
+  assert.match(card, /srcDoc=\{srcDoc\}/, "the iframe renders the composed document");
+  assert.match(
+    card,
+    /encodeInteriorCommand\(\{ type: "artboard:hit-test", requestId, x: point\.x, y: point\.y \}, nonce\)/,
+    "the card asks for a hit-test through the typed protocol",
+  );
+  assert.match(card, /interiorBridgeReplyOf\(event\.data, \{/, "every message is validated before it is used");
+  assert.match(
+    card,
+    /frame: frameRef\.current\?\.contentWindow \?\? null/,
+    "a reply from another window never matches this artboard",
+  );
+  assert.doesNotMatch(card, /console\./, "a missing bridge degrades without console noise");
+});
+
+test("the artboard panel opens the section the quick bar asked for", () => {
+  const card = source("../apps/dashboard/src/artboard-frame.tsx");
+
+  assert.match(
+    card,
+    /const interiorTarget = interiorPanelTargetOf\(interiorAction \?\? null\);/,
+    "the target comes from the pure mapping",
+  );
+  assert.match(
+    card,
+    /data-interior-section=\{interiorTarget\.section\}/,
+    "the panel anchors the section it was asked for",
+  );
+  assert.match(
+    card,
+    /className="canvas-interior-coming">\{INTERIOR_COMING_SOON\}/,
+    "sections without a reader announce their state",
+  );
+  assert.match(card, /node\.scrollIntoView\(\{ block: "nearest" \}\)/, "the chosen section comes into view");
+  assert.match(card, /node\.focus\(\{ preventScroll: true \}\)/, "the chosen section takes focus");
+});

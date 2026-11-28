@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { createMessageBudget, encodeCommand, parseBridgeMessage } from "@artiflow/domain/html-bridge";
+import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
 import type { SceneFrame, TextAlign } from "@artiflow/domain/scene";
 import { designLookupOf, type DesignSystem } from "@artiflow/domain/design-system";
 import {
@@ -42,6 +43,15 @@ import {
   loadArtboardPreview,
   type ArtboardPreviewState,
 } from "./artboard-preview.ts";
+import {
+  INTERIOR_COMING_SOON,
+  interiorBridgeReplyOf,
+  interiorDocumentOf,
+  interiorPanelTargetOf,
+  type InteriorBridgeChannel,
+  type InteriorBridgeReply,
+  type InteriorQuickAction,
+} from "./interior-selection.ts";
 
 const ALIGN_OPTIONS = ["left", "center", "right"] as const satisfies readonly TextAlign[];
 
@@ -50,16 +60,25 @@ export function ArtboardCard({
   frame,
   seq,
   interactive,
+  interiorChannel,
+  onInteriorReply,
   onInteractionToggle,
 }: {
   designId: string;
   frame: SceneFrame;
   seq: number;
   interactive: boolean;
+  interiorChannel?: RefObject<InteriorBridgeChannel | null>;
+  onInteriorReply?: (reply: InteriorBridgeReply) => void;
   onInteractionToggle: () => void;
 }) {
   const key = artboardPreviewKeyOf(designId, frame, seq);
   const [preview, setPreview] = useState<ArtboardPreviewState>(ARTBOARD_PREVIEW_LOADING);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const replyRef = useRef<((reply: InteriorBridgeReply) => void) | undefined>(onInteriorReply);
+  useEffect(() => {
+    replyRef.current = onInteriorReply;
+  }, [onInteriorReply]);
   useEffect(() => {
     if (key === null) return;
     let cancelled = false;
@@ -70,6 +89,41 @@ export function ArtboardCard({
       cancelled = true;
     };
   }, [key, designId, frame.id]);
+  const source = preview.status === "ready" ? preview.preview.html : "";
+  const session = useMemo(() => ({ html: source, nonce: crypto.randomUUID() }), [source]);
+  const srcDoc = useMemo(() => interiorDocumentOf(session.html, session.nonce), [session]);
+  useEffect(() => {
+    const channel = interiorChannel;
+    if (channel === undefined) return;
+    if (source === "") {
+      channel.current = null;
+      return;
+    }
+    const nonce = session.nonce;
+    const onMessage = (event: MessageEvent) => {
+      const reply = interiorBridgeReplyOf(event.data, {
+        nonce,
+        source: event.source,
+        frame: frameRef.current?.contentWindow ?? null,
+      });
+      if (reply === null || reply.kind !== "hit") return;
+      replyRef.current?.(reply);
+    };
+    const handler = {
+      hitTest: (requestId: string, point: { readonly x: number; readonly y: number }) => {
+        frameRef.current?.contentWindow?.postMessage(
+          encodeInteriorCommand({ type: "artboard:hit-test", requestId, x: point.x, y: point.y }, nonce),
+          "*",
+        );
+      },
+    };
+    channel.current = handler;
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      if (channel.current === handler) channel.current = null;
+    };
+  }, [interiorChannel, session, source]);
   if (frame.source === undefined) return null;
   const viewerPath = `/artifact/${encodeURIComponent(designId)}`;
   const live = interactive && preview.status === "ready";
@@ -85,6 +139,7 @@ export function ArtboardCard({
     >
       {preview.status === "ready" ? (
         <iframe
+          ref={frameRef}
           className="canvas-artboard-preview"
           title={`Artboard ${frame.name}`}
           sandbox="allow-scripts"
@@ -92,7 +147,7 @@ export function ArtboardCard({
           loading="lazy"
           tabIndex={live ? 0 : -1}
           style={{ width: frame.w, height: frame.h }}
-          srcDoc={preview.preview.html}
+          srcDoc={srcDoc}
         />
       ) : (
         <p className="canvas-artboard-status" role="status">
@@ -432,6 +487,7 @@ export function ArtboardOverrideEditor({
   frame,
   system,
   disabled,
+  interiorAction,
   onAdd,
   onPatch,
   onRemove,
@@ -442,6 +498,7 @@ export function ArtboardOverrideEditor({
   frame: SceneFrame;
   system: DesignSystem | undefined;
   disabled: boolean;
+  interiorAction?: InteriorQuickAction | null;
   onAdd: (target: SceneOverrideTarget) => void;
   onPatch: (key: string, patch: { text?: string; style?: SceneOverrideStyle }) => void;
   onRemove: (key: string) => void;
@@ -451,6 +508,15 @@ export function ArtboardOverrideEditor({
   const [selector, setSelector] = useState("");
   const [hint, setHint] = useState("");
   const [picking, setPicking] = useState(false);
+  const interiorPanel = useRef<HTMLDivElement | null>(null);
+  const interiorTarget = interiorPanelTargetOf(interiorAction ?? null);
+  useEffect(() => {
+    if (interiorAction === undefined || interiorAction === null) return;
+    const node = interiorPanel.current;
+    if (node === null) return;
+    if (typeof node.scrollIntoView === "function") node.scrollIntoView({ block: "nearest" });
+    node.focus({ preventScroll: true });
+  }, [interiorAction]);
   if (frame.source === undefined) return null;
   const status = overridesStatusOf(frame);
   const entries = frame.overrides?.entries ?? [];
@@ -479,6 +545,27 @@ export function ArtboardOverrideEditor({
       }}
     >
       <h2 className="caps mb-3">Artboard edits</h2>
+      {interiorTarget === null ? null : (
+        <div
+          key={interiorTarget.action}
+          ref={interiorPanel}
+          className="canvas-interior-panel"
+          data-interior-section={interiorTarget.section}
+          data-interior-action={interiorTarget.action}
+          role="group"
+          tabIndex={-1}
+          aria-label={`${interiorTarget.label} for the selected element`}
+        >
+          <p className="canvas-interior-panel-title">{interiorTarget.label}</p>
+          {interiorTarget.comingSoon ? (
+            <p className="canvas-interior-coming">{INTERIOR_COMING_SOON}</p>
+          ) : (
+            <p className="canvas-interior-panel-note">
+              Artboard properties: {frame.name} · {frame.w} × {frame.h}. The fields above apply to the whole artboard.
+            </p>
+          )}
+        </div>
+      )}
       {status === "stale" ? (
         <p className="canvas-override-stale" role="status">
           The source moved to a newer revision. These edits are kept but not applied; editing an element you already
