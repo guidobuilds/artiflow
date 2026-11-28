@@ -28,6 +28,7 @@ import ShareModal from "./ShareModal.tsx";
 import { invalidateLibrary, libraryOwnedQuery } from "./query/library.ts";
 import {
   canonicalScene,
+  frameSourceOf,
   readEditorScene,
   type Scene,
   type SceneFrame,
@@ -41,6 +42,8 @@ import {
   removeFrameOverride,
   setFrameVariant,
 } from "@artiflow/domain/scene-overrides";
+import type { InteriorSnapshot } from "@artiflow/domain/interior-protocol";
+import { InteriorLayers } from "./interior-layers.ts";
 import { getArtifactDetail } from "./editor-api.ts";
 import { queryKeys } from "./query/keys.ts";
 import {
@@ -251,6 +254,8 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const [pageActionsOpen, setPageActionsOpen] = useState(false);
   const [canvasActionsOpen, setCanvasActionsOpen] = useState(false);
   const [interaction, setInteraction] = useState<ArtboardInteraction | null>(null);
+  const [interiorSnapshot, setInteriorSnapshot] = useState<InteriorSnapshot | null>(null);
+  const [interiorSelection, setInteriorSelection] = useState<string | null>(null);
   const [guidesVisible, setGuidesVisible] = useState(false);
   const [activePage, setActivePage] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -325,6 +330,12 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   useEffect(() => {
     setInteraction((current) => interactionHeldOn(current, artboardView));
   }, [artboardView.frameId, artboardView.pageId]);
+  const artboardSource = frame === null ? null : frameSourceOf(frame);
+  const interiorKey = frame === null || artboardSource === null ? null : `${frame.id}:${artboardSource.revisionId}`;
+  useEffect(() => {
+    setInteriorSnapshot(null);
+    setInteriorSelection(null);
+  }, [interiorKey]);
   const layout = surfaceLayout(frames, visibleNotes);
   const hasSurface = frames.length > 0 || visibleNotes.length > 0;
   const fitZoom = fitScale(
@@ -1467,6 +1478,14 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                   </div>
                 )}
                 <p className="canvas-layers-hint">Drag to reorder · Alt+↑/↓ moves the selection</p>
+                {interiorKey === null ? null : (
+                  <InteriorLayers
+                    key={interiorKey}
+                    snapshot={interiorSnapshot}
+                    selectedNodeId={interiorSelection}
+                    onSelectNode={(id) => setInteriorSelection(id)}
+                  />
+                )}
               </div>
             ) : null}
           </nav>

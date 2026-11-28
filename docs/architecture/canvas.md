@@ -1734,6 +1734,27 @@ Piezas: `packages/domain/src/interior-protocol.ts` (roles, lista blanca, caminos
 validación de mensajes), `apps/api/src/viewer/interior-bridge-script.ts` (el puente),
 `packages/domain/src/artboard-serialize.ts` (tokenizador, escritura, identidad).
 
+### 16.3 Árbol de capas del artboard
+
+Con un artboard v2 activo, el panel del editor suma una sección **Element layers** debajo de
+Layers. Se deriva del snapshot del §16.1, no del DOM del frame: el panel solo recibe el snapshot
+por prop, así que el frame sigue siendo entrada no confiable y el árbol es de lectura.
+
+El modelo plano vive en `apps/dashboard/src/interior-tree.ts`: recorre en pre-orden los niveles
+expandidos y entrega filas con profundidad, rol, etiqueta, tooltip, marca de enlace y marca de
+selección. Un nodo con hijos trae `aria-expanded`; los demás no. La expansión es un conjunto de
+ids, y revelar un nodo profundo abre todos sus ancestros (`interiorAncestorsOf`), que es el enlace
+que usa la selección del canvas cuando llega el turno de resaltar filas.
+
+El límite es 300 filas visibles: un árbol de 5000 nodos dibuja solo ese tramo y ofrece
+_Show more_ de a 300. Los nodos que quedan fuera, sea por ramas colapsadas o por el tope, se
+informan al pie con `… N more not shown`, y los motivos de truncamiento del snapshot viajan como
+`data-interior-truncation`. Sin snapshot (o con el puente todavía sin inyectar en el preview del
+editor) la sección muestra un placeholder discreto: `Element layers unavailable`.
+
+Piezas: `apps/dashboard/src/interior-tree.ts` (modelo), `apps/dashboard/src/interior-layers.ts`
+(sección del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (estado de selección y montaje).
+
 ## 17. Glosario
 
 - **Artefacto** — el objeto con dueño. Tiene un tipo y una revisión publicada.

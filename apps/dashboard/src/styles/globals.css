@@ -1712,6 +1712,125 @@
   color: var(--fg-subtle);
   font-size: 11px;
 }
+.canvas-interior {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.canvas-interior-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.canvas-interior-count {
+  color: var(--fg-subtle);
+  font:
+    500 10px/1 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+.canvas-interior-empty {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px dashed var(--line);
+  border-radius: 7px;
+  color: var(--fg-subtle);
+  font-size: 11.5px;
+}
+.canvas-interior-tree {
+  display: grid;
+  gap: 1px;
+  max-height: 320px;
+  margin: 0;
+  padding: 2px 0 4px;
+  overflow-y: auto;
+  list-style: none;
+}
+.canvas-interior-item {
+  min-width: 0;
+}
+.canvas-interior-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+}
+.canvas-interior-row:hover {
+  background: var(--hover);
+}
+.canvas-interior-item-selected .canvas-interior-row {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+.canvas-interior-item-selected .canvas-interior-select {
+  color: var(--fg);
+}
+.canvas-interior-toggle {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-subtle);
+}
+.canvas-interior-toggle[aria-expanded="false"] .canvas-interior-chev {
+  transform: rotate(-90deg);
+}
+.canvas-interior-chev {
+  transition: transform 120ms ease;
+}
+.canvas-interior-select {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 6px 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+  text-align: left;
+}
+.canvas-interior-select:hover {
+  color: var(--fg);
+}
+.canvas-interior-glyph,
+.canvas-interior-link {
+  color: var(--fg-subtle);
+}
+.canvas-interior-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-interior-footer {
+  margin: 0;
+  padding: 2px 8px;
+  color: var(--fg-subtle);
+  font-size: 11px;
+}
+.canvas-interior-more {
+  justify-self: start;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.canvas-interior-more:hover {
+  border-color: var(--line-strong);
+  color: var(--fg);
+}
 .canvas-inspector {
   grid-column: 2;
   grid-row: 1;
