@@ -226,8 +226,15 @@ Decisiones que sostienen la entrega:
 - **Página autónoma intacta.** El origen mantiene su visor y su enlace; incorporarlo no lo modifica.
 - **MCP.** `add_frame`/`update_frame` aceptan `source` (y `source: null` lo quita); `scene_apply`
   responde `url` con el enlace absoluto al Diseño; `scene_read` devuelve `source` y `sourceState`
-  (revisión fijada, estado y última revisión). El editor dibuja el artboard como tarjeta: acomodar,
-  nombrar y ordenar; la comparación en vivo ocurre en el visor del Diseño.
+  (revisión fijada, estado y última revisión). La comparación en vivo ocurre en el visor del Diseño.
+- **El editor dibuja el artboard, no una ficha.** La tarjeta del canvas pide el HTML ya sellado al
+  mismo endpoint que el selector de elementos (`GET /api/artifacts/:id/frames/:frameId/pick`) y lo
+  muestra dentro de un `iframe` con `sandbox="allow-scripts"` sin `allow-same-origin` y
+  `referrer-policy: no-referrer`, que toma el ancho y el alto del frame y nunca recibe el puntero: el
+  puntero, la rueda y el zoom siguen siendo del canvas, y `Focus` y `Play` siguen siendo enlaces
+  reales. El HTML no se inyecta en el DOM del padre. La tarjeta vuelve a pedir el HTML cuando la
+  escena guarda: la identidad del frame no cambia aunque cambien el HTML o sus overrides, así que la
+  clave del preview es frame + referencia + overrides + `seq` confirmado.
 
 ### 2.9 Focus, Play y navegación conectada
 

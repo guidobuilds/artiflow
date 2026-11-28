@@ -1830,17 +1830,47 @@ mark.viewer-comment-mark-resolved {
   border-bottom: 1px solid var(--line-strong);
 }
 .canvas-artboard {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: center;
-  justify-content: center;
+  position: relative;
+  display: block;
   width: 100%;
   height: 100%;
-  padding: 16px;
+  overflow: hidden;
+  background: #ffffff;
   color: #444444;
-  text-align: center;
   pointer-events: none;
+}
+.canvas-artboard-preview {
+  display: block;
+  border: 0;
+  background: #ffffff;
+  pointer-events: none;
+}
+.canvas-artboard-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 12px;
+  color: #8a8f94;
+  font-size: 11px;
+  text-align: center;
+}
+.canvas-artboard-info {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+  background: rgba(255, 255, 255, 0.92);
+  text-align: center;
 }
 .canvas-artboard-badge {
   margin: 0;

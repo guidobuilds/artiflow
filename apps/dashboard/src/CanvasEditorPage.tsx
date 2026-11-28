@@ -1370,7 +1370,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                       {entry.source === undefined ? (
                         entry.nodes.map((node) => nodeMarkup(node, active))
                       ) : (
-                        <ArtboardCard designId={initial.artifactId} frame={entry} />
+                        <ArtboardCard designId={initial.artifactId} frame={entry} seq={state.seq} />
                       )}
                     </div>
                   );

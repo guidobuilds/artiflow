@@ -36,32 +36,70 @@ import {
   type NumberField,
 } from "./artboard-override-draft.ts";
 import { fetchArtboardPick, type ArtboardPick } from "./artboard-source.ts";
+import {
+  ARTBOARD_PREVIEW_LOADING,
+  artboardPreviewKeyOf,
+  loadArtboardPreview,
+  type ArtboardPreviewState,
+} from "./artboard-preview.ts";
 
 const ALIGN_OPTIONS = ["left", "center", "right"] as const satisfies readonly TextAlign[];
 
-export function ArtboardCard({ designId, frame }: { designId: string; frame: SceneFrame }) {
+export function ArtboardCard({ designId, frame, seq }: { designId: string; frame: SceneFrame; seq: number }) {
+  const key = artboardPreviewKeyOf(designId, frame, seq);
+  const [preview, setPreview] = useState<ArtboardPreviewState>(ARTBOARD_PREVIEW_LOADING);
+  useEffect(() => {
+    if (key === null) return;
+    let cancelled = false;
+    void loadArtboardPreview(designId, frame.id).then((next) => {
+      if (!cancelled) setPreview(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [key, designId, frame.id]);
   const source = frame.source;
   if (source === undefined) return null;
   const viewerPath = `/artifact/${encodeURIComponent(designId)}`;
   return (
-    <div className="canvas-artboard" aria-label={`Live artboard ${frame.name}`}>
-      <p className="canvas-artboard-badge">Live artboard</p>
-      <p className="canvas-artboard-meta">{source.mode === "fluid" ? "Fluid" : "Fixed"}</p>
-      <p className="canvas-artboard-hint">Focus inspects it at 390 and 1280; Play walks its connections.</p>
-      <p className="canvas-artboard-links" onPointerDown={(event) => event.stopPropagation()}>
-        <a
-          className="canvas-artboard-link"
-          href={sceneViewHref(viewerPath, { view: "focus", frameId: frame.id, width: 390, page: null })}
-        >
-          Focus
-        </a>
-        <a
-          className="canvas-artboard-link"
-          href={sceneViewHref(viewerPath, { view: "play", frameId: frame.id, width: 390, page: null })}
-        >
-          Play
-        </a>
-      </p>
+    <div className="canvas-artboard" aria-label={`Live artboard ${frame.name}`} data-artboard-preview={preview.status}>
+      {preview.status === "ready" ? (
+        <iframe
+          className="canvas-artboard-preview"
+          title={`Artboard ${frame.name}`}
+          sandbox="allow-scripts"
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          tabIndex={-1}
+          style={{ width: frame.w, height: frame.h }}
+          srcDoc={preview.preview.html}
+        />
+      ) : (
+        <p className="canvas-artboard-status" role="status">
+          {preview.status === "loading"
+            ? "Rendering this artboard…"
+            : "This artboard could not be rendered here; open it with Focus or Play."}
+        </p>
+      )}
+      <div className="canvas-artboard-info">
+        <p className="canvas-artboard-badge">Live artboard</p>
+        <p className="canvas-artboard-meta">{source.mode === "fluid" ? "Fluid" : "Fixed"}</p>
+        <p className="canvas-artboard-hint">Focus inspects it at 390 and 1280; Play walks its connections.</p>
+        <p className="canvas-artboard-links" onPointerDown={(event) => event.stopPropagation()}>
+          <a
+            className="canvas-artboard-link"
+            href={sceneViewHref(viewerPath, { view: "focus", frameId: frame.id, width: 390, page: null })}
+          >
+            Focus
+          </a>
+          <a
+            className="canvas-artboard-link"
+            href={sceneViewHref(viewerPath, { view: "play", frameId: frame.id, width: 390, page: null })}
+          >
+            Play
+          </a>
+        </p>
+      </div>
     </div>
   );
 }

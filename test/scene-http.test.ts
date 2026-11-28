@@ -863,3 +863,37 @@ test("an editor creates an inline artboard and rewrites its html without losing 
   assert.equal(rewritten?.mode, "fixed");
   assert.equal(rewritten?.source, undefined, "a stored inline artboard carries no external source");
 });
+
+const inlineScene = (): Scene =>
+  ({
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page" }],
+    frames: [
+      {
+        id: "html-a",
+        name: "Artboard",
+        x: 0,
+        y: 0,
+        w: 390,
+        h: 640,
+        html: "<!doctype html><html><body><h1>One</h1></body></html>",
+        mode: "fluid",
+        page: "page-1",
+      },
+    ],
+  }) as unknown as Scene;
+
+test("the pick endpoint serves an artboard whose html lives in the scene", async () => {
+  const world = routeWorld({ draft: { seq: 0, scene: inlineScene() } });
+  const response = await pick(world, "html-a");
+  assert.equal(response.status, 200);
+  const payload = await bodyOf(response);
+  assert.equal(payload.frameId, "html-a");
+  assert.equal(payload.revisionId, null);
+  assert.match(String(payload.htmlSha256), /^[0-9a-f]{64}$/);
+  assert.equal(typeof payload.nonce, "string");
+  assert.match(String(payload.html), /<h1>One<\/h1>/);
+  assert.equal(String(payload.html).includes("allow-same-origin"), false);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(world.operations.length, 0, "rendering a pick never writes the document");
+});
