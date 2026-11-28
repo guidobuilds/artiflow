@@ -29,6 +29,9 @@ export const approvedFrames = (scene: Pick<Scene, "frames">): SceneFrame[] =>
 export const exploratoryFrames = (scene: Pick<Scene, "frames">): SceneFrame[] =>
   scene.frames.filter((frame) => frameDeliveryOf(frame) === "exploratory");
 
+export const includedDeliveryFrames = (scene: Pick<Scene, "frames">): SceneFrame[] =>
+  scene.frames.filter((frame) => frame.delivery !== undefined);
+
 export const deliveryStartFrame = (scene: Pick<Scene, "frames" | "delivery">): SceneFrame | null => {
   const requested = scene.delivery?.startFrameId;
   if (requested !== undefined) {
