@@ -231,10 +231,20 @@ Decisiones que sostienen la entrega:
   mismo endpoint que el selector de elementos (`GET /api/artifacts/:id/frames/:frameId/pick`) y lo
   muestra dentro de un `iframe` con `sandbox="allow-scripts"` sin `allow-same-origin` y
   `referrer-policy: no-referrer`, que toma el ancho y el alto del frame y nunca recibe el puntero: el
-  puntero, la rueda y el zoom siguen siendo del canvas, y `Focus` y `Play` siguen siendo enlaces
-  reales. El HTML no se inyecta en el DOM del padre. La tarjeta vuelve a pedir el HTML cuando la
-  escena guarda: la identidad del frame no cambia aunque cambien el HTML o sus overrides, así que la
-  clave del preview es frame + referencia + overrides + `seq` confirmado.
+  puntero, la rueda y el zoom siguen siendo del canvas. El HTML no se inyecta en el DOM del padre y
+  la tarjeta no le impone ninguna barra: `Focus` y `Play` son dos accesos compactos en la esquina.
+  La tarjeta vuelve a pedir el HTML cuando la escena guarda: la identidad del frame no cambia aunque
+  cambien el HTML o sus overrides, así que la clave del preview es frame + referencia + overrides +
+  `seq` confirmado.
+- **El documento del editor es una proyección explícita.** `editorSceneOf`
+  (`apps/api/src/viewer/editor-scene.ts`) entrega los frames con la forma v1 —`source` y `overrides`,
+  nunca `html`— dentro de un sobre `formatVersion: 1`, y usa el digest SHA-256 del HTML como
+  `source.revisionId` y como `overrides.sourceRevisionId`, que es la misma identidad que usan el pick
+  y los overrides. Por eso el cliente lee ese documento con `readEditorScene`, que acepta un
+  `revisionId` UUID o un digest; la validación de lo persistido no se relaja: `validateScene` sigue
+  exigiendo UUID y `validateSceneV2` sigue exigiendo `html`. El guardado devuelve el documento con
+  `editorTargetOf`, que recompone `html` desde el borrador guardado, así que mover un artboard
+  conserva su HTML y su digest.
 
 ### 2.9 Focus, Play y navegación conectada
 

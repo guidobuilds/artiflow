@@ -2,6 +2,7 @@ import { designSystemRefusal, type DesignSystem } from "./design-system.ts";
 import {
   artboardOverridesRefusal,
   overridesRefusal,
+  SCENE_HTML_DIGEST_PATTERN,
   type SceneFrameOverrides,
   type SceneOverride,
   type SceneVariantId,
@@ -306,20 +307,24 @@ function sharedNodeRefusal(node: unknown, where: string, ids: Set<string>): Scen
   return null;
 }
 
-function sourceRefusal(value: unknown, where: string): SceneRefusal | null {
+function sourceRefusal(value: unknown, where: string, digests: boolean): SceneRefusal | null {
   if (!isRecord(value)) return refusal("invalid_source", where);
   for (const key of Object.keys(value))
     if (!(ARTBOARD_SOURCE_KEYS as readonly string[]).includes(key))
       return refusal("invalid_source", `${where}.${key}`, { property: key });
-  for (const key of ["artifactId", "revisionId"] as const)
-    if (typeof value[key] !== "string" || !CANONICAL_UUID.test(value[key]))
-      return refusal("invalid_source", `${where}.${key}`, { property: key });
+  if (typeof value.artifactId !== "string" || !CANONICAL_UUID.test(value.artifactId))
+    return refusal("invalid_source", `${where}.artifactId`, { property: "artifactId" });
+  if (
+    typeof value.revisionId !== "string" ||
+    !(CANONICAL_UUID.test(value.revisionId) || (digests && SCENE_HTML_DIGEST_PATTERN.test(value.revisionId)))
+  )
+    return refusal("invalid_source", `${where}.revisionId`, { property: "revisionId" });
   if (!isArtboardMode(value.mode)) return refusal("invalid_source", `${where}.mode`, { property: "mode" });
   return null;
 }
 
 export function readArtboardSource(value: unknown): SceneResult<ArtboardSource> {
-  const element = sourceRefusal(value, "source");
+  const element = sourceRefusal(value, "source", false);
   if (element !== null) return element;
   const record = value as Record<string, unknown>;
   return {
@@ -456,7 +461,11 @@ export function deliveryRefusal(
   return null;
 }
 
-export function validateScene(input: unknown): SceneResult<Scene> {
+export type SceneArtboardReference = "revision" | "revisionOrDigest";
+export type SceneValidationOptions = { readonly artboardReference?: SceneArtboardReference };
+
+export function validateScene(input: unknown, options: SceneValidationOptions = {}): SceneResult<Scene> {
+  const digests = options.artboardReference === "revisionOrDigest";
   if (!isRecord(input)) return refusal("malformed_scene", "$");
   const version = input.formatVersion;
   if (version === undefined) return refusal("missing_format_version", "formatVersion");
@@ -508,7 +517,7 @@ export function validateScene(input: unknown): SceneResult<Scene> {
       return refusal("malformed_scene", (frame.w as number) <= 0 ? `${at}.w` : `${at}.h`);
     if (!Array.isArray(frame.nodes)) return refusal("malformed_scene", `${at}.nodes`);
     if (frame.source !== undefined) {
-      const sourceElement = sourceRefusal(frame.source, `${at}.source`);
+      const sourceElement = sourceRefusal(frame.source, `${at}.source`, digests);
       if (sourceElement !== null) return sourceElement;
       if (frame.nodes.length > 0)
         return refusal("invalid_source", `${at}.nodes`, { property: "nodes", frameId: frame.id as string });
@@ -563,6 +572,9 @@ export function validateScene(input: unknown): SceneResult<Scene> {
   }
   return { ok: true, value: copyValue(input) as Scene };
 }
+
+export const readEditorScene = (input: unknown): SceneResult<Scene> =>
+  validateScene(input, { artboardReference: "revisionOrDigest" });
 
 function artboardHtmlRefusal(
   frame: Record<string, unknown>,

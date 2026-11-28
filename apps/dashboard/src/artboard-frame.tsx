@@ -58,8 +58,7 @@ export function ArtboardCard({ designId, frame, seq }: { designId: string; frame
       cancelled = true;
     };
   }, [key, designId, frame.id]);
-  const source = frame.source;
-  if (source === undefined) return null;
+  if (frame.source === undefined) return null;
   const viewerPath = `/artifact/${encodeURIComponent(designId)}`;
   return (
     <div className="canvas-artboard" aria-label={`Live artboard ${frame.name}`} data-artboard-preview={preview.status}>
@@ -81,24 +80,19 @@ export function ArtboardCard({ designId, frame, seq }: { designId: string; frame
             : "This artboard could not be rendered here; open it with Focus or Play."}
         </p>
       )}
-      <div className="canvas-artboard-info">
-        <p className="canvas-artboard-badge">Live artboard</p>
-        <p className="canvas-artboard-meta">{source.mode === "fluid" ? "Fluid" : "Fixed"}</p>
-        <p className="canvas-artboard-hint">Focus inspects it at 390 and 1280; Play walks its connections.</p>
-        <p className="canvas-artboard-links" onPointerDown={(event) => event.stopPropagation()}>
-          <a
-            className="canvas-artboard-link"
-            href={sceneViewHref(viewerPath, { view: "focus", frameId: frame.id, width: 390, page: null })}
-          >
-            Focus
-          </a>
-          <a
-            className="canvas-artboard-link"
-            href={sceneViewHref(viewerPath, { view: "play", frameId: frame.id, width: 390, page: null })}
-          >
-            Play
-          </a>
-        </p>
+      <div className="canvas-artboard-links" onPointerDown={(event) => event.stopPropagation()}>
+        <a
+          className="canvas-artboard-link"
+          href={sceneViewHref(viewerPath, { view: "focus", frameId: frame.id, width: 390, page: null })}
+        >
+          Focus
+        </a>
+        <a
+          className="canvas-artboard-link"
+          href={sceneViewHref(viewerPath, { view: "play", frameId: frame.id, width: 390, page: null })}
+        >
+          Play
+        </a>
       </div>
     </div>
   );

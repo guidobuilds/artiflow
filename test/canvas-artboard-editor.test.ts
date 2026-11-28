@@ -116,6 +116,19 @@ test("the artboard still offers Focus and Play links", () => {
   assert.match(card, /sceneViewHref\(viewerPath/);
 });
 
+test("the card lays no bar over the artboard HTML", () => {
+  const card = cardSource();
+  assert.equal(card.includes("canvas-artboard-info"), false);
+  assert.equal(card.includes("canvas-artboard-hint"), false);
+  const css = source("../apps/dashboard/src/styles/globals.css");
+  assert.equal(css.includes(".canvas-artboard-info"), false);
+  const start = css.indexOf(".canvas-artboard-links {");
+  assert.ok(start >= 0, "the canvas styles the artboard links");
+  const block = css.slice(start, css.indexOf("}", start));
+  assert.match(block, /position: absolute/);
+  assert.equal(block.includes("left: 0"), false);
+});
+
 test("the canvas preview cannot take the pointer of the canvas", () => {
   const css = source("../apps/dashboard/src/styles/globals.css");
   const start = css.indexOf(".canvas-artboard-preview {");
