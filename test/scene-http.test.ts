@@ -6,6 +6,7 @@ import { sceneDraftResponseSchema, saveSceneRequestSchema, savedSceneSchema } fr
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
 
 import { createSceneApp } from "../apps/api/src/routes/scene.ts";
+import { moveFrame, parseSceneDraft } from "../apps/dashboard/src/scene-api.ts";
 import type { EditingOptions } from "../apps/api/src/routes/editing.ts";
 import {
   FREEZE_INTERVAL_MS,
@@ -348,6 +349,9 @@ const save = (world: World, body: unknown, options: Partial<EditingOptions> = {}
 const bodyOf = async (response: Response): Promise<Record<string, unknown>> =>
   (await response.json()) as Record<string, unknown>;
 
+const editorDocument = (scene: Scene): Scene =>
+  ({ ...(scene as unknown as Record<string, unknown>), formatVersion: SCENE_FORMAT_VERSION }) as unknown as Scene;
+
 test("a GET on a canvas with no draft returns the published scene and its sequences", async () => {
   const world = routeWorld();
   const response = await read(world);
@@ -359,7 +363,7 @@ test("a GET on a canvas with no draft returns the published scene and its sequen
     ["canvas", CANVAS_ID, world.artifact.revisionId, 0, 0],
     "the published pointer is the sequence a client sends back",
   );
-  assert.deepEqual(body.scene, PUBLISHED, "the scene is materialised from the published snapshot");
+  assert.deepEqual(body.scene, editorDocument(PUBLISHED), "the scene is materialised from the published snapshot");
   assert.deepEqual(sceneDraftResponseSchema.parse(body), body, "the read matches the wire contract");
   assert.equal(world.operations.length, 0, "a read appends no operation row");
   const draft = world.drafts.get(CANVAS_ID);
@@ -373,7 +377,7 @@ test("a GET on a canvas with a draft returns the draft scene and the draft seque
   assert.equal(response.status, 200);
   const body = await bodyOf(response);
   assert.deepEqual([body.seq, body.publishedSeq], [3, 0], "the draft sequence is what the editor must send back");
-  assert.deepEqual(body.scene, DRAFTED, "the read follows the draft, not the published snapshot");
+  assert.deepEqual(body.scene, editorDocument(DRAFTED), "the read follows the draft, not the published snapshot");
   assert.equal(body.revisionId, world.artifact.revisionId, "the revision is still the published one");
   assert.deepEqual(world.drafts.size, 1, "a read over an existing draft writes nothing");
 });
@@ -450,7 +454,7 @@ test("a PUT that changes one node's position appends one move and no snapshot", 
   assert.deepEqual(world.draftScene(), DRAGGED);
   const after = await bodyOf(await read(world));
   assert.deepEqual([after.seq, after.publishedSeq], [1, 0]);
-  assert.deepEqual(after.scene, DRAGGED, "the next read serves the dragged scene");
+  assert.deepEqual(after.scene, editorDocument(DRAGGED), "the next read serves the dragged scene");
 });
 
 test("a stale sequence refuses with concurrent_edit and the current sequence, and changes nothing", async () => {
@@ -533,7 +537,7 @@ test("a deck opens the same scene draft and saves through the same route", async
   assert.equal(response.status, 200, "the deck route is the scene route");
   const body = await bodyOf(response);
   assert.deepEqual([body.seq, body.publishedSeq], [0, 0]);
-  assert.deepEqual(body.scene, PUBLISHED, "the deck's slides are the published scene");
+  assert.deepEqual(body.scene, editorDocument(PUBLISHED), "the deck's slides are the published scene");
   assert.equal(world.drafts.size, 1, "reading a deck materialises its draft");
   const saved = await save(world, { scene: DRAGGED, expectedSeq: 0 });
   assert.equal(saved.status, 200);
@@ -862,4 +866,60 @@ test("an editor creates an inline artboard and rewrites its html without losing 
   assert.equal(rewritten?.html, "<!doctype html><html><body><h1>Two</h1></body></html>");
   assert.equal(rewritten?.mode, "fixed");
   assert.equal(rewritten?.source, undefined, "a stored inline artboard carries no external source");
+});
+
+const inlineScene = (): Scene =>
+  ({
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page" }],
+    frames: [
+      {
+        id: "html-a",
+        name: "Artboard",
+        x: 0,
+        y: 0,
+        w: 390,
+        h: 640,
+        html: "<!doctype html><html><body><h1>One</h1></body></html>",
+        mode: "fluid",
+        page: "page-1",
+      },
+    ],
+  }) as unknown as Scene;
+
+test("the pick endpoint serves an artboard whose html lives in the scene", async () => {
+  const world = routeWorld({ draft: { seq: 0, scene: inlineScene() } });
+  const response = await pick(world, "html-a");
+  assert.equal(response.status, 200);
+  const payload = await bodyOf(response);
+  assert.equal(payload.frameId, "html-a");
+  assert.equal(payload.revisionId, null);
+  assert.match(String(payload.htmlSha256), /^[0-9a-f]{64}$/);
+  assert.equal(typeof payload.nonce, "string");
+  assert.match(String(payload.html), /<h1>One<\/h1>/);
+  assert.equal(String(payload.html).includes("allow-same-origin"), false);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(world.operations.length, 0, "rendering a pick never writes the document");
+});
+
+test("the editor loads a v2 draft through the scene client and a move keeps its HTML", async () => {
+  const world = routeWorld({ draft: { seq: 0, scene: inlineScene() } });
+  const opened = await read(world);
+  assert.equal(opened.status, 200);
+  const draft = parseSceneDraft(await bodyOf(opened));
+  assert.notEqual(draft, null, "the client accepts the editor projection");
+  const frame = draft?.scene.frames[0] as { source?: { revisionId: string }; nodes: unknown[] };
+  assert.match(String(frame.source?.revisionId), /^[0-9a-f]{64}$/, "the artboard keeps its digest identity");
+  assert.deepEqual(frame.nodes, []);
+  const placements = draft?.scene.frames.map((entry) => ({ frameId: entry.id, x: entry.x, y: entry.y })) ?? [];
+  const moved = moveFrame(draft!.scene, placements, "html-a", 48, 24);
+  const saved = await save(world, { scene: moved, expectedSeq: draft!.seq });
+  assert.equal(saved.status, 200);
+  const reopened = parseSceneDraft(await bodyOf(await read(world)));
+  assert.equal(reopened?.scene.frames[0]?.x, 48);
+  assert.equal(reopened?.scene.frames[0]?.y, 24);
+  assert.equal(reopened?.scene.frames[0]?.source?.revisionId, frame.source?.revisionId);
+  const stored = world.draftScene() as unknown as { frames: { html?: string; x: number }[] };
+  assert.equal(stored.frames[0]?.html, "<!doctype html><html><body><h1>One</h1></body></html>");
+  assert.equal(stored.frames[0]?.x, 48);
 });

@@ -21,7 +21,7 @@ import ShareModal from "./ShareModal.tsx";
 import { invalidateLibrary, libraryOwnedQuery } from "./query/library.ts";
 import {
   canonicalScene,
-  validateScene,
+  readEditorScene,
   type Scene,
   type SceneFrame,
   type SceneGuideKind,
@@ -488,7 +488,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
 
   const commitOverrides = useCallback(
     (next: Scene) => {
-      if (!validateScene(next).ok) return;
+      if (!readEditorScene(next).ok) return;
       editScene(next);
     },
     [editScene],
@@ -1370,7 +1370,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                       {entry.source === undefined ? (
                         entry.nodes.map((node) => nodeMarkup(node, active))
                       ) : (
-                        <ArtboardCard designId={initial.artifactId} frame={entry} />
+                        <ArtboardCard designId={initial.artifactId} frame={entry} seq={state.seq} />
                       )}
                     </div>
                   );

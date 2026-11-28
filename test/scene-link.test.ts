@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { SCENE_FORMAT_VERSION, validateSceneV2, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { DEFAULT_ARTBOARD_VIEWPORT, parseSceneLink, planSceneView, sceneViewHref } from "@artiflow/domain/scene-link";
 
 const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
@@ -59,6 +59,42 @@ test("play needs a frame that is a live artboard", () => {
   assert.deepEqual(planSceneView(scene(), linkOf("?frame=b&view=play")), { kind: "canvas", frameId: "b", page: null });
 });
 
+const sceneV2 = (): SceneV2 => {
+  const checked = validateSceneV2({
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page" }],
+    frames: [
+      {
+        id: "inline",
+        name: "Inline artboard",
+        x: 0,
+        y: 0,
+        w: 390,
+        h: 640,
+        html: "<!doctype html><p>hi</p>",
+        mode: "fluid",
+        page: "page-1",
+      },
+      { id: "plain", name: "Static screen", x: 420, y: 0, w: 200, h: 100, nodes: [] },
+    ],
+  });
+  assert.equal(checked.ok, true);
+  return checked.value;
+};
+
+test("play recognises an artboard whose HTML lives in the scene", () => {
+  assert.deepEqual(planSceneView(sceneV2(), linkOf("?frame=inline&view=play&width=390")), {
+    kind: "play",
+    frameId: "inline",
+    width: 390,
+  });
+  assert.deepEqual(planSceneView(sceneV2(), linkOf("?frame=plain&view=play")), {
+    kind: "canvas",
+    frameId: "plain",
+    page: null,
+  });
+});
+
 test("an unknown view, an unsupported width and a malformed frame are ignored", () => {
   assert.equal(linkOf("?view=zoom&frame=a").view, "canvas");
   assert.equal(linkOf("?view=FOCUS").view, "canvas");
@@ -69,8 +105,16 @@ test("an unknown view, an unsupported width and a malformed frame are ignored", 
 });
 
 test("a destination that the scene does not hold has no effect", () => {
-  assert.deepEqual(planSceneView(scene(), linkOf("?frame=zzz&view=play&width=390")), { kind: "canvas", frameId: null, page: null });
-  assert.deepEqual(planSceneView(scene(), linkOf("?frame=zzz&view=focus")), { kind: "canvas", frameId: null, page: null });
+  assert.deepEqual(planSceneView(scene(), linkOf("?frame=zzz&view=play&width=390")), {
+    kind: "canvas",
+    frameId: null,
+    page: null,
+  });
+  assert.deepEqual(planSceneView(scene(), linkOf("?frame=zzz&view=focus")), {
+    kind: "canvas",
+    frameId: null,
+    page: null,
+  });
   assert.deepEqual(planSceneView(scene(), linkOf("?frame=zzz")), { kind: "canvas", frameId: null, page: null });
 });
 
@@ -99,5 +143,8 @@ test("a link built for sharing parses back into the same plan", () => {
     frameId: "a",
     page: null,
   });
-  assert.equal(sceneViewHref("/artifact/design", { view: "canvas", frameId: null, width: null, page: null }), "/artifact/design");
+  assert.equal(
+    sceneViewHref("/artifact/design", { view: "canvas", frameId: null, width: null, page: null }),
+    "/artifact/design",
+  );
 });

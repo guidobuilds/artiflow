@@ -1,4 +1,11 @@
-import { bannerMarkup, NOTICE_CSS, SANDBOX, sceneHeaders, VIEWER_HEADERS, type ArtifactPage } from "../artifact.ts";
+import {
+  bannerMarkup,
+  NOTICE_CSS,
+  SANDBOX,
+  wrapperHeaders,
+  type ArtifactPage,
+  type WrapperFrames,
+} from "../artifact.ts";
 import { artifactBar } from "../chrome/bar.ts";
 import { escapeAttribute, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
 import type { ViewerModel } from "../model.ts";
@@ -8,6 +15,7 @@ export type CompareSide = {
   readonly number: number;
   readonly publishedAt: string;
   readonly srcdoc: string;
+  readonly frames?: WrapperFrames | undefined;
 };
 
 export type CompareInput = {
@@ -52,6 +60,7 @@ export const compareView = (model: ViewerModel, input: CompareInput): ArtifactPa
     .join("\n");
   const title = input.frameName === null ? "Compare versions" : `Compare versions · ${input.frameName}`;
   const html = pageOf(title, `${bar}\n${bannerMarkup(model.banner)}<div class="cmp">${panes}</div>`);
-  const headers = input.images === undefined ? { ...VIEWER_HEADERS } : { ...sceneHeaders(input.images) };
+  const frames: WrapperFrames = input.sides.some((side) => side.frames === "artboards") ? "artboards" : "shell";
+  const headers = wrapperHeaders(input.images, frames);
   return { html, headers };
 };

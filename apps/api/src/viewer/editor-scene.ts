@@ -1,6 +1,7 @@
 import {
   frameArtboardModeOf,
   frameHtmlOf,
+  SCENE_FORMAT_VERSION,
   type Scene,
   type SceneArtboardFrame,
   type SceneArtboardOverrides,
@@ -38,9 +39,11 @@ const artboardViewOf = (frame: SceneArtboardFrame, artifactId: string): SceneFra
 
 export const editorSceneOf = (scene: Scene | SceneV2, artifactId: string): Scene => {
   if (scene.formatVersion !== 2) return scene as Scene;
+  const v2 = scene as SceneV2;
   return {
-    ...(scene as SceneV2),
-    frames: (scene as SceneV2).frames.map((frame) =>
+    ...v2,
+    formatVersion: SCENE_FORMAT_VERSION,
+    frames: v2.frames.map((frame) =>
       frameHtmlOf(frame) === null
         ? (frame as unknown as SceneFrame)
         : artboardViewOf(frame as SceneArtboardFrame, artifactId),

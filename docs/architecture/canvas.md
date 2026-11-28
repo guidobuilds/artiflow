@@ -220,14 +220,39 @@ Decisiones que sostienen la entrega:
   página que pide recursos externos los pierde dentro del Diseño, a cambio de contenido sellado.
   Funciona igual en el visor web y en MCP Apps, donde `artifact_get_scene` resuelve para el usuario
   que pregunta.
+- **El wrapper de la escena también decide.** El documento de la escena viaja en un `iframe`
+  `srcdoc`, y un `srcdoc` hereda la política del header de la respuesta: un `<meta>` interno nunca la
+  amplía. Por eso `views/scene.ts` informa `frames` junto con el documento —`artboards` cuando la
+  página emite frames de artboards, `shell` cuando no— y el header de una escena con artboards HTML
+  declara `frame-src 'self' data:`; Markdown, HTML normal, Diseños sin artboards, imágenes y
+  comentarios conservan `frame-src 'self'`. El comparador de versiones hace lo mismo con sus dos
+  paneles, también `srcdoc`. La entrega sellada (`DELIVERY_DOCUMENT_CSP`) no cambia: se sirve como
+  archivo y lleva su propia política en el `<meta>`.
 - **Fijo o fluido.** `mode: "fixed"` dibuja la página al ancho del frame; `mode: "fluid"` la
   reacomoda en 390 o 1280 dentro de la misma caja del canvas, sin escalarla como imagen. El frame
   conserva `x/y/w/h` como geometría del canvas y no admite nodos sueltos.
 - **Página autónoma intacta.** El origen mantiene su visor y su enlace; incorporarlo no lo modifica.
 - **MCP.** `add_frame`/`update_frame` aceptan `source` (y `source: null` lo quita); `scene_apply`
   responde `url` con el enlace absoluto al Diseño; `scene_read` devuelve `source` y `sourceState`
-  (revisión fijada, estado y última revisión). El editor dibuja el artboard como tarjeta: acomodar,
-  nombrar y ordenar; la comparación en vivo ocurre en el visor del Diseño.
+  (revisión fijada, estado y última revisión). La comparación en vivo ocurre en el visor del Diseño.
+- **El editor dibuja el artboard, no una ficha.** La tarjeta del canvas pide el HTML ya sellado al
+  mismo endpoint que el selector de elementos (`GET /api/artifacts/:id/frames/:frameId/pick`) y lo
+  muestra dentro de un `iframe` con `sandbox="allow-scripts"` sin `allow-same-origin` y
+  `referrer-policy: no-referrer`, que toma el ancho y el alto del frame y nunca recibe el puntero: el
+  puntero, la rueda y el zoom siguen siendo del canvas. El HTML no se inyecta en el DOM del padre y
+  la tarjeta no le impone ninguna barra: `Focus` y `Play` son dos accesos compactos en la esquina.
+  La tarjeta vuelve a pedir el HTML cuando la escena guarda: la identidad del frame no cambia aunque
+  cambien el HTML o sus overrides, así que la clave del preview es frame + referencia + overrides +
+  `seq` confirmado.
+- **El documento del editor es una proyección explícita.** `editorSceneOf`
+  (`apps/api/src/viewer/editor-scene.ts`) entrega los frames con la forma v1 —`source` y `overrides`,
+  nunca `html`— dentro de un sobre `formatVersion: 1`, y usa el digest SHA-256 del HTML como
+  `source.revisionId` y como `overrides.sourceRevisionId`, que es la misma identidad que usan el pick
+  y los overrides. Por eso el cliente lee ese documento con `readEditorScene`, que acepta un
+  `revisionId` UUID o un digest; la validación de lo persistido no se relaja: `validateScene` sigue
+  exigiendo UUID y `validateSceneV2` sigue exigiendo `html`. El guardado devuelve el documento con
+  `editorTargetOf`, que recompone `html` desde el borrador guardado, así que mover un artboard
+  conserva su HTML y su digest.
 
 ### 2.9 Focus, Play y navegación conectada
 
@@ -248,7 +273,8 @@ caracteres de control, hasta 200 caracteres) en `packages/domain/src/scene-link.
 comprueba el target contra la escena: un `frame` o una `page` que el Diseño no tiene, o un valor mal
 formado, responden 404 con su propia vista y **no** caen al canvas ni muestran otro contenido; un
 `view` desconocido o un `width` no soportado se normalizan al canvas, y `play` exige que el frame sea
-un artboard vivo. Las dos rutas del visor (`/artifact/:id` y el enlace compartido `/share/:token`)
+un artboard vivo (`frameArtboardModeOf`: un `source` v1 o un `html` v2 dentro de la escena; un frame
+de nodos no lo es). Las dos rutas del visor (`/artifact/:id` y el enlace compartido `/share/:token`)
 usan el mismo plan, así que el enlace de Focus y Play respeta los permisos que ya aplicaba cada ruta y
 un lector sin acceso al origen sigue viendo el estado no disponible.
 

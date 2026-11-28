@@ -1830,46 +1830,39 @@ mark.viewer-comment-mark-resolved {
   border-bottom: 1px solid var(--line-strong);
 }
 .canvas-artboard {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: center;
-  justify-content: center;
+  position: relative;
+  display: block;
   width: 100%;
   height: 100%;
-  padding: 16px;
+  overflow: hidden;
+  background: #ffffff;
   color: #444444;
-  text-align: center;
   pointer-events: none;
 }
-.canvas-artboard-badge {
-  margin: 0;
-  color: #1b1b1b;
-  font:
-    600 11px/1.2 ui-monospace,
-    SFMono-Regular,
-    Consolas,
-    monospace;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.canvas-artboard-preview {
+  display: block;
+  border: 0;
+  background: #ffffff;
+  pointer-events: none;
 }
-.canvas-artboard-meta {
+.canvas-artboard-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   margin: 0;
-  color: #5f6368;
-  font-size: 12px;
-}
-.canvas-artboard-meta code {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-}
-.canvas-artboard-hint {
-  margin: 0;
-  max-width: 220px;
+  padding: 16px;
   color: #8a8f94;
   font-size: 11px;
+  text-align: center;
 }
 .canvas-artboard-links {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
   display: flex;
-  gap: 6px;
+  gap: 4px;
   margin: 0;
   pointer-events: auto;
 }
@@ -1877,6 +1870,7 @@ mark.viewer-comment-mark-resolved {
   border: 1px solid #333333;
   border-radius: 6px;
   background: #1b1b1b;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
   color: #f4f4f2;
   font:
     500 11px/1 system-ui,

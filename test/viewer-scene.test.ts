@@ -10,6 +10,7 @@ import {
   type RectNode,
   type Scene,
   type SceneFrame,
+  type SceneV2,
 } from "@artiflow/domain/scene";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
@@ -832,6 +833,121 @@ test("an image the artifact does not reference stays a labelled placeholder on b
     assert.ok(document.includes(`<code class="node-image-id">${IMAGE_DIGEST}</code>`), "the placeholder named it");
     assert.ok(document.includes('class="node node-image"'));
   }
+});
+
+const ARTBOARD_HTML = "<!doctype html>\n<html><body><h1>Proposal</h1></body></html>";
+
+const artboardScene = (frames: readonly SceneV2["frames"][number][] = [artboardFrame]): SceneV2 => ({
+  formatVersion: 2,
+  pages: [{ id: "page-one", name: "One" }],
+  frames: [...frames],
+});
+
+const artboardFrame = {
+  id: "hero",
+  name: "Hero",
+  x: 0,
+  y: 0,
+  w: 390,
+  h: 640,
+  mode: "fluid" as const,
+  page: "page-one",
+  html: ARTBOARD_HTML,
+};
+
+const nodeFrame = {
+  id: "hero",
+  name: "Hero",
+  x: 0,
+  y: 0,
+  w: 390,
+  h: 640,
+  page: "page-one",
+  nodes: [rect("hero-card", 10)],
+};
+
+const artboardSceneBytes = (frames?: readonly SceneV2["frames"][number][]): Uint8Array =>
+  new TextEncoder().encode(canonicalScene(artboardScene(frames)));
+
+const frameSourcesOf = (policy: string): string[] =>
+  (/(?:^|;)\s*frame-src ([^;]+)/.exec(policy)?.[1] ?? "").trim().split(/\s+/).filter(Boolean).sort();
+
+const effectiveFrameSources = (...policies: readonly string[]): string[] => {
+  const parsed = policies.map(frameSourcesOf).filter((sources) => sources.length > 0);
+  if (parsed.length === 0) return [];
+  const allowed = parsed.reduce((left, right) => left.filter((source) => right.includes(source)));
+  return allowed.length === 1 && allowed[0] === "'none'" ? [] : allowed;
+};
+
+test("a v2 scene frames its artboards from data: urls, so the wrapper it inherits must allow them", async () => {
+  const reply = await ownerView({
+    bytes: artboardSceneBytes(),
+    kind: "canvas",
+    commentResults: [[{ access: "owner" }], []],
+  });
+  assert.equal(reply.status, 200);
+  const document = srcdocOf(reply.body);
+  assert.ok(
+    document.includes('src="data:text/html;base64,'),
+    "the scene document frames each artboard from a data: url",
+  );
+  assert.deepEqual(
+    effectiveFrameSources(reply.csp ?? ""),
+    ["'self'", "data:"],
+    "the header names the wrapper's own frame and the data: frames the document inside needs",
+  );
+  assert.deepEqual(
+    effectiveFrameSources(reply.csp ?? "", metaPolicyOf(document)),
+    ["data:"],
+    "both policies together leave the artboard frames allowed; before the header carried data: the lists met at nothing",
+  );
+  assert.equal(effectiveFrameSources(reply.csp ?? "").includes("*"), false, "no wildcard source joins the exception");
+  assert.ok(reply.body.includes(`sandbox="${SANDBOX}"`), "the wrapper frame stays sandboxed without same origin");
+  assert.equal(reply.body.includes("allow-same-origin"), false, "the artboard never gains a real origin");
+  assert.ok(document.includes('sandbox="allow-scripts"'), "each artboard frame is sandboxed the same way");
+});
+
+test("a v1 scene and a v2 scene without artboards keep the exact frame source they had", async () => {
+  const v1 = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", commentResults: [[{ access: "owner" }], []] });
+  assert.equal(v1.status, 200);
+  assert.equal(v1.csp, SCENE_PAGE_POLICY, "a node scene serves the policy it always served");
+  const nodesOnly = await ownerView({
+    bytes: artboardSceneBytes([nodeFrame]),
+    kind: "canvas",
+    commentResults: [[{ access: "owner" }], []],
+  });
+  assert.equal(nodesOnly.status, 200);
+  assert.equal(nodesOnly.csp, SCENE_PAGE_POLICY, "a v2 scene that frames nothing keeps the same policy");
+  assert.equal(srcdocOf(nodesOnly.body).includes("data:text/html"), false, "and frames nothing from data:");
+});
+
+test("the other wrappers keep their policy: html and markdown frame nothing new, a shared design carries the same exception", async () => {
+  const html = await ownerView({
+    bytes: new TextEncoder().encode(HTML_SOURCE),
+    kind: "html",
+    commentResults: [[{ access: "owner" }], []],
+  });
+  assert.equal(html.csp, VIEWER_CSP, "a saved html artifact keeps the viewer policy");
+  const markdown = await ownerView({
+    bytes: new TextEncoder().encode(MARKDOWN_SOURCE),
+    kind: "markdown",
+    commentResults: [[{ access: "owner" }], []],
+  });
+  assert.equal(markdown.csp, DOCUMENT_CSP, "markdown still frames nothing at all");
+  const shared = await shareView({ bytes: artboardSceneBytes(), kind: "canvas" });
+  assert.equal(shared.status, 200);
+  assert.ok(
+    srcdocOf(shared.body).includes("data:text/html"),
+    "a shared design carries its inline artboards in the scene itself",
+  );
+  assert.deepEqual(
+    effectiveFrameSources(shared.csp ?? "", metaPolicyOf(srcdocOf(shared.body))),
+    ["data:"],
+    "and its page allows exactly the frames it serves, with no origin for them either",
+  );
+  const sharedNodes = await shareView({ bytes: artboardSceneBytes([nodeFrame]), kind: "canvas" });
+  assert.equal(sharedNodes.status, 200);
+  assert.deepEqual(frameSourcesOf(sharedNodes.csp ?? ""), ["'self'"], "a shared node scene widens nothing");
 });
 
 test("an asset id that is not a digest degrades to the placeholder, never to a url", async () => {

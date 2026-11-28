@@ -31,7 +31,18 @@ const CSP_DIRECTIVES = [
 const cspOf = (directives: ReadonlyArray<readonly [string, string]>): string =>
   directives.map(([directive, sources]) => `${directive} ${sources}`).join("; ");
 
-export const VIEWER_CSP: string = cspOf(CSP_DIRECTIVES);
+export type WrapperFrames = "shell" | "artboards";
+
+const frameSourceOf = (frames: WrapperFrames): string => (frames === "artboards" ? "'self' data:" : "'self'");
+
+const viewerPolicy = (frames: WrapperFrames): string =>
+  cspOf(
+    CSP_DIRECTIVES.map(
+      ([directive, sources]) => [directive, directive === "frame-src" ? frameSourceOf(frames) : sources] as const,
+    ),
+  );
+
+export const VIEWER_CSP: string = viewerPolicy("shell");
 
 export const DOCUMENT_CSP: string = cspOf(CSP_DIRECTIVES.filter(([directive]) => directive !== "frame-src"));
 
@@ -72,15 +83,15 @@ export const originOf = (url: string): string | null => {
 
 const imageSource = (origin: string): string => originOf(origin) ?? "'none'";
 
-export const sceneCsp = (origin: string): string =>
-  `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src 'self'; img-src ${imageSource(origin)}; base-uri 'none'; form-action 'none'; connect-src 'self'`;
+export const sceneCsp = (origin: string, frames: WrapperFrames = "shell"): string =>
+  `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src ${frameSourceOf(frames)}; img-src ${imageSource(origin)}; base-uri 'none'; form-action 'none'; connect-src 'self'`;
 
 export const sceneDocumentCsp = (origin: string): string =>
   `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src ${imageSource(origin)}; base-uri 'none'; form-action 'none'`;
 
-export const sceneHeaders = (origin: string | null) =>
+export const sceneHeaders = (origin: string | null, frames: WrapperFrames = "shell") =>
   ({
-    "content-security-policy": origin === null ? VIEWER_CSP : sceneCsp(origin),
+    "content-security-policy": origin === null ? viewerPolicy(frames) : sceneCsp(origin, frames),
     "x-content-type-options": "nosniff",
     "cache-control": "no-store",
   }) as const;
@@ -285,13 +296,18 @@ window.addEventListener("pageshow", resume);
 if (!document.hidden) startPolling();`;
 }
 
-export type ArtifactFrame = { readonly srcdoc: string; readonly images?: string | null };
+export type ArtifactFrame = {
+  readonly srcdoc: string;
+  readonly images?: string | null;
+  readonly frames?: WrapperFrames | undefined;
+};
 
 export type ArtifactPage = { readonly html: string; readonly headers: Record<string, string> };
 
 type ArtifactSlots = {
   readonly srcdoc: string;
   readonly images?: string | null;
+  readonly frames?: WrapperFrames | undefined;
   readonly chrome: ViewerChrome;
   readonly backHref?: string | undefined;
   readonly meta?: ViewerMeta | undefined;
@@ -337,8 +353,13 @@ export function bannerMarkup(banner: ViewerBanner | undefined): string {
   return `<div class="vnotice" role="status" data-tone="${banner.tone}"><p class="vnotice-text">${escapeAttribute(banner.text)}</p>${links}</div>`;
 }
 
-const frameHeaders = (images: string | null | undefined): Record<string, string> =>
-  images === undefined ? { ...VIEWER_HEADERS } : { ...sceneHeaders(images) };
+export const wrapperHeaders = (
+  images: string | null | undefined,
+  frames: WrapperFrames = "shell",
+): Record<string, string> =>
+  images === undefined
+    ? { ...VIEWER_HEADERS, "content-security-policy": viewerPolicy(frames) }
+    : { ...sceneHeaders(images, frames) };
 
 function artifactPage(slots: ArtifactSlots): ArtifactPage {
   const comments = slots.comments;
@@ -387,13 +408,14 @@ ${tail}
 ${FOCUS_SCRIPT}
 ${viewerRefreshScript(slots.refresh)}
 </script>${designRequest === undefined ? "" : `\n<script>\n${designRequestShellScript()}\n</script>`}</body></html>`;
-  return { html, headers: frameHeaders(slots.images) };
+  return { html, headers: wrapperHeaders(slots.images, slots.frames) };
 }
 
 export const artifactView = (model: ViewerModel, frame: ArtifactFrame): ArtifactPage =>
   artifactPage({
     srcdoc: frame.srcdoc,
     images: frame.images,
+    frames: frame.frames,
     backHref: model.backHref,
     meta: model.meta,
     chrome: model.chrome,

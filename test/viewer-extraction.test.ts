@@ -192,6 +192,24 @@ const SCENE: Scene = {
   frames: [{ id: "home", name: "Home", x: 0, y: 0, w: 400, h: 300, nodes: [] }],
 };
 
+const ARTBOARD_SCENE = {
+  formatVersion: 2,
+  pages: [{ id: "page-one", name: "One" }],
+  frames: [
+    {
+      id: "hero",
+      name: "Hero",
+      x: 0,
+      y: 0,
+      w: 390,
+      h: 640,
+      mode: "fluid",
+      page: "page-one",
+      html: "<!doctype html>\n<html><body><h1>Proposal</h1></body></html>",
+    },
+  ],
+} as unknown as Scene;
+
 const unescapeAttribute = (value: string): string =>
   value
     .replaceAll("&lt;", "<")
@@ -210,6 +228,14 @@ const metaPolicyOf = (document: string): string =>
   /content-security-policy" content="([^"]*)"/.exec(document)?.[1] ?? "";
 
 const imageSourceOf = (policy: string): string => /img-src ([^;]+)/.exec(policy)?.[1] ?? "";
+
+test("a scene with no image origin still lets its wrapper frame the artboards it serves", async () => {
+  const rendered = sceneView.sceneView(await publicModel(), { scene: ARTBOARD_SCENE, kind: "canvas" });
+  const policy = rendered.headers["content-security-policy"] ?? "";
+  assert.equal(policy.includes("frame-src 'self' data:;"), true, "the fallback header carries the data: source too");
+  assert.equal(imageSourceOf(policy), "'self'", "and the image source stays the one the fallback names");
+  assert.ok(srcdocOf(rendered.html).includes("data:text/html;base64,"), "the document frames its artboard");
+});
 
 test("the scene header and the frame policy name the same image origin", async () => {
   const rendered = sceneView.sceneView(await publicModel(), {

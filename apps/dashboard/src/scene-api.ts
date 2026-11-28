@@ -1,5 +1,5 @@
 import {
-  validateScene,
+  readEditorScene,
   type RectNode,
   type Scene,
   type SceneFrame,
@@ -48,7 +48,7 @@ export function parseSceneDraft(body: unknown): SceneDraft | null {
   if (!record(body) || body.kind !== "canvas") return null;
   if (!named(body.artifactId) || !named(body.revisionId)) return null;
   if (!whole(body.seq) || !whole(body.publishedSeq)) return null;
-  const checked = validateScene(body.scene);
+  const checked = readEditorScene(body.scene);
   if (!checked.ok) return null;
   return {
     artifactId: body.artifactId,
