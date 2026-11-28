@@ -241,7 +241,9 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const [fitted, setFitted] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
-  const [layerMenuOpen, setLayerMenuOpen] = useState(false);
+  const [pageActionsOpen, setPageActionsOpen] = useState(false);
+  const [canvasActionsOpen, setCanvasActionsOpen] = useState(false);
+  const [guidesVisible, setGuidesVisible] = useState(false);
   const [activePage, setActivePage] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [systemOpen, setSystemOpen] = useState(false);
@@ -418,6 +420,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
 
   const showPage = (id: string) => {
     setActivePage(id);
+    setPageActionsOpen(false);
     setSelected([]);
     const target = scene.frames.find((entry) => (entry.page ?? pages[0]?.id) === id);
     setActiveFrame(target?.id ?? null);
@@ -429,6 +432,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     if (next === scene) return;
     editScene(next);
     setActivePage(id);
+    setPageActionsOpen(false);
   };
 
   const renamePage = (name: string) => {
@@ -450,6 +454,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     if (next === scene) return;
     editScene(next);
     setActivePage(null);
+    setPageActionsOpen(false);
   };
 
   const assignSelectionToPage = (id: string) => {
@@ -1230,7 +1235,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                 className="canvas-surface"
                 style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${scale})` }}
               >
-                {scene.guides !== undefined ? (
+                {guidesVisible && scene.guides !== undefined ? (
                   <div
                     aria-hidden="true"
                     className="canvas-guides"
@@ -1297,116 +1302,121 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
               </div>
             ) : (
               <ol className="canvas-pages-list">
-                {pages.map((entry, index) => (
-                  <li key={entry.id}>
-                    <button
-                      type="button"
-                      className="canvas-page-row"
-                      aria-current={entry.id === page?.id ? "true" : undefined}
-                      title={entry.name}
-                      onClick={() => showPage(entry.id)}
-                    >
-                      <span className="canvas-page-name">{entry.name}</span>
-                      <span className="canvas-page-count">{pageItemCount(entry.id)}</span>
-                    </button>
-                    {entry.id === page?.id ? (
-                      <div role="group" aria-label="Page actions" className="canvas-page-actions">
-                        <label className="canvas-page-field">
-                          Page name
-                          <input
-                            value={entry.name}
-                            aria-label="Page name"
-                            disabled={readOnly}
-                            onChange={(event) => renamePage(event.target.value)}
-                          />
-                        </label>
-                        <div className="canvas-page-actions-row">
-                          <IconAction
-                            icon="chev"
-                            className="canvas-page-step canvas-page-up"
-                            label="Move page up"
-                            disabled={readOnly || index === 0}
-                            onClick={() => movePage(-1)}
-                          />
-                          <IconAction
-                            icon="chev"
-                            className="canvas-page-step"
-                            label="Move page down"
-                            disabled={readOnly || index === pages.length - 1}
-                            onClick={() => movePage(1)}
-                          />
-                          <IconAction
-                            icon="trash"
-                            className="canvas-page-step canvas-page-remove"
-                            label="Remove page"
-                            disabled={readOnly || !canRemoveScenePage(scene, entry.id)}
-                            onClick={dropPage}
-                          />
-                        </div>
+                {pages.map((entry, index) => {
+                  const current = entry.id === page?.id;
+                  return (
+                    <li key={entry.id}>
+                      <div className="canvas-page-line" data-active={current ? "true" : undefined}>
+                        <button
+                          type="button"
+                          className="canvas-page-row"
+                          aria-current={current ? "true" : undefined}
+                          title={entry.name}
+                          onClick={() => showPage(entry.id)}
+                        >
+                          <span className="canvas-page-name">{entry.name}</span>
+                          <span className="canvas-page-count">{pageItemCount(entry.id)}</span>
+                        </button>
+                        {current ? (
+                          <button
+                            type="button"
+                            className="canvas-page-more"
+                            aria-label="Page actions"
+                            aria-expanded={pageActionsOpen}
+                            aria-controls={`page-actions-${entry.id}`}
+                            onClick={() => setPageActionsOpen((open) => !open)}
+                          >
+                            <Icon name="more" className="size-3.5" />
+                          </button>
+                        ) : null}
                       </div>
-                    ) : null}
-                  </li>
-                ))}
+                      {current && pageActionsOpen ? (
+                        <div
+                          id={`page-actions-${entry.id}`}
+                          role="group"
+                          aria-label="Page actions"
+                          className="canvas-page-actions"
+                        >
+                          <label className="canvas-page-field">
+                            Page name
+                            <input
+                              value={entry.name}
+                              aria-label="Page name"
+                              disabled={readOnly}
+                              onChange={(event) => renamePage(event.target.value)}
+                            />
+                          </label>
+                          <div className="canvas-page-actions-row">
+                            <IconAction
+                              icon="chev"
+                              className="canvas-page-step canvas-page-up"
+                              label="Move page up"
+                              disabled={readOnly || index === 0}
+                              onClick={() => movePage(-1)}
+                            />
+                            <IconAction
+                              icon="chev"
+                              className="canvas-page-step"
+                              label="Move page down"
+                              disabled={readOnly || index === pages.length - 1}
+                              onClick={() => movePage(1)}
+                            />
+                            <IconAction
+                              icon="trash"
+                              className="canvas-page-step canvas-page-remove"
+                              label="Remove page"
+                              disabled={readOnly || !canRemoveScenePage(scene, entry.id)}
+                              onClick={dropPage}
+                            />
+                          </div>
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ol>
             )}
-            <div role="group" aria-label="Selection" className="canvas-panel-group">
-              <p className="canvas-panel-heading">Selection</p>
-              <div className="canvas-selection-row">
-                <IconAction
-                  icon="lock"
-                  label={frame !== null && frameIsLocked(frame) ? "Unlock artboard" : "Lock artboard"}
-                  aria-pressed={frame !== null && frameIsLocked(frame)}
-                  className={frame !== null && frameIsLocked(frame) ? "canvas-lock-on" : undefined}
-                  disabled={readOnly || frame === null}
-                  onClick={toggleFrameLock}
-                />
-                <span className="canvas-selection-name">{frame?.name ?? "No artboard"}</span>
-              </div>
-              <label className="canvas-page-field">
-                Move to
-                <select
-                  aria-label="Move selection to page"
-                  value={frame?.page ?? page?.id ?? ""}
-                  disabled={readOnly || pages.length === 0}
-                  onChange={(event) => assignSelectionToPage(event.target.value)}
-                >
-                  {pages.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {entry.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div role="group" aria-label="View" className="canvas-panel-group">
-              <p className="canvas-panel-heading">View</p>
-              <label className="canvas-page-field">
-                Guides
-                <select
-                  aria-label="Alignment guides"
-                  value={scene.guides?.kind ?? ""}
-                  disabled={readOnly}
-                  onChange={(event) => chooseGuides(event.target.value)}
-                >
-                  <option value="">None</option>
-                  <option value="columns">Columns</option>
-                  <option value="rows">Rows</option>
-                  <option value="grid">Grid</option>
-                </select>
-              </label>
-            </div>
             <button
               type="button"
-              className="canvas-layers-toggle"
-              aria-expanded={layerMenuOpen}
-              onClick={() => setLayerMenuOpen((open) => !open)}
+              className="canvas-panel-toggle"
+              aria-expanded={canvasActionsOpen}
+              aria-controls="canvas-actions"
+              onClick={() => setCanvasActionsOpen((open) => !open)}
             >
-              <Icon name="layers" className="size-3.5" />
-              <span className="canvas-layers-toggle-label">Layers</span>
-              <Icon name="chev" className="canvas-layers-chev size-3.5" />
+              <Icon name="more" className="size-3.5" />
+              <span className="canvas-panel-toggle-label">Canvas actions</span>
+              <Icon name="chev" className="canvas-panel-chev size-3.5" />
             </button>
-            {layerMenuOpen ? (
-              <div className="canvas-layers-body">
+            {canvasActionsOpen ? (
+              <div id="canvas-actions" role="group" aria-label="Canvas actions" className="canvas-panel-secondary">
+                <p className="canvas-panel-heading">Selection</p>
+                <div className="canvas-selection-row">
+                  <IconAction
+                    icon="lock"
+                    label={frame !== null && frameIsLocked(frame) ? "Unlock artboard" : "Lock artboard"}
+                    aria-pressed={frame !== null && frameIsLocked(frame)}
+                    className={frame !== null && frameIsLocked(frame) ? "canvas-lock-on" : undefined}
+                    disabled={readOnly || frame === null}
+                    onClick={toggleFrameLock}
+                  />
+                  <span className="canvas-selection-name">{frame?.name ?? "No artboard"}</span>
+                </div>
+                <label className="canvas-page-field">
+                  Move to
+                  <select
+                    aria-label="Move selection to page"
+                    value={frame?.page ?? page?.id ?? ""}
+                    disabled={readOnly || pages.length === 0}
+                    onChange={(event) => assignSelectionToPage(event.target.value)}
+                  >
+                    {pages.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="canvas-panel-heading">Layers</p>
                 {frame === null ? null : (
                   <div role="group" aria-label="Layers" className="canvas-layers-list">
                     {layerRowList.length === 0 ? (
@@ -1483,6 +1493,50 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
               onClose={() => setSystemOpen(false)}
             />
           ) : null}
+          <div className="canvas-guides-menu">
+            <Menu
+              label="Alignment guides"
+              trigger={
+                <button type="button" className="canvas-help canvas-guides-button" aria-label="Alignment guides">
+                  <Icon name="grid" className="size-4" />
+                </button>
+              }
+            >
+              <MenuHead>Alignment guides</MenuHead>
+              <MenuItem checked={scene.guides === undefined} disabled={readOnly} onClick={() => chooseGuides("")}>
+                No guides
+              </MenuItem>
+              <MenuItem
+                checked={scene.guides?.kind === "columns"}
+                disabled={readOnly}
+                onClick={() => chooseGuides("columns")}
+              >
+                Columns
+              </MenuItem>
+              <MenuItem
+                checked={scene.guides?.kind === "rows"}
+                disabled={readOnly}
+                onClick={() => chooseGuides("rows")}
+              >
+                Rows
+              </MenuItem>
+              <MenuItem
+                checked={scene.guides?.kind === "grid"}
+                disabled={readOnly}
+                onClick={() => chooseGuides("grid")}
+              >
+                Grid
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem
+                checked={guidesVisible}
+                disabled={scene.guides === undefined}
+                onClick={() => setGuidesVisible((visible) => !visible)}
+              >
+                Show guides
+              </MenuItem>
+            </Menu>
+          </div>
           <button
             type="button"
             className="canvas-help"

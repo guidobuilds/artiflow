@@ -389,12 +389,14 @@ scene lo resuelven, y un documento que no las declara se comporta exactamente co
   página nunca reutiliza el id de un frame o de un nodo. El contenido sin `page` pertenece a la
   primera página declarada, de modo que agregar páginas a un Diseño existente no esconde nada. Una
   página de diseño es una sección del mismo Diseño, no una página HTML autónoma. En el editor, el
-  panel **Pages** del ángulo superior izquierdo es la única lista de páginas: marca la activa, crea
-  una nueva y ofrece renombrar, reordenar y eliminar solo su página activa. Eliminar respeta las
-  reglas del formato: se deshabilita para una página con contenido y para la última página de un
-  Diseño v2. El mismo panel deja el bloqueo, el traslado de la selección a otra página y las guías
-  (una acción de vista) junto a la selección, y esconde las capas de un artboard de nodos o las
-  notas del lienzo detrás de un desplegable contextual, sin listar todos los frames. En el visor, el
+  panel **Pages** del ángulo superior izquierdo es la única lista de páginas: marca la activa y crea
+  una nueva; renombrar, reordenar y eliminar viven detrás del botón de acciones de esa misma página.
+  Eliminar respeta las reglas del formato: se deshabilita para una página con contenido y para la
+  última página de un Diseño v2. Un único desplegable **Canvas actions** mantiene el resto fuera de
+  la altura por defecto del panel: el bloqueo, el traslado de la selección a otra página y las capas
+  de un artboard de nodos o las notas del lienzo. Así el panel nunca lista todos los frames. Las guías
+  son un menú de vista junto al botón `?`: elegir el tipo que declara el Diseño y mostrarlas u
+  ocultarlas son dos decisiones separadas. En el visor, el
   enlace acepta `?page=<id>`, la vista general dibuja solo esa página y ofrece un conmutador; sin
   `pages`, se ve el lienzo único de siempre. Una página pedida que no existe no cae a la primera:
   el visor responde 404 y, si el documento se renderiza igual, muestra «This design page is not
