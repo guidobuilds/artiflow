@@ -24,7 +24,8 @@ Los diagramas están en Mermaid y se renderizan en GitHub y en el sitio de docum
 13. [Cómo sabemos que llegamos](#13-cómo-sabemos-que-llegamos)
 14. [Riesgos del modelo nuevo](#14-riesgos-del-modelo-nuevo)
 15. [Decisiones abiertas](#15-decisiones-abiertas)
-16. [Glosario](#16-glosario)
+16. [Interior estructurado](#16-interior-estructurado)
+17. [Glosario](#17-glosario)
 
 ---
 
@@ -1611,7 +1612,129 @@ Tres pruebas que no se pueden maquillar:
 
 ---
 
-## 16. Glosario
+## 16. Interior estructurado
+
+Estado: protocolo v1 (lectura) y escritura v1 (re-serialización) implementados sobre el puente
+que ya existe. No cambia ningún formato público: ni el `artifactId`/`frameId` del preview, ni el
+contrato del `pick` entre padre e iframe, ni el esquema de la escena.
+
+### 16.1 Protocolo de introspección
+
+El editor no puede leer el DOM del artboard desde fuera: el iframe está aislado a propósito. La
+lectura pasa por un script puente que se inyecta dentro del frame y responde a mensajes tipados
+del padre, con el mismo canal y la misma verificación que el puente de comentarios
+(`packages/domain/html-bridge.ts`): `channel`, `version` y `nonce`, más un `requestId` de
+correlación por mensaje.
+
+| Dirección      | Mensaje                  | Respuesta                                                        |
+| -------------- | ------------------------ | ---------------------------------------------------------------- |
+| padre → frame  | `artboard:snapshot`      | `artboard:snapshot:result` con el árbol, o `artboard:error`       |
+| padre → frame  | `artboard:hit-test {x,y}` | `artboard:hit-test:result` con el nodo superior o `hit: null`     |
+| padre → frame  | —                        | `artboard:error` con `unsupported`, `out-of-frame` o `too-large`  |
+| frame → padre  | `artboard:ready`         | anuncia que el puente está montado                                |
+
+**Qué es un nodo.** `id` (camino de índices de elementos desde `document.documentElement`),
+`tag`, `role`, `box` en coordenadas del frame (el viewport del iframe, redondeado a dos
+decimales), `text` plano colapsado con tope de 400 caracteres, `styles` resueltos por
+`getComputedStyle` limitados a una lista blanca, `inline` con el atributo `style` tal como está
+escrito (lo necesita la escritura), y `children` en orden de documento.
+
+**Roles.** Se derivan, no se preguntan. La escalera es explícita y se evalúa en este orden:
+
+| Prioridad | Regla                                                        | Rol       |
+| --------- | ------------------------------------------------------------ | --------- |
+| 1         | `tag` de gráfico (`svg`, `img`, `canvas`, `path`, `g`, …)     | `graphic` |
+| 2         | `button`, `a[href]`, `role` declarado `button`/`link`/`tab`…  | `button`  |
+| 3         | `display` flex con `flex-direction` que empieza en `row`      | `row`     |
+| 4         | `display` flex con `flex-direction` que empieza en `column`   | `column`  |
+| 5         | `display` grid                                                | `row`     |
+| 6         | `display` inline, inline-block                                | `text`    |
+| 7         | bloque con hijos de elemento                                  | `column`  |
+| 8         | cualquier otro caso (bloque hoja)                             | `text`    |
+
+**Lista blanca de estilos.** Tamaño, `min`/`max`, `display`, `flex-direction`, `flex-wrap`,
+plantillas y flujo de grid, `gap`/`row-gap`/`column-gap`, `align-*`, `justify-*`, `padding-*`,
+`margin-*`, `background-color`, `background-image`, `color`, `border-width`, `border-style`,
+`border-color`, `border-radius`, `opacity`, `overflow-x`, `overflow-y`, `position` y `cursor`.
+Se envían solo las propiedades con valor no vacío.
+
+**Límites y truncado.** Profundidad ≤ 24, ≤ 5000 nodos, ≤ 512 KiB por snapshot y 400 caracteres
+de texto por nodo. Una petición puede **bajar** esos límites; nunca subirlos. Cuando se toca un
+techo, la respuesta lo dice con `truncated: true` y una lista `truncation` con `depth`, `nodes`
+y/o `bytes`, en lugar de mentir con un árbol incompleto silencioso. `bytes` es la suma del
+tamaño UTF-8 de cada nodo **sin sus hijos**, para que la decisión de cortar sea lineal y no
+obligue a serializar el árbol entero en cada paso.
+
+**Hit-test.** `document.elementFromPoint(x, y)` en coordenadas del frame, y desde el elemento
+encontrado se sube por `parentElement` hasta el `documentElement` para devolver el `id`, la
+cadena de ancestros y la caja. Si el punto no cae en nada, la respuesta es `hit: null`, no un
+nodo inventado.
+
+**Aislamiento.** El iframe del artboard nunca lleva `allow-same-origin`, y el puente no acepta
+HTML del padre: no usa `innerHTML`, `outerHTML`, `document.write`, `insertAdjacentHTML` ni
+`eval`, y solo emite datos JSON por `postMessage`. El padre revalida todo lo que llega
+(`parseInteriorMessage`, `interiorSnapshotIsValid`, `interiorHitTestIsValid`) y vuelve a recortar
+con `interiorClampSnapshot` si el frame manda de más: el iframe es entrada no confiable.
+
+Los nodos del snapshot y los elementos serializados comparten la misma identidad de camino, así
+que el `id` que devuelve un hit-test se puede buscar en el árbol serializado sin traducción.
+
+### 16.2 Escritura: round-trip de serialización estable
+
+**La decisión: tokenizador con spans, no AST reconstruido ni `outerHTML`.** Serializar el DOM
+vivo es la opción obvia y es la que rompe el contrato: el navegador normaliza comillas,
+reordena y descarta atributos, reescribe entidades (`&nbsp;` vuelve como el carácter), colapsa
+espacios en `pre`, y devuelve `<script>`/`<style>` reformateados o re-escapados. Con 1 MiB de
+HTML eso produce un diff gigante donde nadie puede ver qué cambió de verdad. Un AST completo
+tiene el problema simétrico: hay que reproducir cada byte al imprimir, y cualquier nodo que el
+parser no modele exactamente (contenido crudo, CDATA, comentarios condicionales) se pierde.
+
+La estrategia elegida guarda **spans sobre el texto original**: se tokeniza sin copiar, cada
+elemento conserva `openStart`/`openEnd`/`closeStart`/`closeEnd` y cada atributo conserva el span
+de su valor y su comilla. La escritura son reemplazos locales sobre esos spans, aplicados en
+orden y sin solaparse. La consecuencia es la garantía que importa: si no hay edición, la salida
+es **byte a byte** la entrada, porque es literalmente la entrada; si hay una edición de
+`padding`, el diff vive dentro del atributo `style` de ese nodo y ningún otro byte se mueve.
+
+**Invariantes comprobados por los tests:**
+
+- DOCTYPE, comentarios HTML, CDATA, instrucciones de proceso y etiquetas sueltas sobreviven
+  intactas.
+- Entidades, comillas simples, dobles y valores sin comilla se conservan como estaban escritos.
+- `<script>` y `<style>` se tratan como texto crudo: nada dentro se reinterpreta como etiqueta.
+- Espacios significativos (`pre`, `textarea`, `white-space: pre-wrap`) no se colapsan.
+- SVG inline se preserva con sus atributos tal cual.
+- Atributos desconocidos o personalizados (`data-*`, `aria-*`, `xlink:*`) no se tocan.
+- Una edición repetida es idempotente: aplicar dos veces el mismo `padding` deja el documento
+  igual la segunda vez.
+
+**Identidad por nodo.** Cada nodo tiene un digest SHA-256 de su forma canónica: `tag` en
+minúsculas, atributos ordenados por nombre con el valor decodificado y los espacios colapsados,
+y los digests de sus hijos (los nodos de texto entran como `#t:` con el texto canónico). El
+texto se colapsa salvo dentro de `pre`, `textarea`, `xmp`, `plaintext`, `script` y `style`, donde
+el espacio es contenido. Los comentarios no entran: no cambian lo que se ve. La identidad es de
+**contenido**, así que reformatear la fuente (comillas, espacios entre atributos, entidades
+equivalentes) no la mueve, mientras que cambiar un `padding` mueve el digest del nodo y el de
+todos sus ancestros, y deja intactos los de sus hermanos y descendientes. Dos nodos idénticos en
+contenido comparten digest; el camino es lo que los distingue.
+
+**Coste medido.** Test `a one mebibyte artboard parses, rewrites and digests within a bounded
+cost` (Node 24 en la máquina de desarrollo): 1 MiB, 19.072 nodos, parseo ≈ 400 ms, edición más
+identidad ≈ 500 ms, total por debajo de 1 s en una corrida aislada. El test corta a 8 s para no
+volverse frágil cuando la suite corre en paralelo, y siempre imprime el número real como
+diagnóstico. Con la suite en paralelo el mismo trabajo ronda los 2,5 s. Un round-trip sin edición
+sigue siendo byte a byte.
+
+**Lo que queda fuera de este corte.** La edición no vuelve a escribir el DOM del frame: produce
+el HTML nuevo y el digest, y quien persiste decide (el frame se recarga en un corte posterior).
+Los nodos cuyo contenido genera JavaScript en tiempo de ejecución no aparecen en el snapshot; el
+camino de un nodo se desplaza si alguien inserta elementos antes, y para eso está el digest.
+
+Piezas: `packages/domain/src/interior-protocol.ts` (roles, lista blanca, caminos, límites,
+validación de mensajes), `apps/api/src/viewer/interior-bridge-script.ts` (el puente),
+`packages/domain/src/artboard-serialize.ts` (tokenizador, escritura, identidad).
+
+## 17. Glosario
 
 - **Artefacto** — el objeto con dueño. Tiene un tipo y una revisión publicada.
 - **Revisión / instantánea** — una versión cerrada del documento, con su firma. Nunca se
