@@ -13,6 +13,7 @@
     "./comment-permissions": "./src/comment-permissions.ts",
     "./document-operations": "./src/document-operations.ts",
     "./html-bridge": "./src/html-bridge.ts",
+    "./interior-protocol": "./src/interior-protocol.ts",
     "./kinds": "./src/kinds.ts",
     "./freshness": "./src/freshness.ts",
     "./markdown": "./src/markdown.ts",
