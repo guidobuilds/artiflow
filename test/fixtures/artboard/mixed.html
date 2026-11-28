@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <title>Artboard mixto</title>
+    <!-- hoja embebida -->
+    <style>
+      .grid { display: grid; grid-template-columns: repeat(2, 1fr); }
+    </style>
+  </head>
+  <body>
+    <main class="grid" style="gap: 12px">
+      <section id="card" style="padding: 8px; color: #111">
+        <h1>Hola &amp; bienvenido</h1>
+        <p>Texto con <strong>negrita</strong> y &nbsp; espacio.</p>
+        <pre>
+  bloque    literal
+        </pre>
+      </section>
+      <figure>
+        <svg viewBox="0 0 40 40" width="40" height="40">
+          <![CDATA[ <circle cx="20" cy="20" r="18" /> ]]>
+        </svg>
+        <figcaption>figura</figcaption>
+      </figure>
+    </main>
+    <script type="module">
+      const total = 2 + 2;
+      document.documentElement.dataset.total = String(total);
+    </script>
+  </body>
+</html>
