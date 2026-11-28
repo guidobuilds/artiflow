@@ -11,7 +11,19 @@ import {
   type SceneRefusalDetail,
   type SceneRefusalReason,
 } from "./scene.ts";
-import { overridesRefusal, type SceneFrameOverrides } from "./scene-overrides.ts";
+import {
+  designComponentsOf,
+  designSystemRefusal,
+  removeDesignComponentFromFrame,
+  type DesignSystem,
+} from "./design-system.ts";
+import {
+  SCENE_MAX_FRAME_COMPONENTS,
+  baseOverridesOf,
+  overridesRefusal,
+  setFrameOverrides,
+  type SceneFrameOverrides,
+} from "./scene-overrides.ts";
 
 export type SceneOperationRefusalReason =
   | "empty_operations"
@@ -22,6 +34,7 @@ export type SceneOperationRefusalReason =
   | "unknown_page"
   | "page_not_empty"
   | "frame_locked"
+  | "unknown_component"
   | "non_positive_size"
   | SceneRefusalReason;
 
@@ -97,6 +110,9 @@ export type SceneOperation =
   | { op: "update_page"; id: string; props: ScenePagePatch }
   | { op: "remove_page"; id: string }
   | { op: "reorder_page"; id: string; index: number }
+  | { op: "set_system"; system: DesignSystem | null }
+  | { op: "apply_component"; frameId: string; componentId: string }
+  | { op: "remove_component"; frameId: string; componentId: string }
   | { op: "replace_scene"; scene: Scene };
 
 const GEOMETRY_KEYS = ["x", "y", "w", "h"] as const;
@@ -359,8 +375,7 @@ function reorderNode(draft: Scene, raw: Record<string, unknown>): Step {
 function removeNode(draft: Scene, raw: Record<string, unknown>): Step {
   const found = nodeOf(draft, raw.id);
   if (!found) return stepRefusal("unknown_node", { id: identifier(raw.id) });
-  if (found.frame.locked === true)
-    return stepRefusal("frame_locked", { id: found.node.id, frameId: found.frame.id });
+  if (found.frame.locked === true) return stepRefusal("frame_locked", { id: found.node.id, frameId: found.frame.id });
   found.frame.nodes.splice(found.position, 1);
   return { ok: true, touched: [] };
 }
@@ -451,8 +466,7 @@ function updatePage(draft: Scene, raw: Record<string, unknown>): Step {
   const props = raw.props;
   if (!isRecord(props)) return stepRefusal("invalid_arguments", { property: "props", id: page.id });
   if ("id" in props) return stepRefusal("invalid_arguments", { property: "id", id: page.id });
-  if ("name" in props && !isId(props.name))
-    return stepRefusal("invalid_arguments", { property: "name", id: page.id });
+  if ("name" in props && !isId(props.name)) return stepRefusal("invalid_arguments", { property: "name", id: page.id });
   Object.assign(page, clone(props));
   return { ok: true, touched: [] };
 }
@@ -461,8 +475,7 @@ function removePage(draft: Scene, raw: Record<string, unknown>): Step {
   const position = pagesOf(draft).findIndex((page) => page.id === raw.id);
   if (position < 0) return stepRefusal("unknown_page", { id: identifier(raw.id) });
   const id = pagesOf(draft)[position]?.id as string;
-  if (pageHasContent(draft, id) || pageHoldsImplicitContent(draft, id))
-    return stepRefusal("page_not_empty", { id });
+  if (pageHasContent(draft, id) || pageHoldsImplicitContent(draft, id)) return stepRefusal("page_not_empty", { id });
   draft.pages?.splice(position, 1);
   if (draft.pages !== undefined && draft.pages.length === 0) delete draft.pages;
   return { ok: true, touched: [] };
@@ -478,6 +491,62 @@ function reorderPage(draft: Scene, raw: Record<string, unknown>): Step {
   const [moved] = pages.splice(position, 1);
   if (moved === undefined) return stepRefusal("unknown_page", { id: identifier(raw.id) });
   pages.splice(index, 0, moved);
+  return { ok: true, touched: [] };
+}
+
+function adopt(draft: Scene, next: Scene): void {
+  for (const key of Object.keys(draft)) delete (draft as unknown as Record<string, unknown>)[key];
+  Object.assign(draft, next);
+}
+
+function setSystem(draft: Scene, raw: Record<string, unknown>): Step {
+  if (!("system" in raw)) return stepRefusal("invalid_arguments", { property: "system" });
+  if (raw.system === null) {
+    if (draft.system === undefined) return { ok: true, touched: [] };
+    delete draft.system;
+    return { ok: true, touched: [] };
+  }
+  const checked = designSystemRefusal(raw.system, "system");
+  if (checked !== null) return stepRefusal(checked.reason, { ...checked.detail, path: checked.path });
+  adopt(draft, { ...draft, system: clone(raw.system) as DesignSystem });
+  return { ok: true, touched: [] };
+}
+
+function applyComponent(draft: Scene, raw: Record<string, unknown>): Step {
+  const frame = frameOf(draft, raw.frameId);
+  if (!frame) return stepRefusal("unknown_frame", { frameId: identifier(raw.frameId) });
+  const componentId = raw.componentId;
+  if (typeof componentId !== "string" || componentId === "")
+    return stepRefusal("invalid_arguments", { property: "componentId", frameId: frame.id });
+  if (frame.source === undefined) return stepRefusal("invalid_source", { property: "source", id: frame.id });
+  if (!designComponentsOf(draft.system).some((component) => component.id === componentId))
+    return stepRefusal("unknown_component", { property: componentId, frameId: frame.id });
+  const base = baseOverridesOf(frame);
+  if (base === null) return stepRefusal("invalid_source", { property: "source", id: frame.id });
+  if ((base.componentIds ?? []).includes(componentId)) return { ok: true, touched: [] };
+  if ((base.componentIds ?? []).length >= SCENE_MAX_FRAME_COMPONENTS)
+    return stepRefusal("invalid_arguments", {
+      property: "componentIds",
+      limit: SCENE_MAX_FRAME_COMPONENTS,
+      frameId: frame.id,
+    });
+  adopt(
+    draft,
+    setFrameOverrides(draft, frame.id, {
+      ...base,
+      componentIds: [...(base.componentIds ?? []), componentId],
+    }),
+  );
+  return { ok: true, touched: [] };
+}
+
+function removeComponent(draft: Scene, raw: Record<string, unknown>): Step {
+  const frame = frameOf(draft, raw.frameId);
+  if (!frame) return stepRefusal("unknown_frame", { frameId: identifier(raw.frameId) });
+  const componentId = raw.componentId;
+  if (typeof componentId !== "string" || componentId === "")
+    return stepRefusal("invalid_arguments", { property: "componentId", frameId: frame.id });
+  adopt(draft, removeDesignComponentFromFrame(draft, frame.id, componentId));
   return { ok: true, touched: [] };
 }
 
@@ -530,6 +599,12 @@ function applyStep(draft: Scene, operation: unknown): Step {
       return removePage(draft, operation);
     case "reorder_page":
       return reorderPage(draft, operation);
+    case "set_system":
+      return setSystem(draft, operation);
+    case "apply_component":
+      return applyComponent(draft, operation);
+    case "remove_component":
+      return removeComponent(draft, operation);
     case "replace_scene":
       return replaceScene(draft, operation);
     default:
@@ -661,7 +736,12 @@ function orderingOperations(before: Scene, after: Scene): SceneOperation[] {
   return operations;
 }
 
-type PageOperations = { added: SceneOperation[]; changed: SceneOperation[]; ordered: SceneOperation[]; removed: SceneOperation[] };
+type PageOperations = {
+  added: SceneOperation[];
+  changed: SceneOperation[];
+  ordered: SceneOperation[];
+  removed: SceneOperation[];
+};
 
 function pageOperations(before: Scene, after: Scene): PageOperations {
   const beforePages = pagesOf(before);
@@ -679,7 +759,10 @@ function pageOperations(before: Scene, after: Scene): PageOperations {
     if (previous === undefined || previous.name === page.name) return [];
     return [{ op: "update_page", id: page.id, props: { name: page.name } }];
   });
-  const ids = [...beforePages.map((page) => page.id), ...afterPages.filter((page) => !beforeById.has(page.id)).map((page) => page.id)];
+  const ids = [
+    ...beforePages.map((page) => page.id),
+    ...afterPages.filter((page) => !beforeById.has(page.id)).map((page) => page.id),
+  ];
   const ordered: SceneOperation[] = [];
   for (const [index, id] of afterPages.map((page) => page.id).entries()) {
     if (ids[index] === id) continue;

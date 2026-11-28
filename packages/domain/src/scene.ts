@@ -1,3 +1,4 @@
+import { designSystemRefusal, type DesignSystem } from "./design-system.ts";
 import { overridesRefusal, type SceneFrameOverrides } from "./scene-overrides.ts";
 
 export const SCENE_FORMAT_VERSION = 1;
@@ -104,6 +105,7 @@ export type Scene = {
   nodes?: SceneCanvasNode[];
   pages?: ScenePage[];
   guides?: SceneGuides;
+  system?: DesignSystem;
 } & SceneUnknowns;
 
 export type SceneRefusalReason =
@@ -122,7 +124,8 @@ export type SceneRefusalReason =
   | "unknown_page"
   | "invalid_annotation"
   | "invalid_guides"
-  | "invalid_override";
+  | "invalid_override"
+  | "invalid_system";
 
 export type SceneRefusalDetail = {
   version?: number;
@@ -260,11 +263,7 @@ function pageRefusal(value: unknown, where: string, pages: ReadonlySet<string>):
   return null;
 }
 
-function annotationRefusal(
-  value: unknown,
-  where: string,
-  frames: ReadonlySet<string>,
-): SceneRefusal | null {
+function annotationRefusal(value: unknown, where: string, frames: ReadonlySet<string>): SceneRefusal | null {
   if (!isRecord(value)) return refusal("invalid_annotation", where);
   if (!SCENE_ANNOTATION_KINDS.includes(value.kind as SceneAnnotationKind))
     return refusal("invalid_annotation", `${where}.kind`, { property: "kind" });
@@ -340,6 +339,10 @@ export function validateScene(input: unknown): SceneResult<Scene> {
   if (input.guides !== undefined) {
     const guides = guidesRefusal(input.guides);
     if (guides !== null) return guides;
+  }
+  if (input.system !== undefined) {
+    const system = designSystemRefusal(input.system, "system");
+    if (system !== null) return system;
   }
   for (let index = 0; index < input.frames.length; index += 1) {
     const at = `frames[${index}]`;

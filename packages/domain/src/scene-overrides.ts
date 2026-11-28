@@ -1,30 +1,62 @@
-import { MAX_SELECTION_HINT, MAX_SELECTION_SELECTOR } from "./html-bridge.ts";
-import type { Scene, SceneFrame, SceneRefusal, SceneRefusalDetail, TextAlign } from "./scene.ts";
+import {
+  SCENE_MAX_OVERRIDE_TEXT,
+  type AppliedOverride,
+  concreteStyleOf,
+  elementKeyOf,
+  isDesignId,
+  isEditableTarget,
+  isResolvableLocator,
+  isSceneOverrideAlign,
+  isSceneOverrideText,
+  isStyleColorValue,
+  isStyleFontSizeValue,
+  isStyleSpacingValue,
+  sameStyle,
+  targetFits,
+  type ConcreteOverrideStyle,
+  type DesignSystemLookup,
+  type SceneOverrideStyle,
+  type SceneOverrideTarget,
+} from "./design-values.ts";
+import type { Scene, SceneFrame, SceneRefusal, SceneRefusalDetail } from "./scene.ts";
+
+export {
+  DESIGN_MAX_ID_LENGTH,
+  SCENE_MAX_OVERRIDE_TEXT,
+  SCENE_OVERRIDE_COLOR_MAX,
+  SCENE_OVERRIDE_FONT_SIZE_MAX,
+  SCENE_OVERRIDE_FONT_SIZE_MIN,
+  SCENE_OVERRIDE_SPACING_MAX,
+  elementKeyOf,
+  isEditableTarget,
+  isResolvableLocator,
+  isSceneOverrideAlign,
+  isSceneOverrideColor,
+  isSceneOverrideFontSize,
+  isSceneOverrideSpacing,
+  isSceneOverrideText,
+  isStyleColorValue,
+  isStyleFontSizeValue,
+  isStyleSpacingValue,
+  isStyleTokenRef,
+  type AppliedOverride,
+  type ConcreteOverrideStyle,
+  type SceneOverrideStyle,
+  type SceneOverrideTarget,
+  type StyleColorValue,
+  type StyleSizeValue,
+  type StyleTokenRef,
+} from "./design-values.ts";
 
 export const SCENE_MAX_OVERRIDES = 40;
-export const SCENE_MAX_OVERRIDE_TEXT = 400;
-export const SCENE_OVERRIDE_SPACING_MAX = 96;
-export const SCENE_OVERRIDE_FONT_SIZE_MIN = 6;
-export const SCENE_OVERRIDE_FONT_SIZE_MAX = 200;
-export const SCENE_OVERRIDE_COLOR_MAX = 32;
+export const SCENE_MAX_FRAME_COMPONENTS = 8;
 
-export const SCENE_OVERRIDE_FRAME_KEYS = ["sourceRevisionId", "entries", "variant"] as const;
+export const SCENE_OVERRIDE_FRAME_KEYS = ["sourceRevisionId", "entries", "variant", "componentIds"] as const;
 export const SCENE_OVERRIDE_KEYS = ["key", "selector", "textHint", "text", "style"] as const;
 export const SCENE_OVERRIDE_STYLE_KEYS = ["color", "fontSize", "align", "spacing"] as const;
 export const SCENE_VARIANTS = ["compact", "comfortable", "spacious", "warm", "cool"] as const;
 
 export type SceneVariantId = (typeof SCENE_VARIANTS)[number];
-
-const OVERRIDE_ALIGNS = ["left", "center", "right"] as const satisfies readonly TextAlign[];
-
-export type SceneOverrideTarget = { selector: string; textHint: string };
-
-export type SceneOverrideStyle = {
-  color?: string;
-  fontSize?: number;
-  align?: TextAlign;
-  spacing?: number;
-};
 
 export type SceneOverride = SceneOverrideTarget & {
   key: string;
@@ -36,34 +68,10 @@ export type SceneFrameOverrides = {
   sourceRevisionId: string;
   entries: SceneOverride[];
   variant?: SceneVariantId;
+  componentIds?: string[];
 };
 
 export type SceneOverrideStatus = "absent" | "current" | "stale";
-
-export type AppliedOverride = {
-  key: string;
-  selector: string;
-  textHint: string;
-  text?: string;
-  style: SceneOverrideStyle;
-};
-
-export const elementKeyOf = (target: SceneOverrideTarget): string => {
-  const selector = target.selector.trim();
-  return selector === "" ? `text:${target.textHint.trim()}` : `node:${selector}`;
-};
-
-export const isEditableTarget = (target: SceneOverrideTarget): boolean =>
-  target.selector.trim() !== "" || target.textHint.trim() !== "";
-
-const RESOLVABLE_ID = /^#[A-Za-z_\u0080-\uffff][-A-Za-z0-9_\u0080-\uffff]*$/;
-const RESOLVABLE_ATTRIBUTE = /^\[\s*[A-Za-z_][-A-Za-z0-9_:.]*\s*(?:=\s*"[^"\\]*"\s*)?\]$/;
-
-export const isResolvableLocator = (target: SceneOverrideTarget): boolean => {
-  const selector = target.selector.trim();
-  if (selector !== "") return RESOLVABLE_ID.test(selector) || RESOLVABLE_ATTRIBUTE.test(selector);
-  return target.textHint.trim() !== "";
-};
 
 export const SCENE_VARIANT_PRESETS: Record<SceneVariantId, SceneOverrideStyle> = {
   compact: { fontSize: 13, spacing: 0 },
@@ -79,10 +87,11 @@ export const isSceneVariant = (value: unknown): value is SceneVariantId =>
 export const variantStyleOf = (variant: SceneVariantId | undefined): SceneOverrideStyle =>
   variant === undefined ? {} : { ...SCENE_VARIANT_PRESETS[variant] };
 
-export const resolvedStyleOf = (entry: SceneOverride, variant: SceneVariantId | undefined): SceneOverrideStyle => ({
-  ...variantStyleOf(variant),
-  ...entry.style,
-});
+export const resolvedStyleOf = (
+  entry: Pick<SceneOverride, "style">,
+  variant: SceneVariantId | undefined,
+  lookup?: DesignSystemLookup,
+): ConcreteOverrideStyle => concreteStyleOf({ ...variantStyleOf(variant), ...entry.style }, lookup);
 
 export const overridesStatusOf = (frame: Pick<SceneFrame, "source" | "overrides">): SceneOverrideStatus => {
   if (frame.overrides === undefined) return "absent";
@@ -90,49 +99,46 @@ export const overridesStatusOf = (frame: Pick<SceneFrame, "source" | "overrides"
   return frame.source.revisionId === frame.overrides.sourceRevisionId ? "current" : "stale";
 };
 
-export const appliedOverridesOf = (frame: Pick<SceneFrame, "source" | "overrides">): AppliedOverride[] => {
+const presetEntriesOf = (frame: Pick<SceneFrame, "overrides">, lookup?: DesignSystemLookup): SceneOverride[] => {
+  const overrides = frame.overrides;
+  if (overrides === undefined || lookup === undefined) return [];
+  const merged = new Map<string, SceneOverride>();
+  for (const id of overrides.componentIds ?? []) {
+    for (const preset of lookup.component(id) ?? []) {
+      const key = elementKeyOf(preset);
+      const entry: SceneOverride = { key, selector: preset.selector, textHint: preset.textHint };
+      if (preset.text !== undefined) entry.text = preset.text;
+      if (preset.style !== undefined) entry.style = preset.style;
+      merged.set(key, entry);
+    }
+  }
+  return [...merged.values()];
+};
+
+export const appliedOverridesOf = (
+  frame: Pick<SceneFrame, "source" | "overrides">,
+  lookup?: DesignSystemLookup,
+): AppliedOverride[] => {
   if (frame.overrides === undefined || overridesStatusOf(frame) !== "current") return [];
-  return frame.overrides.entries.map((entry) => ({
+  const merged = new Map<string, SceneOverride>();
+  for (const entry of presetEntriesOf(frame, lookup)) merged.set(entry.key, entry);
+  for (const entry of frame.overrides.entries) merged.set(entry.key, entry);
+  return [...merged.values()].map((entry) => ({
     key: entry.key,
     selector: entry.selector,
     textHint: entry.textHint,
     text: entry.text,
-    style: resolvedStyleOf(entry, frame.overrides?.variant),
+    style: resolvedStyleOf(entry, frame.overrides?.variant, lookup),
   }));
 };
-
-const COLOR_HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const COLOR_FUNCTION =
-  /^(?:rgba?|hsla?)\(\s*-?[0-9]+(?:\.[0-9]+)?(?:deg|%)?(?:\s*[,\s]\s*-?[0-9]+(?:\.[0-9]+)?(?:deg|%)?){2,3}\s*\)$/i;
-const COLOR_KEYWORDS = new Set(["transparent", "currentcolor", "black", "white"]);
-
-export const isSceneOverrideColor = (value: unknown): value is string =>
-  typeof value === "string" &&
-  value.length <= SCENE_OVERRIDE_COLOR_MAX &&
-  (COLOR_HEX.test(value) || COLOR_FUNCTION.test(value) || COLOR_KEYWORDS.has(value.toLowerCase()));
-
-export const isSceneOverrideText = (value: unknown): value is string =>
-  typeof value === "string" && value.trim() !== "" && value.length <= SCENE_MAX_OVERRIDE_TEXT;
-
-export const isSceneOverrideFontSize = (value: unknown): value is number =>
-  typeof value === "number" &&
-  Number.isFinite(value) &&
-  value >= SCENE_OVERRIDE_FONT_SIZE_MIN &&
-  value <= SCENE_OVERRIDE_FONT_SIZE_MAX;
-
-export const isSceneOverrideSpacing = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= SCENE_OVERRIDE_SPACING_MAX;
-
-export const isSceneOverrideAlign = (value: unknown): value is TextAlign =>
-  (OVERRIDE_ALIGNS as readonly unknown[]).includes(value);
 
 export type SceneOverrideStyleIssue = "color" | "fontSize" | "align" | "spacing";
 
 export const sceneOverrideStyleIssueOf = (style: SceneOverrideStyle): SceneOverrideStyleIssue | null => {
-  if (style.color !== undefined && !isSceneOverrideColor(style.color)) return "color";
-  if (style.fontSize !== undefined && !isSceneOverrideFontSize(style.fontSize)) return "fontSize";
+  if (style.color !== undefined && !isStyleColorValue(style.color)) return "color";
+  if (style.fontSize !== undefined && !isStyleFontSizeValue(style.fontSize)) return "fontSize";
   if (style.align !== undefined && !isSceneOverrideAlign(style.align)) return "align";
-  if (style.spacing !== undefined && !isSceneOverrideSpacing(style.spacing)) return "spacing";
+  if (style.spacing !== undefined && !isStyleSpacingValue(style.spacing)) return "spacing";
   return null;
 };
 
@@ -153,13 +159,13 @@ function styleRefusalOf(value: unknown, where: string): SceneRefusal | null {
   if (!isRecord(value)) return refusal("invalid_override", where, { property: "style" });
   const unknown = unknownKeyOf(value, SCENE_OVERRIDE_STYLE_KEYS);
   if (unknown !== null) return refusal("unsupported_property", `${where}.${unknown}`, { property: unknown });
-  if (value.color !== undefined && !isSceneOverrideColor(value.color))
+  if (value.color !== undefined && !isStyleColorValue(value.color))
     return refusal("invalid_override", `${where}.color`, { property: "color" });
-  if (value.fontSize !== undefined && !isSceneOverrideFontSize(value.fontSize))
+  if (value.fontSize !== undefined && !isStyleFontSizeValue(value.fontSize))
     return refusal("invalid_override", `${where}.fontSize`, { property: "fontSize" });
   if (value.align !== undefined && !isSceneOverrideAlign(value.align))
     return refusal("invalid_override", `${where}.align`, { property: "align" });
-  if (value.spacing !== undefined && !isSceneOverrideSpacing(value.spacing))
+  if (value.spacing !== undefined && !isStyleSpacingValue(value.spacing))
     return refusal("invalid_override", `${where}.spacing`, { property: "spacing" });
   return null;
 }
@@ -173,16 +179,26 @@ function entryRefusalOf(value: unknown, where: string): SceneRefusal | null {
   const target = { selector: value.selector as string, textHint: value.textHint as string };
   if (!isEditableTarget(target)) return refusal("invalid_override", `${where}.selector`, { property: "selector" });
   if (!isResolvableLocator(target)) return refusal("invalid_override", `${where}.selector`, { property: "selector" });
-  if (target.selector.length > MAX_SELECTION_SELECTOR)
-    return refusal("invalid_override", `${where}.selector`, { property: "selector", limit: MAX_SELECTION_SELECTOR });
-  if (target.textHint.length > MAX_SELECTION_HINT)
-    return refusal("invalid_override", `${where}.textHint`, { property: "textHint", limit: MAX_SELECTION_HINT });
+  if (!targetFits(target)) return refusal("invalid_override", `${where}.selector`, { property: "selector" });
   if (value.key !== elementKeyOf(target)) return refusal("invalid_override", `${where}.key`, { property: "key" });
   if (value.text !== undefined && !isSceneOverrideText(value.text))
     return refusal("invalid_override", `${where}.text`, { property: "text", limit: SCENE_MAX_OVERRIDE_TEXT });
   if (value.style !== undefined) {
     const style = styleRefusalOf(value.style, `${where}.style`);
     if (style !== null) return style;
+  }
+  return null;
+}
+
+function componentIdsRefusalOf(value: unknown, where: string): SceneRefusal | null {
+  if (!Array.isArray(value)) return refusal("invalid_override", where, { property: "componentIds" });
+  if (value.length > SCENE_MAX_FRAME_COMPONENTS)
+    return refusal("invalid_override", where, { property: "componentIds", limit: SCENE_MAX_FRAME_COMPONENTS });
+  const seen = new Set<string>();
+  for (const id of value) {
+    if (!isDesignId(id)) return refusal("invalid_override", where, { property: "componentIds" });
+    if (seen.has(id)) return refusal("invalid_override", where, { property: id });
+    seen.add(id);
   }
   return null;
 }
@@ -207,6 +223,10 @@ export function overridesRefusal(value: unknown, where: string): SceneRefusal | 
   }
   if (value.variant !== undefined && !isSceneVariant(value.variant))
     return refusal("invalid_override", `${where}.variant`, { property: "variant" });
+  if (value.componentIds !== undefined) {
+    const componentIds = componentIdsRefusalOf(value.componentIds, `${where}.componentIds`);
+    if (componentIds !== null) return componentIds;
+  }
   return null;
 }
 
@@ -243,11 +263,11 @@ export const setFrameVariant = (scene: Scene, frameId: string, variant: SceneVar
     return { ...frame, overrides };
   });
 
-const sameStyle = (left: SceneOverrideStyle, right: SceneOverrideStyle): boolean =>
-  (left.color ?? null) === (right.color ?? null) &&
-  (left.fontSize ?? null) === (right.fontSize ?? null) &&
-  (left.align ?? null) === (right.align ?? null) &&
-  (left.spacing ?? null) === (right.spacing ?? null);
+const sameIds = (left: readonly string[] | undefined, right: readonly string[] | undefined): boolean => {
+  const a = left ?? [];
+  const b = right ?? [];
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+};
 
 const sameEntry = (left: SceneOverride, right: SceneOverride): boolean =>
   left.key === right.key &&
@@ -260,13 +280,14 @@ const sameOverrides = (left: SceneFrameOverrides | undefined, right: SceneFrameO
   left !== undefined &&
   left.sourceRevisionId === right.sourceRevisionId &&
   (left.variant ?? null) === (right.variant ?? null) &&
+  sameIds(left.componentIds, right.componentIds) &&
   left.entries.length === right.entries.length &&
   left.entries.every((entry, index) => {
     const other = right.entries[index];
     return other !== undefined && sameEntry(entry, other);
   });
 
-const baseOverridesOf = (frame: SceneFrame): SceneFrameOverrides | null => {
+export const baseOverridesOf = (frame: SceneFrame): SceneFrameOverrides | null => {
   if (frame.source === undefined) return null;
   if (frame.overrides === undefined) return { sourceRevisionId: frame.source.revisionId, entries: [] };
   if (overridesStatusOf(frame) === "stale")
@@ -274,6 +295,7 @@ const baseOverridesOf = (frame: SceneFrame): SceneFrameOverrides | null => {
       sourceRevisionId: frame.source.revisionId,
       entries: frame.overrides.entries,
       ...(frame.overrides.variant === undefined ? {} : { variant: frame.overrides.variant }),
+      ...(frame.overrides.componentIds === undefined ? {} : { componentIds: frame.overrides.componentIds }),
     };
   return frame.overrides;
 };
@@ -282,7 +304,7 @@ export const addFrameOverride = (scene: Scene, frameId: string, target: SceneOve
   withFrame(scene, frameId, (frame) => {
     const base = baseOverridesOf(frame);
     if (base === null) return frame;
-    if (!isResolvableLocator(target)) return frame;
+    if (!isResolvableLocator(target) || !targetFits(target)) return frame;
     const key = elementKeyOf(target);
     if (base.entries.some((entry) => entry.key === key)) return frame;
     if (base.entries.length >= SCENE_MAX_OVERRIDES) return frame;
@@ -295,10 +317,10 @@ const patchedEntry = (entry: SceneOverride, patch: { text?: string; style?: Scen
   if (patch.text !== undefined && isSceneOverrideText(patch.text)) next.text = patch.text;
   if (patch.style !== undefined) {
     const style: SceneOverrideStyle = { ...entry.style };
-    if (isSceneOverrideColor(patch.style.color)) style.color = patch.style.color;
-    if (isSceneOverrideFontSize(patch.style.fontSize)) style.fontSize = patch.style.fontSize;
+    if (isStyleColorValue(patch.style.color)) style.color = patch.style.color;
+    if (isStyleFontSizeValue(patch.style.fontSize)) style.fontSize = patch.style.fontSize;
     if (isSceneOverrideAlign(patch.style.align)) style.align = patch.style.align;
-    if (isSceneOverrideSpacing(patch.style.spacing)) style.spacing = patch.style.spacing;
+    if (isStyleSpacingValue(patch.style.spacing)) style.spacing = patch.style.spacing;
     if (Object.keys(style).length > 0) next.style = style;
   }
   return next;
@@ -329,7 +351,7 @@ export const removeFrameOverride = (scene: Scene, frameId: string, key: string):
     if (frame.overrides === undefined) return frame;
     const entries = frame.overrides.entries.filter((entry) => entry["key"] !== key);
     if (entries.length === frame.overrides.entries.length) return frame;
-    if (entries.length > 0 || frame.overrides.variant !== undefined)
+    if (entries.length > 0 || frame.overrides.variant !== undefined || (frame.overrides.componentIds ?? []).length > 0)
       return { ...frame, overrides: { ...frame.overrides, entries } };
     const next: SceneFrame = { ...frame };
     delete next.overrides;

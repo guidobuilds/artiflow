@@ -406,10 +406,7 @@ const lockedScene = (x: number, locked = true): Scene =>
 test("a canvas save that moves or deletes a locked artboard is refused with frame_locked and writes nothing", async () => {
   const locked = lockedScene(40);
   const world = routeWorld({ draft: { seq: 0, scene: locked } });
-  const refused = [
-    lockedScene(140),
-    { formatVersion: SCENE_FORMAT_VERSION, frames: [] } as unknown as Scene,
-  ];
+  const refused = [lockedScene(140), { formatVersion: SCENE_FORMAT_VERSION, frames: [] } as unknown as Scene];
   for (const scene of refused) {
     const response = await save(world, { scene, expectedSeq: 0 });
     assert.equal(response.status, 409);
@@ -619,6 +616,36 @@ test("a caller without the editor grant refuses with forbidden on both routes", 
   assert.equal(world.storage.objects.size, 1);
 });
 
+test("a reader cannot change the design system: the save refuses and writes nothing", async () => {
+  const world = routeWorld({ access: "viewer" });
+  const designed = {
+    ...DRAFTED,
+    system: { tokens: [{ id: "primary", kind: "color", name: "Primary", value: "#ff6a2b" }], components: [] },
+  };
+  const response = await save(world, { scene: designed, expectedSeq: 0 });
+  assert.deepEqual([response.status, await bodyOf(response)], [403, { error: "forbidden" }]);
+  assert.equal(world.operations.length, 0);
+  assert.equal(world.drafts.size, 0);
+});
+
+test("an editor saves a design system and the next read serves it with its tokens", async () => {
+  const world = routeWorld({ draft: { seq: 1, scene: DRAFTED } });
+  const designed = {
+    ...DRAFTED,
+    system: {
+      tokens: [{ id: "primary", kind: "color", name: "Primary", value: "#ff6a2b" }],
+      components: [{ id: "card", name: "Card", entries: [{ selector: "#n2", textHint: "" }] }],
+    },
+  };
+  const saved = await save(world, { scene: designed, expectedSeq: 1 });
+  assert.equal(saved.status, 200, JSON.stringify(await bodyOf(saved.clone())));
+  assert.equal(world.operations.length, 1);
+  assert.equal((world.operations[0]?.ops as { op: string }[] | undefined)?.[0]?.op, "replace_scene");
+  const draft = await read(world);
+  const body = await bodyOf(draft);
+  assert.deepEqual((body.scene as { system?: unknown }).system, designed.system);
+});
+
 test("another owner's canvas is not found on either route", async () => {
   const world = routeWorld({ access: "none", visible: false, user: STRANGER_ID });
   const readResponse = await read(world);
@@ -798,7 +825,10 @@ test("a refresh pins the latest revision of one artboard and leaves the other pr
     "the explicit action reports the revision it pinned",
   );
   const scene = world.draftScene();
-  assert.deepEqual(scene?.frames.map((frame) => frame.source?.revisionId), [LATEST_REVISION, PINNED_REVISION]);
+  assert.deepEqual(
+    scene?.frames.map((frame) => frame.source?.revisionId),
+    [LATEST_REVISION, PINNED_REVISION],
+  );
   assert.equal(scene?.frames[1]?.source?.mode, "fixed", "the other proposal keeps its own pin and mode");
 });
 
