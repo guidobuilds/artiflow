@@ -1,11 +1,11 @@
 ---
 title: MCP tool reference
-description: All twenty-six Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All twenty-seven Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 sidebar:
   order: 8
 ---
 
-Artiflow registers **twenty-six** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **twenty-seven** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
@@ -69,7 +69,7 @@ A refusal is still a tool result, with `isError: true` and a JSON body of the fo
 never reach the handler: the protocol layer answers a JSON-RPC error instead, so a typed error is
 always about an argument the schema accepts but the operation rejects.
 
-## The twenty-six tools
+## The twenty-seven tools
 
 | Tool                         | Scope             | What it does                                                           |
 | ---------------------------- | ----------------- | ---------------------------------------------------------------------- |
