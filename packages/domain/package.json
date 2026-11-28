@@ -19,6 +19,7 @@
     "./markdown-doc": "./src/markdown-doc.ts",
     "./scene": "./src/scene.ts",
     "./scene-pages": "./src/scene-pages.ts",
+    "./scene-delivery": "./src/scene-delivery.ts",
     "./scene-link": "./src/scene-link.ts",
     "./scene-operations": "./src/scene-operations.ts",
     "./scene-overrides": "./src/scene-overrides.ts",

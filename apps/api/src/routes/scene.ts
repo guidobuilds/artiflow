@@ -5,6 +5,12 @@ import { Hono, type Context } from "hono";
 import { diffSceneOperations } from "@artiflow/domain/scene-operations";
 import { rendersScene } from "@artiflow/domain/kinds";
 import { validateScene, type Scene } from "@artiflow/domain/scene";
+import {
+  deliverySummary,
+  deliverySummaryText,
+  includedDeliveryFrames,
+  type DeliverySummary,
+} from "@artiflow/domain/scene-delivery";
 import { designLookupOf } from "@artiflow/domain/design-system";
 import { appliedOverridesOf } from "@artiflow/domain/scene-overrides";
 import type { SceneDraftResponse, SavedScene } from "@artiflow/contracts/scene";
@@ -30,6 +36,7 @@ import { refreshArtboardPlan, resolveSceneArtboards } from "../viewer/artboards.
 import { originOf } from "../viewer/artifact.ts";
 import { artboardPickPage } from "../viewer/artboard-pick.ts";
 import { designSystemStyleTag } from "../viewer/overrides-bridge-script.ts";
+import { deliveryManifestOf, renderDeliveryDocument, type DeliveryDocumentInput } from "../viewer/views/delivery.ts";
 
 const requireScene = (c: Context, row: DocRow): Response | null =>
   rendersScene(row.kind) ? null : c.json({ error: "wrong_kind" }, 409);
@@ -271,6 +278,120 @@ export function createSceneApp(options: EditingOptions) {
       sourceRevisionNumber: latest.revisionNumber,
       designRevisionId: designRevisionId ?? (row.revisionId as string),
       seq: applied.value.seq,
+    });
+  });
+
+  const deliveryOf = async (
+    userId: string,
+    row: DocRow,
+  ): Promise<
+    | { readonly kind: "ok"; readonly document: DeliveryDocumentInput; readonly summary: DeliverySummary }
+    | { readonly kind: "unavailable" }
+    | { readonly kind: "scene_invalid"; readonly reason: string }
+    | { readonly kind: "not_an_artboard"; readonly frameId: string }
+    | { readonly kind: "source_unavailable"; readonly frameId: string; readonly reason: string }
+  > => {
+    const opened = await openDraft({ store, storage, artifactId: row.id });
+    if (!opened.ok) {
+      if (opened.kind !== "error" || opened.reason !== "draft_state_invalid") return { kind: "unavailable" };
+      const stored = await store.readDraft(row.id);
+      const state = stored?.state;
+      const raw = isRecord(state) && "scene" in state ? state.scene : null;
+      const checked = validateScene(raw);
+      return { kind: "scene_invalid", reason: checked.ok ? opened.reason : checked.reason };
+    }
+    const current = opened.value;
+    if (current.scene === null) return { kind: "unavailable" };
+    const included = includedDeliveryFrames(current.scene);
+    const artboardless = included.find((frame) => frame.source === undefined);
+    if (artboardless !== undefined) return { kind: "not_an_artboard", frameId: artboardless.id };
+    const single: Scene = { ...current.scene, frames: included };
+    const deps = artboardDepsOf({
+      db,
+      storage,
+      viewerId: userId,
+      origin: null,
+      maxBytes: cap,
+    });
+    const artboards = await resolveSceneArtboards(single, userId, deps);
+    const digests: Record<string, string> = {};
+    const seen = new Map<string, string | null>();
+    for (const frame of included) {
+      const source = frame.source;
+      if (source === undefined) continue;
+      const key = `${source.artifactId}:${source.revisionId}`;
+      const digest = seen.has(key)
+        ? (seen.get(key) as string | null)
+        : ((await deps.sourceOf(source.artifactId, source.revisionId))?.sha256 ?? null);
+      seen.set(key, digest);
+      if (digest !== null) digests[frame.id] = digest;
+    }
+    for (const frame of included) {
+      const content = artboards[frame.id];
+      if (content === undefined) return { kind: "source_unavailable", frameId: frame.id, reason: "forbidden" };
+      if (content.kind !== "ready") return { kind: "source_unavailable", frameId: frame.id, reason: content.reason };
+    }
+    return {
+      kind: "ok",
+      document: {
+        artifactId: row.id,
+        title: row.title ?? "Design",
+        scene: single,
+        revisionId: row.revisionId as string,
+        revisionNumber: row.revisionNumber,
+        seq: current.seq,
+        artboards,
+        digests,
+      },
+      summary: deliverySummary(single),
+    };
+  };
+
+  app.get("/api/artifacts/:id/delivery", async (c) => {
+    const gate = await docGate(c);
+    if (gate instanceof Response) return gate;
+    const row = gate.row;
+    const wrongKind = requireScene(c, row);
+    if (wrongKind) return wrongKind;
+    const noCurrent = requireCurrent(c, row);
+    if (noCurrent) return noCurrent;
+    const notEditor = requireEditor(c, row);
+    if (notEditor) return notEditor;
+    const delivery = await deliveryOf(gate.userId, row);
+    if (delivery.kind === "unavailable") return c.json({ error: "artifact_unavailable" }, 500);
+    if (delivery.kind === "scene_invalid")
+      return c.json({ error: "delivery_scene_invalid", reason: delivery.reason }, 409);
+    if (delivery.kind === "not_an_artboard")
+      return c.json({ error: "delivery_frame_not_an_artboard", frameId: delivery.frameId }, 409);
+    if (delivery.kind === "source_unavailable")
+      return c.json({ error: "delivery_source_unavailable", frameId: delivery.frameId, reason: delivery.reason }, 409);
+    if (c.req.query("format") === "html") {
+      const slug =
+        (row.title ?? "design")
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "") || "design";
+      return c.body(renderDeliveryDocument(delivery.document), 200, {
+        "content-type": "text/html; charset=utf-8",
+        "content-disposition": `attachment; filename="${slug}-delivery.html"`,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      });
+    }
+    c.header("cache-control", "no-store");
+    return c.json({
+      artifactId: row.id,
+      title: delivery.document.title,
+      revisionId: row.revisionId as string,
+      revisionNumber: row.revisionNumber,
+      seq: delivery.document.seq,
+      manifest: deliveryManifestOf(delivery.document),
+      summary: {
+        startFrameId: delivery.summary.startFrameId,
+        notes: delivery.summary.notes,
+        tally: delivery.summary.tally,
+        text: deliverySummaryText(delivery.summary),
+      },
     });
   });
 

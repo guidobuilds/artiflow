@@ -790,29 +790,30 @@ no longer declares; they render as if it applied nothing. A Design with no syste
 
 Each operation is one of:
 
-| Op                    | Fields                                                                                  |
-| --------------------- | --------------------------------------------------------------------------------------- |
-| `add_frame`           | `frame` with `id`, `name`, `x`, `y`, `w`, `h` and `nodes`, optional `page` and `locked` |
-| `update_frame`        | `id`, and `props` with any of `name`, `x`, `y`, `w`, `h`, `page`, `locked`              |
-| `remove_frame`        | `id`                                                                                    |
-| `add_node`            | `frameId`, and `node` with `id`, `type`, `x`, `y`, `w`, `h` and its fields              |
-| `update_node`         | `id`, and `props` with any node property except `id`                                    |
-| `move_node`           | `id`, `x`, `y`, optional `w` and `h`                                                    |
-| `reorder_node`        | `id`, and `index` inside its frame (`0` is the back, the last index the front)          |
-| `remove_node`         | `id`                                                                                    |
-| `add_canvas_node`     | `node` with `id`, `type`, `x`, `y`, `w`, `h` and its fields, added to the canvas level  |
-| `update_canvas_node`  | `id`, and `props` with any node property except `id`, plus `page` and `annotation`      |
-| `move_canvas_node`    | `id`, `x`, `y`, optional `w` and `h`                                                    |
-| `reorder_canvas_node` | `id`, and `index` on the canvas level (`0` is the back, the last index the front)       |
-| `remove_canvas_node`  | `id`                                                                                    |
-| `add_page`            | `page` with `id` and `name`, appended to the design pages                               |
-| `update_page`         | `id`, and `props` with `name`                                                           |
-| `remove_page`         | `id`; refuses with `page_not_empty` while a frame or note still belongs to it           |
-| `reorder_page`        | `id`, and `index` in the page order (`0` is first)                                      |
-| `set_system`          | `system` with `tokens` and `components`, or `null` to remove it                         |
-| `apply_component`     | `frameId` of an artboard, and `componentId` of a component the scene declares           |
-| `remove_component`    | `frameId`, and the `componentId` to unbind from that artboard                           |
-| `replace_scene`       | `scene`: the escape hatch that replaces the whole scene                                 |
+| Op                    | Fields                                                                                              |
+| --------------------- | --------------------------------------------------------------------------------------------------- |
+| `add_frame`           | `frame` with `id`, `name`, `x`, `y`, `w`, `h` and `nodes`, optional `page`, `locked` and `delivery` |
+| `update_frame`        | `id`, and `props` with any of `name`, `x`, `y`, `w`, `h`, `page`, `locked`, `delivery`              |
+| `remove_frame`        | `id`                                                                                                |
+| `add_node`            | `frameId`, and `node` with `id`, `type`, `x`, `y`, `w`, `h` and its fields                          |
+| `update_node`         | `id`, and `props` with any node property except `id`                                                |
+| `move_node`           | `id`, `x`, `y`, optional `w` and `h`                                                                |
+| `reorder_node`        | `id`, and `index` inside its frame (`0` is the back, the last index the front)                      |
+| `remove_node`         | `id`                                                                                                |
+| `add_canvas_node`     | `node` with `id`, `type`, `x`, `y`, `w`, `h` and its fields, added to the canvas level              |
+| `update_canvas_node`  | `id`, and `props` with any node property except `id`, plus `page` and `annotation`                  |
+| `move_canvas_node`    | `id`, `x`, `y`, optional `w` and `h`                                                                |
+| `reorder_canvas_node` | `id`, and `index` on the canvas level (`0` is the back, the last index the front)                   |
+| `remove_canvas_node`  | `id`                                                                                                |
+| `add_page`            | `page` with `id` and `name`, appended to the design pages                                           |
+| `update_page`         | `id`, and `props` with `name`                                                                       |
+| `remove_page`         | `id`; refuses with `page_not_empty` while a frame or note still belongs to it                       |
+| `reorder_page`        | `id`, and `index` in the page order (`0` is first)                                                  |
+| `set_system`          | `system` with `tokens` and `components`, or `null` to remove it                                     |
+| `set_scene_delivery`  | `delivery` with `startFrameId` and `notes`, or `null` to remove it                                  |
+| `apply_component`     | `frameId` of an artboard, and `componentId` of a component the scene declares                       |
+| `remove_component`    | `frameId`, and the `componentId` to unbind from that artboard                                       |
+| `replace_scene`       | `scene`: the escape hatch that replaces the whole scene                                             |
 
 Node types and their extra fields are `rect` (`fill`, optional `radius`), `text` (`text`, optional
 `style`), `image` (`assetId`) and `path` (`d`, optional `fill`, `stroke`, `strokeWidth`). Geometry is
@@ -843,6 +844,22 @@ reach the prototype:
   Focus and Play, and they are never allowed inside a frame. Removing a frame a title explains
   refuses with `invalid_annotation` until the title is retargeted, so the batch never prunes targets
   silently.
+- A Design records what a handoff carries: a frame takes an optional `delivery` of `approved` or
+  `exploratory`, and the scene takes an optional `delivery` with `startFrameId` — the frame a
+  reviewer opens first, which must name a marked frame of the same scene — and `notes`, at most 2000
+  characters. `set_scene_delivery` stores the handoff or removes it with `null`, and
+  `update_frame` with `props.delivery` marks one frame or clears it with `null`. A scene delivery
+  naming a frame the scene does not hold refuses with `invalid_delivery` and its `frameId`, and one
+  naming a frame with no mark — or clearing the mark of the start frame — refuses with
+  `delivery_start_frame_unmarked` and its `frameId`, so no batch ever leaves a dangling start frame
+  and a start is never silently replaced by another proposal. A frame with no mark is undecided: `scene_outline`
+  answers `delivery` on the frames that declare one and, once the design marks a delivery, the
+  handoff with its start frame, notes, the tally of approved, exploratory and undecided frames and
+  `summary` — the same portable, deterministic text an export embeds, so a textual client can
+  restate the delivery without the scene JSON. A design that never marks a delivery keeps exactly
+  the reply it answered before. Exporting the copy is an editor action outside MCP:
+  `GET /api/artifacts/:id/delivery` answers the manifest and the summary as JSON and
+  `?format=html` downloads the sealed copy, both refusing a reader with `forbidden`.
 - The scene takes an optional `guides` spec: `kind` (`columns`, `rows` or `grid`), `count` (1–24),
   optional `gutter`, `margin` and `color`. Guides are an overlay for the viewer only; they never
   change node geometry and never appear in Focus, Play or an export.

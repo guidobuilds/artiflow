@@ -1,10 +1,14 @@
 import {
   canonicalScene,
+  deliveryRefusal,
+  isDeliveryStatus,
   readArtboardSource,
   validateScene,
   type ArtboardSource,
+  type DeliveryStatus,
   type Scene,
   type SceneAnnotation,
+  type SceneDelivery,
   type SceneFrame,
   type SceneNode,
   type ScenePage,
@@ -70,6 +74,7 @@ export type SceneFramePatch = {
   page?: string | null;
   locked?: boolean;
   overrides?: SceneFrameOverrides | null;
+  delivery?: DeliveryStatus | null;
 } & { readonly [property: string]: unknown };
 
 export type ScenePagePatch = { name?: string } & { readonly [property: string]: unknown };
@@ -111,6 +116,7 @@ export type SceneOperation =
   | { op: "remove_page"; id: string }
   | { op: "reorder_page"; id: string; index: number }
   | { op: "set_system"; system: DesignSystem | null }
+  | { op: "set_scene_delivery"; delivery: SceneDelivery | null }
   | { op: "apply_component"; frameId: string; componentId: string }
   | { op: "remove_component"; frameId: string; componentId: string }
   | { op: "replace_scene"; scene: Scene };
@@ -288,11 +294,18 @@ function updateFrame(draft: Scene, raw: Record<string, unknown>): Step {
     const overrides = overridesRefusal(props.overrides, "props.overrides");
     if (overrides !== null) return stepRefusal(overrides.reason, { ...overrides.detail, path: overrides.path });
   }
+  if ("delivery" in props && props.delivery !== null && !isDeliveryStatus(props.delivery))
+    return stepRefusal("invalid_delivery", { property: "delivery", id: frame.id });
   const rest = clone(props) as Record<string, unknown>;
   delete rest.source;
   delete rest.page;
   delete rest.overrides;
+  delete rest.delivery;
   Object.assign(frame, rest);
+  if ("delivery" in props) {
+    if (props.delivery === null) delete frame.delivery;
+    else frame.delivery = props.delivery as DeliveryStatus;
+  }
   if ("overrides" in props) {
     if (props.overrides === null) delete frame.overrides;
     else frame.overrides = props.overrides as SceneFrameOverrides;
@@ -512,6 +525,22 @@ function setSystem(draft: Scene, raw: Record<string, unknown>): Step {
   return { ok: true, touched: [] };
 }
 
+function setSceneDelivery(draft: Scene, raw: Record<string, unknown>): Step {
+  if (!("delivery" in raw)) return stepRefusal("invalid_arguments", { property: "delivery" });
+  if (raw.delivery === null) {
+    if (draft.delivery === undefined) return { ok: true, touched: [] };
+    delete draft.delivery;
+    return { ok: true, touched: [] };
+  }
+  const marks = new Map<string, DeliveryStatus | undefined>(
+    draft.frames.map((frame) => [frame.id, isDeliveryStatus(frame.delivery) ? frame.delivery : undefined]),
+  );
+  const checked = deliveryRefusal(raw.delivery, "delivery", marks);
+  if (checked !== null) return stepRefusal(checked.reason, { ...checked.detail, path: checked.path });
+  adopt(draft, { ...draft, delivery: clone(raw.delivery) as SceneDelivery });
+  return { ok: true, touched: [] };
+}
+
 function applyComponent(draft: Scene, raw: Record<string, unknown>): Step {
   const frame = frameOf(draft, raw.frameId);
   if (!frame) return stepRefusal("unknown_frame", { frameId: identifier(raw.frameId) });
@@ -601,6 +630,8 @@ function applyStep(draft: Scene, operation: unknown): Step {
       return reorderPage(draft, operation);
     case "set_system":
       return setSystem(draft, operation);
+    case "set_scene_delivery":
+      return setSceneDelivery(draft, operation);
     case "apply_component":
       return applyComponent(draft, operation);
     case "remove_component":
@@ -645,6 +676,7 @@ function framePatchOf(before: SceneFrame, after: SceneFrame): SceneFramePatch {
   if (!sameValue(before.overrides ?? null, after.overrides ?? null)) patch.overrides = after.overrides ?? null;
   if (before.page !== after.page) patch.page = after.page ?? null;
   if (before.locked !== after.locked) patch.locked = after.locked;
+  if (!sameValue(before.delivery ?? null, after.delivery ?? null)) patch.delivery = after.delivery ?? null;
   return patch as SceneFramePatch;
 }
 
@@ -659,6 +691,7 @@ function framePatches(before: SceneFrame, after: SceneFrame): { patch: SceneFram
   if (full.y !== undefined) grows.y = full.y;
   if (full.source !== undefined) grows.source = full.source;
   if (full.overrides !== undefined) grows.overrides = full.overrides;
+  if (full.delivery !== undefined) grows.delivery = full.delivery;
   if (full.w !== undefined) (full.w > before.w ? grows : shrunk).w = full.w;
   if (full.h !== undefined) (full.h > before.h ? grows : shrunk).h = full.h;
   return [

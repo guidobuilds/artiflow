@@ -521,6 +521,82 @@ sigue siendo la de siempre.
   deck, HTML, Markdown y MCP Apps siguen usando el mismo render: el sistema sólo agrega la declaración
   inerte de variables y estilos ya resueltos en el artboard.
 
+### 2.15 Marcas de entrega y traspaso
+
+Un Diseño no sólo se mira: se entrega. Dos piezas opcionales del scene registran qué se aprueba y con
+qué contexto se traspasa, sin tocar la geometría ni el prototipo:
+
+- **Marca por frame.** Un frame declara `delivery`: `approved` o `exploratory`. Es una decisión de
+  entrega, no del artboard: no cambia el `source` fijado, no viaja al HTML de origen y no la aplica
+  ningún puente. Un frame sin la clave está **sin decidir**, que es distinto de exploratorio: el
+  resumen los cuenta por separado en vez de asumir un valor por defecto.
+- **Traspaso de la escena.** `scene.delivery` declara `startFrameId` —el frame que el revisor abre
+  primero— y `notes`, hasta 2000 caracteres. Esas son las únicas dos claves: una clave desconocida se
+  rechaza con `invalid_delivery` y su `property`, en vez de guardarse como campo ignorado.
+  `startFrameId` tiene que nombrar un frame de la misma escena **y ese frame tiene que llevar marca**:
+  si el frame desaparece en un lote y el traspaso lo sigue nombrando, el motor rechaza **el lote
+  completo** con `invalid_delivery` y su `frameId`; si el frame existe pero está sin marcar —o si un
+  `update_frame` borra la marca del frame de arranque— rechaza el lote con
+  `delivery_start_frame_unmarked` y su `frameId`. `set_scene_delivery` con `null` borra el traspaso,
+  y un `notes` vacío no se inventa: el resumen lo omite.
+- **Operaciones.** `update_frame` acepta `props.delivery` (`approved`, `exploratory` o `null` para
+  borrar la marca) y `set_scene_delivery` guarda o borra el traspaso completo. Las dos se validan en
+  el mismo motor de operaciones que el resto del scene, así que un valor inválido, un `startFrameId`
+  que no existe o uno que apunta a un frame sin marca rechaza el lote sin escribir nada.
+- **Lectura por MCP.** `scene_outline` agrega `delivery` al frame que declara una marca, y el
+  traspaso (`startFrameId`, `notes`) con el recuento `tally` de aprobados, exploratorios y sin decidir
+  cuando la escena lo declara; `scene_read` repite la marca del frame que se lee. Nada de eso aparece
+  en un documento que no lo usa, así que las respuestas anteriores no cambian de forma. La lectura
+  sigue exigiendo el scope de lectura y la escritura el de escritura: marcar una entrega es editar el
+  Diseño.
+- **Resumen portable.** `deliverySummary` y `deliverySummaryText` arman el traspaso como texto
+  determinista —título, recuento, frame de arranque, notas, una línea por frame con su decisión y la
+  lista de revisiones fijadas— para que el resumen se pueda pegar fuera del producto sin arrastrar la
+  escena completa. Las revisiones se listan una vez aunque varios frames fijen la misma.
+- **Copia autocontenida.** `GET /api/artifacts/:id/delivery` devuelve, en JSON, el manifiesto y el
+  resumen portable del traspaso; `?format=html` devuelve una sola página HTML `attachment` con la
+  copia sellada. La copia incluye sólo los frames con marca, en el orden del canvas y contra la
+  revisión fijada de cada `source`: cada artboard viaja como `data:text/html;base64` con el sello de
+  documento que ya usa el visor (CSP meta, `sandbox="allow-scripts"`, sin `allow-same-origin`), sin
+  barra de comentarios, sin puente de selección, sin refresco y sin fuentes ni assets externos, así
+  que abre desde un archivo local sin red y sin la instancia. Cada pantalla lleva su nombre, su
+  estado aprobado/exploratorio y la marca visible «Starts here» sólo en el frame que `startFrameId`
+  nombra y que además está marcado: la copia nunca sustituye el arranque por otra pantalla, y si el
+  documento con el que se la arma nombra un inicio que no está en la entrega, la línea de arranque
+  dice «no start» y ninguna pantalla se marca. La página agrega las notas del traspaso y el mismo
+  texto de `deliverySummaryText`. El manifiesto va
+  embebido en un `<script type="application/json">` con `format` (`artiflow.delivery/1`),
+  `artifactId`, `title`, `revisionId`, `revisionNumber`, `seq`, `startFrameId`, `notes`, `summary` y,
+  por frame, `frameId`, `name`, `status` y `source` con `artifactId`, `revisionId` y `sha256`: nunca
+  tokens, cookies ni datos de otros artifacts. El origen público sólo se usa para enlaces de la
+  instancia, nunca para el contenido de la copia, y por eso el contenido se resuelve con origen nulo.
+  El ancho del artboard sale de la misma función que el canvas (`artboardViewportWidth`): un artboard
+  `fixed` conserva el ancho del frame y uno `fluid` se exporta a 1280 CSS px —el viewport por defecto
+  del canvas— dentro de una caja del tamaño del frame que hace scroll, así que la copia no reescala
+  la propuesta. Si el número de revisión no se conoce, la cabecera dice «Revision unknown» en vez de
+  inventar una `v0`, y el manifiesto deja `revisionNumber` en `null`.
+- **Sellado y encuadre.** El HTML de la copia lleva su CSP sólo en `meta` porque `frame-ancestors`
+  no es una directiva válida ahí (los navegadores la ignoran en `meta`: sólo se aplica como cabecera
+  HTTP), y la copia no se sirve para embeberla en terceros sino como `content-disposition:
+attachment` para abrirla localmente. El encuadre lo resuelve el `sandbox` del iframe, no la CSP de
+  la página: la copia no declara `frame-ancestors` y no se promete como widget embebible.
+- **Permisos de la entrega.** Marcar, fijar el traspaso y exportar exigen `canEdit` del Diseño (dueño
+  o editor): las dos rutas de la copia pasan por el mismo guard que `PUT /scene` y un lector o
+  commenter recibe `forbidden` (403) sin escribir ni exportar nada. Leer la entrega compartida —las
+  marcas en `scene_outline` y `scene_read` y el resumen— sólo exige poder leer el Diseño.
+- **Escena guardada inconsistente.** Si el borrador guardado no valida —por ejemplo un traspaso de
+  antes de esta regla que nombra un frame sin marca— la exportación no elige otro inicio ni genera
+  una copia parcial: responde 409 con `delivery_scene_invalid` y el `reason` que da el motor de
+  escena (`delivery_start_frame_unmarked`), en las dos variantes, JSON y HTML.
+- **Fuente ilegible.** Si un `source` de un frame incluido no se puede leer para quien exporta, la
+  copia no se genera a medias: la ruta responde 409 con `delivery_source_unavailable` y el `frameId`
+  que la causó (más el `reason` del resolver: `forbidden`, `missing`, `too_large` o `not_html`), y un
+  frame marcado que no es un artboard responde `delivery_frame_not_an_artboard` con su `frameId`. No
+  hay camino que devuelva bytes de otro dueño ni una copia silenciosamente incompleta.
+- **Compatibilidad.** Los dos campos son opcionales y se conservan como cualquier campo desconocido:
+  un documento sin `delivery` se valida, se lee y se renderiza igual que antes, sus respuestas MCP
+  conservan la forma anterior y el visor todavía no dibuja la marca.
+
 ## 3. Modelo actual y arquitectura actual
 
 ### 3.1 DER actual
