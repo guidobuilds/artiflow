@@ -1,23 +1,26 @@
-import { SCENE_MAX_GUIDES, type Scene, type SceneCanvasNode, type SceneFrame, type SceneGuides, type ScenePage } from "./scene.ts";
+import {
+  SCENE_MAX_GUIDES,
+  type Scene,
+  type SceneCanvasNode,
+  type SceneFrame,
+  type SceneGuides,
+  type ScenePage,
+} from "./scene.ts";
 
 export type ScenePageEntry = { id: string; name: string };
 
-export type ScenePageContent = {
+export type ScenePageContent<Frame = SceneFrame, Note = SceneCanvasNode> = {
   page: ScenePage | null;
-  frames: SceneFrame[];
-  notes: SceneCanvasNode[];
+  frames: Frame[];
+  notes: Note[];
   missing: boolean;
 };
 
 export type ScenePageSelection = { page: ScenePage | null; missing: boolean };
 
-export const scenePages = (scene: Pick<Scene, "pages">): ScenePage[] =>
-  Array.isArray(scene.pages) ? scene.pages : [];
+export const scenePages = (scene: Pick<Scene, "pages">): ScenePage[] => (Array.isArray(scene.pages) ? scene.pages : []);
 
-export const requestedScenePage = (
-  scene: Pick<Scene, "pages">,
-  requested?: string | null,
-): ScenePageSelection => {
+export const requestedScenePage = (scene: Pick<Scene, "pages">, requested?: string | null): ScenePageSelection => {
   const pages = scenePages(scene);
   if (pages.length === 0) return { page: null, missing: false };
   if (requested === undefined || requested === null) return { page: pages[0] ?? null, missing: false };
@@ -37,10 +40,10 @@ export const scenePageOf = (scene: Pick<Scene, "pages">, requested?: string | nu
 
 const firstPageId = (scene: Pick<Scene, "pages">): string | null => scenePages(scene)[0]?.id ?? null;
 
-export const scenePageContent = (
-  scene: Pick<Scene, "pages" | "frames" | "nodes">,
+export const scenePageContent = <Frame extends { page?: string }, Note extends { page?: string }>(
+  scene: { pages?: ScenePage[]; frames: Frame[]; nodes?: Note[] },
   requested?: string | null,
-): ScenePageContent => {
+): ScenePageContent<Frame, Note> => {
   const pages = scenePages(scene);
   const notes = Array.isArray(scene.nodes) ? scene.nodes : [];
   if (pages.length === 0) return { page: null, frames: [...scene.frames], notes: [...notes], missing: false };
@@ -57,7 +60,7 @@ export const scenePageContent = (
   };
 };
 
-export const scenePageOfFrame = (scene: Pick<Scene, "pages">, frame: SceneFrame): string | null =>
+export const scenePageOfFrame = (scene: Pick<Scene, "pages">, frame: { page?: string }): string | null =>
   scenePages(scene).length === 0 ? null : (frame.page ?? firstPageId(scene));
 
 export type GuideLine = { x: number; y: number; w: number; h: number };
@@ -91,7 +94,6 @@ export const guideLines = (guides: SceneGuides, size: { w: number; h: number }):
   }
   return lines;
 };
-
 
 const pagesWith = (scene: Scene, pages: ScenePage[]): Scene => {
   const next: Scene = { ...scene };
@@ -133,7 +135,11 @@ export const pageHasContent = (scene: Pick<Scene, "frames" | "nodes">, id: strin
 export function removeScenePage(scene: Scene, id: string): Scene {
   if (pageHasContent(scene, id)) return scene;
   const implicit = scenePages(scene)[0]?.id === id;
-  if (implicit && (scene.frames.some((frame) => frame.page === undefined) || (scene.nodes ?? []).some((node) => node.page === undefined)))
+  if (
+    implicit &&
+    (scene.frames.some((frame) => frame.page === undefined) ||
+      (scene.nodes ?? []).some((node) => node.page === undefined))
+  )
     return scene;
   const pages = scenePages(scene);
   if (!pages.some((page) => page.id === id)) return scene;

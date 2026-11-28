@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import {
@@ -10,8 +11,16 @@ import {
   readScene,
   validateScene,
   validateSceneV2,
+  type SceneArtboardFrame,
   type SceneV2,
 } from "@artiflow/domain/scene";
+import {
+  appliedArtboardOverridesOf,
+  artboardOverridesStatusOf,
+  elementKeyOf,
+  overridesStatusOf,
+} from "@artiflow/domain/scene-overrides";
+import { scenePageContent, scenePageOfFrame } from "@artiflow/domain/scene-pages";
 
 const DIGEST = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";
 
@@ -290,4 +299,83 @@ test("readScene keeps the v1 contract unless the caller opts into v2", () => {
   if (!v2.ok) throw new Error("unreachable");
   assert.equal(v2.value.version, 2);
   assert.equal(canonicalScene(v2.value.scene), canonicalScene(accepted(document())));
+});
+
+const digestOf = (html: string): string => createHash("sha256").update(html, "utf8").digest("hex");
+
+test("v2 artboard overrides are stale only when the html digest moved", () => {
+  const scene = accepted({
+    formatVersion: SCENE_V2,
+    pages: [{ id: "page-1", name: "One" }],
+    frames: [artboard("a", { html: "abc", overrides: { htmlDigest: digestOf("abc"), entries: [] } })],
+  });
+  const frame = scene.frames[0] as SceneArtboardFrame;
+  assert.equal(artboardOverridesStatusOf(frame, digestOf), "current");
+  assert.equal(artboardOverridesStatusOf({ ...frame, html: "abcd" }, digestOf), "stale");
+  assert.equal(artboardOverridesStatusOf({ html: "abc" }, digestOf), "absent");
+});
+
+test("applied artboard overrides reach the html only while the digest matches", () => {
+  const entry = {
+    key: elementKeyOf({ selector: "#hero", textHint: "" }),
+    selector: "#hero",
+    textHint: "",
+    text: "Hello",
+  };
+  const scene = accepted({
+    formatVersion: SCENE_V2,
+    pages: [{ id: "page-1", name: "One" }],
+    frames: [artboard("a", { html: "abc", overrides: { htmlDigest: digestOf("abc"), entries: [entry] } })],
+  });
+  const frame = scene.frames[0] as SceneArtboardFrame;
+  assert.deepEqual(
+    appliedArtboardOverridesOf(frame, digestOf).map((applied) => applied.text),
+    ["Hello"],
+  );
+  assert.deepEqual(appliedArtboardOverridesOf({ ...frame, html: "changed" }, digestOf), []);
+});
+
+test("v1 override status still compares the pinned source revision", () => {
+  const source = {
+    artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
+    revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70",
+    mode: "fixed" as const,
+  };
+  assert.equal(
+    overridesStatusOf({ source, overrides: { sourceRevisionId: source.revisionId, entries: [] } }),
+    "current",
+  );
+  assert.equal(
+    overridesStatusOf({
+      source: { ...source, revisionId: "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d" },
+      overrides: { sourceRevisionId: source.revisionId, entries: [] },
+    }),
+    "stale",
+  );
+});
+
+test("a v2 frame without a page belongs to the first page and pages stay ordered", () => {
+  const scene = accepted({
+    formatVersion: SCENE_V2,
+    pages: [
+      { id: "page-explore", name: "Exploration" },
+      { id: "page-checkout", name: "Checkout" },
+    ],
+    frames: [artboard("a"), artboard("b", { page: "page-checkout" })],
+  });
+  assert.deepEqual(
+    scene.pages.map((page) => page.id),
+    ["page-explore", "page-checkout"],
+  );
+  const first = scene.frames[0];
+  const second = scene.frames[1];
+  if (first === undefined || second === undefined) throw new Error("unreachable");
+  assert.equal(scenePageOfFrame(scene, first), "page-explore");
+  assert.equal(scenePageOfFrame(scene, second), "page-checkout");
+  const content = scenePageContent(scene);
+  assert.equal(content.page?.id, "page-explore");
+  assert.deepEqual(
+    content.frames.map((frame) => frame.id),
+    ["a"],
+  );
 });

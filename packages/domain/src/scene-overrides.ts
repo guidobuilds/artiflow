@@ -18,7 +18,14 @@ import {
   type SceneOverrideStyle,
   type SceneOverrideTarget,
 } from "./design-values.ts";
-import type { Scene, SceneFrame, SceneRefusal, SceneRefusalDetail } from "./scene.ts";
+import type {
+  Scene,
+  SceneArtboardFrame,
+  SceneArtboardOverrides,
+  SceneFrame,
+  SceneRefusal,
+  SceneRefusalDetail,
+} from "./scene.ts";
 
 export {
   DESIGN_MAX_ID_LENGTH,
@@ -73,6 +80,8 @@ export type SceneFrameOverrides = {
   componentIds?: string[];
 };
 
+export type SceneOverridesRecord = SceneFrameOverrides | SceneArtboardOverrides;
+
 export type SceneOverrideStatus = "absent" | "current" | "stale";
 
 export const SCENE_VARIANT_PRESETS: Record<SceneVariantId, SceneOverrideStyle> = {
@@ -101,9 +110,18 @@ export const overridesStatusOf = (frame: Pick<SceneFrame, "source" | "overrides"
   return frame.source.revisionId === frame.overrides.sourceRevisionId ? "current" : "stale";
 };
 
-const presetEntriesOf = (frame: Pick<SceneFrame, "overrides">, lookup?: DesignSystemLookup): SceneOverride[] => {
-  const overrides = frame.overrides;
-  if (overrides === undefined || lookup === undefined) return [];
+export type SceneHtmlDigest = (html: string) => string;
+
+export const artboardOverridesStatusOf = (
+  frame: Pick<SceneArtboardFrame, "html" | "overrides">,
+  htmlDigest: SceneHtmlDigest,
+): SceneOverrideStatus => {
+  if (frame.overrides === undefined) return "absent";
+  return htmlDigest(frame.html) === frame.overrides.htmlDigest ? "current" : "stale";
+};
+
+const componentPresetsOf = (overrides: SceneOverridesRecord, lookup?: DesignSystemLookup): SceneOverride[] => {
+  if (lookup === undefined) return [];
   const merged = new Map<string, SceneOverride>();
   for (const id of overrides.componentIds ?? []) {
     for (const preset of lookup.component(id) ?? []) {
@@ -129,14 +147,10 @@ const mergeSceneOverrides = (preset: SceneOverride, local: SceneOverride): Scene
   return next;
 };
 
-export const appliedOverridesOf = (
-  frame: Pick<SceneFrame, "source" | "overrides">,
-  lookup?: DesignSystemLookup,
-): AppliedOverride[] => {
-  if (frame.overrides === undefined || overridesStatusOf(frame) !== "current") return [];
+const appliedEntriesOf = (overrides: SceneOverridesRecord, lookup?: DesignSystemLookup): AppliedOverride[] => {
   const merged = new Map<string, SceneOverride>();
-  for (const entry of presetEntriesOf(frame, lookup)) merged.set(entry.key, entry);
-  for (const entry of frame.overrides.entries) {
+  for (const entry of componentPresetsOf(overrides, lookup)) merged.set(entry.key, entry);
+  for (const entry of overrides.entries) {
     const preset = merged.get(entry.key);
     merged.set(entry.key, preset === undefined ? entry : mergeSceneOverrides(preset, entry));
   }
@@ -145,8 +159,25 @@ export const appliedOverridesOf = (
     selector: entry.selector,
     textHint: entry.textHint,
     text: entry.text,
-    style: resolvedStyleOf(entry, frame.overrides?.variant, lookup),
+    style: resolvedStyleOf(entry, overrides.variant, lookup),
   }));
+};
+
+export const appliedOverridesOf = (
+  frame: Pick<SceneFrame, "source" | "overrides">,
+  lookup?: DesignSystemLookup,
+): AppliedOverride[] => {
+  if (frame.overrides === undefined || overridesStatusOf(frame) !== "current") return [];
+  return appliedEntriesOf(frame.overrides, lookup);
+};
+
+export const appliedArtboardOverridesOf = (
+  frame: Pick<SceneArtboardFrame, "html" | "overrides">,
+  htmlDigest: SceneHtmlDigest,
+  lookup?: DesignSystemLookup,
+): AppliedOverride[] => {
+  if (frame.overrides === undefined || artboardOverridesStatusOf(frame, htmlDigest) !== "current") return [];
+  return appliedEntriesOf(frame.overrides, lookup);
 };
 
 export type SceneOverrideStyleIssue = "color" | "fontSize" | "align" | "spacing";
