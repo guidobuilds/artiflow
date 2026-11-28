@@ -65,8 +65,8 @@ test("the document tools are part of the Artiflow MCP surface a plugin may decla
 test("the scene tools are part of the Artiflow MCP surface a plugin may declare", () => {
   assert.deepEqual(
     [...SCENE_TOOL_NAMES],
-    ["scene_outline", "scene_read", "scene_apply"],
-    "the scene lane declares two reads and one writer",
+    ["scene_outline", "scene_system", "scene_read", "scene_apply"],
+    "the scene lane declares three reads and one writer",
   );
   const report = runConformance({
     ...base,
