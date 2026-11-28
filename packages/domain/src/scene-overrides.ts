@@ -52,6 +52,8 @@ export const SCENE_MAX_OVERRIDES = 40;
 export const SCENE_MAX_FRAME_COMPONENTS = 8;
 
 export const SCENE_OVERRIDE_FRAME_KEYS = ["sourceRevisionId", "entries", "variant", "componentIds"] as const;
+export const SCENE_ARTBOARD_OVERRIDE_KEYS = ["htmlDigest", "entries", "variant", "componentIds"] as const;
+export const SCENE_HTML_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
 export const SCENE_OVERRIDE_KEYS = ["key", "selector", "textHint", "text", "style"] as const;
 export const SCENE_OVERRIDE_STYLE_KEYS = ["color", "fontSize", "align", "spacing"] as const;
 export const SCENE_VARIANTS = ["compact", "comfortable", "spacious", "warm", "cool"] as const;
@@ -218,12 +220,7 @@ function componentIdsRefusalOf(value: unknown, where: string): SceneRefusal | nu
   return null;
 }
 
-export function overridesRefusal(value: unknown, where: string): SceneRefusal | null {
-  if (!isRecord(value)) return refusal("invalid_override", where);
-  const unknown = unknownKeyOf(value, SCENE_OVERRIDE_FRAME_KEYS);
-  if (unknown !== null) return refusal("unsupported_property", `${where}.${unknown}`, { property: unknown });
-  if (typeof value.sourceRevisionId !== "string" || value.sourceRevisionId === "")
-    return refusal("invalid_override", `${where}.sourceRevisionId`, { property: "sourceRevisionId" });
+function overridesBodyRefusal(value: Record<string, unknown>, where: string): SceneRefusal | null {
   if (!Array.isArray(value.entries)) return refusal("invalid_override", `${where}.entries`, { property: "entries" });
   if (value.entries.length > SCENE_MAX_OVERRIDES)
     return refusal("invalid_override", `${where}.entries`, { property: "entries", limit: SCENE_MAX_OVERRIDES });
@@ -243,6 +240,24 @@ export function overridesRefusal(value: unknown, where: string): SceneRefusal | 
     if (componentIds !== null) return componentIds;
   }
   return null;
+}
+
+export function overridesRefusal(value: unknown, where: string): SceneRefusal | null {
+  if (!isRecord(value)) return refusal("invalid_override", where);
+  const unknown = unknownKeyOf(value, SCENE_OVERRIDE_FRAME_KEYS);
+  if (unknown !== null) return refusal("unsupported_property", `${where}.${unknown}`, { property: unknown });
+  if (typeof value.sourceRevisionId !== "string" || value.sourceRevisionId === "")
+    return refusal("invalid_override", `${where}.sourceRevisionId`, { property: "sourceRevisionId" });
+  return overridesBodyRefusal(value, where);
+}
+
+export function artboardOverridesRefusal(value: unknown, where: string): SceneRefusal | null {
+  if (!isRecord(value)) return refusal("invalid_override", where);
+  const unknown = unknownKeyOf(value, SCENE_ARTBOARD_OVERRIDE_KEYS);
+  if (unknown !== null) return refusal("unsupported_property", `${where}.${unknown}`, { property: unknown });
+  if (typeof value.htmlDigest !== "string" || !SCENE_HTML_DIGEST_PATTERN.test(value.htmlDigest))
+    return refusal("invalid_html_digest", `${where}.htmlDigest`, { property: "htmlDigest" });
+  return overridesBodyRefusal(value, where);
 }
 
 const withFrame = (scene: Scene, frameId: string, change: (frame: SceneFrame) => SceneFrame): Scene => {
