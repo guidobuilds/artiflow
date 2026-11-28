@@ -302,12 +302,17 @@ const sessionFor = (userId: string | null) =>
     api: { getSession: async () => (userId === null ? null : { user: { id: userId } }) },
   }) as unknown as LibraryOptions["auth"];
 
-type Reply = { status: number; body: string; json: Record<string, unknown> | null };
+type Reply = { status: number; body: string; json: Record<string, unknown> | null; csp: string | null };
 
 const replyOf = async (response: Response): Promise<Reply> => {
   const body = await response.text();
   const type = response.headers.get("content-type") ?? "";
-  return { status: response.status, body, json: type.startsWith("application/json") ? JSON.parse(body) : null };
+  return {
+    status: response.status,
+    body,
+    json: type.startsWith("application/json") ? JSON.parse(body) : null,
+    csp: response.headers.get("content-security-policy"),
+  };
 };
 
 const viewerApp = (world: World, userId: string | null = OWNER) => {
@@ -445,6 +450,8 @@ test("comparing two revisions shows the same artboard in A and B, each labelled"
   const world = worldOf();
   const page = await view(world, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}&frame=home`);
   assert.equal(page.status, 200);
+  assert.equal(page.csp?.includes("frame-src 'self';"), true, "a comparison of node scenes frames nothing new");
+  assert.equal(page.csp?.includes("data:"), false, "so its policy names no data: source");
   assert.ok(page.body.includes('data-compare-side="A"'), "side A is labelled");
   assert.ok(page.body.includes('data-compare-side="B"'), "side B is labelled");
   assert.ok(page.body.includes("Version 1"), "side A names its revision");
@@ -471,6 +478,42 @@ test("comparing two revisions shows the same artboard in A and B, each labelled"
   const refused = await view(documentPage, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}`);
   assert.equal(refused.status, 409);
   assert.ok(refused.body.includes("Comparison is available for a Design"));
+});
+
+test("a comparison whose panes serve data: artboards allows them in the policy the panes inherit", async () => {
+  const artboardBytes = new TextEncoder().encode(
+    canonicalScene({
+      formatVersion: 2,
+      pages: [{ id: "page-1", name: "Page 1" }],
+      frames: [
+        {
+          id: "home",
+          name: "Home",
+          x: 0,
+          y: 0,
+          w: 400,
+          h: 300,
+          page: "page-1",
+          mode: "fluid",
+          html: "<!doctype html>\n<html><body><h1>Checkout B</h1></body></html>",
+        },
+      ],
+    } as unknown as Scene),
+  );
+  const world = worldOf({ bytes: artboardBytes });
+  const page = await view(world, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}&frame=home`);
+  assert.equal(page.status, 200);
+  assert.equal(
+    (page.body.match(/data:text\/html;base64,/g) ?? []).length,
+    1,
+    "the publication that carries its artboard inline frames it from data:",
+  );
+  assert.equal(
+    page.csp,
+    "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src 'self' data:; img-src http://localhost; base-uri 'none'; form-action 'none'; connect-src 'self'",
+    "both panes are srcdoc frames, so the response they inherit allows the data: frames one of them needs",
+  );
+  assert.equal(page.body.includes("allow-same-origin"), false, "no pane gains a real origin");
 });
 
 test("a pinned link keeps its revision after a newer publication, a latest link follows it", async () => {

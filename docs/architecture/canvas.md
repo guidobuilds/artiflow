@@ -220,6 +220,14 @@ Decisiones que sostienen la entrega:
   página que pide recursos externos los pierde dentro del Diseño, a cambio de contenido sellado.
   Funciona igual en el visor web y en MCP Apps, donde `artifact_get_scene` resuelve para el usuario
   que pregunta.
+- **El wrapper de la escena también decide.** El documento de la escena viaja en un `iframe`
+  `srcdoc`, y un `srcdoc` hereda la política del header de la respuesta: un `<meta>` interno nunca la
+  amplía. Por eso `views/scene.ts` informa `frames` junto con el documento —`artboards` cuando la
+  página emite frames de artboards, `shell` cuando no— y el header de una escena con artboards HTML
+  declara `frame-src 'self' data:`; Markdown, HTML normal, Diseños sin artboards, imágenes y
+  comentarios conservan `frame-src 'self'`. El comparador de versiones hace lo mismo con sus dos
+  paneles, también `srcdoc`. La entrega sellada (`DELIVERY_DOCUMENT_CSP`) no cambia: se sirve como
+  archivo y lleva su propia política en el `<meta>`.
 - **Fijo o fluido.** `mode: "fixed"` dibuja la página al ancho del frame; `mode: "fluid"` la
   reacomoda en 390 o 1280 dentro de la misma caja del canvas, sin escalarla como imagen. El frame
   conserva `x/y/w/h` como geometría del canvas y no admite nodos sueltos.

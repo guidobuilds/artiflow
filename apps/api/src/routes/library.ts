@@ -33,7 +33,7 @@ import { htmlView } from "../viewer/views/html.ts";
 import { markdownView, renderMarkdownFragment } from "../viewer/views/markdown.ts";
 import {
   CANVAS_RENDER_VIEW,
-  renderSceneDocument,
+  renderSceneDocumentAndFrames,
   renderViewOf,
   sceneView,
   type SceneImages,
@@ -423,21 +423,21 @@ export function createLibraryApp(options: LibraryOptions): Hono {
         viewerId,
         artboardDepsOf({ db, storage, viewerId, origin, maxBytes }),
       );
+      const document = renderSceneDocumentAndFrames(
+        scene,
+        frameId ?? undefined,
+        images,
+        [],
+        row.kind,
+        artboards,
+        frameId === null ? CANVAS_RENDER_VIEW : { kind: "focus", width: DEFAULT_ARTBOARD_VIEWPORT },
+      );
       return {
         label,
         number: revision.revisionNumber,
         publishedAt: revision.createdAt.toISOString(),
-        srcdoc: escapeAttribute(
-          renderSceneDocument(
-            scene,
-            frameId ?? undefined,
-            images,
-            [],
-            row.kind,
-            artboards,
-            frameId === null ? CANVAS_RENDER_VIEW : { kind: "focus", width: DEFAULT_ARTBOARD_VIEWPORT },
-          ),
-        ),
+        srcdoc: escapeAttribute(document.html),
+        frames: document.frames,
       };
     };
     const [sideA, sideB] = await Promise.all([sideOf(beforeScene, before, "A"), sideOf(afterScene, after, "B")]);

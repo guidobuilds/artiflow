@@ -24,7 +24,14 @@ import { designRequestReference, designRequestStatus, designRequestStatusLabel }
 import { presentsSlides } from "@artiflow/domain/kinds";
 import { guideLines, scenePageContent, scenePages } from "@artiflow/domain/scene-pages";
 import { sceneViewHref, type SceneViewPlan } from "@artiflow/domain/scene-link";
-import { artifactView, originOf, sceneDocumentCsp, withDocumentPolicy, type ArtifactPage } from "../artifact.ts";
+import {
+  artifactView,
+  originOf,
+  sceneDocumentCsp,
+  withDocumentPolicy,
+  type ArtifactPage,
+  type WrapperFrames,
+} from "../artifact.ts";
 import { escapeAttribute, escapeJsonText } from "../chrome/theme.ts";
 import { sceneThreadPlacement, type SceneThreadOrphan, type SceneThreadPin } from "../comments-data.ts";
 import type { DesignRequestShellConfig, ViewerModel } from "../model.ts";
@@ -510,6 +517,11 @@ export type SceneRequestThread = {
   readonly resolvedAt?: string | null;
 };
 
+export type SceneDocumentRender = {
+  readonly html: string;
+  readonly frames: WrapperFrames;
+};
+
 export function renderSceneDocument(
   scene: Scene | SceneV2,
   frameId?: string,
@@ -521,6 +533,20 @@ export function renderSceneDocument(
   request?: DesignRequestShellConfig | undefined,
   pageId?: string | null,
 ): string {
+  return renderSceneDocumentAndFrames(scene, frameId, images, threads, kind, artboards, view, request, pageId).html;
+}
+
+export function renderSceneDocumentAndFrames(
+  scene: Scene | SceneV2,
+  frameId?: string,
+  images?: SceneImages,
+  threads: readonly SceneRequestThread[] = [],
+  kind = "canvas",
+  artboards: SceneArtboards = {},
+  view: SceneRenderView = CANVAS_RENDER_VIEW,
+  request?: DesignRequestShellConfig | undefined,
+  pageId?: string | null,
+): SceneDocumentRender {
   const render = renderSceneOf(scene);
   const slides = presentsSlides(kind);
   const framed = view.kind !== "canvas" && !slides;
@@ -771,7 +797,7 @@ ${body}${unavailable}${copy}<button type="button" class="scene-request-show" dat
         )}</script>`;
 
   const viewAttributes = framed ? ` data-scene-view="${view.kind}"` : "";
-  return `<!doctype html>
+  const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="content-security-policy" content="${policy}"><title>${escapeAttribute(title)}</title>
 <style>
 ${slides ? `${DOCUMENT_CSS}\n${SLIDES_CSS}` : `${DOCUMENT_CSS}\n${SURFACE_CSS}${extended ? `\n${PAGES_CSS}` : ""}`}${hasArtboards ? `\n${ARTBOARD_CSS}` : ""}
@@ -782,6 +808,7 @@ ${chrome}${requestUi}${orphans === "" ? "" : `\n${orphans}`}${requestConfig}
 ${slides ? deckControllerScript() : canvasControllerScript()}
 </script>${hasArtboards ? `\n<script>\n${artboardControllerScript()}\n</script>` : ""}${requestFrames.length === 0 ? "" : `\n<script>\n${designRequestControllerScript()}\n</script>`}
 </body></html>`;
+  return { html, frames: hasArtboards ? "artboards" : "shell" };
 }
 
 export type SceneViewInput = {
@@ -796,20 +823,21 @@ export type SceneViewInput = {
   readonly pageId?: string | null | undefined;
 };
 
-export const sceneView = (model: ViewerModel, input: SceneViewInput): ArtifactPage =>
-  artifactView(model, {
-    srcdoc: escapeAttribute(
-      renderSceneDocument(
-        input.scene,
-        input.frameId,
-        input.images,
-        input.threads,
-        input.kind,
-        input.artboards ?? {},
-        input.view ?? CANVAS_RENDER_VIEW,
-        input.request ?? model.designRequest,
-        input.pageId ?? null,
-      ),
-    ),
+export const sceneView = (model: ViewerModel, input: SceneViewInput): ArtifactPage => {
+  const document = renderSceneDocumentAndFrames(
+    input.scene,
+    input.frameId,
+    input.images,
+    input.threads,
+    input.kind,
+    input.artboards ?? {},
+    input.view ?? CANVAS_RENDER_VIEW,
+    input.request ?? model.designRequest,
+    input.pageId ?? null,
+  );
+  return artifactView(model, {
+    srcdoc: escapeAttribute(document.html),
     images: input.images?.origin,
+    frames: document.frames,
   });
+};
