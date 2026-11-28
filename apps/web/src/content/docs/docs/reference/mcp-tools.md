@@ -851,9 +851,13 @@ reach the prototype:
   `update_frame` with `props.delivery` marks one frame or clears it with `null`. A scene delivery
   naming a frame the scene does not hold refuses with `invalid_delivery` and its `frameId`, so no
   batch ever leaves a dangling start frame. A frame with no mark is undecided: `scene_outline`
-  answers `delivery` on the frames that declare one and the scene handoff with its tally of
-  approved, exploratory and undecided frames only when the scene declares it, so a design that
-  never marks a delivery keeps exactly the reply it answered before.
+  answers `delivery` on the frames that declare one and, once the design marks a delivery, the
+  handoff with its start frame, notes, the tally of approved, exploratory and undecided frames and
+  `summary` — the same portable, deterministic text an export embeds, so a textual client can
+  restate the delivery without the scene JSON. A design that never marks a delivery keeps exactly
+  the reply it answered before. Exporting the copy is an editor action outside MCP:
+  `GET /api/artifacts/:id/delivery` answers the manifest and the summary as JSON and
+  `?format=html` downloads the sealed copy, both refusing a reader with `forbidden`.
 - The scene takes an optional `guides` spec: `kind` (`columns`, `rows` or `grid`), `count` (1–24),
   optional `gutter`, `margin` and `color`. Guides are an overlay for the viewer only; they never
   change node geometry and never appear in Focus, Play or an export.

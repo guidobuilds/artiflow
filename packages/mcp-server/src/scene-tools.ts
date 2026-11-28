@@ -34,7 +34,13 @@ import {
   type SceneOutlineEntry,
   type ScenePage,
 } from "@artiflow/domain/scene";
-import { deliverySummary, frameDeliveryOf, type SceneDeliveryTally } from "@artiflow/domain/scene-delivery";
+import {
+  deliverySummary,
+  deliverySummaryText,
+  frameDeliveryOf,
+  includedDeliveryFrames,
+  type SceneDeliveryTally,
+} from "@artiflow/domain/scene-delivery";
 import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/domain/scene-operations";
 import type { McpBackend, McpDocumentAuthorKind, McpArtboardState } from "./ports.ts";
 
@@ -324,6 +330,7 @@ export type SceneDeliveryOutline = {
   startFrameId: string | null;
   notes: string | null;
   tally: SceneDeliveryTally;
+  summary: string;
 };
 
 export type SceneOutlineValue = {
@@ -351,6 +358,7 @@ export async function sceneOutlineOf(
   const { revisionId, seq, scene } = loaded.value;
   const frames = sceneOutline(scene);
   const summary = deliverySummary(scene);
+  const handoff = includedDeliveryFrames(scene).length > 0 || scene.delivery !== undefined;
   const deliveryOf = new Map(scene.frames.map((frame) => [frame.id, frameDeliveryOf(frame)]));
   const pages: ScenePage[] = Array.isArray(scene.pages) ? scene.pages : [];
   const notes = Array.isArray(scene.nodes) ? scene.nodes : [];
@@ -376,9 +384,16 @@ export async function sceneOutlineOf(
         noteCount: notes.filter((note) => (note.page ?? home) === page.id).length,
       })),
       guides: scene.guides ?? null,
-      ...(summary.startFrameId === null && summary.notes === null
-        ? {}
-        : { delivery: { startFrameId: summary.startFrameId, notes: summary.notes, tally: summary.tally } }),
+      ...(handoff
+        ? {
+            delivery: {
+              startFrameId: summary.startFrameId,
+              notes: summary.notes,
+              tally: summary.tally,
+              summary: deliverySummaryText(summary),
+            },
+          }
+        : {}),
     },
   };
 }

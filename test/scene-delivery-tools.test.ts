@@ -39,11 +39,63 @@ test("the outline answers each frame mark, the handoff and the tally", async () 
     { id: "promo", name: "Promo", nodeCount: 0, bbox: { x: 120, y: 0, w: 100, h: 100 }, delivery: "exploratory" },
     { id: "spec", name: "Spec", nodeCount: 0, bbox: { x: 240, y: 0, w: 100, h: 100 } },
   ]);
-  assert.deepEqual(outcome.value.delivery, {
-    startFrameId: "promo",
-    notes: "Two ways",
-    tally: { approved: 1, exploratory: 1, undecided: 1 },
+  assert.deepEqual(
+    { ...outcome.value.delivery, summary: undefined },
+    {
+      startFrameId: "promo",
+      notes: "Two ways",
+      tally: { approved: 1, exploratory: 1, undecided: 1 },
+      summary: undefined,
+    },
+  );
+  assert.equal(outcome.value.delivery?.summary.startsWith("# Delivery: Home"), true);
+});
+
+test("the outline carries the portable summary once the design marks a delivery", async () => {
+  const outcome = await sceneOutlineOf(portsOf(sceneOf({ delivery: { startFrameId: "promo", notes: "Two ways" } })), {
+    artifactId: ARTIFACT_ID,
+    ownerId: OWNER,
   });
+  assert.equal(outcome.ok, true);
+  if (!outcome.ok) return;
+  const delivery = outcome.value.delivery;
+  assert.notEqual(delivery, undefined);
+  assert.equal(delivery?.startFrameId, "promo");
+  assert.equal(delivery?.notes, "Two ways");
+  assert.deepEqual(delivery?.tally, { approved: 1, exploratory: 1, undecided: 1 });
+  assert.equal(
+    delivery?.summary,
+    [
+      "# Delivery: Home",
+      "",
+      "Approved 1, exploratory 1, undecided 1.",
+      "Start frame: promo.",
+      "",
+      "Two ways",
+      "",
+      "## Decisions",
+      "",
+      "- Home (home): approved",
+      "- Promo (promo): exploratory",
+      "- Spec (spec): undecided",
+      "",
+      "## Pinned revisions",
+      "",
+      "- none",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("marks alone are a delivery even with no handoff notes", async () => {
+  const withMarks = sceneOf();
+  const marksOnly = { ...withMarks, frames: withMarks.frames.slice(0, 2) } as typeof withMarks;
+  const outcome = await sceneOutlineOf(portsOf(marksOnly), { artifactId: ARTIFACT_ID, ownerId: OWNER });
+  assert.equal(outcome.ok, true);
+  if (!outcome.ok) return;
+  assert.equal(outcome.value.delivery?.startFrameId, "home");
+  assert.equal(outcome.value.delivery?.notes, null);
+  assert.equal(outcome.value.delivery?.summary.includes("- Home (home): approved"), true);
 });
 
 test("a scene without delivery keeps the reply shape it answered before", async () => {

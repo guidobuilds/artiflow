@@ -551,9 +551,32 @@ qué contexto se traspasa, sin tocar la geometría ni el prototipo:
   determinista —título, recuento, frame de arranque, notas, una línea por frame con su decisión y la
   lista de revisiones fijadas— para que el resumen se pueda pegar fuera del producto sin arrastrar la
   escena completa. Las revisiones se listan una vez aunque varios frames fijen la misma.
+- **Copia autocontenida.** `GET /api/artifacts/:id/delivery` devuelve, en JSON, el manifiesto y el
+  resumen portable del traspaso; `?format=html` devuelve una sola página HTML `attachment` con la
+  copia sellada. La copia incluye sólo los frames con marca, en el orden del canvas y contra la
+  revisión fijada de cada `source`: cada artboard viaja como `data:text/html;base64` con el sello de
+  documento que ya usa el visor (CSP meta, `sandbox="allow-scripts"`, sin `allow-same-origin`), sin
+  barra de comentarios, sin puente de selección, sin refresco y sin fuentes ni assets externos, así
+  que abre desde un archivo local sin red y sin la instancia. Cada pantalla lleva su nombre, su
+  estado aprobado/exploratorio y la marca visible «Starts here» en el frame de `startFrameId`; la
+  página agrega las notas del traspaso y el mismo texto de `deliverySummaryText`. El manifiesto va
+  embebido en un `<script type="application/json">` con `format` (`artiflow.delivery/1`),
+  `artifactId`, `title`, `revisionId`, `revisionNumber`, `seq`, `startFrameId`, `notes`, `summary` y,
+  por frame, `frameId`, `name`, `status` y `source` con `artifactId`, `revisionId` y `sha256`: nunca
+  tokens, cookies ni datos de otros artifacts. El origen público sólo se usa para enlaces de la
+  instancia, nunca para el contenido de la copia, y por eso el contenido se resuelve con origen nulo.
+- **Permisos de la entrega.** Marcar, fijar el traspaso y exportar exigen `canEdit` del Diseño (dueño
+  o editor): las dos rutas de la copia pasan por el mismo guard que `PUT /scene` y un lector o
+  commenter recibe `forbidden` (403) sin escribir ni exportar nada. Leer la entrega compartida —las
+  marcas en `scene_outline` y `scene_read` y el resumen— sólo exige poder leer el Diseño.
+- **Fuente ilegible.** Si un `source` de un frame incluido no se puede leer para quien exporta, la
+  copia no se genera a medias: la ruta responde 409 con `delivery_source_unavailable` y el `frameId`
+  que la causó (más el `reason` del resolver: `forbidden`, `missing`, `too_large` o `not_html`), y un
+  frame marcado que no es un artboard responde `delivery_frame_not_an_artboard` con su `frameId`. No
+  hay camino que devuelva bytes de otro dueño ni una copia silenciosamente incompleta.
 - **Compatibilidad.** Los dos campos son opcionales y se conservan como cualquier campo desconocido:
-  un documento sin `delivery` se valida, se lee y se renderiza igual que antes, y el visor todavía no
-  dibuja la marca.
+  un documento sin `delivery` se valida, se lee y se renderiza igual que antes, sus respuestas MCP
+  conservan la forma anterior y el visor todavía no dibuja la marca.
 
 ## 3. Modelo actual y arquitectura actual
 
