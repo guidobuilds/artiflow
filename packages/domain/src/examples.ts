@@ -16,7 +16,7 @@ export type ExampleDesign = {
   readonly artifactId: string;
   readonly kind: "canvas";
   readonly title: string;
-  readonly scene: (sources: readonly ExampleSource[]) => string;
+  readonly scene: string;
 };
 
 export type ExamplePlan = {
@@ -174,34 +174,26 @@ const variantScreens = (): { title: string; text: string }[] => [
   },
 ];
 
-const variantScene = (sources: readonly ExampleSource[]): string => {
-  const frame = (index: number, id: string, name: string, x: number) => {
-    const source = sources[index];
-    return {
-      id,
-      name,
-      x,
-      y: 0,
-      w: ARTBOARD_WIDTH,
-      h: ARTBOARD_HEIGHT,
-      nodes: [],
-      ...(source === undefined
-        ? {}
-        : { source: { artifactId: source.artifactId, revisionId: source.revisionId, mode: "fluid" as const } }),
-    };
-  };
-  return JSON.stringify(
+const variantScene = (screens: readonly { title: string; text: string }[]): string =>
+  JSON.stringify(
     {
-      formatVersion: 1,
-      frames: [
-        frame(0, "variant-a", "A · stacked", 0),
-        frame(1, "variant-b", "B · inline", ARTBOARD_WIDTH + ARTBOARD_GAP),
-      ],
+      formatVersion: 2,
+      pages: [{ id: "page-variants", name: "Variants" }],
+      frames: screens.map((screen, index) => ({
+        id: index === 0 ? "variant-a" : "variant-b",
+        name: index === 0 ? "A · stacked" : "B · inline",
+        x: index * (ARTBOARD_WIDTH + ARTBOARD_GAP),
+        y: 0,
+        w: ARTBOARD_WIDTH,
+        h: ARTBOARD_HEIGHT,
+        html: screen.text,
+        mode: "fluid",
+        page: "page-variants",
+      })),
     },
     null,
     2,
   );
-};
 
 export const examplePlan = (id: string, newId: () => string): ExamplePlan | null => {
   if (id === "report")
@@ -220,8 +212,8 @@ export const examplePlan = (id: string, newId: () => string): ExamplePlan | null
       label: "Design with two variants",
       description: "A Design holding two live screens side by side, so they can be compared and tried.",
       kind: "canvas",
-      artifacts: screens.map((screen) => ({ ...screen, artifactId: newId(), kind: "html" as const })),
-      design: { artifactId: newId(), kind: "canvas", title: DESIGN_TITLE, scene: variantScene },
+      artifacts: [],
+      design: { artifactId: newId(), kind: "canvas", title: DESIGN_TITLE, scene: variantScene(screens) },
     };
   }
   return null;

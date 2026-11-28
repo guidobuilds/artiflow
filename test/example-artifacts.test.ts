@@ -62,36 +62,34 @@ test("the report example is one self-contained Page with its own title", () => {
   assert.doesNotMatch(page?.text ?? "", /src="http|<link /);
 });
 
-test("the variants example writes two live screens and a Design whose artboards point at those revisions", async () => {
+test("the variants example writes one self-contained Design whose artboards carry their html", async () => {
   const { writes, write } = recorder();
   const outcome = await createFromExample({ example: "variants", ownerId: "user-owner", write, newId: randomUUID });
   assert.equal(outcome.ok, true);
   if (!outcome.ok) return;
   assert.deepEqual(
     writes.map(({ input }) => input.kind),
-    ["html", "html", "canvas"],
+    ["canvas"],
   );
   assert.deepEqual(
     writes.map(({ input }) => input.ownerId),
-    ["user-owner", "user-owner", "user-owner"],
+    ["user-owner"],
   );
-  const scene = readScene(new TextDecoder().decode(writes[2]!.input.bytes));
+  const scene = readScene(new TextDecoder().decode(writes[0]!.input.bytes), { acceptV2: true });
   assert.equal(scene.ok, true, "the Design example is a scene this build can read");
-  if (!scene.ok) return;
-  assert.equal(scene.value.frames.length, 2);
-  assert.equal(scene.value.frames[0]?.name, "A · stacked");
-  assert.equal(scene.value.frames[1]?.name, "B · inline");
-  for (const [index, frame] of scene.value.frames.entries()) {
-    assert.equal(frame.source?.artifactId, writes[index]!.input.artifactId);
-    assert.equal(frame.source?.revisionId, writes[index]!.revisionId);
-    assert.equal(frame.nodes.length, 0);
+  if (!scene.ok || scene.value.version !== 2) return;
+  assert.equal(scene.value.scene.pages.length, 1);
+  assert.equal(scene.value.scene.frames.length, 2);
+  assert.equal(scene.value.scene.frames[0]?.name, "A · stacked");
+  assert.equal(scene.value.scene.frames[1]?.name, "B · inline");
+  for (const frame of scene.value.scene.frames) {
+    assert.equal("html" in frame, true, "the screens travel inside the Design");
+    assert.equal("source" in frame, false, "the Design names no external page");
   }
-  assert.equal(outcome.value.artifacts.length, 3);
-  assert.equal(outcome.value.open.id, writes[2]!.input.artifactId);
+  assert.equal(outcome.value.artifacts.length, 1);
+  assert.equal(outcome.value.open.id, writes[0]!.input.artifactId);
   assert.equal(outcome.value.open.kind, "canvas");
-  assert.equal(outcome.value.open.href, `/artifact/${writes[2]!.input.artifactId}`);
-  const ids = new Set(writes.map(({ input }) => input.artifactId));
-  assert.equal(ids.size, 3, "each artifact of the example is its own row");
+  assert.equal(outcome.value.open.href, `/artifact/${writes[0]!.input.artifactId}`);
 });
 
 test("a second create writes fresh artifacts instead of reusing a shared template", async () => {
@@ -103,12 +101,12 @@ test("a second create writes fresh artifacts instead of reusing a shared templat
     .map(({ input }) => input.artifactId)
     .filter((id) => second.writes.some(({ input }) => input.artifactId === id));
   assert.deepEqual(overlap, []);
-  const bytesOf = (recorderWrites: Write[]) => recorderWrites.map(({ input }) => input.bytes.join(",")).join("|");
-  assert.notEqual(bytesOf(first.writes), bytesOf(second.writes), "the Design names its own screens, not another run's");
+  assert.equal(first.writes.length, 1, "a Design is one artifact");
+  assert.equal(second.writes.length, 1, "each run writes its own Design");
 });
 
 test("a refused write stops the example instead of publishing the rest quietly", async () => {
-  const refused = recorder(2);
+  const refused = recorder(1);
   const outcome = await createFromExample({
     example: "variants",
     ownerId: "user-owner",
@@ -118,13 +116,13 @@ test("a refused write stops the example instead of publishing the rest quietly",
   assert.equal(outcome.ok, false);
   if (outcome.ok) return;
   assert.equal(outcome.reason, "example_not_committed");
-  assert.equal(refused.writes.length, 2, "the Design is not written after a refused screen");
+  assert.equal(refused.writes.length, 1, "the refused Design is not written again");
   assert.deepEqual(
     outcome.artifacts.map((artifact) => artifact.id),
-    [refused.writes[0]!.input.artifactId],
-    "the screen already written is reported, so the person can go back to it",
+    [],
+    "nothing was committed before the Design",
   );
-  assert.match(outcome.detail, /^Share bar · Variant B: /, "the refusal names the screen that stopped the example");
+  assert.match(outcome.detail, /^Sharing a Design · variants: /, "the refusal names the Design that stopped the example");
   const unknown = recorder();
   const missing = await createFromExample({
     example: "poster",
@@ -212,9 +210,9 @@ test("a successful create answers with the caller's own artifact and where it op
   const variantsCall = harness({ write: variants.write, newId: randomUUID });
   const designed = await variantsCall("/api/artifacts/examples", post({ example: "variants" }));
   assert.equal(designed.status, 201);
-  assert.equal(variants.writes.length, 3);
+  assert.equal(variants.writes.length, 1);
   assert.equal((designed.body.open as Record<string, unknown>).kind, "canvas");
-  assert.equal((designed.body.artifacts as unknown[]).length, 3);
+  assert.equal((designed.body.artifacts as unknown[]).length, 1);
 });
 
 test("a refused example answers 500 and never presents a half-written artifact as created", async () => {
@@ -226,18 +224,12 @@ test("a refused example answers 500 and never presents a half-written artifact a
   assert.equal(empty.body.open, undefined);
   assert.deepEqual(empty.body.artifacts, [], "a refusal on the first screen created nothing");
 
-  const partial = recorder(2);
+  const partial = recorder(1);
   const second = harness({ write: partial.write, newId: randomUUID });
-  const listed = await second("/api/artifacts/examples", post({ example: "variants" }));
+  const listed = await second("/api/artifacts/examples", post({ example: "report" }));
   assert.equal(listed.status, 500);
   assert.equal(listed.body.error, "example_not_committed");
   assert.equal(listed.body.open, undefined, "nothing is presented as the finished example");
-  assert.deepEqual(listed.body.artifacts, [
-    {
-      id: partial.writes[0]!.input.artifactId,
-      title: partial.writes[0]!.input.title,
-      kind: "html",
-    },
-  ]);
-  assert.match(String(listed.body.detail), /^Share bar · Variant B: validation\/nope$/);
+  assert.deepEqual(listed.body.artifacts, []);
+  assert.match(String(listed.body.detail), /^Sharing a Design: option comparison: validation\/nope$/);
 });
