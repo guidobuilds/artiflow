@@ -244,12 +244,13 @@ volver al canvas restaura el paneo, el zoom y la selección sin guardar nada.
 ```
 
 `parseSceneLink` valida `view` (`focus` o `play`), `width` (390 o 1280) y `frame` (no vacío, sin
-caracteres de control, hasta 200 caracteres) en `packages/domain/src/scene-link.ts`. `planSceneView`
-lo resuelve contra la escena: un `frame` que el Diseño no tiene, un `view` desconocido o un `width`
-no soportado caen al canvas sin otro efecto, y `play` exige que el frame sea un artboard vivo. Las
-dos rutas del visor (`/artifact/:id` y el enlace compartido `/s/:token`) usan el mismo plan, así que
-el enlace de Focus y Play respeta los permisos que ya aplicaba cada ruta y un lector sin acceso al
-origen sigue viendo el estado no disponible.
+caracteres de control, hasta 200 caracteres) en `packages/domain/src/scene-link.ts`. `sceneLinkGap`
+comprueba el target contra la escena: un `frame` o una `page` que el Diseño no tiene, o un valor mal
+formado, responden 404 con su propia vista y **no** caen al canvas ni muestran otro contenido; un
+`view` desconocido o un `width` no soportado se normalizan al canvas, y `play` exige que el frame sea
+un artboard vivo. Las dos rutas del visor (`/artifact/:id` y el enlace compartido `/share/:token`)
+usan el mismo plan, así que el enlace de Focus y Play respeta los permisos que ya aplicaba cada ruta y
+un lector sin acceso al origen sigue viendo el estado no disponible.
 
 **Qué dibuja cada modo.** `views/scene.ts` recibe el plan y compone el documento: en `focus` el
 artboard pedido lleva `data-scene-active`, la caja y el `iframe` se ajustan al ancho elegido y la
