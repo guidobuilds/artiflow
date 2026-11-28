@@ -58,3 +58,68 @@ export function markSceneDelivery(scene: Scene, delivery: SceneDelivery | null):
   else next.delivery = delivery;
   return next;
 }
+
+export type DeliveryPin = { artifactId: string; revisionId: string };
+
+export type DeliverySummaryFrame = {
+  frameId: string;
+  name: string;
+  page: string | null;
+  status: DeliveryStatus | null;
+  pin: DeliveryPin | null;
+};
+
+export type DeliverySummary = {
+  title: string;
+  startFrameId: string | null;
+  notes: string | null;
+  tally: SceneDeliveryTally;
+  pins: DeliveryPin[];
+  frames: DeliverySummaryFrame[];
+};
+
+export function deliverySummary(scene: Pick<Scene, "frames" | "delivery">): DeliverySummary {
+  const pins: DeliveryPin[] = [];
+  const frames: DeliverySummaryFrame[] = scene.frames.map((frame) => {
+    const pin =
+      frame.source === undefined ? null : { artifactId: frame.source.artifactId, revisionId: frame.source.revisionId };
+    if (
+      pin !== null &&
+      !pins.some((entry) => entry.artifactId === pin.artifactId && entry.revisionId === pin.revisionId)
+    )
+      pins.push(pin);
+    return {
+      frameId: frame.id,
+      name: frame.name,
+      page: frame.page ?? null,
+      status: frameDeliveryOf(frame),
+      pin,
+    };
+  });
+  return {
+    title: scene.frames[0]?.name ?? "Design",
+    startFrameId: deliveryStartFrame(scene)?.id ?? null,
+    notes: scene.delivery?.notes ?? null,
+    tally: deliveryTally(scene),
+    pins,
+    frames,
+  };
+}
+
+const statusText = (status: DeliveryStatus | null): string => status ?? "undecided";
+
+export function deliverySummaryText(summary: DeliverySummary): string {
+  const lines: string[] = [
+    `# Delivery: ${summary.title}`,
+    "",
+    `Approved ${summary.tally.approved}, exploratory ${summary.tally.exploratory}, undecided ${summary.tally.undecided}.`,
+    `Start frame: ${summary.startFrameId ?? "none"}.`,
+  ];
+  if (summary.notes !== null && summary.notes !== "") lines.push("", summary.notes);
+  lines.push("", "## Decisions", "");
+  for (const frame of summary.frames) lines.push(`- ${frame.name} (${frame.frameId}): ${statusText(frame.status)}`);
+  lines.push("", "## Pinned revisions", "");
+  if (summary.pins.length === 0) lines.push("- none");
+  for (const pin of summary.pins) lines.push(`- ${pin.artifactId}@${pin.revisionId}`);
+  return `${lines.join("\n")}\n`;
+}
