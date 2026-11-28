@@ -12,6 +12,12 @@ export const SCENE_TITLE_MIN_FRAMES = 2;
 export const SCENE_ANNOTATION_KINDS = ["title", "note"] as const;
 export type SceneAnnotationKind = (typeof SCENE_ANNOTATION_KINDS)[number];
 
+export const DELIVERY_STATUSES = ["approved", "exploratory"] as const;
+export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+export const SCENE_DELIVERY_KEYS = ["startFrameId", "notes"] as const;
+export const SCENE_MAX_DELIVERY_NOTES = 2000;
+export type SceneDelivery = { startFrameId?: string; notes?: string };
+
 export const SCENE_GUIDE_KINDS = ["columns", "rows", "grid"] as const;
 export type SceneGuideKind = (typeof SCENE_GUIDE_KINDS)[number];
 
@@ -33,6 +39,9 @@ export type ArtboardSource = {
 
 export const isArtboardMode = (value: unknown): value is ArtboardMode =>
   typeof value === "string" && (ARTBOARD_MODES as readonly string[]).includes(value);
+
+export const isDeliveryStatus = (value: unknown): value is DeliveryStatus =>
+  typeof value === "string" && (DELIVERY_STATUSES as readonly string[]).includes(value);
 
 export const artboardViewportWidth = (
   source: ArtboardSource,
@@ -95,6 +104,7 @@ export type SceneFrame = {
   page?: string;
   locked?: boolean;
   overrides?: SceneFrameOverrides;
+  delivery?: DeliveryStatus;
 } & SceneUnknowns;
 
 export type SceneCanvasNode = SceneNode & { page?: string; annotation?: SceneAnnotation };
@@ -106,6 +116,7 @@ export type Scene = {
   pages?: ScenePage[];
   guides?: SceneGuides;
   system?: DesignSystem;
+  delivery?: SceneDelivery;
 } & SceneUnknowns;
 
 export type SceneRefusalReason =
@@ -125,7 +136,8 @@ export type SceneRefusalReason =
   | "invalid_annotation"
   | "invalid_guides"
   | "invalid_override"
-  | "invalid_system";
+  | "invalid_system"
+  | "invalid_delivery";
 
 export type SceneRefusalDetail = {
   version?: number;
@@ -317,6 +329,31 @@ const copyValue = (value: unknown): unknown => {
   return copy;
 };
 
+export function deliveryRefusal(value: unknown, where: string, frames: ReadonlySet<string>): SceneRefusal | null {
+  if (!isRecord(value)) return refusal("invalid_delivery", where);
+  for (const key of Object.keys(value))
+    if (!(SCENE_DELIVERY_KEYS as readonly string[]).includes(key))
+      return refusal("invalid_delivery", `${where}.${key}`, { property: key });
+  if (value.startFrameId !== undefined) {
+    if (!isId(value.startFrameId))
+      return refusal("invalid_delivery", `${where}.startFrameId`, { property: "startFrameId" });
+    if (!frames.has(value.startFrameId))
+      return refusal("invalid_delivery", `${where}.startFrameId`, {
+        property: "startFrameId",
+        frameId: value.startFrameId,
+      });
+  }
+  if (value.notes !== undefined) {
+    if (typeof value.notes !== "string") return refusal("invalid_delivery", `${where}.notes`, { property: "notes" });
+    if (value.notes.length > SCENE_MAX_DELIVERY_NOTES)
+      return refusal("invalid_delivery", `${where}.notes`, {
+        property: "notes",
+        limit: SCENE_MAX_DELIVERY_NOTES,
+      });
+  }
+  return null;
+}
+
 export function validateScene(input: unknown): SceneResult<Scene> {
   if (!isRecord(input)) return refusal("malformed_scene", "$");
   const version = input.formatVersion;
@@ -360,6 +397,8 @@ export function validateScene(input: unknown): SceneResult<Scene> {
     if (page !== null) return page;
     if (frame.locked !== undefined && typeof frame.locked !== "boolean")
       return refusal("malformed_scene", `${at}.locked`);
+    if (frame.delivery !== undefined && !isDeliveryStatus(frame.delivery))
+      return refusal("invalid_delivery", `${at}.delivery`, { property: "delivery", frameId: frame.id });
     for (const key of GEOMETRY_KEYS) if (!finite(frame[key])) return refusal("non_finite_number", `${at}.${key}`);
     if ((frame.w as number) <= 0 || (frame.h as number) <= 0)
       return refusal("malformed_scene", (frame.w as number) <= 0 ? `${at}.w` : `${at}.h`);
@@ -392,6 +431,11 @@ export function validateScene(input: unknown): SceneResult<Scene> {
       const shape = nodeShapeRefusal(node, where);
       if (shape !== null) return shape;
     }
+  }
+
+  if (input.delivery !== undefined) {
+    const delivery = deliveryRefusal(input.delivery, "delivery", frameIds);
+    if (delivery !== null) return delivery;
   }
 
   if (input.nodes !== undefined) {
