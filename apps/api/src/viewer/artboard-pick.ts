@@ -9,7 +9,8 @@ export function artboardPickPage(
   content: Extract<SceneArtboardContent, { kind: "ready" }>,
   overrides: readonly AppliedOverride[],
   nonce: string,
+  design = "",
 ): string {
   const overrideScript = overrides.length === 0 ? "" : overridesBridgeScript({ overrides });
-  return `${withDocumentPolicy(content.html)}${overrideScript}${selectionBridgeScript({ nonce, pins: [], allowSelect: true })}`;
+  return `${withDocumentPolicy(content.html)}${design}${overrideScript}${selectionBridgeScript({ nonce, pins: [], allowSelect: true })}`;
 }

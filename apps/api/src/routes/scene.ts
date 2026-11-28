@@ -5,6 +5,7 @@ import { Hono, type Context } from "hono";
 import { diffSceneOperations } from "@artiflow/domain/scene-operations";
 import { rendersScene } from "@artiflow/domain/kinds";
 import { validateScene, type Scene } from "@artiflow/domain/scene";
+import { designLookupOf } from "@artiflow/domain/design-system";
 import { appliedOverridesOf } from "@artiflow/domain/scene-overrides";
 import type { SceneDraftResponse, SavedScene } from "@artiflow/contracts/scene";
 import {
@@ -28,6 +29,7 @@ import { artboardDepsOf, currentSourceRevisionOf } from "./artboard-sources.ts";
 import { refreshArtboardPlan, resolveSceneArtboards } from "../viewer/artboards.ts";
 import { originOf } from "../viewer/artifact.ts";
 import { artboardPickPage } from "../viewer/artboard-pick.ts";
+import { designSystemStyleTag } from "../viewer/overrides-bridge-script.ts";
 
 const requireScene = (c: Context, row: DocRow): Response | null =>
   rendersScene(row.kind) ? null : c.json({ error: "wrong_kind" }, 409);
@@ -186,7 +188,12 @@ export function createSceneApp(options: EditingOptions) {
       frameId: frame.id,
       revisionId: frame.source.revisionId,
       nonce,
-      html: artboardPickPage(content, appliedOverridesOf(frame), nonce),
+      html: artboardPickPage(
+        content,
+        appliedOverridesOf(frame, designLookupOf(single.system)),
+        nonce,
+        designSystemStyleTag(single.system),
+      ),
     });
   });
 
@@ -243,7 +250,10 @@ export function createSceneApp(options: EditingOptions) {
     });
     if (!applied.ok) {
       if (applied.kind === "concurrent_edit")
-        return c.json({ error: "concurrent_edit", currentSeq: applied.currentSeq, currentRevisionId: row.revisionId }, 409);
+        return c.json(
+          { error: "concurrent_edit", currentSeq: applied.currentSeq, currentRevisionId: row.revisionId },
+          409,
+        );
       if (applied.kind === "not_found") return c.json({ error: "not_found" }, 404);
       return c.json({ error: "operation_rejected", kind: applied.kind, reason: applied.reason }, 409);
     }
