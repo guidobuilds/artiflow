@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { anchorIsStale, isSceneAnchor, sceneAnchorIsOrphaned } from "@artiflow/domain/comment-anchors";
-import { frameNodesOf, sceneSubtree, type Scene } from "@artiflow/domain/scene";
+import { frameNodesOf, sceneSubtree, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 
 export const bridgeNonce = (artifactId: string, sha256: string): string =>
   createHash("sha256").update(`comments:${artifactId}:${sha256}`).digest("hex").slice(0, 32);
@@ -80,7 +80,7 @@ const sourceOffset = (source: string, anchor: { startLine: number; startCol: num
   return offset + anchor.startCol - 1;
 };
 
-const orphanOf = (row: Row, scene: Scene | undefined): { orphaned?: boolean } =>
+const orphanOf = (row: Row, scene: Scene | SceneV2 | undefined): { orphaned?: boolean } =>
   scene === undefined || !isSceneAnchor(row.anchor) ? {} : { orphaned: sceneAnchorIsOrphaned(scene, row.anchor) };
 
 const mapRow = (
@@ -89,7 +89,7 @@ const mapRow = (
   viewerId: string,
   role: { comment: boolean; resolve: boolean },
   mode: "text" | "element",
-  scene?: Scene,
+  scene?: Scene | SceneV2,
 ): ViewerComment => {
   const anchor = textRange(row.anchor);
   const offset = anchor === null ? 0 : sourceOffset(source, anchor);
@@ -135,7 +135,7 @@ export function viewerCommentsConfig(input: {
   mode?: "text" | "element";
   bridgeNonce?: string;
   revisionId?: string;
-  scene?: Scene;
+  scene?: Scene | SceneV2;
 }): ViewerCommentsConfig {
   const mode = input.mode ?? "text";
   const role = { comment: input.canComment, resolve: input.canComment };
@@ -178,7 +178,7 @@ export type SceneThreadOrphan = { id: string; number: number };
 export type SceneThreadPlacement = { pins: SceneThreadPin[]; orphans: SceneThreadOrphan[] };
 
 export function sceneThreadPlacement(
-  scene: Scene,
+  scene: Scene | SceneV2,
   threads: readonly { id: string; anchor?: unknown }[],
 ): SceneThreadPlacement {
   const pins: SceneThreadPin[] = [];

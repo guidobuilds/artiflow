@@ -690,7 +690,8 @@ test("an oversize scene refuses with too_large and writes nothing", async () => 
 test("an invalid scene keeps the operation_rejected vocabulary and writes nothing", async () => {
   const world = routeWorld();
   const outside = {
-    formatVersion: SCENE_FORMAT_VERSION,
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page 1" }],
     frames: [
       {
         id: "f1",
@@ -699,6 +700,7 @@ test("an invalid scene keeps the operation_rejected vocabulary and writes nothin
         y: 0,
         w: 100,
         h: 100,
+        page: "page-1",
         nodes: [rect("n1", 10, 10), rect("n1", 20, 20)],
       },
     ],
@@ -775,50 +777,6 @@ const SOURCE_ID = randomUUID();
 const PINNED_REVISION = randomUUID();
 const LATEST_REVISION = randomUUID();
 
-const artboardScene = (pinned: string): Scene =>
-  ({
-    formatVersion: SCENE_FORMAT_VERSION,
-    frames: [
-      {
-        id: "art-a",
-        name: "Proposal A",
-        x: 0,
-        y: 0,
-        w: 390,
-        h: 640,
-        nodes: [],
-        source: { artifactId: SOURCE_ID, revisionId: pinned, mode: "fluid" },
-      },
-      {
-        id: "art-b",
-        name: "Proposal B",
-        x: 430,
-        y: 0,
-        w: 390,
-        h: 640,
-        nodes: [],
-        source: { artifactId: SOURCE_ID, revisionId: PINNED_REVISION, mode: "fixed" },
-      },
-    ],
-  }) as unknown as Scene;
-
-const sourceRow = (revisionId: string): Record<string, unknown> => ({
-  artifactId: SOURCE_ID,
-  kind: "html",
-  deletedAt: null,
-  revisionId,
-  revisionNumber: 4,
-  sizeBytes: 40,
-  storageKey: "revisions/source",
-  sha256: "a".repeat(64),
-});
-
-const refresh = (world: World, frameId: string, extraRows: unknown[][]) =>
-  appOf(world, { database: world.database([[world.artifact], ...extraRows]) }).request(
-    `/api/artifacts/${CANVAS_ID}/frames/${frameId}/source/refresh`,
-    { method: "POST", headers, body: JSON.stringify({}) },
-  );
-
 const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const SOURCE_REVISION = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
 
@@ -866,4 +824,42 @@ test("the pick endpoint is closed to anyone who is not the editor or cannot see 
   const refused = await pick(stranger, "f1");
   assert.deepEqual([refused.status, await bodyOf(refused)], [404, { error: "not_found" }]);
   assert.equal(stranger.operations.length, 0);
+});
+
+test("an editor creates an inline artboard and rewrites its html without losing it", async () => {
+  const world = routeWorld({ draft: { seq: 3, scene: DRAFTED } });
+  const opened = await read(world);
+  const first = (await bodyOf(opened)).scene as { frames: Record<string, unknown>[] } & Record<string, unknown>;
+  const htmlFrame = {
+    id: "html-a",
+    name: "Artboard",
+    x: 0,
+    y: 300,
+    w: 390,
+    h: 640,
+    html: "<!doctype html><html><body><h1>One</h1></body></html>",
+    mode: "fluid",
+  };
+  const created = await save(world, { scene: { ...first, frames: [...first.frames, htmlFrame] }, expectedSeq: 3 });
+  assert.equal(created.status, 200, await created.text());
+  const storedOnce = world.draftScene() as { formatVersion: number; frames: Record<string, unknown>[] };
+  assert.equal(storedOnce.formatVersion, 2);
+  const artboard = storedOnce.frames.find((frame) => frame.id === "html-a");
+  assert.equal(artboard?.html, htmlFrame.html);
+  assert.equal(artboard?.mode, "fluid");
+
+  const reopened = await read(world);
+  const second = (await bodyOf(reopened)).scene as { frames: Record<string, unknown>[] } & Record<string, unknown>;
+  const renamed = second.frames.map((frame) =>
+    frame.id === "html-a"
+      ? { ...frame, html: "<!doctype html><html><body><h1>Two</h1></body></html>", mode: "fixed" }
+      : frame,
+  );
+  const saved = await save(world, { scene: { ...second, frames: renamed }, expectedSeq: 4 });
+  assert.equal(saved.status, 200, await saved.text());
+  const storedTwice = world.draftScene() as { frames: Record<string, unknown>[] };
+  const rewritten = storedTwice.frames.find((frame) => frame.id === "html-a");
+  assert.equal(rewritten?.html, "<!doctype html><html><body><h1>Two</h1></body></html>");
+  assert.equal(rewritten?.mode, "fixed");
+  assert.equal(rewritten?.source, undefined, "a stored inline artboard carries no external source");
 });

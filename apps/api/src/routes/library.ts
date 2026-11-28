@@ -45,7 +45,7 @@ import { canEdit, documentFor } from "./editing.ts";
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
 import { artboardDepsOf } from "./artboard-sources.ts";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
-import { readScene, type Scene } from "@artiflow/domain/scene";
+import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { DEFAULT_ARTBOARD_VIEWPORT, parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
 import { acceptsSceneAnchors } from "@artiflow/domain/comment-anchors";
 import {
@@ -211,11 +211,11 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     } satisfies ArtifactDetail);
   });
 
-  const publishedSceneOf = (storageKey: string, sha256: string) => async (): Promise<Scene | null> => {
+  const publishedSceneOf = (storageKey: string, sha256: string) => async (): Promise<Scene | SceneV2 | null> => {
     const read = await getRevisionBytes({ storage, storageKey, sha256, maxBytes });
     if (!read.ok) return null;
-    const parsed = readScene(new TextDecoder().decode(read.value.bytes));
-    return parsed.ok ? parsed.value : null;
+    const parsed = readScene(new TextDecoder().decode(read.value.bytes), { acceptV2: true });
+    return parsed.ok ? parsed.value.scene : null;
   };
 
   const viewerPage = async (
@@ -307,24 +307,24 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       return c.html(page.html, 200, page.headers);
     }
     if (viewerFor(row.kind) === "scene") {
-      const scene = readScene(new TextDecoder().decode(read.value.bytes));
+      const scene = readScene(new TextDecoder().decode(read.value.bytes), { acceptV2: true });
       if (!scene.ok) return c.json({ error: "artifact_unavailable" }, 500);
       const link = parseSceneLink(search);
-      const gap = sceneLinkGap(scene.value, link);
+      const gap = sceneLinkGap(scene.value.scene, link);
       if (gap !== null) return c.html(missingTargetPage(gap, artifactHref), 404, NOT_FOUND_HEADERS);
-      const plan = planSceneView(scene.value, link);
+      const plan = planSceneView(scene.value.scene, link);
       const origin = originOf(c.req.url);
       const images: SceneImages | undefined =
         origin === null
           ? undefined
-          : { origin, artifactId: row.id, digests: await sceneAssetDigests(db, row.id, scene.value) };
+          : { origin, artifactId: row.id, digests: await sceneAssetDigests(db, row.id, scene.value.scene) };
       const model = await prepareViewer({
         ...shared,
         source: null,
-        publishedScene: async () => scene.value,
+        publishedScene: async () => scene.value.scene,
       });
       const page = sceneView(model, {
-        scene: scene.value,
+        scene: scene.value.scene,
         frameId: plan.frameId ?? undefined,
         view: renderViewOf(plan),
         images,
@@ -332,7 +332,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
         kind: row.kind,
         pageId: plan.kind === "canvas" ? plan.page : null,
         artboards: await resolveSceneArtboards(
-          scene.value,
+          scene.value.scene,
           viewerId,
           artboardDepsOf({ db, storage, viewerId, origin, maxBytes }),
         ),
@@ -389,7 +389,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     if (!isUuid(from) || !isUuid(to)) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
     const [before, after] = await Promise.all([revisionRow(db, artifactId, from), revisionRow(db, artifactId, to)]);
     if (before === undefined || after === undefined) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
-    const sceneOf = async (revision: RevisionRow): Promise<Scene | null> => {
+    const sceneOf = async (revision: RevisionRow): Promise<Scene | SceneV2 | null> => {
       const read = await getRevisionBytes({
         storage,
         storageKey: revision.storageKey,
@@ -397,24 +397,24 @@ export function createLibraryApp(options: LibraryOptions): Hono {
         maxBytes,
       });
       if (!read.ok) return null;
-      const parsed = readScene(new TextDecoder().decode(read.value.bytes));
-      return parsed.ok ? parsed.value : null;
+      const parsed = readScene(new TextDecoder().decode(read.value.bytes), { acceptV2: true });
+      return parsed.ok ? parsed.value.scene : null;
     };
     const [beforeScene, afterScene] = await Promise.all([sceneOf(before), sceneOf(after)]);
     if (beforeScene === null || afterScene === null) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
     const asked = c.req.query("frame");
     const requested = asked === undefined || asked === "" ? null : asked;
-    const hasFrame = (scene: Scene): boolean =>
+    const hasFrame = (scene: Scene | SceneV2): boolean =>
       requested !== null && scene.frames.some((entry) => entry.id === requested);
     if (requested !== null && !(hasFrame(beforeScene) && hasFrame(afterScene)))
       return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
-    const frameOf = (scene: Scene): string | null => {
+    const frameOf = (scene: Scene | SceneV2): string | null => {
       if (requested !== null) return requested;
       const first = scene.frames[0]?.id ?? null;
       return first !== null && afterScene.frames.some((entry) => entry.id === first) ? first : null;
     };
     const origin = originOf(c.req.url);
-    const sideOf = async (scene: Scene, revision: RevisionRow, label: "A" | "B") => {
+    const sideOf = async (scene: Scene | SceneV2, revision: RevisionRow, label: "A" | "B") => {
       const frameId = frameOf(scene);
       const images: SceneImages | undefined =
         origin === null ? undefined : { origin, artifactId, digests: await sceneAssetDigests(db, artifactId, scene) };

@@ -1,4 +1,4 @@
-import { ARTBOARD_VIEWPORT_WIDTHS, type ArtboardViewportWidth, type Scene } from "./scene.ts";
+import { ARTBOARD_VIEWPORT_WIDTHS, type ArtboardViewportWidth, type SceneFrames } from "./scene.ts";
 
 export const SCENE_VIEWS = ["canvas", "focus", "play"] as const;
 export type SceneView = (typeof SCENE_VIEWS)[number];
@@ -73,7 +73,7 @@ export const sceneViewHref = (path: string, link: SceneLink): string => {
 export type SceneLinkGap = "artboard" | "page";
 
 export const sceneLinkGap = (
-  scene: Pick<Scene, "frames"> & { pages?: readonly { id: string }[] },
+  scene: SceneFrames & { pages?: readonly { id: string }[] },
   link: SceneLink,
 ): SceneLinkGap | null => {
   if (link.malformed?.frame === true) return "artboard";
@@ -83,7 +83,7 @@ export const sceneLinkGap = (
   return null;
 };
 
-export const planSceneView = (scene: Pick<Scene, "frames">, link: SceneLink): SceneViewPlan => {
+export const planSceneView = (scene: SceneFrames, link: SceneLink): SceneViewPlan => {
   const frame = link.frameId === null ? undefined : scene.frames.find((entry) => entry.id === link.frameId);
   if (frame === undefined) return { kind: "canvas", frameId: null, page: link.page };
   if (link.view === "canvas") return { kind: "canvas", frameId: frame.id, page: link.page };

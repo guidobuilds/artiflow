@@ -44,7 +44,8 @@ const MARKDOWN_SOURCE = "# Pricing\n\nThe second paragraph target text.\n";
 const HTML_SOURCE = `<!doctype html><html><body><h1>Pinned</h1><p>body</p></body></html>`;
 const ORIGIN = "http://localhost";
 const SCENE: Scene = {
-  formatVersion: SCENE_FORMAT_VERSION,
+  formatVersion: 2,
+  pages: [{ id: "page-1", name: "Page 1" }],
   frames: [
     {
       id: "home",
@@ -53,10 +54,11 @@ const SCENE: Scene = {
       y: 0,
       w: 400,
       h: 300,
+      page: "page-1",
       nodes: [{ id: "n1", type: "rect", x: 10, y: 10, w: 40, h: 20, fill: "#ffffff" }],
     },
   ],
-};
+} as unknown as Scene;
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 

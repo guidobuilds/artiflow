@@ -8,7 +8,7 @@ import {
   type ArtboardPointAnchor,
 } from "@artiflow/domain/comment-anchors";
 import { viewerFor } from "@artiflow/domain/kinds";
-import type { Scene } from "@artiflow/domain/scene";
+import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 
 import { commentDocument, listComments } from "../adapters/postgres/comments-repo.ts";
 import type { AppDb } from "../adapters/postgres/db/client.ts";
@@ -61,7 +61,7 @@ export type ViewerPreparation = {
   readonly request: ViewerRequest;
   readonly embed: boolean;
   readonly source: string | null;
-  readonly publishedScene?: () => Promise<Scene | null>;
+  readonly publishedScene?: () => Promise<Scene | SceneV2 | null>;
   readonly pinned?: boolean;
   readonly banner?: ViewerBanner | undefined;
   readonly versions?: ViewerVersions | undefined;

@@ -570,8 +570,9 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       });
     }
     if (viewerFor(row.kind) === "scene") {
-      const scene = readScene(new TextDecoder().decode(read.value.bytes));
+      const scene = readScene(new TextDecoder().decode(read.value.bytes), { acceptV2: true });
       if (!scene.ok) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+      const sceneValue = scene.value.scene;
       const origin = originOf(c.req.url);
       const images =
         origin === null
@@ -579,7 +580,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
           : {
               origin,
               artifactId: row.artifactId,
-              digests: await sceneAssetDigests(db, row.artifactId, scene.value),
+              digests: await sceneAssetDigests(db, row.artifactId, sceneValue),
               token,
             };
       const model = await prepareViewer({
@@ -592,12 +593,12 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         banner,
       });
       const link = parseSceneLink(new URL(c.req.url).searchParams);
-      const gap = sceneLinkGap(scene.value, link);
+      const gap = sceneLinkGap(sceneValue, link);
       if (gap !== null)
         return c.html(missingTargetPage(gap, `/share/${encodeURIComponent(token)}`), 404, NOT_FOUND_HEADERS);
-      const plan = planSceneView(scene.value, link);
+      const plan = planSceneView(sceneValue, link);
       const page = sceneView(model, {
-        scene: scene.value,
+        scene: sceneValue,
         frameId: plan.frameId ?? undefined,
         view: renderViewOf(plan),
         images,

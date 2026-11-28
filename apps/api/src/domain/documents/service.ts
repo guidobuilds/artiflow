@@ -245,7 +245,7 @@ export type RestoreDocumentInput = OpenDraftInput & {
   authorId: string;
   idempotencyKey: string;
   text?: string;
-  scene?: Scene;
+  scene?: Scene | SceneV2;
 };
 
 export type RestoredDocument = {

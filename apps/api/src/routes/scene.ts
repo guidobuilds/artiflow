@@ -5,7 +5,6 @@ import { Hono, type Context } from "hono";
 import { diffSceneOperations } from "@artiflow/domain/scene-operations";
 import { rendersScene } from "@artiflow/domain/kinds";
 import {
-  SCENE_FORMAT_VERSION,
   frameSourceOf,
   validateScene,
   validateSceneV2,
@@ -132,15 +131,15 @@ export function createSceneApp(options: EditingOptions) {
       return c.json({ error: "sequence_required", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
     if (expectedSeq !== current.seq)
       return c.json({ error: "concurrent_edit", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
-    const view = isRecord(wanted) ? { ...wanted, formatVersion: SCENE_FORMAT_VERSION } : wanted;
-    const checked = validateScene(view);
+    if (!Array.isArray(wanted.frames)) return c.json({ error: "scene_required" }, 400);
+    const target = editorTargetOf(wanted as unknown as Scene, current.scene);
+    const checked = isRecord(target) && target.formatVersion === 2 ? validateSceneV2(target) : validateScene(target);
     if (!checked.ok)
       return c.json(
         { error: "operation_rejected", kind: "validation", reason: checked.reason, path: checked.path },
         409,
       );
-    const target = editorTargetOf(checked.value, current.scene);
-    const operations = diffSceneOperations(current.scene, target);
+    const operations = diffSceneOperations(current.scene, checked.value);
     const unchanged = (): Response =>
       c.json({
         artifactId: row.id,
