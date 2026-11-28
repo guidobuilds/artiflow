@@ -40,6 +40,7 @@ import {
   type SceneViolation,
 } from "@artiflow/domain/scene-operations";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { rendersScene } from "@artiflow/domain/kinds";
 
 export const FREEZE_OPERATION_THRESHOLD = 100;
@@ -406,7 +407,7 @@ function attemptBatch(draft: OpenedDraft, ops: DocumentOperationsBatch): Attempt
       violations: [],
     };
   }
-  const applied = applySceneOperations(draft.scene, ops as SceneOperation[]);
+  const applied = applySceneOperations(draft.scene, ops as SceneOperation[], { htmlDigest: sceneArtboardDigest });
   if (!applied.ok) return { ok: false, reason: applied.reason, opIndex: applied.opIndex };
   return {
     ok: true,

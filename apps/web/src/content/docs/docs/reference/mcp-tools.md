@@ -677,8 +677,9 @@ Input `{ artifactId }`. Returns frames only, never the node bodies, plus the loo
 }
 ```
 
-`bbox` is the union of the frame's node boxes in scene coordinates, so an empty frame reports its own
-rectangle. `looseNodeCount` is how many nodes sit on the canvas level, the ones that belong to no frame;
+An artboard whose HTML travels inside the scene adds `htmlBytes`, the size of that HTML, and never
+its body; `scene_read` is what delivers the HTML itself. `bbox` is the union of the frame's node
+boxes in scene coordinates, so an empty frame or an inline artboard reports its own rectangle. `looseNodeCount` is how many nodes sit on the canvas level, the ones that belong to no frame;
 the frame entries are unchanged by their presence. The frame ids it returns are what `scene_read`
 accepts; `seq` is the sequence `scene_apply` takes as `baseSeq`.
 
@@ -689,6 +690,7 @@ accepts; `seq` is the sequence `scene_apply` takes as `baseSeq`.
 | `artifactId` | string | yes      | 1–100 characters                                  |
 | `frameId`    | string | no       | 1–200 characters; omit it to read the loose nodes |
 | `nodeIds`    | array  | no       | 1–200 node ids; omitted reads every node          |
+| `includeHtml` | boolean | no      | `false` omits an inline artboard's HTML; `true` delivers it even past the read window |
 
 With a `frameId`, one frame comes back:
 
@@ -711,10 +713,17 @@ With a `frameId`, one frame comes back:
 }
 ```
 
-An artboard frame answers its reference and its resolved state instead of nodes: `source` is
+An inline artboard frame (a v2 Design) answers metadata instead of nodes, because its HTML can be up
+to 1 MiB: `mode`, `htmlSha256` (the sha256 hex of the HTML) and `htmlBytes`, plus `html` itself. The
+HTML comes with the frame only when it fits the 65,536-byte read window; `includeHtml: true` delivers
+it anyway and `includeHtml: false` always omits it, so an agent can inspect a proposal without paying
+for its body and then ask for the bytes. Nothing else is read: an inline artboard never resolves a
+source artifact.
+
+A v1 artboard frame answers its reference and its resolved state instead of nodes: `source` is
 `{ artifactId, revisionId, mode }`, and `sourceState` adds the pinned `revisionNumber`, `status`
 (`ready`, `unavailable`, `missing` or `not_html`) and the latest `currentRevisionId` /
-`currentRevisionNumber` of the linked page, so an agent can tell whether the proposal it is looking
+`currentRevisionNumber` of the source page, so an agent can tell whether the proposal it is looking
 at is the newest one without a second guess. A state the reader cannot resolve never fails the read:
 the frame comes back with the source it stores and `status: "unavailable"`.
 
@@ -792,8 +801,8 @@ Each operation is one of:
 
 | Op                    | Fields                                                                                              |
 | --------------------- | --------------------------------------------------------------------------------------------------- |
-| `add_frame`           | `frame` with `id`, `name`, `x`, `y`, `w`, `h` and `nodes`, optional `page`, `locked` and `delivery` |
-| `update_frame`        | `id`, and `props` with any of `name`, `x`, `y`, `w`, `h`, `page`, `locked`, `delivery`              |
+| `add_frame`           | `frame` with `id`, `name`, `x`, `y`, `w`, `h` and either `nodes` or `html` + `mode`, optional `page`, `locked` and `delivery` |
+| `update_frame`        | `id`, and `props` with any of `name`, `x`, `y`, `w`, `h`, `html`, `mode`, `page`, `locked`, `delivery` |
 | `remove_frame`        | `id`                                                                                                |
 | `add_node`            | `frameId`, and `node` with `id`, `type`, `x`, `y`, `w`, `h` and its fields                          |
 | `update_node`         | `id`, and `props` with any node property except `id`                                                |
@@ -807,13 +816,21 @@ Each operation is one of:
 | `remove_canvas_node`  | `id`                                                                                                |
 | `add_page`            | `page` with `id` and `name`, appended to the design pages                                           |
 | `update_page`         | `id`, and `props` with `name`                                                                       |
-| `remove_page`         | `id`; refuses with `page_not_empty` while a frame or note still belongs to it                       |
+| `remove_page`         | `id`; refuses with `page_not_empty` while a frame or note still belongs to it, and with `last_page` for the last page of a v2 Design |
 | `reorder_page`        | `id`, and `index` in the page order (`0` is first)                                                  |
 | `set_system`          | `system` with `tokens` and `components`, or `null` to remove it                                     |
 | `set_scene_delivery`  | `delivery` with `startFrameId` and `notes`, or `null` to remove it                                  |
 | `apply_component`     | `frameId` of an artboard, and `componentId` of a component the scene declares                       |
 | `remove_component`    | `frameId`, and the `componentId` to unbind from that artboard                                       |
-| `replace_scene`       | `scene`: the escape hatch that replaces the whole scene                                             |
+| `replace_scene`       | `scene`: the escape hatch that replaces the whole scene, which must keep the document format version |
+
+An artboard is either a frame with `nodes` or an artboard whose HTML travels inside the scene
+(`html`, a non-empty UTF-8 document, plus `mode`: `fixed` or `fluid`), never both. `html` and `mode`
+are accepted only by a v2 scene: on a v1 scene they refuse with `legacy_format`; a frame that names
+both `html` and `nodes` refuses with `artboard_html_conflict`; an empty or ill-formed `html` refuses
+with `invalid_artboard_html`; one artboard over 1 MiB refuses with `artboard_html_too_large` and a
+scene whose HTML passes 8 MiB with `artboard_total_too_large`. `props.page` moves an artboard between
+pages, and `apply_component` on an inline artboard stores the html digest in its overrides.
 
 Node types and their extra fields are `rect` (`fill`, optional `radius`), `text` (`text`, optional
 `style`), `image` (`assetId`) and `path` (`d`, optional `fill`, `stroke`, `strokeWidth`). Geometry is

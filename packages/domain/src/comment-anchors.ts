@@ -1,7 +1,7 @@
 import MarkdownIt from "markdown-it";
 
 import { KIND_CAPABILITIES, anchorKindsFor, type ArtifactKind } from "./kinds.ts";
-import type { Scene } from "./scene.ts";
+import { frameNodesOf, type Scene, type SceneFrames } from "./scene.ts";
 import { SCENE_HTML_DIGEST_PATTERN } from "./scene-overrides.ts";
 
 const quoteMarkdown = new MarkdownIt({ html: true });
@@ -149,13 +149,13 @@ export const artboardAnchorIsOrphaned = (scene: Scene, anchor: unknown): boolean
 export const acceptsSceneAnchors = (documentKind: string): boolean =>
   anchorKindsForDocument(documentKind).some((kind) => SCENE_ANCHOR_KINDS.includes(kind));
 export type SceneAnchorRefusalReason = "unknown_node";
-export function sceneAnchorRefusal(scene: Scene, anchor: SceneAnchor): SceneAnchorRefusalReason | null {
+export function sceneAnchorRefusal(scene: SceneFrames, anchor: SceneAnchor): SceneAnchorRefusalReason | null {
   const frameId = anchor.kind === "board-point" ? anchor.boardId : anchor.slideId;
   const frame = scene.frames.find((candidate) => candidate.id === frameId);
   if (frame === undefined) return "unknown_node";
-  return frame.nodes.some((node) => node.id === anchor.nodeId) ? null : "unknown_node";
+  return frameNodesOf(frame).some((node) => node.id === anchor.nodeId) ? null : "unknown_node";
 }
-export const sceneAnchorIsOrphaned = (scene: Scene, anchor: unknown): boolean =>
+export const sceneAnchorIsOrphaned = (scene: SceneFrames, anchor: unknown): boolean =>
   isSceneAnchor(anchor) && sceneAnchorRefusal(scene, anchor) !== null;
 export function anchorText(source: string, anchor: CommentAnchor): string | null {
   if (

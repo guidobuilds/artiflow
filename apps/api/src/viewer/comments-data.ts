@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { anchorIsStale, isSceneAnchor, sceneAnchorIsOrphaned } from "@artiflow/domain/comment-anchors";
-import { sceneSubtree, type Scene } from "@artiflow/domain/scene";
+import { frameNodesOf, sceneSubtree, type Scene } from "@artiflow/domain/scene";
 
 export const bridgeNonce = (artifactId: string, sha256: string): string =>
   createHash("sha256").update(`comments:${artifactId}:${sha256}`).digest("hex").slice(0, 32);
@@ -189,7 +189,7 @@ export function sceneThreadPlacement(
     const number = index + 1;
     const frameId = anchor.kind === "board-point" ? anchor.boardId : anchor.slideId;
     const frame = sceneSubtree(scene, frameId);
-    const node = frame === null ? undefined : frame.nodes.find((candidate) => candidate.id === anchor.nodeId);
+    const node = frame === null ? undefined : frameNodesOf(frame).find((candidate) => candidate.id === anchor.nodeId);
     if (frame === null || node === undefined) {
       orphans.push({ id: thread.id, number });
       return;

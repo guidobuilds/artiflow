@@ -1,6 +1,6 @@
 import { createArtifactTools as createPackageTools } from "@artiflow/mcp-server/server";
 import { mcpAppsViewerHtml } from "@artiflow/mcp-apps/viewer";
-import type { Scene } from "@artiflow/domain/scene";
+import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 import type { Database } from "../adapters/postgres/db/client.ts";
 import { sceneAssetDigests } from "../routes/sharing.ts";
 import { artboardDepsOf } from "../routes/artboard-sources.ts";
@@ -19,14 +19,14 @@ export function createArtifactTools(options: {
   readScope?: string;
 }) {
   const { backend, database, storage, publicOrigin, requireScope, readScope } = options;
-  const imagesOf = async (artifactId: string, scene: Scene): Promise<SceneImages | undefined> => {
+  const imagesOf = async (artifactId: string, scene: Scene | SceneV2): Promise<SceneImages | undefined> => {
     const images: SceneImages | undefined =
       database === undefined || publicOrigin === undefined
         ? undefined
         : { origin: publicOrigin, artifactId, digests: await sceneAssetDigests(database.db, artifactId, scene) };
     return images;
   };
-  const artboardsOf = async (userId: string, scene: Scene) => {
+  const artboardsOf = async (userId: string, scene: Scene | SceneV2) => {
     if (database === undefined || storage === undefined) return {};
     return resolveSceneArtboards(
       scene,

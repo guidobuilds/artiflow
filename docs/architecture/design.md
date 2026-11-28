@@ -224,6 +224,8 @@ El formato escrito hoy sigue siendo v1 (`formatVersion: 1`). El formato v2 ya se
 - Un ancla `artboard-point` de un artboard inline identifica la propuesta por `htmlDigest`, no por la revisión de un artifact externo.
 - La entrega manifiesta el `htmlSha256` del HTML inline en lugar del `source`; un frame incluido sin HTML se rechaza con `frame_without_html` y su frame id.
 - `page` sigue siendo opcional en un frame v2: sin `page`, el frame pertenece a la **primera** página. Todo `page` presente debe nombrar una página existente. La migración escribe siempre la página explícita, así que un documento migrado no depende de esa regla.
+- El motor de escena ya opera v2: `add_frame` y `update_frame` aceptan `html` y `mode`, `props.page` mueve un artboard entre páginas, `apply_component` y los overrides usan el `htmlDigest`, `remove_page` rechaza la última página de un v2 (`last_page`) y escribir `html` sobre un documento v1 se rechaza con `legacy_format`. El formato que produce una escritura normal sigue siendo v1.
+- `scene_read` no entrega el HTML completo por defecto: devuelve `mode`, `htmlSha256` y `htmlBytes`, y el HTML sólo cuando entra en la ventana de lectura o con `includeHtml`. `scene_outline` informa `htmlBytes` por artboard inline.
 
 ---
 
@@ -426,7 +428,7 @@ Recorrido mínimo:
 
 ## 12. Deuda conocida y próximos pasos
 
-- **Skills para agentes**: las skills actuales no cubren el flujo de Diseño. Registrado en GUI-892.
+- **Skills para agentes**: las skills actuales no cubren el flujo de Diseño.
 - **UI de entrega**: falta marcar y descargar desde el dashboard; hoy se consulta por endpoint o MCP.
 - **Prueba visual**: el repo no tiene arnés de UI; lo visual se valida a mano.
 - **Infraestructura**: la suite omite PostgreSQL/S3; antes de `main` hay que correr integración y las migraciones.

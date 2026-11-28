@@ -177,6 +177,27 @@ export type SceneV2 = {
 
 export type SceneDocument = { version: 1; scene: Scene } | { version: 2; scene: SceneV2 };
 
+export type SceneAnyFrame = SceneFrame | SceneArtboardFrame;
+export type SceneAnyDocument = Scene | SceneV2;
+export type SceneFrames = { readonly frames: readonly SceneAnyFrame[] };
+
+export const frameNodesOf = (frame: SceneAnyFrame): SceneNode[] => {
+  const nodes = (frame as SceneFrame).nodes;
+  return Array.isArray(nodes) ? nodes : [];
+};
+
+export const frameHtmlOf = (frame: SceneAnyFrame): string | null => {
+  const html = (frame as SceneArtboardFrame).html;
+  return typeof html === "string" ? html : null;
+};
+
+export const frameSourceOf = (frame: SceneAnyFrame): ArtboardSource | null => (frame as SceneFrame).source ?? null;
+
+export const frameArtboardModeOf = (frame: SceneAnyFrame): ArtboardMode | null => {
+  if (typeof (frame as SceneArtboardFrame).html === "string") return (frame as SceneArtboardFrame).mode;
+  return (frame as SceneFrame).source?.mode ?? null;
+};
+
 export type SceneReadOptions = { readonly acceptV2: true };
 
 export type SceneRefusalReason =
@@ -726,28 +747,29 @@ export const canonicalScene = (scene: Scene | SceneV2): string => JSON.stringify
 
 export const sceneBytes = (scene: Scene | SceneV2): Uint8Array => new TextEncoder().encode(canonicalScene(scene));
 
-export function sceneIndex(scene: Scene): SceneNodeIndex {
+export function sceneIndex(scene: SceneFrames): SceneNodeIndex {
   const index: SceneNodeIndex = {};
   for (const frame of scene.frames)
-    for (const node of frame.nodes)
+    for (const node of frameNodesOf(frame))
       index[node.id] = { frameId: frame.id, type: node.type, x: node.x, y: node.y, w: node.w, h: node.h };
   return index;
 }
 
-export function sceneBlockIndex(scene: Scene): SceneBlockIndex {
+export function sceneBlockIndex(scene: SceneFrames): SceneBlockIndex {
   const index: SceneBlockIndex = {};
   for (const frame of scene.frames)
-    index[frame.id] = { frameId: frame.id, name: frame.name, nodeCount: frame.nodes.length };
+    index[frame.id] = { frameId: frame.id, name: frame.name, nodeCount: frameNodesOf(frame).length };
   return Object.assign(index, sceneIndex(scene));
 }
 
-const frameBBox = (frame: SceneFrame): SceneBBox => {
-  if (frame.nodes.length === 0) return { x: frame.x, y: frame.y, w: frame.w, h: frame.h };
+const frameBBox = (frame: SceneAnyFrame): SceneBBox => {
+  const nodes = frameNodesOf(frame);
+  if (nodes.length === 0) return { x: frame.x, y: frame.y, w: frame.w, h: frame.h };
   let left = Number.POSITIVE_INFINITY;
   let top = Number.POSITIVE_INFINITY;
   let right = Number.NEGATIVE_INFINITY;
   let bottom = Number.NEGATIVE_INFINITY;
-  for (const node of frame.nodes) {
+  for (const node of nodes) {
     left = Math.min(left, frame.x + node.x);
     top = Math.min(top, frame.y + node.y);
     right = Math.max(right, frame.x + node.x + node.w);
@@ -756,15 +778,15 @@ const frameBBox = (frame: SceneFrame): SceneBBox => {
   return { x: left, y: top, w: right - left, h: bottom - top };
 };
 
-export const sceneOutline = (scene: Scene): SceneOutlineEntry[] =>
+export const sceneOutline = (scene: SceneFrames): SceneOutlineEntry[] =>
   scene.frames.map((frame) => ({
     id: frame.id,
     name: frame.name,
-    nodeCount: frame.nodes.length,
+    nodeCount: frameNodesOf(frame).length,
     bbox: frameBBox(frame),
   }));
 
-export const sceneSubtree = (scene: Scene, frameId: string): SceneFrame | null =>
+export const sceneSubtree = (scene: SceneFrames, frameId: string): SceneAnyFrame | null =>
   scene.frames.find((frame) => frame.id === frameId) ?? null;
 
 export type SurfacePlacement = { frameId: string; x: number; y: number };

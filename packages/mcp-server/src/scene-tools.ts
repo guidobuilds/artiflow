@@ -14,6 +14,7 @@ import {
 import { DESIGN_TOKEN_KINDS } from "@artiflow/domain/design-values";
 import { rendersScene } from "@artiflow/domain/kinds";
 import {
+  ARTBOARD_MODES,
   DELIVERY_STATUSES,
   NODE_TYPES,
   SCENE_ANNOTATION_KINDS,
@@ -23,17 +24,22 @@ import {
   SCENE_MAX_GUIDES,
   SCENE_MAX_NODES,
   SCENE_MAX_PAGES,
+  frameNodesOf,
+  frameSourceOf,
   readScene,
   sceneOutline,
   sceneSubtree,
   type ArtboardSource,
+  type ArtboardMode,
   type DeliveryStatus,
   type Scene,
   type SceneGuides,
   type SceneNode,
   type SceneOutlineEntry,
   type ScenePage,
+  type SceneV2,
 } from "@artiflow/domain/scene";
+import { sceneArtboardOf } from "@artiflow/domain/scene-artboard";
 import {
   deliverySummary,
   deliverySummaryText,
@@ -84,7 +90,9 @@ const sceneFrame = z.looseObject({
   y: z.number(),
   w: z.number(),
   h: z.number(),
-  nodes: z.array(sceneNode).max(SCENE_MAX_NODES),
+  nodes: z.array(sceneNode).max(SCENE_MAX_NODES).optional(),
+  html: z.string().optional(),
+  mode: z.enum(ARTBOARD_MODES).optional(),
   page: sceneId.optional(),
   locked: z.boolean().optional(),
   delivery: sceneDeliveryStatus.optional(),
@@ -102,6 +110,8 @@ const sceneFramePatch = z.looseObject({
   y: z.number().optional(),
   w: z.number().optional(),
   h: z.number().optional(),
+  html: z.string().nullable().optional(),
+  mode: z.enum(ARTBOARD_MODES).nullable().optional(),
   page: sceneId.nullable().optional(),
   locked: z.boolean().optional(),
   delivery: sceneDeliveryStatus.nullable().optional(),
@@ -203,6 +213,7 @@ export const sceneReadInput = z.object({
   artifactId: sceneArtifactId,
   frameId: z.string().min(1).max(200).optional(),
   nodeIds: z.array(z.string().min(1).max(200)).min(1).max(MAX_SCENE_READ_NODES).optional(),
+  includeHtml: z.boolean().optional(),
 });
 
 export const sceneSystemInput = z.object({ artifactId: sceneArtifactId });
@@ -239,7 +250,7 @@ export type SceneOutcome<T> = { ok: true; value: T } | { ok: false; refusal: Sce
 
 export type SceneToolPorts = Pick<McpBackend, "selectReadRevision" | "documentDraft" | "sceneApply" | "artboardStates">;
 
-export type LoadedScene = { revisionId: string; kind: string; seq: number; scene: Scene };
+export type LoadedScene = { revisionId: string; kind: string; seq: number; scene: Scene | SceneV2 };
 
 type SceneFailure = {
   kind: string;
@@ -286,20 +297,23 @@ export async function loadScene(
   if (!row.id) return { ok: false, refusal: { error: "not_found", message: "revision_not_found", artifactId } };
   const draft = await ports.documentDraft(ownerId, artifactId);
   if (!draft.ok) return { ok: false, refusal: sceneFailureRefusal(draft, artifactId) };
-  const parsed = readScene(draft.value.text);
+  const parsed = readScene(draft.value.text, { acceptV2: true });
   if (!parsed.ok)
     return {
       ok: false,
       refusal: { error: "invalid_scene", message: parsed.reason, artifactId, path: parsed.path },
     };
-  return { ok: true, value: { revisionId: row.id, kind: row.kind, seq: draft.value.seq, scene: parsed.value } };
+  return {
+    ok: true,
+    value: { revisionId: row.id, kind: row.kind, seq: draft.value.seq, scene: parsed.value.scene },
+  };
 }
 
 export async function sceneCurrentOf(
   ports: SceneToolPorts,
   ownerId: string,
   artifactId: string,
-): Promise<Scene | null> {
+): Promise<Scene | SceneV2 | null> {
   const loaded = await loadScene(ports, ownerId, artifactId);
   return loaded.ok ? loaded.value.scene : null;
 }
@@ -324,7 +338,7 @@ export type ScenePageOutlineEntry = {
   noteCount: number;
 };
 
-export type SceneOutlineFrame = SceneOutlineEntry & { delivery?: DeliveryStatus };
+export type SceneOutlineFrame = SceneOutlineEntry & { delivery?: DeliveryStatus; htmlBytes?: number };
 
 export type SceneDeliveryOutline = {
   startFrameId: string | null;
@@ -374,7 +388,13 @@ export async function sceneOutlineOf(
       looseNodeCount: notes.length,
       frames: frames.map((frame) => {
         const mark = deliveryOf.get(frame.id);
-        return mark === undefined || mark === null ? { ...frame } : { ...frame, delivery: mark };
+        const artboard = sceneArtboardOf(scene, frame.id);
+        const htmlBytes = artboard === null ? undefined : new TextEncoder().encode(artboard.html).length;
+        return {
+          ...frame,
+          ...(mark === undefined || mark === null ? {} : { delivery: mark }),
+          ...(htmlBytes === undefined ? {} : { htmlBytes }),
+        };
       }),
       pageCount: pages.length,
       pages: pages.map((page) => ({
@@ -410,6 +430,10 @@ export type SceneFrameRead = {
   nodes: SceneNode[];
   source?: ArtboardSource;
   sourceState?: McpArtboardState;
+  mode?: ArtboardMode;
+  html?: string;
+  htmlSha256?: string;
+  htmlBytes?: number;
   page?: string;
   locked?: boolean;
   delivery?: DeliveryStatus;
@@ -424,6 +448,7 @@ export type SceneReadRequest = {
   ownerId: string;
   frameId?: string;
   nodeIds?: string[];
+  includeHtml?: boolean;
 };
 
 export async function sceneReadOf(
@@ -465,8 +490,9 @@ export async function sceneReadOf(
       ok: false,
       refusal: { error: "unknown_frame", message: "frame_not_in_scene", artifactId, frameId: input.frameId },
     };
+  const frameNodes = frameNodesOf(frame);
   for (const id of wanted ?? [])
-    if (!frame.nodes.some((node) => node.id === id))
+    if (!frameNodes.some((node) => node.id === id))
       return {
         ok: false,
         refusal: {
@@ -477,17 +503,22 @@ export async function sceneReadOf(
           nodeId: id,
         },
       };
-  const nodes = frame.nodes.filter((node) => wanted === undefined || wanted.has(node.id));
+  const nodes = frameNodes.filter((node) => wanted === undefined || wanted.has(node.id));
   if (nodes.length > MAX_SCENE_READ_NODES)
     return { ok: false, refusal: sceneNodeCapRefusal(artifactId, nodes.length, input.frameId) };
+  const artboard = sceneArtboardOf(scene, frame.id);
+  const source = frameSourceOf(frame);
   const artboardState =
-    frame.source === undefined
+    source === null
       ? undefined
       : (
-          await ports.artboardStates(input.ownerId, [
-            { artifactId: frame.source.artifactId, revisionId: frame.source.revisionId },
-          ])
+          await ports.artboardStates(input.ownerId, [{ artifactId: source.artifactId, revisionId: source.revisionId }])
         )[0];
+  const htmlBytes = artboard === null ? null : new TextEncoder().encode(artboard.html).length;
+  const withHtml =
+    artboard !== null &&
+    input.includeHtml !== false &&
+    (input.includeHtml === true || (htmlBytes ?? 0) <= MAX_SCENE_READ_BYTES);
   const projected = {
     id: frame.id,
     name: frame.name,
@@ -498,8 +529,9 @@ export async function sceneReadOf(
     bbox: entry.bbox,
     nodeCount: nodes.length,
     nodes,
-    ...(frame.source === undefined ? {} : { source: frame.source }),
+    ...(source === null ? {} : { source }),
     ...(artboardState === undefined ? {} : { sourceState: artboardState }),
+    ...(artboard === null ? {} : { mode: artboard.mode, htmlSha256: artboard.sha256, htmlBytes: htmlBytes ?? 0 }),
     ...(frame.page === undefined ? {} : { page: frame.page }),
     ...(frame.locked === undefined ? {} : { locked: frame.locked }),
     ...(frame.delivery === undefined ? {} : { delivery: frame.delivery }),
@@ -517,7 +549,15 @@ export async function sceneReadOf(
         observedBytes,
       },
     };
-  return { ok: true, value: { artifactId, revisionId, seq, frame: projected } };
+  return {
+    ok: true,
+    value: {
+      artifactId,
+      revisionId,
+      seq,
+      frame: withHtml && artboard !== null ? { ...projected, html: artboard.html } : projected,
+    },
+  };
 }
 
 export type SceneSystemComponent = {

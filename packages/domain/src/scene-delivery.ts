@@ -1,4 +1,12 @@
-import { DELIVERY_STATUSES, type DeliveryStatus, type Scene, type SceneDelivery, type SceneFrame } from "./scene.ts";
+import {
+  DELIVERY_STATUSES,
+  frameSourceOf,
+  type DeliveryStatus,
+  type Scene,
+  type SceneDelivery,
+  type SceneFrame,
+  type SceneFrames,
+} from "./scene.ts";
 
 export type SceneDeliveryMark = { frameId: string; name: string; status: DeliveryStatus | null };
 
@@ -10,10 +18,10 @@ export const frameDeliveryOf = (frame: Pick<SceneFrame, "delivery">): DeliverySt
 
 export const sceneDeliveryOf = (scene: Pick<Scene, "delivery">): SceneDelivery | null => scene.delivery ?? null;
 
-export const deliveryMarks = (scene: Pick<Scene, "frames">): SceneDeliveryMark[] =>
+export const deliveryMarks = (scene: SceneFrames): SceneDeliveryMark[] =>
   scene.frames.map((frame) => ({ frameId: frame.id, name: frame.name, status: frameDeliveryOf(frame) }));
 
-export function deliveryTally(scene: Pick<Scene, "frames">): SceneDeliveryTally {
+export function deliveryTally(scene: SceneFrames): SceneDeliveryTally {
   const tally: SceneDeliveryTally = { approved: 0, exploratory: 0, undecided: 0 };
   for (const frame of scene.frames) {
     const status = frameDeliveryOf(frame);
@@ -23,20 +31,25 @@ export function deliveryTally(scene: Pick<Scene, "frames">): SceneDeliveryTally 
   return tally;
 }
 
-export const approvedFrames = (scene: Pick<Scene, "frames">): SceneFrame[] =>
-  scene.frames.filter((frame) => frameDeliveryOf(frame) === "approved");
+export const approvedFrames = <Frame extends { readonly delivery?: DeliveryStatus }>(scene: {
+  readonly frames: readonly Frame[];
+}): Frame[] => scene.frames.filter((frame) => frameDeliveryOf(frame) === "approved");
 
-export const exploratoryFrames = (scene: Pick<Scene, "frames">): SceneFrame[] =>
-  scene.frames.filter((frame) => frameDeliveryOf(frame) === "exploratory");
+export const exploratoryFrames = <Frame extends { readonly delivery?: DeliveryStatus }>(scene: {
+  readonly frames: readonly Frame[];
+}): Frame[] => scene.frames.filter((frame) => frameDeliveryOf(frame) === "exploratory");
 
-export const includedDeliveryFrames = (scene: Pick<Scene, "frames">): SceneFrame[] =>
-  scene.frames.filter((frame) => frame.delivery !== undefined);
+export const includedDeliveryFrames = <Frame extends { readonly delivery?: DeliveryStatus }>(scene: {
+  readonly frames: readonly Frame[];
+}): Frame[] => scene.frames.filter((frame) => frame.delivery !== undefined);
 
-export const deliveryStartFrame = (scene: Pick<Scene, "frames" | "delivery">): SceneFrame | null => {
+export const deliveryStartFrame = <Frame extends { readonly delivery?: DeliveryStatus }>(
+  scene: SceneFrames & { readonly delivery?: SceneDelivery; readonly frames: readonly Frame[] },
+): Frame | null => {
   const requested = scene.delivery?.startFrameId;
   if (requested === undefined) return null;
   const frame = scene.frames.find((entry) => entry.id === requested);
-  return frame !== undefined && frame.delivery !== undefined ? frame : null;
+  return frame !== undefined && frame.delivery !== undefined ? (frame as unknown as Frame) : null;
 };
 
 export function markFrameDelivery(scene: Scene, frameId: string, status: DeliveryStatus | null): Scene {
@@ -79,11 +92,11 @@ export type DeliverySummary = {
   frames: DeliverySummaryFrame[];
 };
 
-export function deliverySummary(scene: Pick<Scene, "frames" | "delivery">): DeliverySummary {
+export function deliverySummary(scene: SceneFrames & { readonly delivery?: SceneDelivery }): DeliverySummary {
   const pins: DeliveryPin[] = [];
   const frames: DeliverySummaryFrame[] = scene.frames.map((frame) => {
-    const pin =
-      frame.source === undefined ? null : { artifactId: frame.source.artifactId, revisionId: frame.source.revisionId };
+    const source = frameSourceOf(frame);
+    const pin = source === null ? null : { artifactId: source.artifactId, revisionId: source.revisionId };
     if (
       pin !== null &&
       !pins.some((entry) => entry.artifactId === pin.artifactId && entry.revisionId === pin.revisionId)

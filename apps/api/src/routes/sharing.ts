@@ -27,7 +27,7 @@ import { htmlView } from "../viewer/views/html.ts";
 import { markdownView, renderMarkdownFragment } from "../viewer/views/markdown.ts";
 import { renderViewOf, sceneView } from "../viewer/views/scene.ts";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
-import { readScene, type Scene } from "@artiflow/domain/scene";
+import { frameNodesOf, readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
 import { rendersInlineMarkdown, rendersScene, viewerFor } from "@artiflow/domain/kinds";
 import { cookieMutationGuard, Rollback, sessionUserId } from "../http/index.ts";
@@ -249,9 +249,14 @@ export async function canReadArtifact(db: AppDb, userId: string, artifactId: str
   );
 }
 
-export async function sceneAssetDigests(db: AppDb, artifactId: string, scene: Scene): Promise<ReadonlySet<string>> {
+export async function sceneAssetDigests(
+  db: AppDb,
+  artifactId: string,
+  scene: Scene | SceneV2,
+): Promise<ReadonlySet<string>> {
   const used = new Set<string>();
-  for (const frame of scene.frames) for (const node of frame.nodes) if (node.type === "image") used.add(node.assetId);
+  for (const frame of scene.frames)
+    for (const node of frameNodesOf(frame)) if (node.type === "image") used.add(node.assetId);
   if (used.size === 0) return used;
   const rows = await db
     .select({ sha256: artifactAssets.assetSha256 })

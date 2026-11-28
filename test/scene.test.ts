@@ -7,6 +7,7 @@ import {
   SCENE_MAX_NODES,
   TEXT_ALIGNS,
   canonicalScene,
+  frameNodesOf,
   readScene,
   sceneBytes,
   sceneIndex,
@@ -326,7 +327,7 @@ test("a subtree is one frame with its nodes, never the rest of the scene", () =>
   assert.ok(only, "the named frame is returned");
   assert.equal(only.id, "b");
   assert.deepEqual(
-    only.nodes.map((entry) => entry.id),
+    frameNodesOf(only).map((entry) => entry.id),
     ["b1"],
   );
   assert.equal("frames" in only, false, "the answer holds no other frame");
