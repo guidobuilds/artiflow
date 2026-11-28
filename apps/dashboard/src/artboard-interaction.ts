@@ -21,3 +21,6 @@ export const interactionHeldOn = (
 
 export const frameIsInteractive = (current: ArtboardInteraction | null, frameId: string): boolean =>
   current !== null && current.frameId === frameId;
+
+export const selectionLeavesInteraction = (current: ArtboardInteraction | null, frameId: string): boolean =>
+  current !== null && current.frameId !== frameId;

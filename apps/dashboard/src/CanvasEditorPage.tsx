@@ -21,6 +21,7 @@ import {
   frameIsInteractive,
   interactionHeldOn,
   interactionToggle,
+  selectionLeavesInteraction,
   type ArtboardInteraction,
 } from "./artboard-interaction.ts";
 import ShareModal from "./ShareModal.tsx";
@@ -319,6 +320,8 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const visibleNotes = pages.length === 0 ? looseNodes : pageContent.notes;
   const frame: SceneFrame | null = frames.find((entry) => entry.id === activeFrame) ?? frames[0] ?? null;
   const artboardView = { frameId: frame?.id ?? null, pageId: page?.id ?? null };
+  const interactiveArtboard =
+    interaction === null ? null : (frames.find((entry) => entry.id === interaction.frameId) ?? null);
   useEffect(() => {
     setInteraction((current) => interactionHeldOn(current, artboardView));
   }, [artboardView.frameId, artboardView.pageId]);
@@ -902,6 +905,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const startFrameDrag = (event: ReactPointerEvent<HTMLDivElement>, entry: SceneFrame) => {
     if (readOnly || event.button !== 0 || spaceHeld.current) return;
     event.stopPropagation();
+    if (selectionLeavesInteraction(interaction, entry.id)) setInteraction(null);
     frameDragged.current = false;
     if (startGroupDrag(event, entry)) {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -1285,11 +1289,16 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                           frame={entry}
                           seq={state.seq}
                           interactive={frameIsInteractive(interaction, entry.id)}
-                          onInteractionToggle={() =>
+                          onInteractionToggle={() => {
+                            if (interaction !== null && interaction.frameId === entry.id) {
+                              setInteraction(null);
+                              return;
+                            }
+                            showFrame(entry.id);
                             setInteraction((current) =>
                               interactionToggle(current, { frameId: entry.id, pageId: artboardView.pageId }),
-                            )
-                          }
+                            );
+                          }}
                         />
                       )}
                     </div>
@@ -1461,6 +1470,16 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
               </div>
             ) : null}
           </nav>
+          {interactiveArtboard === null ? null : (
+            <div className="canvas-artboard-exit" data-artboard-exit={interactiveArtboard.id}>
+              <p className="canvas-artboard-exit-label">
+                {interactiveArtboard.name} is live: clicks and keys go to its HTML.
+              </p>
+              <button type="button" className="canvas-artboard-exit-action" onClick={() => setInteraction(null)}>
+                Back to editing
+              </button>
+            </div>
+          )}
           <div role="toolbar" aria-label="Edit" className="canvas-pill">
             <IconAction
               icon="text"

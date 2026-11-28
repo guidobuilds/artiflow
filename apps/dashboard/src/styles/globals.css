@@ -1984,6 +1984,48 @@ mark.viewer-comment-mark-resolved {
   background: var(--accent);
   color: var(--accent-fg);
 }
+.canvas-artboard-exit {
+  position: absolute;
+  bottom: 68px;
+  left: 50%;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-floating);
+  transform: translateX(-50%);
+}
+.canvas-artboard-exit-label {
+  margin: 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font:
+    500 11.5px/1.3 system-ui,
+    sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-artboard-exit-action {
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  cursor: pointer;
+  font:
+    600 11.5px/1 system-ui,
+    sans-serif;
+}
+.canvas-artboard-exit-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .canvas-artboard-update {
   display: flex;
   flex-wrap: wrap;

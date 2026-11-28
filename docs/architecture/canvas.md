@@ -247,14 +247,22 @@ Decisiones que sostienen la entrega:
   frame. `Interact` activa un solo artboard a la vez (`artboard-interaction.ts`: `interactionToggle`
   guarda artboard y página) y le devuelve el puntero y el teclado: el `iframe` pasa a
   `pointer-events: auto` y a `tabIndex: 0`, y deja de arrastrar el frame —el contenedor corta el
-  `pointerdown` en vez de usarlo como manija—. El modo se sale con el mismo control ya rotulado
-  **Back to editing**, con `Escape` cuando el foco está fuera del `iframe`, y solo con cambiar de
-  artboard o de página (`interactionHeldOn`). Escape no cruza el borde del `iframe` —el HTML sellado
-  es otro documento y no se le inyecta nada—, así que la salida alcanzable con teclado y con mouse
-  es el botón: en el orden de tabulación queda inmediatamente después del `iframe`, al que sigue el
-  primer tab stop del artboard. Cambiar de modo no reescribe `srcDoc` ni remonta el `iframe`: solo
-  cambian `data-interactive`, `tabIndex` y la clase, así que el documento no se recarga ni se
-  trunca. El sandbox, el `referrerPolicy` y la CSP no cambian.
+  `pointerdown` en vez de usarlo como manija—. Abrir `Interact` selecciona el artboard que entra
+  (`showFrame`), así que el activo y el inspector siguen al artboard que recibe los eventos y no al
+  que estaba seleccionado: entrar desde un frame que no era el activo deja ese frame activo y vivo,
+  y no remonta su `iframe` —el preview se guarda por frame, no por frame activo—. El modo se sale
+  con el mismo control ya rotulado **Back to editing**, con la barra **Back to editing** del canvas,
+  con `Escape` cuando el foco está fuera del `iframe`, al pulsar cualquier otro artboard
+  (`selectionLeavesInteraction`) y al cambiar de artboard o de página (`interactionHeldOn`). Un
+  solo effect lo sostiene o lo cierra; ninguno lo vuelve a abrir. Escape no cruza el borde del
+  `iframe` —el HTML sellado es otro documento y no se le inyecta nada—, así que la salida alcanzable
+  con teclado y con mouse es el botón: en el orden de tabulación queda inmediatamente después del
+  `iframe`, al que sigue el primer tab stop del artboard. La barra del canvas vive sobre la
+  herramienta de edición, fuera de la superficie que el paneo y el zoom transforman, así que el
+  control al pie del artboard puede quedar fuera de pantalla sin dejar a nadie sin salida. Cambiar
+  de modo no reescribe `srcDoc` ni remonta el `iframe`: solo cambian `data-interactive`, `tabIndex`
+  y la clase, así que el documento no se recarga ni se trunca. El sandbox, el `referrerPolicy` y la
+  CSP no cambian.
   La tarjeta vuelve a pedir el HTML cuando la escena guarda: la identidad del frame no cambia aunque
   cambien el HTML o sus overrides, así que la clave del preview es frame + referencia + overrides +
   `seq` confirmado.
