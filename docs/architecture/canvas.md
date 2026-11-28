@@ -508,9 +508,12 @@ sigue siendo la de siempre.
   (`frameId` y nombre), y qué propuestas nombran un componente que el sistema ya no declara. El editor
   lo muestra antes de tocar el común; `scene_system` lo expone por MCP. Borrar un componente desata sus
   instancias en la misma operación, así que no quedan referencias colgadas por ese camino.
-- **Sistema vacío, sistema elegido.** El sistema es opcional y el editor ofrece empezar de cero o desde
-  un sistema inicial (tokens base de color, tamaño y espaciado). Un sistema sin tokens ni componentes se
-  guarda como ausencia, para no cambiar los bytes de un diseño que no lo usa.
+- **Sistema vacío, sistema elegido.** El sistema es opcional. Un Diseño se crea desde el agente por MCP
+  —se sube el HTML de origen con `artifact_start_upload` / `artifact_commit` y la escena nace vacía—,
+  así que el sistema inicial único (`STARTER_DESIGN_SYSTEM`: un token de cada tipo, ningún componente)
+  se ofrece en el editor la primera vez que se abre el panel del Diseño recién creado, nunca antes de
+  que exista: no hay una pantalla previa de creación en el dashboard que lo ofrezca. No hay catálogo de temas. Un sistema sin tokens ni componentes se guarda
+  como ausencia, para no cambiar los bytes de un diseño que no lo usa.
 - **Permisos.** Editar el sistema es editar el Diseño: pasa por el mismo `PUT /scene` que exige
   `canEdit`, y por el mismo `scene_apply` que exige el scope de escritura. Un lector recibe `forbidden`
   y no se escribe nada; su panel de sistema abre en sólo lectura.

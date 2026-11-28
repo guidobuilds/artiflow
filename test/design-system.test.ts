@@ -5,12 +5,14 @@ import {
   DESIGN_MAX_COMPONENTS,
   DESIGN_MAX_COMPONENT_ENTRIES,
   DESIGN_MAX_TOKENS,
+  STARTER_DESIGN_SYSTEM,
   applyDesignComponent,
   componentFromFrame,
   componentUsageOf,
   designComponentsOf,
   designLookupOf,
   designSystemCss,
+  designSystemRefusal,
   removeDesignComponent,
   removeDesignComponentFromFrame,
   setDesignSystem,
@@ -443,6 +445,17 @@ test("the sealed style names the token variables and skips a value that would no
   assert.equal(designSystemCss(undefined), "");
   const broken = { tokens: [{ id: "bad id", kind: "color", name: "Bad", value: "url(x)" }], components: [] };
   assert.equal(designSystemCss(broken as unknown as DesignSystem), "");
+});
+
+test("the starter system is adoptable as it stands and is the one shared definition", () => {
+  assert.equal(designSystemRefusal(STARTER_DESIGN_SYSTEM, "system"), null);
+  const adopted = setDesignSystem(sceneWith(undefined, [frame("a")]), STARTER_DESIGN_SYSTEM);
+  assert.deepEqual(adopted.system, STARTER_DESIGN_SYSTEM);
+  assert.equal(
+    designSystemCss(adopted.system),
+    ":root{--af-color-primary:#ff6a2b;--af-color-text:#111111;--af-font-size-body:15px;--af-spacing-gap:8px}",
+  );
+  assert.deepEqual(STARTER_DESIGN_SYSTEM.components, []);
 });
 
 test("a system-only change travels as one replace_scene and replays to the same bytes", () => {

@@ -63,6 +63,16 @@ export type DesignSystem = {
   components: DesignComponent[];
 };
 
+export const STARTER_DESIGN_SYSTEM: DesignSystem = {
+  tokens: [
+    { id: "primary", kind: "color", name: "Primary", value: "#ff6a2b" },
+    { id: "text", kind: "color", name: "Text", value: "#111111" },
+    { id: "body", kind: "font-size", name: "Body size", value: 15 },
+    { id: "gap", kind: "spacing", name: "Gap", value: 8 },
+  ],
+  components: [],
+};
+
 export type ComponentUsage = {
   id: string;
   name: string;

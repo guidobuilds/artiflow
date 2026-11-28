@@ -5,11 +5,13 @@ import {
   DESIGN_MAX_COMPONENT_ENTRIES,
   DESIGN_MAX_NAME,
   DESIGN_MAX_TOKENS,
+  STARTER_DESIGN_SYSTEM,
   addDesignComponent,
   addDesignToken,
   applyDesignComponent,
   componentFromFrame,
   componentUsageOf,
+  danglingTokenRefsOf,
   designComponentsOf,
   designTokenCssName,
   designTokensOf,
@@ -21,7 +23,6 @@ import {
   updateDesignToken,
   type DesignComponent,
   type DesignComponentEntry,
-  type DesignSystem,
   type DesignToken,
 } from "@artiflow/domain/design-system";
 import type { Scene, SceneFrame } from "@artiflow/domain/scene";
@@ -46,15 +47,8 @@ const KIND_LABEL: Record<DesignToken["kind"], string> = {
   spacing: "Spacing",
 };
 
-const STARTER_SYSTEM: DesignSystem = {
-  tokens: [
-    { id: "primary", kind: "color", name: "Primary", value: "#ff6a2b" },
-    { id: "text", kind: "color", name: "Text", value: "#111111" },
-    { id: "body", kind: "font-size", name: "Body size", value: 15 },
-    { id: "gap", kind: "spacing", name: "Gap", value: 8 },
-  ],
-  components: [],
-};
+const STARTER_SYSTEM_NOTE =
+  "A Design is created empty, so this starter is offered the first time its system opens: one token of each kind, and no components.";
 
 const slugOf = (value: string): string =>
   value
@@ -350,6 +344,7 @@ export function DesignSystemPanel({
 }) {
   const tokens = designTokensOf(scene.system);
   const components = designComponentsOf(scene.system);
+  const danglingTokens = danglingTokenRefsOf(scene);
   const [kind, setKind] = useState<DesignToken["kind"]>("color");
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
@@ -412,12 +407,12 @@ export function DesignSystemPanel({
       {scene.system === undefined ? (
         <div className="canvas-system-empty">
           <p>This design starts from nothing: no shared tokens and no components.</p>
-          <Button size="sm" disabled={disabled} onClick={() => onChange(setDesignSystem(scene, STARTER_SYSTEM))}>
+          <Button size="sm" disabled={disabled} onClick={() => onChange(setDesignSystem(scene, STARTER_DESIGN_SYSTEM))}>
             Start from a starter system
           </Button>
           <p className="canvas-system-note">
-            Starting from a system gives every proposal the same colour, type-size and spacing values; a design that
-            stays empty renders exactly as before.
+            {STARTER_SYSTEM_NOTE} Starting from a system gives every proposal the same colour, type-size and spacing
+            values; a design that stays empty renders exactly as before.
           </p>
         </div>
       ) : (
@@ -426,6 +421,13 @@ export function DesignSystemPanel({
             These values live with the design, never inside a proposal&apos;s HTML. Changing one reaches every proposal
             that uses it.
           </p>
+          {danglingTokens.length === 0 ? null : (
+            <p className="canvas-system-note" role="status">
+              {danglingTokens.length === 1
+                ? "One stored style names a token this system no longer declares, so that value falls back to nothing."
+                : `${danglingTokens.length} stored styles name tokens this system no longer declares, so those values fall back to nothing.`}
+            </p>
+          )}
           <h3 className="caps">Tokens</h3>
           <ul className="canvas-system-tokens">
             {tokens.map((token) => (
