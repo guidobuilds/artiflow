@@ -498,9 +498,12 @@ sigue siendo la de siempre.
   compartido**: el puente lo aplica dentro de cada artboard que lo nombra. Sin reescribir el HTML no
   hay otra forma honesta de compartir la pieza, y esta es explícita.
 - **Propagación y ajuste local.** Los overrides efectivos de un frame son los de sus componentes, en el
-  orden en que se ataron, y encima las entradas locales del frame: una entrada local del mismo
-  elemento gana entera. Eso define el contrato: cambiar el componente común actualiza toda instancia
-  sin ajuste local y respeta la que lo tiene. Quitar una entrada local devuelve ese elemento al común.
+  orden en que se ataron, y encima las entradas locales del frame. Una entrada local del mismo
+  elemento gana **propiedad por propiedad**: el ajuste local pisa sólo el text y los campos de estilo
+  que fija, y el resto de la entrada del componente sigue aplicándose. Eso define el contrato: cambiar
+  el componente común actualiza toda instancia sin ajuste local y, en una que lo tiene, actualiza
+  justamente las propiedades que el ajuste no fija. Quitar una entrada local devuelve ese elemento
+  entero al común.
 - **Registro de uso.** `componentUsageOf` responde, para cada componente, qué propuestas lo aplican
   (`frameId` y nombre), y qué propuestas nombran un componente que el sistema ya no declara. El editor
   lo muestra antes de tocar el común; `scene_system` lo expone por MCP. Borrar un componente desata sus

@@ -856,9 +856,12 @@ reach the prototype:
   `invalid_source`. A token inside a style is written `{ "token": "<id>" }` and resolves when the
   artboard renders, so changing a token reaches every proposal that references it while the source
   HTML and its revisions stay untouched. A component is a preset applied by the sealed bridge, never
-  shared markup: an element edit stored on one proposal wins over the preset for the same element,
-  which is how a local adjustment survives a change to the common definition. An entry that names a
-  token the system no longer declares applies nothing for that field instead of guessing a value.
+  shared markup: an element edit stored on one proposal wins over the preset for the style properties
+  it sets and keeps the rest of the preset for that element, which is how a local adjustment survives a
+  change to the common definition while the common definition still updates everything the local edit
+  does not fix. Removing a token strips the references it leaves behind, the way removing a component
+  unbinds its instances. An entry that names a token the system no longer declares applies nothing for
+  that field instead of guessing a value.
 
 ```json
 {

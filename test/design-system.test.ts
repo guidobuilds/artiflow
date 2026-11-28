@@ -287,6 +287,36 @@ test("changing a spacing token reaches the proposals that reference it and drops
   assert.deepEqual(changed.frames[2]?.overrides?.entries[0]?.style, { spacing: { token: "missing" } });
 });
 
+test("a local element edit overrides only the property it sets and keeps the rest of the component preset", () => {
+  const system: DesignSystem = {
+    tokens: [],
+    components: [
+      {
+        id: "cta",
+        name: "Primary button",
+        entries: [{ selector: "#cta", textHint: "", style: { color: "#111111", fontSize: 18, spacing: 6 } }],
+      },
+    ],
+  };
+  let scene = sceneWith(system, [frame("a")]);
+  scene = applyDesignComponent(scene, "a", "cta");
+  scene = patchFrameOverride(addFrameOverride(scene, "a", { selector: "#cta", textHint: "" }), "a", "node:#cta", {
+    style: { color: "#00aa00" },
+  });
+
+  const styleOf = (target: Scene) =>
+    appliedOverridesOf(target.frames[0] as SceneFrame, designLookupOf(target.system))[0]?.style;
+  assert.deepEqual(styleOf(scene), { color: "#00aa00", fontSize: 18, spacing: 6 });
+
+  const changed = updateDesignComponent(scene, "cta", {
+    entries: [{ selector: "#cta", textHint: "", style: { color: "#ff0000", fontSize: 22, spacing: 6 } }],
+  });
+  assert.deepEqual(styleOf(changed), { color: "#00aa00", fontSize: 22, spacing: 6 });
+
+  const literal = patchFrameOverride(changed, "a", "node:#cta", { style: { fontSize: 30 } });
+  assert.deepEqual(styleOf(literal), { color: "#00aa00", fontSize: 30, spacing: 6 });
+});
+
 test("a component preset reaches its instances and a local adjustment survives the common change", () => {
   const system: DesignSystem = {
     tokens: [],

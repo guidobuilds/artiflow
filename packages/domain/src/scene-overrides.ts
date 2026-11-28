@@ -115,6 +115,18 @@ const presetEntriesOf = (frame: Pick<SceneFrame, "overrides">, lookup?: DesignSy
   return [...merged.values()];
 };
 
+const mergeSceneOverrides = (preset: SceneOverride, local: SceneOverride): SceneOverride => {
+  const next: SceneOverride = { key: local.key, selector: local.selector, textHint: local.textHint };
+  const text = local.text ?? preset.text;
+  if (text !== undefined) next.text = text;
+  const style =
+    preset.style === undefined || local.style === undefined
+      ? (local.style ?? preset.style)
+      : { ...preset.style, ...local.style };
+  if (style !== undefined) next.style = style;
+  return next;
+};
+
 export const appliedOverridesOf = (
   frame: Pick<SceneFrame, "source" | "overrides">,
   lookup?: DesignSystemLookup,
@@ -122,7 +134,10 @@ export const appliedOverridesOf = (
   if (frame.overrides === undefined || overridesStatusOf(frame) !== "current") return [];
   const merged = new Map<string, SceneOverride>();
   for (const entry of presetEntriesOf(frame, lookup)) merged.set(entry.key, entry);
-  for (const entry of frame.overrides.entries) merged.set(entry.key, entry);
+  for (const entry of frame.overrides.entries) {
+    const preset = merged.get(entry.key);
+    merged.set(entry.key, preset === undefined ? entry : mergeSceneOverrides(preset, entry));
+  }
   return [...merged.values()].map((entry) => ({
     key: entry.key,
     selector: entry.selector,
