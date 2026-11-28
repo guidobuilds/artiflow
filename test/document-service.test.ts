@@ -928,7 +928,11 @@ test("a canvas draft with no snapshot starts from an empty scene", async () => {
   const opened = await openDraft({ store: seeded.store, storage, artifactId: "c1" });
   assert.equal(opened.ok, true);
   if (!opened.ok) return;
-  assert.deepEqual(opened.value.scene, { formatVersion: SCENE_FORMAT_VERSION, frames: [] });
+  assert.deepEqual(opened.value.scene, {
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [],
+  });
   const applied = await applyOperations({
     store: seeded.store,
     storage,

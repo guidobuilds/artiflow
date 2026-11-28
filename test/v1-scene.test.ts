@@ -50,7 +50,14 @@ const SCENE: Scene = {
 
 const MARKDOWN_TEXT = "# Hello\n";
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
-const restated = () => JSON.parse(canonicalScene(SCENE)) as { frames: Record<string, unknown>[]; nodes: unknown[] };
+const SCENE_V2 = {
+  ...SCENE,
+  formatVersion: 2,
+  pages: [{ id: "page-1", name: "Page 1" }],
+  frames: SCENE.frames.map((frame) => ({ ...frame, page: "page-1" })),
+  ...(SCENE.nodes === undefined ? {} : { nodes: SCENE.nodes.map((node) => ({ ...node, page: "page-1" })) }),
+};
+const restated = () => JSON.parse(canonicalScene(SCENE_V2)) as { frames: Record<string, unknown>[]; nodes: unknown[] };
 
 type ArtifactRow = {
   id: string;
@@ -111,7 +118,7 @@ function seed(): World {
     operations: [],
     objects: new Map(),
   };
-  const canvasBytes = new TextEncoder().encode(canonicalScene(SCENE));
+  const canvasBytes = new TextEncoder().encode(canonicalScene(SCENE_V2));
   const markdownBytes = new TextEncoder().encode(MARKDOWN_TEXT);
   world.objects.set(CANVAS_KEY, canvasBytes);
   world.objects.set(MARKDOWN_KEY, markdownBytes);
@@ -119,7 +126,7 @@ function seed(): World {
     id: "revision-1",
     artifactId: CANVAS,
     revision: 1,
-    formatVersion: SCENE_FORMAT_VERSION,
+    formatVersion: 2,
     seqFrom: 0,
     seqTo: 0,
     sizeBytes: canvasBytes.length,
@@ -398,12 +405,12 @@ test("the outline route answers one entry per frame and the draft it read", asyn
     artifactId: CANVAS,
     revisionId: "revision-1",
     seq: 0,
-    formatVersion: SCENE_FORMAT_VERSION,
+    formatVersion: 2,
     frameCount: 1,
     looseNodeCount: 1,
     frames: [{ id: FRAME, name: "Home", nodeCount: 1, bbox: { x: 40, y: 20, w: 100, h: 60 } }],
-    pageCount: 0,
-    pages: [],
+    pageCount: 1,
+    pages: [{ id: "page-1", name: "Page 1", frameCount: 1, noteCount: 1 }],
     guides: null,
   });
 });
@@ -444,6 +451,7 @@ test("the read route answers exactly one frame when it names one", async () => {
       bbox: { x: 40, y: 20, w: 100, h: 60 },
       nodeCount: 1,
       nodes: frame.nodes,
+      page: "page-1",
     },
   });
   const narrowed = await call(

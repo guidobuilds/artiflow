@@ -23,6 +23,7 @@ import {
   textAt,
   type DocumentStore,
 } from "../domain/documents/service.ts";
+import { sceneUpgradeOf } from "../domain/design-migration.ts";
 import type { DocumentResponse, RevisionListResponse, SavedRevision } from "@artiflow/contracts/document";
 import type { createAuth } from "../auth.ts";
 import {
@@ -97,8 +98,6 @@ async function revisionCount(db: AppDb, artifactId: string): Promise<number> {
     .where(eq(artifactRevisions.artifactId, artifactId));
   return rows[0]?.count ?? 0;
 }
-
-
 
 export type DocGate = { userId: string; row: DocRow };
 
@@ -296,7 +295,12 @@ export function createEditingApp(options: EditingOptions) {
         sha256,
       } satisfies SavedRevision);
     }
-    const opened = await openDraft({ store: documents, storage, artifactId: row.id });
+    const opened = await openDraft({
+      store: documents,
+      storage,
+      artifactId: row.id,
+      upgrade: sceneUpgradeOf({ db: database.db, storage, userId }),
+    });
     if (!opened.ok)
       return opened.kind === "not_found"
         ? c.json({ error: "not_found" }, 404)

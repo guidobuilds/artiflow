@@ -213,9 +213,9 @@ Una escena es el JSON que se guarda como revisión del Diseño. Forma actual (ca
 - Un token referenciado que ya no existe no aplica nada; el campo queda sin valor resuelto.
 - Un `startFrameId` que no está marcado para entrega se rechaza (`invalid_delivery`).
 
-### Formato v2 (lectura, migración y render)
+### Formato v2 (el formato escrito)
 
-El formato escrito hoy sigue siendo v1 (`formatVersion: 1`). El formato v2 ya se lee, se migra y se renderiza, y será el que se escriba cuando el editor y las rutas se muden.
+Todo Diseño se guarda como v2 (`formatVersion: 2`) autocontenido. Un Diseño nuevo nace con su página por defecto y sus artboards llevan el HTML dentro de la escena; un Diseño v1 existente se migra al abrir su borrador, con el mismo CAS, y su Página HTML externa no se borra ni se reescribe. Las revisiones viejas se siguen leyendo como v1.
 
 - `formatVersion: 2` exige `pages` (1–40, ids y nombres válidos): un Diseño nunca queda sin páginas.
 - Un artboard v2 es `{ id, name, x, y, w, h, html, mode }`: `html` es el documento UTF-8 completo (no vacío, hasta 1 MiB por artboard y 8 MiB por escena) y `mode` es `fixed` o `fluid`. No existe `source` en v2: rechazarlo es un error nombrado.
@@ -224,7 +224,7 @@ El formato escrito hoy sigue siendo v1 (`formatVersion: 1`). El formato v2 ya se
 - Un ancla `artboard-point` de un artboard inline identifica la propuesta por `htmlDigest`, no por la revisión de un artifact externo.
 - La entrega manifiesta el `htmlSha256` del HTML inline en lugar del `source`; un frame incluido sin HTML se rechaza con `frame_without_html` y su frame id.
 - `page` sigue siendo opcional en un frame v2: sin `page`, el frame pertenece a la **primera** página. Todo `page` presente debe nombrar una página existente. La migración escribe siempre la página explícita, así que un documento migrado no depende de esa regla.
-- El motor de escena ya opera v2: `add_frame` y `update_frame` aceptan `html` y `mode`, `props.page` mueve un artboard entre páginas, `apply_component` y los overrides usan el `htmlDigest`, `remove_page` rechaza la última página de un v2 (`last_page`) y escribir `html` sobre un documento v1 se rechaza con `legacy_format`. El formato que produce una escritura normal sigue siendo v1.
+- El motor de escena opera v2: `add_frame` y `update_frame` aceptan `html` y `mode`, `props.page` mueve un artboard entre páginas, `apply_component` y los overrides usan el `htmlDigest`, `remove_page` rechaza la última página de un v2 (`last_page`) y escribir `html` sobre un documento v1 se rechaza con `legacy_format`. `replace_scene` v2 persiste sobre un borrador v2, y `artifact_write`/`artifact_commit` guardan un canvas v2 o migran uno v1 con el lector real; si una fuente no se puede leer la migración devuelve un error tipado y no escribe.
 - `scene_read` no entrega el HTML completo por defecto: devuelve `mode`, `htmlSha256` y `htmlBytes`, y el HTML sólo cuando entra en la ventana de lectura o con `includeHtml`. `scene_outline` informa `htmlBytes` por artboard inline.
 - Ya no existe la ruta de refresh de source ni el chip de revisión fijada con «Update to latest revision»: el picker de un artboard inline sirve su HTML desde el borrador y un artboard v1 sigue resolviendo su `source` como lectura heredada.
 

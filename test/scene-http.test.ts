@@ -91,8 +91,9 @@ const label = (id: string, x: number, y: number): Record<string, unknown> => ({
 });
 const sceneOf = (nodes: Record<string, unknown>[]): Scene =>
   ({
-    formatVersion: SCENE_FORMAT_VERSION,
-    frames: [{ id: "f1", name: "Home", x: 40, y: 20, w: 300, h: 200, nodes }],
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [{ id: "f1", name: "Home", x: 40, y: 20, w: 300, h: 200, nodes, page: "page-1" }],
   }) as unknown as Scene;
 
 const PUBLISHED = sceneOf([rect("n1", 10, 10), label("n2", 10, 60)]);
@@ -176,7 +177,7 @@ function routeWorld(options: WorldOptions = {}) {
       id: revisionId,
       revision: 1,
       artifactId: CANVAS_ID,
-      formatVersion: SCENE_FORMAT_VERSION,
+      formatVersion: 2,
       seqFrom: 0,
       seqTo: 0,
       sizeBytes: bytes.length,
@@ -191,8 +192,8 @@ function routeWorld(options: WorldOptions = {}) {
     drafts.set(CANVAS_ID, {
       artifactId: CANVAS_ID,
       seq: options.draft.seq,
-      formatVersion: SCENE_FORMAT_VERSION,
-      state: { formatVersion: SCENE_FORMAT_VERSION, scene: options.draft.scene },
+      formatVersion: 2,
+      state: { formatVersion: 2, scene: options.draft.scene },
       updatedByUserId: null,
       updatedAt: new Date(),
     });
@@ -399,14 +400,18 @@ test("a PUT with the right sequence applies and answers the new sequence", async
 
 const lockedScene = (x: number, locked = true): Scene =>
   ({
-    formatVersion: SCENE_FORMAT_VERSION,
-    frames: [{ id: "f1", name: "Home", x, y: 20, w: 300, h: 200, nodes: [rect("n1", 10, 10)], locked }],
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [{ id: "f1", name: "Home", x, y: 20, w: 300, h: 200, nodes: [rect("n1", 10, 10)], locked, page: "page-1" }],
   }) as unknown as Scene;
 
 test("a canvas save that moves or deletes a locked artboard is refused with frame_locked and writes nothing", async () => {
   const locked = lockedScene(40);
   const world = routeWorld({ draft: { seq: 0, scene: locked } });
-  const refused = [lockedScene(140), { formatVersion: SCENE_FORMAT_VERSION, frames: [] } as unknown as Scene];
+  const refused = [
+    lockedScene(140),
+    { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [] } as unknown as Scene,
+  ];
   for (const scene of refused) {
     const response = await save(world, { scene, expectedSeq: 0 });
     assert.equal(response.status, 409);

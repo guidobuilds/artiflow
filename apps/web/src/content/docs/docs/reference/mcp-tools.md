@@ -238,7 +238,12 @@ characters or carrying control characters), and nothing was opened in its place.
 no target and is ignored. A Page has no artboards and no design pages, so on those kinds a named
 `frame` is reported as a missing artboard and a named `page` is ignored. The web viewer draws a Page
 itself either way, and never as a Design. Continue with `artifact_get` for the
-bytes, `scene_outline` for what the Design holds and `scene_read` for one frame.
+bytes, `scene_outline` for what the Design holds and `scene_read` for one frame. A Design is stored
+as a v2 scene: its artboards carry their HTML inside the scene, so `artifact_get_scene` and the viewer
+draw them without reading another artifact. A new Design starts with one default page, and a v1 Design
+is migrated when its draft is opened; if a pinned source cannot be read the open fails with the named
+reason and nothing is written. `artifact_write` and `artifact_commit` store a v2 canvas as given and
+migrate a v1 one.
 
 | `error`            | `message` (example)       | Meaning                                      |
 | ------------------ | ------------------------- | -------------------------------------------- |

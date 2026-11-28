@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const sceneEnvelopeSchema = z.object({
+export const sceneEnvelopeSchema = z.looseObject({
   formatVersion: z.number().int().positive(),
   frames: z.array(z.record(z.string(), z.unknown())),
 });

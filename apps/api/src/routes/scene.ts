@@ -5,8 +5,10 @@ import { Hono, type Context } from "hono";
 import { diffSceneOperations } from "@artiflow/domain/scene-operations";
 import { rendersScene } from "@artiflow/domain/kinds";
 import {
+  SCENE_FORMAT_VERSION,
   frameSourceOf,
   validateScene,
+  validateSceneV2,
   type Scene,
   type SceneArtboardOverrides,
   type SceneV2,
@@ -40,6 +42,8 @@ import {
 import { artboardDepsOf } from "./artboard-sources.ts";
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
 import { originOf } from "../viewer/artifact.ts";
+import { editorSceneOf, editorTargetOf } from "../viewer/editor-scene.ts";
+import { sceneUpgradeOf } from "../domain/design-migration.ts";
 import { artboardPickPage } from "../viewer/artboard-pick.ts";
 import { designSystemStyleTag } from "../viewer/overrides-bridge-script.ts";
 import {
@@ -77,7 +81,12 @@ export function createSceneApp(options: EditingOptions) {
     if (noCurrent) return noCurrent;
     const notEditor = requireEditor(c, row);
     if (notEditor) return notEditor;
-    const opened = await openDraft({ store, storage, artifactId: row.id });
+    const opened = await openDraft({
+      store,
+      storage,
+      artifactId: row.id,
+      upgrade: sceneUpgradeOf({ db, storage, userId: gate.userId }),
+    });
     if (!opened.ok) return unavailable(c, opened.kind);
     if (opened.value.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     return c.json({
@@ -86,7 +95,7 @@ export function createSceneApp(options: EditingOptions) {
       seq: opened.value.seq,
       publishedSeq: row.publishedSeq,
       revisionId: row.revisionId as string,
-      scene: opened.value.scene,
+      scene: editorSceneOf(opened.value.scene, row.id),
     } satisfies SceneDraftResponse);
   });
 
@@ -110,7 +119,12 @@ export function createSceneApp(options: EditingOptions) {
       return c.json({ error: "expected_seq_invalid" }, 400);
     if (Buffer.byteLength(JSON.stringify(wanted), "utf8") > cap)
       return c.json({ error: "too_large", maxBytes: cap }, 413);
-    const opened = await openDraft({ store, storage, artifactId: row.id });
+    const opened = await openDraft({
+      store,
+      storage,
+      artifactId: row.id,
+      upgrade: sceneUpgradeOf({ db, storage, userId: gate.userId }),
+    });
     if (!opened.ok) return unavailable(c, opened.kind);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
@@ -118,13 +132,15 @@ export function createSceneApp(options: EditingOptions) {
       return c.json({ error: "sequence_required", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
     if (expectedSeq !== current.seq)
       return c.json({ error: "concurrent_edit", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
-    const checked = validateScene(wanted);
+    const view = isRecord(wanted) ? { ...wanted, formatVersion: SCENE_FORMAT_VERSION } : wanted;
+    const checked = validateScene(view);
     if (!checked.ok)
       return c.json(
         { error: "operation_rejected", kind: "validation", reason: checked.reason, path: checked.path },
         409,
       );
-    const operations = diffSceneOperations(current.scene, checked.value);
+    const target = editorTargetOf(checked.value, current.scene);
+    const operations = diffSceneOperations(current.scene, target);
     const unchanged = (): Response =>
       c.json({
         artifactId: row.id,
@@ -177,7 +193,12 @@ export function createSceneApp(options: EditingOptions) {
     if (noCurrent) return noCurrent;
     const notEditor = requireEditor(c, row);
     if (notEditor) return notEditor;
-    const opened = await openDraft({ store, storage, artifactId: row.id });
+    const opened = await openDraft({
+      store,
+      storage,
+      artifactId: row.id,
+      upgrade: sceneUpgradeOf({ db, storage, userId: gate.userId }),
+    });
     if (!opened.ok) return unavailable(c, opened.kind);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
@@ -241,13 +262,18 @@ export function createSceneApp(options: EditingOptions) {
     | { readonly kind: "source_unavailable"; readonly frameId: string; readonly reason: string }
     | { readonly kind: "frame_without_html"; readonly frameId: string }
   > => {
-    const opened = await openDraft({ store, storage, artifactId: row.id });
+    const opened = await openDraft({
+      store,
+      storage,
+      artifactId: row.id,
+      upgrade: sceneUpgradeOf({ db, storage, userId }),
+    });
     if (!opened.ok) {
       if (opened.kind !== "error" || opened.reason !== "draft_state_invalid") return { kind: "unavailable" };
       const stored = await store.readDraft(row.id);
       const state = stored?.state;
       const raw = isRecord(state) && "scene" in state ? state.scene : null;
-      const checked = validateScene(raw);
+      const checked = isRecord(raw) && raw.formatVersion === 2 ? validateSceneV2(raw) : validateScene(raw);
       return { kind: "scene_invalid", reason: checked.ok ? opened.reason : checked.reason };
     }
     const current = opened.value;
