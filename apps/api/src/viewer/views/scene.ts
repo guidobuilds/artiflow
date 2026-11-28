@@ -16,6 +16,8 @@ import {
 } from "@artiflow/domain/scene";
 
 import { isArtboardAnchor } from "@artiflow/domain/comment-anchors";
+import { designLookupOf } from "@artiflow/domain/design-system";
+import { emptyLookup, type DesignSystemLookup } from "@artiflow/domain/design-values";
 import { appliedOverridesOf } from "@artiflow/domain/scene-overrides";
 import { designRequestReference, designRequestStatus, designRequestStatusLabel } from "@artiflow/domain/design-request";
 import { presentsSlides } from "@artiflow/domain/kinds";
@@ -29,7 +31,7 @@ import { artboardControllerScript } from "./artboard-controller.ts";
 import { canvasControllerScript } from "./canvas-controller.ts";
 import { designRequestControllerScript, SCENE_REQUEST_STORAGE_KEY } from "../design-request-controller.ts";
 import { selectionBridgeScript } from "../selection-bridge-script.ts";
-import { overridesBridgeScript } from "../overrides-bridge-script.ts";
+import { designSystemStyleTag, overridesBridgeScript } from "../overrides-bridge-script.ts";
 import { deckControllerScript } from "./deck-controller.ts";
 
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -182,15 +184,24 @@ const ARTBOARD_UNAVAILABLE_TEXT: Record<SceneArtboardUnavailableReason, string> 
 const revisionLabel = (number: number | null, revisionId: string): string =>
   number === null ? revisionId.slice(0, 8) : `v${number}`;
 
-const sourcePageOf = (content: Extract<SceneArtboardContent, { kind: "ready" }>, bridge = "", overrides = ""): string =>
-  Buffer.from(`${withDocumentPolicy(content.html)}${overrides}${bridge}`, "utf8").toString("base64");
+const sourcePageOf = (
+  content: Extract<SceneArtboardContent, { kind: "ready" }>,
+  bridge = "",
+  design = "",
+  overrides = "",
+): string =>
+  Buffer.from(`${withDocumentPolicy(content.html)}${design}${overrides}${bridge}`, "utf8").toString("base64");
 
-const overridesScriptOf = (frame: SceneFrame): string => {
-  const overrides = appliedOverridesOf(frame);
+const overridesScriptOf = (frame: SceneFrame, lookup: DesignSystemLookup): string => {
+  const overrides = appliedOverridesOf(frame, lookup);
   return overrides.length === 0 ? "" : overridesBridgeScript({ overrides });
 };
 
 type ArtboardBridge = { readonly nonce: string; readonly script: string };
+
+type ArtboardDesign = { readonly style: string; readonly lookup: DesignSystemLookup };
+
+const NO_DESIGN: ArtboardDesign = { style: "", lookup: emptyLookup };
 
 const artboardThreadPins = (
   threads: readonly { id: string; anchor?: unknown }[],
@@ -283,6 +294,7 @@ const renderArtboard = (
   view: SceneRenderView,
   boxWidth: number,
   bridge?: ArtboardBridge | undefined,
+  design: ArtboardDesign = NO_DESIGN,
 ): string => {
   const width = artboardWidthOf(frame, source, content, view);
   if (content === undefined || content.kind === "unavailable") {
@@ -295,7 +307,7 @@ const renderArtboard = (
       : source.mode === "fluid"
         ? renderViewportControls(frame, initialViewportOf(frame, source.mode, view), view)
         : `<span class="scene-artboard-bar" role="group" aria-label="Artboard ${escapeAttribute(frame.name)}"><span class="scene-artboard-mode">Fixed ${num(frame.w)}</span>${renderBarActions(frame, view)}</span>`;
-  return `<div class="scene-artboard" style="width:${px(boxWidth)};height:${px(frame.h)}"><iframe class="scene-artboard-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${escapeAttribute(frame.name)}" src="data:text/html;base64,${sourcePageOf(content, bridge?.script ?? "", overridesScriptOf(frame))}" style="width:${num(width)}px;height:100%"></iframe>${bar}</div>`;
+  return `<div class="scene-artboard" style="width:${px(boxWidth)};height:${px(frame.h)}"><iframe class="scene-artboard-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${escapeAttribute(frame.name)}" src="data:text/html;base64,${sourcePageOf(content, bridge?.script ?? "", design.style, overridesScriptOf(frame, design.lookup))}" style="width:${num(width)}px;height:100%"></iframe>${bar}</div>`;
 };
 
 const renderFrame = (
@@ -308,6 +320,7 @@ const renderFrame = (
   view: SceneRenderView = CANVAS_RENDER_VIEW,
   active = false,
   bridge?: ArtboardBridge | undefined,
+  design: ArtboardDesign = NO_DESIGN,
 ): string => {
   const source = frame.source;
   const framed = view.kind !== "canvas";
@@ -327,8 +340,7 @@ const renderFrame = (
   const placed = placement === null ? "" : ` data-frame-x="${num(placement.x)}" data-frame-y="${num(placement.y)}"`;
   const artboardAttribute = source === undefined ? "" : ' data-artboard="true"';
   const activeAttribute = active ? ' data-scene-active="true"' : "";
-  const lock =
-    frame.locked === true && view.kind !== "play" ? '<span class="scene-frame-lock">Locked</span>' : "";
+  const lock = frame.locked === true && view.kind !== "play" ? '<span class="scene-frame-lock">Locked</span>' : "";
   const name =
     view.kind === "play"
       ? ""
@@ -339,7 +351,7 @@ ${name}
 <div class="scene-frame-body${source === undefined ? "" : " scene-artboard-host"}" style="width:${px(boxWidth)};height:${px(frame.h)}">${
     source === undefined
       ? `${frame.nodes.map((node) => renderNode(node, images)).join("")}${pinMarks}`
-      : renderArtboard(frame, source, artboard, view, boxWidth, bridge)
+      : renderArtboard(frame, source, artboard, view, boxWidth, bridge, design)
   }</div>
 </section>`;
 };
@@ -514,6 +526,10 @@ export function renderSceneDocument(
   const orphans = renderOrphans(placement.orphans);
   const pinsOf = (id: string): SceneThreadPin[] => placement.pins.filter((pin) => pin.frameId === id);
   const surface = slides ? null : surfaceLayout(pageFrames, looseNodes);
+  const design: ArtboardDesign = {
+    style: designSystemStyleTag(scene.system),
+    lookup: designLookupOf(scene.system),
+  };
   const surfaceOrigin = surface === null ? NO_OFFSET : surface.origin;
   const artboardOf = (frame: SceneFrame): SceneArtboardContent | undefined => {
     if (frame.source === undefined) return undefined;
@@ -562,7 +578,18 @@ export function renderSceneDocument(
   };
   const slidesOf = pageFrames.map((frame) =>
     slides
-      ? renderFrame(frame, frame.id === selectedId, source, pinsOf(frame.id), null, artboardOf(frame))
+      ? renderFrame(
+          frame,
+          frame.id === selectedId,
+          source,
+          pinsOf(frame.id),
+          null,
+          artboardOf(frame),
+          CANVAS_RENDER_VIEW,
+          false,
+          undefined,
+          design,
+        )
       : renderFrame(
           frame,
           true,
@@ -573,6 +600,7 @@ export function renderSceneDocument(
           renderView,
           framed && frame.id === selectedId,
           bridgeOf(frame),
+          design,
         ),
   );
   const surfaceSize = `data-surface-w="${num(surface === null ? 0 : surface.width)}" data-surface-h="${num(surface === null ? 0 : surface.height)}"`;

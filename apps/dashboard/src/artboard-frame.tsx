@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { createMessageBudget, encodeCommand, parseBridgeMessage } from "@artiflow/domain/html-bridge";
 import type { SceneFrame, TextAlign } from "@artiflow/domain/scene";
+import { designLookupOf, type DesignSystem } from "@artiflow/domain/design-system";
 import {
   SCENE_MAX_OVERRIDES,
   SCENE_MAX_OVERRIDE_TEXT,
@@ -12,22 +13,28 @@ import {
   isEditableTarget,
   isResolvableLocator,
   isSceneOverrideAlign,
-  isSceneOverrideColor,
-  isSceneOverrideFontSize,
-  isSceneOverrideSpacing,
   isSceneOverrideText,
   overridesStatusOf,
   resolvedStyleOf,
+  type ConcreteOverrideStyle,
   type SceneOverride,
   type SceneOverrideStyle,
   type SceneOverrideTarget,
   type SceneVariantId,
 } from "@artiflow/domain/scene-overrides";
+
 import { sceneViewHref } from "@artiflow/domain/scene-link";
 
 import { Button } from "@/components/ui/button.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
 
+import {
+  overrideColorCommit,
+  overrideDraftOf,
+  overrideNumberCommit,
+  overrideShownStylesOf,
+  type NumberField,
+} from "./artboard-override-draft.ts";
 import { fetchArtboardPick, refreshArtboardSource, type ArtboardPick } from "./artboard-source.ts";
 
 const shortRevision = (revisionId: string): string => revisionId.slice(0, 8);
@@ -124,45 +131,32 @@ const colorInputValue = (value: string | undefined): string => {
   return "#111111";
 };
 
-const draftOf = (
-  entry: SceneOverride,
-  variant: SceneVariantId | undefined,
-): { text: string; fontSize: string; spacing: string } => {
-  const style = resolvedStyleOf(entry, variant);
-  return {
-    text: entry.text ?? "",
-    fontSize: String(style.fontSize ?? 16),
-    spacing: String(style.spacing ?? 0),
-  };
-};
-
 function OverrideRow({
   entry,
-  variant,
+  shown,
   disabled,
   onPatch,
   onRemove,
   onEndEdit,
 }: {
   entry: SceneOverride;
-  variant: SceneVariantId | undefined;
+  shown: ConcreteOverrideStyle;
   disabled: boolean;
   onPatch: (patch: { text?: string; style?: SceneOverrideStyle }) => void;
   onRemove: () => void;
   onEndEdit: () => void;
 }) {
-  const style = resolvedStyleOf(entry, variant);
-  const [draft, setDraft] = useState(() => draftOf(entry, variant));
+  const [draft, setDraft] = useState(() => overrideDraftOf(entry, shown));
   const [error, setError] = useState<{ field: OverrideField; message: string } | null>(null);
   useEffect(() => {
     setDraft((current) => ({ ...current, text: entry.text ?? "" }));
   }, [entry.text]);
   useEffect(() => {
-    setDraft((current) => ({ ...current, fontSize: String(style.fontSize ?? 16) }));
-  }, [style.fontSize]);
+    setDraft((current) => ({ ...current, fontSize: String(shown.fontSize ?? 16) }));
+  }, [shown.fontSize]);
   useEffect(() => {
-    setDraft((current) => ({ ...current, spacing: String(style.spacing ?? 0) }));
-  }, [style.spacing]);
+    setDraft((current) => ({ ...current, spacing: String(shown.spacing ?? 0) }));
+  }, [shown.spacing]);
   const fail = (field: OverrideField, message: string) => {
     setError({ field, message });
   };
@@ -188,25 +182,20 @@ function OverrideRow({
     onPatch({ text: draft.text });
     onEndEdit();
   };
-  const commitNumber = (field: "size" | "spacing") => {
-    const raw = (field === "size" ? draft.fontSize : draft.spacing).trim();
-    const value = raw === "" ? Number.NaN : Number(raw);
-    if (field === "size" && !isSceneOverrideFontSize(value)) {
-      fail("size", `Size must be between ${SCENE_OVERRIDE_FONT_SIZE_MIN} and ${SCENE_OVERRIDE_FONT_SIZE_MAX}.`);
-      return;
-    }
-    if (field === "spacing" && !isSceneOverrideSpacing(value)) {
-      fail("spacing", `Spacing must be between 0 and ${SCENE_OVERRIDE_SPACING_MAX}.`);
+  const commitNumber = (field: NumberField) => {
+    const commit = overrideNumberCommit(shown, field, field === "size" ? draft.fontSize : draft.spacing);
+    if (commit.status === "invalid") {
+      fail(field, commit.message);
       return;
     }
     setError(null);
-    onPatch({ style: field === "size" ? { fontSize: value } : { spacing: value } });
+    if (commit.status === "patch") onPatch({ style: commit.style });
   };
   const preview = {
-    color: style.color ?? "#111111",
-    fontSize: `${style.fontSize ?? 16}px`,
-    textAlign: style.align ?? "left",
-    letterSpacing: `${style.spacing ?? 0}px`,
+    color: shown.color ?? "#111111",
+    fontSize: `${shown.fontSize ?? 16}px`,
+    textAlign: shown.align ?? "left",
+    letterSpacing: `${shown.spacing ?? 0}px`,
   } as const;
   return (
     <div className="canvas-override" role="group" aria-label={`Element ${entry.key}`}>
@@ -240,11 +229,12 @@ function OverrideRow({
           type="color"
           aria-label="Element colour"
           disabled={disabled}
-          value={colorInputValue(style.color)}
+          value={colorInputValue(shown.color)}
           onChange={(event) => {
-            if (!isSceneOverrideColor(event.target.value)) return;
+            const patch = overrideColorCommit(shown, event.target.value);
+            if (patch === null) return;
             setError(null);
-            onPatch({ style: { color: event.target.value } });
+            onPatch({ style: patch });
           }}
         />
       </label>
@@ -272,7 +262,7 @@ function OverrideRow({
         <select
           aria-label="Element alignment"
           disabled={disabled}
-          value={style.align ?? "left"}
+          value={shown.align ?? "left"}
           onChange={(event) => {
             const align = event.target.value as TextAlign;
             if (!isSceneOverrideAlign(align)) return;
@@ -426,6 +416,7 @@ function ArtboardPickDialog({
 export function ArtboardOverrideEditor({
   designId,
   frame,
+  system,
   disabled,
   onAdd,
   onPatch,
@@ -435,6 +426,7 @@ export function ArtboardOverrideEditor({
 }: {
   designId: string;
   frame: SceneFrame;
+  system: DesignSystem | undefined;
   disabled: boolean;
   onAdd: (target: SceneOverrideTarget) => void;
   onPatch: (key: string, patch: { text?: string; style?: SceneOverrideStyle }) => void;
@@ -449,6 +441,10 @@ export function ArtboardOverrideEditor({
   const status = overridesStatusOf(frame);
   const entries = frame.overrides?.entries ?? [];
   const variant = frame.overrides?.variant;
+  const lookup = designLookupOf(system);
+  const shownStyles = overrideShownStylesOf(frame, lookup);
+  const shownStyleOf = (entry: SceneOverride): ConcreteOverrideStyle =>
+    shownStyles.get(entry.key) ?? resolvedStyleOf(entry, variant, lookup);
   const target = { selector, textHint: hint };
   const filled = isEditableTarget(target);
   const resolvable = filled && isResolvableLocator(target);
@@ -505,7 +501,7 @@ export function ArtboardOverrideEditor({
         <OverrideRow
           key={entry.key}
           entry={entry}
-          variant={variant}
+          shown={shownStyleOf(entry)}
           disabled={disabled}
           onPatch={(patch) => onPatch(entry.key, patch)}
           onRemove={() => onRemove(entry.key)}
@@ -552,7 +548,9 @@ export function ArtboardOverrideEditor({
       </div>
       <p className="canvas-override-note">
         Text, colour, size, alignment and spacing are editable here. Any other property is not editable, and an element
-        the artboard no longer has stays stored without guessing which element it meant.
+        the artboard no longer has stays stored without guessing which element it meant. A value that comes from a
+        design-system token or component shows what applies there; confirming it unchanged keeps the shared definition,
+        so changing the token or the component still reaches this element.
       </p>
       {picking ? (
         <ArtboardPickDialog designId={designId} frameId={frame.id} onPick={add} onClose={() => setPicking(false)} />

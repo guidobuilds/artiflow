@@ -1,3 +1,4 @@
+import { designSystemCss, type DesignSystem } from "@artiflow/domain/design-system";
 import {
   SCENE_MAX_OVERRIDE_TEXT,
   SCENE_OVERRIDE_COLOR_MAX,
@@ -12,6 +13,11 @@ export type OverridesBridgeOptions = {
 };
 
 const literal = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
+
+export function designSystemStyleTag(system: DesignSystem | undefined): string {
+  const css = designSystemCss(system);
+  return css === "" ? "" : `<style data-artiflow-design-system="">${css}</style>`;
+}
 
 export function overridesBridgeScript({ overrides }: OverridesBridgeOptions): string {
   return `<script data-artiflow-overrides="">

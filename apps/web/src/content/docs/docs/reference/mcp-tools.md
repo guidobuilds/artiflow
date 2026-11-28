@@ -1,11 +1,11 @@
 ---
 title: MCP tool reference
-description: All twenty-six Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All twenty-seven Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 sidebar:
   order: 8
 ---
 
-Artiflow registers **twenty-six** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **twenty-seven** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
@@ -32,10 +32,10 @@ Every call is re-authorized inside the tool, so a transport that accepted the to
 word: a token without a subject is refused with `invalid_token`, and a token missing the scope the
 tool needs is refused with `insufficient_scope` naming that scope.
 
-| Scope             | Tools                                                                                                                                                                                             |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `artifacts:write` | the fifteen mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, scene and asset write                                                                |
-| `artifacts:read`  | `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `scene_outline` and `scene_read` |
+| Scope             | Tools                                                                                                                                                                                                          |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `artifacts:write` | the fifteen mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, scene and asset write                                                                             |
+| `artifacts:read`  | `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `scene_outline`, `scene_system`, `scene_read` |
 
 The token's subject **is** the owner. No tool accepts an owner or user id, and every artifact,
 upload and comment is resolved inside that owner's scope; a foreign row reads as `not_found`
@@ -69,7 +69,7 @@ A refusal is still a tool result, with `isError: true` and a JSON body of the fo
 never reach the handler: the protocol layer answers a JSON-RPC error instead, so a typed error is
 always about an argument the schema accepts but the operation rejects.
 
-## The twenty-six tools
+## The twenty-seven tools
 
 | Tool                         | Scope             | What it does                                                           |
 | ---------------------------- | ----------------- | ---------------------------------------------------------------------- |
@@ -96,6 +96,7 @@ always about an argument the schema accepts but the operation rejects.
 | `document_apply`             | `artifacts:write` | Apply an atomic batch of typed document operations                     |
 | `document_publish`           | `artifacts:write` | Freeze the draft as the published revision                             |
 | `scene_outline`              | `artifacts:read`  | Outline a canvas scene as one entry per frame and the loose-node count |
+| `scene_system`               | `artifacts:read`  | Read the design system: tokens, components and where each is used      |
 | `scene_read`                 | `artifacts:read`  | Read one frame, or the loose canvas nodes when `frameId` is omitted    |
 | `scene_apply`                | `artifacts:write` | Apply an atomic batch of scene operations                              |
 | `asset_upload`               | `artifacts:write` | Attach one raster image, stored once by its digest                     |
@@ -743,6 +744,41 @@ JSON; a wider request refuses with `too_large` / `read_window_exceeds_the_node_c
 (`{ maxNodes, requestedNodes }`) or `read_window_exceeds_the_byte_cap` (`{ maxBytes, observedBytes }`)
 instead of truncating. An absent frame id is `unknown_frame` / `frame_not_in_scene`.
 
+### `scene_system` — tokens and reusable components
+
+Input `{ artifactId }`. Answers the Design's shared system, and who uses it, so a change to the common
+definition can be judged before it is made:
+
+```json
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "revisionId": "0b7d9c31-2a4e-4d6f-8a19-3c5e7f2b1d84",
+  "seq": 4,
+  "formatVersion": 1,
+  "tokens": [{ "id": "primary", "kind": "color", "name": "Primary", "value": "#ff6a2b" }],
+  "css": ":root{--af-color-primary:#ff6a2b}",
+  "components": [
+    {
+      "id": "card",
+      "name": "Card",
+      "entries": [{ "selector": "#card-title", "textHint": "", "style": { "color": { "token": "primary" } } }],
+      "usedBy": [{ "frameId": "checkout", "frameName": "Checkout" }]
+    }
+  ],
+  "dangling": []
+}
+```
+
+`kind` is `color`, `font-size` or `spacing`, and each value keeps the range every element override
+already has: a colour the bridge accepts, a font size from 6 to 200, a spacing from 0 to 96. `css` is
+the declaration the sealed bridge injects in every artboard of the Design, so a source page that opts
+into `var(--af-color-primary)` follows the system; a page that does not is styled only where a component
+or an element override names a token. `usedBy` is the usage registry: the artboards of this scene that
+bound each component, by `frameId` and name. `dangling` lists artboards that name a component the system
+no longer declares; they render as if it applied nothing. A Design with no system answers `tokens: []`,
+`components: []`, `dangling: []` and `css: ""`, and any artifact kind that is not a canvas refuses with
+`wrong_kind`.
+
 ### `scene_apply` — one atomic batch of operations
 
 | Field            | Type    | Required | Rules                                       |
@@ -773,6 +809,9 @@ Each operation is one of:
 | `update_page`         | `id`, and `props` with `name`                                                           |
 | `remove_page`         | `id`; refuses with `page_not_empty` while a frame or note still belongs to it           |
 | `reorder_page`        | `id`, and `index` in the page order (`0` is first)                                      |
+| `set_system`          | `system` with `tokens` and `components`, or `null` to remove it                         |
+| `apply_component`     | `frameId` of an artboard, and `componentId` of a component the scene declares           |
+| `remove_component`    | `frameId`, and the `componentId` to unbind from that artboard                           |
 | `replace_scene`       | `scene`: the escape hatch that replaces the whole scene                                 |
 
 Node types and their extra fields are `rect` (`fill`, optional `radius`), `text` (`text`, optional
@@ -807,6 +846,22 @@ reach the prototype:
 - The scene takes an optional `guides` spec: `kind` (`columns`, `rows` or `grid`), `count` (1–24),
   optional `gutter`, `margin` and `color`. Guides are an overlay for the viewer only; they never
   change node geometry and never appear in Focus, Play or an export.
+- The Design carries an optional **design system**: `tokens` (at most 60) and `components` (at most
+  24). A token is `{ id, kind, name, value }` with `kind` `color`, `font-size` or `spacing`, a slug id
+  and a value inside the range element overrides already allow, so no arbitrary CSS and no URL ever
+  enters the bridge. A component is `{ id, name, entries }` with at most 20 entries, each an element
+  locator (`selector` or `textHint`) and the same style fields an override carries. `set_system`
+  replaces the whole system or removes it with `null`, `apply_component` binds one component to an
+  artboard frame and `remove_component` unbinds it; a frame that is not an artboard refuses with
+  `invalid_source`. A token inside a style is written `{ "token": "<id>" }` and resolves when the
+  artboard renders, so changing a token reaches every proposal that references it while the source
+  HTML and its revisions stay untouched. A component is a preset applied by the sealed bridge, never
+  shared markup: an element edit stored on one proposal wins over the preset for the style properties
+  it sets and keeps the rest of the preset for that element, which is how a local adjustment survives a
+  change to the common definition while the common definition still updates everything the local edit
+  does not fix. Removing a token strips the references it leaves behind, the way removing a component
+  unbinds its instances. An entry that names a token the system no longer declares applies nothing for
+  that field instead of guessing a value.
 
 ```json
 {
@@ -951,6 +1006,10 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | Document snapshot                         | every 100 pending operations or ten minutes; `document_publish` forces one |
 | One `scene_read` window                   | 200 nodes or 65,536 bytes of frame or canvas JSON                          |
 | Operations per `scene_apply` call         | 50                                                                         |
+| Tokens per design system                  | 60                                                                         |
+| Components per design system              | 24                                                                         |
+| Element presets per component             | 20                                                                         |
+| Components bound to one artboard          | 8                                                                          |
 | One `asset_upload` payload                | 1,569,792 raw bytes (2,093,056 base64 characters)                          |
 | Comment body / quote                      | 4000 / 2000 Unicode characters                                             |
 | MCP request body                          | 2 MiB                                                                      |

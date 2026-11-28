@@ -110,6 +110,7 @@ test("only the eleven read tools declare readOnlyHint", async () => {
     "document_read",
     "scene_outline",
     "scene_read",
+    "scene_system",
   ]);
   const others = tools.filter((tool) => !readOnly.includes(tool.name)).map((tool) => tool.name);
   assert.equal(others.length, 15, "the registry holds twenty-six tools: eleven reads and fifteen writers");

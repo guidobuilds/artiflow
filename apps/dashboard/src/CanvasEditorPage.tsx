@@ -15,6 +15,7 @@ import { Menu, MenuHead, MenuItem, MenuSeparator } from "@/components/ui/menu.ts
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import DeleteModal from "./DeleteModal.tsx";
+import { DesignSystemPanel } from "./design-system-panel.tsx";
 import { ArtboardCard, ArtboardOverrideEditor, ArtboardUpdateAction } from "./artboard-frame.tsx";
 import ShareModal from "./ShareModal.tsx";
 import { invalidateLibrary, libraryOwnedQuery } from "./query/library.ts";
@@ -243,6 +244,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const [activePage, setActivePage] = useState<string | null>(null);
   const [guidesVisible, setGuidesVisible] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [systemOpen, setSystemOpen] = useState(false);
   const [panel, setPanel] = useState<"share" | "delete" | null>(null);
   const client = useQueryClient();
   const detail = useQuery({
@@ -1159,6 +1161,14 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                 : `Published · v${revisionNumber}`}
           </span>
         )}
+        <button
+          type="button"
+          className="canvas-topbar-share"
+          aria-expanded={systemOpen}
+          onClick={() => setSystemOpen((open) => !open)}
+        >
+          Design system
+        </button>
         {owned ? (
           <button type="button" className="canvas-topbar-share" onClick={() => setPanel("share")}>
             Share
@@ -1338,10 +1348,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                     style={{ width: layout.width, height: layout.height }}
                   >
                     {guideLines(scene.guides, { w: layout.width, h: layout.height }).map((line, index) => (
-                      <span
-                        key={index}
-                        style={{ left: line.x, top: line.y, width: line.w, height: line.h }}
-                      />
+                      <span key={index} style={{ left: line.x, top: line.y, width: line.w, height: line.h }} />
                     ))}
                   </div>
                 ) : null}
@@ -1423,12 +1430,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                           </span>
                         </button>
                         {entry.source === undefined ? null : (
-                          <ArtboardUpdateAction
-                            designId={initial.artifactId}
-                            frame={entry}
-                            disabled={readOnly}
-
-                          />
+                          <ArtboardUpdateAction designId={initial.artifactId} frame={entry} disabled={readOnly} />
                         )}
                         {current ? (
                           <div role="group" aria-label="Layers" className="canvas-layers-list">
@@ -1501,6 +1503,15 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
             <IconAction icon="max" label="Fit surface" aria-pressed={fitted} onClick={() => setFitted(true)} />
           </div>
           {helpOpen ? <ShortcutsPanel onClose={() => setHelpOpen(false)} /> : null}
+          {systemOpen ? (
+            <DesignSystemPanel
+              scene={scene}
+              frame={frame}
+              disabled={readOnly}
+              onChange={commitOverrides}
+              onClose={() => setSystemOpen(false)}
+            />
+          ) : null}
           <button
             type="button"
             className="canvas-help"
@@ -1526,6 +1537,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
           <ArtboardOverrideEditor
             designId={initial.artifactId}
             frame={frame}
+            system={scene.system}
             disabled={readOnly}
             onAdd={(target) =>
               commitOverrides(addFrameOverride(session.current?.state.scene ?? scene, frame.id, target))
@@ -1533,7 +1545,9 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
             onPatch={(key, patch) =>
               commitOverrides(patchFrameOverride(session.current?.state.scene ?? scene, frame.id, key, patch))
             }
-            onRemove={(key) => commitOverrides(removeFrameOverride(session.current?.state.scene ?? scene, frame.id, key))}
+            onRemove={(key) =>
+              commitOverrides(removeFrameOverride(session.current?.state.scene ?? scene, frame.id, key))
+            }
             onVariant={(variant) =>
               commitOverrides(setFrameVariant(session.current?.state.scene ?? scene, frame.id, variant))
             }

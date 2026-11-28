@@ -22,6 +22,8 @@
     "./scene-link": "./src/scene-link.ts",
     "./scene-operations": "./src/scene-operations.ts",
     "./scene-overrides": "./src/scene-overrides.ts",
+    "./design-system": "./src/design-system.ts",
+    "./design-values": "./src/design-values.ts",
     "./design-bridge": "./src/design-bridge.ts",
     "./design-request": "./src/design-request.ts",
     "./artifact-link": "./src/artifact-link.ts",

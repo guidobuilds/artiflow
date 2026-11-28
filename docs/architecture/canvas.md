@@ -316,7 +316,7 @@ leer el source ve el estado no disponible, sin referencia.
 Un Diseño acumula revisiones inmutables; la persona necesita poder recorrerlas sin tocar la actual.
 
 - **Abrir una revisión.** `GET /artifact/:id?revision=<revisionId>` resuelve la revisión contra el
-  artifact *y* contra el acceso vigente (`readableArtifactPredicate`). Una revisión inexistente, de
+  artifact _y_ contra el acceso vigente (`readableArtifactPredicate`). Una revisión inexistente, de
   otro artifact o de un Diseño que ya no se puede leer responde 404: nunca se cae a la última
   publicación. La página se sella con el número y la fecha de esa revisión, avisa cuál es la última y
   no monta el sondeo de refresco, así que no cambia si alguien publica mientras se lee. **Una
@@ -464,6 +464,62 @@ por byte.
   completa y el servidor la diferencia en `update_frame` con `props.overrides`, con el mismo
   `baseSeq`. Un conflicto de `baseSeq` conserva el trabajo local y lo informa como conflicto. Los
   overrides entran en las instantáneas de deshacer junto con el resto de la escena.
+
+### 2.14 Tokens, componentes y sistema compartido
+
+Un Diseño puede llevar un **sistema de diseño** junto a la escena: tokens y componentes con nombre. El
+sistema vive en la escena, no en otra tabla, así que entra en la misma escritura por operaciones, en
+las instantáneas de revisión, en el deshacer y en la misma comprobación de permisos que editar un
+artboard. Un Diseño sin sistema no cambia ni un byte: la clave no existe y la serialización canónica
+sigue siendo la de siempre.
+
+- **Tokens.** Un token es `{ id, kind, name, value }` con `kind` `color`, `font-size` o `spacing` y un
+  valor con los mismos límites que un override de elemento (color que el puente acepta, tamaño de 6 a
+  200, espaciado de 0 a 96). No hay CSS arbitrario, ni `url()`, ni red: lo que no valida se rechaza
+  con `invalid_system` y la ruta exacta. Un diseño admite hasta 60 tokens.
+- **Cómo llegan al artboard.** El puente sellado agrega dos cosas al documento que ya inyecta:
+  declara los tokens como variables CSS en `:root` (por ejemplo `--af-color-primary:#ff6a2b`) para
+  que una página que opte por usarlas siga al sistema, y recibe cada estilo con sus referencias a
+  tokens ya resueltas. Una parte del HTML de origen que no menciona la variable no cambia porque
+  exista el token; sólo cambia cuando un override o un componente nombra el token. El HTML de origen y
+  sus revisiones nunca se reescriben.
+- **Referencia a un token.** Dentro de un estilo, un valor puede ser literal (`#ff6a2b`, `18`, `4`) o
+  `{ "token": "primary" }`. La escena guarda la referencia, no el valor: cambiar el token alcanza a
+  todas las propuestas que lo nombran, sin tocarlas una por una. El editor de elementos muestra el
+  valor ya resuelto —el que aplica el artboard— y confirmar el campo sin cambiarlo conserva la
+  referencia: sólo un valor literal distinto la reemplaza. Un token que ya no existe no aplica nada
+  para ese campo; no se adivina un valor. Borrar un token quita las referencias que deja, igual que
+  borrar un componente desata sus instancias, y `danglingTokenRefsOf` informa las que una escena
+  guardada todavía nombre, tanto en las propuestas como en las entradas de un componente.
+- **Componentes.** Un componente es un preset con nombre: hasta 20 entradas, cada una con un
+  localizador (`#hero`, `[data-block="hero"]` o el texto del elemento) y los mismos campos de estilo
+  que un override. Se aplica a un artboard atando su id en el frame, con lo que hereda la regla de
+  revisión de `source` y el estado obsoleto que ya tenían los overrides. Un componente **no es markup
+  compartido**: el puente lo aplica dentro de cada artboard que lo nombra. Sin reescribir el HTML no
+  hay otra forma honesta de compartir la pieza, y esta es explícita.
+- **Propagación y ajuste local.** Los overrides efectivos de un frame son los de sus componentes, en el
+  orden en que se ataron, y encima las entradas locales del frame. Una entrada local del mismo
+  elemento gana **propiedad por propiedad**: el ajuste local pisa sólo el text y los campos de estilo
+  que fija, y el resto de la entrada del componente sigue aplicándose. Eso define el contrato: cambiar
+  el componente común actualiza toda instancia sin ajuste local y, en una que lo tiene, actualiza
+  justamente las propiedades que el ajuste no fija. Quitar una entrada local devuelve ese elemento
+  entero al común.
+- **Registro de uso.** `componentUsageOf` responde, para cada componente, qué propuestas lo aplican
+  (`frameId` y nombre), y qué propuestas nombran un componente que el sistema ya no declara. El editor
+  lo muestra antes de tocar el común; `scene_system` lo expone por MCP. Borrar un componente desata sus
+  instancias en la misma operación, así que no quedan referencias colgadas por ese camino.
+- **Sistema vacío, sistema elegido.** El sistema es opcional. Un Diseño se crea desde el agente por MCP
+  —se sube el HTML de origen con `artifact_start_upload` / `artifact_commit` y la escena nace vacía—,
+  así que el sistema inicial único (`STARTER_DESIGN_SYSTEM`: un token de cada tipo, ningún componente)
+  se ofrece en el editor la primera vez que se abre el panel del Diseño recién creado, nunca antes de
+  que exista: no hay una pantalla previa de creación en el dashboard que lo ofrezca. No hay catálogo de temas. Un sistema sin tokens ni componentes se guarda
+  como ausencia, para no cambiar los bytes de un diseño que no lo usa.
+- **Permisos.** Editar el sistema es editar el Diseño: pasa por el mismo `PUT /scene` que exige
+  `canEdit`, y por el mismo `scene_apply` que exige el scope de escritura. Un lector recibe `forbidden`
+  y no se escribe nada; su panel de sistema abre en sólo lectura.
+- **Compatibilidad.** Canvas, Focus, Play, páginas, notas, guías, bloqueo, revisiones, enlaces fijos,
+  deck, HTML, Markdown y MCP Apps siguen usando el mismo render: el sistema sólo agrega la declaración
+  inerte de variables y estilos ya resueltos en el artboard.
 
 ## 3. Modelo actual y arquitectura actual
 
