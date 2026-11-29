@@ -212,6 +212,38 @@ export class FakeElement {
   getBoundingClientRect(): FakeRect {
     return this.rect;
   }
+
+  get parentNode(): FakeElement | null {
+    return this.parentElement;
+  }
+
+  appendChild(child: FakeElement): FakeElement {
+    return this.insertBefore(child, null);
+  }
+
+  insertBefore(child: FakeElement, reference: FakeElement | null): FakeElement {
+    const owner = child.parentElement;
+    if (owner !== null) {
+      const at = owner.children.indexOf(child);
+      if (at >= 0) owner.children.splice(at, 1);
+    }
+    const index = reference === null ? -1 : this.children.indexOf(reference);
+    if (index < 0) this.children.push(child);
+    else this.children.splice(index, 0, child);
+    child.parentElement = this;
+    return child;
+  }
+
+  removeChild(child: FakeElement): FakeElement {
+    const at = this.children.indexOf(child);
+    if (at >= 0) this.children.splice(at, 1);
+    child.parentElement = null;
+    return child;
+  }
+
+  remove(): void {
+    this.parentElement?.removeChild(this);
+  }
 }
 
 export type FakeFrame = {
@@ -278,6 +310,7 @@ export function createFakeFrame(spec: FakeSpec): FakeFrame {
   const documentObject: Record<string, unknown> = {
     readyState: "complete",
     documentElement: root,
+    createElement: (tag: string) => new FakeElement({ tag }),
     addEventListener: (type: string, handler: Listener) => {
       const handlers = documentListeners.get(type) ?? [];
       handlers.push(handler);

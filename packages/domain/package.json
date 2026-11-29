@@ -15,6 +15,7 @@
     "./html-bridge": "./src/html-bridge.ts",
     "./interior-protocol": "./src/interior-protocol.ts",
     "./interior-bridge": "./src/interior-bridge.ts",
+  "./interior-insert": "./src/interior-insert.ts",
     "./interior-edit": "./src/interior-edit.ts",
     "./interior-text": "./src/interior-text.ts",
     "./interior-appearance": "./src/interior-appearance.ts",
