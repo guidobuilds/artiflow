@@ -515,6 +515,12 @@ type DeclarationParts = {
   readonly trail: string;
 };
 
+const trimTrailingWhitespace = (text: string): string => {
+  let end = text.length;
+  while (end > 0 && isWhitespace(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+};
+
 const parseDeclaration = (part: string): DeclarationParts | null => {
   let index = 0;
   while (isWhitespace(part[index])) index += 1;
@@ -530,7 +536,7 @@ const parseDeclaration = (part: string): DeclarationParts | null => {
   while (isWhitespace(part[index])) index += 1;
   const separator = part.slice(separatorStart, index);
   const rest = part.slice(index);
-  const value = rest.replace(/\s+$/, "");
+  const value = trimTrailingWhitespace(rest);
   return { lead, name, separator, value, trail: rest.slice(value.length) };
 };
 
