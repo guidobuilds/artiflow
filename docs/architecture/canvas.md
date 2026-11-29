@@ -1914,6 +1914,71 @@ montaje del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (selección, pedid
 reenvío del parche), `apps/dashboard/src/interior-selection.ts` (composición del documento y
 validación de respuestas).
 
+### 16.7 Inserción de piezas en el interior
+
+Estado: inserción sobre el elemento seleccionado de un artboard v2, en modo edición. No cambia
+ningún formato público y **no** persiste nada nuevo.
+
+**Las cinco herramientas.** Una segunda pill flotante, `canvas-insert-toolbar`, aparece con la
+selección y ofrece texto, envolver en stack, envolver en grid, rectángulo contenedor y enlace sobre
+la selección. Comparte el markup y los estilos de la pill de acciones (`canvas-interior-quickbar`,
+`canvas-interior-action`): misma caja, mismos botones, misma escala por `--canvas-interior-inverse`.
+Lo único que agrega son tres reglas en `globals.css` (borde de acento, estado ocupado y el color del
+botón de enlace). No hay barra global nueva.
+
+**Dónde se ancla y por qué respeta el flujo.** El ancla es la selección actual, que es lo que deja
+un click en el canvas. La pieza se ubica en `before`, `after` o `into` según el rol del ancla tal
+como lo derivó el snapshot (§16.1): con un contenedor (`row` o `column`) el destino es `into`, así
+que la pieza entra como hijo de flujo del flex o grid que ya está ahí y el layout la acomoda; con
+cualquier otra hoja el destino es `after`. Ninguna pieza escribe `position`, `top` ni `left`: nada
+se saca del flujo, y por eso insertar dentro de un contenedor existente es un drop-in y no una capa
+flotante. `stack`, `grid` y `link` envuelven el ancla en el lugar: el contenedor nuevo toma el lugar
+del ancla y el ancla pasa a ser su único hijo, que es lo que hace que la selección quede dentro de
+lo que se acaba de crear.
+
+**Estilos por defecto.** Salen de `INTERIOR_INSERT_PIECES`, una tabla cerrada por tipo: el texto
+usa `margin`, `font-size`, `line-height` y `color`; el stack usa `display: flex`,
+`flex-direction: column` y `gap`; el grid usa `display: grid` y una plantilla de dos columnas; el
+rectángulo usa ancho, alto, `background-color` y `border-radius`; el enlace usa `href="#"` local más
+color y subrayado. Son declaraciones inline, del mismo tipo que la apariencia de §16.6 ya escribe,
+así que el panel de apariencia las puede leer y editar sin traducción.
+
+**El comando.** `artboard:insert {requestId, kind, anchorNodeId, position}` viaja con el mismo canal,
+la misma versión, el mismo nonce y el mismo `requestId` que el resto del protocolo, y el frame
+responde `artboard:insert:result {requestId, kind, nodeId, digest}` con el camino de la pieza nueva
+y el digest del documento después de la mutación. Un `kind` o un `position` fuera del contrato
+responde `artboard:error` con `unsupported`; un ancla que no es un camino de índices o que no existe
+responde `out-of-frame`. En los dos casos el DOM queda como estaba: la validación corre antes de
+tocar nada, y el camino de la pieza se vuelve a resolver después de insertar, así que un resultado
+que no se puede ubicar se reporta como error en lugar de mentir con un id inventado.
+
+**El tercer cuerpo del puente.** El puente de lectura está duplicado byte a byte en el visor y lo
+ancla un test de paridad, así que la inserción viaja por un cuerpo propio
+(`interiorInsertBridgeBody`) que el editor compone a continuación de los otros dos, con los mismos
+literales de canal, versión y nonce. Los tipos de mensaje son disjuntos: el cuerpo de inserción
+ignora `artboard:snapshot` y `artboard:patch`, y los otros dos ignoran `artboard:insert`. El digest
+que devuelve se calcula con el mismo algoritmo que el puente de lectura, copiado a propósito en vez
+de compartido, y un test corre los dos cuerpos sobre el mismo DOM falso y compara el digest del
+snapshot con el de la respuesta: si los algoritmos se separan, ese test falla.
+
+**La pieza nueva queda seleccionada.** El camino de un nodo se desplaza al insertar, así que el
+editor no adivina: toma el `nodeId` de la respuesta, vuelve a pedir `artboard:snapshot` y deriva la
+selección del snapshot (`interiorInsertedSelectionOf`, con el mismo `id`, `ancestors`, `tag` y `box`
+que produce el hit-test). Así se reusa la selección de §16.4 sin abrir un camino paralelo, y el
+outline, los handles y la quick-bar siguen a la pieza nueva sin código nuevo.
+
+**Persistencia: la misma estrategia.** Igual que §16.6, este corte no persiste el outline completo.
+La inserción vive en el DOM del frame mientras el preview está montado, la escena sigue siendo la
+fuente de verdad de los nodos del lienzo, y el digest es la única marca de que el frame cambió.
+Convertir piezas en overrides de la escena —con la re-serialización estable de §16.2— queda para el
+corte de persistencia, que es el mismo que ya espera la apariencia.
+
+Piezas: `packages/domain/src/interior-insert.ts` (tipos, tabla de piezas, validación, cuerpo del
+tercer puente), `apps/dashboard/src/interior-selection.ts` (acciones, posición por rol, geometría de
+la pill, lectura del snapshot), `apps/dashboard/src/interior-insert-toolbar.tsx` (la pill),
+`apps/dashboard/src/artboard-frame.tsx` (canal `insert`),
+`apps/dashboard/src/CanvasEditorPage.tsx` (ancla, pedido y selección de la pieza nueva).
+
 ## 17. Glosario
 
 - **Artefacto** — el objeto con dueño. Tiene un tipo y una revisión publicada.
