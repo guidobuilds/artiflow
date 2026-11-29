@@ -259,7 +259,7 @@ export type FakeFrame = {
   selection: FakeSelection;
   setCommandState: (name: string, on: boolean) => void;
   setCommandValue: (name: string, value: string) => void;
-  emitDocument: (type: string) => void;
+  emitDocument: (type: string, event?: Record<string, unknown>) => void;
   select: (container: unknown, start: number, end: number) => void;
 };
 
@@ -346,8 +346,8 @@ export function createFakeFrame(spec: FakeSpec): FakeFrame {
     if (found === undefined) throw new Error(`no fake element with id ${id}`);
     return found;
   };
-  const emitDocument = (type: string): void => {
-    for (const handler of documentListeners.get(type) ?? []) handler({});
+  const emitDocument = (type: string, event: Record<string, unknown> = {}): void => {
+    for (const handler of documentListeners.get(type) ?? []) handler(event);
   };
   const select = (container: unknown, start: number, end: number): void => {
     const range = new FakeRange();

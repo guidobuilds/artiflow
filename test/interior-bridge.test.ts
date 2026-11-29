@@ -348,3 +348,20 @@ test("a null style value removes the declaration and an empty style attribute di
   const paragraph = frame.root.children[0]?.children[1]?.children[0]?.children[0];
   assert.equal(paragraph?.getAttribute("style"), null);
 });
+
+test("escape inside the artboard is forwarded to the editor on the nonce channel", () => {
+  const frame = frameWithBridge();
+  frame.emitDocument("keydown", { key: "Escape" });
+  const forwarded = repliesOf(frame, "artboard:escape");
+  assert.equal(forwarded.length, 1);
+  assert.equal(forwarded[0]?.nonce, nonce);
+  assert.equal(forwarded[0]?.channel, INTERIOR_CHANNEL);
+});
+
+test("escape the artboard already handled, other keys and composition are not forwarded", () => {
+  const frame = frameWithBridge();
+  frame.emitDocument("keydown", { key: "Escape", defaultPrevented: true });
+  frame.emitDocument("keydown", { key: "Escape", isComposing: true });
+  frame.emitDocument("keydown", { key: "Enter" });
+  assert.equal(repliesOf(frame, "artboard:escape").length, 0);
+});

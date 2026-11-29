@@ -80,3 +80,19 @@ test("other keys and escape during composition are ignored", () => {
   assert.equal(stack.handleKey(keyEvent("Escape", true).event), false);
   assert.equal(closed, 0);
 });
+
+test("an open modal dialog blocks the stack until it closes", () => {
+  const stack = createDismissStack();
+  const closed: string[] = [];
+  stack.register(DISMISS_LEVEL.selection, () => closed.push("selection"));
+  const release = stack.block();
+  const { event, seen } = keyEvent("Escape");
+  assert.equal(stack.handleKey(event), false);
+  assert.equal(stack.dismissTop(), false);
+  assert.equal(seen.prevented, false, "the dialog keeps its own Escape");
+  release();
+  release();
+  assert.equal(stack.blocked(), false, "releasing twice does not unbalance the count");
+  stack.dismissTop();
+  assert.deepEqual(closed, ["selection"]);
+});

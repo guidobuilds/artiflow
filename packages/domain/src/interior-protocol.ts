@@ -180,6 +180,7 @@ export type InteriorCommand =
 
 export type InteriorReply =
   | { readonly type: "artboard:ready"; readonly requestId: string }
+  | { readonly type: "artboard:escape"; readonly requestId: string }
   | { readonly type: "artboard:snapshot:result"; readonly requestId: string; readonly snapshot: InteriorSnapshot }
   | {
       readonly type: "artboard:hit-test:result";
@@ -668,6 +669,7 @@ export const interiorReplyIsValid = (raw: unknown): boolean => {
   if (!validRequestId(raw.requestId)) return false;
   switch (raw.type) {
     case "artboard:ready":
+    case "artboard:escape":
       return true;
     case "artboard:snapshot:result":
       return interiorSnapshotIsValid(raw.snapshot);

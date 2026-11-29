@@ -16,6 +16,8 @@ import {
 
 import { cn } from "@/lib/utils.ts";
 import { Icon, type IconName } from "@/components/ui/icon.tsx";
+import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
+import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 
 type MenuContextValue = { close: () => void };
 
@@ -89,6 +91,15 @@ export function Menu({
       ?.focus({ preventScroll: true });
   };
 
+  useDismissLayer(
+    open,
+    () => {
+      setOpen(false);
+      returnFocusToTrigger();
+    },
+    DISMISS_LEVEL.popover,
+  );
+
   let triggerElement: ReactNode = trigger;
   if (isValidElement<MenuTriggerProps>(trigger)) {
     const original = trigger.props.onClick;
@@ -107,12 +118,6 @@ export function Menu({
       ref={wrapRef}
       className={cn("relative inline-flex", wrapClassName)}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && open) {
-          event.stopPropagation();
-          setOpen(false);
-          returnFocusToTrigger();
-          return;
-        }
         if (!open) return;
         if (event.key === "ArrowDown") {
           event.preventDefault();

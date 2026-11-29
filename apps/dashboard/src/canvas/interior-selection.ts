@@ -117,6 +117,7 @@ export type InteriorOverlay = {
 
 export type InteriorBridgeReply =
   | { readonly kind: "ready" }
+  | { readonly kind: "escape" }
   | { readonly kind: "hit"; readonly requestId: string; readonly hit: InteriorHitTest | null }
   | { readonly kind: "snapshot"; readonly requestId: string; readonly snapshot: InteriorSnapshot }
   | {
@@ -329,6 +330,7 @@ export const interiorBridgeReplyOf = (raw: unknown, context: InteriorReplyContex
   if (!interiorReplyIsValid(record)) return null;
   const requestId = record.requestId as string;
   if (record.type === "artboard:ready") return { kind: "ready" };
+  if (record.type === "artboard:escape") return { kind: "escape" };
   if (record.type === "artboard:snapshot:result") {
     return { kind: "snapshot", requestId, snapshot: record.snapshot as InteriorSnapshot };
   }

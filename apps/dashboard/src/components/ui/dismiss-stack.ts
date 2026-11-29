@@ -21,6 +21,8 @@ export type DismissKey = {
 
 export type DismissStack = {
   readonly register: (level: number, close: () => void) => () => void;
+  readonly block: () => () => void;
+  readonly blocked: () => boolean;
   readonly top: () => DismissEntry | null;
   readonly size: () => number;
   readonly dismissTop: () => boolean;
@@ -30,6 +32,7 @@ export type DismissStack = {
 export const createDismissStack = (): DismissStack => {
   let entries: DismissEntry[] = [];
   let counter = 0;
+  let blockers = 0;
   const top = (): DismissEntry | null =>
     entries.reduce<DismissEntry | null>((best, entry) => {
       if (best === null) return entry;
@@ -38,7 +41,7 @@ export const createDismissStack = (): DismissStack => {
     }, null);
   const dismissTop = (): boolean => {
     const entry = top();
-    if (entry === null) return false;
+    if (entry === null || blockers > 0) return false;
     entry.close();
     return true;
   };
@@ -51,11 +54,22 @@ export const createDismissStack = (): DismissStack => {
         entries = entries.filter((candidate) => candidate !== entry);
       };
     },
+    block: () => {
+      blockers += 1;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        blockers -= 1;
+      };
+    },
+    blocked: () => blockers > 0,
     top,
     size: () => entries.length,
     dismissTop,
     handleKey: (event) => {
       if (event.key !== "Escape" || event.isComposing === true) return false;
+      if (blockers > 0) return false;
       if (top() === null) return false;
       event.preventDefault();
       event.stopPropagation();

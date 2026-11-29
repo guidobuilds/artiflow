@@ -256,7 +256,8 @@ test("the menu is the shared menu and the dialogs are the existing ones", () => 
 
   assert.match(menuSource, /"aria-haspopup": "menu"/, "the trigger announces a menu");
   assert.match(menuSource, /"aria-expanded": open/, "and whether it is open");
-  assert.match(menuSource, /if \(event\.key === "Escape" && open\)/, "Escape closes it");
+  assert.match(menuSource, /useDismissLayer\(\s*open,/, "Escape closes it through the dismiss stack");
+  assert.match(menuSource, /DISMISS_LEVEL\.popover/, "as a popover layer");
   assert.match(menuSource, /returnFocusToTrigger\(\)/, "and returns focus to the trigger it came from");
   assert.match(menuSource, /cycleFocus\(1\)/, "a down arrow walks the items");
   assert.match(menuSource, /cycleFocus\(-1\)/, "an up arrow walks them back");

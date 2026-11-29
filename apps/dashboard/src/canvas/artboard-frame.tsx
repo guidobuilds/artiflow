@@ -10,6 +10,8 @@ import { encodeInteriorInsertCommand } from "@artiflow/domain/interior-insert";
 import type { SceneFrame } from "@artiflow/domain/scene";
 import { sceneViewHref } from "@artiflow/domain/scene-link";
 
+import { dismissTopLayer } from "@/components/ui/dismiss-stack.ts";
+
 import {
   ARTBOARD_PREVIEW_LOADING,
   artboardPreviewKeyOf,
@@ -87,6 +89,10 @@ export function ArtboardCard({
         frame: frameRef.current?.contentWindow ?? null,
       });
       if (reply === null || reply.kind === "ready") return;
+      if (reply.kind === "escape") {
+        dismissTopLayer();
+        return;
+      }
       replyRef.current?.(reply);
     };
     const handler: InteriorBridgeChannel = {

@@ -253,12 +253,14 @@ Decisiones que sostienen la entrega:
   que estaba seleccionado: entrar desde un frame que no era el activo deja ese frame activo y vivo,
   y no remonta su `iframe` —el preview se guarda por frame, no por frame activo—. El modo se sale
   con el mismo control ya rotulado **Back to editing**, con la barra **Back to editing** del canvas,
-  con `Escape` cuando el foco está fuera del `iframe`, al pulsar cualquier otro artboard
+  con `Escape` —también con el foco dentro del `iframe`—, al pulsar cualquier otro artboard
   (`selectionLeavesInteraction`) y al cambiar de artboard o de página (`interactionHeldOn`). Un
-  solo effect lo sostiene o lo cierra; ninguno lo vuelve a abrir. Escape no cruza el borde del
-  `iframe` —el HTML sellado es otro documento y no se le inyecta nada—, así que la salida alcanzable
-  con teclado y con mouse es el botón: en el orden de tabulación queda inmediatamente después del
-  `iframe`, al que sigue el primer tab stop del artboard. La barra del canvas vive sobre la
+  solo effect lo sostiene o lo cierra; ninguno lo vuelve a abrir. Dentro del `iframe`, el puente
+  interior escucha `keydown` en burbuja y, si el HTML del artboard no consumió la tecla
+  (`defaultPrevented`) ni hay texto en edición, envía `artboard:escape` por el canal con nonce; el
+  editor lo acepta sólo de ese frame y lo trata como un Escape propio. El botón sigue siendo la
+  salida con mouse: en el orden de tabulación queda inmediatamente después del `iframe`, al que
+  sigue el primer tab stop del artboard. La barra del canvas vive sobre la
   herramienta de edición, fuera de la superficie que el paneo y el zoom transforman, así que el
   control al pie del artboard puede quedar fuera de pantalla sin dejar a nadie sin salida. Cambiar
   de modo no reescribe `srcDoc` ni remonta el `iframe`: solo cambian `data-interactive`, `tabIndex`
@@ -1771,7 +1773,7 @@ transformado, así que pan y zoom mueven outline, handles y quick-bar sin recalc
 snapshot. Los handles de esquina compensan la escala para medir siempre lo mismo en pantalla.
 
 **Click.** Un press que no arrastra pide `artboard:hit-test` y fija una selección persistente; un
-drag de frame o de nodo no es un click. Escape deselecciona, y cambiar de página o de frame limpia
+drag de frame o de nodo no es un click. Escape cierra primero la capa más alta (§16.10) y, sin capas encima, deselecciona; cambiar de página o de frame limpia
 la selección. El estado es separado del de nodos y notas: la marquesina y la selección de frames
 siguen igual.
 
@@ -2094,6 +2096,25 @@ y `apps/api/src/viewer/interior-bridge-script.ts` (aplicación en el frame, con 
 arrastrables y drop-target), `apps/dashboard/src/canvas/interior-selection.ts` (canal `move` y textos de
 rechazo), `apps/dashboard/src/canvas/artboard-frame.tsx` y `apps/dashboard/src/canvas/CanvasEditorPage.tsx`
 (gesto en el canvas, Alt+↑/↓, aviso y refresco de la selección).
+
+### 16.10 Escape: una pila de capas
+
+Escape tiene un solo dueño en el dashboard: `components/ui/dismiss-stack.ts`. Cada cosa que se
+puede cerrar se registra mientras está abierta con `useDismissLayer(open, close, level)`, y un
+único listener de `keydown` en `document`, en fase de captura, cierra la capa más alta y consume la
+tecla. Como escucha antes que cualquier guard de tipeo, Escape funciona con el foco en un input, un
+select o dentro del `iframe` (vía `artboard:escape`, §16.5 y la sección de Interact). Con la pila
+vacía la tecla pasa sin tocar.
+
+Los niveles fijan el orden, de arriba hacia abajo: popover o menú (60), renombrado inline (50),
+panel flotante (40), edición de texto (30), modo Interact (20) y selección (10). Dos capas del mismo
+nivel cierran primero la más nueva. El orden se decide por nivel y no por orden de registro, así que
+es estable aunque un hijo y su padre se abran en el mismo render. Los `Popover` y `DropdownMenu` de
+Radix anulan su propio Escape para que una sola pulsación no cierre dos cosas, y el `Menu`
+compartido también se registra.
+
+Un diálogo modal (Compartir, Eliminar) bloquea la pila mientras está abierto: `DialogContent` monta
+un `DismissBlock`, Radix conserva su Escape y el canvas no pierde la selección por debajo.
 
 ## 17. Glosario
 

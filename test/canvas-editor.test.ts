@@ -2189,12 +2189,10 @@ test("the artboard keeps the canvas gestures and adds the interior selection on 
     "a drag of the frame or of a node is not a click on an element",
   );
 
-  const escape = between(page, 'if (event.key === "Escape") {', "\n      const delta =");
-  assert.match(escape, /interiorSelection !== null \|\| interiorHover !== null \|\| interiorAction !== null/);
-  assert.equal(
-    escape.indexOf("setInteriorSelection(null)") < escape.indexOf("setSelected([])"),
-    true,
-    "Escape drops the interior selection before the canvas selection",
+  assert.match(
+    page,
+    /useDismissLayer\(\s*interiorSelection !== null \|\| interiorHover !== null,\s*clearInteriorSelection,\s*DISMISS_LEVEL\.selection,\s*\);/,
+    "Escape drops the interior selection through the dismiss stack",
   );
 
   const clear = between(page, "useEffect(() => {", "const requestInteriorHit");
