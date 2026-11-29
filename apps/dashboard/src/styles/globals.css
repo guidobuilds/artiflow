@@ -1245,6 +1245,41 @@
   color: var(--fg-subtle);
   font-style: italic;
 }
+.canvas-interior-appearance {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+.canvas-appearance-section {
+  margin: 0;
+  padding: 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.canvas-appearance-section:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+.canvas-appearance-title {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--fg-subtle);
+  font:
+    500 10.5px/1 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.canvas-appearance-field {
+  margin-bottom: 8px;
+}
+.canvas-appearance-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .canvas-pill,
 .canvas-zoom,
 .canvas-pages-panel,

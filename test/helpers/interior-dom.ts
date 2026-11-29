@@ -36,7 +36,6 @@ export class FakeStyle {
   }
 
   flush(): void {
-    this.written = true;
     const text = [...this.declarations].map(([name, value]) => `${name}: ${value};`).join(" ");
     if (text === "") this.owner.attributes.delete("style");
     else this.owner.attributes.set("style", text);

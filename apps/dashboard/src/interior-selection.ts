@@ -1,10 +1,20 @@
+import {
+  interiorAppearanceBridgeScript,
+  interiorAppearanceReplyIsValid,
+  type InteriorStylePatch,
+} from "@artiflow/domain/interior-appearance";
 import { interiorBridgeScript } from "@artiflow/domain/interior-bridge";
 import {
   INTERIOR_CHANNEL,
   INTERIOR_VERSION,
+  interiorAncestorsOf,
+  interiorClampSnapshot,
   interiorReplyIsValid,
   type InteriorHitTest,
+  type InteriorNode,
+  type InteriorSnapshot,
 } from "@artiflow/domain/interior-protocol";
+import { interiorAppearanceSectionOf } from "./interior-appearance-panel.ts";
 
 export const INTERIOR_HOVER_INTERVAL_MS = 24;
 export const INTERIOR_HANDLE_SCREEN_PX = 7;
@@ -79,12 +89,16 @@ export type InteriorOverlay = {
 
 export type InteriorBridgeReply =
   | { readonly kind: "ready" }
-  | { readonly kind: "hit"; readonly requestId: string; readonly hit: InteriorHitTest | null };
+  | { readonly kind: "hit"; readonly requestId: string; readonly hit: InteriorHitTest | null }
+  | { readonly kind: "snapshot"; readonly requestId: string; readonly snapshot: InteriorSnapshot }
+  | { readonly kind: "patched"; readonly requestId: string; readonly id: string; readonly inline: string };
 
 export type InteriorReplyContext = { readonly nonce: string; readonly source: unknown; readonly frame: unknown };
 
 export type InteriorBridgeChannel = {
   readonly hitTest: (requestId: string, point: InteriorPoint) => void;
+  readonly snapshot: (requestId: string) => void;
+  readonly patch: (requestId: string, id: string, style: InteriorStylePatch) => void;
 };
 
 export const INTERIOR_QUICK_ACTIONS: readonly InteriorQuickActionSpec[] = [
@@ -98,7 +112,7 @@ export const INTERIOR_QUICK_ACTIONS: readonly InteriorQuickActionSpec[] = [
 ];
 
 export const interiorDocumentOf = (html: string, nonce: string): string =>
-  html === "" ? "" : `${html}${interiorBridgeScript({ nonce })}`;
+  html === "" ? "" : `${html}${interiorBridgeScript({ nonce })}${interiorAppearanceBridgeScript({ nonce })}`;
 
 export const interiorPointOf = (
   rect: InteriorClientRect,
@@ -133,12 +147,33 @@ export const interiorBridgeReplyOf = (raw: unknown, context: InteriorReplyContex
   if (record.channel !== INTERIOR_CHANNEL || record.version !== INTERIOR_VERSION) return null;
   if (record.nonce !== context.nonce) return null;
   if (context.source !== context.frame) return null;
+  if (record.type === "artboard:patch:result") {
+    if (!interiorAppearanceReplyIsValid(record)) return null;
+    return {
+      kind: "patched",
+      requestId: record.requestId as string,
+      id: record.id as string,
+      inline: record.inline as string,
+    };
+  }
   if (!interiorReplyIsValid(record)) return null;
   if (record.type === "artboard:ready") return { kind: "ready" };
+  if (record.type === "artboard:snapshot:result") {
+    const requestId = record.requestId as string;
+    const clamped = interiorClampSnapshot(record.snapshot as InteriorSnapshot);
+    return { kind: "snapshot", requestId, snapshot: clamped.snapshot };
+  }
   if (record.type !== "artboard:hit-test:result") return null;
   const hit = record.hit;
   return { kind: "hit", requestId: record.requestId as string, hit: hit === null ? null : (hit as InteriorHitTest) };
 };
+
+export const interiorHitOfNode = (node: InteriorNode, tag?: string): InteriorHitTest => ({
+  id: node.id,
+  ancestors: interiorAncestorsOf(node.id),
+  tag: tag === undefined || tag === "" ? node.tag : tag,
+  box: node.box,
+});
 
 export const interiorEditingIn = (view: InteriorView, interaction: { readonly frameId: string } | null): boolean =>
   view.frameId !== null && (interaction === null || interaction.frameId !== view.frameId);
@@ -156,7 +191,7 @@ export const interiorPanelTargetOf = (action: InteriorQuickAction | null): Inter
   if (action === "properties") {
     return { action, label: spec.label, section: "frame", comingSoon: false };
   }
-  return { action, label: spec.label, section: "element", comingSoon: true };
+  return { action, label: spec.label, section: "element", comingSoon: interiorAppearanceSectionOf(action) === null };
 };
 
 export const interiorOverlayOf = ({

@@ -223,7 +223,7 @@ test("the quick bar exposes the seven reading actions in order", () => {
   assert.equal(new Set(INTERIOR_QUICK_ACTIONS.map((action) => action.id)).size, 7);
 });
 
-test("properties targets the artboard panel while element sections announce their coming soon state", () => {
+test("properties targets the artboard panel while unimplemented sections announce their coming soon state", () => {
   assert.equal(interiorPanelTargetOf(null), null);
   assert.deepEqual(interiorPanelTargetOf("properties"), {
     action: "properties",
@@ -232,9 +232,13 @@ test("properties targets the artboard panel while element sections announce thei
     comingSoon: false,
   });
   for (const action of ["fill", "border", "radius", "spacing", "lock", "comment"] as const) {
-    const target = interiorPanelTargetOf(action);
-    assert.equal(target?.section, "element");
-    assert.equal(target?.comingSoon, true);
+    assert.equal(interiorPanelTargetOf(action)?.section, "element");
+  }
+  for (const action of ["spacing", "lock", "comment"] as const) {
+    assert.equal(interiorPanelTargetOf(action)?.comingSoon, true, `${action} has no editor yet`);
+  }
+  for (const action of ["fill", "border", "radius"] as const) {
+    assert.equal(interiorPanelTargetOf(action)?.comingSoon, false, `${action} edits the selected element`);
   }
   assert.equal(INTERIOR_COMING_SOON, "Element internals — coming soon");
 });

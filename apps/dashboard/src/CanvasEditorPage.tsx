@@ -28,6 +28,7 @@ import ShareModal from "./ShareModal.tsx";
 import {
   INTERIOR_QUICK_ACTIONS,
   interiorEditingIn,
+  interiorHitOfNode,
   interiorHoverDue,
   interiorOverlayOf,
   interiorPointOf,
@@ -57,8 +58,16 @@ import {
   removeFrameOverride,
   setFrameVariant,
 } from "@artiflow/domain/scene-overrides";
-import type { InteriorHitTest, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
+import type { InteriorSnapshot } from "@artiflow/domain/interior-protocol";
+import {
+  interiorAppearanceOf,
+  interiorAppearancePatchOf,
+  interiorStylePatchIsValid,
+  type InteriorAppearance,
+  type InteriorStylePatch,
+} from "@artiflow/domain/interior-appearance";
 import { InteriorLayers } from "./interior-layers.ts";
+import { interiorAppearanceRequestIdOf, interiorSnapshotNodeOf } from "./interior-appearance-panel.ts";
 import { getArtifactDetail } from "./editor-api.ts";
 import { queryKeys } from "./query/keys.ts";
 import {
@@ -270,6 +279,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const [canvasActionsOpen, setCanvasActionsOpen] = useState(false);
   const [interaction, setInteraction] = useState<ArtboardInteraction | null>(null);
   const [interiorSnapshot, setInteriorSnapshot] = useState<InteriorSnapshot | null>(null);
+  const [interiorAppearance, setInteriorAppearance] = useState<InteriorAppearance | null>(null);
   const [interiorSelection, setInteriorSelection] = useState<InteriorSelection | null>(null);
   const [interiorHover, setInteriorHover] = useState<InteriorSelection | null>(null);
   const [interiorAction, setInteriorAction] = useState<InteriorQuickAction | null>(null);
@@ -308,6 +318,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const interiorHoverId = useRef<string | null>(null);
   const interiorHoverAt = useRef<number | null>(null);
   const interiorPressPoint = useRef<InteriorPoint | null>(null);
+  const interiorSelectedId = useRef<string | null>(null);
 
   useEffect(() => {
     const controller = new SceneAutosave(initial, sceneSaver(initial.artifactId), setState, () => {});
@@ -357,6 +368,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const interiorKey = frame === null || artboardSource === null ? null : `${frame.id}:${artboardSource.revisionId}`;
   useEffect(() => {
     setInteriorSnapshot(null);
+    setInteriorAppearance(null);
     setInteriorSelection(null);
   }, [interiorKey]);
   const artboardFrame = frame !== null && frame.source !== undefined ? frame : null;
@@ -366,9 +378,11 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     interiorHoverId.current = null;
     interiorHoverAt.current = null;
     interiorPressPoint.current = null;
+    interiorSelectedId.current = null;
     setInteriorSelection(null);
     setInteriorHover(null);
     setInteriorAction(null);
+    setInteriorAppearance(null);
   }, [artboardView.frameId, artboardView.pageId]);
   useEffect(() => {
     interiorHoverId.current = null;
@@ -383,20 +397,61 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     channel.hitTest(requestId, point);
     return requestId;
   };
-  const onInteriorReply = useCallback((reply: InteriorBridgeReply) => {
-    if (reply.kind !== "hit") return;
-    const kind = interiorRequestKindOf(reply.requestId);
-    const view = interiorView.current;
-    if (view.frameId === null) return;
-    if (kind === "hover") {
-      if (reply.requestId !== interiorHoverId.current) return;
-      setInteriorHover(reply.hit === null ? null : { frameId: view.frameId, pageId: view.pageId, hit: reply.hit });
-      return;
-    }
-    if (kind !== "select") return;
-    setInteriorSelection(reply.hit === null ? null : { frameId: view.frameId, pageId: view.pageId, hit: reply.hit });
-    setInteriorAction(null);
+  const requestInteriorSnapshot = useCallback(() => {
+    const channel = interiorChannel.current;
+    if (channel === null) return;
+    interiorSeq.current += 1;
+    channel.snapshot(interiorAppearanceRequestIdOf("snapshot", interiorSeq.current));
   }, []);
+  const applyInteriorSnapshot = useCallback((snapshot: InteriorSnapshot) => {
+    setInteriorSnapshot(snapshot);
+    const node = interiorSnapshotNodeOf(snapshot, interiorSelectedId.current);
+    setInteriorAppearance(node === null ? null : interiorAppearanceOf(node));
+  }, []);
+  const onInteriorReply = useCallback(
+    (reply: InteriorBridgeReply) => {
+      const view = interiorView.current;
+      if (reply.kind === "snapshot") {
+        if (view.frameId === null) return;
+        applyInteriorSnapshot(reply.snapshot);
+        return;
+      }
+      if (reply.kind === "patched") {
+        requestInteriorSnapshot();
+        return;
+      }
+      if (reply.kind !== "hit") return;
+      const kind = interiorRequestKindOf(reply.requestId);
+      if (view.frameId === null) return;
+      if (kind === "hover") {
+        if (reply.requestId !== interiorHoverId.current) return;
+        setInteriorHover(reply.hit === null ? null : { frameId: view.frameId, pageId: view.pageId, hit: reply.hit });
+        return;
+      }
+      if (kind !== "select") return;
+      const selection = reply.hit === null ? null : { frameId: view.frameId, pageId: view.pageId, hit: reply.hit };
+      interiorSelectedId.current = reply.hit === null ? null : reply.hit.id;
+      setInteriorSelection(selection);
+      setInteriorAction(null);
+      setInteriorAppearance(null);
+      requestInteriorSnapshot();
+    },
+    [applyInteriorSnapshot, requestInteriorSnapshot],
+  );
+  const onInteriorAppearance = (next: InteriorAppearance) => {
+    const channel = interiorChannel.current;
+    const id = interiorSelectedId.current;
+    if (channel === null || id === null) return;
+    const patch: InteriorStylePatch = interiorAppearancePatchOf(next);
+    if (!interiorStylePatchIsValid(patch)) return;
+    setInteriorAppearance(next);
+    interiorSeq.current += 1;
+    channel.patch(interiorAppearanceRequestIdOf("patch", interiorSeq.current), id, patch);
+  };
+  useEffect(() => {
+    if (!interiorEditing || interiorSelectedId.current === null) return;
+    requestInteriorSnapshot();
+  }, [interiorEditing, interiorAction, interaction, requestInteriorSnapshot]);
   const interiorPointAt = (element: HTMLElement, entry: SceneFrame, clientX: number, clientY: number) => {
     const rect = element.getBoundingClientRect();
     return interiorPointOf(
@@ -1147,6 +1202,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const interiorHoverBox = interiorHover !== null && interiorHover.frameId === artboardFrame?.id ? interiorHover : null;
   const interiorSelectedBox =
     interiorSelection !== null && interiorSelection.frameId === artboardFrame?.id ? interiorSelection : null;
+  const interiorSelectedNode = interiorSnapshotNodeOf(interiorSnapshot, interiorSelection?.hit.id ?? null);
   const interiorFocusBox = interiorSelectedBox ?? interiorHoverBox;
   const interiorGeometry =
     interiorEditing && interiorFocusBox !== null && artboardFrame !== null
@@ -1682,15 +1738,15 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                     snapshot={interiorSnapshot}
                     selectedNodeId={interiorSelection === null ? null : interiorSelection.hit.id}
                     onSelectNode={(id) => {
-                      const ancestorHit = interiorSelection?.hit ?? null;
-                      const base = ancestorHit !== null && ancestorHit.id === id
-                        ? ancestorHit
-                        : ({ id, ancestors: [], tag: "", box: { x: 0, y: 0, w: 0, h: 0 } } as unknown as InteriorHitTest);
+                      const node = interiorSnapshotNodeOf(interiorSnapshot, id);
+                      if (node === null) return;
+                      interiorSelectedId.current = node.id;
                       setInteriorSelection({
                         frameId: artboardView.frameId ?? "",
                         pageId: artboardView.pageId,
-                        hit: base,
+                        hit: interiorHitOfNode(node),
                       });
+                      setInteriorAppearance(interiorAppearanceOf(node));
                     }}
                   />
                 )}
@@ -1836,6 +1892,11 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
             system={scene.system}
             disabled={readOnly}
             interiorAction={interiorAction}
+            interiorNode={
+              interiorSelectedNode === null ? null : { id: interiorSelectedNode.id, tag: interiorSelectedNode.tag }
+            }
+            interiorAppearance={interiorAppearance}
+            onInteriorAppearance={onInteriorAppearance}
             onAdd={(target) =>
               commitOverrides(addFrameOverride(session.current?.state.scene ?? scene, frame.id, target))
             }

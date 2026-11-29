@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { createMessageBudget, encodeCommand, parseBridgeMessage } from "@artiflow/domain/html-bridge";
+import {
+  encodeInteriorAppearanceCommand,
+  type InteriorAppearance,
+  type InteriorStylePatch,
+} from "@artiflow/domain/interior-appearance";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
 import type { SceneFrame, TextAlign } from "@artiflow/domain/scene";
 import { designLookupOf, type DesignSystem } from "@artiflow/domain/design-system";
@@ -43,6 +48,11 @@ import {
   loadArtboardPreview,
   type ArtboardPreviewState,
 } from "./artboard-preview.ts";
+import {
+  INTERIOR_APPEARANCE_NO_ELEMENT,
+  interiorAppearancePanelMarkup,
+  interiorAppearanceSectionOf,
+} from "./interior-appearance-panel.ts";
 import {
   INTERIOR_COMING_SOON,
   interiorBridgeReplyOf,
@@ -106,15 +116,21 @@ export function ArtboardCard({
         source: event.source,
         frame: frameRef.current?.contentWindow ?? null,
       });
-      if (reply === null || reply.kind !== "hit") return;
+      if (reply === null) return;
       replyRef.current?.(reply);
+    };
+    const post = (message: unknown) => {
+      frameRef.current?.contentWindow?.postMessage(message, "*");
     };
     const handler = {
       hitTest: (requestId: string, point: { readonly x: number; readonly y: number }) => {
-        frameRef.current?.contentWindow?.postMessage(
-          encodeInteriorCommand({ type: "artboard:hit-test", requestId, x: point.x, y: point.y }, nonce),
-          "*",
-        );
+        post(encodeInteriorCommand({ type: "artboard:hit-test", requestId, x: point.x, y: point.y }, nonce));
+      },
+      snapshot: (requestId: string) => {
+        post(encodeInteriorCommand({ type: "artboard:snapshot", requestId }, nonce));
+      },
+      patch: (requestId: string, id: string, style: InteriorStylePatch) => {
+        post(encodeInteriorAppearanceCommand({ type: "artboard:patch", requestId, id, style }, nonce));
       },
     };
     channel.current = handler;
@@ -488,6 +504,9 @@ export function ArtboardOverrideEditor({
   system,
   disabled,
   interiorAction,
+  interiorNode,
+  interiorAppearance,
+  onInteriorAppearance,
   onAdd,
   onPatch,
   onRemove,
@@ -499,6 +518,9 @@ export function ArtboardOverrideEditor({
   system: DesignSystem | undefined;
   disabled: boolean;
   interiorAction?: InteriorQuickAction | null;
+  interiorNode?: { readonly id: string; readonly tag: string } | null;
+  interiorAppearance?: InteriorAppearance | null;
+  onInteriorAppearance?: (next: InteriorAppearance) => void;
   onAdd: (target: SceneOverrideTarget) => void;
   onPatch: (key: string, patch: { text?: string; style?: SceneOverrideStyle }) => void;
   onRemove: (key: string) => void;
@@ -510,6 +532,7 @@ export function ArtboardOverrideEditor({
   const [picking, setPicking] = useState(false);
   const interiorPanel = useRef<HTMLDivElement | null>(null);
   const interiorTarget = interiorPanelTargetOf(interiorAction ?? null);
+  const interiorSection = interiorAppearanceSectionOf(interiorTarget?.action ?? null);
   useEffect(() => {
     if (interiorAction === undefined || interiorAction === null) return;
     const node = interiorPanel.current;
@@ -557,12 +580,28 @@ export function ArtboardOverrideEditor({
           aria-label={`${interiorTarget.label} for the selected element`}
         >
           <p className="canvas-interior-panel-title">{interiorTarget.label}</p>
-          {interiorTarget.comingSoon ? (
-            <p className="canvas-interior-coming">{INTERIOR_COMING_SOON}</p>
+          {interiorSection === null ? (
+            interiorTarget.comingSoon ? (
+              <p className="canvas-interior-coming">{INTERIOR_COMING_SOON}</p>
+            ) : (
+              <p className="canvas-interior-panel-note">
+                Artboard properties: {frame.name} · {frame.w} × {frame.h}. The fields above apply to the whole artboard.
+              </p>
+            )
+          ) : interiorAppearance === null ||
+            interiorAppearance === undefined ||
+            interiorNode === null ||
+            interiorNode === undefined ||
+            onInteriorAppearance === undefined ? (
+            <p className="canvas-interior-panel-note">{INTERIOR_APPEARANCE_NO_ELEMENT}</p>
           ) : (
-            <p className="canvas-interior-panel-note">
-              Artboard properties: {frame.name} · {frame.w} × {frame.h}. The fields above apply to the whole artboard.
-            </p>
+            interiorAppearancePanelMarkup({
+              appearance: interiorAppearance,
+              node: interiorNode,
+              focus: interiorSection,
+              disabled,
+              onChange: onInteriorAppearance,
+            })
           )}
         </div>
       )}

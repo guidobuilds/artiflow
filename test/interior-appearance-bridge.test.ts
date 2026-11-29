@@ -18,6 +18,7 @@ import {
   type InteriorNode,
   type InteriorSnapshot,
 } from "../packages/domain/src/interior-protocol.ts";
+import { interiorBridgeReplyOf, interiorDocumentOf } from "../apps/dashboard/src/interior-selection.ts";
 import { createFakeFrame, runBridge, type FakeFrame, type FakeSpec } from "./helpers/interior-dom.ts";
 
 const nonce = "nonce-appearance-bridge";
@@ -310,4 +311,56 @@ test("the empty patch touches no declaration", () => {
   patch(frame, "p1", RAW, {});
   assert.equal(repliesOf(frame, "artboard:patch:result").length, 1);
   assert.equal(styleTextOf(frame, "raw"), before);
+});
+
+test("the editor document carries both bridge bodies for one nonce", () => {
+  const document = interiorDocumentOf("<html><body>hi</body></html>", nonce);
+  assert.ok(document.startsWith("<html><body>hi</body></html>"));
+  assert.match(document, /data-artiflow-interior="artiflow-comments" data-nonce="nonce-appearance-bridge"/);
+  assert.match(document, /data-artiflow-appearance="artiflow-comments" data-nonce="nonce-appearance-bridge"/);
+  assert.equal(interiorDocumentOf("", nonce), "", "an artboard with no source adds no bridge");
+});
+
+test("a patch or snapshot reply is accepted only for this nonce and this frame", () => {
+  const frame = {};
+  const context = { nonce, source: frame, frame };
+  const patched = envelope({
+    type: "artboard:patch:result",
+    requestId: "appearance:patch:1",
+    id: CARD,
+    inline: "opacity: 0.4;",
+  });
+  assert.deepEqual(interiorBridgeReplyOf(patched, context), {
+    kind: "patched",
+    requestId: "appearance:patch:1",
+    id: CARD,
+    inline: "opacity: 0.4;",
+  });
+  assert.equal(interiorBridgeReplyOf(patched, { ...context, nonce: "other" }), null);
+  assert.equal(interiorBridgeReplyOf(patched, { ...context, source: {} }), null);
+  assert.equal(interiorBridgeReplyOf({ ...patched, id: "nope" }, context), null);
+  const snapshot = envelope({
+    type: "artboard:snapshot:result",
+    requestId: "appearance:snapshot:1",
+    snapshot: {
+      root: {
+        id: "0",
+        tag: "html",
+        role: "column",
+        box: { x: 0, y: 0, width: 10, height: 10 },
+        text: "",
+        styles: {},
+        inline: "",
+        children: [],
+      },
+      nodes: 1,
+      depth: 1,
+      bytes: 10,
+      truncated: false,
+      truncation: [],
+    },
+  });
+  const reply = interiorBridgeReplyOf(snapshot, context);
+  assert.equal(reply?.kind, "snapshot");
+  assert.equal(interiorBridgeReplyOf({ ...snapshot, nonce: "other" }, context), null);
 });
