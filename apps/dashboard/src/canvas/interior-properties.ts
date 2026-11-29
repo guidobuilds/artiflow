@@ -346,11 +346,6 @@ export const interiorPropertiesMarkup = (props: InteriorPropertiesMarkupProps): 
       createElement("p", { className: "canvas-panel-heading" }, "Size"),
       fieldOf(props, "width", "Width", "auto"),
       fieldOf(props, "height", "Height", "auto"),
-      createElement(
-        "p",
-        { className: "canvas-artboard-inspector-from" },
-        `From the artboard: ${view.node.styles["font-family"] ?? "inherited"} · ${view.node.styles["font-size"] ?? "inherited"}`,
-      ),
     ),
     createElement(
       "div",
@@ -363,7 +358,7 @@ export const interiorPropertiesMarkup = (props: InteriorPropertiesMarkupProps): 
             selectOf(props, "direction", "Direction", INTERIOR_PROPERTIES_DIRECTIONS),
             fieldOf(props, "gap", "Gap", "auto"),
           )
-        : createElement("p", { className: "canvas-interior-note" }, "This element is not a flex container."),
+        : null,
       view.editable.layout ? selectOf(props, "align", "Align items", INTERIOR_PROPERTIES_ALIGNS) : null,
       view.editable.layout ? selectOf(props, "justify", "Justify content", INTERIOR_PROPERTIES_JUSTIFIES) : null,
       createElement(

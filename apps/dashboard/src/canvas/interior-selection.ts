@@ -429,6 +429,9 @@ export const interiorSelectionHeldOn = (
 ): InteriorSelection | null =>
   current !== null && current.frameId === view.frameId && current.pageId === view.pageId ? current : null;
 
+export const interiorHitSelectsArtboard = (hit: InteriorHitTest | null): boolean =>
+  hit === null || hit.tag.toLowerCase() === "body" || hit.tag.toLowerCase() === "html";
+
 export const interiorPanelTargetOf = (action: InteriorQuickAction | null): InteriorPanelTarget | null => {
   if (action === null) return null;
   const spec = INTERIOR_QUICK_ACTIONS.find((entry) => entry.id === action);

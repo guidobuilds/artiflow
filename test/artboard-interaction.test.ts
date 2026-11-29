@@ -16,9 +16,8 @@ const source = (path: string) => readFileSync(new URL(path, import.meta.url), "u
 const cardSource = (): string => {
   const text = source("../apps/dashboard/src/canvas/artboard-frame.tsx");
   const start = text.indexOf("export function ArtboardCard");
-  const end = text.indexOf("export function ArtboardElementInspector");
-  assert.ok(start >= 0 && end > start, "ArtboardCard is the first component of the module");
-  return text.slice(start, end);
+  assert.ok(start >= 0, "the module still exports ArtboardCard");
+  return text.slice(start);
 };
 
 const cssBlock = (selector: string): string => {
@@ -200,7 +199,7 @@ test("Escape leaves the mode before it clears anything else", () => {
   );
   assert.match(
     pageSource,
-    /useDismissLayer\(selected\.length > 0 \|\| marquee !== null, clearSelection, DISMISS_LEVEL\.selection\);/,
+    /useDismissLayer\(\s*selected\.length > 0 \|\| marquee !== null \|\| \(artboardSelected !== null && interiorSelection === null\),\s*clearSelection,\s*DISMISS_LEVEL\.selection,\s*\);/,
   );
   assert.equal(pageSource.includes('event.key === "Escape"'), false, "the stack is the only Escape owner");
 });

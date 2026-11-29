@@ -10,6 +10,7 @@ import {
   INTERIOR_HOVER_INTERVAL_MS,
   INTERIOR_QUICK_ACTIONS,
   interiorBridgeReplyOf,
+  interiorHitSelectsArtboard,
   interiorDocumentOf,
   interiorEditingIn,
   interiorHoverDue,
@@ -456,4 +457,12 @@ test("a forwarded escape is accepted only from this artboard's frame and nonce",
   assert.deepEqual(interiorBridgeReplyOf(reply, context), { kind: "escape" });
   assert.equal(interiorBridgeReplyOf(reply, { ...context, nonce: "other" }), null);
   assert.equal(interiorBridgeReplyOf(reply, { ...context, source: {} }), null);
+});
+
+test("a press on the artboard's own body selects the artboard, not an element", () => {
+  const hit = (tag: string) => ({ id: "0", ancestors: [], tag, box: { x: 0, y: 0, width: 1, height: 1 } });
+  assert.equal(interiorHitSelectsArtboard(null), true);
+  assert.equal(interiorHitSelectsArtboard(hit("BODY") as never), true);
+  assert.equal(interiorHitSelectsArtboard(hit("html") as never), true);
+  assert.equal(interiorHitSelectsArtboard(hit("button") as never), false);
 });

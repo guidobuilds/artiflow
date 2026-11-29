@@ -190,11 +190,35 @@ export const interiorInlineDeclarationsOf = (inline: string): Readonly<Record<st
   return declarations;
 };
 
+const RGB = /^rgba?\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*(?:[,/]\s*([\d.]+%?)\s*)?\)$/;
+
+const channelHex = (value: string): string => Math.min(255, Number(value)).toString(16).padStart(2, "0");
+
+const rgbHexOf = (candidate: string): string | null | undefined => {
+  const match = RGB.exec(candidate);
+  if (match === null) return undefined;
+  const [, r = "0", g = "0", b = "0", alpha] = match;
+  if (alpha !== undefined) {
+    const amount = alpha.endsWith("%") ? Number(alpha.slice(0, -1)) / 100 : Number(alpha);
+    if (!(amount > 0)) return null;
+  }
+  return `#${channelHex(r)}${channelHex(g)}${channelHex(b)}`;
+};
+
 const hexOf = (value: string | undefined): string | null => {
   const candidate = (value ?? "").trim().toLowerCase();
   if (candidate === "" || candidate === "none" || candidate === "transparent") return null;
   return interiorAppearanceValueIsValid("background-color", candidate) ? candidate : null;
 };
+
+const inlineColorsAsHex = (inline: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(inline).map(([property, value]) => {
+      if (!property.endsWith("color")) return [property, value];
+      const rgb = rgbHexOf(value.trim().toLowerCase());
+      return [property, rgb === undefined ? value : (rgb ?? "transparent")];
+    }),
+  );
 
 const opacityPercentOf = (value: string | undefined): number | null => {
   const parsed = Number((value ?? "").trim());
@@ -285,7 +309,7 @@ const shadowOf = (value: string | undefined): InteriorShadow | null => {
 };
 
 export const interiorAppearanceOf = (source: InteriorAppearanceSource): InteriorAppearance => {
-  const inline = interiorInlineDeclarationsOf(source.inline ?? "");
+  const inline = inlineColorsAsHex(interiorInlineDeclarationsOf(source.inline ?? ""));
   const styles = source.styles ?? {};
   const read = (property: string): string | undefined =>
     inline[property] !== undefined ? inline[property] : styles[property];

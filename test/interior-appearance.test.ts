@@ -285,3 +285,20 @@ test("the appearance script is a second body on the same channel and never re-re
   assert.equal(hostile.includes("</script><img"), false);
   assert.match(hostile, /data-nonce="&lt;\/script&gt;/);
 });
+
+test("an inline colour the browser rewrote as rgb() reads back as the hex the editor set", () => {
+  assert.equal(interiorAppearanceOf({ inline: "background-color: rgb(255, 255, 255);", styles: {} }).fill, "#ffffff");
+  assert.equal(interiorAppearanceOf({ inline: "background-color: rgba(15, 23, 42, 0);", styles: {} }).fill, null);
+  assert.equal(
+    interiorAppearanceOf({
+      inline: "border-width: 2px; border-style: solid; border-color: rgb(255, 0, 0);",
+      styles: {},
+    }).border.color,
+    "#ff0000",
+  );
+  assert.equal(
+    interiorAppearanceOf({ inline: "", styles: { "background-color": "rgb(15, 23, 42)" } }).fill,
+    null,
+    "a computed colour is still not guessed",
+  );
+});

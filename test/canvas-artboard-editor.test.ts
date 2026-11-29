@@ -51,9 +51,8 @@ const pickBody = (html: string) => ({
 const cardSource = (): string => {
   const text = source("../apps/dashboard/src/canvas/artboard-frame.tsx");
   const start = text.indexOf("export function ArtboardCard");
-  const end = text.indexOf("export function ArtboardElementInspector");
-  assert.ok(start >= 0 && end > start, "ArtboardCard is the first component of the module");
-  return text.slice(start, end);
+  assert.ok(start >= 0, "the module still exports ArtboardCard");
+  return text.slice(start);
 };
 
 test("a save that keeps the frame identity still invalidates the preview", () => {
@@ -171,20 +170,24 @@ test("the live artboard carries the interior bridge and only answers for its own
   assert.doesNotMatch(card, /console\./, "a missing bridge degrades without console noise");
 });
 
-test("the artboard panel opens the section the quick bar asked for", () => {
-  const card = source("../apps/dashboard/src/canvas/artboard-frame.tsx");
+test("the element inspector opens the section the quick bar asked for", () => {
+  const inspector = source("../apps/dashboard/src/canvas/inspector/ElementInspector.tsx");
 
   assert.match(
-    card,
+    inspector,
     /const interiorTarget = interiorPanelTargetOf\(interiorAction\);/,
     "the target comes from the pure mapping",
   );
   assert.match(
-    card,
-    /data-interior-section=\{interiorTarget\.section\}/,
-    "the panel anchors the section it was asked for",
+    inspector,
+    /\[data-appearance-section="\$\{interiorSection\}"\]/,
+    "the panel finds the section it was asked for",
   );
-  assert.doesNotMatch(card, /coming soon|INTERIOR_COMING_SOON/i, "no section announces a feature that does not exist");
-  assert.match(card, /node\.scrollIntoView\(\{ block: "nearest" \}\)/, "the chosen section comes into view");
-  assert.match(card, /node\.focus\(\{ preventScroll: true \}\)/, "the chosen section takes focus");
+  assert.doesNotMatch(
+    inspector,
+    /coming soon|INTERIOR_COMING_SOON/i,
+    "no section announces a feature that does not exist",
+  );
+  assert.match(inspector, /node\.scrollIntoView\(\{ block: "nearest" \}\)/, "the chosen section comes into view");
+  assert.match(inspector, /node\.focus\(\{ preventScroll: true \}\)/, "the chosen section takes focus");
 });
