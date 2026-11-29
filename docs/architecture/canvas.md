@@ -1979,6 +1979,60 @@ la pill, lectura del snapshot), `apps/dashboard/src/interior-insert-toolbar.tsx`
 `apps/dashboard/src/artboard-frame.tsx` (canal `insert`),
 `apps/dashboard/src/CanvasEditorPage.tsx` (ancla, pedido y selección de la pieza nueva).
 
+### 16.8 Export de un PNG por selección
+
+Estado: export a PNG del elemento interno seleccionado o del artboard completo, en 1× o 2×,
+desde **Properties › Export**. No cambia ningún formato público: no hay endpoint nuevo, no cambia
+el `pick`, no cambia la escena y no se agrega ninguna dependencia.
+
+**Qué exporta.** El bloque Export del panel de propiedades ofrece dos objetivos y dos escalas. Con
+objetivo _Selection_ el recorte es la caja del nodo tal como la reporta el snapshot de §16.1
+(`box` en coordenadas del frame); con objetivo _Artboard_ el recorte es la caja del nodo raíz, es
+decir el documento completo. La escala multiplica solo el ráster: 1× produce `width×height`
+píxeles y 2× el doble, mientras el recorte sigue expresado en píxeles del documento.
+
+**Por qué no lo hace el servidor.** El pipeline de composición del visor
+(`apps/api/src/viewer/views/delivery.ts`) produce un documento HTML autocontenido: el artboard
+viaja como `iframe` sobre una URL `data:` sellada, con CSP `default-src 'none'` y el puente de
+overrides ya inyectado. Ese documento es la entrega, **no** un ráster: convertir HTML y CSS en
+píxeles exige un motor de render (Chromium headless) o un rasterizador de terceros
+(`sharp`/`resvg`/`satori`), y el repositorio no tiene ninguno de los dos. Implementarlo habría
+significado una dependencia nueva y un navegador headless en el servidor, que este corte prohíbe
+explícitamente; por eso el PNG se compone en el cliente, donde el HTML del artboard ya está
+disponible (el editor lo pide con el mismo `pick` de `artboard-source.ts`) y donde el navegador es
+al motor de render que ya está en ejecución.
+
+**Cómo se compone.** Tres pasos, todos con piezas puras y verificables sin DOM:
+
+1. `artboardExportRefusalOf` decide si el export es posible y con qué recorte. Devuelve la región
+   (caja recortada a los límites del documento, tamaño en píxeles según la escala) o un mensaje
+   de negativa: sin snapshot, selección sin área dentro del artboard, o export por encima del
+   techo de `ARTBOARD_EXPORT_MAX_PIXELS` (4096 px por lado).
+2. `artboardExportSvgOf` arma un SVG con el recorte como `viewBox` y el tamaño de salida como
+   `width`/`height`, con el cuerpo del artboard dentro de un `foreignObject` que cubre el
+   documento entero: el `viewBox` es el que recorta, así que la disposición original no se toca.
+   El CSS del artboard viaja inline, y la tipografía que el snapshot reportó para la raíz se
+   escribe en el `style` del contenedor.
+3. El SVG se carga como imagen, se dibuja en un `canvas` del tamaño de salida y se serializa con
+   `toBlob("image/png")`. La descarga usa el mecanismo del app: un `Blob`, un `a[download]` con el
+   nombre ya normalizado (`design-elemento-2x.png`) y la URL del objeto revocada después.
+
+**Límites conocidos, y por qué se avisa en vez de fallar en silencio.** Un artboard que referencia
+recursos remotos (`<img src="https://…">`, `url(https://…)` o `@import`) haría que el `canvas`
+quede contaminado y `toBlob` revienta; el export detecta la referencia antes de rasterizar y
+responde con el mensaje `ARTBOARD_EXPORT_BLOCKED` más la URL culpable. Las tipografías web
+externas no se cargan dentro del `foreignObject`, así que el texto cae a la familia de respaldo: es
+una diferencia real frente al artboard en pantalla y se documenta acá, no se disimula. El CSS con
+selectores `body` no alcanza al contenedor del export (que es un `div`); lo que sí viaja es la
+tipografía y el color de raíz que el snapshot trae. Los `data:` URL funcionan sin problema, que es
+el caso de los artboards autocontenidos del producto.
+
+Piezas: `apps/dashboard/src/artboard-export.ts` (región, recorte, SVG, detección de recursos
+remotos, nombre de archivo y copy), `apps/dashboard/src/artboard-export-png.ts` (fragmento con
+`DOMParser`, rasterizado con `canvas` y descarga), `apps/dashboard/src/interior-properties.ts`
+(bloque Export del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (pedido del HTML del artboard
+y estado del export).
+
 ## 17. Glosario
 
 - **Artefacto** — el objeto con dueño. Tiene un tipo y una revisión publicada.

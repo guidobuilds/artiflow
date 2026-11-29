@@ -1369,6 +1369,46 @@
   color: var(--fg-subtle);
   font-size: 11px;
 }
+.canvas-artboard-inspector-exports {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.canvas-artboard-inspector-choice {
+  padding: 3px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.canvas-artboard-inspector-choice[aria-pressed="true"] {
+  border-color: var(--fg);
+  background: var(--surface);
+  color: var(--fg);
+}
+.canvas-artboard-inspector-choice:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+.canvas-artboard-inspector-export {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+.canvas-artboard-inspector-export:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
 .canvas-artboard-inspector-group {
   display: grid;
   gap: 6px;
