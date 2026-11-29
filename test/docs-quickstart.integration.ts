@@ -388,8 +388,20 @@ integration("a public link opens without a session and revoking it denies access
   const createdLink = await mutate("POST", linksPath, {});
   assert.equal(createdLink.status, 201);
   const link = createdLink.json ?? {};
-  assert.deepEqual(Object.keys(link).sort(), ["id", "showComments", "token", "url"]);
+  assert.deepEqual(Object.keys(link).sort(), [
+    "id",
+    "pinnedRevisionId",
+    "pinnedRevisionNumber",
+    "showComments",
+    "token",
+    "url",
+  ]);
   assert.equal(link.showComments, false);
+  assert.deepEqual(
+    [link.pinnedRevisionId, link.pinnedRevisionNumber],
+    [null, null],
+    "a link created without a revision follows the latest publication",
+  );
   assert.match(String(link.id), UUID_RE);
   assert.match(String(link.token), LINK_TOKEN_RE);
   assert.equal(link.url, `${publicOrigin}/share/${String(link.token)}`);

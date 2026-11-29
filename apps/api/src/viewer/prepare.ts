@@ -1,15 +1,32 @@
-import { isSceneAnchor } from "@artiflow/domain/comment-anchors";
+import {
+  artboardAnchorNeedsRedactionOf,
+  artboardAnchorSourceIdOf,
+  artboardSourceIsReadable,
+  isArtboardAnchor,
+  isSceneAnchor,
+  redactArtboardAnchor,
+  type ArtboardPointAnchor,
+} from "@artiflow/domain/comment-anchors";
 import { viewerFor } from "@artiflow/domain/kinds";
-import type { Scene } from "@artiflow/domain/scene";
+import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 
 import { commentDocument, listComments } from "../adapters/postgres/comments-repo.ts";
 import type { AppDb } from "../adapters/postgres/db/client.ts";
 import { viewerActionsAssets, viewerCommentsAssets } from "./assets.ts";
-import { bridgeNonce, bridgePins, viewerCommentsConfig, type ViewerCommentsConfig } from "./comments-data.ts";
+import { artboardIdentitiesOf } from "./render-scene.ts";
+import {
+  bridgeNonce,
+  bridgePins,
+  designRequestNonce,
+  viewerCommentsConfig,
+  type ViewerCommentsConfig,
+} from "./comments-data.ts";
 import { loadViewerComments, type ViewerCommentLoad } from "./comments-degrade.ts";
 import { htmlBridgeScript } from "./html-bridge-script.ts";
 import {
   refreshPlan,
+  type DesignRequestShellConfig,
+  type ViewerBanner,
   type ViewerActions,
   type ViewerAudience,
   type ViewerChrome,
@@ -17,6 +34,7 @@ import {
   type ViewerManagementPlan,
   type ViewerModel,
   type ViewerRefresh,
+  type ViewerVersions,
 } from "./model.ts";
 
 export type ViewerArtifactRow = {
@@ -43,7 +61,10 @@ export type ViewerPreparation = {
   readonly request: ViewerRequest;
   readonly embed: boolean;
   readonly source: string | null;
-  readonly publishedScene?: () => Promise<Scene | null>;
+  readonly publishedScene?: () => Promise<Scene | SceneV2 | null>;
+  readonly pinned?: boolean;
+  readonly banner?: ViewerBanner | undefined;
+  readonly versions?: ViewerVersions | undefined;
 };
 
 const DENIED: ViewerActions = { comment: false, resolve: false, deleteOwn: false, deleteAny: false };
@@ -104,6 +125,50 @@ async function sessionLoad(
   return { loaded, access: seen.access };
 }
 
+async function redactUnreadableArtboardAnchors(
+  input: ViewerPreparation,
+  request: SessionRequest,
+  config: ViewerCommentsConfig,
+): Promise<ViewerCommentsConfig> {
+  const anchored = config.threads.filter((thread) => isArtboardAnchor(thread.anchor));
+  if (anchored.length === 0) return config;
+  const scene = input.publishedScene === undefined ? null : await input.publishedScene();
+  const identities = scene === null ? {} : artboardIdentitiesOf(scene);
+  const readable = new Map<string, boolean>();
+  if (scene !== null) {
+    const sources = new Set(
+      anchored.flatMap((thread) => {
+        const sourceId = artboardAnchorSourceIdOf(identities[(thread.anchor as ArtboardPointAnchor).boardId]);
+        return sourceId === null ? [] : [sourceId];
+      }),
+    );
+    await Promise.all(
+      [...sources].map(async (sourceId) => {
+        const found = artboardSourceIsReadable(await commentDocument(input.db, request.viewerId, sourceId, "shared"));
+        readable.set(sourceId, found);
+      }),
+    );
+  }
+  const readableSource = (sourceId: string): boolean => readable.get(sourceId) === true;
+  const hiddenIds = new Set(
+    anchored
+      .filter((thread) => {
+        const anchor = thread.anchor as ArtboardPointAnchor;
+        return artboardAnchorNeedsRedactionOf(identities[anchor.boardId], anchor, readableSource);
+      })
+      .map((thread) => thread.id),
+  );
+  if (hiddenIds.size === 0) return config;
+  return {
+    ...config,
+    threads: config.threads.map((thread) =>
+      hiddenIds.has(thread.id)
+        ? { ...thread, anchor: redactArtboardAnchor(thread.anchor as ArtboardPointAnchor) }
+        : thread,
+    ),
+  };
+}
+
 async function sessionCommentsPlan(
   input: ViewerPreparation,
   request: SessionRequest,
@@ -134,12 +199,14 @@ async function sessionCommentsPlan(
       list: `/artifact/${artifactId}/comments`,
     },
   });
-  if (viewerFor(artifact.kind) === "scene") return { kind: "document", config };
-  return pagePlan(config, source, nonce);
+  const redacted = await redactUnreadableArtboardAnchors(input, request, config);
+  if (viewerFor(artifact.kind) === "scene") return { kind: "document", config: redacted };
+  return pagePlan(redacted, source, nonce);
 }
 
 async function publicCommentsPlan(input: ViewerPreparation, request: PublicRequest): Promise<ViewerCommentsPlan> {
   const { artifact, source } = input;
+  if (input.pinned === true) return { kind: "none" };
   if (!request.showComments || viewerFor(artifact.kind) === "scene") return { kind: "none" };
   const { id: artifactId, sha256 } = artifact;
   const { token } = request;
@@ -163,9 +230,24 @@ const refreshOf = (input: ViewerPreparation, commentsShown: boolean): ViewerRefr
   const { artifact, request } = input;
   const revisionNumber = artifact.revisionNumber;
   const sha256 = artifact.sha256;
+  if (input.pinned === true) return { plan: { kind: "none" }, revisionNumber, sha256 };
   return request.kind === "public"
     ? { plan: refreshPlan(`/share/${request.token}?meta=1`), revisionNumber, sha256, comments: commentsShown }
     : { plan: refreshPlan(`/api/artifacts/${artifact.id}`), revisionNumber, sha256 };
+};
+
+const designRequestOf = (input: ViewerPreparation, canComment: boolean): DesignRequestShellConfig | undefined => {
+  const { artifact, request, embed } = input;
+  if (embed || input.pinned === true || request.kind === "public" || artifact.kind !== "canvas") return undefined;
+  if (artifact.revisionId === null || artifact.revisionId === "") return undefined;
+  return {
+    nonce: designRequestNonce(artifact.id, artifact.sha256),
+    canComment,
+    commentsEndpoint: `/api/artifacts/${artifact.id}/comments`,
+    expectedRevisionId: artifact.revisionId,
+    designId: artifact.id,
+    designTitle: artifact.title ?? "Design",
+  };
 };
 
 const modelOf = (
@@ -174,6 +256,7 @@ const modelOf = (
   actions: ViewerActions,
   management: ViewerManagementPlan,
   comments: ViewerCommentsPlan,
+  designRequest?: DesignRequestShellConfig | undefined,
 ): ViewerModel => {
   const { artifact, request, embed } = input;
   const chrome = chromeOf(request, embed);
@@ -196,6 +279,9 @@ const modelOf = (
     management,
     comments,
     refresh: refreshOf(input, commentsShown),
+    ...(designRequest === undefined ? {} : { designRequest }),
+    ...(input.banner === undefined ? {} : { banner: input.banner }),
+    ...(input.versions === undefined ? {} : { versions: input.versions }),
   };
 };
 
@@ -203,8 +289,18 @@ async function prepareSession(input: ViewerPreparation, request: SessionRequest)
   const session = await sessionLoad(input.db, request.viewerId, input.artifact, !input.embed);
   const access = input.artifact.ownerId === request.viewerId ? "owner" : session.access;
   const management = managementOf(input, request, access);
-  const comments = input.embed ? { kind: "none" as const } : await sessionCommentsPlan(input, request, session.loaded);
-  return modelOf(input, access, actionsOf(session.loaded), management, comments);
+  const comments =
+    input.embed || input.pinned === true
+      ? { kind: "none" as const }
+      : await sessionCommentsPlan(input, request, session.loaded);
+  return modelOf(
+    input,
+    access,
+    actionsOf(session.loaded),
+    management,
+    comments,
+    designRequestOf(input, session.loaded.canComment),
+  );
 }
 
 async function preparePublic(input: ViewerPreparation, request: PublicRequest): Promise<ViewerModel> {

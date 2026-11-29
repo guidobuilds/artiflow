@@ -1,19 +1,54 @@
 import { z } from "zod";
 
+import {
+  DESIGN_MAX_COMPONENTS,
+  DESIGN_MAX_COMPONENT_ENTRIES,
+  DESIGN_MAX_NAME,
+  DESIGN_MAX_TOKENS,
+  componentUsageOf,
+  designSystemCss,
+  designTokensOf,
+  type DesignComponent,
+  type DesignToken,
+} from "@artiflow/domain/design-system";
+import { DESIGN_TOKEN_KINDS } from "@artiflow/domain/design-values";
 import { rendersScene } from "@artiflow/domain/kinds";
 import {
+  ARTBOARD_MODES,
+  DELIVERY_STATUSES,
   NODE_TYPES,
+  SCENE_ANNOTATION_KINDS,
+  SCENE_GUIDE_KINDS,
+  SCENE_MAX_DELIVERY_NOTES,
   SCENE_MAX_FRAMES,
+  SCENE_MAX_GUIDES,
   SCENE_MAX_NODES,
+  SCENE_MAX_PAGES,
+  frameNodesOf,
+  frameSourceOf,
   readScene,
   sceneOutline,
   sceneSubtree,
+  type ArtboardSource,
+  type ArtboardMode,
+  type DeliveryStatus,
   type Scene,
+  type SceneGuides,
   type SceneNode,
   type SceneOutlineEntry,
+  type ScenePage,
+  type SceneV2,
 } from "@artiflow/domain/scene";
+import { sceneArtboardOf } from "@artiflow/domain/scene-artboard";
+import {
+  deliverySummary,
+  deliverySummaryText,
+  frameDeliveryOf,
+  includedDeliveryFrames,
+  type SceneDeliveryTally,
+} from "@artiflow/domain/scene-delivery";
 import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/domain/scene-operations";
-import type { McpBackend, McpDocumentAuthorKind } from "./ports.ts";
+import type { McpBackend, McpDocumentAuthorKind, McpArtboardState } from "./ports.ts";
 
 export const MAX_SCENE_READ_NODES = 200;
 export const MAX_SCENE_READ_BYTES = 65_536;
@@ -28,6 +63,26 @@ const sceneNode = z.looseObject({
   w: z.number(),
   h: z.number(),
 });
+const scenePage = z.looseObject({
+  id: sceneId,
+  name: z.string().min(1).max(200),
+});
+const sceneDeliveryStatus = z.enum(DELIVERY_STATUSES);
+const sceneDeliveryInput = z.looseObject({
+  startFrameId: sceneId.optional(),
+  notes: z.string().max(SCENE_MAX_DELIVERY_NOTES).optional(),
+});
+const sceneGuides = z.looseObject({
+  kind: z.enum(SCENE_GUIDE_KINDS),
+  count: z.number().int().min(1).max(SCENE_MAX_GUIDES),
+  gutter: z.number().min(0).optional(),
+  margin: z.number().min(0).optional(),
+  color: z.string().min(1).optional(),
+});
+const sceneAnnotation = z.looseObject({
+  kind: z.enum(SCENE_ANNOTATION_KINDS),
+  targets: z.array(sceneId).optional(),
+});
 const sceneFrame = z.looseObject({
   id: sceneId,
   name: z.string().min(1).max(200),
@@ -35,11 +90,20 @@ const sceneFrame = z.looseObject({
   y: z.number(),
   w: z.number(),
   h: z.number(),
-  nodes: z.array(sceneNode).max(SCENE_MAX_NODES),
+  nodes: z.array(sceneNode).max(SCENE_MAX_NODES).optional(),
+  html: z.string().optional(),
+  mode: z.enum(ARTBOARD_MODES).optional(),
+  page: sceneId.optional(),
+  locked: z.boolean().optional(),
+  delivery: sceneDeliveryStatus.optional(),
+  isInteractive: z.boolean().optional(),
 });
 const sceneDocument = z.looseObject({
   formatVersion: z.number().int().min(1),
   frames: z.array(sceneFrame).max(SCENE_MAX_FRAMES),
+  pages: z.array(scenePage).max(SCENE_MAX_PAGES).optional(),
+  guides: sceneGuides.optional(),
+  delivery: sceneDeliveryInput.optional(),
 });
 const sceneFramePatch = z.looseObject({
   name: z.string().min(1).max(200).optional(),
@@ -47,6 +111,12 @@ const sceneFramePatch = z.looseObject({
   y: z.number().optional(),
   w: z.number().optional(),
   h: z.number().optional(),
+  html: z.string().nullable().optional(),
+  mode: z.enum(ARTBOARD_MODES).nullable().optional(),
+  page: sceneId.nullable().optional(),
+  locked: z.boolean().optional(),
+  delivery: sceneDeliveryStatus.nullable().optional(),
+  isInteractive: z.boolean().optional(),
 });
 const sceneNodePatch = z.looseObject({
   x: z.number().optional(),
@@ -62,6 +132,40 @@ const sceneNodePatch = z.looseObject({
   stroke: z.string().optional(),
   strokeWidth: z.number().optional(),
   style: z.record(z.string(), z.unknown()).optional(),
+  page: sceneId.nullable().optional(),
+  annotation: sceneAnnotation.nullable().optional(),
+});
+
+const scenePagePatch = z.looseObject({ name: z.string().min(1).max(200).optional() });
+const designId = z.string().min(1).max(40);
+const designStyleValue = z.union([z.string().max(200), z.number(), z.looseObject({ token: designId })]);
+const designToken = z.looseObject({
+  id: designId,
+  kind: z.enum(DESIGN_TOKEN_KINDS),
+  name: z.string().min(1).max(DESIGN_MAX_NAME),
+  value: z.union([z.string().max(200), z.number()]),
+});
+const designComponentEntry = z.looseObject({
+  selector: z.string().max(512),
+  textHint: z.string().max(120),
+  text: z.string().max(400).optional(),
+  style: z
+    .looseObject({
+      color: designStyleValue.optional(),
+      fontSize: designStyleValue.optional(),
+      align: z.enum(["left", "center", "right"]).optional(),
+      spacing: designStyleValue.optional(),
+    })
+    .optional(),
+});
+const designComponent = z.looseObject({
+  id: designId,
+  name: z.string().min(1).max(DESIGN_MAX_NAME),
+  entries: z.array(designComponentEntry).max(DESIGN_MAX_COMPONENT_ENTRIES),
+});
+const designSystemInput = z.looseObject({
+  tokens: z.array(designToken).max(DESIGN_MAX_TOKENS),
+  components: z.array(designComponent).max(DESIGN_MAX_COMPONENTS),
 });
 
 export const sceneOp = z.discriminatedUnion("op", [
@@ -92,6 +196,14 @@ export const sceneOp = z.discriminatedUnion("op", [
   }),
   z.object({ op: z.literal("reorder_canvas_node"), id: sceneId, index: z.number().int().min(0) }),
   z.object({ op: z.literal("remove_canvas_node"), id: sceneId }),
+  z.object({ op: z.literal("add_page"), page: scenePage }),
+  z.object({ op: z.literal("update_page"), id: sceneId, props: scenePagePatch }),
+  z.object({ op: z.literal("remove_page"), id: sceneId }),
+  z.object({ op: z.literal("reorder_page"), id: sceneId, index: z.number().int().min(0) }),
+  z.object({ op: z.literal("set_system"), system: designSystemInput.nullable() }),
+  z.object({ op: z.literal("set_scene_delivery"), delivery: sceneDeliveryInput.nullable() }),
+  z.object({ op: z.literal("apply_component"), frameId: sceneId, componentId: sceneId }),
+  z.object({ op: z.literal("remove_component"), frameId: sceneId, componentId: sceneId }),
   z.object({ op: z.literal("replace_scene"), scene: sceneDocument }),
 ]);
 
@@ -103,7 +215,10 @@ export const sceneReadInput = z.object({
   artifactId: sceneArtifactId,
   frameId: z.string().min(1).max(200).optional(),
   nodeIds: z.array(z.string().min(1).max(200)).min(1).max(MAX_SCENE_READ_NODES).optional(),
+  includeHtml: z.boolean().optional(),
 });
+
+export const sceneSystemInput = z.object({ artifactId: sceneArtifactId });
 
 export const sceneApplyInput = z.object({
   artifactId: sceneArtifactId,
@@ -127,6 +242,7 @@ const objectFragmentOf = (schema: z.ZodType): SceneJsonObject => {
 };
 
 export const sceneOutlineInputSchema = objectFragmentOf(sceneOutlineInput);
+export const sceneSystemInputSchema = objectFragmentOf(sceneSystemInput);
 export const sceneReadInputSchema = objectFragmentOf(sceneReadInput);
 export const sceneApplyInputSchema = objectFragmentOf(sceneApplyInput);
 
@@ -134,9 +250,9 @@ export type SceneRefusalBody = { error: string; message: string } & Record<strin
 
 export type SceneOutcome<T> = { ok: true; value: T } | { ok: false; refusal: SceneRefusalBody };
 
-export type SceneToolPorts = Pick<McpBackend, "selectReadRevision" | "documentDraft" | "sceneApply">;
+export type SceneToolPorts = Pick<McpBackend, "selectReadRevision" | "documentDraft" | "sceneApply" | "artboardStates">;
 
-export type LoadedScene = { revisionId: string; kind: string; seq: number; scene: Scene };
+export type LoadedScene = { revisionId: string; kind: string; seq: number; scene: Scene | SceneV2 };
 
 type SceneFailure = {
   kind: string;
@@ -183,20 +299,23 @@ export async function loadScene(
   if (!row.id) return { ok: false, refusal: { error: "not_found", message: "revision_not_found", artifactId } };
   const draft = await ports.documentDraft(ownerId, artifactId);
   if (!draft.ok) return { ok: false, refusal: sceneFailureRefusal(draft, artifactId) };
-  const parsed = readScene(draft.value.text);
+  const parsed = readScene(draft.value.text, { acceptV2: true });
   if (!parsed.ok)
     return {
       ok: false,
       refusal: { error: "invalid_scene", message: parsed.reason, artifactId, path: parsed.path },
     };
-  return { ok: true, value: { revisionId: row.id, kind: row.kind, seq: draft.value.seq, scene: parsed.value } };
+  return {
+    ok: true,
+    value: { revisionId: row.id, kind: row.kind, seq: draft.value.seq, scene: parsed.value.scene },
+  };
 }
 
 export async function sceneCurrentOf(
   ports: SceneToolPorts,
   ownerId: string,
   artifactId: string,
-): Promise<Scene | null> {
+): Promise<Scene | SceneV2 | null> {
   const loaded = await loadScene(ports, ownerId, artifactId);
   return loaded.ok ? loaded.value.scene : null;
 }
@@ -214,6 +333,22 @@ export const sceneNodeCapRefusal = (
   requestedNodes,
 });
 
+export type ScenePageOutlineEntry = {
+  id: string;
+  name: string;
+  frameCount: number;
+  noteCount: number;
+};
+
+export type SceneOutlineFrame = SceneOutlineEntry & { delivery?: DeliveryStatus; htmlBytes?: number };
+
+export type SceneDeliveryOutline = {
+  startFrameId: string | null;
+  notes: string | null;
+  tally: SceneDeliveryTally;
+  summary: string;
+};
+
 export type SceneOutlineValue = {
   artifactId: string;
   revisionId: string;
@@ -221,7 +356,11 @@ export type SceneOutlineValue = {
   formatVersion: number;
   frameCount: number;
   looseNodeCount: number;
-  frames: SceneOutlineEntry[];
+  frames: SceneOutlineFrame[];
+  pageCount: number;
+  pages: ScenePageOutlineEntry[];
+  guides: SceneGuides | null;
+  delivery?: SceneDeliveryOutline;
 };
 
 export type SceneOutlineRequest = { artifactId: string; ownerId: string };
@@ -234,6 +373,12 @@ export async function sceneOutlineOf(
   if (!loaded.ok) return loaded;
   const { revisionId, seq, scene } = loaded.value;
   const frames = sceneOutline(scene);
+  const summary = deliverySummary(scene);
+  const handoff = includedDeliveryFrames(scene).length > 0 || scene.delivery !== undefined;
+  const deliveryOf = new Map(scene.frames.map((frame) => [frame.id, frameDeliveryOf(frame)]));
+  const pages: ScenePage[] = Array.isArray(scene.pages) ? scene.pages : [];
+  const notes = Array.isArray(scene.nodes) ? scene.nodes : [];
+  const home = pages[0]?.id;
   return {
     ok: true,
     value: {
@@ -242,8 +387,35 @@ export async function sceneOutlineOf(
       seq,
       formatVersion: scene.formatVersion,
       frameCount: frames.length,
-      looseNodeCount: Array.isArray(scene.nodes) ? scene.nodes.length : 0,
-      frames,
+      looseNodeCount: notes.length,
+      frames: frames.map((frame) => {
+        const mark = deliveryOf.get(frame.id);
+        const artboard = sceneArtboardOf(scene, frame.id);
+        const htmlBytes = artboard === null ? undefined : new TextEncoder().encode(artboard.html).length;
+        return {
+          ...frame,
+          ...(mark === undefined || mark === null ? {} : { delivery: mark }),
+          ...(htmlBytes === undefined ? {} : { htmlBytes }),
+        };
+      }),
+      pageCount: pages.length,
+      pages: pages.map((page) => ({
+        id: page.id,
+        name: page.name,
+        frameCount: scene.frames.filter((frame) => (frame.page ?? home) === page.id).length,
+        noteCount: notes.filter((note) => (note.page ?? home) === page.id).length,
+      })),
+      guides: scene.guides ?? null,
+      ...(handoff
+        ? {
+            delivery: {
+              startFrameId: summary.startFrameId,
+              notes: summary.notes,
+              tally: summary.tally,
+              summary: deliverySummaryText(summary),
+            },
+          }
+        : {}),
     },
   };
 }
@@ -258,6 +430,15 @@ export type SceneFrameRead = {
   bbox: SceneOutlineEntry["bbox"];
   nodeCount: number;
   nodes: SceneNode[];
+  source?: ArtboardSource;
+  sourceState?: McpArtboardState;
+  mode?: ArtboardMode;
+  html?: string;
+  htmlSha256?: string;
+  htmlBytes?: number;
+  page?: string;
+  locked?: boolean;
+  delivery?: DeliveryStatus;
 };
 
 export type SceneReadValue =
@@ -269,6 +450,7 @@ export type SceneReadRequest = {
   ownerId: string;
   frameId?: string;
   nodeIds?: string[];
+  includeHtml?: boolean;
 };
 
 export async function sceneReadOf(
@@ -310,8 +492,9 @@ export async function sceneReadOf(
       ok: false,
       refusal: { error: "unknown_frame", message: "frame_not_in_scene", artifactId, frameId: input.frameId },
     };
+  const frameNodes = frameNodesOf(frame);
   for (const id of wanted ?? [])
-    if (!frame.nodes.some((node) => node.id === id))
+    if (!frameNodes.some((node) => node.id === id))
       return {
         ok: false,
         refusal: {
@@ -322,9 +505,22 @@ export async function sceneReadOf(
           nodeId: id,
         },
       };
-  const nodes = frame.nodes.filter((node) => wanted === undefined || wanted.has(node.id));
+  const nodes = frameNodes.filter((node) => wanted === undefined || wanted.has(node.id));
   if (nodes.length > MAX_SCENE_READ_NODES)
     return { ok: false, refusal: sceneNodeCapRefusal(artifactId, nodes.length, input.frameId) };
+  const artboard = sceneArtboardOf(scene, frame.id);
+  const source = frameSourceOf(frame);
+  const artboardState =
+    source === null
+      ? undefined
+      : (
+          await ports.artboardStates(input.ownerId, [{ artifactId: source.artifactId, revisionId: source.revisionId }])
+        )[0];
+  const htmlBytes = artboard === null ? null : new TextEncoder().encode(artboard.html).length;
+  const withHtml =
+    artboard !== null &&
+    input.includeHtml !== false &&
+    (input.includeHtml === true || (htmlBytes ?? 0) <= MAX_SCENE_READ_BYTES);
   const projected = {
     id: frame.id,
     name: frame.name,
@@ -335,6 +531,12 @@ export async function sceneReadOf(
     bbox: entry.bbox,
     nodeCount: nodes.length,
     nodes,
+    ...(source === null ? {} : { source }),
+    ...(artboardState === undefined ? {} : { sourceState: artboardState }),
+    ...(artboard === null ? {} : { mode: artboard.mode, htmlSha256: artboard.sha256, htmlBytes: htmlBytes ?? 0 }),
+    ...(frame.page === undefined ? {} : { page: frame.page }),
+    ...(frame.locked === undefined ? {} : { locked: frame.locked }),
+    ...(frame.delivery === undefined ? {} : { delivery: frame.delivery }),
   };
   const observedBytes = new TextEncoder().encode(JSON.stringify(projected)).length;
   if (observedBytes > MAX_SCENE_READ_BYTES)
@@ -349,7 +551,58 @@ export async function sceneReadOf(
         observedBytes,
       },
     };
-  return { ok: true, value: { artifactId, revisionId, seq, frame: projected } };
+  return {
+    ok: true,
+    value: {
+      artifactId,
+      revisionId,
+      seq,
+      frame: withHtml && artboard !== null ? { ...projected, html: artboard.html } : projected,
+    },
+  };
+}
+
+export type SceneSystemComponent = {
+  id: string;
+  name: string;
+  entries: DesignComponent["entries"];
+  usedBy: { frameId: string; frameName: string }[];
+};
+
+export type SceneSystemValue = {
+  artifactId: string;
+  revisionId: string;
+  seq: number;
+  formatVersion: number;
+  tokens: DesignToken[];
+  css: string;
+  components: SceneSystemComponent[];
+  dangling: { frameId: string; frameName: string; componentId: string }[];
+};
+
+export type SceneSystemRequest = { artifactId: string; ownerId: string };
+
+export async function sceneSystemOf(
+  ports: SceneToolPorts,
+  input: SceneSystemRequest,
+): Promise<SceneOutcome<SceneSystemValue>> {
+  const loaded = await loadScene(ports, input.ownerId, input.artifactId);
+  if (!loaded.ok) return loaded;
+  const scene = loaded.value.scene;
+  const report = componentUsageOf(scene);
+  return {
+    ok: true,
+    value: {
+      artifactId: input.artifactId,
+      revisionId: loaded.value.revisionId,
+      seq: loaded.value.seq,
+      formatVersion: scene.formatVersion,
+      tokens: designTokensOf(scene.system),
+      css: designSystemCss(scene.system),
+      components: report.components,
+      dangling: report.dangling,
+    },
+  };
 }
 
 export type SceneActor = { ownerId: string; authorKind: McpDocumentAuthorKind; authorId: string };

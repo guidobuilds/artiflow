@@ -148,6 +148,20 @@
       "when": 1795346225876,
       "tag": "0020_flaky_night_thrasher",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795400000000,
+      "tag": "0021_artboard_anchor",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795872018058,
+      "tag": "0022_pinned_share_revision",
+      "breakpoints": true
     }
   ]
 }

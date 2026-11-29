@@ -52,6 +52,7 @@ const TOOL_NAMES = [
   "artifact_put_chunk",
   "artifact_reply_comment",
   "artifact_resolve_comment",
+  "artifact_resolve_link",
   "artifact_start_upload",
   "artifact_unresolve_comment",
   "artifact_update_metadata",
@@ -67,6 +68,7 @@ const TOOL_NAMES = [
   "scene_apply",
   "scene_outline",
   "scene_read",
+  "scene_system",
 ];
 
 type ToolResult = {
@@ -522,6 +524,10 @@ toolTest("artifact_write commits authored text in one call and binds the MCP App
     }),
     "concurrent_commit",
   );
+  const afterConcurrent = await revisionObjects();
+  const orphans = afterConcurrent.filter((key) => !objectsBefore.includes(key));
+  assert.equal(orphans.length, 1, "a compare-and-set refusal lands after the put, so its bytes wait for cleanup");
+  usedKeys.push(...orphans);
   expectError(
     await callTool(writeToken, "artifact_write", {
       text,
@@ -531,9 +537,11 @@ toolTest("artifact_write commits authored text in one call and binds the MCP App
     }),
     "conflict",
   );
-  const orphans = (await revisionObjects()).filter((key) => !objectsBefore.includes(key));
-  assert.equal(orphans.length, 2, "each refused write that got past the put leaves its bytes behind");
-  usedKeys.push(...orphans);
+  assert.deepEqual(
+    (await revisionObjects()).filter((key) => !afterConcurrent.includes(key)),
+    [],
+    "a kind conflict is refused before the put and stores nothing",
+  );
   expectError(await callTool(writeToken, "artifact_write", { text: "a".repeat(MAX_CHUNK_BYTES + 1) }), "too_large");
   expectError(await callTool(readToken, "artifact_write", { text }), "insufficient_scope");
 });

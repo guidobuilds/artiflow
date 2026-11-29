@@ -9,10 +9,12 @@ and two deployable containers in production plus a one-shot migrator. There is
 deliberately no microservice split, no message broker, and no external identity
 provider.
 
-Harness-side integration (per-harness plugins, MCP Apps inline viewer, instance
-configuration for self-hosted deployments) is specified in
-[harness-plugins.md](harness-plugins.md). The [module map](modules.md) names the
-packages. The numbered sections below describe the running system.
+The current **Design** model — Page vs Design, live artboards, Focus/Play,
+change requests, revisions, overrides, design system and delivery — is specified
+in [design.md](design.md). Harness-side integration (per-harness plugins, MCP
+Apps inline viewer, instance configuration for self-hosted deployments) is
+specified in [harness-plugins.md](harness-plugins.md). The [module map](modules.md)
+names the packages. The numbered sections below describe the running system.
 
 ## Multi-surface architecture decision
 

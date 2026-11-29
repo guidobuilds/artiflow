@@ -3,9 +3,10 @@ title: Deck
 description: What a deck artifact is, how its slides work, how it is presented, and what it does not do yet.
 ---
 
-A deck is the [canvas](/docs/artifacts/canvas/) scene format with an order and a way to present it: the frames are
-slides, in array order. There is no second document format to learn — a scene that works as a canvas
-works as a deck.
+A deck is a versioned scene of frames and nodes with an order and a way to present it: the frames are
+slides, in array order. It is the shape a [canvas](/docs/artifacts/canvas/) used before artboards started
+carrying their own HTML, and it stays its own format: a deck slide holds nodes, while a Design artboard
+holds a document.
 
 ## What is different from a canvas
 

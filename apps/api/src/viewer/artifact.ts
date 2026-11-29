@@ -2,6 +2,7 @@ import { assetsHead, assetsScripts, type Assets } from "./assets.ts";
 import { artifactBar } from "./chrome/bar.ts";
 import { commentsHost, PANEL_CSS, shellCommentsClass } from "./chrome/panel.ts";
 import { escapeAttribute, escapeJsonText, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "./chrome/theme.ts";
+import { DESIGN_REQUEST_STORAGE_KEY, designRequestShellScript } from "./design-request-shell.ts";
 import {
   bridgeComments,
   managementMenu,
@@ -9,7 +10,10 @@ import {
   type ViewerManagementMenu,
   type ViewerMeta,
   type ViewerModel,
+  type DesignRequestShellConfig,
   type ViewerRefresh,
+  type ViewerBanner,
+  type ViewerVersions,
   type WrapperComments,
 } from "./model.ts";
 
@@ -27,7 +31,18 @@ const CSP_DIRECTIVES = [
 const cspOf = (directives: ReadonlyArray<readonly [string, string]>): string =>
   directives.map(([directive, sources]) => `${directive} ${sources}`).join("; ");
 
-export const VIEWER_CSP: string = cspOf(CSP_DIRECTIVES);
+export type WrapperFrames = "shell" | "artboards";
+
+const frameSourceOf = (frames: WrapperFrames): string => (frames === "artboards" ? "'self' data:" : "'self'");
+
+const viewerPolicy = (frames: WrapperFrames): string =>
+  cspOf(
+    CSP_DIRECTIVES.map(
+      ([directive, sources]) => [directive, directive === "frame-src" ? frameSourceOf(frames) : sources] as const,
+    ),
+  );
+
+export const VIEWER_CSP: string = viewerPolicy("shell");
 
 export const DOCUMENT_CSP: string = cspOf(CSP_DIRECTIVES.filter(([directive]) => directive !== "frame-src"));
 
@@ -38,6 +53,22 @@ export const VIEWER_HEADERS = {
 } as const;
 
 export const DOCUMENT_HEADERS = { ...VIEWER_HEADERS, "content-security-policy": DOCUMENT_CSP } as const;
+
+const DOCUMENT_POLICY_META = `<meta http-equiv="content-security-policy" content="${escapeAttribute(DOCUMENT_CSP)}">`;
+const LEADING_DOCTYPE = /^<!doctype[^>]*>/i;
+const HTML_LEADING_SPACE = /^[ \t\n\f\r]*/;
+
+export function withDocumentPolicy(html: string): string {
+  const bom = html.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const body = bom === "" ? html : html.slice(1);
+  const leading = HTML_LEADING_SPACE.exec(body)?.[0] ?? "";
+  const doctype = LEADING_DOCTYPE.exec(body.slice(leading.length));
+  if (doctype !== null) {
+    const at = leading.length + doctype[0].length;
+    return `${bom}${body.slice(0, at)}${DOCUMENT_POLICY_META}${body.slice(at)}`;
+  }
+  return `${bom}${DOCUMENT_POLICY_META}${body}`;
+}
 
 export const SANDBOX = "allow-scripts";
 
@@ -52,15 +83,15 @@ export const originOf = (url: string): string | null => {
 
 const imageSource = (origin: string): string => originOf(origin) ?? "'none'";
 
-export const sceneCsp = (origin: string): string =>
-  `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src 'self'; img-src ${imageSource(origin)}; base-uri 'none'; form-action 'none'; connect-src 'self'`;
+export const sceneCsp = (origin: string, frames: WrapperFrames = "shell"): string =>
+  `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src ${frameSourceOf(frames)}; img-src ${imageSource(origin)}; base-uri 'none'; form-action 'none'; connect-src 'self'`;
 
 export const sceneDocumentCsp = (origin: string): string =>
   `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src ${imageSource(origin)}; base-uri 'none'; form-action 'none'`;
 
-export const sceneHeaders = (origin: string | null) =>
+export const sceneHeaders = (origin: string | null, frames: WrapperFrames = "shell") =>
   ({
-    "content-security-policy": origin === null ? VIEWER_CSP : sceneCsp(origin),
+    "content-security-policy": origin === null ? viewerPolicy(frames) : sceneCsp(origin, frames),
     "x-content-type-options": "nosniff",
     "cache-control": "no-store",
   }) as const;
@@ -76,10 +107,28 @@ button[data-control]:hover{background:var(--hover);color:var(--fg)}
 body.focus .vbar{display:none}
 body.focus .vbar-exit{display:block}`;
 
+export const NOTICE_CSS = `.vnotice{display:flex;flex:0 0 auto;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--bg-raised);color:var(--fg-muted);font:12.5px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+.vnotice-text{margin:0;flex:1 1 280px;min-width:0}
+.vnotice-link{color:var(--fg);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-strong)}
+.vnotice-link:hover{text-decoration-color:currentColor}
+.vnotice-error{flex:1 1 100%;margin:0;color:#ff9a9a;font-size:12px}
+.vbar-versions{position:relative;display:flex;align-items:center;min-width:0}
+.vbar-versions summary{list-style:none;cursor:pointer;padding:5px 9px;border:1px solid var(--line-strong);border-radius:8px;color:var(--fg-muted);font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
+.vbar-versions summary::-webkit-details-marker{display:none}
+.vbar-versions[open] summary,.vbar-versions summary:hover{color:var(--fg);background:var(--hover)}
+.vbar-versions ol{position:absolute;top:calc(100% + 6px);left:0;z-index:5;margin:0;padding:6px;min-width:280px;max-height:min(60vh,420px);overflow:auto;list-style:none;background:var(--bg-raised);border:1px solid var(--line-strong);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.4)}
+.vbar-versions li{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:6px;color:var(--fg-muted);font:12px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+.vbar-versions li[data-current="true"]{color:var(--fg);font-weight:600;background:var(--hover)}
+.vbar-versions li a{color:inherit;text-decoration:none}
+.vbar-versions li a:hover{text-decoration:underline;text-underline-offset:3px}
+.vbar-versions .vbar-version-date{margin-left:auto;color:var(--fg-muted);font:11px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
+.vbar-versions-note{margin:4px 8px 2px;color:var(--fg-muted);font-size:11px}`;
+
 const DOCUMENT_CSS = `${FOCUS_CSS}
 ${SHELL_CSS}
 ${PANEL_CSS}
-${FRAME_CSS}`;
+${FRAME_CSS}
+${NOTICE_CSS}`;
 
 const FOCUS_CONTROL = `<button type="button" title="Focus mode (F)" data-control="focus">Focus</button>`;
 
@@ -247,23 +296,70 @@ window.addEventListener("pageshow", resume);
 if (!document.hidden) startPolling();`;
 }
 
-export type ArtifactFrame = { readonly srcdoc: string; readonly images?: string | null };
+export type ArtifactFrame = {
+  readonly srcdoc: string;
+  readonly images?: string | null;
+  readonly frames?: WrapperFrames | undefined;
+};
 
 export type ArtifactPage = { readonly html: string; readonly headers: Record<string, string> };
 
 type ArtifactSlots = {
   readonly srcdoc: string;
   readonly images?: string | null;
+  readonly frames?: WrapperFrames | undefined;
   readonly chrome: ViewerChrome;
   readonly backHref?: string | undefined;
   readonly meta?: ViewerMeta | undefined;
   readonly refresh: ViewerRefresh;
   readonly comments?: WrapperComments | undefined;
   readonly management?: ViewerManagementMenu | undefined;
+  readonly designRequest?: DesignRequestShellConfig | undefined;
+  readonly banner?: ViewerBanner | undefined;
+  readonly versions?: ViewerVersions | undefined;
 };
 
-const frameHeaders = (images: string | null | undefined): Record<string, string> =>
-  images === undefined ? { ...VIEWER_HEADERS } : { ...sceneHeaders(images) };
+const isoDay = (value: string): string => (value.length >= 10 ? value.slice(0, 10) : value);
+
+function versionsOf(versions: ViewerVersions | undefined): string {
+  if (versions === undefined || versions.rows.length === 0) return "";
+  const restoreOf = (row: { id: string }): string =>
+    versions.canRestore && row.id !== versions.expectedRevisionId
+      ? `<span data-island="restore" data-artifact-id="${escapeAttribute(versions.artifactId)}" data-revision-id="${escapeAttribute(row.id)}" data-expected-revision-id="${escapeAttribute(versions.expectedRevisionId)}"></span>`
+      : "";
+  const rows = versions.rows
+    .map((row) => {
+      const compare =
+        row.id === versions.expectedRevisionId
+          ? ""
+          : `<a href="${escapeAttribute(row.compareHref ?? "")}" data-versions-compare>Compare</a>`;
+      return `<li data-current="${row.id === versions.viewingId ? "true" : "false"}"><a href="${escapeAttribute(row.href)}" data-versions-open>v${row.number}</a><span class="vbar-version-date">${escapeAttribute(isoDay(row.publishedAt))}</span>${compare}${restoreOf(row)}</li>`;
+    })
+    .join("");
+  const note =
+    versions.hidden > 0
+      ? `<p class="vbar-versions-note">Showing the ${versions.rows.length} most recent; ${versions.hidden} older ${
+          versions.hidden === 1 ? "version is" : "versions are"
+        } in the history.</p>`
+      : "";
+  return `<details class="vbar-versions"><summary>Versions</summary><ol>${rows}</ol>${note}</details>`;
+}
+
+export function bannerMarkup(banner: ViewerBanner | undefined): string {
+  if (banner === undefined) return "";
+  const links = banner.links
+    .map((link) => `<a class="vnotice-link" href="${escapeAttribute(link.href)}">${escapeAttribute(link.label)}</a>`)
+    .join("");
+  return `<div class="vnotice" role="status" data-tone="${banner.tone}"><p class="vnotice-text">${escapeAttribute(banner.text)}</p>${links}</div>`;
+}
+
+export const wrapperHeaders = (
+  images: string | null | undefined,
+  frames: WrapperFrames = "shell",
+): Record<string, string> =>
+  images === undefined
+    ? { ...VIEWER_HEADERS, "content-security-policy": viewerPolicy(frames) }
+    : { ...sceneHeaders(images, frames) };
 
 function artifactPage(slots: ArtifactSlots): ArtifactPage {
   const comments = slots.comments;
@@ -276,6 +372,7 @@ function artifactPage(slots: ArtifactSlots): ArtifactPage {
     meta: slots.meta,
     control: FOCUS_CONTROL,
     management: management !== undefined,
+    versions: versionsOf(slots.versions),
   });
   const chrome = bar === "" ? "" : `${bar}\n${FOCUS_EXIT}`;
   const commentsData =
@@ -286,7 +383,12 @@ function artifactPage(slots: ArtifactSlots): ArtifactPage {
     management === undefined
       ? ""
       : `<script type="application/json" id="viewer-management-data">${escapeJsonText(JSON.stringify(management.config))}</script>`;
-  const payloads = [commentsData, managementData].filter((value) => value !== "");
+  const designRequest = slots.designRequest;
+  const designRequestData =
+    designRequest === undefined
+      ? ""
+      : `<script type="application/json" id="${DESIGN_REQUEST_STORAGE_KEY}">${escapeJsonText(JSON.stringify(designRequest))}</script>`;
+  const payloads = [commentsData, managementData, designRequestData].filter((value) => value !== "");
   const tail = payloads.length === 0 ? "" : `${payloads.join("\n")}\n${assetsScripts(...assets)}`;
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Artifact</title>
@@ -297,7 +399,7 @@ ${DOCUMENT_CSS}
 </style>
 ${assets.length === 0 ? "" : assetsHead(...assets)}</head>
 <body>${chrome}
-<div class="docshell${shellCommentsClass(comments !== undefined)}" id="docshell">
+${bannerMarkup(slots.banner)}<div class="docshell${shellCommentsClass(comments !== undefined)}" id="docshell">
 <iframe sandbox="${SANDBOX}" referrerpolicy="no-referrer" srcdoc="${slots.srcdoc}${bridge}"></iframe>
 ${commentsHost(comments !== undefined)}
 </div>
@@ -305,20 +407,24 @@ ${tail}
 <script>
 ${FOCUS_SCRIPT}
 ${viewerRefreshScript(slots.refresh)}
-</script></body></html>`;
-  return { html, headers: frameHeaders(slots.images) };
+</script>${designRequest === undefined ? "" : `\n<script>\n${designRequestShellScript()}\n</script>`}</body></html>`;
+  return { html, headers: wrapperHeaders(slots.images, slots.frames) };
 }
 
 export const artifactView = (model: ViewerModel, frame: ArtifactFrame): ArtifactPage =>
   artifactPage({
     srcdoc: frame.srcdoc,
     images: frame.images,
+    frames: frame.frames,
     backHref: model.backHref,
     meta: model.meta,
     chrome: model.chrome,
     refresh: model.refresh,
     comments: bridgeComments(model.comments),
     management: managementMenu(model.management),
+    designRequest: model.designRequest,
+    banner: model.banner,
+    versions: model.versions,
   });
 
 export const wrapperPage = (

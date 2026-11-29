@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { ARTIFACT_KINDS, acceptsTextOperations } from "@artiflow/domain/kinds";
+import { ARTIFACT_KINDS, acceptsTextOperations, rendersScene } from "@artiflow/domain/kinds";
 import { applyLineOps, decodeMarkdownText, joinLines, toLines, type LineOp } from "@artiflow/domain/markdown";
 import {
   BLOCK_KINDS,
@@ -12,7 +12,9 @@ import {
   type DocumentBlock,
   type DocumentOperation,
 } from "@artiflow/domain/document-operations";
-import type { Scene } from "@artiflow/domain/scene";
+import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
+import { ARTIFACT_LINK_MAX_LENGTH, artifactLinkHref, parseArtifactLink } from "@artiflow/domain/artifact-link";
+import { sceneLinkGap } from "@artiflow/domain/scene-link";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 import { artifactMetadataSchema, type ArtifactMetadata } from "@artiflow/contracts/artifacts";
 import {
@@ -32,6 +34,8 @@ import {
   sceneOutlineOf,
   sceneReadInput,
   sceneReadOf,
+  sceneSystemInput,
+  sceneSystemOf,
   type SceneRefusalBody,
 } from "@artiflow/mcp-server/scene-tools";
 
@@ -40,12 +44,20 @@ import {
   anchorKindsForDocument,
   anchorKindAllowed,
   anchorText,
+  artboardAnchorNeedsRedactionOf,
+  artboardAnchorRefusalOf,
+  artboardAnchorSourceIdOf,
+  artboardSourceIsReadable,
+  isArtboardAnchor,
+  pinnedArtboardAnchorSourceOf,
+  redactArtboardAnchor,
   isSceneAnchor,
   sceneAnchorIsOrphaned,
   sceneAnchorRefusal,
   type AnyCommentAnchor,
 } from "@artiflow/domain/comment-anchors";
 import { commentAnchorSchema } from "@artiflow/contracts/comments";
+import { sceneArtboardIdentitiesOf } from "@artiflow/domain/scene-artboard";
 import { MCP_SERVER_INFO, type McpClaims } from "./claims.ts";
 
 export { ARTIFACT_VIEWER_RESOURCE_URI } from "@artiflow/mcp-server/constants";
@@ -95,7 +107,7 @@ function decodeBase64(value: string): Uint8Array | undefined {
   return bytes.length > 0 ? bytes : undefined;
 }
 
-export type SceneDocumentInput = { artifactId: string; kind: string; scene: Scene };
+export type SceneDocumentInput = { artifactId: string; kind: string; scene: Scene | SceneV2; userId: string };
 
 export type SceneDocumentRender = (input: SceneDocumentInput) => Promise<string>;
 
@@ -103,6 +115,7 @@ export type ArtifactToolOptions = {
   backend: McpBackend;
   viewerHtml: () => string;
   sceneDocument?: SceneDocumentRender;
+  viewerUrl?: (artifactId: string) => string;
   requireScope?: string;
   readScope?: string;
 };
@@ -144,6 +157,10 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     uploadAsset,
   } = backend;
   const stagingStorageKey = (sha256: string) => `staging/${sha256}`;
+  const viewerLink = (artifactId: string): { url?: string } => {
+    const url = options.viewerUrl?.(artifactId);
+    return url === undefined ? {} : { url };
+  };
   return (claims) => {
     const server = new McpServer(MCP_SERVER_INFO);
     server.registerResource(
@@ -253,7 +270,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_commit",
       {
         title: "Commit a staged upload",
-        description: `Verify every staged chunk, recompute the whole-artifact sha256 and commit the upload as a new artifact or, with expectedRevisionId, as a compare-and-set revision. artifactId is optional and must be a canonical lowercase uuid when supplied. A digest mismatch stores no artifact row; staging keys may remain until a later cleanup unit. kind selects the artifact type: "html" (default) for a self-contained HTML artifact, "markdown" for a markdown document — markdown bytes must be valid UTF-8 text and the document can then be read and line-edited with artifact_get_markdown and artifact_edit_lines. artifact_commit ONLY finalizes a staged chunk stream; when the content already exists in your context as text, prefer the one-call artifact_write.`,
+        description: `Verify every staged chunk, recompute the whole-artifact sha256 and commit the upload as a new artifact or, with expectedRevisionId, as a compare-and-set revision. artifactId is optional and must be a canonical lowercase uuid when supplied. A digest mismatch stores no artifact row; staging keys may remain until a later cleanup unit. kind selects the artifact type and commits the choice: "html" (default) is a Page, a self-contained HTML page such as a report, dashboard, demo or tool the person uses directly in its viewer; "canvas" is a Design, a JSON scene of frames and nodes the person compares and refines in its own canvas space, so give it a title and a scene scene_apply can address; "markdown" is a document readable and line-edited over MCP, and its bytes must be valid UTF-8 text. The reply carries url, the link that opens the committed artifact's viewer, so a client without an inline preview can still open what it just created. artifact_commit ONLY finalizes a staged chunk stream; when the content already exists in your context as text, prefer the one-call artifact_write.`,
         inputSchema: {
           uploadId: z.string().min(1).max(100),
           artifactId: z.string().min(1).max(100).optional(),
@@ -269,6 +286,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           sizeBytes: z.number().int(),
           observedSizeBytes: z.number().int(),
           sha256: z.string().regex(HEX_SHA256),
+          url: z.string().optional(),
         },
       },
       async (input) => {
@@ -337,6 +355,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           sizeBytes: committed.value.sizeBytes,
           observedSizeBytes: committed.value.observedSizeBytes,
           sha256: observed,
+          ...viewerLink(committed.value.artifactId),
         };
         return {
           content: [{ type: "text", text: JSON.stringify(value) }],
@@ -350,7 +369,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_write",
       {
         title: "Write a whole text artifact in one call",
-        description: `Create a new artifact (or, with artifactId plus expectedRevisionId, a compare-and-set revision) from content you already hold as text: pass the full UTF-8 document — "html" (default) for a self-contained HTML page, "markdown" for a markdown document readable with artifact_get_markdown and editable with artifact_edit_lines. One call, no staging: the server computes the sha256 itself. Content over ${Math.floor(MAX_CHUNK_BYTES / 1024)} KiB decoded, or any binary artifact, goes through artifact_start_upload / artifact_put_chunk / artifact_commit instead (requires disk access).`,
+        description: `Create a new artifact (or, with artifactId plus expectedRevisionId, a compare-and-set revision) from content you already hold as text: pass the full UTF-8 document. kind commits the output the person asked for: "html" (default) is a Page, a self-contained HTML page such as a report, dashboard, demo or tool the person uses directly in its viewer; "canvas" is a Design, a JSON scene of frames and nodes the person compares and refines in its own canvas space, so give it a title and a scene scene_apply can address; "markdown" is a document readable with artifact_get_markdown and editable with artifact_edit_lines. Say plainly which one you are opening, and if the request does not decide it, choose the one that fits and name the other. The reply carries url, the link that opens the created artifact's viewer, so a client without an inline preview can still open what it just created. One call, no staging: the server computes the sha256 itself. Content over ${Math.floor(MAX_CHUNK_BYTES / 1024)} KiB decoded, or any binary artifact, goes through artifact_start_upload / artifact_put_chunk / artifact_commit instead (requires disk access).`,
         inputSchema: {
           text: z.string().min(1),
           kind: z.enum(ARTIFACT_KINDS).optional(),
@@ -366,6 +385,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           sizeBytes: z.number().int(),
           observedSizeBytes: z.number().int(),
           sha256: z.string().regex(HEX_SHA256),
+          url: z.string().optional(),
         },
       },
       async (input) => {
@@ -407,6 +427,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           sizeBytes: written.value.sizeBytes,
           observedSizeBytes: written.value.observedSizeBytes,
           sha256: digestOf(bytes),
+          ...viewerLink(written.value.artifactId),
         };
         return {
           content: [{ type: "text", text: JSON.stringify(value) }],
@@ -457,6 +478,72 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           sha256: row.sha256,
           sizeBytes: read.value.sizeBytes,
           contentBase64: Buffer.from(read.value.bytes).toString("base64"),
+        });
+      },
+    );
+
+    server.registerTool(
+      "artifact_resolve_link",
+      {
+        title: "Resume an artifact from its link",
+        annotations: { readOnlyHint: true },
+        description: `Turn a link a person pasted into this conversation back into a usable reference: the artifact, the revision it pins, and the artboard and page it names, with their names. Link may be the absolute viewer URL or the /artifact/<id> path with its frame, page, view, width and revision query. A link whose artboard, page or revision no longer exists answers with missing set and opens nothing instead. Requires ${readScope}. Continue with artifact_get for the bytes, scene_outline or scene_read for the Design body, using the artifactId and revisionId returned here.`,
+        inputSchema: {
+          link: z.string().min(1).max(ARTIFACT_LINK_MAX_LENGTH),
+        },
+      },
+      async (input) => {
+        const access = allow(readScope);
+        if (!access.ok) return access.reply;
+        const parsed = parseArtifactLink(input.link);
+        if (!parsed.ok) return refusal("invalid_link", parsed.reason);
+        const { artifactId, revisionId } = parsed.link;
+        const row = await selectReadRevision(undefined, access.userId, artifactId, revisionId ?? undefined);
+        if (!row) return refusal("not_found", "link_target_not_visible", { artifactId, revisionId });
+        if (row.deletedAt) return refusal("gone", "artifact_deleted", { artifactId });
+        if (!row.id || !row.sha256 || !row.storageKey || row.revisionNumber === null || row.sizeBytes === null)
+          return refusal("not_found", "revision_not_found", { artifactId, revisionId });
+        const base = {
+          artifactId,
+          title: row.title,
+          kind: row.kind,
+          revisionId: row.id,
+          revisionNumber: row.revisionNumber,
+          pinnedRevision: revisionId !== null,
+          ...viewerLink(artifactId),
+        };
+        const reopened = (sceneLink: typeof parsed.link.scene) =>
+          artifactLinkHref({ artifactId, revisionId: row.id, scene: sceneLink });
+        if (!rendersScene(row.kind))
+          return reply({
+            ...base,
+            link: reopened(parsed.link.scene),
+            target: null,
+            missing:
+              parsed.link.scene.frameId !== null || parsed.link.scene.malformed?.frame === true ? "artboard" : null,
+          });
+        const read = await getRevisionBytes({
+          storageKey: row.storageKey as string,
+          maxBytes: MAX_ARTIFACT_BYTES,
+        });
+        if (!read.ok) return refusalOf(read);
+        const scene = readScene(new TextDecoder().decode(read.value.bytes));
+        if (!scene.ok) return refusal("unreadable_scene", scene.reason);
+        const link = parsed.link.scene;
+        const frame =
+          link.frameId === null ? null : (scene.value.frames.find((entry) => entry.id === link.frameId) ?? null);
+        const pages = Array.isArray(scene.value.pages) ? scene.value.pages : [];
+        const page = link.page === null ? null : (pages.find((entry) => entry.id === link.page) ?? null);
+        return reply({
+          ...base,
+          link: reopened(link),
+          target: {
+            view: link.view,
+            width: link.width,
+            frame: frame === null ? null : { id: frame.id, name: frame.name },
+            page: page === null ? null : { id: page.id, name: page.name },
+          },
+          missing: sceneLinkGap(scene.value, link),
         });
       },
     );
@@ -989,14 +1076,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       const { error, message, ...extra } = body;
       return refusal(error, message, extra);
     };
-    const currentSceneOf = (userId: string, artifactId: string): Promise<Scene | null> =>
+    const currentSceneOf = (userId: string, artifactId: string): Promise<Scene | SceneV2 | null> =>
       sceneCurrentOf(backend, userId, artifactId);
     server.registerTool(
       "scene_outline",
       {
         title: "Outline a canvas scene",
         annotations: { readOnlyHint: true },
-        description: `Return the frame index of one owned canvas's current draft: one entry per frame with its id, name, node count and bbox, plus the scene format version, the number of loose canvas-level nodes and the draft sequence — never the node bodies, so a canvas with hundreds of nodes costs one line per frame. Requires ${readScope}. The frame ids are what scene_read accepts; looseNodeCount is the size of the canvas level scene_read answers without a frameId; any artifact kind that is not a canvas refuses with wrong_kind.`,
+        description: `Return the frame index of one owned canvas's current draft: one entry per frame with its id, name, node count, bbox and delivery mark, plus htmlBytes for an artboard whose HTML travels inside the scene, the scene format version, the number of loose canvas-level nodes, the design pages with their frame and note counts, the guides spec, and — once the design marks a delivery — the handoff with its start frame, notes, the tally of approved, exploratory and undecided frames and the portable summary text the export embeds, plus the draft sequence — never the node bodies or the artboard HTML itself, so a canvas with hundreds of nodes costs one line per frame. Requires ${readScope}. The frame ids are what scene_read accepts; looseNodeCount is the size of the canvas level scene_read answers without a frameId; htmlBytes is what scene_read can deliver with includeHtml; any artifact kind that is not a canvas refuses with wrong_kind.`,
         inputSchema: sceneOutlineInput.shape,
       },
       async ({ artifactId }) => {
@@ -1030,8 +1117,25 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             artifactId,
             kind: loaded.value.kind,
             scene: loaded.value.scene,
+            userId: access.userId,
           }),
         });
+      },
+    );
+    server.registerTool(
+      "scene_system",
+      {
+        title: "Read a canvas design system",
+        annotations: { readOnlyHint: true },
+        description: `Read one owned Design's design system: the colour, font-size and spacing tokens with the values they resolve to, the CSS variables the sealed bridge declares inside every artboard, and each named component with the element locators and styles it applies plus the ids and names of the proposals that apply it, so a change to the common definition can be judged before it is made. Requires ${readScope}. A Design with no system answers empty lists, and any artifact kind that is not a canvas refuses with wrong_kind. The tokens and components this answers are what set_system writes and what apply_component binds, so a new artboard created for the same Design can be styled with the system instead of inventing new colours and sizes.`,
+        inputSchema: sceneSystemInput.shape,
+      },
+      async ({ artifactId }) => {
+        const access = allow(readScope);
+        if (!access.ok) return access.reply;
+        const outcome = await sceneSystemOf(backend, { artifactId, ownerId: access.userId });
+        if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
+        return reply(outcome.value);
       },
     );
     server.registerTool(
@@ -1039,13 +1143,19 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read one canvas frame or the canvas level",
         annotations: { readOnlyHint: true },
-        description: `Read one frame of one owned canvas's current draft — its id, name, geometry, bbox and nodes — or, with no frameId, the canvas level: the loose nodes that belong to no frame, answered as canvas { nodeCount, nodes }. Both narrow to nodeIds when given. Requires ${readScope}. One read returns at most ${MAX_SCENE_READ_NODES} nodes and at most ${MAX_SCENE_READ_BYTES} bytes of frame or canvas JSON; a wider request refuses with too_large and its named reason instead of truncating, so narrow it with nodeIds or read another frame. An id the scene does not hold refuses with unknown_frame or unknown_node, and any artifact kind that is not a canvas refuses with wrong_kind.`,
+        description: `Read one frame of one owned canvas's current draft — its id, name, geometry, bbox, nodes and delivery mark — or, with no frameId, the canvas level: the loose nodes that belong to no frame, answered as canvas { nodeCount, nodes }. Both narrow to nodeIds when given. Requires ${readScope}. An artboard frame never returns its whole HTML by default: it answers mode, htmlSha256 and htmlBytes instead, and the html itself only when it fits the read window or includeHtml is true; includeHtml:false always omits it. A v1 artboard answers its source { artifactId, revisionId, mode } and sourceState instead. One read returns at most ${MAX_SCENE_READ_NODES} nodes and at most ${MAX_SCENE_READ_BYTES} bytes of frame or canvas JSON; a wider request refuses with too_large and its named reason instead of truncating, so narrow it with nodeIds or read another frame. An id the scene does not hold refuses with unknown_frame or unknown_node, and any artifact kind that is not a canvas refuses with wrong_kind.`,
         inputSchema: sceneReadInput.shape,
       },
-      async ({ artifactId, frameId, nodeIds }) => {
+      async ({ artifactId, frameId, nodeIds, includeHtml }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        const outcome = await sceneReadOf(backend, { artifactId, ownerId: access.userId, frameId, nodeIds });
+        const outcome = await sceneReadOf(backend, {
+          artifactId,
+          ownerId: access.userId,
+          frameId,
+          nodeIds,
+          includeHtml,
+        });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
         return reply(outcome.value);
       },
@@ -1054,11 +1164,12 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "scene_apply",
       {
         title: "Apply operations to a canvas scene",
-        description: `Apply a batch of id-addressed operations to one owned canvas in one atomic call, instead of resending the scene. Requires ${scope}. baseSeq is the draft sequence you read; a stale one refuses with concurrent_edit and the current sequence, and nothing is written. idempotencyKey makes a retry safely replayable: the same key applies once. Operations: add_frame, update_frame, remove_frame, add_node, update_node, move_node, reorder_node, remove_node, add_canvas_node, update_canvas_node, move_canvas_node, reorder_canvas_node, remove_canvas_node and replace_scene (the escape hatch that replaces the whole scene). The eight frame operations address a node inside one frame; the five canvas operations address a loose node that belongs to no frame, and they are the only way to create, move, restack or delete that canvas level. A batch is all-or-nothing: a failing operation refuses with invalid_operation, its opIndex, the named reason and the unchanged scene. The reply carries the new sequence, how many operations applied, the computed box of every touched frame node so the result can be judged without pixels, the violations the scene engine reports, and whether this call froze a snapshot: published reports whether it froze one and revisionId names it. A loose canvas node is reported in no box, because a box is absolute scene geometry inside a named frame; read the canvas level with scene_read and no frameId to see one.`,
+        description: `Apply a batch of id-addressed operations to one owned canvas in one atomic call, instead of resending the scene. Requires ${scope}. baseSeq is the draft sequence you read; a stale one refuses with concurrent_edit and the current sequence, and nothing is written. idempotencyKey makes a retry safely replayable: the same key applies once. Operations: add_frame, update_frame, remove_frame, add_node, update_node, move_node, reorder_node, remove_node, add_canvas_node, update_canvas_node, move_canvas_node, reorder_canvas_node, remove_canvas_node, add_page, update_page, remove_page, reorder_page, set_system, set_scene_delivery, apply_component, remove_component and replace_scene (the escape hatch that replaces the whole scene). Delivery marks what the handoff carries: a frame takes an optional delivery of "approved" or "exploratory" through add_frame or an update_frame props.delivery, null clears it, and set_scene_delivery stores the scene handoff — startFrameId, the frame the reviewer opens first, and notes — or removes it with null; a startFrameId the scene does not hold refuses with invalid_delivery and names it, one that names a frame with no mark refuses with delivery_start_frame_unmarked, and clearing the mark of the start frame refuses the same way, so a start is never silently replaced by another proposal; scene_outline reads back every mark. Three of them carry the Design's shared system: set_system stores the whole token and component set, or removes it with null; apply_component binds one named component preset to an artboard frame — including an artboard whose HTML travels inside the scene, which stores the html digest on its overrides — and remove_component unbinds it. A component is a named preset of element locators and styles, never shared markup: the sealed bridge applies it inside every artboard that names it, an element edit stored on one proposal wins over the preset for the style properties it sets and keeps the rest of the preset for that element, so changing the preset reaches every instance and still updates the properties a local edit does not fix. A token value inside a style is written as {"token":"<id>"} and resolves when the artboard renders, so changing the token reaches every proposal that references it without touching the source HTML, and removing a token strips the references it leaves behind. scene_system reads the whole system and where each component is used. The eight frame operations address a node inside one frame; the five canvas operations address a loose node that belongs to no frame, and they are the only way to create, move, restack or delete that canvas level; the page operations group frames and notes into design pages without moving geometry. A frame carries an optional page and an optional locked flag: while locked is true, moving or removing it, or moving or removing one of its nodes, refuses with frame_locked, while text, fill and style updates stay allowed. A frame is either an artboard with html (plus mode "fixed" or "fluid") or a frame with nodes, never both: add_frame and update_frame take html and mode only on a v2 scene, a frame with html that also carries nodes refuses with artboard_html_conflict, html on a v1 scene refuses with legacy_format, and an html that is empty, not UTF-8 or over the per-artboard or per-scene cap refuses with invalid_artboard_html, artboard_html_too_large or artboard_total_too_large; props.page moves an artboard between pages, remove_page refuses a page that still holds frames or notes with page_not_empty and refuses the last page of a v2 Design with last_page. An artboard frame takes an optional isInteractive boolean that marks it as meant to be used, not only looked at: absent reads as false, the viewer still offers Play on every artboard, and a non-boolean or a flag on a frame with nodes refuses with invalid_interactivity. A loose canvas node carries an optional page and an optional annotation (kind title or note, with the frame ids a title explains), so notes live on the canvas level and never inside a frame. A batch is all-or-nothing: a failing operation refuses with invalid_operation, its opIndex, the named reason and the unchanged scene. The reply carries the new sequence, how many operations applied, the computed box of every touched frame node so the result can be judged without pixels, the violations the scene engine reports, and whether this call froze a snapshot: published reports whether it froze one and revisionId names it. A loose canvas node is reported in no box, because a box is absolute scene geometry inside a named frame; read the canvas level with scene_read and no frameId to see one.`,
         inputSchema: sceneApplyInput.shape,
         outputSchema: {
           artifactId: z.string(),
           baseSeq: z.number().int(),
+          url: z.string().optional(),
           seq: z.number().int(),
           applied: z.number().int(),
           replayed: z.boolean(),
@@ -1091,7 +1202,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           },
         );
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        const value = outcome.value;
+        const value = { ...outcome.value, ...viewerLink(input.artifactId) };
         return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
       },
     );
@@ -1227,15 +1338,39 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if ("content" in gate) return gate;
         const rows = await listComments(undefined, artifactId, false);
         const scene = acceptsSceneAnchors(gate.kind) ? await currentSceneOf(access.userId, artifactId) : null;
+        const identities = scene === null ? {} : sceneArtboardIdentitiesOf(scene);
+        const readable = new Map<string, boolean>();
+        if (scene !== null) {
+          const sources = new Set(
+            rows.flatMap((row) => {
+              const entry = row.anchor;
+              const sourceId = isArtboardAnchor(entry) ? artboardAnchorSourceIdOf(identities[entry.boardId]) : null;
+              return sourceId === null ? [] : [sourceId];
+            }),
+          );
+          await Promise.all(
+            [...sources].map(async (sourceId) => {
+              const source = await backend.commentDocument(undefined, access.userId, sourceId, "shared");
+              readable.set(sourceId, artboardSourceIsReadable(source));
+            }),
+          );
+        }
+        const readableSource = (sourceId: string): boolean => readable.get(sourceId) === true;
+        const redact = (anchor: unknown): unknown => {
+          if (!isArtboardAnchor(anchor)) return anchor;
+          return artboardAnchorNeedsRedactionOf(identities[anchor.boardId], anchor, readableSource)
+            ? redactArtboardAnchor(anchor)
+            : anchor;
+        };
         return reply({
           comments: rows
             .filter((row) => row.parentId === null)
             .map((row) => ({
-              ...serializeComment(row),
+              ...serializeComment(row, undefined, redact),
               ...(scene === null ? {} : { orphaned: sceneAnchorIsOrphaned(scene, row.anchor) }),
               replies: rows
                 .filter((child) => child.parentId === row.id)
-                .map((child) => ({ ...serializeComment(child, row.anchor), replies: [] })),
+                .map((child) => ({ ...serializeComment(child, row.anchor, redact), replies: [] })),
             })),
         });
       },
@@ -1244,7 +1379,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_add_comment",
       {
         title: "Comment on a document anchor",
-        description: `Add a root comment to an owned document at a discriminated anchor. Requires ${scope}. Markdown accepts { kind: 'text-range', startLine, startCol, endLine, endCol, quotedText } with 1-indexed UTF-16 columns, end-exclusive, and quotedText matching the CURRENT source exactly; html accepts { kind: 'element', selector, point: { x, y } in 0..1, textHint (max 120 chars), viewportWidth } and { kind: 'page-point', x in 0..1, y in pixels, viewportWidth }; a canvas accepts { kind: 'board-point', boardId, nodeId, x, y } with x and y normalized 0..1 inside that node, so the pin survives the node moving or resizing. Nonblank body: at most ${MAX_COMMENT_BODY} Unicode characters; quote: at most ${MAX_COMMENT_QUOTE}. Refuses malformed anchors with validation, an anchor the document kind does not accept with unsupported_anchor_kind, a node the current scene does not hold with unknown_node, and changed quotes with anchor_mismatch.`,
+        description: `Add a root comment to an owned document at a discriminated anchor. Requires ${scope}. Markdown accepts { kind: 'text-range', startLine, startCol, endLine, endCol, quotedText } with 1-indexed UTF-16 columns, end-exclusive, and quotedText matching the CURRENT source exactly; html accepts { kind: 'element', selector, point: { x, y } in 0..1, textHint (max 120 chars), viewportWidth } and { kind: 'page-point', x in 0..1, y in pixels, viewportWidth }; a canvas accepts { kind: 'board-point', boardId, nodeId, x, y } with x and y normalized 0..1 inside that node, so the pin survives the node moving or resizing, and { kind: 'artboard-point', boardId, revisionId, selector, textHint, x, y } for a change request inside a live artboard, accepted only while the frame still pins that source revision (unknown_frame, unknown_source, revision_mismatch, source_unavailable). Nonblank body: at most ${MAX_COMMENT_BODY} Unicode characters; quote: at most ${MAX_COMMENT_QUOTE}. Refuses malformed anchors with validation, an anchor the document kind does not accept with unsupported_anchor_kind, a node the current scene does not hold with unknown_node, and changed quotes with anchor_mismatch.`,
         inputSchema: {
           artifactId: artifactIdSchema,
           anchor: commentAnchorSchema,
@@ -1282,6 +1417,36 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
                 artifactId,
                 nodeId: anchor.nodeId,
               });
+          }
+          if (isArtboardAnchor(anchor)) {
+            const loaded = await loadScene(backend, access.userId, artifactId);
+            if (!loaded.ok) return sceneRefusalOf(loaded.refusal);
+            const identity = sceneArtboardIdentitiesOf(loaded.value.scene)[anchor.boardId];
+            if (!loaded.value.scene.frames.some((candidate) => candidate.id === anchor.boardId))
+              return refusal("unknown_frame", "anchor_frame_is_not_in_the_scene", {
+                artifactId,
+                boardId: anchor.boardId,
+              });
+            if (identity === undefined)
+              return refusal("unknown_source", "anchor_frame_has_no_artboard", {
+                artifactId,
+                boardId: anchor.boardId,
+              });
+            if (artboardAnchorRefusalOf(identity, anchor) === "revision_mismatch")
+              return refusal("revision_mismatch", "anchor_revision_is_not_the_pinned_source", {
+                artifactId,
+                boardId: anchor.boardId,
+                revisionId: anchor.revisionId,
+              });
+            const sourceId = pinnedArtboardAnchorSourceOf(identity, anchor);
+            if (sourceId !== null) {
+              const sourceDocument = await backend.commentDocument(client, access.userId, sourceId, "shared");
+              if (!artboardSourceIsReadable(sourceDocument))
+                return refusal("source_unavailable", "source_is_not_readable", {
+                  artifactId,
+                  sourceArtifactId: sourceId,
+                });
+            }
           }
           return insertStored(client, artifactId, access.userId, null, anchor, revision.id, body);
         });
@@ -1333,8 +1498,12 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
   };
 }
 
-const serializeComment = (row: McpCommentRow, inheritedAnchor?: unknown) => {
-  const anchor = (row.anchor ?? inheritedAnchor ?? null) as AnyCommentAnchor | null;
+const serializeComment = (
+  row: McpCommentRow,
+  inheritedAnchor?: unknown,
+  redact: (anchor: unknown) => unknown = (anchor) => anchor,
+) => {
+  const anchor = redact(row.anchor ?? inheritedAnchor ?? null) as AnyCommentAnchor | null;
   return {
     id: row.id,
     parentId: row.parentId,

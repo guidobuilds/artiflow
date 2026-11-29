@@ -1,16 +1,17 @@
 ---
 title: MCP tool reference
-description: All twenty-five Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All twenty-seven Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 sidebar:
   order: 8
 ---
 
-Artiflow registers **twenty-five** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **twenty-seven** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
-Thirteen tools move artifact bytes, seven work on a Markdown document in place, three on a canvas
-scene, one draws a canvas or deck for a host viewer, and one stores an image by its digest.
+Fourteen tools move artifact bytes, resolve or label an artifact, seven work on a Markdown document in
+place, three on a canvas scene, one draws a canvas or deck for a host viewer, and one stores an image by
+its digest.
 
 Configuration, consent and per-client setup are in [Connect an agent](/docs/connect/mcp/).
 
@@ -31,10 +32,10 @@ Every call is re-authorized inside the tool, so a transport that accepted the to
 word: a token without a subject is refused with `invalid_token`, and a token missing the scope the
 tool needs is refused with `insufficient_scope` naming that scope.
 
-| Scope             | Tools                                                                                                                                                                                             |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `artifacts:write` | the fifteen mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, scene and asset write                                                                |
-| `artifacts:read`  | `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `scene_outline` and `scene_read` |
+| Scope             | Tools                                                                                                                                                                                                          |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `artifacts:write` | the fifteen mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, scene and asset write                                                                             |
+| `artifacts:read`  | `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `scene_outline`, `scene_system`, `scene_read` |
 
 The token's subject **is** the owner. No tool accepts an owner or user id, and every artifact,
 upload and comment is resolved inside that owner's scope; a foreign row reads as `not_found`
@@ -54,6 +55,11 @@ and carry `_meta.ui.resourceUri` pointing at the viewer resource
 the artifact inline from that resource; hosts that do not ignore `_meta` and keep the JSON above,
 so nothing breaks when the preview is unavailable.
 
+Those two replies also carry `url`: the absolute link that opens the artifact's viewer, so a client
+without an inline preview can open what it just created. A Page and a Design share that route —
+the viewer decides what to draw from the stored kind — so the link never changes when an artifact is
+revised.
+
 `document_create`, `document_apply`, `document_publish`, `scene_apply` and `asset_upload` also return
 their payload as `structuredContent`, but carry no viewer `_meta`: there is no artifact page to render
 for a draft, a frame list or an image digest.
@@ -63,7 +69,7 @@ A refusal is still a tool result, with `isError: true` and a JSON body of the fo
 never reach the handler: the protocol layer answers a JSON-RPC error instead, so a typed error is
 always about an argument the schema accepts but the operation rejects.
 
-## The twenty-five tools
+## The twenty-seven tools
 
 | Tool                         | Scope             | What it does                                                           |
 | ---------------------------- | ----------------- | ---------------------------------------------------------------------- |
@@ -72,6 +78,7 @@ always about an argument the schema accepts but the operation rejects.
 | `artifact_commit`            | `artifacts:write` | Verify the staged stream and commit it as an artifact                  |
 | `artifact_write`             | `artifacts:write` | Write a whole text artifact (≤ 1 MiB) in one call                      |
 | `artifact_get`               | `artifacts:read`  | Read one revision as base64                                            |
+| `artifact_resolve_link`      | `artifacts:read`  | Resume an artifact, artboard, page and pinned version from its link    |
 | `artifact_update_metadata`   | `artifacts:write` | Rename an artifact: title only, no new revision                        |
 | `artifact_get_markdown`      | `artifacts:read`  | Read a Markdown document as numbered lines                             |
 | `artifact_get_scene`         | `artifacts:read`  | Render a canvas or deck as one HTML document for a host viewer         |
@@ -89,6 +96,7 @@ always about an argument the schema accepts but the operation rejects.
 | `document_apply`             | `artifacts:write` | Apply an atomic batch of typed document operations                     |
 | `document_publish`           | `artifacts:write` | Freeze the draft as the published revision                             |
 | `scene_outline`              | `artifacts:read`  | Outline a canvas scene as one entry per frame and the loose-node count |
+| `scene_system`               | `artifacts:read`  | Read the design system: tokens, components and where each is used      |
 | `scene_read`                 | `artifacts:read`  | Read one frame, or the loose canvas nodes when `frameId` is omitted    |
 | `scene_apply`                | `artifacts:write` | Apply an atomic batch of scene operations                              |
 | `asset_upload`               | `artifacts:write` | Attach one raster image, stored once by its digest                     |
@@ -107,9 +115,10 @@ The three-tool upload path, with a worked example, is on
   with the digest the server computed itself. Byte-identical retries are idempotent; different bytes
   for an already staged index are `conflict` / `chunk_payload_mismatch`.
 - `artifact_commit` — `uploadId`, plus optional `artifactId` (canonical lowercase UUID), `title`
-  (1–200), `expectedRevisionId` and `kind` (`"html"` default, `"markdown"`, `"canvas"` or `"deck"`).
-  Returns the six revision keys shown below. The staged stream is verified before any artifact row is
-  written.
+  (1–200), `expectedRevisionId` and `kind` (`"html"` default, `"markdown"`, `"canvas"` or `"deck"`;
+  `"html"` commits a Page and `"canvas"` a Design).
+  Returns the six revision keys shown below plus `url`, the link that opens the artifact's viewer.
+  The staged stream is verified before any artifact row is written.
 
 ## `artifact_write` — one call, text only
 
@@ -128,7 +137,9 @@ with `too_large`, carrying `{ maxBytes, observedBytes }`. Larger or binary conte
 [the staged transfer](/docs/reference/mcp-transfers/).
 
 `canvas` and `deck` artifacts take a scene as their `text`; the [scene tools](#scene-tools) then read
-and edit it by operation.
+and edit it by operation. The kind commits the output the person asked for, so name it plainly in
+the reply: `"html"` is a **Page**, a report, dashboard, demo or tool used directly in its viewer, and
+`"canvas"` is a **Design**, the space where mockups, screens and variants are compared and refined.
 
 ```json
 {
@@ -145,7 +156,8 @@ and edit it by operation.
   "revisionNumber": 1,
   "sizeBytes": 107,
   "observedSizeBytes": 107,
-  "sha256": "af9fb8489b7dd4143a6fa6c831fa868a9244ddfac54274137b455db6a7d4f873"
+  "sha256": "af9fb8489b7dd4143a6fa6c831fa868a9244ddfac54274137b455db6a7d4f873",
+  "url": "https://artifacts.example.com/artifact/6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11"
 }
 ```
 
@@ -206,6 +218,43 @@ object is a typed error, never content:
 resolves to `not_found`. `artifact_write` and `artifact_commit` do validate it, as do the comment
 tools, because an id that cannot be addressed later cannot be managed later either;
 `artifact_edit_lines` resolves its id through the same read path and reports `not_found`.
+
+## `artifact_resolve_link` — resume what a link names
+
+The floor for every textual client: paste the link a person sent and get back a reference the rest of
+the tools accept.
+
+| Field  | Type   | Required | Rules                               |
+| ------ | ------ | -------- | ----------------------------------- |
+| `link` | string | yes      | 1–2000 characters; absolute or path |
+
+`link` is `https://<host>/artifact/<artifactId>` or that path alone, with any of `revision`, `frame`,
+`page`, `view` and `width`. Returns
+`{ artifactId, title, kind, revisionId, revisionNumber, pinnedRevision, url, target, missing }`, where
+`target` is `null` for a Page and otherwise `{ view, width, frame, page }` with each element as
+`{ id, name }` or `null`. `missing` is `null`, `"artboard"` or `"page"`: the link named a target the
+artifact no longer holds, or a `frame`/`page` value that cannot address anything (longer than 200
+characters or carrying control characters), and nothing was opened in its place. An empty value names
+no target and is ignored. A Page has no artboards and no design pages, so on those kinds a named
+`frame` is reported as a missing artboard and a named `page` is ignored. The web viewer draws a Page
+itself either way, and never as a Design. Continue with `artifact_get` for the
+bytes, `scene_outline` for what the Design holds and `scene_read` for one frame. A Design is stored
+as a v2 scene: its artboards carry their HTML inside the scene, so `artifact_get_scene` and the viewer
+draw them without reading another artifact. A new Design starts with one default page, and a v1 Design
+is migrated when its draft is opened; if a pinned source cannot be read the open fails with the named
+reason and nothing is written. `artifact_write` and `artifact_commit` store a v2 canvas as given and
+migrate a v1 one.
+
+| `error`            | `message` (example)       | Meaning                                      |
+| ------------------ | ------------------------- | -------------------------------------------- |
+| `invalid_link`     | `not_an_artifact_link`    | not an `/artifact/<id>` link                 |
+| `invalid_link`     | `invalid_artifact_id`     | the id is not a canonical lowercase UUID     |
+| `invalid_link`     | `invalid_revision_id`     | `revision` is not a canonical lowercase UUID |
+| `not_found`        | `link_target_not_visible` | missing, foreign or soft-deleted artifact    |
+| `not_found`        | `revision_not_found`      | the link pins a version the artifact lacks   |
+| `unreadable_scene` | `malformed_scene`         | a Design whose stored scene cannot be read   |
+
+It only reads: no revision is created and the pinned version is the one reported.
 
 ## `artifact_get_markdown` — numbered lines
 
@@ -604,10 +653,11 @@ snapshot, so the viewer and a public link serve the edits immediately. A draft w
 
 ## Scene tools
 
-A `canvas` or `deck` artifact renders a **scene**: versioned JSON of frames and nodes. A scene has two
-levels: **frames**, each with its own nodes, and the **canvas level**, the loose nodes that belong to no
-frame and paint on the board itself. The scene shape, node types and validation rules are on
-[Canvas](/docs/artifacts/canvas/).
+A `canvas` or `deck` artifact renders a **scene**: versioned JSON. A `deck` scene is frames with nodes,
+ordered as slides. A `canvas` scene in format 2 adds **pages**, and each artboard frame carries its own
+`html` and `mode` instead of pointing at another artifact, so the scene holds the whole Design. Both
+shapes keep the **canvas level**: the loose nodes that belong to no frame and paint on the page itself.
+The scene shape, limits and validation rules are on [Canvas](/docs/artifacts/canvas/).
 
 The scene arrives as artifact bytes — `artifact_write` or `artifact_commit` with `kind: "canvas"` or
 `kind: "deck"` and the scene JSON as its content — and the three tools below work on the current draft of
@@ -619,32 +669,45 @@ read with `invalid_scene`, the failing `path` and the engine's reason (`malforme
 
 ### `scene_outline` — the frame index
 
-Input `{ artifactId }`. Returns frames only, never the node bodies, plus the loose-node count:
+Input `{ artifactId }`. Returns the pages and frames with their bounds, never the node bodies or the HTML, plus the loose-node count:
 
 ```json
 {
   "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
   "revisionId": "0b7d9c31-2a4e-4d6f-8a19-3c5e7f2b1d84",
   "seq": 4,
-  "formatVersion": 1,
+  "formatVersion": 2,
   "frameCount": 1,
-  "looseNodeCount": 2,
-  "frames": [{ "id": "checkout", "name": "Checkout", "nodeCount": 2, "bbox": { "x": 0, "y": 0, "w": 375, "h": 812 } }]
+  "looseNodeCount": 0,
+  "pageCount": 1,
+  "pages": [{ "id": "flow", "name": "Booking flow", "frameCount": 1, "noteCount": 0 }],
+  "frames": [
+    {
+      "id": "pick-time",
+      "name": "Pick a time",
+      "nodeCount": 0,
+      "htmlBytes": 2528,
+      "bbox": { "x": 0, "y": 0, "w": 390, "h": 844 }
+    }
+  ],
+  "guides": null
 }
 ```
 
-`bbox` is the union of the frame's node boxes in scene coordinates, so an empty frame reports its own
-rectangle. `looseNodeCount` is how many nodes sit on the canvas level, the ones that belong to no frame;
+An artboard whose HTML travels inside the scene adds `htmlBytes`, the size of that HTML, and never
+its body; `scene_read` is what delivers the HTML itself. `bbox` is the union of the frame's node
+boxes in scene coordinates, so an empty frame or an inline artboard reports its own rectangle. `looseNodeCount` is how many nodes sit on the canvas level, the ones that belong to no frame;
 the frame entries are unchanged by their presence. The frame ids it returns are what `scene_read`
 accepts; `seq` is the sequence `scene_apply` takes as `baseSeq`.
 
 ### `scene_read` — one frame, or the canvas level
 
-| Field        | Type   | Required | Rules                                             |
-| ------------ | ------ | -------- | ------------------------------------------------- |
-| `artifactId` | string | yes      | 1–100 characters                                  |
-| `frameId`    | string | no       | 1–200 characters; omit it to read the loose nodes |
-| `nodeIds`    | array  | no       | 1–200 node ids; omitted reads every node          |
+| Field         | Type    | Required | Rules                                                                                 |
+| ------------- | ------- | -------- | ------------------------------------------------------------------------------------- |
+| `artifactId`  | string  | yes      | 1–100 characters                                                                      |
+| `frameId`     | string  | no       | 1–200 characters; omit it to read the loose nodes                                     |
+| `nodeIds`     | array   | no       | 1–200 node ids; omitted reads every node                                              |
+| `includeHtml` | boolean | no       | `false` omits an inline artboard's HTML; `true` delivers it even past the read window |
 
 With a `frameId`, one frame comes back:
 
@@ -667,6 +730,20 @@ With a `frameId`, one frame comes back:
 }
 ```
 
+An inline artboard frame (a v2 Design) answers metadata instead of nodes, because its HTML can be up
+to 1 MiB: `mode`, `htmlSha256` (the sha256 hex of the HTML) and `htmlBytes`, plus `html` itself. The
+HTML comes with the frame only when it fits the 65,536-byte read window; `includeHtml: true` delivers
+it anyway and `includeHtml: false` always omits it, so an agent can inspect a proposal without paying
+for its body and then ask for the bytes. Nothing else is read: an inline artboard never resolves a
+source artifact.
+
+A v1 artboard frame answers its reference and its resolved state instead of nodes: `source` is
+`{ artifactId, revisionId, mode }`, and `sourceState` adds the pinned `revisionNumber`, `status`
+(`ready`, `unavailable`, `missing` or `not_html`) and the latest `currentRevisionId` /
+`currentRevisionNumber` of the source page, so an agent can tell whether the proposal it is looking
+at is the newest one without a second guess. A state the reader cannot resolve never fails the read:
+the frame comes back with the source it stores and `status: "unavailable"`.
+
 Without a `frameId`, the canvas level comes back as `canvas`, the same envelope the frame read uses:
 
 ```json
@@ -681,8 +758,10 @@ Without a `frameId`, the canvas level comes back as `canvas`, the same envelope 
 }
 ```
 
-The canvas level has no id, name, geometry or `bbox`, because a loose node sits at scene coordinates with
-nothing around it. `nodeIds` narrows both replies; an id the chosen level does not hold is `unknown_node`
+`scene_outline` also reports `pageCount`, the `pages` entries with their frame and note counts, and
+the `guides` spec (or `null`), so one read tells you how a Design is organized. The canvas level has
+no id, name, geometry or `bbox`, because a loose node sits at scene coordinates with nothing around
+it. `nodeIds` narrows both replies; an id the chosen level does not hold is `unknown_node`
 / `node_not_in_frame` or `node_not_in_scene` with its `nodeId`.
 
 Node geometry is relative to its frame and `bbox` is absolute; a loose node's geometry is already
@@ -690,6 +769,41 @@ absolute scene geometry. One read returns at most **200 nodes** and **65,536 byt
 JSON; a wider request refuses with `too_large` / `read_window_exceeds_the_node_cap`
 (`{ maxNodes, requestedNodes }`) or `read_window_exceeds_the_byte_cap` (`{ maxBytes, observedBytes }`)
 instead of truncating. An absent frame id is `unknown_frame` / `frame_not_in_scene`.
+
+### `scene_system` — tokens and reusable components
+
+Input `{ artifactId }`. Answers the Design's shared system, and who uses it, so a change to the common
+definition can be judged before it is made:
+
+```json
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "revisionId": "0b7d9c31-2a4e-4d6f-8a19-3c5e7f2b1d84",
+  "seq": 4,
+  "formatVersion": 1,
+  "tokens": [{ "id": "primary", "kind": "color", "name": "Primary", "value": "#ff6a2b" }],
+  "css": ":root{--af-color-primary:#ff6a2b}",
+  "components": [
+    {
+      "id": "card",
+      "name": "Card",
+      "entries": [{ "selector": "#card-title", "textHint": "", "style": { "color": { "token": "primary" } } }],
+      "usedBy": [{ "frameId": "checkout", "frameName": "Checkout" }]
+    }
+  ],
+  "dangling": []
+}
+```
+
+`kind` is `color`, `font-size` or `spacing`, and each value keeps the range every element override
+already has: a colour the bridge accepts, a font size from 6 to 200, a spacing from 0 to 96. `css` is
+the declaration the sealed bridge injects in every artboard of the Design, so a source page that opts
+into `var(--af-color-primary)` follows the system; a page that does not is styled only where a component
+or an element override names a token. `usedBy` is the usage registry: the artboards of this scene that
+bound each component, by `frameId` and name. `dangling` lists artboards that name a component the system
+no longer declares; they render as if it applied nothing. A Design with no system answers `tokens: []`,
+`components: []`, `dangling: []` and `css: ""`, and any artifact kind that is not a canvas refuses with
+`wrong_kind`.
 
 ### `scene_apply` — one atomic batch of operations
 
@@ -702,22 +816,38 @@ instead of truncating. An absent frame id is `unknown_frame` / `frame_not_in_sce
 
 Each operation is one of:
 
-| Op                    | Fields                                                                                 |
-| --------------------- | -------------------------------------------------------------------------------------- |
-| `add_frame`           | `frame` with `id`, `name`, `x`, `y`, `w`, `h` and `nodes`                              |
-| `update_frame`        | `id`, and `props` with any of `name`, `x`, `y`, `w`, `h`                               |
-| `remove_frame`        | `id`                                                                                   |
-| `add_node`            | `frameId`, and `node` with `id`, `type`, `x`, `y`, `w`, `h` and its fields             |
-| `update_node`         | `id`, and `props` with any node property except `id`                                   |
-| `move_node`           | `id`, `x`, `y`, optional `w` and `h`                                                   |
-| `reorder_node`        | `id`, and `index` inside its frame (`0` is the back, the last index the front)         |
-| `remove_node`         | `id`                                                                                   |
-| `add_canvas_node`     | `node` with `id`, `type`, `x`, `y`, `w`, `h` and its fields, added to the canvas level |
-| `update_canvas_node`  | `id`, and `props` with any node property except `id`                                   |
-| `move_canvas_node`    | `id`, `x`, `y`, optional `w` and `h`                                                   |
-| `reorder_canvas_node` | `id`, and `index` on the canvas level (`0` is the back, the last index the front)      |
-| `remove_canvas_node`  | `id`                                                                                   |
-| `replace_scene`       | `scene`: the escape hatch that replaces the whole scene                                |
+| Op                    | Fields                                                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `add_frame`           | `frame` with `id`, `name`, `x`, `y`, `w`, `h` and either `nodes` or `html` + `mode`, optional `page`, `locked` and `delivery`        |
+| `update_frame`        | `id`, and `props` with any of `name`, `x`, `y`, `w`, `h`, `html`, `mode`, `page`, `locked`, `delivery`                               |
+| `remove_frame`        | `id`                                                                                                                                 |
+| `add_node`            | `frameId`, and `node` with `id`, `type`, `x`, `y`, `w`, `h` and its fields                                                           |
+| `update_node`         | `id`, and `props` with any node property except `id`                                                                                 |
+| `move_node`           | `id`, `x`, `y`, optional `w` and `h`                                                                                                 |
+| `reorder_node`        | `id`, and `index` inside its frame (`0` is the back, the last index the front)                                                       |
+| `remove_node`         | `id`                                                                                                                                 |
+| `add_canvas_node`     | `node` with `id`, `type`, `x`, `y`, `w`, `h` and its fields, added to the canvas level                                               |
+| `update_canvas_node`  | `id`, and `props` with any node property except `id`, plus `page` and `annotation`                                                   |
+| `move_canvas_node`    | `id`, `x`, `y`, optional `w` and `h`                                                                                                 |
+| `reorder_canvas_node` | `id`, and `index` on the canvas level (`0` is the back, the last index the front)                                                    |
+| `remove_canvas_node`  | `id`                                                                                                                                 |
+| `add_page`            | `page` with `id` and `name`, appended to the design pages                                                                            |
+| `update_page`         | `id`, and `props` with `name`                                                                                                        |
+| `remove_page`         | `id`; refuses with `page_not_empty` while a frame or note still belongs to it, and with `last_page` for the last page of a v2 Design |
+| `reorder_page`        | `id`, and `index` in the page order (`0` is first)                                                                                   |
+| `set_system`          | `system` with `tokens` and `components`, or `null` to remove it                                                                      |
+| `set_scene_delivery`  | `delivery` with `startFrameId` and `notes`, or `null` to remove it                                                                   |
+| `apply_component`     | `frameId` of an artboard, and `componentId` of a component the scene declares                                                        |
+| `remove_component`    | `frameId`, and the `componentId` to unbind from that artboard                                                                        |
+| `replace_scene`       | `scene`: the escape hatch that replaces the whole scene, which must keep the document format version                                 |
+
+An artboard is either a frame with `nodes` or an artboard whose HTML travels inside the scene
+(`html`, a non-empty UTF-8 document, plus `mode`: `fixed` or `fluid`), never both. `html` and `mode`
+are accepted only by a v2 scene: on a v1 scene they refuse with `legacy_format`; a frame that names
+both `html` and `nodes` refuses with `artboard_html_conflict`; an empty or ill-formed `html` refuses
+with `invalid_artboard_html`; one artboard over 1 MiB refuses with `artboard_html_too_large` and a
+scene whose HTML passes 8 MiB with `artboard_total_too_large`. `props.page` moves an artboard between
+pages, and `apply_component` on an inline artboard stores the html digest in its overrides.
 
 Node types and their extra fields are `rect` (`fill`, optional `radius`), `text` (`text`, optional
 `style`), `image` (`assetId`) and `path` (`d`, optional `fill`, `stroke`, `strokeWidth`). Geometry is
@@ -726,6 +856,70 @@ in order. The `_node` operations address a node inside one frame; the `_canvas_n
 loose node on the canvas level, whose geometry is scene coordinates and whose order is the canvas
 painting order. The five canvas operations are the only way to create, move, restack or delete that
 level.
+
+A Design also organizes its artboards into **pages** and carries workspace annotations that never
+reach the prototype:
+
+- A frame takes an optional `page`, the id of a declared `pages` entry, and an optional `locked`.
+  While `locked` is true, the engine compares every locked frame of the base scene with the final
+  one: a changed position, size, name, `source`, node set or node geometry (or a missing frame)
+  refuses **the whole batch** with `frame_locked` and its `frameId`, writes nothing, and applies to
+  any batch including `replace_scene`, the canvas save and every HTTP or MCP path that uses the
+  engine. Text, fill and style updates stay allowed, and assigning the frame to another page is not
+  a protected change. Unlocking is explicit: `update_frame` with `locked: false` is accepted, but
+  moving or removing the frame or its nodes needs a later batch — the same batch that unlocks and
+  moves is refused. A `replace_scene` that copies the document without touching the locked frame is
+  accepted. Content with no `page` belongs to the first declared page, so a design without `pages`
+  behaves as a single surface, and `remove_page` refuses with `page_not_empty` while the first page
+  still holds that implicit content.
+- A canvas-level node takes an optional `page` and an optional `annotation`: `kind` is `title` or
+  `note`, and `targets` lists the frame ids the annotation explains. A `title` always targets at
+  least two artboards; a `note` may target any number, including none. Annotations are hidden in
+  Focus and Play, and they are never allowed inside a frame. Removing a frame a title explains
+  refuses with `invalid_annotation` until the title is retargeted, so the batch never prunes targets
+  silently.
+- An **artboard** frame takes an optional `isInteractive` boolean that declares the artboard meant to
+  be used, not only looked at. It is a mark and never a gate: an absent flag reads as `false`, the
+  viewer still offers Play on every artboard, and the flag only drives the `Interactive` mark on the
+  artboard bar. It exists on v2 artboard frames only, so `isInteractive` on a node frame or a value
+  that is not a boolean refuses with `invalid_interactivity` and its `frameId`, and a v1 scene never
+  carries one. Nothing is migrated: `scene_read` answers the flag on the frames that declare it and
+  an absent flag stays absent instead of being written back as `false`.
+- A Design records what a handoff carries: a frame takes an optional `delivery` of `approved` or
+  `exploratory`, and the scene takes an optional `delivery` with `startFrameId` — the frame a
+  reviewer opens first, which must name a marked frame of the same scene — and `notes`, at most 2000
+  characters. `set_scene_delivery` stores the handoff or removes it with `null`, and
+  `update_frame` with `props.delivery` marks one frame or clears it with `null`. A scene delivery
+  naming a frame the scene does not hold refuses with `invalid_delivery` and its `frameId`, and one
+  naming a frame with no mark — or clearing the mark of the start frame — refuses with
+  `delivery_start_frame_unmarked` and its `frameId`, so no batch ever leaves a dangling start frame
+  and a start is never silently replaced by another proposal. A frame with no mark is undecided: `scene_outline`
+  answers `delivery` on the frames that declare one and, once the design marks a delivery, the
+  handoff with its start frame, notes, the tally of approved, exploratory and undecided frames and
+  `summary` — the same portable, deterministic text an export embeds, so a textual client can
+  restate the delivery without the scene JSON. A design that never marks a delivery keeps exactly
+  the reply it answered before. Exporting the copy is an editor action outside MCP:
+  `GET /api/artifacts/:id/delivery` answers the manifest and the summary as JSON and
+  `?format=html` downloads the sealed copy, both refusing a reader with `forbidden`.
+- The scene takes an optional `guides` spec: `kind` (`columns`, `rows` or `grid`), `count` (1–24),
+  optional `gutter`, `margin` and `color`. Guides are an overlay for the viewer only; they never
+  change node geometry and never appear in Focus, Play or an export.
+- The Design carries an optional **design system**: `tokens` (at most 60) and `components` (at most
+  24). A token is `{ id, kind, name, value }` with `kind` `color`, `font-size` or `spacing`, a slug id
+  and a value inside the range element overrides already allow, so no arbitrary CSS and no URL ever
+  enters the bridge. A component is `{ id, name, entries }` with at most 20 entries, each an element
+  locator (`selector` or `textHint`) and the same style fields an override carries. `set_system`
+  replaces the whole system or removes it with `null`, `apply_component` binds one component to an
+  artboard frame and `remove_component` unbinds it; a frame that is not an artboard refuses with
+  `invalid_source`. A token inside a style is written `{ "token": "<id>" }` and resolves when the
+  artboard renders, so changing a token reaches every proposal that references it while the source
+  HTML and its revisions stay untouched. A component is a preset applied by the sealed bridge, never
+  shared markup: an element edit stored on one proposal wins over the preset for the style properties
+  it sets and keeps the rest of the preset for that element, which is how a local adjustment survives a
+  change to the common definition while the common definition still updates everything the local edit
+  does not fix. Removing a token strips the references it leaves behind, the way removing a component
+  unbinds its instances. An entry that names a token the system no longer declares applies nothing for
+  that field instead of guessing a value.
 
 ```json
 {
@@ -767,7 +961,15 @@ The failure contract is the one `document_apply` has: `concurrent_edit` with `cu
 `baseSeq`, and `invalid_operation` with `opIndex`, `currentSeq` and the named reason, the scene unchanged.
 The named reasons are `unknown_frame`, `unknown_node`, `invalid_arguments`, `non_finite_number`,
 `non_positive_size` and the scene validation reasons listed above. The same `idempotencyKey` replays the
-same `seq` once. `published` and `revisionId` mean what they mean on `document_apply`.
+same `seq` once. `published` and `revisionId` mean what they mean on `document_apply`. The answer also
+carries `url`, the absolute link that opens the Design, so a textual client can hand the person
+something to open.
+
+A live artboard is created or repinned through this tool: `add_frame` or `update_frame` with
+`source: { artifactId, revisionId, mode }` (`mode` is `fixed` or `fluid`; `source: null` clears it).
+The reference belongs to the frame and no user, so pointing at a page grants nobody access: the
+Design revalidates read access every time it is opened. Publishing a newer revision of the page does
+not change the artboard; repinning is one explicit `update_frame` for that frame alone.
 
 ## Assets
 
@@ -862,6 +1064,10 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | Document snapshot                         | every 100 pending operations or ten minutes; `document_publish` forces one |
 | One `scene_read` window                   | 200 nodes or 65,536 bytes of frame or canvas JSON                          |
 | Operations per `scene_apply` call         | 50                                                                         |
+| Tokens per design system                  | 60                                                                         |
+| Components per design system              | 24                                                                         |
+| Element presets per component             | 20                                                                         |
+| Components bound to one artboard          | 8                                                                          |
 | One `asset_upload` payload                | 1,569,792 raw bytes (2,093,056 base64 characters)                          |
 | Comment body / quote                      | 4000 / 2000 Unicode characters                                             |
 | MCP request body                          | 2 MiB                                                                      |

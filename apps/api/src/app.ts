@@ -16,6 +16,7 @@ import { createCommentsApp } from "./routes/comments.ts";
 import { createHealthApp } from "./routes/health.ts";
 import { buildInfoFromEnv, createVersionApp, type BuildInfo } from "./routes/version.ts";
 import { createLibraryApp } from "./routes/library.ts";
+import { createExamplesApp, exampleWriteOf } from "./routes/examples.ts";
 import { createMcpApp, createMcpBearerVerifier, createMultiAudienceBearerVerifier } from "./mcp/mount.ts";
 import { API_RESOURCE_SCOPES, publicApiResource, publicIssuer, publicResource } from "./oauth.ts";
 import { requiredScope, type ApiV1Method } from "./routes/v1/scopes.ts";
@@ -143,6 +144,15 @@ export function createApiApp({ config, database, storage, auth: suppliedAuth, bu
   );
   app.route(
     "/",
+    createExamplesApp({
+      auth,
+      publicOrigin: config.publicOrigin,
+      examples: { write: exampleWriteOf(databaseView, storageView) },
+    }),
+  );
+
+  app.route(
+    "/",
     createLibraryApp({
       database: databaseView,
       auth,
@@ -157,6 +167,7 @@ export function createApiApp({ config, database, storage, auth: suppliedAuth, bu
   const artifactTools = createArtifactTools({
     backend: createMcpBackend(databaseView, storageView),
     database: databaseView,
+    storage: storageView,
     publicOrigin: config.publicOrigin,
     requireScope: "artifacts:write",
     readScope: "artifacts:read",

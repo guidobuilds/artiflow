@@ -10,6 +10,7 @@ import {
   type RectNode,
   type Scene,
   type SceneFrame,
+  type SceneV2,
 } from "@artiflow/domain/scene";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
@@ -31,6 +32,7 @@ import {
 } from "../apps/api/src/viewer/html.ts";
 import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/markdown.ts";
 import { renderSceneDocument } from "../apps/api/src/viewer/scene.ts";
+import { SCENE_LINK_FRAME_MAX_LENGTH } from "../packages/domain/src/scene-link.ts";
 
 const ARTIFACT_ID = "artifact-one";
 const VIEWER_ID = "user-one";
@@ -445,14 +447,64 @@ test("?frame names the frame to open and the viewer still renders every frame", 
   assert.ok(document.includes('data-target="checkout" aria-current="true"'), "the index follows the deep link");
 });
 
-test("a canvas with an unknown ?frame still renders the whole surface", async () => {
+test("a frame or page present but malformed answers as a missing target, never the whole canvas", async () => {
+  const overlong = "f".repeat(SCENE_LINK_FRAME_MAX_LENGTH + 1);
+  for (const [query, heading] of [
+    [`?frame=${overlong}`, /404 · Artboard not found/],
+    ["?frame=%01", /404 · Artboard not found/],
+    [`?page=${overlong}`, /404 · Page not found/],
+  ] as const) {
+    const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query });
+    assert.equal(reply.status, 404, query.slice(0, 24));
+    assert.match(reply.body, heading);
+    assert.equal(reply.body.includes("data-frame-id"), false, "no frame is drawn in place of the malformed one");
+  }
+  const empty = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?frame=" });
+  assert.equal(empty.status, 200, "an empty value names no target");
+  assert.equal(srcdocOf(empty.body), servedScene());
+});
+
+test("reopening the same link serves the same version and the same content", async () => {
+  const first = await ownerView({ bytes: SCENE_BYTES, kind: "canvas" });
+  const second = await ownerView({ bytes: SCENE_BYTES, kind: "canvas" });
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  assert.equal(second.body, first.body, "a second open publishes nothing and changes nothing");
+  assert.equal(second.csp, first.csp);
+});
+
+test("a canvas with an unknown ?frame answers that the artboard is gone and shows nothing else", async () => {
   const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?frame=missing" });
-  assert.equal(reply.status, 200);
-  const document = srcdocOf(reply.body);
-  assert.equal(document, servedScene(), "the unknown id falls back to the whole surface");
-  assert.equal(surfaceTag(document).includes("data-active-frame"), false, "an unknown id opens nothing in particular");
-  assert.equal(sectionTags(document).length, 2, "both frames stay on the surface");
-  assert.equal((document.match(/data-target="/g) ?? []).length, 2, "both frames stay reachable");
+  assert.equal(reply.status, 404);
+  assert.match(reply.body, /404 · Artboard not found/);
+  assert.match(reply.body, /This artboard isn&#39;t here\./);
+  assert.match(reply.body, new RegExp(`<a href="/artifact/${ARTIFACT_ID}">Back to the Design</a>`));
+  assert.equal(reply.body.includes("data-frame-id"), false, "no frame is rendered in place of the missing one");
+  assert.equal(reply.body.includes("formatVersion"), false, "the scene is not shown as a fallback");
+});
+
+test("a canvas with an unknown ?page answers that the page is gone and shows nothing else", async () => {
+  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?page=approved" });
+  assert.equal(reply.status, 404);
+  assert.match(reply.body, /404 · Page not found/);
+  assert.equal(reply.body.includes("data-frame-id"), false);
+});
+
+test("the public link names a missing or malformed target instead of drawing the canvas", async () => {
+  const overlong = "f".repeat(SCENE_LINK_FRAME_MAX_LENGTH + 1);
+  for (const [query, heading] of [
+    ["?frame=missing", /404 · Artboard not found/],
+    ["?page=approved", /404 · Page not found/],
+    [`?frame=${overlong}`, /404 · Artboard not found/],
+  ] as const) {
+    const reply = await shareView({ bytes: SCENE_BYTES, kind: "canvas", query });
+    assert.equal(reply.status, 404, query.slice(0, 24));
+    assert.match(reply.body, heading);
+    assert.match(reply.body, new RegExp(`<a href="/share/${SHARE_TOKEN}">Back to the Design</a>`));
+    assert.equal(reply.body.includes("data-frame-id"), false);
+  }
+  const known = await shareView({ bytes: SCENE_BYTES, kind: "canvas", query: "?frame=checkout" });
+  assert.equal(known.status, 200, "a target the Design holds still opens");
 });
 
 test("the public link serves the same canvas document with the same navigation", async () => {
@@ -781,6 +833,121 @@ test("an image the artifact does not reference stays a labelled placeholder on b
     assert.ok(document.includes(`<code class="node-image-id">${IMAGE_DIGEST}</code>`), "the placeholder named it");
     assert.ok(document.includes('class="node node-image"'));
   }
+});
+
+const ARTBOARD_HTML = "<!doctype html>\n<html><body><h1>Proposal</h1></body></html>";
+
+const artboardScene = (frames: readonly SceneV2["frames"][number][] = [artboardFrame]): SceneV2 => ({
+  formatVersion: 2,
+  pages: [{ id: "page-one", name: "One" }],
+  frames: [...frames],
+});
+
+const artboardFrame = {
+  id: "hero",
+  name: "Hero",
+  x: 0,
+  y: 0,
+  w: 390,
+  h: 640,
+  mode: "fluid" as const,
+  page: "page-one",
+  html: ARTBOARD_HTML,
+};
+
+const nodeFrame = {
+  id: "hero",
+  name: "Hero",
+  x: 0,
+  y: 0,
+  w: 390,
+  h: 640,
+  page: "page-one",
+  nodes: [rect("hero-card", 10)],
+};
+
+const artboardSceneBytes = (frames?: readonly SceneV2["frames"][number][]): Uint8Array =>
+  new TextEncoder().encode(canonicalScene(artboardScene(frames)));
+
+const frameSourcesOf = (policy: string): string[] =>
+  (/(?:^|;)\s*frame-src ([^;]+)/.exec(policy)?.[1] ?? "").trim().split(/\s+/).filter(Boolean).sort();
+
+const effectiveFrameSources = (...policies: readonly string[]): string[] => {
+  const parsed = policies.map(frameSourcesOf).filter((sources) => sources.length > 0);
+  if (parsed.length === 0) return [];
+  const allowed = parsed.reduce((left, right) => left.filter((source) => right.includes(source)));
+  return allowed.length === 1 && allowed[0] === "'none'" ? [] : allowed;
+};
+
+test("a v2 scene frames its artboards from data: urls, so the wrapper it inherits must allow them", async () => {
+  const reply = await ownerView({
+    bytes: artboardSceneBytes(),
+    kind: "canvas",
+    commentResults: [[{ access: "owner" }], []],
+  });
+  assert.equal(reply.status, 200);
+  const document = srcdocOf(reply.body);
+  assert.ok(
+    document.includes('src="data:text/html;base64,'),
+    "the scene document frames each artboard from a data: url",
+  );
+  assert.deepEqual(
+    effectiveFrameSources(reply.csp ?? ""),
+    ["'self'", "data:"],
+    "the header names the wrapper's own frame and the data: frames the document inside needs",
+  );
+  assert.deepEqual(
+    effectiveFrameSources(reply.csp ?? "", metaPolicyOf(document)),
+    ["data:"],
+    "both policies together leave the artboard frames allowed; before the header carried data: the lists met at nothing",
+  );
+  assert.equal(effectiveFrameSources(reply.csp ?? "").includes("*"), false, "no wildcard source joins the exception");
+  assert.ok(reply.body.includes(`sandbox="${SANDBOX}"`), "the wrapper frame stays sandboxed without same origin");
+  assert.equal(reply.body.includes("allow-same-origin"), false, "the artboard never gains a real origin");
+  assert.ok(document.includes('sandbox="allow-scripts"'), "each artboard frame is sandboxed the same way");
+});
+
+test("a v1 scene and a v2 scene without artboards keep the exact frame source they had", async () => {
+  const v1 = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", commentResults: [[{ access: "owner" }], []] });
+  assert.equal(v1.status, 200);
+  assert.equal(v1.csp, SCENE_PAGE_POLICY, "a node scene serves the policy it always served");
+  const nodesOnly = await ownerView({
+    bytes: artboardSceneBytes([nodeFrame]),
+    kind: "canvas",
+    commentResults: [[{ access: "owner" }], []],
+  });
+  assert.equal(nodesOnly.status, 200);
+  assert.equal(nodesOnly.csp, SCENE_PAGE_POLICY, "a v2 scene that frames nothing keeps the same policy");
+  assert.equal(srcdocOf(nodesOnly.body).includes("data:text/html"), false, "and frames nothing from data:");
+});
+
+test("the other wrappers keep their policy: html and markdown frame nothing new, a shared design carries the same exception", async () => {
+  const html = await ownerView({
+    bytes: new TextEncoder().encode(HTML_SOURCE),
+    kind: "html",
+    commentResults: [[{ access: "owner" }], []],
+  });
+  assert.equal(html.csp, VIEWER_CSP, "a saved html artifact keeps the viewer policy");
+  const markdown = await ownerView({
+    bytes: new TextEncoder().encode(MARKDOWN_SOURCE),
+    kind: "markdown",
+    commentResults: [[{ access: "owner" }], []],
+  });
+  assert.equal(markdown.csp, DOCUMENT_CSP, "markdown still frames nothing at all");
+  const shared = await shareView({ bytes: artboardSceneBytes(), kind: "canvas" });
+  assert.equal(shared.status, 200);
+  assert.ok(
+    srcdocOf(shared.body).includes("data:text/html"),
+    "a shared design carries its inline artboards in the scene itself",
+  );
+  assert.deepEqual(
+    effectiveFrameSources(shared.csp ?? "", metaPolicyOf(srcdocOf(shared.body))),
+    ["data:"],
+    "and its page allows exactly the frames it serves, with no origin for them either",
+  );
+  const sharedNodes = await shareView({ bytes: artboardSceneBytes([nodeFrame]), kind: "canvas" });
+  assert.equal(sharedNodes.status, 200);
+  assert.deepEqual(frameSourcesOf(sharedNodes.csp ?? ""), ["'self'"], "a shared node scene widens nothing");
 });
 
 test("an asset id that is not a digest degrades to the placeholder, never to a url", async () => {

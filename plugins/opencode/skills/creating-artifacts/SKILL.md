@@ -157,8 +157,22 @@ then batch, then re-read:
    an `idempotencyKey` you choose, and 1–50 ops applied in order as one atomic
    batch: `add_frame`, `update_frame`, `remove_frame`, `add_node`, `update_node`,
    `move_node`, `reorder_node`, `remove_node`, the five canvas-level equivalents
-   (`add_canvas_node` through `remove_canvas_node`) and `replace_scene`. One
-   failed op changes nothing.
+   (`add_canvas_node` through `remove_canvas_node`), the page operations
+   (`add_page`, `update_page`, `remove_page`, `reorder_page`) and `replace_scene`.
+   One failed op changes nothing.
+
+- Organize with pages: assign a frame with `update_frame` `page` and a note with
+  `update_canvas_node` `page`; content without a page belongs to the first one, so
+  a scene with no `pages` behaves as one surface. Explain a group with a
+  canvas-level annotation (`annotation: {kind: "title", targets: [a, b]}` for a
+  title over at least two artboards, `{kind: "note"}` for a sticky), align with
+  `guides` and protect an approved artboard with `update_frame` `locked: true`:
+  its words and colours stay editable while moving, renaming or removing it —or
+  its nodes— refuses the whole batch with `frame_locked`, `replace_scene`
+  included. Unlock with `locked: false` in one batch and move it in the next.
+  Retarget a group title before removing an artboard it explains
+  (`invalid_annotation`), and expect `page_not_empty` from `remove_page` while a
+  page still holds content. Annotations and guides never appear in Focus or Play.
 
 Editing discipline: read before every batch, pass the `seq` you read as `baseSeq`,
 and reuse one `idempotencyKey` when you retry a batch you are not sure arrived —
@@ -179,6 +193,33 @@ shows a labelled placeholder. The dashboard still has its own canvas editor,
 where a person moves, resizes, adds and deletes nodes and posts node-anchored
 comments; your batch and their edit are the same scene, which is why every batch
 takes a sequence.
+
+### Live artboards — a frame that shows a published Page
+
+A frame may reference an existing HTML artifact instead of holding nodes, so a Design compares real
+proposals side by side:
+
+```json
+{
+  "id": "proposal-a",
+  "name": "Proposal A",
+  "x": 0,
+  "y": 0,
+  "w": 390,
+  "h": 640,
+  "nodes": [],
+  "source": { "artifactId": "<page-id>", "revisionId": "<revision-id>", "mode": "fluid" }
+}
+```
+
+- read the page first and pin the `revisionId` it answers; `mode` is `fixed` or `fluid`. The page is
+  referenced, never copied, and keeps its own viewer and link.
+- `fixed` draws the page at the frame width; `fluid` reflows it at 390 or 1280 inside the frame box.
+- an artboard frame carries no nodes (`nodes: []`); do not mix both.
+- pinning grants nobody access, and publishing a newer revision of the page does not change the
+  artboard. Repin on purpose, one frame at a time, with `update_frame` and the new revision id.
+- `scene_read` answers an artboard frame with its `source` and a `sourceState` (pinned revision
+  number, `status`, latest revision); `scene_apply` answers `url`, the link to open the Design.
 
 ## Markdown documents — create once, edit by lines
 

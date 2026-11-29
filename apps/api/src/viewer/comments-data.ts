@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 
 import { anchorIsStale, isSceneAnchor, sceneAnchorIsOrphaned } from "@artiflow/domain/comment-anchors";
-import { sceneSubtree, type Scene } from "@artiflow/domain/scene";
+import { frameNodesOf, sceneSubtree, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 
 export const bridgeNonce = (artifactId: string, sha256: string): string =>
   createHash("sha256").update(`comments:${artifactId}:${sha256}`).digest("hex").slice(0, 32);
+
+export const designRequestNonce = (artifactId: string, sha256: string): string =>
+  createHash("sha256").update(`design-request:${artifactId}:${sha256}`).digest("hex").slice(0, 32);
 
 export type ViewerCommentAuthor = { id: string; name: string; image: string | null };
 
@@ -77,7 +80,7 @@ const sourceOffset = (source: string, anchor: { startLine: number; startCol: num
   return offset + anchor.startCol - 1;
 };
 
-const orphanOf = (row: Row, scene: Scene | undefined): { orphaned?: boolean } =>
+const orphanOf = (row: Row, scene: Scene | SceneV2 | undefined): { orphaned?: boolean } =>
   scene === undefined || !isSceneAnchor(row.anchor) ? {} : { orphaned: sceneAnchorIsOrphaned(scene, row.anchor) };
 
 const mapRow = (
@@ -86,7 +89,7 @@ const mapRow = (
   viewerId: string,
   role: { comment: boolean; resolve: boolean },
   mode: "text" | "element",
-  scene?: Scene,
+  scene?: Scene | SceneV2,
 ): ViewerComment => {
   const anchor = textRange(row.anchor);
   const offset = anchor === null ? 0 : sourceOffset(source, anchor);
@@ -132,7 +135,7 @@ export function viewerCommentsConfig(input: {
   mode?: "text" | "element";
   bridgeNonce?: string;
   revisionId?: string;
-  scene?: Scene;
+  scene?: Scene | SceneV2;
 }): ViewerCommentsConfig {
   const mode = input.mode ?? "text";
   const role = { comment: input.canComment, resolve: input.canComment };
@@ -175,7 +178,7 @@ export type SceneThreadOrphan = { id: string; number: number };
 export type SceneThreadPlacement = { pins: SceneThreadPin[]; orphans: SceneThreadOrphan[] };
 
 export function sceneThreadPlacement(
-  scene: Scene,
+  scene: Scene | SceneV2,
   threads: readonly { id: string; anchor?: unknown }[],
 ): SceneThreadPlacement {
   const pins: SceneThreadPin[] = [];
@@ -186,7 +189,7 @@ export function sceneThreadPlacement(
     const number = index + 1;
     const frameId = anchor.kind === "board-point" ? anchor.boardId : anchor.slideId;
     const frame = sceneSubtree(scene, frameId);
-    const node = frame === null ? undefined : frame.nodes.find((candidate) => candidate.id === anchor.nodeId);
+    const node = frame === null ? undefined : frameNodesOf(frame).find((candidate) => candidate.id === anchor.nodeId);
     if (frame === null || node === undefined) {
       orphans.push({ id: thread.id, number });
       return;

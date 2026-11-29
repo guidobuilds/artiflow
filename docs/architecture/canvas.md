@@ -24,7 +24,8 @@ Los diagramas están en Mermaid y se renderizan en GitHub y en el sitio de docum
 13. [Cómo sabemos que llegamos](#13-cómo-sabemos-que-llegamos)
 14. [Riesgos del modelo nuevo](#14-riesgos-del-modelo-nuevo)
 15. [Decisiones abiertas](#15-decisiones-abiertas)
-16. [Glosario](#16-glosario)
+16. [Interior estructurado](#16-interior-estructurado)
+17. [Glosario](#17-glosario)
 
 ---
 
@@ -181,6 +182,480 @@ el almacenamiento y borra objetos que ninguna fila reclama.
 3. **Un artefacto es un documento entero**, sin partes con identidad propia adentro.
 
 ---
+
+### 2.8 Artboards vivos: un frame que apunta a una página publicada
+
+Un frame de un Diseño puede mostrar una página HTML existente en lugar de nodos propios. La
+referencia vive en el frame y no copia bytes:
+
+```json
+{
+  "id": "propuesta-a",
+  "name": "Propuesta A",
+  "x": 0,
+  "y": 0,
+  "w": 390,
+  "h": 640,
+  "nodes": [],
+  "source": { "artifactId": "<página>", "revisionId": "<revisión elegida>", "mode": "fluid" }
+}
+```
+
+Decisiones que sostienen la entrega:
+
+- **La revisión está fijada.** Publicar una revisión nueva del origen no cambia el artboard. La
+  actualización es explícita, por artboard: `update_frame` con el `revisionId` nuevo, desde el botón
+  “Update to latest revision” del editor (confirmado, y publica el Diseño) o desde `scene_apply`.
+- **El permiso se revalida al abrir el Diseño.** `apps/api/src/viewer/artboards.ts` resuelve cada
+  origen con el viewer efectivo (`readableArtifactPredicate`) y devuelve `ready`, `forbidden`,
+  `missing`, `not_html` o `too_large`. Vincular no escribe ACLs: quien no puede leer el origen ve
+  “This proposal is not available to you.” y ningún byte. Un viewer público o anónimo nunca recibe
+  contenido del origen.
+- **El contenido se sirve inline, sellado y sin ampliar accesos.** `views/scene.ts` compone un
+  `iframe` sandbox con `data:` (límite `ARTBOARD_MAX_INLINE_BYTES`, 1 MiB) resuelto del lado del
+  servidor; leer una revisión histórica del propio Diseño es una ruta aparte (sección 2.11) que
+  revalida el acceso al Diseño y nunca entrega bytes de un origen ajeno. Un documento
+  `data:` no hereda la CSP del padre, así que `withDocumentPolicy` (misma `DOCUMENT_CSP` que usa la
+  página HTML autónoma) inyecta el `<meta http-equiv="content-security-policy">` después del doctype
+  y dentro del `<head>` cuando existe, tolerando BOM y espacios. Sin red, sin frames y sin eval: una
+  página que pide recursos externos los pierde dentro del Diseño, a cambio de contenido sellado.
+  Funciona igual en el visor web y en MCP Apps, donde `artifact_get_scene` resuelve para el usuario
+  que pregunta.
+- **El wrapper de la escena también decide.** El documento de la escena viaja en un `iframe`
+  `srcdoc`, y un `srcdoc` hereda la política del header de la respuesta: un `<meta>` interno nunca la
+  amplía. Por eso `views/scene.ts` informa `frames` junto con el documento —`artboards` cuando la
+  página emite frames de artboards, `shell` cuando no— y el header de una escena con artboards HTML
+  declara `frame-src 'self' data:`; Markdown, HTML normal, Diseños sin artboards, imágenes y
+  comentarios conservan `frame-src 'self'`. El comparador de versiones hace lo mismo con sus dos
+  paneles, también `srcdoc`. La entrega sellada (`DELIVERY_DOCUMENT_CSP`) no cambia: se sirve como
+  archivo y lleva su propia política en el `<meta>`.
+- **Fijo o fluido.** `mode: "fixed"` dibuja la página al ancho del frame; `mode: "fluid"` la
+  reacomoda en 390 o 1280 dentro de la misma caja del canvas, sin escalarla como imagen. El frame
+  conserva `x/y/w/h` como geometría del canvas y no admite nodos sueltos.
+- **Página autónoma intacta.** El origen mantiene su visor y su enlace; incorporarlo no lo modifica.
+- **MCP.** `add_frame`/`update_frame` aceptan `source` (y `source: null` lo quita); `scene_apply`
+  responde `url` con el enlace absoluto al Diseño; `scene_read` devuelve `source` y `sourceState`
+  (revisión fijada, estado y última revisión). La comparación en vivo ocurre en el visor del Diseño.
+- **El editor dibuja el artboard, no una ficha.** La tarjeta del canvas pide el HTML ya sellado al
+  mismo endpoint que el selector de elementos (`GET /api/artifacts/:id/frames/:frameId/pick`) y lo
+  muestra dentro de un `iframe` con `sandbox="allow-scripts"` sin `allow-same-origin` y
+  `referrer-policy: no-referrer`, que toma el ancho y el alto del frame. El HTML no se inyecta en el
+  DOM del padre y la tarjeta no le impone ninguna barra: `Interact`, `Focus` y `Play` son tres
+  accesos compactos en la esquina.
+- **Interact: el artboard real, sin perder el canvas.** Por defecto el `iframe` y su contenedor
+  llevan `pointer-events: none` y `tabIndex: -1`, así que el puntero, la rueda y el zoom siguen
+  siendo del canvas y un click en el cuerpo del artboard sigue seleccionando y arrastrando el
+  frame. `Interact` activa un solo artboard a la vez (`artboard-interaction.ts`: `interactionToggle`
+  guarda artboard y página) y le devuelve el puntero y el teclado: el `iframe` pasa a
+  `pointer-events: auto` y a `tabIndex: 0`, y deja de arrastrar el frame —el contenedor corta el
+  `pointerdown` en vez de usarlo como manija—. Abrir `Interact` selecciona el artboard que entra
+  (`showFrame`), así que el activo y el inspector siguen al artboard que recibe los eventos y no al
+  que estaba seleccionado: entrar desde un frame que no era el activo deja ese frame activo y vivo,
+  y no remonta su `iframe` —el preview se guarda por frame, no por frame activo—. El modo se sale
+  con el mismo control ya rotulado **Back to editing**, con la barra **Back to editing** del canvas,
+  con `Escape` cuando el foco está fuera del `iframe`, al pulsar cualquier otro artboard
+  (`selectionLeavesInteraction`) y al cambiar de artboard o de página (`interactionHeldOn`). Un
+  solo effect lo sostiene o lo cierra; ninguno lo vuelve a abrir. Escape no cruza el borde del
+  `iframe` —el HTML sellado es otro documento y no se le inyecta nada—, así que la salida alcanzable
+  con teclado y con mouse es el botón: en el orden de tabulación queda inmediatamente después del
+  `iframe`, al que sigue el primer tab stop del artboard. La barra del canvas vive sobre la
+  herramienta de edición, fuera de la superficie que el paneo y el zoom transforman, así que el
+  control al pie del artboard puede quedar fuera de pantalla sin dejar a nadie sin salida. Cambiar
+  de modo no reescribe `srcDoc` ni remonta el `iframe`: solo cambian `data-interactive`, `tabIndex`
+  y la clase, así que el documento no se recarga ni se trunca. El sandbox, el `referrerPolicy` y la
+  CSP no cambian.
+  La tarjeta vuelve a pedir el HTML cuando la escena guarda: la identidad del frame no cambia aunque
+  cambien el HTML o sus overrides, así que la clave del preview es frame + referencia + overrides +
+  `seq` confirmado.
+- **El documento del editor es una proyección explícita.** `editorSceneOf`
+  (`apps/api/src/viewer/editor-scene.ts`) entrega los frames con la forma v1 —`source` y `overrides`,
+  nunca `html`— dentro de un sobre `formatVersion: 1`, y usa el digest SHA-256 del HTML como
+  `source.revisionId` y como `overrides.sourceRevisionId`, que es la misma identidad que usan el pick
+  y los overrides. Por eso el cliente lee ese documento con `readEditorScene`, que acepta un
+  `revisionId` UUID o un digest; la validación de lo persistido no se relaja: `validateScene` sigue
+  exigiendo UUID y `validateSceneV2` sigue exigiendo `html`. El guardado devuelve el documento con
+  `editorTargetOf`, que recompone `html` desde el borrador guardado, así que mover un artboard
+  conserva su HTML y su digest.
+
+### 2.9 Focus, Play y navegación conectada
+
+**Tres modos del mismo documento.** `Canvas` es la vista general; `Focus` llena la vista con un
+artboard a 390 o 1280; `Play` recorre el prototipo. No son documentos distintos: el servidor solo
+elige el modo inicial y el resto lo cambia el controlador del documento en la misma página, así que
+volver al canvas restaura el paneo, el zoom y la selección sin guardar nada.
+
+**El enlace profundo vive en la URL del visor.**
+
+```
+/artifact/<design>?frame=<frameId>&view=focus&width=390
+/artifact/<design>?frame=<frameId>&view=play&width=1280
+```
+
+`parseSceneLink` valida `view` (`focus` o `play`), `width` (390 o 1280) y `frame` (no vacío, sin
+caracteres de control, hasta 200 caracteres) en `packages/domain/src/scene-link.ts`. `sceneLinkGap`
+comprueba el target contra la escena: un `frame` o una `page` que el Diseño no tiene, o un valor mal
+formado, responden 404 con su propia vista y **no** caen al canvas ni muestran otro contenido; un
+`view` desconocido o un `width` no soportado se normalizan al canvas, y `play` exige que el frame sea
+un artboard vivo (`frameArtboardModeOf`: un `source` v1 o un `html` v2 dentro de la escena; un frame
+de nodos no lo es). Las dos rutas del visor (`/artifact/:id` y el enlace compartido `/share/:token`)
+usan el mismo plan, así que el enlace de Focus y Play respeta los permisos que ya aplicaba cada ruta y
+un lector sin acceso al origen sigue viendo el estado no disponible.
+
+**Qué dibuja cada modo.** `views/scene.ts` recibe el plan y compone el documento: en `focus` el
+artboard pedido lleva `data-scene-active`, la caja y el `iframe` se ajustan al ancho elegido y la
+barra ofrece 390/1280 y «Back to canvas» —un artboard `fixed` conserva el ancho con el que se
+escribió, porque ese es su contrato—; en `play` no se emite barra, ni nombre de frame, ni índice,
+ni herramientas, ni pines, y el control de salida es el único control del contenedor. Los demás
+frames siguen en el documento —ocultos— para que una conexión pueda alcanzarlos. La política y el
+sandbox no cambian: `frame-src data:` solo cuando hay artboards, `sandbox="allow-scripts"` y el
+documento sellado con su propio `<meta>` de CSP.
+
+**Contrato de navegación.** El HTML sellado no puede navegar ni leer el padre, así que la conexión
+es un mensaje al contenedor con vocabulario cerrado:
+
+```js
+parent.postMessage(
+  { channel: "artiflow-play", version: 1, kind: "navigate", frame: "<frameId>", state: { plan: "pro" } },
+  "*",
+);
+```
+
+El contenedor (`views/canvas-controller.ts`) acepta el mensaje solo si llega en Play, desde el
+`contentWindow` del artboard que se está usando (el origen es opaco: `event.source` es la identidad),
+con la forma exacta, y si `frame` es otro frame del **mismo** Diseño que además es un artboard. Si
+algo falla, no hay efecto: ni cambio de pantalla, ni movimiento de la vista, ni mensaje entregado. El
+destino recibe `{ channel, version, kind: "enter", frame, state }`. No se aceptan URLs, ni destinos
+de otro Diseño, ni navegación del top.
+
+**Estado entre pantallas.** El camino mínimo es el que el flujo declara: `state` viaja en el mensaje
+de navegación (objeto JSON de hasta 2048 caracteres) y llega solo a la pantalla destino. Un flujo que
+necesita recordar algo durante todo el recorrido se escribe como un solo artboard. No hay
+almacenamiento de estado por pantalla ni backend nuevo.
+
+**Permisos y límites.** El enlace de Play no reemplaza la revalidación de acceso al origen: un lector
+sin permiso ve «This proposal is not available to you.» también en Play, y el contenedor no entrega
+estado a un artboard no disponible. Quedan fuera de Play: comentarios y pedidos de cambio,
+edición directa, páginas internas y componentes. Comparar revisiones y compartir una versión fija
+viven en el visor (Canvas y Focus), no en Play.
+
+### 2.10 Pedir un cambio desde un artboard vivo
+
+En el visor del Diseño (Canvas y Focus, nunca Play) cada artboard legible lleva una bridge inyectada
+con el mismo contrato de mensajes que los comentarios de HTML. El iframe sigue sellado con origen
+opaco y sin acceso al padre: su HTML solo puede proponer una selección (`select`), nunca abrir una
+solicitud ni obtener permisos. La persona confirma.
+
+Con la selección, el contenedor arma una referencia portable: Diseño, artboard, revisión fijada del
+source, elemento o punto normalizado y el pedido de la persona. La referencia separa de forma
+explícita qué es selección, qué es pedido de la persona y qué es contenido del artifact —dato, nunca
+instrucción— y no incluye tokens, cookies, DOM ni datos de otros artifacts.
+
+La solicitud se guarda como comentario raíz con ancla `artboard-point`, atada al frame y a la revisión
+fijada del source; el servidor revalida ambas y que el source sea legible antes de escribir, sin leer
+sus bytes. Al volver al mismo artboard el hilo sigue visible como pin dentro del artboard y como ficha
+en el panel. El estado se deriva siempre de evidencia y solo se muestran los dos que el producto
+puede probar: **pendiente** mientras el target siga fijando la revisión de la solicitud, y **target
+cambiado** cuando el frame pasó a fijar otra revisión; un source ilegible se muestra como **no
+disponible** y un guardado fallido se informa como error, nunca como publicado. «Aplicado» o
+«publicado» exigiría evidencia de la edición del agente y del estado de publicación de la última
+revisión, y no se promete hasta que exista. Comentar no concede editar ni publicar, y quien no puede
+leer el source ve el estado no disponible, sin referencia.
+
+### 2.11 Revisar, comparar, volver y compartir una versión
+
+Un Diseño acumula revisiones inmutables; la persona necesita poder recorrerlas sin tocar la actual.
+
+- **Abrir una revisión.** `GET /artifact/:id?revision=<revisionId>` resuelve la revisión contra el
+  artifact _y_ contra el acceso vigente (`readableArtifactPredicate`). Una revisión inexistente, de
+  otro artifact o de un Diseño que ya no se puede leer responde 404: nunca se cae a la última
+  publicación. La página se sella con el número y la fecha de esa revisión, avisa cuál es la última y
+  no monta el sondeo de refresco, así que no cambia si alguien publica mientras se lee. **Una
+  revisión pedida es siempre una revisión fijada**, incluso cuando el id pedido es el de la
+  publicación actual: esa URL no sondea ni cambia cuando aparece otra publicación.
+- **Elegir cuál mirar.** El visor ofrece las últimas 25 revisiones (y dice cuántas quedan atrás) con
+  enlace a cada una y a la comparación contra la actual. La lista la sirve el mismo historial que ya
+  usa `GET /api/artifacts/:id/revisions`.
+- **Comparar.** `GET /artifact/:id/compare?from=<A>&to=<B>&frame=<artboard>` dibuja el mismo artboard
+  de A y de B lado a lado, cada lado rotulado con su letra, su número de revisión y su fecha. No hay
+  diff de texto: se comparan los artboards vivos. Si el frame no existe en ambas revisiones, 404.
+- **Volver.** `POST /api/artifacts/:id/revisions/:revisionId/restore` reutiliza `restoreDocument`:
+  escribe una operación `replace_scene` (o `replace_document`) y un snapshot **nuevo**, con el
+  historial intacto. Exige `expectedRevisionId`; si la revisión publicada cambió, responde 409 con
+  `currentRevisionId` y `currentSeq` y no escribe nada. También rechaza (`restore_pending_changes`)
+  cuando el borrador tiene cambios sin publicar, porque el restore los descartaría.
+- **Compartir fijo o al día.** `artifactPublicLinks.pinnedRevisionId` (nullable) decide qué muestra
+  un enlace público. Sin pin, el enlace sigue la última publicación. Con pin, `/share/:token` sirve
+  esa revisión incluso después de publicar otra, la anuncia como «Pinned to version N» y no cae a la
+  última si el pin deja de resolver (404). Revocar el enlace lo corta; el pin no concede permisos
+  nuevos porque el enlace solo muestra el artifact que ya autorizaba. Dos límites, explícitos:
+  un enlace fijado **no monta comentarios** (la opción `showComments` solo aplica a los enlaces que
+  siguen la última publicación, y `/share/:token/comments` responde 404 para un enlace fijado);
+  y el alcance de un enlace **no se edita**: `PATCH` solo cambia `showComments`, así que cambiar de
+  «última» a «fija» (o al revés) exige crear otro enlace, y rotar conserva `pinnedRevisionId`, de
+  modo que un enlace fijado rotado sigue fijado.
+
+**Borrador y publicado.** El Diseño sí tiene un borrador real (`documentDrafts.seq` frente a
+`artifacts.publishedSeq`): es lo que el canvas edita y publica. Esa distinción vive en dos lugares y
+en ninguno más: la etiqueta de publicación del visor (número y fecha de la versión que se está
+mirando, y si es la última) y el chip del canvas («Published · vN» o «Unpublished changes ·
+published vN»). El visor **no** avisa de cambios sin publicar: mostrar ese aviso exigiría leer el
+borrador en cada visita y el único lector que puede actuar sobre él es quien ya tiene el canvas
+abierto con el chip. No se inventa un borrador en el visor ni se presenta un borrador como publicado.
+
+### 2.12 Páginas, notas, guías y bloqueo
+
+Un Diseño grande necesita orden sin tocar la geometría ni el prototipo. Cuatro piezas opcionales del
+scene lo resuelven, y un documento que no las declara se comporta exactamente como antes:
+
+- **Páginas de diseño.** `scene.pages` es una lista ordenada de `{id, name}` (hasta 40). Un frame
+  declara `page` y un nodo suelto declara `page`; los ids comparten el espacio del scene, así que una
+  página nunca reutiliza el id de un frame o de un nodo. El contenido sin `page` pertenece a la
+  primera página declarada, de modo que agregar páginas a un Diseño existente no esconde nada. Una
+  página de diseño es una sección del mismo Diseño, no una página HTML autónoma. En el editor, el
+  panel **Pages** del ángulo superior izquierdo es la única lista de páginas: marca la activa y crea
+  una nueva; renombrar, reordenar y eliminar viven detrás del botón de acciones de esa misma página.
+  Eliminar respeta las reglas del formato: se deshabilita para una página con contenido y para la
+  última página de un Diseño v2. Un único desplegable **Canvas actions** mantiene el resto fuera de
+  la altura por defecto del panel: el bloqueo, el traslado de la selección a otra página y las capas
+  de un artboard de nodos o las notas del lienzo. Así el panel nunca lista todos los frames. Las guías
+  son un menú de vista junto al botón `?`: elegir el tipo que declara el Diseño y mostrarlas u
+  ocultarlas son dos decisiones separadas. En el visor, el
+  enlace acepta `?page=<id>`, la vista general dibuja solo esa página y ofrece un conmutador; sin
+  `pages`, se ve el lienzo único de siempre. Una página pedida que no existe no cae a la primera:
+  el visor responde 404 y, si el documento se renderiza igual, muestra «This design page is not
+  available» sin dibujar frames ni notas de otra página. `remove_page` rechaza con `page_not_empty`
+  una página que todavía tiene frames o notas, incluida la primera mientras su contenido siga sin
+  `page` explícito: re-alojar ese contenido implícito exige nombrarlo antes.
+- **Notas y títulos de conjunto.** Un nodo del nivel lienzo declara `annotation`: `kind` es `title` o
+  `note`, y `targets` nombra los frames que explica. Un `title` siempre apunta a dos o más
+  artboards; una `note` puede apuntar a cualquiera, incluso a ninguno. Una anotación nunca vive
+  dentro de un frame y nunca aparece en Focus ni en Play: es material de trabajo, no del prototipo.
+  Borrar un frame que un título explica se rechaza con `invalid_annotation` hasta que el título se
+  reapunte a otros frames; el motor no poda los targets en silencio. Hoy el canvas no ofrece
+  controles para crear o editar anotaciones: se crean y editan por MCP con `add_canvas_node` y
+  `update_canvas_node`, y la persona solo las mueve con el gesto normal del lienzo.
+- **Guías.** `scene.guides` declara `kind` (`columns`, `rows` o `grid`), `count` (1–24), `gutter`,
+  `margin` y `color` opcionales. Las guías son un overlay que el visor dibuja encima de la superficie
+  y que se muestra u oculta; no cambian la geometría de ningún nodo y no salen en Focus, Play ni en
+  una exportación futura.
+- **Bloqueo.** Un frame declara `locked: true` para impedir que se mueva o se borre por error.
+  El motor de operaciones compara el estado final de cada frame bloqueado con el de la escena base:
+  si cambió su posición, tamaño, nombre, `source` o la forma de sus nodos (ids, tipos y geometría, o
+  su orden), o si desapareció, rechaza **el lote completo** con `frame_locked` y su `frameId`, sin
+  escribir. La regla vale para cualquier lote —incluido `replace_scene`— y por lo tanto también para
+  el guardado del canvas y para las rutas HTTP y MCP que usan el mismo motor. El texto, el color y el
+  estilo de los nodos siguen editables, y asignar el frame a otra página no es un cambio protegido.
+  Desbloquear es explícito: `update_frame` con `locked: false` se acepta, pero mover o borrar exige
+  un lote posterior, porque un mismo lote que desbloquea y mueve se rechaza (`frame_locked`). Un
+  `replace_scene` que copia el documento sin tocar el frame bloqueado se acepta.
+
+Las cuatro piezas viajan en el modelo de escena: las operaciones `add_page`, `update_page`,
+`remove_page` y `reorder_page` administran páginas, los patches de frame y de nodo suelto llevan
+`page`, `annotation` y `locked`, y `scene_outline` informa `pageCount`, `pages` y `guides`. Un
+cliente que no conoce estos campos sigue leyendo el documento: son opcionales, se conservan los
+campos desconocidos y la validación rechaza con un motivo nombrado (`page_limit`, `unknown_page`,
+`invalid_annotation`, `invalid_guides`, `frame_locked`, `page_not_empty`) en vez de fallar en
+silencio.
+
+### 2.13 Editar un artboard vivo sin tocar su HTML
+
+El HTML de un artboard es un artefacto inmutable: una edición visual nunca reescribe sus bytes ni
+mueve su revisión. Lo que se edita se guarda como **overrides del Diseño**, al lado del frame, y se
+aplica al renderizar dentro del iframe sellado. La página autónoma del `source` queda idéntica byte
+por byte.
+
+- **Dónde viven.** Un frame con `source` puede declarar `overrides`: `sourceRevisionId` (la revisión
+  del `source` sobre la que se editó) y `entries`, una lista de hasta 40 overrides. Un frame sin
+  `source` no los acepta: sin artboard vivo no hay nada que sobreescribir, y la validación responde
+  `invalid_override`.
+- **Cómo se elige el elemento.** En el editor la persona pulsa **Pick an element on the artboard**:
+  el servidor entrega la misma página sellada del artboard, con el script de overrides y el puente
+  de selección de los pedidos de cambio, y el editor recibe el localizador que produce ese puente.
+  El puente sólo describe el elemento (no edita, no escribe): el editor decide. El puente no se
+  queda con el click por su cuenta: sólo previene el default y describe cuando el contenedor le
+  mandó el modo selector, así que el mismo HTML del endpoint `pick` sigue siendo navegable fuera de
+  ese modo. Esta selección para editar vive sólo en el editor: **ni Focus ni Play la ofrecen**, y
+  Play tampoco muestra ningún control de edición.
+- **Qué localizadores se aceptan.** Tres formas, las mismas que resuelve el puente: `#id` con un
+  identificador que no necesite escapes, un único selector de atributo (`[data-block="hero"]`,
+  `[data-testid="cta"]`) o el texto del elemento como pista. Cualquier otro selector (`.cta`,
+  `#a .b`, combinadores) se rechaza con `invalid_override` y el editor lo muestra como no editable:
+  se prefiere no guardar nada a guardar una edición que el artboard no puede aplicar.
+- **Cómo se identifica un elemento.** Cada entrada lleva ese localizador — `selector` o `textHint` —
+  más `key`, la clave estable derivada de él (`node:<selector>` o `text:<hint>`). La clave se guarda
+  y se valida: si no coincide con el localizador, el documento se rechaza. Dos entradas con la misma
+  clave en un frame también. Un localizador vacío no es editable.
+- **Qué se puede cambiar.** `text` (hasta 400 caracteres, nunca vacío) y cuatro propiedades de
+  estilo: `color`, `fontSize` (6–200), `align` (`left`, `center`, `right`) y `spacing` (0–96,
+  espaciado entre letras). Cualquier otra propiedad se rechaza con `unsupported_property` en vez de
+  guardarse sin efecto. `color` se valida contra hexadecimal, `rgb()`/`hsl()` y un puñado de
+  palabras: una cadena que pudiera escapar del atributo `style` no entra. El editor no emite un
+  valor vacío ni fuera de rango: muestra el campo en error, nombra el campo y conserva el valor
+  anterior, así que la escena local nunca queda inválida y el guardado no se traba.
+- **Variantes.** `variant` es un ajuste comprensible que agrupa varios valores: `compact`,
+  `comfortable` y `spacious` mueven tamaño y espaciado juntos; `warm` y `cool` mueven el color de
+  acento. La variante aporta valores por defecto y el estilo explícito de cada entrada gana. Como el
+  ajuste vive en el frame, probar `spacious` en la propuesta B no cambia la A. Una variante no tiene
+  nada que recolorear mientras el frame no tenga al menos una entrada, así que el control queda
+  deshabilitado con esa explicación en vez de aceptar una elección sin efecto.
+- **Cómo se aplica.** El visor inyecta un script en el mismo iframe sellado del artboard: resuelve el
+  elemento con el localizador, reemplaza el texto y escribe solo las cuatro propiedades permitidas.
+  El script revalida cada valor antes de escribirlo y no concede red ni acceso al padre. No cambia el
+  sandbox (`allow-scripts`). Un elemento que ya no está no se inventa: el override queda guardado,
+  el visor simplemente no lo aplica y el editor sigue mostrando el localizador para que la persona lo
+  quite o lo reemplace. No hay un estado "no editable" por elemento: lo que se muestra como no
+  editable es el localizador que el resolver no puede usar, y por eso no se guarda.
+- **Qué pasa si el `source` cambia de revisión.** Política elegida: los overrides **se conservan y se
+  marcan obsoletos**; no se aplican ni se borran. Si `source.revisionId` deja de coincidir con
+  `sourceRevisionId`, el frame queda en estado `stale`, el visor no inyecta el script y el editor
+  avisa que el HTML cambió. El rebind es explícito: sólo cuando la persona **cambia de forma
+  deliberada un elemento que ya estaba editado** (texto, color, tamaño, alineación o espaciado
+  distinto), o agrega uno nuevo, las entradas guardadas se atan de nuevo a la revisión que está en
+  pantalla. Un parche que no cambia ningún valor, o que nombra un elemento que la propuesta no tiene,
+  no es una edición: no persiste, no ensucia el historial de deshacer y **nunca** rebindea.
+- **Bloqueo.** `locked` protege lo que no debe moverse: un frame bloqueado sigue rechazando `x`, `y`,
+  `w`, `h`, el `source` y el borrado con `frame_locked`. El texto y el estilo sí se editan, porque
+  cambiar una palabra o un color no altera la propuesta aprobada que se quiso proteger.
+- **Focus y Play.** Los overrides se aplican también en Focus y en Play: lo que la persona ajustó es
+  parte del diseño que se reproduce, y la variante se ve igual en los tres modos. Ninguno de los dos
+  permite editar: el script sólo escribe los valores guardados, no hay controles de edición dentro
+  del iframe y el puente de selección del editor no se inyecta en Play.
+- **Persistencia y deshacer.** El cliente no inventa operaciones nuevas: el guardado envía la escena
+  completa y el servidor la diferencia en `update_frame` con `props.overrides`, con el mismo
+  `baseSeq`. Un conflicto de `baseSeq` conserva el trabajo local y lo informa como conflicto. Los
+  overrides entran en las instantáneas de deshacer junto con el resto de la escena.
+
+### 2.14 Tokens, componentes y sistema compartido
+
+Un Diseño puede llevar un **sistema de diseño** junto a la escena: tokens y componentes con nombre. El
+sistema vive en la escena, no en otra tabla, así que entra en la misma escritura por operaciones, en
+las instantáneas de revisión, en el deshacer y en la misma comprobación de permisos que editar un
+artboard. Un Diseño sin sistema no cambia ni un byte: la clave no existe y la serialización canónica
+sigue siendo la de siempre.
+
+- **Tokens.** Un token es `{ id, kind, name, value }` con `kind` `color`, `font-size` o `spacing` y un
+  valor con los mismos límites que un override de elemento (color que el puente acepta, tamaño de 6 a
+  200, espaciado de 0 a 96). No hay CSS arbitrario, ni `url()`, ni red: lo que no valida se rechaza
+  con `invalid_system` y la ruta exacta. Un diseño admite hasta 60 tokens.
+- **Cómo llegan al artboard.** El puente sellado agrega dos cosas al documento que ya inyecta:
+  declara los tokens como variables CSS en `:root` (por ejemplo `--af-color-primary:#ff6a2b`) para
+  que una página que opte por usarlas siga al sistema, y recibe cada estilo con sus referencias a
+  tokens ya resueltas. Una parte del HTML de origen que no menciona la variable no cambia porque
+  exista el token; sólo cambia cuando un override o un componente nombra el token. El HTML de origen y
+  sus revisiones nunca se reescriben.
+- **Referencia a un token.** Dentro de un estilo, un valor puede ser literal (`#ff6a2b`, `18`, `4`) o
+  `{ "token": "primary" }`. La escena guarda la referencia, no el valor: cambiar el token alcanza a
+  todas las propuestas que lo nombran, sin tocarlas una por una. El editor de elementos muestra el
+  valor ya resuelto —el que aplica el artboard— y confirmar el campo sin cambiarlo conserva la
+  referencia: sólo un valor literal distinto la reemplaza. Un token que ya no existe no aplica nada
+  para ese campo; no se adivina un valor. Borrar un token quita las referencias que deja, igual que
+  borrar un componente desata sus instancias, y `danglingTokenRefsOf` informa las que una escena
+  guardada todavía nombre, tanto en las propuestas como en las entradas de un componente.
+- **Componentes.** Un componente es un preset con nombre: hasta 20 entradas, cada una con un
+  localizador (`#hero`, `[data-block="hero"]` o el texto del elemento) y los mismos campos de estilo
+  que un override. Se aplica a un artboard atando su id en el frame, con lo que hereda la regla de
+  revisión de `source` y el estado obsoleto que ya tenían los overrides. Un componente **no es markup
+  compartido**: el puente lo aplica dentro de cada artboard que lo nombra. Sin reescribir el HTML no
+  hay otra forma honesta de compartir la pieza, y esta es explícita.
+- **Propagación y ajuste local.** Los overrides efectivos de un frame son los de sus componentes, en el
+  orden en que se ataron, y encima las entradas locales del frame. Una entrada local del mismo
+  elemento gana **propiedad por propiedad**: el ajuste local pisa sólo el text y los campos de estilo
+  que fija, y el resto de la entrada del componente sigue aplicándose. Eso define el contrato: cambiar
+  el componente común actualiza toda instancia sin ajuste local y, en una que lo tiene, actualiza
+  justamente las propiedades que el ajuste no fija. Quitar una entrada local devuelve ese elemento
+  entero al común.
+- **Registro de uso.** `componentUsageOf` responde, para cada componente, qué propuestas lo aplican
+  (`frameId` y nombre), y qué propuestas nombran un componente que el sistema ya no declara. El editor
+  lo muestra antes de tocar el común; `scene_system` lo expone por MCP. Borrar un componente desata sus
+  instancias en la misma operación, así que no quedan referencias colgadas por ese camino.
+- **Sistema vacío, sistema elegido.** El sistema es opcional. Un Diseño se crea desde el agente por MCP
+  —se sube el HTML de origen con `artifact_start_upload` / `artifact_commit` y la escena nace vacía—,
+  así que el sistema inicial único (`STARTER_DESIGN_SYSTEM`: un token de cada tipo, ningún componente)
+  se ofrece en el editor la primera vez que se abre el panel del Diseño recién creado, nunca antes de
+  que exista: no hay una pantalla previa de creación en el dashboard que lo ofrezca. No hay catálogo de temas. Un sistema sin tokens ni componentes se guarda
+  como ausencia, para no cambiar los bytes de un diseño que no lo usa.
+- **Permisos.** Editar el sistema es editar el Diseño: pasa por el mismo `PUT /scene` que exige
+  `canEdit`, y por el mismo `scene_apply` que exige el scope de escritura. Un lector recibe `forbidden`
+  y no se escribe nada; su panel de sistema abre en sólo lectura.
+- **Compatibilidad.** Canvas, Focus, Play, páginas, notas, guías, bloqueo, revisiones, enlaces fijos,
+  deck, HTML, Markdown y MCP Apps siguen usando el mismo render: el sistema sólo agrega la declaración
+  inerte de variables y estilos ya resueltos en el artboard.
+
+### 2.15 Marcas de entrega y traspaso
+
+Un Diseño no sólo se mira: se entrega. Dos piezas opcionales del scene registran qué se aprueba y con
+qué contexto se traspasa, sin tocar la geometría ni el prototipo:
+
+- **Marca por frame.** Un frame declara `delivery`: `approved` o `exploratory`. Es una decisión de
+  entrega, no del artboard: no cambia el `source` fijado, no viaja al HTML de origen y no la aplica
+  ningún puente. Un frame sin la clave está **sin decidir**, que es distinto de exploratorio: el
+  resumen los cuenta por separado en vez de asumir un valor por defecto.
+- **Traspaso de la escena.** `scene.delivery` declara `startFrameId` —el frame que el revisor abre
+  primero— y `notes`, hasta 2000 caracteres. Esas son las únicas dos claves: una clave desconocida se
+  rechaza con `invalid_delivery` y su `property`, en vez de guardarse como campo ignorado.
+  `startFrameId` tiene que nombrar un frame de la misma escena **y ese frame tiene que llevar marca**:
+  si el frame desaparece en un lote y el traspaso lo sigue nombrando, el motor rechaza **el lote
+  completo** con `invalid_delivery` y su `frameId`; si el frame existe pero está sin marcar —o si un
+  `update_frame` borra la marca del frame de arranque— rechaza el lote con
+  `delivery_start_frame_unmarked` y su `frameId`. `set_scene_delivery` con `null` borra el traspaso,
+  y un `notes` vacío no se inventa: el resumen lo omite.
+- **Operaciones.** `update_frame` acepta `props.delivery` (`approved`, `exploratory` o `null` para
+  borrar la marca) y `set_scene_delivery` guarda o borra el traspaso completo. Las dos se validan en
+  el mismo motor de operaciones que el resto del scene, así que un valor inválido, un `startFrameId`
+  que no existe o uno que apunta a un frame sin marca rechaza el lote sin escribir nada.
+- **Lectura por MCP.** `scene_outline` agrega `delivery` al frame que declara una marca, y el
+  traspaso (`startFrameId`, `notes`) con el recuento `tally` de aprobados, exploratorios y sin decidir
+  cuando la escena lo declara; `scene_read` repite la marca del frame que se lee. Nada de eso aparece
+  en un documento que no lo usa, así que las respuestas anteriores no cambian de forma. La lectura
+  sigue exigiendo el scope de lectura y la escritura el de escritura: marcar una entrega es editar el
+  Diseño.
+- **Resumen portable.** `deliverySummary` y `deliverySummaryText` arman el traspaso como texto
+  determinista —título, recuento, frame de arranque, notas, una línea por frame con su decisión y la
+  lista de revisiones fijadas— para que el resumen se pueda pegar fuera del producto sin arrastrar la
+  escena completa. Las revisiones se listan una vez aunque varios frames fijen la misma.
+- **Copia autocontenida.** `GET /api/artifacts/:id/delivery` devuelve, en JSON, el manifiesto y el
+  resumen portable del traspaso; `?format=html` devuelve una sola página HTML `attachment` con la
+  copia sellada. La copia incluye sólo los frames con marca, en el orden del canvas y contra la
+  revisión fijada de cada `source`: cada artboard viaja como `data:text/html;base64` con el sello de
+  documento que ya usa el visor (CSP meta, `sandbox="allow-scripts"`, sin `allow-same-origin`), sin
+  barra de comentarios, sin puente de selección, sin refresco y sin fuentes ni assets externos, así
+  que abre desde un archivo local sin red y sin la instancia. Cada pantalla lleva su nombre, su
+  estado aprobado/exploratorio y la marca visible «Starts here» sólo en el frame que `startFrameId`
+  nombra y que además está marcado: la copia nunca sustituye el arranque por otra pantalla, y si el
+  documento con el que se la arma nombra un inicio que no está en la entrega, la línea de arranque
+  dice «no start» y ninguna pantalla se marca. La página agrega las notas del traspaso y el mismo
+  texto de `deliverySummaryText`. El manifiesto va
+  embebido en un `<script type="application/json">` con `format` (`artiflow.delivery/1`),
+  `artifactId`, `title`, `revisionId`, `revisionNumber`, `seq`, `startFrameId`, `notes`, `summary` y,
+  por frame, `frameId`, `name`, `status` y `source` con `artifactId`, `revisionId` y `sha256`: nunca
+  tokens, cookies ni datos de otros artifacts. El origen público sólo se usa para enlaces de la
+  instancia, nunca para el contenido de la copia, y por eso el contenido se resuelve con origen nulo.
+  El ancho del artboard sale de la misma función que el canvas (`artboardViewportWidth`): un artboard
+  `fixed` conserva el ancho del frame y uno `fluid` se exporta a 1280 CSS px —el viewport por defecto
+  del canvas— dentro de una caja del tamaño del frame que hace scroll, así que la copia no reescala
+  la propuesta. Si el número de revisión no se conoce, la cabecera dice «Revision unknown» en vez de
+  inventar una `v0`, y el manifiesto deja `revisionNumber` en `null`.
+- **Sellado y encuadre.** El HTML de la copia lleva su CSP sólo en `meta` porque `frame-ancestors`
+  no es una directiva válida ahí (los navegadores la ignoran en `meta`: sólo se aplica como cabecera
+  HTTP), y la copia no se sirve para embeberla en terceros sino como `content-disposition:
+attachment` para abrirla localmente. El encuadre lo resuelve el `sandbox` del iframe, no la CSP de
+  la página: la copia no declara `frame-ancestors` y no se promete como widget embebible.
+- **Permisos de la entrega.** Marcar, fijar el traspaso y exportar exigen `canEdit` del Diseño (dueño
+  o editor): las dos rutas de la copia pasan por el mismo guard que `PUT /scene` y un lector o
+  commenter recibe `forbidden` (403) sin escribir ni exportar nada. Leer la entrega compartida —las
+  marcas en `scene_outline` y `scene_read` y el resumen— sólo exige poder leer el Diseño.
+- **Escena guardada inconsistente.** Si el borrador guardado no valida —por ejemplo un traspaso de
+  antes de esta regla que nombra un frame sin marca— la exportación no elige otro inicio ni genera
+  una copia parcial: responde 409 con `delivery_scene_invalid` y el `reason` que da el motor de
+  escena (`delivery_start_frame_unmarked`), en las dos variantes, JSON y HTML.
+- **Fuente ilegible.** Si un `source` de un frame incluido no se puede leer para quien exporta, la
+  copia no se genera a medias: la ruta responde 409 con `delivery_source_unavailable` y el `frameId`
+  que la causó (más el `reason` del resolver: `forbidden`, `missing`, `too_large` o `not_html`), y un
+  frame marcado que no es un artboard responde `delivery_frame_not_an_artboard` con su `frameId`. No
+  hay camino que devuelva bytes de otro dueño ni una copia silenciosamente incompleta.
+- **Compatibilidad.** Los dos campos son opcionales y se conservan como cualquier campo desconocido:
+  un documento sin `delivery` se valida, se lee y se renderiza igual que antes, sus respuestas MCP
+  conservan la forma anterior y el visor todavía no dibuja la marca.
 
 ## 3. Modelo actual y arquitectura actual
 
@@ -1137,7 +1612,492 @@ Tres pruebas que no se pueden maquillar:
 
 ---
 
-## 16. Glosario
+## 16. Interior estructurado
+
+Estado: protocolo v1 (lectura) y escritura v1 (re-serialización) implementados sobre el puente
+que ya existe. No cambia ningún formato público: ni el `artifactId`/`frameId` del preview, ni el
+contrato del `pick` entre padre e iframe, ni el esquema de la escena.
+
+### 16.1 Protocolo de introspección
+
+El editor no puede leer el DOM del artboard desde fuera: el iframe está aislado a propósito. La
+lectura pasa por un script puente que se inyecta dentro del frame y responde a mensajes tipados
+del padre, con el mismo canal y la misma verificación que el puente de comentarios
+(`packages/domain/html-bridge.ts`): `channel`, `version` y `nonce`, más un `requestId` de
+correlación por mensaje.
+
+| Dirección     | Mensaje                     | Respuesta                                                        |
+| ------------- | --------------------------- | ---------------------------------------------------------------- |
+| padre → frame | `artboard:snapshot`         | `artboard:snapshot:result` con el árbol, o `artboard:error`      |
+| padre → frame | `artboard:hit-test {x,y}`   | `artboard:hit-test:result` con el nodo superior o `hit: null`    |
+| padre → frame | `artboard:patch {id,style}` | `artboard:patch:result` con el `style` resultante (§16.6)        |
+| padre → frame | —                           | `artboard:error` con `unsupported`, `out-of-frame` o `too-large` |
+| frame → padre | `artboard:ready`            | anuncia que el puente está montado                               |
+
+**Qué es un nodo.** `id` (camino de índices de elementos desde `document.documentElement`),
+`tag`, `role`, `box` en coordenadas del frame (el viewport del iframe, redondeado a dos
+decimales), `text` plano colapsado con tope de 400 caracteres, `styles` resueltos por
+`getComputedStyle` limitados a una lista blanca, `inline` con el atributo `style` tal como está
+escrito (lo necesita la escritura), y `children` en orden de documento.
+
+**Roles.** Se derivan, no se preguntan. La escalera es explícita y se evalúa en este orden:
+
+| Prioridad | Regla                                                        | Rol       |
+| --------- | ------------------------------------------------------------ | --------- |
+| 1         | `tag` de gráfico (`svg`, `img`, `canvas`, `path`, `g`, …)    | `graphic` |
+| 2         | `button`, `a[href]`, `role` declarado `button`/`link`/`tab`… | `button`  |
+| 3         | `display` flex con `flex-direction` que empieza en `row`     | `row`     |
+| 4         | `display` flex con `flex-direction` que empieza en `column`  | `column`  |
+| 5         | `display` grid                                               | `row`     |
+| 6         | `display` inline, inline-block                               | `text`    |
+| 7         | bloque con hijos de elemento                                 | `column`  |
+| 8         | cualquier otro caso (bloque hoja)                            | `text`    |
+
+**Lista blanca de estilos.** Tamaño, `min`/`max`, `display`, `flex-direction`, `flex-wrap`,
+plantillas y flujo de grid, `gap`/`row-gap`/`column-gap`, `align-*`, `justify-*`, `padding-*`,
+`margin-*`, `background-color`, `background-image`, `color`, `border-width`, `border-style`,
+`border-color`, `border-radius`, `opacity`, `overflow-x`, `overflow-y`, `position` y `cursor`.
+Se envían solo las propiedades con valor no vacío.
+
+**Límites y truncado.** Profundidad ≤ 24, ≤ 5000 nodos, ≤ 512 KiB por snapshot y 400 caracteres
+de texto por nodo. Una petición puede **bajar** esos límites; nunca subirlos. Cuando se toca un
+techo, la respuesta lo dice con `truncated: true` y una lista `truncation` con `depth`, `nodes`
+y/o `bytes`, en lugar de mentir con un árbol incompleto silencioso. `bytes` es la suma del
+tamaño UTF-8 de cada nodo **sin sus hijos**, para que la decisión de cortar sea lineal y no
+obligue a serializar el árbol entero en cada paso.
+
+**Hit-test.** `document.elementFromPoint(x, y)` en coordenadas del frame, y desde el elemento
+encontrado se sube por `parentElement` hasta el `documentElement` para devolver el `id`, la
+cadena de ancestros y la caja. Si el punto no cae en nada, la respuesta es `hit: null`, no un
+nodo inventado.
+
+**Aislamiento.** El iframe del artboard nunca lleva `allow-same-origin`, y el puente no acepta
+HTML del padre: no usa `innerHTML`, `outerHTML`, `document.write`, `insertAdjacentHTML` ni
+`eval`, y solo emite datos JSON por `postMessage`. El padre revalida todo lo que llega
+(`parseInteriorMessage`, `interiorSnapshotIsValid`, `interiorHitTestIsValid`) y vuelve a recortar
+con `interiorClampSnapshot` si el frame manda de más: el iframe es entrada no confiable.
+
+Los nodos del snapshot y los elementos serializados comparten la misma identidad de camino, así
+que el `id` que devuelve un hit-test se puede buscar en el árbol serializado sin traducción.
+
+### 16.2 Escritura: round-trip de serialización estable
+
+**La decisión: tokenizador con spans, no AST reconstruido ni `outerHTML`.** Serializar el DOM
+vivo es la opción obvia y es la que rompe el contrato: el navegador normaliza comillas,
+reordena y descarta atributos, reescribe entidades (`&nbsp;` vuelve como el carácter), colapsa
+espacios en `pre`, y devuelve `<script>`/`<style>` reformateados o re-escapados. Con 1 MiB de
+HTML eso produce un diff gigante donde nadie puede ver qué cambió de verdad. Un AST completo
+tiene el problema simétrico: hay que reproducir cada byte al imprimir, y cualquier nodo que el
+parser no modele exactamente (contenido crudo, CDATA, comentarios condicionales) se pierde.
+
+La estrategia elegida guarda **spans sobre el texto original**: se tokeniza sin copiar, cada
+elemento conserva `openStart`/`openEnd`/`closeStart`/`closeEnd` y cada atributo conserva el span
+de su valor y su comilla. La escritura son reemplazos locales sobre esos spans, aplicados en
+orden y sin solaparse. La consecuencia es la garantía que importa: si no hay edición, la salida
+es **byte a byte** la entrada, porque es literalmente la entrada; si hay una edición de
+`padding`, el diff vive dentro del atributo `style` de ese nodo y ningún otro byte se mueve.
+
+**Invariantes comprobados por los tests:**
+
+- DOCTYPE, comentarios HTML, CDATA, instrucciones de proceso y etiquetas sueltas sobreviven
+  intactas.
+- Entidades, comillas simples, dobles y valores sin comilla se conservan como estaban escritos.
+- `<script>` y `<style>` se tratan como texto crudo: nada dentro se reinterpreta como etiqueta.
+- Espacios significativos (`pre`, `textarea`, `white-space: pre-wrap`) no se colapsan.
+- SVG inline se preserva con sus atributos tal cual.
+- Atributos desconocidos o personalizados (`data-*`, `aria-*`, `xlink:*`) no se tocan.
+- Una edición repetida es idempotente: aplicar dos veces el mismo `padding` deja el documento
+  igual la segunda vez.
+
+**Identidad por nodo.** Cada nodo tiene un digest SHA-256 de su forma canónica: `tag` en
+minúsculas, atributos ordenados por nombre con el valor decodificado y los espacios colapsados,
+y los digests de sus hijos (los nodos de texto entran como `#t:` con el texto canónico). El
+texto se colapsa salvo dentro de `pre`, `textarea`, `xmp`, `plaintext`, `script` y `style`, donde
+el espacio es contenido. Los comentarios no entran: no cambian lo que se ve. La identidad es de
+**contenido**, así que reformatear la fuente (comillas, espacios entre atributos, entidades
+equivalentes) no la mueve, mientras que cambiar un `padding` mueve el digest del nodo y el de
+todos sus ancestros, y deja intactos los de sus hermanos y descendientes. Dos nodos idénticos en
+contenido comparten digest; el camino es lo que los distingue.
+
+**Coste medido.** Test `a one mebibyte artboard parses, rewrites and digests within a bounded
+cost` (Node 24 en la máquina de desarrollo): 1 MiB, 19.072 nodos, parseo ≈ 400 ms, edición más
+identidad ≈ 500 ms, total por debajo de 1 s en una corrida aislada. El test corta a 8 s para no
+volverse frágil cuando la suite corre en paralelo, y siempre imprime el número real como
+diagnóstico. Con la suite en paralelo el mismo trabajo ronda los 2,5 s. Un round-trip sin edición
+sigue siendo byte a byte.
+
+**Lo que queda fuera de este corte.** La edición no vuelve a escribir el DOM del frame: produce
+el HTML nuevo y el digest, y quien persiste decide (el frame se recarga en un corte posterior).
+Los nodos cuyo contenido genera JavaScript en tiempo de ejecución no aparecen en el snapshot; el
+camino de un nodo se desplaza si alguien inserta elementos antes, y para eso está el digest.
+
+Piezas: `packages/domain/src/interior-protocol.ts` (roles, lista blanca, caminos, límites,
+validación de mensajes), `apps/api/src/viewer/interior-bridge-script.ts` (el puente),
+`packages/domain/src/artboard-serialize.ts` (tokenizador, escritura, identidad).
+
+### 16.3 Árbol de capas del artboard
+
+Con un artboard v2 activo, el panel del editor suma una sección **Element layers** debajo de
+Layers. Se deriva del snapshot del §16.1, no del DOM del frame: el panel solo recibe el snapshot
+por prop, así que el frame sigue siendo entrada no confiable y el árbol es de lectura.
+
+El modelo plano vive en `apps/dashboard/src/interior-tree.ts`: recorre en pre-orden los niveles
+expandidos y entrega filas con profundidad, rol, etiqueta, tooltip, marca de enlace y marca de
+selección. Un nodo con hijos trae `aria-expanded`; los demás no. La expansión es un conjunto de
+ids, y revelar un nodo profundo abre todos sus ancestros (`interiorAncestorsOf`), que es el enlace
+que usa la selección del canvas cuando llega el turno de resaltar filas.
+
+El límite es 300 filas visibles: un árbol de 5000 nodos dibuja solo ese tramo y ofrece
+_Show more_ de a 300. Los nodos que quedan fuera, sea por ramas colapsadas o por el tope, se
+informan al pie con `… N more not shown`, y los motivos de truncamiento del snapshot viajan como
+`data-interior-truncation`. Sin snapshot (o con el puente todavía sin inyectar en el preview del
+editor) la sección muestra un placeholder discreto: `Element layers unavailable`.
+
+Piezas: `apps/dashboard/src/interior-tree.ts` (modelo), `apps/dashboard/src/interior-layers.ts`
+(sección del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (estado de selección y montaje).
+
+### 16.4 Selección visual y quick-bar de lectura
+
+El puente de interior entra al iframe del editor como un `<script>` más: el editor compone la
+página que ya devuelve el `pick` con el cuerpo del puente, con un nonce propio y la misma
+verificación de canal, versión y `requestId` que el resto de los puentes. El contrato del `pick`
+no cambia: el HTML sigue siendo el mismo documento con un script al final.
+
+**Modo normal (no interact).** El wrapper del artboard y el iframe tienen `pointer-events: none`
+mientras el artboard no está en interact, así que los eventos llegan al canvas. Sobre el artboard
+activo, cada movimiento pide `artboard:hit-test` con las coordenadas del frame (convertidas con el
+rectángulo ya escalado del div), con throttle de 24 ms y solo si el surface está quieto: nada de
+hit-test durante un drag de frame, de nodo o de lienzo, ni con el espacio apretado. La respuesta se
+dibuja como outline en **coordenadas del canvas**: el overlay vive dentro del `.canvas-surface`
+transformado, así que pan y zoom mueven outline, handles y quick-bar sin recalcular nada por
+snapshot. Los handles de esquina compensan la escala para medir siempre lo mismo en pantalla.
+
+**Click.** Un press que no arrastra pide `artboard:hit-test` y fija una selección persistente; un
+drag de frame o de nodo no es un click. Escape deselecciona, y cambiar de página o de frame limpia
+la selección. El estado es separado del de nodos y notas: la marquesina y la selección de frames
+siguen igual.
+
+**Quick-bar.** Anclada a la caja del elemento: Fill, Border, Radius, Spacing, Lock, Comment y
+Properties. Cada botón abre el panel Artboard edits en su sección; Properties apunta a las
+propiedades del frame, Fill, Border y Radius abren el editor de apariencia del §16.6, y Spacing,
+Lock y Comment siguen anunciando `Element internals — coming soon`.
+
+**Degradación.** Si el puente no está (preview no listo, o el frame no responde), no hay respuesta,
+no hay outline ni quick-bar, y no se escribe nada en la consola. En interact mode el iframe come
+los eventos: nada de hit-test, outline ni quick-bar, y al volver a editar reaparece la selección
+anterior.
+
+Piezas de este corte: `apps/dashboard/src/interior-selection.ts` (geometría de outline y quick-bar,
+modos, throttling y validación de respuestas), `packages/domain/src/interior-bridge.ts` (el cuerpo
+del puente que compone el editor), `apps/dashboard/src/artboard-frame.tsx` (canal por iframe y
+sección del panel) y `apps/dashboard/src/CanvasEditorPage.tsx` (hover, click, overlay y foco).
+
+### 16.5 Play e `isInteractive`: la marca, no la puerta
+
+**El problema.** Hay dos modelos vivos para decir "este artboard se usa, no solo se mira".
+
+| Modelo                   | Cómo lo expresa                                                               | Consecuencia                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Artiflow, hoy            | El wrapper del viewer ofrece **Play siempre**, en todo artboard fijo o fluido | Nadie pierde la vista viva; el sistema no registra qué artboard es interactivo               |
+| Claude, `is_interactive` | Un flag en la especificación del lienzo                                       | La intención viaja con el documento y el consumidor puede distinguir estático de interactivo |
+
+**La decisión: adoptar el flag como marca del modelo v2, no como puerta.** Un frame artboard
+acepta `isInteractive` (camelCase, booleano, **opcional**). Ausente equivale a `false` y el
+ausente no se escribe: el motor nunca materializa un `false` que el autor no declaró. El flag
+**no** habilita ni quita Play: el viewer sigue ofreciendo Play en todo artboard, y lo único que
+cambia en la interfaz es la marca `Interactive` en la barra del artboard cuando el flag es
+explícitamente `true`. Es lo más fiel a los dos modelos a la vez: la vista viva sigue siendo un
+derecho del revisor, y la intención del autor queda legible para el resto del sistema.
+
+**Por qué así.**
+
+- _A favor de adoptar el flag_: es la única señal machine-readable de "esto se usa"; sin él, el
+  delivery y el export no pueden distinguir una propuesta interactiva de una lámina de referencia,
+  y el nombre coincide con la especificación de Claude, así que un cliente MCP que ya la conoce no
+  tiene que aprender otro vocabulario.
+- _A favor de no convertirlo en puerta_: atar Play al flag rompe el camino que ya existe (cualquier
+  artboard se puede probar), y un flag olvidado dejaría al revisor sin poder abrir la propuesta que
+  vino a ver. Un flag que esconde funcionalidad es un flag que puede dejarte afuera.
+- _En contra de adoptar el flag_: agrega una segunda fuente de verdad junto al botón del wrapper, y
+  por eso el alcance se fija acá como marca y no como comportamiento: mientras el flag no decida
+  nada de la vista, las dos fuentes no pueden contradecirse.
+
+**Reglas del modelo.**
+
+- `isInteractive` existe **solo** en frames artboard de un documento v2. Un frame con `nodes` que
+  lo declara, o un valor que no es booleano, se rechaza con `invalid_interactivity` y su `frameId`.
+- Un documento v1 no lo lleva y no cambia: la validación v1 no se toca, y `frameIsInteractiveOf`
+  devuelve `false` para cualquier frame v1.
+- Sin migración: al ser opcional y no alterar el comportamiento de la escena, los lienzos v1 y v2
+  existentes siguen leyéndose igual, y un documento sin el flag conserva exactamente sus bytes
+  canónicos.
+- Round-trip: el flag viaja por `add_frame`, `update_frame` y `replace_scene`, y sobrevive la
+  serialización canónica ida y vuelta sin ganar ni perder el campo (tests `scene-v2`,
+  `scene-v2-operations`, `scene-v2-mcp`).
+
+**Lo que queda deliberadamente afuera de este corte.** El manifiesto de delivery
+(`GET /api/artifacts/:id/delivery`, sección de delivery del handoff) todavía no usa el flag para su
+"Enable": tocar ese pipeline es un cambio de contrato de entrega y merece su propio corte, con su
+propio test de export. Tampoco hay toggle en el editor del dashboard: el flag se escribe por MCP
+(`add_frame`/`update_frame`/`replace_scene`) y el editor lo preserva porque reconstruye desde la
+escena. Queda como follow-up explícito, no como deuda silenciosa.
+
+Piezas: `packages/domain/src/scene.ts` (`isInteractive`, `frameIsInteractiveOf`,
+`validateSceneV2`), `packages/mcp-server/src/scene-tools.ts` (esquema de `add_frame` y
+`update_frame`), `apps/api/src/viewer/views/scene.ts` (la marca en la barra).
+
+### 16.6 Apariencia por elemento interno
+
+Estado: edición de apariencia sobre el elemento seleccionado. No cambia ningún formato público: ni
+el `pick`, ni el HTML del sandbox, ni el esquema de la escena.
+
+**Las secciones.** El panel del artboard suma, para el elemento seleccionado, cinco secciones:
+**Fill** (color picker en hex más un interruptor `None`), **Opacity** (0–100 %), **Radius** (un
+valor uniforme o los cuatro vértices), **Border** (`none`, `uniforme` o `por lado`, con ancho,
+estilo y color) y **Effects** (una sola `box-shadow` a partir de desplazamientos, desenfoque y
+color). Cualquiera de los botones Fill, Border o Radius de la quick-bar abre el bloque con su
+sección enfocada; Spacing, Lock y Comment siguen sin editor.
+
+Cada sección es una función pura de la apariencia (`interiorAppearanceSectionsOf`), así que el
+panel se prueba sin DOM: los campos, sus límites y sus opciones se comparan contra un valor de
+apariencia, y cada cambio pasa por un reductor (`interiorAppearanceUpdated`) que recorta en vez de
+aceptar lo que un campo libre pueda escribir.
+
+**Qué se escribe.** La apariencia se traduce a declaraciones inline (`interiorAppearancePatchOf`),
+nunca a CSS generado: `background-color`, `opacity` (el porcentaje se convierte a 0–1 y el 100 % no
+se escribe, porque es el valor por defecto), `border-radius` **o** los cuatro
+`border-*-radius`, `border-width`/`-style`/`-color` **o** los doce `border-<lado>-*`, y
+`box-shadow` en forma de string (`0px 4px 12px #000000`). El modo uniforme limpia la familia por
+lado y el modo por lado limpia los atajos, así que cambiar de modo nunca deja restos del anterior.
+Un valor en `null` en el parche significa **borrar** la declaración: `None` quita
+`background-color` en lugar de escribir `transparent`.
+
+**Lista blanca y límites.** Escribir estilos dentro del iframe es la operación más delicada del
+editor, así que la lista blanca es corta y cerrada (`INTERIOR_APPEARANCE_RULES`, 23 propiedades) y
+cada propiedad tiene un tipo con su propio patrón (`INTERIOR_APPEARANCE_PATTERNS`): color hex de 3,
+4, 6 u 8 dígitos, opacidad 0–1 con hasta tres decimales, longitudes en `px` hasta 9999, radio de 1
+a 4 longitudes, estilos de borde de un conjunto de cinco palabras y una sombra con tres longitudes
+hasta 512 y un color hex. Además: un parche no puede traer más de 32 declaraciones y ningún valor
+pasa de 128 caracteres. Las mismas reglas, patrones y límites viajan como literales al cuerpo del
+puente: el frame valida por su cuenta y el test de paridad comprueba que el frame acepte
+exactamente los valores que el dominio acepta.
+
+**El canal.** El cuerpo del puente de interior está duplicado byte a byte en el visor y está
+anclado por un test de paridad, así que la escritura viaja por un **segundo** cuerpo
+(`interiorAppearanceBridgeBody`) que el editor compone a continuación del primero, con el mismo
+canal, la misma versión, el mismo nonce y la misma verificación de `requestId`. Los tipos de
+mensaje son disjuntos: el puente de lectura ignora `artboard:patch` y el de escritura ignora
+`artboard:snapshot`. Del lado del frame, un parche que nombra una propiedad fuera de la lista, un
+valor fuera de patrón, un `id` que no es un camino de índices o un nodo que no existe responde
+`artboard:error` (`unsupported` u `out-of-frame`) y **no toca el elemento**: el DOM queda como
+estaba.
+
+**Lectura y round-trip.** Un nodo se identifica por su camino (`interiorSnapshotNodeOf`), el mismo
+que devuelve el hit-test y que usa el árbol de capas. Después de cada escritura, y al cambiar de
+nodo, de artboard, de sección o de modo: el editor vuelve a pedir `artboard:snapshot` y el panel se
+llena con los valores actuales (`interiorAppearanceOf`). La lectura prefiere el atributo `inline`
+del nodo —lo que el editor escribió— y cae a los `styles` calculados que el snapshot ya trae para
+`background-color`, `opacity` y el borde uniforme. La lista de lectura del snapshot **no** se
+amplía con las longhand por lado ni con `box-shadow`: en un navegador real esas propiedades
+calculadas nunca vienen vacías, y sumarlas inflaría cada snapshot hasta el techo de bytes.
+
+**Lo que este corte no hace.** No persiste el outline completo en la escena: la escritura vive en
+el DOM del frame mientras el preview está montado, y la escena sigue siendo la fuente de verdad de
+los nodos del lienzo. Convertir la apariencia en overrides de la escena (y su re-serialización con
+el tokenizador de §16.2) llega con el corte de persistencia; el parche ya produce declaraciones
+válidas y acotadas, que es la entrada que ese corte necesita.
+
+Piezas: `packages/domain/src/interior-appearance.ts` (lista blanca, patrones, límites, parche,
+lectura, cuerpo del segundo puente), `apps/dashboard/src/interior-appearance-panel.ts` (secciones,
+reductor y markup del panel), `apps/dashboard/src/artboard-frame.tsx` (canal `snapshot`/`patch` y
+montaje del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (selección, pedido de snapshot y
+reenvío del parche), `apps/dashboard/src/interior-selection.ts` (composición del documento y
+validación de respuestas).
+
+### 16.7 Inserción de piezas en el interior
+
+Estado: inserción sobre el elemento seleccionado de un artboard v2, en modo edición. No cambia
+ningún formato público y **no** persiste nada nuevo.
+
+**Las cinco herramientas.** Una segunda pill flotante, `canvas-insert-toolbar`, aparece con la
+selección y ofrece texto, envolver en stack, envolver en grid, rectángulo contenedor y enlace sobre
+la selección. Comparte el markup y los estilos de la pill de acciones (`canvas-interior-quickbar`,
+`canvas-interior-action`): misma caja, mismos botones, misma escala por `--canvas-interior-inverse`.
+Lo único que agrega son tres reglas en `globals.css` (borde de acento, estado ocupado y el color del
+botón de enlace). No hay barra global nueva.
+
+**Dónde se ancla y por qué respeta el flujo.** El ancla es la selección actual, que es lo que deja
+un click en el canvas. La pieza se ubica en `before`, `after` o `into` según el rol del ancla tal
+como lo derivó el snapshot (§16.1): con un contenedor (`row` o `column`) el destino es `into`, así
+que la pieza entra como hijo de flujo del flex o grid que ya está ahí y el layout la acomoda; con
+cualquier otra hoja el destino es `after`. Ninguna pieza escribe `position`, `top` ni `left`: nada
+se saca del flujo, y por eso insertar dentro de un contenedor existente es un drop-in y no una capa
+flotante. `stack`, `grid` y `link` envuelven el ancla en el lugar: el contenedor nuevo toma el lugar
+del ancla y el ancla pasa a ser su único hijo, que es lo que hace que la selección quede dentro de
+lo que se acaba de crear.
+
+**Estilos por defecto.** Salen de `INTERIOR_INSERT_PIECES`, una tabla cerrada por tipo: el texto
+usa `margin`, `font-size`, `line-height` y `color`; el stack usa `display: flex`,
+`flex-direction: column` y `gap`; el grid usa `display: grid` y una plantilla de dos columnas; el
+rectángulo usa ancho, alto, `background-color` y `border-radius`; el enlace usa `href="#"` local más
+color y subrayado. Son declaraciones inline, del mismo tipo que la apariencia de §16.6 ya escribe,
+así que el panel de apariencia las puede leer y editar sin traducción.
+
+**El comando.** `artboard:insert {requestId, kind, anchorNodeId, position}` viaja con el mismo canal,
+la misma versión, el mismo nonce y el mismo `requestId` que el resto del protocolo, y el frame
+responde `artboard:insert:result {requestId, kind, nodeId, digest}` con el camino de la pieza nueva
+y el digest del documento después de la mutación. Un `kind` o un `position` fuera del contrato
+responde `artboard:error` con `unsupported`; un ancla que no es un camino de índices o que no existe
+responde `out-of-frame`. En los dos casos el DOM queda como estaba: la validación corre antes de
+tocar nada, y el camino de la pieza se vuelve a resolver después de insertar, así que un resultado
+que no se puede ubicar se reporta como error en lugar de mentir con un id inventado.
+
+**El tercer cuerpo del puente.** El puente de lectura está duplicado byte a byte en el visor y lo
+ancla un test de paridad, así que la inserción viaja por un cuerpo propio
+(`interiorInsertBridgeBody`) que el editor compone a continuación de los otros dos, con los mismos
+literales de canal, versión y nonce. Los tipos de mensaje son disjuntos: el cuerpo de inserción
+ignora `artboard:snapshot` y `artboard:patch`, y los otros dos ignoran `artboard:insert`. El digest
+que devuelve se calcula con el mismo algoritmo que el puente de lectura, copiado a propósito en vez
+de compartido, y un test corre los dos cuerpos sobre el mismo DOM falso y compara el digest del
+snapshot con el de la respuesta: si los algoritmos se separan, ese test falla.
+
+**La pieza nueva queda seleccionada.** El camino de un nodo se desplaza al insertar, así que el
+editor no adivina: toma el `nodeId` de la respuesta, vuelve a pedir `artboard:snapshot` y deriva la
+selección del snapshot (`interiorInsertedSelectionOf`, con el mismo `id`, `ancestors`, `tag` y `box`
+que produce el hit-test). Así se reusa la selección de §16.4 sin abrir un camino paralelo, y el
+outline, los handles y la quick-bar siguen a la pieza nueva sin código nuevo.
+
+**Persistencia: la misma estrategia.** Igual que §16.6, este corte no persiste el outline completo.
+La inserción vive en el DOM del frame mientras el preview está montado, la escena sigue siendo la
+fuente de verdad de los nodos del lienzo, y el digest es la única marca de que el frame cambió.
+Convertir piezas en overrides de la escena —con la re-serialización estable de §16.2— queda para el
+corte de persistencia, que es el mismo que ya espera la apariencia.
+
+Piezas: `packages/domain/src/interior-insert.ts` (tipos, tabla de piezas, validación, cuerpo del
+tercer puente), `apps/dashboard/src/interior-selection.ts` (acciones, posición por rol, geometría de
+la pill, lectura del snapshot), `apps/dashboard/src/interior-insert-toolbar.tsx` (la pill),
+`apps/dashboard/src/artboard-frame.tsx` (canal `insert`),
+`apps/dashboard/src/CanvasEditorPage.tsx` (ancla, pedido y selección de la pieza nueva).
+
+### 16.8 Export de un PNG por selección
+
+Estado: export a PNG del elemento interno seleccionado o del artboard completo, en 1× o 2×,
+desde **Properties › Export**. No cambia ningún formato público: no hay endpoint nuevo, no cambia
+el `pick`, no cambia la escena y no se agrega ninguna dependencia.
+
+**Qué exporta.** El bloque Export del panel de propiedades ofrece dos objetivos y dos escalas. Con
+objetivo _Selection_ el recorte es la caja del nodo tal como la reporta el snapshot de §16.1
+(`box` en coordenadas del frame); con objetivo _Artboard_ el recorte es la caja del nodo raíz, es
+decir el documento completo. La escala multiplica solo el ráster: 1× produce `width×height`
+píxeles y 2× el doble, mientras el recorte sigue expresado en píxeles del documento.
+
+**Por qué no lo hace el servidor.** El pipeline de composición del visor
+(`apps/api/src/viewer/views/delivery.ts`) produce un documento HTML autocontenido: el artboard
+viaja como `iframe` sobre una URL `data:` sellada, con CSP `default-src 'none'` y el puente de
+overrides ya inyectado. Ese documento es la entrega, **no** un ráster: convertir HTML y CSS en
+píxeles exige un motor de render (Chromium headless) o un rasterizador de terceros
+(`sharp`/`resvg`/`satori`), y el repositorio no tiene ninguno de los dos. Implementarlo habría
+significado una dependencia nueva y un navegador headless en el servidor, que este corte prohíbe
+explícitamente; por eso el PNG se compone en el cliente, donde el HTML del artboard ya está
+disponible (el editor lo pide con el mismo `pick` de `artboard-source.ts`) y donde el navegador es
+al motor de render que ya está en ejecución.
+
+**Cómo se compone.** Tres pasos, todos con piezas puras y verificables sin DOM:
+
+1. `artboardExportRefusalOf` decide si el export es posible y con qué recorte. Devuelve la región
+   (caja recortada a los límites del documento, tamaño en píxeles según la escala) o un mensaje
+   de negativa: sin snapshot, selección sin área dentro del artboard, o export por encima del
+   techo de `ARTBOARD_EXPORT_MAX_PIXELS` (4096 px por lado).
+2. `artboardExportSvgOf` arma un SVG con el recorte como `viewBox` y el tamaño de salida como
+   `width`/`height`, con el cuerpo del artboard dentro de un `foreignObject` que cubre el
+   documento entero: el `viewBox` es el que recorta, así que la disposición original no se toca.
+   El CSS del artboard viaja inline, y la tipografía que el snapshot reportó para la raíz se
+   escribe en el `style` del contenedor.
+3. El SVG se carga como imagen, se dibuja en un `canvas` del tamaño de salida y se serializa con
+   `toBlob("image/png")`. La descarga usa el mecanismo del app: un `Blob`, un `a[download]` con el
+   nombre ya normalizado (`design-elemento-2x.png`) y la URL del objeto revocada después.
+
+**Límites conocidos, y por qué se avisa en vez de fallar en silencio.** Un artboard que referencia
+recursos remotos (`<img src="https://…">`, `url(https://…)` o `@import`) haría que el `canvas`
+quede contaminado y `toBlob` revienta; el export detecta la referencia antes de rasterizar y
+responde con el mensaje `ARTBOARD_EXPORT_BLOCKED` más la URL culpable. Las tipografías web
+externas no se cargan dentro del `foreignObject`, así que el texto cae a la familia de respaldo: es
+una diferencia real frente al artboard en pantalla y se documenta acá, no se disimula. El CSS con
+selectores `body` no alcanza al contenedor del export (que es un `div`); lo que sí viaja es la
+tipografía y el color de raíz que el snapshot trae. Los `data:` URL funcionan sin problema, que es
+el caso de los artboards autocontenidos del producto.
+
+Piezas: `apps/dashboard/src/artboard-export.ts` (región, recorte, SVG, detección de recursos
+remotos, nombre de archivo y copy), `apps/dashboard/src/artboard-export-png.ts` (fragmento con
+`DOMParser`, rasterizado con `canvas` y descarga), `apps/dashboard/src/interior-properties.ts`
+(bloque Export del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (pedido del HTML del artboard
+y estado del export).
+
+### 16.9 Reordenar elementos internos
+
+Estado: reordenado por drag dentro del artboard, con dos superficies y un comando nuevo del
+interior. No cambia la escena, ni la persistencia, ni el HTML sellado del `pick`.
+
+**El comando.** Ordenar es una escritura en el DOM del frame, así que viaja por el mismo canal que
+`artboard:patch` y con la misma forma: `artboard:move {requestId, nodeId, parentId, index}`. El
+`index` es la posición entre los hijos del padre **después** de que el nodo haya salido de la
+lista, que es exactamente lo que espera `insertBefore`: mover un nodo de índice 0 al índice 1 de
+su propio padre significa "queda detrás de su hermano siguiente", no "vuelve a su lugar". El
+puente valida la forma, busca los dos nodos por camino, aplica `insertBefore` (`removeChild` lo
+hace el propio DOM cuando el nodo cambia de padre) y responde `artboard:move:result` con el camino
+**nuevo** del nodo movido, el camino del padre, la posición real que ocupó y el digest del
+documento después del cambio, más `changed`. Cuando la posición pedida es la que el nodo ya ocupa,
+responde `changed: false` con el digest intacto y no toca el DOM.
+
+**Las reglas.** Un nodo no se mueve dentro de sí mismo ni de su propio subárbol (`invalid-edit`), no
+entra en un campo de formulario ni en un subárbol `contenteditable` (`invalid-edit`, el puente
+mira el atributo y todos los ancestros del padre nuevo), no supera la profundidad del protocolo
+(`INTERIOR_MAX_DEPTH`, 24, contada como profundidad del padre más la altura del subárbol movido) y
+no acepta un `index` negativo, fraccionario o más allá del final del padre. El nodo raíz (`"0"`)
+nunca se mueve. Un nodo que no puede tener hijos no se ofrece como destino "dentro": el puntero en
+su banda media cae a "después", así que una fila hoja nunca promete un destino que no puede tomar.
+
+**El árbol de capas.** Cada fila es arrastrable y la posición del puntero decide el destino, con el
+mismo reparto que el editor de referencia: el cuarto superior de la fila significa **antes**, el
+cuarto inferior **después** y el medio **dentro**; la fila se marca con `data-drop` y el origen con
+`data-dragging`, y el indicador es solo CSS. La resolución vive en el dominio
+(`interiorMoveTargetOf`), no en el componente: dado el snapshot, el nodo que se arrastra, la fila
+de destino y la colocación, devuelve el `{parentId, index}` listo para el puente, con el ajuste de
+índice cuando el nodo ya estaba en ese padre y salía de una posición anterior al destino. Los
+rechazos (`guarded`, `too-deep`, `cycle`, `missing-node`) se muestran como un aviso del panel; un
+destino que no cambia nada no dice nada.
+
+**El canvas.** Arrastrar con el elemento ya seleccionado mueve el outline sin tocar el frame: el
+rectángulo se dibuja desplazado mientras el gesto está armado. Al soltar, el editor pide un
+hit-test en el punto de destino (con un `requestId` de tipo `move:`), y con el `box` del impacto y
+la posición del puntero resuelve la misma colocación que el árbol; el resultado se manda al puente
+y, cuando el movimiento se aplica, la selección sigue al nodo por su camino nuevo mientras se
+refresca el snapshot. Un clic sin arrastre sigue seleccionando como siempre: el gesto solo se arma
+después del umbral de arrastre.
+
+**El teclado.** Alt+↑/↓ mueve el elemento seleccionado entre sus hermanos, con la paridad pedida
+respecto de frames y notas: arriba es el hermano anterior y abajo el siguiente, y en los bordes no
+pasa nada. Frames y notas se reordenan por z-order en la escena; el interior se reordena en el
+orden del documento, que es el que el árbol muestra y el que el DOM tiene.
+
+**Lo que este corte no hace.** No hay undo/redo del interior: el historial del editor cubre la
+escena, y las escrituras del interior (parche, texto, apariencia, orden) todavía no entran en él,
+así que deshacer un movimiento llega con el corte que unifique las dos escrituras. Y no persiste:
+igual que el parche y la apariencia, el movimiento vive en el DOM del frame mientras el preview
+está montado; la escena sigue siendo la fuente de verdad de los nodos del lienzo y la escritura
+del HTML reordenado con el serializador de §16.2 llega con la ola de integración. Inventar aquí una
+persistencia parcial dejaría el editor con dos verdades.
+
+Piezas: `packages/domain/src/interior-move.ts` (forma del pedido, matemática del drop, resolución a
+`{parentId, index}`, paso entre hermanos, guardas), `packages/domain/src/interior-protocol.ts`
+(comando y respuesta `artboard:move`/`artboard:move:result`), `packages/domain/src/interior-bridge.ts`
+y `apps/api/src/viewer/interior-bridge-script.ts` (aplicación en el frame, con paridad byte a byte),
+`apps/dashboard/src/interior-tree.ts` y `apps/dashboard/src/interior-layers.ts` (filas
+arrastrables y drop-target), `apps/dashboard/src/interior-selection.ts` (canal `move` y textos de
+rechazo), `apps/dashboard/src/artboard-frame.tsx` y `apps/dashboard/src/CanvasEditorPage.tsx`
+(gesto en el canvas, Alt+↑/↓, aviso y refresco de la selección).
+
+## 17. Glosario
 
 - **Artefacto** — el objeto con dueño. Tiene un tipo y una revisión publicada.
 - **Revisión / instantánea** — una versión cerrada del documento, con su firma. Nunca se

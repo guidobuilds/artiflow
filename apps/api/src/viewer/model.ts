@@ -55,6 +55,32 @@ export type ViewerManagementPlan =
 
 export type ViewerManagementMenu = { readonly config: ViewerManagementConfig; readonly assets: Assets };
 
+export type ViewerBannerLink = { readonly href: string; readonly label: string };
+
+export type ViewerBanner = {
+  readonly tone: "info" | "warning";
+  readonly text: string;
+  readonly links: readonly ViewerBannerLink[];
+};
+
+export type ViewerVersion = {
+  readonly id: string;
+  readonly number: number;
+  readonly publishedAt: string;
+  readonly href: string;
+  readonly compareHref: string | null;
+  readonly latest: boolean;
+};
+
+export type ViewerVersions = {
+  readonly artifactId: string;
+  readonly rows: readonly ViewerVersion[];
+  readonly hidden: number;
+  readonly viewingId: string | null;
+  readonly canRestore: boolean;
+  readonly expectedRevisionId: string;
+};
+
 export type ViewerRevision = { readonly id: string | null; readonly number: number; readonly sha256: string };
 
 export type ViewerCommentBridge = { readonly nonce: string; readonly script: string };
@@ -71,6 +97,15 @@ export type ViewerCommentsPlan =
 
 export type ViewerMarginalComments = { readonly config: ViewerCommentsConfig; readonly assets: Assets };
 
+export type DesignRequestShellConfig = {
+  readonly nonce: string;
+  readonly canComment: boolean;
+  readonly commentsEndpoint: string;
+  readonly expectedRevisionId: string;
+  readonly designId: string;
+  readonly designTitle: string;
+};
+
 export type ViewerModel = {
   readonly id: string;
   readonly kind: string;
@@ -85,6 +120,9 @@ export type ViewerModel = {
   readonly management: ViewerManagementPlan;
   readonly comments: ViewerCommentsPlan;
   readonly refresh: ViewerRefresh;
+  readonly designRequest?: DesignRequestShellConfig | undefined;
+  readonly banner?: ViewerBanner | undefined;
+  readonly versions?: ViewerVersions | undefined;
 };
 
 export const commentThreads = (plan: ViewerCommentsPlan): readonly ViewerCommentThread[] =>

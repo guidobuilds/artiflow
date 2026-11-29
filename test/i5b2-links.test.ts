@@ -169,8 +169,13 @@ test("listing exposes ids and revocation only, never a token or a hash", { skip:
   assert.deepEqual([list.status, byId.size], [200, 2], "both links are listed");
   assert.deepEqual(
     Object.keys(byId.get(second) ?? {}),
-    ["id", "createdAt", "revokedAt", "showComments"],
-    "a link exposes no token, no hash and no artifact id",
+    ["id", "createdAt", "revokedAt", "showComments", "pinnedRevisionId", "pinnedRevisionNumber", "pinnedPublishedAt"],
+    "a link exposes no token, no hash and no artifact id, only its pin state",
+  );
+  assert.deepEqual(
+    [byId.get(second)?.pinnedRevisionId, byId.get(second)?.pinnedRevisionNumber, byId.get(second)?.pinnedPublishedAt],
+    [null, null, null],
+    "a link that follows the latest publication reports no pinned revision",
   );
   assert.deepEqual(
     [typeof byId.get(second)?.revokedAt, byId.get(firstLink)?.revokedAt],
