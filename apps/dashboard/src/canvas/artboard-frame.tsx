@@ -1,10 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
-import {
-  encodeInteriorAppearanceCommand,
-  type InteriorAppearance,
-  type InteriorStylePatch,
-} from "@artiflow/domain/interior-appearance";
+import { encodeInteriorAppearanceCommand, type InteriorStylePatch } from "@artiflow/domain/interior-appearance";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
 import { encodeInteriorInsertCommand } from "@artiflow/domain/interior-insert";
 import type { SceneFrame } from "@artiflow/domain/scene";
@@ -21,16 +17,9 @@ import {
 import {
   interiorBridgeReplyOf,
   interiorDocumentOf,
-  interiorPanelTargetOf,
   type InteriorBridgeChannel,
   type InteriorBridgeReply,
-  type InteriorQuickAction,
 } from "./interior-selection.ts";
-import {
-  INTERIOR_APPEARANCE_NO_ELEMENT,
-  interiorAppearancePanelMarkup,
-  interiorAppearanceSectionOf,
-} from "./interior-appearance-panel.ts";
 
 export function ArtboardCard({
   designId,
@@ -222,63 +211,5 @@ export function ArtboardCard({
         </a>
       </div>
     </div>
-  );
-}
-
-export function ArtboardElementInspector({
-  disabled,
-  interiorAction,
-  interiorNode,
-  interiorAppearance,
-  onInteriorAppearance,
-  children,
-}: {
-  disabled: boolean;
-  interiorAction: InteriorQuickAction | null;
-  interiorNode: { readonly id: string; readonly tag: string } | null;
-  interiorAppearance: InteriorAppearance | null;
-  onInteriorAppearance: (next: InteriorAppearance) => void;
-  children?: ReactNode;
-}) {
-  const interiorPanel = useRef<HTMLDivElement | null>(null);
-  const interiorTarget = interiorPanelTargetOf(interiorAction);
-  const interiorSection = interiorAppearanceSectionOf(interiorTarget?.action ?? null);
-  useEffect(() => {
-    if (interiorAction === null) return;
-    const node = interiorPanel.current;
-    if (node === null) return;
-    if (typeof node.scrollIntoView === "function") node.scrollIntoView({ block: "nearest" });
-    node.focus({ preventScroll: true });
-  }, [interiorAction]);
-  if (interiorSection === null && !children) return null;
-  return (
-    <aside aria-label="Element inspector" className="canvas-inspector">
-      {interiorTarget === null || interiorSection === null ? null : (
-        <div
-          key={interiorTarget.action}
-          ref={interiorPanel}
-          className="canvas-interior-panel"
-          data-interior-section={interiorTarget.section}
-          data-interior-action={interiorTarget.action}
-          role="group"
-          tabIndex={-1}
-          aria-label={`${interiorTarget.label} for the selected element`}
-        >
-          <p className="canvas-interior-panel-title">{interiorTarget.label}</p>
-          {interiorAppearance === null || interiorNode === null ? (
-            <p className="canvas-interior-panel-note">{INTERIOR_APPEARANCE_NO_ELEMENT}</p>
-          ) : (
-            interiorAppearancePanelMarkup({
-              appearance: interiorAppearance,
-              node: interiorNode,
-              focus: interiorSection,
-              disabled,
-              onChange: onInteriorAppearance,
-            })
-          )}
-        </div>
-      )}
-      {children}
-    </aside>
   );
 }

@@ -1851,12 +1851,22 @@ Piezas: `packages/domain/src/scene.ts` (`isInteractive`, `frameIsInteractiveOf`,
 Estado: edición de apariencia sobre el elemento seleccionado. No cambia ningún formato público: ni
 el `pick`, ni el HTML del sandbox, ni el esquema de la escena.
 
-**Las secciones.** El panel del artboard suma, para el elemento seleccionado, cinco secciones:
-**Fill** (color picker en hex más un interruptor `None`), **Opacity** (0–100 %), **Radius** (un
-valor uniforme o los cuatro vértices), **Border** (`none`, `uniforme` o `por lado`, con ancho,
-estilo y color) y **Effects** (una sola `box-shadow` a partir de desplazamientos, desenfoque y
-color). Cualquiera de los botones Fill, Border o Radius de la quick-bar abre el bloque con su
-sección enfocada.
+**Las secciones.** El inspector del elemento muestra cinco secciones: **Fill** (un color con
+muestras, selector y campo hex), **Opacity** (0–100 %), **Radius** (todas las esquinas o una por
+esquina), **Border** (todos los lados o uno por lado, con ancho, estilo y color) y **Shadow** (una
+sola `box-shadow` a partir de desplazamientos, desenfoque y color). Fill, Border y Shadow pueden no
+existir: en ese caso la sección es sólo su título con un botón `+`, y una vez agregada el botón pasa
+a `−` para quitarla. No hay interruptores `None` ni campos vacíos a la vista. Cualquiera de los
+botones Fill, Border o Radius de la quick-bar abre el inspector con su sección enfocada.
+
+**El inspector.** Hay un solo inspector y sólo aparece cuando hay algo seleccionado: un texto del
+canvas, un elemento dentro de un artboard o el artboard mismo (un press sobre el `body` del
+artboard lo selecciona). Flota sobre el canvas, a la derecha, sin quitarle ancho, así que
+seleccionar algo nunca mueve el lienzo. Su cabecera nombra lo seleccionado y trae el botón para
+cerrarlo; cerrarlo deja la selección intacta y vale sólo mientras siga seleccionado lo mismo. El
+inspector del artboard muestra su tamaño (sólo lectura), bloquear posición, mover a otra página y
+exportar PNG. Escape cierra primero lo que haya abierto dentro del inspector (por ejemplo, las
+muestras de color) y después deselecciona, lo que también lo cierra.
 
 Cada sección es una función pura de la apariencia (`interiorAppearanceSectionsOf`), así que el
 panel se prueba sin DOM: los campos, sus límites y sus opciones se comparan contra un valor de
@@ -1869,8 +1879,9 @@ se escribe, porque es el valor por defecto), `border-radius` **o** los cuatro
 `border-*-radius`, `border-width`/`-style`/`-color` **o** los doce `border-<lado>-*`, y
 `box-shadow` en forma de string (`0px 4px 12px #000000`). El modo uniforme limpia la familia por
 lado y el modo por lado limpia los atajos, así que cambiar de modo nunca deja restos del anterior.
-Un valor en `null` en el parche significa **borrar** la declaración: `None` quita
-`background-color` en lugar de escribir `transparent`.
+Un valor en `null` en el parche significa **borrar** la declaración: quitar el fill borra
+`background-color` en lugar de escribir `transparent`. Al leer, un color inline que el navegador
+reescribió como `rgb()` vuelve a hex; un color calculado no se adivina.
 
 **Lista blanca y límites.** Escribir estilos dentro del iframe es la operación más delicada del
 editor, así que la lista blanca es corta y cerrada (`INTERIOR_APPEARANCE_RULES`, 23 propiedades) y

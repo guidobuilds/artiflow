@@ -8,7 +8,6 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button.tsx";
 import { Icon, IconAction } from "@/components/ui/icon.tsx";
 import { Kbd } from "@/components/ui/kbd.tsx";
 import { Logo } from "@/components/ui/logo.tsx";
@@ -19,7 +18,10 @@ import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import DeleteModal from "../DeleteModal.tsx";
 import { DesignSystemPanel } from "./design-system-panel.tsx";
-import { ArtboardCard, ArtboardElementInspector } from "./artboard-frame.tsx";
+import { ArtboardCard } from "./artboard-frame.tsx";
+import { ArtboardInspector } from "./inspector/ArtboardInspector.tsx";
+import { ElementInspector } from "./inspector/ElementInspector.tsx";
+import { TextInspector } from "./inspector/TextInspector.tsx";
 import { artboardExportPngOf } from "./artboard-export-png.ts";
 import { ARTBOARD_EXPORT_FAILED, ARTBOARD_EXPORT_UNAVAILABLE } from "./artboard-export.ts";
 import { fetchArtboardPick } from "./artboard-source.ts";
@@ -44,6 +46,7 @@ import {
   interiorPointOf,
   interiorPatchRequestOf,
   interiorRequestIdOf,
+  interiorHitSelectsArtboard,
   interiorRequestKindOf,
   interiorSnapshotNodeAt,
   interiorTextSessionIdOf,
@@ -65,7 +68,6 @@ import {
   type SceneFrame,
   type SceneGuideKind,
   type SceneNode,
-  type TextNode,
 } from "@artiflow/domain/scene";
 import type { InteriorFailure, InteriorHitTest, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import type { InteriorPatchOp } from "@artiflow/domain/interior-edit";
@@ -294,6 +296,8 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [marquee, setMarquee] = useState<SelectionBox | null>(null);
   const [activeFrame, setActiveFrame] = useState<string | null>(initial.scene.frames[0]?.id ?? null);
+  const [artboardSelected, setArtboardSelected] = useState<string | null>(null);
+  const [inspectorClosedFor, setInspectorClosedFor] = useState<string | null>(null);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
   const [fitted, setFitted] = useState(true);
   const [zoom, setZoom] = useState(1);
@@ -644,10 +648,11 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
         return;
       }
       if (kind !== "select") return;
-      setInteriorSelection(reply.hit === null ? null : { frameId: view.frameId, pageId: view.pageId, hit: reply.hit });
+      const hit = interiorHitSelectsArtboard(reply.hit) ? null : reply.hit;
+      setInteriorSelection(hit === null ? null : { frameId: view.frameId, pageId: view.pageId, hit });
       setInteriorAction(null);
       setInteriorPatchRefusal(null);
-      if (reply.hit === null) holdInteriorSnapshot(null);
+      if (hit === null) holdInteriorSnapshot(null);
       else requestInteriorSnapshot();
     },
     [beginTextEdit, holdInteriorSnapshot, requestInteriorSnapshot, resolveInteriorDrop],
@@ -1088,6 +1093,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     marqueeDragged.current = false;
     setMarquee(null);
     setSelected([]);
+    setArtboardSelected(null);
   }, [endTextEdit]);
   useDismissLayer(canvasActionsOpen, () => setCanvasActionsOpen(false), DISMISS_LEVEL.popover);
   useDismissLayer(pageActionsOpen, () => setPageActionsOpen(false), DISMISS_LEVEL.popover);
@@ -1097,11 +1103,18 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   useDismissLayer(interiorText !== null, stopInteriorText, DISMISS_LEVEL.textEdit);
   useDismissLayer(interaction !== null, () => setInteraction(null), DISMISS_LEVEL.interaction);
   useDismissLayer(
-    interiorSelection !== null || interiorHover !== null,
-    clearInteriorSelection,
+    interiorSelection !== null,
+    () => {
+      clearInteriorSelection();
+      setArtboardSelected(null);
+    },
     DISMISS_LEVEL.selection,
   );
-  useDismissLayer(selected.length > 0 || marquee !== null, clearSelection, DISMISS_LEVEL.selection);
+  useDismissLayer(
+    selected.length > 0 || marquee !== null || (artboardSelected !== null && interiorSelection === null),
+    clearSelection,
+    DISMISS_LEVEL.selection,
+  );
 
   const startDrag = (event: ReactPointerEvent<HTMLElement>, node: SceneNode, mode: Mode) => {
     if (readOnly || event.button !== 0) return;
@@ -1309,6 +1322,8 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     if (start === null) return;
     if (!dragged) {
       setSelected([]);
+      setArtboardSelected(null);
+      clearInteriorSelection();
       return;
     }
     const unit = scale === 0 ? 1 : scale;
@@ -1415,6 +1430,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
       return;
     }
     showFrame(entry.id);
+    setArtboardSelected(entry.id);
     frameDrag.current = {
       frameId: entry.id,
       pointerId: event.pointerId,
@@ -1506,7 +1522,6 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const zoomLevel = Math.round(scale * 100);
   const layerRowList = frame === null ? [] : layerRows(frame);
   const looseRowList = layerRows({ nodes: visibleNotes });
-  const inspectorOpen = selectedNode?.type === "text" || (frame !== null && frame.source !== undefined);
   const pageHome = pages[0]?.id;
   const pageItemCount = (id: string): number =>
     scene.frames.filter((entry) => (entry.page ?? pageHome) === id).length +
@@ -1534,7 +1549,17 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     channel.patchAppearance(interiorAppearanceRequestIdOf("patch", interiorSeq.current), node.id, patch);
     requestInteriorSnapshot();
   };
-  const interiorInspectorOpen = inspectorOpen || interiorPanelNode !== null;
+  const inspectorTarget =
+    selectedNode?.type === "text"
+      ? `text:${selectedNode.id}`
+      : interiorSelectedBox !== null && interiorAppearanceNode !== null
+        ? `element:${interiorSelectedBox.frameId}:${interiorSelectedBox.hit.id}`
+        : artboardFrame !== null && artboardSelected === artboardFrame.id
+          ? `artboard:${artboardFrame.id}`
+          : null;
+  if (inspectorClosedFor !== null && inspectorTarget !== inspectorClosedFor) setInspectorClosedFor(null);
+  const inspectorShown = inspectorTarget !== null && inspectorTarget !== inspectorClosedFor;
+  const closeInspector = () => setInspectorClosedFor(inspectorTarget);
   const runInteriorExport = async (request: InteriorExportRequest) => {
     const target = artboardFrame;
     const snapshot = interiorSnapshotRef.current ?? interiorSnapshot;
@@ -1848,7 +1873,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
           />
         </div>
       ) : null}
-      <div className={`canvas-workspace${interiorInspectorOpen ? " canvas-inspector-open" : ""}`}>
+      <div className="canvas-workspace">
         <div className="canvas-stage-wrap" ref={stage}>
           <div
             className="canvas-stage"
@@ -2328,7 +2353,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
             ?
           </button>
         </div>
-        {selectedNode?.type === "text" ? (
+        {!inspectorShown ? null : selectedNode?.type === "text" ? (
           <TextInspector
             node={selectedNode}
             disabled={readOnly}
@@ -2338,14 +2363,16 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
             }}
             onEndEdit={endTextEdit}
             onRemove={removeSelected}
+            onClose={closeInspector}
           />
-        ) : frame !== null && frame.source !== undefined ? (
-          <ArtboardElementInspector
+        ) : interiorAppearanceNode !== null ? (
+          <ElementInspector
+            node={interiorAppearanceNode}
             disabled={readOnly}
             interiorAction={interiorAction}
-            interiorNode={interiorAppearanceNode}
             interiorAppearance={interiorAppearance}
             onInteriorAppearance={applyInteriorAppearance}
+            onClose={closeInspector}
           >
             {interiorPanelNode === null ? null : (
               <InteriorProperties
@@ -2362,7 +2389,24 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                 onExport={(request) => void runInteriorExport(request)}
               />
             )}
-          </ArtboardElementInspector>
+          </ElementInspector>
+        ) : artboardFrame !== null ? (
+          <ArtboardInspector
+            name={artboardFrame.name}
+            width={artboardFrame.w}
+            height={artboardFrame.h}
+            locked={frameIsLocked(artboardFrame)}
+            pageId={artboardFrame.page ?? page?.id ?? ""}
+            pages={pages}
+            disabled={readOnly}
+            exportPending={interiorExport.pending}
+            exportNotice={interiorExport.notice}
+            exportError={interiorExport.error}
+            onToggleLock={toggleFrameLock}
+            onMoveToPage={assignSelectionToPage}
+            onExport={(exportScale) => void runInteriorExport({ target: "artboard", scale: exportScale })}
+            onClose={closeInspector}
+          />
         ) : null}
       </div>
       {panel === "share" ? (
@@ -2431,83 +2475,5 @@ function ShortcutsPanel({ onClose }: { onClose: () => void }) {
         </div>
       ))}
     </section>
-  );
-}
-
-function TextInspector({
-  node,
-  disabled,
-  onChange,
-  onEndEdit,
-  onRemove,
-}: {
-  node: TextNode;
-  disabled: boolean;
-  onChange: (patch: { text?: string; style?: { fontSize?: number; fontWeight?: number; color?: string } }) => void;
-  onEndEdit: () => void;
-  onRemove: () => void;
-}) {
-  return (
-    <aside
-      aria-label="Text properties"
-      className="canvas-inspector"
-      onBlur={(event) => {
-        const next = event.relatedTarget;
-        if (next instanceof Node && event.currentTarget.contains(next)) return;
-        onEndEdit();
-      }}
-    >
-      <h2 className="caps mb-3">Text</h2>
-      <label className="canvas-field">
-        <span>Content</span>
-        <textarea
-          aria-label="Text content"
-          rows={3}
-          disabled={disabled}
-          value={node.text}
-          onChange={(event) => onChange({ text: event.target.value })}
-        />
-      </label>
-      <label className="canvas-field">
-        <span>Font size</span>
-        <input
-          type="number"
-          aria-label="Font size"
-          min={4}
-          max={400}
-          step={1}
-          disabled={disabled}
-          value={node.style?.fontSize ?? 16}
-          onChange={(event) => onChange({ style: { fontSize: Number(event.target.value) } })}
-        />
-      </label>
-      <label className="canvas-field">
-        <span>Font weight</span>
-        <input
-          type="number"
-          aria-label="Font weight"
-          min={100}
-          max={900}
-          step={100}
-          disabled={disabled}
-          value={node.style?.fontWeight ?? 400}
-          onChange={(event) => onChange({ style: { fontWeight: Number(event.target.value) } })}
-        />
-      </label>
-      <label className="canvas-field">
-        <span>Colour</span>
-        <input
-          type="color"
-          aria-label="Text colour"
-          disabled={disabled}
-          value={node.style?.color ?? "#111111"}
-          onChange={(event) => onChange({ style: { color: event.target.value } })}
-        />
-      </label>
-      <Button variant="danger-ghost" size="sm" disabled={disabled} onClick={onRemove}>
-        <Icon name="trash" className="size-3.5" />
-        Delete node
-      </Button>
-    </aside>
   );
 }

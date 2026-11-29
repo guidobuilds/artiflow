@@ -24,7 +24,6 @@ export const INTERIOR_APPEARANCE_DEFAULT_SHADOW: InteriorShadow = {
   blur: 12,
   color: "#000000",
 };
-export const INTERIOR_APPEARANCE_NO_ELEMENT = "Select an element in the artboard to edit its appearance.";
 
 export type InteriorAppearanceRequestKind = "snapshot" | "patch";
 
@@ -58,6 +57,7 @@ export type InteriorAppearanceOption = { readonly value: string; readonly label:
 export type InteriorAppearanceField = {
   readonly name: string;
   readonly label: string;
+  readonly short: string;
   readonly kind: InteriorAppearanceFieldKind;
   readonly value: string | number | boolean;
   readonly min?: number;
@@ -66,15 +66,23 @@ export type InteriorAppearanceField = {
   readonly options?: readonly InteriorAppearanceOption[];
 };
 
+export type InteriorAppearanceToggle = { readonly name: string; readonly value: string | boolean };
+
+export type InteriorAppearancePresence = {
+  readonly present: boolean;
+  readonly add: InteriorAppearanceToggle;
+  readonly remove: InteriorAppearanceToggle;
+};
+
 export type InteriorAppearanceSection = {
   readonly id: InteriorAppearanceSectionId;
   readonly title: string;
+  readonly presence: InteriorAppearancePresence | null;
   readonly fields: readonly InteriorAppearanceField[];
 };
 
 const BORDER_MODE_OPTIONS: readonly InteriorAppearanceOption[] = [
-  { value: "none", label: "None" },
-  { value: "uniform", label: "Uniform" },
+  { value: "uniform", label: "All sides" },
   { value: "sides", label: "Per side" },
 ];
 
@@ -85,13 +93,14 @@ const BORDER_STYLE_OPTIONS: readonly InteriorAppearanceOption[] = INTERIOR_BORDE
 ).map((style) => ({ value: style, label: upperFirst(style) }));
 
 const RADIUS_MODE_OPTIONS: readonly InteriorAppearanceOption[] = [
-  { value: "uniform", label: "Uniform" },
-  { value: "each", label: "Four corners" },
+  { value: "uniform", label: "All corners" },
+  { value: "each", label: "Per corner" },
 ];
 
 const number = (
   name: string,
   label: string,
+  short: string,
   value: number,
   min: number,
   max: number,
@@ -99,6 +108,7 @@ const number = (
 ): InteriorAppearanceField => ({
   name,
   label,
+  short,
   kind: "number",
   value,
   min,
@@ -106,105 +116,127 @@ const number = (
   step,
 });
 
-const color = (name: string, label: string, value: string | null, fallback: string): InteriorAppearanceField => ({
+const color = (
+  name: string,
+  label: string,
+  short: string,
+  value: string | null,
+  fallback: string,
+): InteriorAppearanceField => ({
   name,
   label,
+  short,
   kind: "color",
   value: value ?? fallback,
 });
 
 export const interiorAppearanceSectionsOf = (appearance: InteriorAppearance): readonly InteriorAppearanceSection[] => {
   const max = INTERIOR_APPEARANCE_LIMITS.maxLengthPx;
+  const shadowMax = INTERIOR_APPEARANCE_LIMITS.maxShadowPx;
   const radius = appearance.radius;
   const border = appearance.border;
   const shadow = appearance.shadow;
+  const bordered = border.mode !== "none";
   return [
     {
       id: "fill",
       title: "Fill",
-      fields: [
-        color("fill", "Fill color", appearance.fill, INTERIOR_APPEARANCE_DEFAULT_COLOR),
-        { name: "fill.none", label: "None", kind: "toggle", value: appearance.fill === null },
-      ],
+      presence: {
+        present: appearance.fill !== null,
+        add: { name: "fill.none", value: false },
+        remove: { name: "fill.none", value: true },
+      },
+      fields:
+        appearance.fill === null
+          ? []
+          : [color("fill", "Fill color", "", appearance.fill, INTERIOR_APPEARANCE_DEFAULT_COLOR)],
     },
     {
       id: "opacity",
       title: "Opacity",
-      fields: [number("opacity", "Opacity percent", appearance.opacity ?? 100, 0, 100)],
+      presence: null,
+      fields: [number("opacity", "Opacity percent", "", appearance.opacity ?? 100, 0, 100)],
     },
     {
       id: "radius",
       title: "Radius",
+      presence: null,
       fields: [
         {
           name: "radius.mode",
           label: "Radius",
+          short: "",
           kind: "select",
           value: radius.uniform ? "uniform" : "each",
           options: RADIUS_MODE_OPTIONS,
         },
         ...(radius.uniform
-          ? [number("radius", "Radius px", radius.topLeft, 0, max)]
+          ? [number("radius", "Radius px", "", radius.topLeft, 0, max)]
           : [
-              number("radius.topLeft", "Top left px", radius.topLeft, 0, max),
-              number("radius.topRight", "Top right px", radius.topRight, 0, max),
-              number("radius.bottomRight", "Bottom right px", radius.bottomRight, 0, max),
-              number("radius.bottomLeft", "Bottom left px", radius.bottomLeft, 0, max),
+              number("radius.topLeft", "Top left px", "Top left", radius.topLeft, 0, max),
+              number("radius.topRight", "Top right px", "Top right", radius.topRight, 0, max),
+              number("radius.bottomRight", "Bottom right px", "Bottom right", radius.bottomRight, 0, max),
+              number("radius.bottomLeft", "Bottom left px", "Bottom left", radius.bottomLeft, 0, max),
             ]),
       ],
     },
     {
       id: "border",
       title: "Border",
-      fields: [
-        { name: "border.mode", label: "Border", kind: "select", value: border.mode, options: BORDER_MODE_OPTIONS },
-        number("border.width", "Border width px", border.width, 0, max),
-        {
-          name: "border.style",
-          label: "Border style",
-          kind: "select",
-          value: border.style,
-          options: BORDER_STYLE_OPTIONS,
-        },
-        color("border.color", "Border color", border.color, INTERIOR_APPEARANCE_DEFAULT_BORDER_COLOR),
-        ...(border.mode === "sides"
-          ? INTERIOR_APPEARANCE_SIDES.map((side) => ({
-              name: `border.side.${side}`,
-              label: upperFirst(side),
-              kind: "toggle" as const,
-              value: border.sides.includes(side),
-            }))
-          : []),
-      ],
+      presence: {
+        present: bordered,
+        add: { name: "border.mode", value: "uniform" },
+        remove: { name: "border.mode", value: "none" },
+      },
+      fields: bordered
+        ? [
+            color("border.color", "Border color", "", border.color, INTERIOR_APPEARANCE_DEFAULT_BORDER_COLOR),
+            number("border.width", "Border width px", "Width", border.width, 0, max),
+            {
+              name: "border.style",
+              label: "Border style",
+              short: "Style",
+              kind: "select",
+              value: border.style,
+              options: BORDER_STYLE_OPTIONS,
+            },
+            {
+              name: "border.mode",
+              label: "Border",
+              short: "Sides",
+              kind: "select",
+              value: border.mode,
+              options: BORDER_MODE_OPTIONS,
+            },
+            ...(border.mode === "sides"
+              ? INTERIOR_APPEARANCE_SIDES.map((side) => ({
+                  name: `border.side.${side}`,
+                  label: upperFirst(side),
+                  short: upperFirst(side),
+                  kind: "toggle" as const,
+                  value: border.sides.includes(side),
+                }))
+              : []),
+          ]
+        : [],
     },
     {
       id: "effects",
-      title: "Effects",
-      fields: [
-        { name: "effects.enabled", label: "Shadow", kind: "toggle", value: shadow !== null },
-        number(
-          "shadow.offsetX",
-          "Shadow X offset px",
-          shadow?.offsetX ?? INTERIOR_APPEARANCE_DEFAULT_SHADOW.offsetX,
-          -INTERIOR_APPEARANCE_LIMITS.maxShadowPx,
-          INTERIOR_APPEARANCE_LIMITS.maxShadowPx,
-        ),
-        number(
-          "shadow.offsetY",
-          "Shadow Y offset px",
-          shadow?.offsetY ?? INTERIOR_APPEARANCE_DEFAULT_SHADOW.offsetY,
-          -INTERIOR_APPEARANCE_LIMITS.maxShadowPx,
-          INTERIOR_APPEARANCE_LIMITS.maxShadowPx,
-        ),
-        number(
-          "shadow.blur",
-          "Shadow blur px",
-          shadow?.blur ?? INTERIOR_APPEARANCE_DEFAULT_SHADOW.blur,
-          0,
-          INTERIOR_APPEARANCE_LIMITS.maxShadowPx,
-        ),
-        color("shadow.color", "Shadow color", shadow?.color ?? null, INTERIOR_APPEARANCE_DEFAULT_SHADOW.color),
-      ],
+      title: "Shadow",
+      presence: {
+        present: shadow !== null,
+        add: { name: "effects.enabled", value: true },
+        remove: { name: "effects.enabled", value: false },
+      },
+      fields:
+        shadow === null
+          ? []
+          : [
+              color("shadow.color", "Shadow color", "", shadow.color, INTERIOR_APPEARANCE_DEFAULT_SHADOW.color),
+              number("shadow.offsetX", "Shadow X offset px", "X", shadow.offsetX, -shadowMax, shadowMax),
+              number("shadow.offsetY", "Shadow Y offset px", "Y", shadow.offsetY, -shadowMax, shadowMax),
+              number("shadow.blur", "Shadow blur px", "Blur", shadow.blur, 0, shadowMax),
+            ],
     },
   ];
 };
@@ -330,13 +362,67 @@ export const interiorAppearanceUpdated = (
 
 export type InteriorAppearanceNode = { readonly id: string; readonly tag: string };
 
+export type InteriorAppearanceColorInput = {
+  readonly field: InteriorAppearanceField;
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly onChange: (value: string) => void;
+};
+
 export type InteriorAppearancePanelProps = {
   readonly appearance: InteriorAppearance;
   readonly node: InteriorAppearanceNode;
   readonly focus: InteriorAppearanceSectionId | null;
   readonly disabled: boolean;
   readonly onChange: (next: InteriorAppearance) => void;
+  readonly renderColor?: (input: InteriorAppearanceColorInput) => ReactElement;
 };
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+export const interiorColorHexOf = (raw: string): string | null => {
+  const trimmed = raw.trim();
+  const value = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+  if (/^#[0-9a-f]{3}$/i.test(value)) {
+    const [, r = "", g = "", b = ""] = value;
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+  }
+  return HEX.test(value) ? value.toLowerCase() : null;
+};
+
+const defaultColor = (input: InteriorAppearanceColorInput): ReactElement =>
+  createElement(
+    "span",
+    { className: "canvas-appearance-color" },
+    createElement("input", {
+      type: "color",
+      "aria-label": input.field.label,
+      name: input.field.name,
+      value: input.value,
+      disabled: input.disabled,
+      onChange: (event: { target: { value: string } }) => input.onChange(event.target.value),
+    }),
+    createElement("input", {
+      type: "text",
+      "aria-label": `${input.field.label} hex`,
+      className: "canvas-appearance-hex",
+      defaultValue: input.value,
+      key: input.value,
+      spellCheck: false,
+      maxLength: 7,
+      disabled: input.disabled,
+      onBlur: (event: { target: { value: string } }) => {
+        const hex = interiorColorHexOf(event.target.value);
+        if (hex !== null && hex !== input.value) input.onChange(hex);
+      },
+      onKeyDown: (event: { key: string; currentTarget: { blur: () => void } }) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+      },
+    }),
+  );
+
+const caption = (field: InteriorAppearanceField): ReactElement | null =>
+  field.short === "" ? null : createElement("span", null, field.short);
 
 const fieldElement = (field: InteriorAppearanceField, props: InteriorAppearancePanelProps): ReactElement => {
   const emit = (value: string | number | boolean): void => {
@@ -360,14 +446,14 @@ const fieldElement = (field: InteriorAppearanceField, props: InteriorAppearanceP
         disabled: props.disabled,
         onChange: (event: { target: { checked: boolean } }) => emit(event.target.checked),
       }),
-      createElement("span", null, field.label),
+      caption(field),
     );
   }
   if (field.kind === "select") {
     return createElement(
       "label",
       common,
-      createElement("span", null, field.label),
+      caption(field),
       createElement(
         "select",
         {
@@ -384,24 +470,23 @@ const fieldElement = (field: InteriorAppearanceField, props: InteriorAppearanceP
     );
   }
   if (field.kind === "color") {
+    const input: InteriorAppearanceColorInput = {
+      field,
+      value: asText(field.value),
+      disabled: props.disabled,
+      onChange: (value) => emit(value),
+    };
     return createElement(
-      "label",
-      common,
-      createElement("span", null, field.label),
-      createElement("input", {
-        type: "color",
-        "aria-label": field.label,
-        name: field.name,
-        value: asText(field.value),
-        disabled: props.disabled,
-        onChange: (event: { target: { value: string } }) => emit(event.target.value),
-      }),
+      "div",
+      { ...common, className: `${common.className} canvas-appearance-field-wide` },
+      caption(field),
+      (props.renderColor ?? defaultColor)(input),
     );
   }
   return createElement(
     "label",
     common,
-    createElement("span", null, field.label),
+    caption(field),
     createElement("input", {
       type: "number",
       "aria-label": field.label,
@@ -413,6 +498,27 @@ const fieldElement = (field: InteriorAppearanceField, props: InteriorAppearanceP
       disabled: props.disabled,
       onChange: (event: { target: { value: string } }) => emit(event.target.value),
     }),
+  );
+};
+
+const presenceButton = (
+  section: InteriorAppearanceSection,
+  props: InteriorAppearancePanelProps,
+): ReactElement | null => {
+  const presence = section.presence;
+  if (presence === null) return null;
+  const toggle = presence.present ? presence.remove : presence.add;
+  const noun = section.title.toLowerCase();
+  return createElement(
+    "button",
+    {
+      type: "button",
+      className: "canvas-appearance-presence",
+      "aria-label": presence.present ? `Remove ${noun}` : `Add ${noun}`,
+      disabled: props.disabled,
+      onClick: () => props.onChange(interiorAppearanceUpdated(props.appearance, toggle.name, toggle.value)),
+    },
+    presence.present ? "−" : "+",
   );
 };
 
@@ -433,9 +539,21 @@ export const interiorAppearancePanelMarkup = (props: InteriorAppearancePanelProp
           className: "canvas-appearance-section",
           "data-appearance-section": section.id,
           "data-appearance-focused": section.id === props.focus ? "true" : "false",
+          "data-appearance-present": section.presence === null || section.presence.present ? "true" : "false",
         },
-        createElement("legend", { className: "canvas-appearance-title" }, section.title),
-        section.fields.map((field) => fieldElement(field, props)),
+        createElement(
+          "div",
+          { className: "canvas-appearance-head" },
+          createElement("legend", { className: "canvas-appearance-title" }, section.title),
+          presenceButton(section, props),
+        ),
+        section.fields.length === 0
+          ? null
+          : createElement(
+              "div",
+              { className: "canvas-appearance-fields" },
+              section.fields.map((field) => fieldElement(field, props)),
+            ),
       ),
     ),
   );

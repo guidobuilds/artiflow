@@ -1237,7 +1237,12 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /event\.key === "ArrowDown"/);
   const css = source("../apps/dashboard/src/styles/globals.css");
   assert.match(css, /\.canvas-layer-row\b/);
-  assert.match(css, /\.canvas-workspace\.canvas-inspector-open \{\s*grid-template-columns: minmax\(0, 1fr\) 280px;/);
+  assert.match(
+    css,
+    /\.canvas-inspector \{\s*position: absolute;/,
+    "the inspector floats over the canvas instead of taking a column from it",
+  );
+  assert.doesNotMatch(css, /canvas-inspector-open/, "opening the inspector never reflows the canvas");
   assert.match(css, /\.canvas-marquee\b/);
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
   assert.doesNotMatch(page, /replace_scene|add_frame|move_node|update_node/);
@@ -1768,9 +1773,17 @@ test("the canvas editor keeps one history entry per document gesture and one bur
     "the burst snapshots the scene before its first keystroke",
   );
   assert.match(page, /trackTextEdit\(\);\s*update\(updateTextNode\(/, "the inspector tracks a burst before it writes");
-  const inspector = between(page, 'aria-label="Text properties"', "</aside>");
-  assert.match(inspector, /onBlur=\{/, "the inspector closes its burst when focus leaves it");
-  assert.match(inspector, /onEndEdit\(\)/, "the inspector hands the burst boundary back to the canvas screen");
+  const inspector = between(page, 'label="Text properties"', "</InspectorPanel>");
+  assert.match(
+    inspector,
+    /onBlurOutside=\{onEndEdit\}/,
+    "the inspector hands the burst boundary back to the canvas screen when focus leaves it",
+  );
+  assert.match(
+    between(page, "export function InspectorPanel(", "\n}\n"),
+    /onBlur=\{/,
+    "the panel watches focus leaving it",
+  );
 
   const reload = between(page, "const reload = async", "\n  const retry =");
   assert.match(reload, /undoStack\.current = \[\];/, "replacing the document forgets what was undone");
@@ -2191,7 +2204,7 @@ test("the artboard keeps the canvas gestures and adds the interior selection on 
 
   assert.match(
     page,
-    /useDismissLayer\(\s*interiorSelection !== null \|\| interiorHover !== null,\s*clearInteriorSelection,\s*DISMISS_LEVEL\.selection,\s*\);/,
+    /useDismissLayer\(\s*interiorSelection !== null,\s*\(\) => \{\s*clearInteriorSelection\(\);\s*setArtboardSelected\(null\);\s*\},\s*DISMISS_LEVEL\.selection,\s*\);/,
     "Escape drops the interior selection through the dismiss stack",
   );
 
@@ -2214,4 +2227,14 @@ test("the artboard keeps the canvas gestures and adds the interior selection on 
   );
   assert.match(page, /onInteriorReply=\{onInteriorReply\}/, "the card hands the hit-test replies back");
   assert.match(page, /interiorAction=\{interiorAction\}/, "the inspector opens on the chosen section");
+});
+
+test("closing the inspector only lasts while the same thing stays selected", () => {
+  const page = canvasPage();
+  assert.match(
+    page,
+    /if \(inspectorClosedFor !== null && inspectorTarget !== inspectorClosedFor\) setInspectorClosedFor\(null\);/,
+    "a new target, or none, forgets that the inspector was closed",
+  );
+  assert.match(page, /const inspectorShown = inspectorTarget !== null && inspectorTarget !== inspectorClosedFor;/);
 });

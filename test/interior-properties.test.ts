@@ -256,15 +256,10 @@ test("the panel renders its own section with a text area, size and layout fields
   assert.equal(collect(element, (entry) => entry.type === "select").length, 0);
   assert.equal(
     collect(element, (entry) => entry.type === "p").some((entry) =>
-      childrenOf(entry).includes("From the artboard: Inter · 14px"),
+      /From the artboard|not a flex container/.test(childrenOf(entry).join("")),
     ),
-    true,
-  );
-  assert.equal(
-    collect(element, (entry) => entry.type === "p").some((entry) =>
-      childrenOf(entry).includes("This element is not a flex container."),
-    ),
-    true,
+    false,
+    "the panel carries no technical explanation paragraphs",
   );
 });
 

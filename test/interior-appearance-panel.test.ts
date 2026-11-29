@@ -53,13 +53,13 @@ const appearance = (overrides: Partial<InteriorAppearance> = {}): InteriorAppear
   ...overrides,
 });
 
-const markup = (values: InteriorAppearance) =>
+const markup = (values: InteriorAppearance, onChange: (next: InteriorAppearance) => void = () => undefined) =>
   interiorAppearancePanelMarkup({
     appearance: values,
     node: { id: "0/0/1", tag: "div" },
     focus: "fill",
     disabled: false,
-    onChange: () => undefined,
+    onChange,
   });
 
 const fieldOf = (root: unknown, name: string): Element => {
@@ -94,7 +94,7 @@ test("the inspector offers fill, opacity, radius, border and effects for the ele
       .map((legend) => childrenOf(legend).join(""))
       .join(""),
   );
-  assert.deepEqual(titles, ["Fill", "Opacity", "Radius", "Border", "Effects"]);
+  assert.deepEqual(titles, ["Fill", "Opacity", "Radius", "Border", "Shadow"]);
   assert.equal(
     collect(view, (element) => element.props["data-interior-appearance-node"] === "0/0/1").length,
     1,
@@ -115,7 +115,9 @@ test("the panel shows the values the snapshot reports", () => {
     }),
   );
   assert.equal(valueOf(view, "fill"), "#0f172a");
-  assert.equal(valueOf(view, "fill.none"), false);
+  for (const id of ["fill", "border", "effects"]) {
+    assert.equal(sectionOf(view, id).props["data-appearance-present"], "true", `${id} is present`);
+  }
   assert.equal(valueOf(view, "opacity"), 42);
   assert.equal(valueOf(view, "radius"), 8);
   assert.equal(valueOf(view, "border.mode"), "sides");
@@ -125,20 +127,33 @@ test("the panel shows the values the snapshot reports", () => {
   assert.equal(valueOf(view, "border.side.top"), true);
   assert.equal(valueOf(view, "border.side.left"), true);
   assert.equal(valueOf(view, "border.side.right"), false);
-  assert.equal(valueOf(view, "effects.enabled"), true);
   assert.equal(valueOf(view, "shadow.offsetX"), 1);
   assert.equal(valueOf(view, "shadow.offsetY"), 4);
   assert.equal(valueOf(view, "shadow.blur"), 12);
   assert.equal(valueOf(view, "shadow.color"), "#000000");
 });
 
-test("an element with nothing set reads as the unset panel and offers None", () => {
-  const view = markup(appearance());
-  assert.equal(valueOf(view, "fill.none"), true);
+test("an element with nothing set shows only the headers it can add, and + adds them", () => {
+  const changes: InteriorAppearance[] = [];
+  const view = markup(appearance(), (next) => changes.push(next));
   assert.equal(valueOf(view, "opacity"), 100);
   assert.equal(valueOf(view, "radius"), 0);
-  assert.equal(valueOf(view, "border.mode"), "none");
-  assert.equal(valueOf(view, "effects.enabled"), false);
+  for (const name of ["fill", "border.mode", "border.width", "shadow.color", "shadow.blur"]) {
+    assert.deepEqual(
+      collect(view, (element) => element.props["data-appearance-field"] === name),
+      [],
+      `${name} only exists once its section is added`,
+    );
+  }
+  const presence = collect(view, (element) => element.props.className === "canvas-appearance-presence");
+  assert.deepEqual(
+    presence.map((button) => button.props["aria-label"]),
+    ["Add fill", "Add border", "Add shadow"],
+  );
+  for (const button of presence) (button.props.onClick as () => void)();
+  assert.notEqual(changes[0]?.fill, null, "adding a fill sets a colour");
+  assert.equal(changes[1]?.border.mode, "uniform", "adding a border makes it uniform");
+  assert.notEqual(changes[2]?.shadow, null, "adding a shadow sets the default one");
   assert.deepEqual(
     collect(view, (element) => element.props["data-appearance-field"] === "border.side.top"),
     [],
