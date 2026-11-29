@@ -13,7 +13,6 @@ import {
   interiorBridgeReplyOf,
   interiorDocumentOf,
   interiorInsertRequestOf,
-  interiorInsertToolbarOf,
   interiorInsertedSelectionOf,
   interiorRequestIdOf,
   interiorRequestKindOf,
@@ -94,28 +93,7 @@ test("an insert request is built only from a valid anchor and kind", () => {
   assert.equal(interiorInsertRequestOf({ kind: "video", anchorNodeId: "0/0/0", position: "into" }), null);
 });
 
-test("the insert pill sits on the free side of the selection", () => {
-  const below = interiorInsertToolbarOf({
-    box: { x: 20, y: 200, width: 100, height: 40 },
-    placement: { x: 10, y: 10 },
-    scale: 1,
-  });
-  assert.equal(below.anchor, "below");
-  assert.equal(below.left, 30);
-  assert.equal(below.top, 258);
-
-  const above = interiorInsertToolbarOf({
-    box: { x: 20, y: 0, width: 100, height: 40 },
-    placement: { x: 10, y: 10 },
-    scale: 2,
-  });
-  assert.equal(above.anchor, "above");
-  assert.equal(above.left, 30);
-  assert.equal(above.top, 6);
-  assert.equal(above.inverse, 0.5);
-});
-
-test("the insert actions keep the five tools in one pill", () => {
+test("the insert menu keeps the five tools", () => {
   assert.deepEqual(
     INTERIOR_INSERT_ACTIONS.map((action) => action.id),
     ["text", "stack", "grid", "rect", "link"],

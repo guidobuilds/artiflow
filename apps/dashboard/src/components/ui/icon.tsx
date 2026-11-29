@@ -166,6 +166,13 @@ const paths = {
     </>
   ),
   layers: <path d="m12 4 8 4-8 4-8-4 8-4zM4 12l8 4 8-4M4 16l8 4 8-4" />,
+  parent: <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v5" />,
+  underline: <path d="M7 4v7a5 5 0 0 0 10 0V4M5 20h14" />,
+  "align-left": <path d="M4 6h16M4 10h10M4 14h16M4 18h10" />,
+  "align-center": <path d="M4 6h16M7 10h10M4 14h16M7 18h10" />,
+  "align-right": <path d="M4 6h16M10 10h10M4 14h16M10 18h10" />,
+  "align-justify": <path d="M4 6h16M4 10h16M4 14h16M4 18h16" />,
+  numbers: <path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v5M4 14h3l-3 4h3" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof paths;

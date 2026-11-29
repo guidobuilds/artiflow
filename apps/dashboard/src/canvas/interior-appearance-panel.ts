@@ -380,8 +380,15 @@ export type InteriorAppearancePanelProps = {
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
+const RGB = /^rgba?\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*(?:[,/][^)]*)?\)$/i;
+
 export const interiorColorHexOf = (raw: string): string | null => {
   const trimmed = raw.trim();
+  const rgb = RGB.exec(trimmed);
+  if (rgb !== null) {
+    const [, ...channels] = rgb;
+    return `#${channels.map((channel) => Math.min(255, Number(channel)).toString(16).padStart(2, "0")).join("")}`;
+  }
   const value = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
   if (/^#[0-9a-f]{3}$/i.test(value)) {
     const [, r = "", g = "", b = ""] = value;

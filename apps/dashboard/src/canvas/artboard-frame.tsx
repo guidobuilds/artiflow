@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { encodeInteriorAppearanceCommand, type InteriorStylePatch } from "@artiflow/domain/interior-appearance";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
-import { encodeInteriorInsertCommand } from "@artiflow/domain/interior-insert";
+import { encodeInteriorInsertCommand, encodeInteriorStructureCommand } from "@artiflow/domain/interior-insert";
 import type { SceneFrame } from "@artiflow/domain/scene";
 import { sceneViewHref } from "@artiflow/domain/scene-link";
 
@@ -135,6 +135,12 @@ export function ArtboardCard({
             },
             nonce,
           ),
+          "*",
+        );
+      },
+      structure: (requestId, op, nodeId) => {
+        frameRef.current?.contentWindow?.postMessage(
+          encodeInteriorStructureCommand({ type: "artboard:structure", requestId, op, nodeId }, nonce),
           "*",
         );
       },

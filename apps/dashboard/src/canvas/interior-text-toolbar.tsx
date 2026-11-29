@@ -1,53 +1,54 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type PointerEvent } from "react";
 
 import {
   INTERIOR_TEXT_DEFAULT_COLOR,
   INTERIOR_TEXT_TOOLBAR,
   interiorTextControlStateOf,
   interiorTextFormatOfControl,
-  type InteriorTextControl,
   type InteriorTextControlId,
   type InteriorTextFormat,
   type InteriorTextState,
 } from "@artiflow/domain/interior-text";
 
 import { Button } from "@/components/ui/button.tsx";
-import { Icon } from "@/components/ui/icon.tsx";
+import { DropdownMenu, DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu.tsx";
+import { Icon, type IconName } from "@/components/ui/icon.tsx";
+import { Popover } from "@/components/ui/popover.tsx";
+import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar.tsx";
+import { cn } from "@/lib/utils.ts";
 
+import { COLOR_SWATCHES } from "./inspector/ColorField.tsx";
+import { interiorColorHexOf } from "./interior-appearance-panel.ts";
 import type { InteriorTextEdit, InteriorTextToolbarGeometry } from "./interior-selection.ts";
 
-const GLYPHS: Partial<Record<InteriorTextControlId, string>> = {
-  underline: "U",
-  numbers: "1.",
-  "align-left": "L",
-  "align-center": "C",
-  "align-right": "R",
-  "align-justify": "J",
-};
+const MARKS: readonly { id: InteriorTextControlId; icon: IconName }[] = [
+  { id: "bold", icon: "bold" },
+  { id: "italic", icon: "italic" },
+  { id: "underline", icon: "underline" },
+  { id: "strike", icon: "strike" },
+];
 
-const ICONS: Partial<Record<InteriorTextControlId, "bold" | "italic" | "strike" | "list" | "link">> = {
-  bold: "bold",
-  italic: "italic",
-  strike: "strike",
-  bullets: "list",
-  link: "link",
-};
+const ALIGN: readonly { id: InteriorTextControlId; icon: IconName }[] = [
+  { id: "align-left", icon: "align-left" },
+  { id: "align-center", icon: "align-center" },
+  { id: "align-right", icon: "align-right" },
+  { id: "align-justify", icon: "align-justify" },
+];
 
-const SECTIONS = [
-  { group: "marks", label: "Text marks" },
-  { group: "color", label: "Colour" },
-  { group: "link", label: "Link" },
-  { group: "list", label: "Lists" },
-  { group: "align", label: "Alignment" },
-] as const;
+const LISTS: readonly { id: InteriorTextControlId; icon: IconName }[] = [
+  { id: "bullets", icon: "list" },
+  { id: "numbers", icon: "numbers" },
+];
 
-const hexOf = (value: string): string => {
-  if (/^#[0-9a-f]{6}$/i.test(value)) return value;
-  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(value);
-  if (short === null) return INTERIOR_TEXT_DEFAULT_COLOR;
-  const [, red = "", green = "", blue = ""] = short;
-  return `#${red}${red}${green}${green}${blue}${blue}`;
-};
+const labelOf = (id: InteriorTextControlId): string =>
+  INTERIOR_TEXT_TOOLBAR.find((entry) => entry.id === id)?.label ?? id;
+
+const hexOf = (value: string): string => interiorColorHexOf(value) ?? INTERIOR_TEXT_DEFAULT_COLOR;
+
+const keepTextFocus = (event: PointerEvent) => event.preventDefault();
+
+const inputClass =
+  "h-8 min-w-0 flex-1 rounded-[7px] border border-line-strong bg-bg px-2 text-[12.5px] text-fg outline-none focus:border-fg-muted";
 
 export function InteriorTextToolbar({
   edit,
@@ -61,37 +62,32 @@ export function InteriorTextToolbar({
   onStop: () => void;
 }) {
   const state: InteriorTextState | null = edit.state;
-  const [colour, setColour] = useState(state === null ? INTERIOR_TEXT_DEFAULT_COLOR : hexOf(state.color));
-  const [href, setHref] = useState(state === null ? "" : state.href);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (state === null) return;
-    setColour(hexOf(state.color));
-    setHref(state.href);
-  }, [state?.color, state?.href]);
+  const [colorOpen, setColorOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const position = {
+    left: geometry.left,
+    top: geometry.top,
+    "--canvas-interior-inverse": String(geometry.inverse),
+  } as CSSProperties;
   if (state === null) {
     return (
-      <div
-        role="toolbar"
-        aria-label="Text editing"
-        className="canvas-text-toolbar"
+      <Toolbar
+        label="Text editing"
+        floating
+        className="canvas-element-bar"
         data-anchor={geometry.anchor}
-        style={
-          {
-            left: geometry.left,
-            top: geometry.top,
-            "--canvas-interior-inverse": String(geometry.inverse),
-          } as CSSProperties
-        }
+        style={position}
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <p className="canvas-text-toolbar-hint" role="status">
-          Opening the text of this element…
-        </p>
-      </div>
+        <span role="status" className="px-2 text-[12.5px] text-fg-muted">
+          Opening the text…
+        </span>
+        <ToolbarButton label="Done" icon="check" shortcut="Esc" onClick={onStop} />
+      </Toolbar>
     );
   }
-  const apply = (id: InteriorTextControlId, value: string) => {
+  const apply = (id: InteriorTextControlId, value: string): boolean => {
     const format = interiorTextFormatOfControl(id, value, state);
     if (format === null) {
       setError(
@@ -99,163 +95,211 @@ export function InteriorTextToolbar({
           ? "That link is not allowed. Use https, mailto, tel or a local path."
           : "Use a hex colour, such as #1a1a1a.",
       );
-      return;
+      return false;
     }
     setError(null);
     onFormat(format);
+    return true;
   };
-  const control = (id: InteriorTextControlId): InteriorTextControl => {
-    const found = INTERIOR_TEXT_TOOLBAR.find((entry) => entry.id === id);
-    if (found === undefined) throw new Error(`no toolbar control ${id}`);
-    return found;
-  };
-  const style = control("style");
-  const styleState = interiorTextControlStateOf("style", state);
+  const style = INTERIOR_TEXT_TOOLBAR.find((entry) => entry.id === "style");
+  const styleValue = interiorTextControlStateOf("style", state).value;
+  const styleLabel = style?.options?.find((option) => option.value === styleValue)?.label ?? state.tag;
+  const colour = hexOf(state.color);
+  const linked = interiorTextControlStateOf("link", state).pressed;
+  const align = ALIGN.find((entry) => interiorTextControlStateOf(entry.id, state).pressed) ?? ALIGN[0];
+  const list = LISTS.find((entry) => interiorTextControlStateOf(entry.id, state).pressed);
   return (
-    <div
-      role="toolbar"
-      aria-label="Text editing"
-      aria-describedby="canvas-text-toolbar-hint"
-      className="canvas-text-toolbar"
+    <Toolbar
+      label="Text editing"
+      floating
+      className="canvas-element-bar"
       data-anchor={geometry.anchor}
-      style={
-        {
-          left: geometry.left,
-          top: geometry.top,
-          "--canvas-interior-inverse": String(geometry.inverse),
-        } as CSSProperties
-      }
+      style={position}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <div className="canvas-text-toolbar-group" role="group" aria-label="Style">
-        <select
-          aria-label="Style"
-          className="canvas-text-toolbar-select"
-          value={styleState.value === "" ? "p" : styleState.value}
-          onChange={(event) => apply("style", event.target.value)}
-        >
-          {styleState.value === "" ? <option value="p">{`${state.tag} (as it is)`}</option> : null}
-          {(style.options ?? []).map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </div>
-      {SECTIONS.map((section) => (
-        <div key={section.group} className="canvas-text-toolbar-group" role="group" aria-label={section.label}>
-          {INTERIOR_TEXT_TOOLBAR.filter((entry) => entry.group === section.group).map((entry) => {
-            const shown = interiorTextControlStateOf(entry.id, state);
-            if (entry.kind === "color") {
-              return (
-                <span key={entry.id} className="canvas-text-toolbar-colour">
-                  <input
-                    type="color"
-                    aria-label={entry.label}
-                    className="canvas-text-toolbar-swatch"
-                    value={colour}
-                    onChange={(event) => {
-                      setColour(event.target.value);
-                      apply("color", event.target.value);
-                    }}
-                  />
-                  <input
-                    type="text"
-                    aria-label="Colour hex"
-                    className="canvas-text-toolbar-hex"
-                    inputMode="text"
-                    maxLength={7}
-                    placeholder="#1a1a1a"
-                    value={colour}
-                    onChange={(event) => setColour(event.target.value)}
-                    onBlur={() => apply("color", colour)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        apply("color", colour);
-                      }
-                    }}
-                  />
-                </span>
-              );
+      <DropdownMenu
+        label="Text style"
+        trigger={
+          <ToolbarButton
+            label="Text style"
+            showLabel={false}
+            className="w-auto px-2"
+            trailing={
+              <>
+                <span className="max-w-24 truncate text-fg">{styleLabel}</span>
+                <Icon name="chev" className="size-3" />
+              </>
             }
-            if (entry.kind === "url") {
-              return (
-                <span key={entry.id} className="canvas-text-toolbar-link">
-                  <input
-                    type="text"
-                    aria-label="Link URL"
-                    className="canvas-text-toolbar-url"
-                    inputMode="url"
-                    maxLength={512}
-                    placeholder="https://…"
-                    value={href}
-                    onChange={(event) => setHref(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Enter") return;
-                      event.preventDefault();
-                      apply("link", href);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="canvas-interior-action"
-                    aria-label="Apply link"
-                    title="Apply link"
-                    onClick={() => apply("link", href)}
-                  >
-                    <Icon name="check" className="size-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    className="canvas-interior-action"
-                    aria-label="Remove link"
-                    title="Remove link"
-                    aria-pressed={shown.pressed}
-                    disabled={!shown.pressed}
-                    onClick={() => apply("link", "")}
-                  >
-                    <Icon name="x" className="size-3.5" />
-                  </button>
-                </span>
-              );
-            }
-            const icon = ICONS[entry.id];
-            return (
-              <button
-                key={entry.id}
-                type="button"
-                className="canvas-interior-action canvas-text-toolbar-toggle"
-                aria-label={entry.label}
-                title={entry.label}
-                aria-pressed={shown.pressed}
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => apply(entry.id, shown.value)}
-              >
-                {icon === undefined ? (
-                  <span aria-hidden="true" className="canvas-text-toolbar-glyph">
-                    {GLYPHS[entry.id] ?? "?"}
-                  </span>
-                ) : (
-                  <Icon name={icon} className="size-3.5" />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      ))}
-      <div className="canvas-text-toolbar-group">
-        <Button size="sm" variant="secondary" onClick={onStop}>
-          Done
-        </Button>
-      </div>
-      <p
-        id="canvas-text-toolbar-hint"
-        className="canvas-text-toolbar-hint"
-        role={edit.notice === null && error === null ? undefined : "alert"}
+          />
+        }
       >
-        {error ?? edit.notice ?? "Escape finishes editing. Enter adds a line break inside the element."}
-      </p>
-    </div>
+        {(style?.options ?? []).map((option) => (
+          <DropdownMenuCheckboxItem
+            key={option.value}
+            checked={option.value === styleValue}
+            onSelect={() => apply("style", option.value)}
+          >
+            {option.label}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenu>
+      <ToolbarSeparator />
+      {MARKS.map((mark) => (
+        <ToolbarButton
+          key={mark.id}
+          label={labelOf(mark.id)}
+          icon={mark.icon}
+          pressed={interiorTextControlStateOf(mark.id, state).pressed}
+          onPointerDown={keepTextFocus}
+          onClick={() => apply(mark.id, "")}
+        />
+      ))}
+      <ToolbarSeparator />
+      <Popover
+        label="Text colour"
+        open={colorOpen}
+        onOpenChange={setColorOpen}
+        className="w-[188px]"
+        trigger={
+          <ToolbarButton
+            label="Text colour"
+            trailing={
+              <span
+                aria-hidden="true"
+                className="size-4 rounded-full border border-line-strong"
+                style={{ background: colour }}
+              />
+            }
+          />
+        }
+      >
+        <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="Swatches">
+          {COLOR_SWATCHES.map((swatch) => (
+            <button
+              key={swatch}
+              type="button"
+              aria-label={swatch}
+              aria-pressed={swatch === colour}
+              className={cn(
+                "size-6 cursor-pointer rounded-[5px] border border-line-strong",
+                swatch === colour && "outline-2 outline-offset-1 outline-fg",
+              )}
+              style={{ background: swatch }}
+              onClick={() => {
+                if (apply("color", swatch)) setColorOpen(false);
+              }}
+            />
+          ))}
+        </div>
+        <input
+          key={colour}
+          type="text"
+          aria-label="Colour hex"
+          defaultValue={colour}
+          maxLength={7}
+          spellCheck={false}
+          className={cn(inputClass, "mt-2.5 w-full font-mono uppercase")}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            if (apply("color", event.currentTarget.value)) setColorOpen(false);
+          }}
+        />
+      </Popover>
+      <Popover
+        label="Link"
+        open={linkOpen}
+        onOpenChange={setLinkOpen}
+        className="w-[280px]"
+        trigger={<ToolbarButton label={linked ? "Edit link" : "Add link"} icon="link" pressed={linked} />}
+      >
+        <form
+          className="flex items-center gap-1.5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const field = event.currentTarget.elements.namedItem("href");
+            if (field instanceof HTMLInputElement && apply("link", field.value)) setLinkOpen(false);
+          }}
+        >
+          <input
+            name="href"
+            type="text"
+            aria-label="Link URL"
+            inputMode="url"
+            maxLength={512}
+            placeholder="https://…"
+            defaultValue={state.href}
+            autoFocus
+            className={inputClass}
+          />
+          <Button size="sm" type="submit">
+            Apply
+          </Button>
+        </form>
+        {linked ? (
+          <button
+            type="button"
+            className="mt-2 cursor-pointer text-[12px] text-danger-text hover:underline"
+            onClick={() => {
+              if (apply("link", "")) setLinkOpen(false);
+            }}
+          >
+            Remove link
+          </button>
+        ) : null}
+      </Popover>
+      <ToolbarSeparator />
+      <DropdownMenu
+        label="Alignment"
+        trigger={
+          <ToolbarButton
+            label="Alignment"
+            icon={align?.icon ?? "align-left"}
+            trailing={<Icon name="chev" className="size-3" />}
+          />
+        }
+      >
+        {ALIGN.map((entry) => (
+          <DropdownMenuCheckboxItem
+            key={entry.id}
+            checked={interiorTextControlStateOf(entry.id, state).pressed}
+            onSelect={() => apply(entry.id, "")}
+          >
+            {labelOf(entry.id)}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenu>
+      <DropdownMenu
+        label="Lists"
+        trigger={
+          <ToolbarButton
+            label="Lists"
+            icon={list?.icon ?? "list"}
+            pressed={list !== undefined}
+            trailing={<Icon name="chev" className="size-3" />}
+          />
+        }
+      >
+        {LISTS.map((entry) => (
+          <DropdownMenuCheckboxItem
+            key={entry.id}
+            checked={interiorTextControlStateOf(entry.id, state).pressed}
+            onSelect={() => apply(entry.id, "")}
+          >
+            {labelOf(entry.id)}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenu>
+      <ToolbarSeparator />
+      <ToolbarButton label="Done" icon="check" shortcut="Esc" showLabel onClick={onStop} />
+      {(error ?? edit.notice) ? (
+        <p
+          role="alert"
+          className="absolute top-full left-0 mt-1.5 rounded-[7px] bg-bg-raised px-2 py-1 text-[12px] text-danger-text shadow-floating"
+        >
+          {error ?? edit.notice}
+        </p>
+      ) : null}
+    </Toolbar>
   );
 }

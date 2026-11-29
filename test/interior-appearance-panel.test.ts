@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { INTERIOR_APPEARANCE_DEFAULT, type InteriorAppearance } from "../packages/domain/src/interior-appearance.ts";
 import type { InteriorNode, InteriorSnapshot } from "../packages/domain/src/interior-protocol.ts";
 import {
+  interiorColorHexOf,
   INTERIOR_APPEARANCE_SECTION_IDS,
   interiorAppearancePanelMarkup,
   interiorAppearanceRequestIdOf,
@@ -269,4 +270,12 @@ test("the sections are a pure function of the appearance", () => {
     sections.map((section) => section.id),
     [...INTERIOR_APPEARANCE_SECTION_IDS],
   );
+});
+
+test("a colour typed or reported in any common form becomes a six-digit hex", () => {
+  assert.equal(interiorColorHexOf("#ABC"), "#aabbcc");
+  assert.equal(interiorColorHexOf("0f172a"), "#0f172a");
+  assert.equal(interiorColorHexOf("rgb(255, 0, 16)"), "#ff0010");
+  assert.equal(interiorColorHexOf("rgba(17, 24, 39, 0.5)"), "#111827");
+  assert.equal(interiorColorHexOf("tomato"), null);
 });

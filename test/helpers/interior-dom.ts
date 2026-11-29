@@ -233,6 +233,18 @@ export class FakeElement {
     return child;
   }
 
+  cloneNode(deep = false): FakeElement {
+    const copy = new FakeElement({
+      tag: this.tagName.toLowerCase(),
+      attrs: Object.fromEntries(this.attributes),
+      styles: Object.fromEntries(this.styles),
+      text: this.#ownText,
+      rect: this.rect,
+    });
+    if (deep) for (const child of this.children) copy.appendChild(child.cloneNode(true));
+    return copy;
+  }
+
   removeChild(child: FakeElement): FakeElement {
     const at = this.children.indexOf(child);
     if (at >= 0) this.children.splice(at, 1);

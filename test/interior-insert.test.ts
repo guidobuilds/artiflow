@@ -11,6 +11,9 @@ import {
   interiorInsertPositionOf,
   interiorInsertReplyIsValid,
   INTERIOR_INSERT_PIECES,
+  encodeInteriorStructureCommand,
+  interiorStructureCommandOf,
+  interiorStructureReplyIsValid,
 } from "../packages/domain/src/interior-insert.ts";
 import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/interior-protocol.ts";
 import { createFakeFrame, runBridge, type FakeElement, type FakeFrame, type FakeSpec } from "./helpers/interior-dom.ts";
@@ -318,4 +321,75 @@ test("the insert position follows the anchor role and the kind", () => {
   assert.equal(interiorInsertPositionOf("text", null), "after");
   assert.equal(interiorInsertPositionOf("stack", "column"), "after");
   assert.equal(interiorInsertPositionOf("link", "row"), "after");
+});
+
+const structure = (frame: FakeFrame, op: string, nodeId: string, requestId = "structure:1"): void => {
+  frame.send({
+    channel: INTERIOR_CHANNEL,
+    version: INTERIOR_VERSION,
+    nonce,
+    type: "artboard:structure",
+    requestId,
+    op,
+    nodeId,
+  });
+};
+
+const structured = (frame: FakeFrame) =>
+  frame.posted.filter((entry) => (entry as { type?: string }).type === "artboard:structure:result") as {
+    op: string;
+    nodeId: string;
+    digest: string;
+  }[];
+
+test("duplicating an element places a deep copy right after it and reports the copy", () => {
+  const frame = load();
+  structure(frame, "duplicate", LINE);
+  const [reply] = structured(frame);
+  assert.equal(reply?.op, "duplicate");
+  assert.equal(reply?.nodeId, RAW);
+  assert.equal(at(frame, RAW)?.textContent, "Hola", "the copy carries the text");
+  assert.equal(at(frame, RAW)?.getAttribute("id"), "line");
+  assert.equal(at(frame, "0/0/0/2")?.getAttribute("id"), "raw", "the next sibling moves one place down");
+  assert.ok(interiorStructureReplyIsValid({ type: "artboard:structure:result", requestId: "structure:1", ...reply }));
+});
+
+test("removing an element drops it and hands the selection to its parent", () => {
+  const frame = createFakeFrame(fixture);
+  runBridge(interiorBridgeBody({ nonce }), frame);
+  runBridge(interiorInsertBridgeBody({ nonce }), frame);
+  structure(frame, "remove", LINE);
+  const [reply] = structured(frame);
+  assert.equal(reply?.nodeId, CARD);
+  assert.equal(at(frame, CARD)?.children.length, 1);
+  assert.equal(at(frame, LINE)?.getAttribute("id"), "raw");
+  assert.equal(reply?.digest, snapshotDigest(frame), "the digest matches the read bridge after the change");
+});
+
+test("the body and the document root can be neither duplicated nor removed", () => {
+  const frame = load();
+  structure(frame, "remove", "0/0");
+  structure(frame, "duplicate", "0", "structure:2");
+  structure(frame, "explode", LINE, "structure:3");
+  assert.equal(structured(frame).length, 0);
+  assert.equal(errors(frame).length, 3);
+  assert.equal(at(frame, CARD)?.children.length, 2, "nothing changed");
+});
+
+test("a structure command is accepted only with a declared op and a path node id", () => {
+  assert.deepEqual(interiorStructureCommandOf({ requestId: "s:1", op: "remove", nodeId: LINE }), {
+    type: "artboard:structure",
+    requestId: "s:1",
+    op: "remove",
+    nodeId: LINE,
+  });
+  assert.equal(interiorStructureCommandOf({ requestId: "s:1", op: "wipe", nodeId: LINE }), null);
+  assert.equal(interiorStructureCommandOf({ requestId: "s:1", op: "remove", nodeId: "body" }), null);
+  assert.equal(
+    encodeInteriorStructureCommand(
+      { type: "artboard:structure", requestId: "s:1", op: "duplicate", nodeId: LINE },
+      nonce,
+    ).nonce,
+    nonce,
+  );
 });
