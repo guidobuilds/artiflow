@@ -2,8 +2,42 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { defaultParseSearch, defaultStringifySearch } from "@tanstack/router-core";
+
+import { parseConsentSearch } from "../apps/dashboard/src/auth-client.ts";
+
 const ROUTER = "../apps/dashboard/src/router.tsx";
 const MAIN = "../apps/dashboard/src/main.tsx";
+
+const SIGNED_BA_PARAMS = [
+  "ba_iat",
+  "ba_param",
+  "client_id",
+  "code_challenge",
+  "code_challenge_method",
+  "exp",
+  "redirect_uri",
+  "resource",
+  "response_type",
+  "scope",
+  "state",
+];
+const SIGNED_SIG = "I0lT2L1w3v+8aX4lJAPwUVuGNtqS8dObb2ngH6PGI8Q=";
+const SIGNED_EXP = "1840000000";
+const SIGNED_CONSENT_QUERY = [
+  "response_type=code",
+  `redirect_uri=${encodeURIComponent("http://127.0.0.1:8123/callback")}`,
+  "scope=artifacts%3Aread+artifacts%3Awrite+comments%3Awrite+shares%3Amanage+offline_access",
+  "state=diag",
+  "client_id=local-agent",
+  `code_challenge=${encodeURIComponent("HaT-FVIXsRs09ac0zpEZ4vcq4n14Fzu4-xRDxEq4THo")}`,
+  "code_challenge_method=S256",
+  `resource=${encodeURIComponent("https://artiflow.invalid/api/v1")}`,
+  `exp=${SIGNED_EXP}`,
+  "ba_iat=1789999500000",
+  ...SIGNED_BA_PARAMS.map((name) => `ba_param=${name}`),
+  `sig=${encodeURIComponent(SIGNED_SIG)}`,
+].join("&");
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -49,21 +83,23 @@ test("every path the entry dispatched still mounts the same screen", () => {
   assert.match(router, /<CanvasEditorPage artifactId=\{artifactId\} \/>/);
 });
 
-test("the auth screens read search and hash from the router location", () => {
+test("the consent and login screens forward the raw signed oauth query", () => {
   const router = read(ROUTER);
+  assert.match(router, /function LoginRoute\(\) \{\s*return <LoginPage search=\{window\.location\.search\} \/>;/);
+  assert.match(router, /function ConsentRoute\(\) \{\s*return <ConsentPage search=\{window\.location\.search\} \/>;/);
+  assert.doesNotMatch(router, /<LoginPage search=\{location\./);
+  assert.doesNotMatch(router, /<ConsentPage search=\{location\./);
+  assert.doesNotMatch(router, /<ConsentPage search=\{[^}]*searchStr/);
+  assert.match(
+    router,
+    /function RegisterRoute\(\) \{\s*const location = useLocation\(\);\s*return <RegisterPage hash=\{fragmentOf\(location\.hash\)\} \/>;/,
+  );
+  assert.match(
+    router,
+    /function ResetRoute\(\) \{\s*const location = useLocation\(\);\s*return <ResetPage hash=\{fragmentOf\(location\.hash\)\} \/>;/,
+  );
   assert.match(router, /\n  useLocation,\n/);
-  assert.match(
-    router,
-    /function LoginRoute\(\) \{\s*const location = useLocation\(\);\s*return <LoginPage search=\{location\.searchStr\} \/>;/,
-  );
-  assert.match(
-    router,
-    /function ConsentRoute\(\) \{\s*const location = useLocation\(\);\s*return <ConsentPage search=\{location\.searchStr\} \/>;/,
-  );
-  assert.match(router, /<RegisterPage hash=\{fragmentOf\(location\.hash\)\} \/>/);
-  assert.match(router, /<ResetPage hash=\{fragmentOf\(location\.hash\)\} \/>/);
   assert.match(router, /function fragmentOf\(hash: string\): string \{\s*return hash === "" \? "" : `#\$\{hash\}`;/);
-  assert.doesNotMatch(router, /window\.location/);
 });
 
 test("an unknown path still renders the not-found page", () => {
@@ -117,4 +153,39 @@ test("the detail routes prefetch their read on intent", () => {
   );
   assert.match(router, /path: "\/edit\/\$artifactId",\s*beforeLoad: requireSession,\s*loader: prefetchDocument,/);
   assert.match(router, /path: "\/canvas\/\$artifactId",\s*beforeLoad: requireSession,\s*loader: prefetchScene,/);
+});
+
+test("the dashboard leaves tanstack's default search round-trip to the unsigned routes", () => {
+  const router = read(ROUTER);
+  assert.doesNotMatch(router, /parseSearch:|stringifySearch:/);
+  assert.doesNotMatch(read(MAIN), /parseSearch:|stringifySearch:/);
+});
+
+test("the tanstack search round-trip rewrites the server's signed consent query", () => {
+  const search = `?${SIGNED_CONSENT_QUERY}`;
+  const roundTrip = `?${defaultStringifySearch(defaultParseSearch(search))}`;
+  assert.notEqual(roundTrip, search);
+  const params = new URLSearchParams(roundTrip);
+  const baParam = params.getAll("ba_param");
+  assert.equal(baParam.length, 1);
+  assert.deepEqual(JSON.parse(baParam[0] as string), SIGNED_BA_PARAMS);
+  assert.equal(params.get("sig"), SIGNED_SIG);
+  assert.equal(params.get("exp"), SIGNED_EXP);
+});
+
+test("a browser navigation preserves the signed query byte for byte", () => {
+  const url = new URL(`https://artiflow.invalid/consent?${SIGNED_CONSENT_QUERY}`);
+  assert.equal(url.search, `?${SIGNED_CONSENT_QUERY}`);
+  const request = parseConsentSearch(url.search);
+  assert.ok(request);
+  assert.equal(request.oauthQuery, SIGNED_CONSENT_QUERY);
+  assert.deepEqual(request.scopes, [
+    "artifacts:read",
+    "artifacts:write",
+    "comments:write",
+    "shares:manage",
+    "offline_access",
+  ]);
+  assert.equal(request.resource, "https://artiflow.invalid/api/v1");
+  assert.deepEqual(new URLSearchParams(request.oauthQuery).getAll("ba_param"), SIGNED_BA_PARAMS);
 });
