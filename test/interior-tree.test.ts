@@ -36,6 +36,7 @@ const node = (path: readonly number[], overrides: Partial<InteriorNode> = {}): I
 
 const snapshotOf = (root: InteriorNode, truncation: readonly InteriorTruncation[] = []): InteriorSnapshot => ({
   root,
+  digest: "0000000000000000",
   nodes: interiorTreeCountOf(root),
   depth: 4,
   bytes: 512,

@@ -6,6 +6,7 @@ import {
   INTERIOR_MAX_BYTES,
   INTERIOR_MAX_DEPTH,
   INTERIOR_MAX_NODES,
+  INTERIOR_FAILURES,
   INTERIOR_TEXT_LIMIT,
   encodeInteriorCommand,
   interiorAncestorsOf,
@@ -27,6 +28,7 @@ import {
   type InteriorNode,
   type InteriorSnapshot,
 } from "../packages/domain/src/interior-protocol.ts";
+import { interiorDigestOf } from "../packages/domain/src/interior-edit.ts";
 
 const nonce = "nonce-1";
 
@@ -54,7 +56,7 @@ const ownBytes = (value: InteriorNode): number =>
 
 const snapshotOf = (root: InteriorNode): InteriorSnapshot => {
   const measured = interiorMeasureOf(root);
-  return { root, ...measured, truncated: false, truncation: [] };
+  return { root, digest: interiorDigestOf("snapshot"), ...measured, truncated: false, truncation: [] };
 };
 
 test("a flex container is a row unless its direction says column", () => {
@@ -101,11 +103,19 @@ test("only the allowlisted style properties are captured, trimmed and never empt
     padding: "8px",
     "padding-left": "  8px  ",
     color: "",
-    "font-family": "never",
+    "font-family": "  Inter, sans-serif ",
   };
   const styles = interiorStylesOf((property) => declared[property]);
-  assert.deepEqual(styles, { display: "flex", "flex-direction": "row", "padding-left": "8px" });
-  assert.deepEqual(interiorStylesOf(() => undefined), {});
+  assert.deepEqual(styles, {
+    display: "flex",
+    "flex-direction": "row",
+    "padding-left": "8px",
+    "font-family": "Inter, sans-serif",
+  });
+  assert.deepEqual(
+    interiorStylesOf(() => undefined),
+    {},
+  );
 });
 
 test("the style allowlist covers the interior spec groups and nothing else", () => {
@@ -135,7 +145,7 @@ test("the style allowlist covers the interior spec groups and nothing else", () 
   ]) {
     assert.ok(keys.includes(expected), expected);
   }
-  assert.ok(!keys.includes("font-family"));
+  for (const inherited of ["font-family", "font-size"]) assert.ok(keys.includes(inherited), inherited);
   assert.ok(!keys.includes("transform"));
 });
 
@@ -216,8 +226,14 @@ test("a command from a foreign source, channel, version or nonce is rejected", (
     ok: false,
     reason: "wrong-channel",
   });
-  assert.deepEqual(parseInteriorMessage({ ...command, version: 99 }, { nonce }), { ok: false, reason: "wrong-version" });
-  assert.deepEqual(parseInteriorMessage({ ...command, nonce: "other" }, { nonce }), { ok: false, reason: "wrong-nonce" });
+  assert.deepEqual(parseInteriorMessage({ ...command, version: 99 }, { nonce }), {
+    ok: false,
+    reason: "wrong-version",
+  });
+  assert.deepEqual(parseInteriorMessage({ ...command, nonce: "other" }, { nonce }), {
+    ok: false,
+    reason: "wrong-nonce",
+  });
   const frame = {};
   assert.deepEqual(parseInteriorMessage(command, { nonce, frame, source: {} }), { ok: false, reason: "wrong-source" });
   assert.equal(parseInteriorMessage(command, { nonce, frame, source: frame }).ok, true);
@@ -318,17 +334,73 @@ test("node bytes are measured on the node alone so traversal cost stays linear",
   const leaf = node("0/0", [], "leaf");
   const parent = node("0", [leaf]);
   const own = ownBytes(leaf);
-  assert.equal(own, interiorByteLength(JSON.stringify({
-    id: leaf.id,
-    tag: leaf.tag,
-    role: leaf.role,
-    box: leaf.box,
-    text: leaf.text,
-    styles: leaf.styles,
-    inline: leaf.inline,
-  })));
+  assert.equal(
+    own,
+    interiorByteLength(
+      JSON.stringify({
+        id: leaf.id,
+        tag: leaf.tag,
+        role: leaf.role,
+        box: leaf.box,
+        text: leaf.text,
+        styles: leaf.styles,
+        inline: leaf.inline,
+      }),
+    ),
+  );
   const measured = interiorMeasureOf(parent);
   assert.equal(measured.nodes, 2);
   assert.equal(measured.depth, 2);
   assert.equal(measured.bytes, ownBytes(parent) + own);
+});
+
+test("a patch command needs a node, a digest and allowed operations", () => {
+  const command = encodeInteriorCommand(
+    {
+      type: "artboard:patch",
+      requestId: "p1",
+      nodeId: "0/0/1",
+      digest: "0123456789abcdef",
+      ops: [
+        { kind: "inline-style", name: "gap", value: "12px" },
+        { kind: "text", value: "Hola" },
+      ],
+    },
+    nonce,
+  );
+  const parsed = parseInteriorMessage(command, { nonce });
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) assert.deepEqual(parsed.message, command);
+  const rejected = (patch: Record<string, unknown>) => parseInteriorMessage({ ...command, ...patch }, { nonce }).ok;
+  assert.equal(rejected({ nodeId: "1/2" }), false);
+  assert.equal(rejected({ digest: "" }), false);
+  assert.equal(rejected({ digest: "ABCDEF0123456789" }), false);
+  assert.equal(rejected({ ops: [] }), false);
+  assert.equal(rejected({ ops: [{ kind: "inline-style", name: "position", value: "fixed" }] }), false);
+  assert.equal(rejected({ ops: [{ kind: "inline-style", name: "gap", value: "8px; color: red" }] }), false);
+  assert.equal(rejected({ ops: [{ kind: "attribute", name: "class", value: "x" }] }), false);
+  assert.equal(rejected({ limits: { maxNodes: 4 } }), false);
+  assert.equal(rejected({ x: 4 }), false);
+});
+
+test("a patch result carries the node, the new digest and whether it changed", () => {
+  const reply = {
+    type: "artboard:patch:result",
+    requestId: "p1",
+    nodeId: "0/0/1",
+    digest: "0123456789abcdef",
+    changed: true,
+  };
+  assert.equal(interiorReplyIsValid(reply), true);
+  assert.equal(interiorReplyIsValid({ ...reply, changed: "yes" }), false);
+  assert.equal(interiorReplyIsValid({ ...reply, digest: "nope" }), false);
+  assert.equal(interiorReplyIsValid({ ...reply, nodeId: "a" }), false);
+  assert.equal(interiorReplyIsValid({ type: "artboard:patch:result", requestId: "p1", nodeId: "0/1" }), false);
+});
+
+test("an error reply names one of the failures the bridge can report", () => {
+  for (const reason of INTERIOR_FAILURES) {
+    assert.equal(interiorReplyIsValid({ type: "artboard:error", requestId: "r1", reason }), true);
+  }
+  assert.equal(interiorReplyIsValid({ type: "artboard:error", requestId: "r1", reason: "conflict" }), false);
 });
