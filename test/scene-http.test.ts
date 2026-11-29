@@ -6,7 +6,7 @@ import { sceneDraftResponseSchema, saveSceneRequestSchema, savedSceneSchema } fr
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
 
 import { createSceneApp } from "../apps/api/src/routes/scene.ts";
-import { moveFrame, parseSceneDraft } from "../apps/dashboard/src/scene-api.ts";
+import { moveFrame, parseSceneDraft } from "../apps/dashboard/src/canvas/scene-api.ts";
 import type { EditingOptions } from "../apps/api/src/routes/editing.ts";
 import {
   FREEZE_INTERVAL_MS,

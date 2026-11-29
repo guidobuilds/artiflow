@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import type { InteriorNode, InteriorSnapshot } from "../packages/domain/src/interior-protocol.ts";
@@ -18,12 +17,13 @@ import {
   artboardExportRemoteOf,
   artboardExportRootStyleOf,
   artboardExportSvgOf,
-} from "../apps/dashboard/src/artboard-export.ts";
+} from "../apps/dashboard/src/canvas/artboard-export.ts";
 import {
   interiorPropertiesMarkup,
   interiorPropertiesViewOf,
   interiorPropertiesDraftOf,
-} from "../apps/dashboard/src/interior-properties.ts";
+} from "../apps/dashboard/src/canvas/interior-properties.ts";
+import { canvasEditorSource } from "./helpers/canvas-source.ts";
 
 type Element = { type: unknown; props: Record<string, unknown> };
 
@@ -397,7 +397,7 @@ test("an export without a snapshot or with remote resources refuses before captu
 });
 
 test("the canvas editor wires the export request into the properties panel", () => {
-  const page = readFileSync(new URL("../apps/dashboard/src/CanvasEditorPage.tsx", import.meta.url), "utf8");
+  const page = canvasEditorSource();
   assert.match(page, /import \{ artboardExportPngOf \} from "\.\/artboard-export-png\.ts";/);
   assert.match(page, /import \{ fetchArtboardPick \} from "\.\/artboard-source\.ts";/);
   assert.match(page, /onExport=\{\(request\) => void runInteriorExport\(request\)\}/);

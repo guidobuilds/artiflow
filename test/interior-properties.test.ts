@@ -17,8 +17,8 @@ import {
   interiorPropertiesNodeOf,
   interiorPropertiesRefusalOf,
   interiorPropertiesViewOf,
-} from "../apps/dashboard/src/interior-properties.ts";
-import { INTERIOR_ELEMENT_PROPERTIES, interiorPanelTargetOf } from "../apps/dashboard/src/interior-selection.ts";
+} from "../apps/dashboard/src/canvas/interior-properties.ts";
+import { INTERIOR_ELEMENT_PROPERTIES, interiorPanelTargetOf } from "../apps/dashboard/src/canvas/interior-selection.ts";
 
 type Element = { type: unknown; props: Record<string, unknown> };
 

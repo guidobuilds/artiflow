@@ -8,12 +8,13 @@ import {
   interactionToggle,
   selectionLeavesInteraction,
   type ArtboardInteraction,
-} from "../apps/dashboard/src/artboard-interaction.ts";
+} from "../apps/dashboard/src/canvas/artboard-interaction.ts";
+import { canvasEditorSource } from "./helpers/canvas-source.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 const cardSource = (): string => {
-  const text = source("../apps/dashboard/src/artboard-frame.tsx");
+  const text = source("../apps/dashboard/src/canvas/artboard-frame.tsx");
   const start = text.indexOf("export function ArtboardCard");
   const end = text.indexOf("type OverrideField");
   assert.ok(start >= 0 && end > start, "ArtboardCard is the first component of the module");
@@ -114,7 +115,7 @@ test("the pick page keeps its own clicks until the selector mode is on", () => {
 });
 
 test("entering from an artboard that is not the active one selects it and keeps it live", () => {
-  const pageSource = source("../apps/dashboard/src/CanvasEditorPage.tsx");
+  const pageSource = canvasEditorSource();
   const at = pageSource.indexOf("onInteractionToggle={() => {");
   assert.ok(at >= 0, "the card asks the editor to toggle the mode");
   const handler = pageSource.slice(at, at + 700);
@@ -137,7 +138,7 @@ test("selecting any other artboard leaves the mode", () => {
   assert.equal(selectionLeavesInteraction(live, "frame-1"), false, "the live artboard itself stays live");
   assert.equal(selectionLeavesInteraction(live, "frame-2"), true, "any other artboard closes it");
   assert.equal(selectionLeavesInteraction(null, "frame-2"), false, "nothing to leave when the mode is off");
-  const pageSource = source("../apps/dashboard/src/CanvasEditorPage.tsx");
+  const pageSource = canvasEditorSource();
   assert.match(
     pageSource,
     /if \(selectionLeavesInteraction\(interaction, entry\.id\)\) setInteraction\(null\);\n\s*frameDragged\.current = false;/,
@@ -146,7 +147,7 @@ test("selecting any other artboard leaves the mode", () => {
 });
 
 test("no effect reopens the mode by itself", () => {
-  const pageSource = source("../apps/dashboard/src/CanvasEditorPage.tsx");
+  const pageSource = canvasEditorSource();
   assert.equal(pageSource.match(/interactionToggle\(/g)?.length, 1, "only the control turns the mode on");
   const effects: string[] = [];
   let current: string[] | null = null;
@@ -174,7 +175,7 @@ test("no effect reopens the mode by itself", () => {
 });
 
 test("the canvas keeps its own way out on screen", () => {
-  const pageSource = source("../apps/dashboard/src/CanvasEditorPage.tsx");
+  const pageSource = canvasEditorSource();
   assert.match(pageSource, /className="canvas-artboard-exit" data-artboard-exit=/);
   assert.match(
     pageSource,
@@ -191,7 +192,7 @@ test("the canvas keeps its own way out on screen", () => {
 });
 
 test("Escape leaves the mode before it clears anything else", () => {
-  const pageSource = source("../apps/dashboard/src/CanvasEditorPage.tsx");
+  const pageSource = canvasEditorSource();
   const escape = pageSource.indexOf('if (event.key === "Escape") {');
   assert.ok(escape >= 0, "the editor handles Escape");
   const branch = pageSource.slice(escape, pageSource.indexOf("const delta", escape));

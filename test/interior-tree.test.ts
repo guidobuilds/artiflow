@@ -13,7 +13,7 @@ import {
   interiorTreeTitleOf,
   interiorTreeToggle,
   interiorTreeViewOf,
-} from "../apps/dashboard/src/interior-tree.ts";
+} from "../apps/dashboard/src/canvas/interior-tree.ts";
 import {
   INTERIOR_ROLES,
   interiorPathIdOf,

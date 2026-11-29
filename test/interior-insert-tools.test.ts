@@ -18,7 +18,7 @@ import {
   interiorRequestIdOf,
   interiorRequestKindOf,
   interiorSnapshotNodeAt,
-} from "../apps/dashboard/src/interior-selection.ts";
+} from "../apps/dashboard/src/canvas/interior-selection.ts";
 
 const nonce = "nonce-insert-tools";
 const frame = { id: "frame-window" };

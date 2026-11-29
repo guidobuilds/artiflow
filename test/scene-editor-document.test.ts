@@ -14,6 +14,7 @@ import {
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
 import { editorSceneOf, editorTargetOf } from "../apps/api/src/viewer/editor-scene.ts";
+import { canvasEditorSource } from "./helpers/canvas-source.ts";
 
 const DESIGN = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const HTML = "<!doctype html><html><body><h1>Turno</h1></body></html>";
@@ -104,8 +105,8 @@ test("moving a projected artboard keeps its HTML and its digest identity", () =>
 });
 
 test("the canvas page reads and checks its own scenes with the editor reader", () => {
-  const page = readFileSync(new URL("../apps/dashboard/src/CanvasEditorPage.tsx", import.meta.url), "utf8");
-  const api = readFileSync(new URL("../apps/dashboard/src/scene-api.ts", import.meta.url), "utf8");
+  const page = canvasEditorSource();
+  const api = readFileSync(new URL("../apps/dashboard/src/canvas/scene-api.ts", import.meta.url), "utf8");
   assert.equal(page.includes("validateScene("), false, "the persisted v1 reader cannot judge an editor scene");
   assert.match(page, /readEditorScene\(next\)/);
   assert.match(api, /readEditorScene\(body\.scene\)/);

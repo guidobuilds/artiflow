@@ -141,7 +141,7 @@ test("nothing dehydrates or hydrates the query cache", () => {
 test("the detail routes prefetch their read on intent", () => {
   const router = read(ROUTER);
   assert.match(router, /import \{ getDocument \} from "\.\/editor-api\.ts";/);
-  assert.match(router, /import \{ getScene \} from "\.\/scene-api\.ts";/);
+  assert.match(router, /import \{ getScene \} from "\.\/canvas\/scene-api\.ts";/);
   assert.match(router, /defaultPreload: "intent"/);
   assert.match(
     router,

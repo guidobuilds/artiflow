@@ -18,7 +18,7 @@ import {
   type InteriorNode,
   type InteriorSnapshot,
 } from "../packages/domain/src/interior-protocol.ts";
-import { interiorBridgeReplyOf, interiorDocumentOf } from "../apps/dashboard/src/interior-selection.ts";
+import { interiorBridgeReplyOf, interiorDocumentOf } from "../apps/dashboard/src/canvas/interior-selection.ts";
 import { createFakeFrame, runBridge, type FakeFrame, type FakeSpec } from "./helpers/interior-dom.ts";
 
 const nonce = "nonce-appearance-bridge";

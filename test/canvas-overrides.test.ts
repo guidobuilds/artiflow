@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { afterEach, test } from "node:test";
 
@@ -16,9 +15,10 @@ import {
   type SceneFrameOverrides,
 } from "@artiflow/domain/scene-overrides";
 
-import { getScene, saveScene } from "../apps/dashboard/src/scene-api.ts";
-import { SceneAutosave } from "../apps/dashboard/src/scene-autosave.ts";
+import { getScene, saveScene } from "../apps/dashboard/src/canvas/scene-api.ts";
+import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { AUTOSAVE_MS } from "../apps/dashboard/src/editor-autosave.ts";
+import { canvasEditorSource } from "./helpers/canvas-source.ts";
 
 const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
@@ -75,7 +75,7 @@ const withOneEdit = (): Scene => addFrameOverride(scene(), "frame-1", targeted("
 type HistoryStep = { undo: Scene[]; redo: Scene[]; scene: Scene };
 
 const historyModule = async () => {
-  const page = readFileSync(new URL("../apps/dashboard/src/CanvasEditorPage.tsx", import.meta.url), "utf8");
+  const page = canvasEditorSource();
   const at = page.indexOf("export const HISTORY_LIMIT");
   const to = page.indexOf("\nconst withoutNodes", at);
   assert.ok(at >= 0 && to > at, "the canvas screen still carries its history region");
