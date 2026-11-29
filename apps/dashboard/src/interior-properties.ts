@@ -394,6 +394,7 @@ export const interiorPropertiesMarkup = (props: InteriorPropertiesMarkupProps): 
 const interiorExportChoice = (
   props: InteriorPropertiesMarkupProps,
   input: {
+    readonly key: string;
     readonly label: string;
     readonly text: string;
     readonly pressed: boolean;
@@ -403,6 +404,7 @@ const interiorExportChoice = (
   createElement(
     "button",
     {
+      key: input.key,
       type: "button",
       className: "canvas-artboard-inspector-choice",
       "aria-label": input.label,
@@ -429,6 +431,7 @@ const interiorExportMarkup = (props: InteriorPropertiesMarkupProps): ReactElemen
       { className: "canvas-artboard-inspector-exports", role: "group", "aria-label": "Export scale" },
       ARTBOARD_EXPORT_SCALES.map((scale) =>
         interiorExportChoice(props, {
+          key: `scale-${scale}`,
           label: `Export scale ${scale}x`,
           text: `${scale}x`,
           pressed: view.scale === scale,
@@ -440,12 +443,14 @@ const interiorExportMarkup = (props: InteriorPropertiesMarkupProps): ReactElemen
       "div",
       { className: "canvas-artboard-inspector-exports", role: "group", "aria-label": "Export target" },
       interiorExportChoice(props, {
+        key: "export-selection",
         label: ARTBOARD_EXPORT_SELECTION,
         text: "Selection",
         pressed: view.target === "selection",
         onSelect: () => props.onExportTarget("selection"),
       }),
       interiorExportChoice(props, {
+        key: "export-artboard",
         label: ARTBOARD_EXPORT_WHOLE,
         text: "Artboard",
         pressed: view.target === "artboard",
