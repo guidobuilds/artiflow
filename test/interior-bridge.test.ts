@@ -241,3 +241,111 @@ test("the script keeps one DOM read per node and no hidden timers", () => {
   assert.doesNotMatch(script, /requestAnimationFrame/);
   assert.match(script, /addEventListener\("message"/);
 });
+
+const digestOfSnapshot = (frame: ReturnType<typeof createFakeFrame>, requestId: string): string => {
+  frame.send(envelope({ type: "artboard:snapshot", requestId }));
+  const results = repliesOf(frame, "artboard:snapshot:result");
+  return String(
+    results[results.length - 1]?.snapshot && (results[results.length - 1]?.snapshot as Record<string, unknown>).digest,
+  );
+};
+
+const patchOf = (nodeId: string, digest: string, ops: unknown[]) =>
+  envelope({ type: "artboard:patch", requestId: "p1", nodeId, digest, ops: ops as never });
+
+test("a snapshot carries the digest of the document it describes", () => {
+  const frame = frameWithBridge();
+  frame.send(envelope({ type: "artboard:snapshot", requestId: "r1" }));
+  const snapshot = repliesOf(frame, "artboard:snapshot:result")[0]?.snapshot as Record<string, unknown>;
+  assert.match(String(snapshot.digest), /^[0-9a-f]{16}$/);
+  assert.equal(interiorSnapshotIsValid(snapshot), true);
+});
+
+test("a patch applies an inline style to the node it names and reports the new digest", () => {
+  const frame = frameWithBridge();
+  const digest = digestOfSnapshot(frame, "r1");
+  frame.send(patchOf("0/0/1/0/0", digest, [{ kind: "inline-style", name: "font-size", value: "20px" }]));
+  const results = repliesOf(frame, "artboard:patch:result");
+  assert.equal(results.length, 1);
+  assert.equal(results[0]?.nodeId, "0/0/1/0/0");
+  assert.equal(results[0]?.changed, true);
+  assert.match(String(results[0]?.digest), /^[0-9a-f]{16}$/);
+  assert.notEqual(results[0]?.digest, digest);
+  const paragraph = frame.root.children[0]?.children[1]?.children[0]?.children[0];
+  assert.equal(paragraph?.getAttribute("style"), "font-size: 20px");
+  const next = digestOfSnapshot(frame, "r2");
+  assert.equal(next, results[0]?.digest);
+});
+
+test("a patch merges into the style the node already had instead of replacing it", () => {
+  const frame = frameWithBridge();
+  const digest = digestOfSnapshot(frame, "r1");
+  frame.send(patchOf("0/0/1/0", digest, [{ kind: "inline-style", name: "gap", value: "16px" }]));
+  assert.equal(
+    frame.root.children[0]?.children[1]?.children[0]?.getAttribute("style"),
+    "padding: 24px 16px; gap: 16px",
+  );
+});
+
+test("a patch with a stale digest is refused and leaves the document untouched", () => {
+  const frame = frameWithBridge();
+  const before = frame.root.children[0]?.children[1]?.children[0]?.getAttribute("style");
+  frame.send(patchOf("0/0/1/0", "0000000000000000", [{ kind: "inline-style", name: "gap", value: "16px" }]));
+  assert.deepEqual(repliesOf(frame, "artboard:error")[0]?.reason, "stale");
+  assert.equal(repliesOf(frame, "artboard:patch:result").length, 0);
+  assert.equal(frame.root.children[0]?.children[1]?.children[0]?.getAttribute("style"), before);
+});
+
+test("a patch for a node the document no longer has reports missing-node", () => {
+  const frame = frameWithBridge();
+  const digest = digestOfSnapshot(frame, "r1");
+  frame.send(patchOf("0/7/7", digest, [{ kind: "inline-style", name: "gap", value: "4px" }]));
+  assert.deepEqual(repliesOf(frame, "artboard:error")[0]?.reason, "missing-node");
+});
+
+test("a patch with a property outside the whitelist or a hostile value never reaches the document", () => {
+  const frame = frameWithBridge();
+  const digest = digestOfSnapshot(frame, "r1");
+  frame.send(patchOf("0/0/1/0", digest, [{ kind: "inline-style", name: "position", value: "fixed" }]));
+  frame.send(patchOf("0/0/1/0", digest, [{ kind: "inline-style", name: "color", value: "red; } body { color: blue" }]));
+  frame.send(patchOf("0/0/1/0", digest, [{ kind: "text", value: "x".repeat(2001) }]));
+  const reasons = repliesOf(frame, "artboard:error").map((message) => message.reason);
+  assert.deepEqual(reasons, ["invalid-edit", "invalid-edit", "invalid-edit"]);
+  assert.equal(repliesOf(frame, "artboard:patch:result").length, 0);
+  assert.equal(frame.root.children[0]?.children[1]?.children[0]?.getAttribute("style"), "padding: 24px 16px");
+});
+
+test("a text patch replaces the text and the next snapshot shows it", () => {
+  const frame = frameWithBridge();
+  const digest = digestOfSnapshot(frame, "r1");
+  frame.send(patchOf("0/0/0/0", digest, [{ kind: "text", value: "Panel" }]));
+  const result = repliesOf(frame, "artboard:patch:result")[0];
+  assert.equal(result?.changed, true);
+  frame.send(envelope({ type: "artboard:snapshot", requestId: "r2" }));
+  const snapshot = repliesOf(frame, "artboard:snapshot:result")[1]?.snapshot as Record<string, unknown>;
+  const root = snapshot.root as InteriorNode;
+  assert.equal(root.children[0]?.children[0]?.children[0]?.text, "Panel");
+  assert.equal(snapshot.digest, result?.digest);
+});
+
+test("applying the same patch twice reports no change the second time", () => {
+  const frame = frameWithBridge();
+  const first = digestOfSnapshot(frame, "r1");
+  frame.send(patchOf("0/0/1/0", first, [{ kind: "inline-style", name: "gap", value: "16px" }]));
+  const applied = String(repliesOf(frame, "artboard:patch:result")[0]?.digest);
+  frame.send(patchOf("0/0/1/0", applied, [{ kind: "inline-style", name: "gap", value: "16px" }]));
+  const again = repliesOf(frame, "artboard:patch:result")[1];
+  assert.equal(again?.changed, false);
+  assert.equal(again?.digest, applied);
+});
+
+test("a null style value removes the declaration and an empty style attribute disappears", () => {
+  const frame = frameWithBridge();
+  const digest = digestOfSnapshot(frame, "r1");
+  frame.send(patchOf("0/0/1/0/0", digest, [{ kind: "inline-style", name: "font-size", value: "20px" }]));
+  const second = String(repliesOf(frame, "artboard:patch:result")[0]?.digest);
+  frame.send(patchOf("0/0/1/0/0", second, [{ kind: "inline-style", name: "font-size", value: null }]));
+  assert.equal(repliesOf(frame, "artboard:patch:result")[1]?.changed, true);
+  const paragraph = frame.root.children[0]?.children[1]?.children[0]?.children[0];
+  assert.equal(paragraph?.getAttribute("style"), null);
+});

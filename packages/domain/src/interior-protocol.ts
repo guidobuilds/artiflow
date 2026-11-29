@@ -1,4 +1,10 @@
 import { BRIDGE_CHANNEL, BRIDGE_VERSION, type BridgeNonce } from "./html-bridge.ts";
+import {
+  interiorEditDigestIsValid,
+  interiorEditNodeIdIsValid,
+  interiorPatchFailureOf,
+  type InteriorPatchOp,
+} from "./interior-edit.ts";
 
 export const INTERIOR_CHANNEL = BRIDGE_CHANNEL;
 export const INTERIOR_VERSION = BRIDGE_VERSION;
@@ -44,6 +50,8 @@ export const INTERIOR_STYLE_PROPERTIES = [
   "background-color",
   "background-image",
   "color",
+  "font-family",
+  "font-size",
   "border-width",
   "border-style",
   "border-color",
@@ -97,6 +105,7 @@ export type InteriorTruncation = "depth" | "nodes" | "bytes";
 
 export type InteriorSnapshot = {
   readonly root: InteriorNode;
+  readonly digest: string;
   readonly nodes: number;
   readonly depth: number;
   readonly bytes: number;
@@ -129,6 +138,13 @@ export type InteriorCommand =
       readonly requestId: string;
       readonly x: number;
       readonly y: number;
+    }
+  | {
+      readonly type: "artboard:patch";
+      readonly requestId: string;
+      readonly nodeId: string;
+      readonly digest: string;
+      readonly ops: readonly InteriorPatchOp[];
     };
 
 export type InteriorReply =
@@ -139,9 +155,25 @@ export type InteriorReply =
       readonly requestId: string;
       readonly hit: InteriorHitTest | null;
     }
+  | {
+      readonly type: "artboard:patch:result";
+      readonly requestId: string;
+      readonly nodeId: string;
+      readonly digest: string;
+      readonly changed: boolean;
+    }
   | { readonly type: "artboard:error"; readonly requestId: string; readonly reason: InteriorFailure };
 
-export type InteriorFailure = "unsupported" | "out-of-frame" | "too-large";
+export type InteriorFailure = "unsupported" | "out-of-frame" | "too-large" | "stale" | "missing-node" | "invalid-edit";
+
+export const INTERIOR_FAILURES: readonly InteriorFailure[] = [
+  "unsupported",
+  "out-of-frame",
+  "too-large",
+  "stale",
+  "missing-node",
+  "invalid-edit",
+];
 
 export type InteriorMessage = InteriorCommand | InteriorReply;
 
@@ -152,13 +184,7 @@ export type InteriorEnvelope = {
 };
 
 export type InteriorValidationFailure =
-  | "not-an-object"
-  | "wrong-channel"
-  | "wrong-version"
-  | "wrong-source"
-  | "wrong-nonce"
-  | "budget"
-  | "schema";
+  "not-an-object" | "wrong-channel" | "wrong-version" | "wrong-source" | "wrong-nonce" | "budget" | "schema";
 
 export type InteriorValidation =
   | { readonly ok: true; readonly message: InteriorEnvelope & InteriorMessage }
@@ -242,8 +268,7 @@ export const interiorStylesOf = (read: (property: InteriorStyleProperty) => stri
   return styles;
 };
 
-export const interiorPathIdOf = (path: readonly number[]): string =>
-  path.length === 0 ? "0" : `0/${path.join("/")}`;
+export const interiorPathIdOf = (path: readonly number[]): string => (path.length === 0 ? "0" : `0/${path.join("/")}`);
 
 export const interiorPathOf = (id: string): number[] | null => {
   if (id === "0") return [];
@@ -360,6 +385,7 @@ export const interiorClampSnapshot = (snapshot: InteriorSnapshot, limits?: Parti
           inline: "",
           children: [],
         } as InteriorNode),
+      digest: snapshot.digest,
       nodes,
       depth: interiorMeasureOf(root ?? snapshot.root).depth,
       bytes,
@@ -392,7 +418,19 @@ const validLimits = (value: unknown): boolean => {
   );
 };
 
-const COMMAND_KEYS = new Set(["channel", "version", "nonce", "type", "requestId", "limits", "x", "y"]);
+const COMMAND_KEYS = new Set([
+  "channel",
+  "version",
+  "nonce",
+  "type",
+  "requestId",
+  "limits",
+  "x",
+  "y",
+  "nodeId",
+  "digest",
+  "ops",
+]);
 
 const validCommand = (raw: Record<string, unknown>): boolean => {
   if (!Object.keys(raw).every((key) => COMMAND_KEYS.has(key))) return false;
@@ -402,12 +440,22 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
       return validLimits(raw.limits) && raw.x === undefined && raw.y === undefined;
     case "artboard:hit-test":
       return validCoordinate(raw.x) && validCoordinate(raw.y) && raw.limits === undefined;
+    case "artboard:patch":
+      return (
+        raw.limits === undefined &&
+        raw.x === undefined &&
+        raw.y === undefined &&
+        interiorPatchFailureOf({ nodeId: raw.nodeId, digest: raw.digest, ops: raw.ops }) === null
+      );
     default:
       return false;
   }
 };
 
-export function encodeInteriorCommand(command: InteriorCommand, nonce: BridgeNonce): InteriorEnvelope & InteriorMessage {
+export function encodeInteriorCommand(
+  command: InteriorCommand,
+  nonce: BridgeNonce,
+): InteriorEnvelope & InteriorMessage {
   return { channel: INTERIOR_CHANNEL, version: INTERIOR_VERSION, nonce, ...command };
 }
 
@@ -458,7 +506,8 @@ const validNode = (value: unknown, level: number, budget: { nodes: number }): bo
 
 export const interiorSnapshotIsValid = (value: unknown): boolean =>
   isRecord(value) &&
-  Object.keys(value).length === 6 &&
+  Object.keys(value).length === 7 &&
+  interiorEditDigestIsValid(value.digest) &&
   ["nodes", "depth", "bytes"].every((key) => isCount(value[key]) && (value[key] as number) <= INTERIOR_MAX_BYTES) &&
   typeof value.truncated === "boolean" &&
   Array.isArray(value.truncation) &&
@@ -487,8 +536,14 @@ export const interiorReplyIsValid = (raw: unknown): boolean => {
       return interiorSnapshotIsValid(raw.snapshot);
     case "artboard:hit-test:result":
       return raw.hit === null || interiorHitTestIsValid(raw.hit);
+    case "artboard:patch:result":
+      return (
+        interiorEditNodeIdIsValid(raw.nodeId) &&
+        interiorEditDigestIsValid(raw.digest) &&
+        typeof raw.changed === "boolean"
+      );
     case "artboard:error":
-      return raw.reason === "unsupported" || raw.reason === "out-of-frame" || raw.reason === "too-large";
+      return INTERIOR_FAILURES.includes(raw.reason as InteriorFailure);
     default:
       return false;
   }

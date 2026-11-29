@@ -61,6 +61,7 @@ const snapshot: InteriorSnapshot = {
       node([2], { tag: "button", role: "button", text: "Save" }),
     ],
   }),
+  digest: "0000000000000000",
   nodes: 5,
   depth: 2,
   bytes: 256,
@@ -180,6 +181,7 @@ test("the footer and the show-more button report the nodes left out", () => {
   const children = Array.from({ length: 9 }, (_entry, index) => node([index], { tag: "p", role: "text" }));
   const big: InteriorSnapshot = {
     root: node([], { tag: "body", children }),
+    digest: "0000000000000000",
     nodes: 10,
     depth: 1,
     bytes: 64,

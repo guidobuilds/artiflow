@@ -13,38 +13,80 @@ export type FakeSpec = {
 
 export const DEFAULT_FAKE_RECT: FakeRect = { left: 0, top: 0, width: 100, height: 40 };
 
+const declarationsOf = (raw: string): [string, string][] => {
+  const declarations: [string, string][] = [];
+  for (const part of raw.split(";")) {
+    const separator = part.indexOf(":");
+    if (separator < 0) continue;
+    const name = part.slice(0, separator).trim().toLowerCase();
+    const value = part.slice(separator + 1).trim();
+    if (name !== "") declarations.push([name, value]);
+  }
+  return declarations;
+};
+
 export class FakeElement {
   readonly tagName: string;
   readonly attributes: Map<string, string>;
   readonly styles: Map<string, string>;
   readonly children: FakeElement[] = [];
-  readonly ownText: string;
   readonly rect: FakeRect;
   parentElement: FakeElement | null = null;
+  #ownText: string;
 
   constructor(spec: FakeSpec) {
     this.tagName = spec.tag.toUpperCase();
     this.attributes = new Map(Object.entries(spec.attrs ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
     this.styles = new Map(Object.entries(spec.styles ?? {}));
-    this.ownText = spec.text ?? "";
+    this.#ownText = spec.text ?? "";
     this.rect = { ...DEFAULT_FAKE_RECT, ...spec.rect };
     for (const child of spec.children ?? []) {
       const element = new FakeElement(child);
       element.parentElement = this;
       this.children.push(element);
     }
+    const inline = this.attributes.get("style");
+    if (inline !== undefined) for (const [name, value] of declarationsOf(inline)) this.styles.set(name, value);
   }
 
   get id(): string {
     return this.attributes.get("id") ?? "";
   }
 
+  get ownText(): string {
+    return this.#ownText;
+  }
+
   get textContent(): string {
-    return `${this.ownText}${this.children.map((child) => child.textContent).join("")}`;
+    return `${this.#ownText}${this.children.map((child) => child.textContent).join("")}`;
+  }
+
+  set textContent(value: string) {
+    this.#ownText = value;
+    for (const child of this.children) child.parentElement = null;
+    this.children.length = 0;
   }
 
   getAttribute(name: string): string | null {
     return this.attributes.get(name.toLowerCase()) ?? null;
+  }
+
+  getAttributeNames(): string[] {
+    return [...this.attributes.keys()];
+  }
+
+  setAttribute(name: string, value: string): void {
+    const key = name.toLowerCase();
+    this.attributes.set(key, String(value));
+    if (key !== "style") return;
+    this.styles.clear();
+    for (const [property, declaration] of declarationsOf(String(value))) this.styles.set(property, declaration);
+  }
+
+  removeAttribute(name: string): void {
+    const key = name.toLowerCase();
+    this.attributes.delete(key);
+    if (key === "style") this.styles.clear();
   }
 
   getBoundingClientRect(): FakeRect {
