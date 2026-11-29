@@ -6,6 +6,7 @@ import { INTERIOR_CHANNEL, INTERIOR_VERSION, type InteriorHitTest } from "../pac
 import { interiorBridgeBody as apiBridgeBody } from "../apps/api/src/viewer/interior-bridge-script.ts";
 import {
   INTERIOR_COMING_SOON,
+  INTERIOR_ELEMENT_PROPERTIES,
   INTERIOR_HOVER_INTERVAL_MS,
   INTERIOR_QUICK_ACTIONS,
   interiorBridgeReplyOf,
@@ -14,6 +15,7 @@ import {
   interiorHoverDue,
   interiorOverlayOf,
   interiorPanelTargetOf,
+  interiorPatchRequestOf,
   interiorPointOf,
   interiorRequestIdOf,
   interiorRequestKindOf,
@@ -84,7 +86,8 @@ test("request ids carry the intent and stay under the protocol limit", () => {
   assert.equal(interiorRequestKindOf("hover:3"), "hover");
   assert.equal(interiorRequestKindOf("select:0"), "select");
   assert.equal(interiorRequestKindOf("3"), null);
-  assert.equal(interiorRequestKindOf("snapshot:1"), null);
+  assert.equal(interiorRequestKindOf("snapshot:1"), "snapshot");
+  assert.equal(interiorRequestKindOf("patch:9"), "patch");
 });
 
 test("a hit reply from the artboard bridge is accepted only for this nonce and frame", () => {
@@ -127,12 +130,82 @@ test("a malformed or unexpected reply never reaches the canvas state", () => {
     hit: { id: "0/1", ancestors: ["0"], tag: "h1", box: { x: 0, y: 0, width: -2, height: 4 } },
   });
   assert.equal(interiorBridgeReplyOf(negative, context), null);
-  const unknown = envelope({ type: "artboard:snapshot:result", requestId: "hover:1", snapshot: {} });
+  const unknown = envelope({ type: "artboard:snapshot:result", requestId: "snapshot:1", snapshot: {} });
   assert.equal(interiorBridgeReplyOf(unknown, context), null);
   assert.equal(interiorBridgeReplyOf("hit", context), null);
   assert.equal(interiorBridgeReplyOf(null, context), null);
-  const error = envelope({ type: "artboard:error", requestId: "hover:1", reason: "unsupported" });
+  const error = envelope({ type: "artboard:error", requestId: "patch:1", reason: "conflict" });
   assert.equal(interiorBridgeReplyOf(error, context), null);
+});
+
+test("a snapshot, a patch result and a refusal reach the editor through the same guard", () => {
+  const frame = {};
+  const context = { nonce, source: frame, frame };
+  const snapshot = {
+    root: {
+      id: "0",
+      tag: "html",
+      role: "row",
+      box: { x: 0, y: 0, width: 10, height: 10 },
+      text: "",
+      styles: {},
+      inline: "",
+      children: [],
+    },
+    digest: "0123456789abcdef",
+    nodes: 1,
+    depth: 1,
+    bytes: 32,
+    truncated: false,
+    truncation: [],
+  };
+  assert.deepEqual(
+    interiorBridgeReplyOf(envelope({ type: "artboard:snapshot:result", requestId: "snapshot:4", snapshot }), context),
+    { kind: "snapshot", requestId: "snapshot:4", snapshot },
+  );
+  assert.equal(
+    interiorBridgeReplyOf(
+      envelope({ type: "artboard:snapshot:result", requestId: "snapshot:4", snapshot: {} }),
+      context,
+    ),
+    null,
+  );
+  const patch = envelope({
+    type: "artboard:patch:result",
+    requestId: "patch:5",
+    nodeId: "0/1",
+    digest: "fedcba9876543210",
+    changed: true,
+  });
+  assert.deepEqual(interiorBridgeReplyOf(patch, context), {
+    kind: "patch",
+    requestId: "patch:5",
+    nodeId: "0/1",
+    digest: "fedcba9876543210",
+    changed: true,
+  });
+  assert.equal(interiorBridgeReplyOf({ ...patch, changed: "yes" }, context), null);
+  assert.deepEqual(
+    interiorBridgeReplyOf(envelope({ type: "artboard:error", requestId: "patch:5", reason: "stale" }), context),
+    { kind: "error", requestId: "patch:5", reason: "stale" },
+  );
+});
+
+test("a patch request leaves the editor only when the domain DSL accepts it", () => {
+  assert.deepEqual(
+    interiorPatchRequestOf("0/1", "0123456789abcdef", [{ kind: "inline-style", name: "gap", value: "8px" }]),
+    {
+      nodeId: "0/1",
+      digest: "0123456789abcdef",
+      ops: [{ kind: "inline-style", name: "gap", value: "8px" }],
+    },
+  );
+  assert.equal(interiorPatchRequestOf("0/1", "nope", [{ kind: "text", value: "x" }]), null);
+  assert.equal(interiorPatchRequestOf("0/1", "0123456789abcdef", []), null);
+  assert.equal(
+    interiorPatchRequestOf("0/1", "0123456789abcdef", [{ kind: "inline-style", name: "position", value: "fixed" }]),
+    null,
+  );
 });
 
 test("the outline and the corner handles land on the element box in canvas coordinates", () => {
@@ -223,12 +296,12 @@ test("the quick bar exposes the seven reading actions in order", () => {
   assert.equal(new Set(INTERIOR_QUICK_ACTIONS.map((action) => action.id)).size, 7);
 });
 
-test("properties targets the artboard panel while element sections announce their coming soon state", () => {
+test("properties opens the element properties section while the rest announce their coming soon state", () => {
   assert.equal(interiorPanelTargetOf(null), null);
   assert.deepEqual(interiorPanelTargetOf("properties"), {
     action: "properties",
-    label: "Properties",
-    section: "frame",
+    label: "Element properties",
+    section: "element",
     comingSoon: false,
   });
   for (const action of ["fill", "border", "radius", "spacing", "lock", "comment"] as const) {
@@ -237,4 +310,5 @@ test("properties targets the artboard panel while element sections announce thei
     assert.equal(target?.comingSoon, true);
   }
   assert.equal(INTERIOR_COMING_SOON, "Element internals — coming soon");
+  assert.equal(INTERIOR_ELEMENT_PROPERTIES, "Element properties");
 });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { createMessageBudget, encodeCommand, parseBridgeMessage } from "@artiflow/domain/html-bridge";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
@@ -52,6 +52,7 @@ import {
   type InteriorBridgeReply,
   type InteriorQuickAction,
 } from "./interior-selection.ts";
+import { interiorComingSoonPanelOf } from "./interior-properties.ts";
 
 const ALIGN_OPTIONS = ["left", "center", "right"] as const satisfies readonly TextAlign[];
 
@@ -106,15 +107,27 @@ export function ArtboardCard({
         source: event.source,
         frame: frameRef.current?.contentWindow ?? null,
       });
-      if (reply === null || reply.kind !== "hit") return;
+      if (reply === null || reply.kind === "ready") return;
       replyRef.current?.(reply);
     };
-    const handler = {
-      hitTest: (requestId: string, point: { readonly x: number; readonly y: number }) => {
-        frameRef.current?.contentWindow?.postMessage(
-          encodeInteriorCommand({ type: "artboard:hit-test", requestId, x: point.x, y: point.y }, nonce),
-          "*",
-        );
+    const post = (command: Parameters<typeof encodeInteriorCommand>[0]) => {
+      frameRef.current?.contentWindow?.postMessage(encodeInteriorCommand(command, nonce), "*");
+    };
+    const handler: InteriorBridgeChannel = {
+      hitTest: (requestId, point) => {
+        post({ type: "artboard:hit-test", requestId, x: point.x, y: point.y });
+      },
+      snapshot: (requestId) => {
+        post({ type: "artboard:snapshot", requestId });
+      },
+      patch: (requestId, request) => {
+        post({
+          type: "artboard:patch",
+          requestId,
+          nodeId: request.nodeId,
+          digest: request.digest,
+          ops: request.ops,
+        });
       },
     };
     channel.current = handler;
@@ -493,6 +506,7 @@ export function ArtboardOverrideEditor({
   onRemove,
   onVariant,
   onEndEdit,
+  children,
 }: {
   designId: string;
   frame: SceneFrame;
@@ -504,15 +518,17 @@ export function ArtboardOverrideEditor({
   onRemove: (key: string) => void;
   onVariant: (variant: SceneVariantId | null) => void;
   onEndEdit: () => void;
+  children?: ReactNode;
 }) {
   const [selector, setSelector] = useState("");
   const [hint, setHint] = useState("");
   const [picking, setPicking] = useState(false);
-  const interiorPanel = useRef<HTMLDivElement | null>(null);
+  const interiorSection = useRef<HTMLDivElement | null>(null);
   const interiorTarget = interiorPanelTargetOf(interiorAction ?? null);
+  const interiorPanel = interiorComingSoonPanelOf(interiorTarget);
   useEffect(() => {
     if (interiorAction === undefined || interiorAction === null) return;
-    const node = interiorPanel.current;
+    const node = interiorSection.current;
     if (node === null) return;
     if (typeof node.scrollIntoView === "function") node.scrollIntoView({ block: "nearest" });
     node.focus({ preventScroll: true });
@@ -545,10 +561,10 @@ export function ArtboardOverrideEditor({
       }}
     >
       <h2 className="caps mb-3">Artboard edits</h2>
-      {interiorTarget === null ? null : (
+      {interiorPanel === null || interiorTarget === null ? null : (
         <div
           key={interiorTarget.action}
-          ref={interiorPanel}
+          ref={interiorSection}
           className="canvas-interior-panel"
           data-interior-section={interiorTarget.section}
           data-interior-action={interiorTarget.action}
@@ -656,6 +672,7 @@ export function ArtboardOverrideEditor({
       {picking ? (
         <ArtboardPickDialog designId={designId} frameId={frame.id} onPick={add} onClose={() => setPicking(false)} />
       ) : null}
+      {children}
     </aside>
   );
 }

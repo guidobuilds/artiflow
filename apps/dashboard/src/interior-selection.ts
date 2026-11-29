@@ -1,9 +1,16 @@
 import { interiorBridgeScript } from "@artiflow/domain/interior-bridge";
 import {
+  interiorPatchFailureOf,
+  type InteriorPatchOp,
+  type InteriorPatchRequest,
+} from "@artiflow/domain/interior-edit";
+import {
   INTERIOR_CHANNEL,
   INTERIOR_VERSION,
   interiorReplyIsValid,
+  type InteriorFailure,
   type InteriorHitTest,
+  type InteriorSnapshot,
 } from "@artiflow/domain/interior-protocol";
 
 export const INTERIOR_HOVER_INTERVAL_MS = 24;
@@ -11,6 +18,8 @@ export const INTERIOR_HANDLE_SCREEN_PX = 7;
 export const INTERIOR_QUICK_BAR_GAP_SCREEN_PX = 8;
 export const INTERIOR_QUICK_BAR_ROOM_SCREEN_PX = 44;
 export const INTERIOR_COMING_SOON = "Element internals — coming soon";
+export const INTERIOR_ELEMENT_PROPERTIES = "Element properties";
+export const INTERIOR_PROPERTIES_STALE = "The artboard changed on its own; the fields were reloaded from it.";
 
 export type InteriorPoint = { readonly x: number; readonly y: number };
 
@@ -42,7 +51,7 @@ export type InteriorSelection = {
   readonly hit: InteriorHitTest;
 };
 
-export type InteriorRequestKind = "hover" | "select";
+export type InteriorRequestKind = "hover" | "select" | "snapshot" | "patch";
 
 export type InteriorCorner = "nw" | "ne" | "sw" | "se";
 
@@ -79,12 +88,23 @@ export type InteriorOverlay = {
 
 export type InteriorBridgeReply =
   | { readonly kind: "ready" }
-  | { readonly kind: "hit"; readonly requestId: string; readonly hit: InteriorHitTest | null };
+  | { readonly kind: "hit"; readonly requestId: string; readonly hit: InteriorHitTest | null }
+  | { readonly kind: "snapshot"; readonly requestId: string; readonly snapshot: InteriorSnapshot }
+  | {
+      readonly kind: "patch";
+      readonly requestId: string;
+      readonly nodeId: string;
+      readonly digest: string;
+      readonly changed: boolean;
+    }
+  | { readonly kind: "error"; readonly requestId: string; readonly reason: InteriorFailure };
 
 export type InteriorReplyContext = { readonly nonce: string; readonly source: unknown; readonly frame: unknown };
 
 export type InteriorBridgeChannel = {
   readonly hitTest: (requestId: string, point: InteriorPoint) => void;
+  readonly snapshot: (requestId: string) => void;
+  readonly patch: (requestId: string, request: InteriorPatchRequest) => void;
 };
 
 export const INTERIOR_QUICK_ACTIONS: readonly InteriorQuickActionSpec[] = [
@@ -122,8 +142,9 @@ export const interiorRequestIdOf = (kind: InteriorRequestKind, seq: number): str
   `${kind}:${Math.max(0, Math.trunc(seq))}`;
 
 export const interiorRequestKindOf = (requestId: string): InteriorRequestKind | null => {
-  if (requestId.startsWith("hover:")) return "hover";
-  if (requestId.startsWith("select:")) return "select";
+  for (const kind of ["hover", "select", "snapshot", "patch"] as const) {
+    if (requestId.startsWith(`${kind}:`)) return kind;
+  }
   return null;
 };
 
@@ -134,11 +155,34 @@ export const interiorBridgeReplyOf = (raw: unknown, context: InteriorReplyContex
   if (record.nonce !== context.nonce) return null;
   if (context.source !== context.frame) return null;
   if (!interiorReplyIsValid(record)) return null;
+  const requestId = record.requestId as string;
   if (record.type === "artboard:ready") return { kind: "ready" };
+  if (record.type === "artboard:snapshot:result") {
+    return { kind: "snapshot", requestId, snapshot: record.snapshot as InteriorSnapshot };
+  }
+  if (record.type === "artboard:patch:result") {
+    return {
+      kind: "patch",
+      requestId,
+      nodeId: record.nodeId as string,
+      digest: record.digest as string,
+      changed: record.changed === true,
+    };
+  }
+  if (record.type === "artboard:error") {
+    return { kind: "error", requestId, reason: record.reason as InteriorFailure };
+  }
   if (record.type !== "artboard:hit-test:result") return null;
   const hit = record.hit;
-  return { kind: "hit", requestId: record.requestId as string, hit: hit === null ? null : (hit as InteriorHitTest) };
+  return { kind: "hit", requestId, hit: hit === null ? null : (hit as InteriorHitTest) };
 };
+
+export const interiorPatchRequestOf = (
+  nodeId: string,
+  digest: string,
+  ops: readonly InteriorPatchOp[],
+): InteriorPatchRequest | null =>
+  interiorPatchFailureOf({ nodeId, digest, ops }) === null ? { nodeId, digest, ops } : null;
 
 export const interiorEditingIn = (view: InteriorView, interaction: { readonly frameId: string } | null): boolean =>
   view.frameId !== null && (interaction === null || interaction.frameId !== view.frameId);
@@ -154,7 +198,7 @@ export const interiorPanelTargetOf = (action: InteriorQuickAction | null): Inter
   const spec = INTERIOR_QUICK_ACTIONS.find((entry) => entry.id === action);
   if (spec === undefined) return null;
   if (action === "properties") {
-    return { action, label: spec.label, section: "frame", comingSoon: false };
+    return { action, label: INTERIOR_ELEMENT_PROPERTIES, section: "element", comingSoon: false };
   }
   return { action, label: spec.label, section: "element", comingSoon: true };
 };

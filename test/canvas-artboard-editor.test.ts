@@ -148,8 +148,19 @@ test("the live artboard carries the interior bridge and only answers for its own
   assert.match(card, /srcDoc=\{srcDoc\}/, "the iframe renders the composed document");
   assert.match(
     card,
-    /encodeInteriorCommand\(\{ type: "artboard:hit-test", requestId, x: point\.x, y: point\.y \}, nonce\)/,
+    /post\(\{ type: "artboard:hit-test", requestId, x: point\.x, y: point\.y \}\)/,
     "the card asks for a hit-test through the typed protocol",
+  );
+  assert.match(
+    card,
+    /encodeInteriorCommand\(command, nonce\)/,
+    "every interior message is sealed with the frame nonce",
+  );
+  assert.match(card, /post\(\{ type: "artboard:snapshot", requestId \}\)/, "the card can ask for the tree again");
+  assert.match(
+    card,
+    /type: "artboard:patch",\s*requestId,\s*nodeId: request\.nodeId,\s*digest: request\.digest,\s*ops: request\.ops,/,
+    "the card forwards a patch with the node, the digest and the operations",
   );
   assert.match(card, /interiorBridgeReplyOf\(event\.data, \{/, "every message is validated before it is used");
   assert.match(
