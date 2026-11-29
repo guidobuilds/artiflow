@@ -9,7 +9,6 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Icon, IconAction } from "@/components/ui/icon.tsx";
-import { Kbd } from "@/components/ui/kbd.tsx";
 import { Logo } from "@/components/ui/logo.tsx";
 import { Menu, MenuHead, MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
@@ -97,6 +96,7 @@ import type { InteriorTextFormat } from "@artiflow/domain/interior-text";
 import { sceneViewHref } from "@artiflow/domain/scene-link";
 import { InteriorLayers } from "./interior-layers.ts";
 import { PagesPanel } from "./chrome/PagesPanel.tsx";
+import { UtilityDock, type CanvasUtility } from "./chrome/UtilityDock.tsx";
 import { ArtboardHeader } from "./stage/ArtboardHeader.tsx";
 import { ElementBar } from "./stage/ElementBar.tsx";
 import { InteriorProperties, interiorPropertiesNodeOf, type InteriorExportRequest } from "./interior-properties.ts";
@@ -330,8 +330,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const [interiorText, setInteriorText] = useState<InteriorTextEdit | null>(null);
   const [guidesVisible, setGuidesVisible] = useState(false);
   const [activePage, setActivePage] = useState<string | null>(null);
-  const [helpOpen, setHelpOpen] = useState(false);
-  const [systemOpen, setSystemOpen] = useState(false);
+  const [utility, setUtility] = useState<CanvasUtility | null>(null);
   const [panel, setPanel] = useState<"share" | "delete" | null>(null);
   const client = useQueryClient();
   const detail = useQuery({
@@ -808,7 +807,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     if (element === null) return;
     const onWheel = (event: WheelEvent) => {
       if (!hasSurface) return;
-      if (event.target instanceof Element && event.target.closest(".canvas-pages-panel, .canvas-shortcuts")) return;
+      if (event.target instanceof Element && event.target.closest(".canvas-pages-panel, .canvas-dock")) return;
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
         const bounds = element.getBoundingClientRect();
@@ -1070,7 +1069,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
       }
       if (event.key === "?") {
         event.preventDefault();
-        setHelpOpen((open) => !open);
+        setUtility((open) => (open === "shortcuts" ? null : "shortcuts"));
         return;
       }
       const delta =
@@ -1121,8 +1120,6 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     setSelected([]);
     setArtboardSelected(null);
   }, [endTextEdit]);
-  useDismissLayer(helpOpen, () => setHelpOpen(false), DISMISS_LEVEL.panel);
-  useDismissLayer(systemOpen, () => setSystemOpen(false), DISMISS_LEVEL.panel);
   useDismissLayer(interiorAction !== null, () => setInteriorAction(null), DISMISS_LEVEL.panel);
   useDismissLayer(interiorText !== null, stopInteriorText, DISMISS_LEVEL.textEdit);
   useDismissLayer(interaction !== null, () => setInteraction(null), DISMISS_LEVEL.interaction);
@@ -1865,14 +1862,6 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                 : `Published · v${revisionNumber}`}
           </span>
         )}
-        <button
-          type="button"
-          className="canvas-topbar-share"
-          aria-expanded={systemOpen}
-          onClick={() => setSystemOpen((open) => !open)}
-        >
-          Design system
-        </button>
         {owned ? (
           <button type="button" className="canvas-topbar-share" onClick={() => setPanel("share")}>
             Share
@@ -2225,69 +2214,16 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
             <IconAction icon="plus" label="Zoom in" onClick={() => zoomAt(viewport.w / 2, viewport.h / 2, 1.25)} />
             <IconAction icon="max" label="Fit surface" aria-pressed={fitted} onClick={() => setFitted(true)} />
           </div>
-          {helpOpen ? <ShortcutsPanel onClose={() => setHelpOpen(false)} /> : null}
-          {systemOpen ? (
-            <DesignSystemPanel
-              scene={scene}
-              frame={frame}
-              disabled={readOnly}
-              onChange={commitOverrides}
-              onClose={() => setSystemOpen(false)}
-            />
-          ) : null}
-          <div className="canvas-guides-menu">
-            <Menu
-              label="Alignment guides"
-              trigger={
-                <button type="button" className="canvas-help canvas-guides-button" aria-label="Alignment guides">
-                  <Icon name="grid" className="size-4" />
-                </button>
-              }
-            >
-              <MenuHead>Alignment guides</MenuHead>
-              <MenuItem checked={scene.guides === undefined} disabled={readOnly} onClick={() => chooseGuides("")}>
-                No guides
-              </MenuItem>
-              <MenuItem
-                checked={scene.guides?.kind === "columns"}
-                disabled={readOnly}
-                onClick={() => chooseGuides("columns")}
-              >
-                Columns
-              </MenuItem>
-              <MenuItem
-                checked={scene.guides?.kind === "rows"}
-                disabled={readOnly}
-                onClick={() => chooseGuides("rows")}
-              >
-                Rows
-              </MenuItem>
-              <MenuItem
-                checked={scene.guides?.kind === "grid"}
-                disabled={readOnly}
-                onClick={() => chooseGuides("grid")}
-              >
-                Grid
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem
-                checked={guidesVisible}
-                disabled={scene.guides === undefined}
-                onClick={() => setGuidesVisible((visible) => !visible)}
-              >
-                Show guides
-              </MenuItem>
-            </Menu>
-          </div>
-          <button
-            type="button"
-            className="canvas-help"
-            aria-label="Keyboard shortcuts"
-            aria-expanded={helpOpen}
-            onClick={() => setHelpOpen((open) => !open)}
-          >
-            ?
-          </button>
+          <UtilityDock
+            open={utility}
+            onOpen={setUtility}
+            guidesKind={scene.guides?.kind ?? null}
+            guidesVisible={guidesVisible}
+            readOnly={readOnly}
+            onChooseGuides={chooseGuides}
+            onToggleGuides={() => setGuidesVisible((visible) => !visible)}
+            system={<DesignSystemPanel scene={scene} frame={frame} disabled={readOnly} onChange={commitOverrides} />}
+          />
         </div>
         {!inspectorShown ? null : selectedNode?.type === "text" ? (
           <TextInspector
@@ -2358,58 +2294,6 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
           onClose={() => setPanel(null)}
         />
       ) : null}
-    </section>
-  );
-}
-
-const SHORTCUTS: { group: string; rows: [string, string][] }[] = [
-  {
-    group: "Edit",
-    rows: [
-      ["Undo", "Ctrl/⌘ Z"],
-      ["Redo", "Ctrl/⌘ ⇧ Z"],
-      ["Delete selection", "Del / ⌫"],
-      ["Deselect", "Esc"],
-      ["Move layer up / down", "Alt ↑ / Alt ↓"],
-      ["Add to selection", "⇧ Click"],
-    ],
-  },
-  {
-    group: "Navigate",
-    rows: [
-      ["Previous / next frame", "← / →"],
-      ["Previous / next frame", "PgUp / PgDn"],
-      ["Pan", "Wheel · ⇧ Wheel"],
-      ["Pan by dragging", "Space + drag"],
-      ["Pan by dragging", "Middle button"],
-      ["Zoom", "Ctrl/⌘ + Wheel"],
-      ["Show shortcuts", "?"],
-    ],
-  },
-];
-
-function ShortcutsPanel({ onClose }: { onClose: () => void }) {
-  return (
-    <section role="dialog" aria-label="Keyboard shortcuts" className="canvas-shortcuts">
-      <div className="canvas-shortcuts-head">
-        <h2>Keyboard shortcuts</h2>
-        <IconAction icon="x" label="Close shortcuts" onClick={onClose} />
-      </div>
-      {SHORTCUTS.map((section) => (
-        <div key={section.group} className="canvas-shortcuts-group">
-          <h3 className="caps">{section.group}</h3>
-          <dl>
-            {section.rows.map(([label, keys]) => (
-              <div key={`${label}-${keys}`}>
-                <dt>{label}</dt>
-                <dd>
-                  <Kbd>{keys}</Kbd>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      ))}
     </section>
   );
 }

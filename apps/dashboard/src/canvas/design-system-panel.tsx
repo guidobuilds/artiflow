@@ -334,13 +334,11 @@ export function DesignSystemPanel({
   frame,
   disabled,
   onChange,
-  onClose,
 }: {
   scene: Scene;
   frame: SceneFrame | null;
   disabled: boolean;
   onChange: (scene: Scene) => void;
-  onClose: () => void;
 }) {
   const tokens = designTokensOf(scene.system);
   const components = designComponentsOf(scene.system);
@@ -397,13 +395,7 @@ export function DesignSystemPanel({
   };
 
   return (
-    <section role="dialog" aria-label="Design system" className="canvas-system">
-      <div className="canvas-shortcuts-head">
-        <h2 className="caps">Design system</h2>
-        <button type="button" className="canvas-system-remove" aria-label="Close the design system" onClick={onClose}>
-          <Icon name="x" className="size-3.5" />
-        </button>
-      </div>
+    <div className="canvas-system">
       {scene.system === undefined ? (
         <div className="canvas-system-empty">
           <p>This design starts from nothing: no shared tokens and no components.</p>
@@ -584,6 +576,6 @@ export function DesignSystemPanel({
           </button>
         </>
       )}
-    </section>
+    </div>
   );
 }
