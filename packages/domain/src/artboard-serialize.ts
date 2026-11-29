@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 
 export const ARTBOARD_MAX_ATTRIBUTE_VALUE = 8192;
 
+const ATTRIBUTE_NAME = /^[A-Za-z_:][-\w:.]*$/;
+
 const VOID_TAGS = new Set([
   "area",
   "base",
@@ -368,10 +370,13 @@ export const decodeArtboardText = (text: string): string =>
     return NAMED_ENTITIES[body.toLowerCase()] ?? match;
   });
 
-export const escapeArtboardAttribute = (value: string, quote: '"' | "'" = '"'): string => {
-  const escaped = value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  return quote === "'" ? escaped.replace(/'/g, "&#39;") : escaped.replace(/"/g, "&quot;");
-};
+export const escapeArtboardAttribute = (value: string): string =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 
 const canonicalText = (raw: string, preformatted: boolean): string => {
   const decoded = decodeArtboardText(raw);
@@ -454,7 +459,7 @@ export type ArtboardChange = {
 export type ArtboardRejection = {
   readonly path: string;
   readonly name: string;
-  readonly reason: "missing-node" | "conflict" | "too-long";
+  readonly reason: "missing-node" | "conflict" | "too-long" | "invalid-name";
 };
 
 export type ArtboardWrite = {
@@ -497,7 +502,37 @@ export const splitStyleDeclarations = (raw: string): string[] => {
   return parts;
 };
 
-const DECLARATION = /^(\s*)([-\w]+)(\s*:\s*)([\s\S]*?)(\s*)$/;
+const isWhitespace = (character: string | undefined): boolean => character !== undefined && /\s/.test(character);
+
+const isDeclarationNameChar = (character: string | undefined): boolean =>
+  character !== undefined && /[-\w]/.test(character);
+
+type DeclarationParts = {
+  readonly lead: string;
+  readonly name: string;
+  readonly separator: string;
+  readonly value: string;
+  readonly trail: string;
+};
+
+const parseDeclaration = (part: string): DeclarationParts | null => {
+  let index = 0;
+  while (isWhitespace(part[index])) index += 1;
+  const lead = part.slice(0, index);
+  const nameStart = index;
+  while (isDeclarationNameChar(part[index])) index += 1;
+  if (index === nameStart) return null;
+  const name = part.slice(nameStart, index);
+  const separatorStart = index;
+  while (isWhitespace(part[index])) index += 1;
+  if (part[index] !== ":") return null;
+  index += 1;
+  while (isWhitespace(part[index])) index += 1;
+  const separator = part.slice(separatorStart, index);
+  const rest = part.slice(index);
+  const value = rest.replace(/\s+$/, "");
+  return { lead, name, separator, value, trail: rest.slice(value.length) };
+};
 
 export const applyStyleDeclarations = (raw: string, declarations: Readonly<Record<string, string | null>>): string => {
   const pending = new Map(Object.entries(declarations).map(([name, value]) => [name.trim().toLowerCase(), value]));
@@ -511,9 +546,10 @@ export const applyStyleDeclarations = (raw: string, declarations: Readonly<Recor
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
     if (part === null || part === undefined) continue;
-    const match = DECLARATION.exec(part);
-    const name = match?.[2]?.toLowerCase();
-    if (match === null || name === undefined || !pending.has(name)) continue;
+    const declaration = parseDeclaration(part);
+    if (declaration === null) continue;
+    const name = declaration.name.toLowerCase();
+    if (!pending.has(name)) continue;
     const value = pending.get(name) ?? null;
     pending.delete(name);
     if (value === null) {
@@ -521,8 +557,8 @@ export const applyStyleDeclarations = (raw: string, declarations: Readonly<Recor
       continue;
     }
     const trimmed = value.trim();
-    if (trimmed === (match[4] ?? "").trim()) continue;
-    parts[index] = `${match[1] ?? ""}${match[2] ?? ""}${match[3] ?? ""}${trimmed}${match[5] ?? ""}`;
+    if (trimmed === declaration.value.trim()) continue;
+    parts[index] = `${declaration.lead}${declaration.name}${declaration.separator}${trimmed}${declaration.trail}`;
   }
   const added = [...pending.entries()]
     .filter(([, value]) => value !== null)
@@ -548,6 +584,10 @@ const planElement = (
   const plans: Plan[] = [];
   const inserts: string[] = [];
   for (const entry of planned) {
+    if (!ATTRIBUTE_NAME.test(entry.name)) {
+      rejected.push({ path: element.path, name: entry.name, reason: "invalid-name" });
+      continue;
+    }
     const existing = artboardAttributeOf(element, entry.name);
     if (entry.value !== null && entry.value.length > ARTBOARD_MAX_ATTRIBUTE_VALUE) {
       rejected.push({ path: element.path, name: entry.name, reason: "too-long" });
@@ -585,7 +625,7 @@ const planElement = (
         : {
             start: existing.valueStart ?? existing.start,
             end: existing.valueEnd ?? existing.end,
-            text: escapeArtboardAttribute(entry.value, existing.quote),
+            text: escapeArtboardAttribute(entry.value),
           };
     plans.push({
       replacement,

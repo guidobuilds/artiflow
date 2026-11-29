@@ -202,6 +202,23 @@ test("edits that target missing nodes or oversized values are rejected, never gu
   ]);
 });
 
+test("an attribute name that could break out of the tag is rejected, never written", () => {
+  const source = fixture("edit.html");
+  const write = serializeArtboardLive(source, [
+    { kind: "attribute", path: "0/0", name: 'title" onload="alert(1)', value: "x" },
+    { kind: "attribute", path: "0/0", name: "data-ok", value: "kept" },
+  ]);
+  assert.equal(write.html.includes("onload"), false, "a crafted name never reaches the markup");
+  assert.deepEqual(
+    write.rejected.map((rejection) => [rejection.name, rejection.reason]),
+    [['title" onload="alert(1)', "invalid-name"]],
+  );
+  assert.deepEqual(
+    write.changes.map((change) => change.attribute),
+    ["data-ok"],
+  );
+});
+
 test("node identity survives reformatting but not a style change", () => {
   const source = fixture("edit.html");
   const reformatted = source.replace(
@@ -274,7 +291,8 @@ test("text decoding and attribute escaping round-trip the entities the fixtures 
   assert.equal(decodeArtboardText("&#169; &#x2014; &nbsp;"), "\u00a9 \u2014 \u00a0");
   assert.equal(decodeArtboardText("&unknown;"), "&unknown;");
   assert.equal(escapeArtboardAttribute('a "b" & <c>'), "a &quot;b&quot; &amp; &lt;c&gt;");
-  assert.equal(escapeArtboardAttribute("a'b", "'"), "a&#39;b");
+  assert.equal(escapeArtboardAttribute("a'b"), "a&#39;b");
+  assert.equal(escapeArtboardAttribute(`a'b "c"`), "a&#39;b &quot;c&quot;", "both quote kinds are escaped");
 });
 
 test("a one mebibyte artboard parses, rewrites and digests within a bounded cost", (context) => {
