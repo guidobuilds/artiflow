@@ -72,7 +72,7 @@ const between = (text: string, start: string, end: string): string => {
   assert.ok(at >= 0 && to > at, missing);
   return text.slice(at, to);
 };
-const historyRegion = () => between(canvasPage(), "export const HISTORY_LIMIT", "\nconst withoutNodes");
+const historyRegion = () => between(canvasPage(), "export const HISTORY_LIMIT", "\ntype TextEdit");
 type HistoryStep = { undo: Scene[]; redo: Scene[]; scene: Scene };
 type HistoryModule = {
   HISTORY_LIMIT: number;
@@ -624,7 +624,7 @@ test("the canvas screen paints the canvas-level nodes at the one origin the surf
     "one answer for both levels",
   );
 
-  const style = between(page, "const nodeStyle =", "\nconst sceneSaver");
+  const style = between(page, "const nodeStyle =", "\n};\n");
   assert.match(
     style,
     /left: node\.x - offset\.x, top: node\.y - offset\.y/,
@@ -1422,6 +1422,11 @@ test("the canvas wheel pans the view by default and zooms only with ctrl or cmd"
     "a plain wheel takes the pan path with its own deltaX, deltaY and shift",
   );
   assert.match(panBranch, /setFitted\(false\);/, "the first wheel leaves the fitted view so the pan sticks");
+  assert.match(
+    panBranch,
+    /setZoom\(scale\);\s*setFitted\(false\);/,
+    "leaving the fitted view keeps the zoom on screen",
+  );
   assert.match(panBranch, /setPan\(/, "the pan branch writes the shared pan state");
   assert.match(panBranch, /view\.x \+ moved\.x/, "the pan is relative to where the view already is");
   assert.equal(
@@ -1737,7 +1742,7 @@ test("the canvas editor keeps one history entry per document gesture and one bur
     "sending the selection to back is one history entry",
   );
 
-  const endDrag = between(page, "const endDrag =", "\n  const layerDropIndex =");
+  const endDrag = between(page, "const endDrag =", "\n  };\n");
   assert.match(endDrag, /if \(!nodeDragged\.current\) return;/, "a press that never moved is no entry");
   assert.match(
     endDrag,
@@ -1791,8 +1796,10 @@ test("the canvas editor keeps one history entry per document gesture and one bur
   );
 
   const reload = between(page, "const reload = async", "\n  const retry =");
-  assert.match(reload, /undoStack\.current = \[\];/, "replacing the document forgets what was undone");
-  assert.match(reload, /redoStack\.current = \[\];/, "replacing the document forgets what was redone");
+  assert.match(reload, /forgetHistory\(\);/, "replacing the document forgets the history");
+  const forget = between(page, "const forgetHistory = () => {", "\n  };");
+  assert.match(forget, /undoStack\.current = \[\];/, "replacing the document forgets what was undone");
+  assert.match(forget, /redoStack\.current = \[\];/, "replacing the document forgets what was redone");
 });
 
 test("ctrl or cmd with z undoes and with shift redoes, on the one scene writer every edit uses", () => {
@@ -1825,7 +1832,7 @@ test("ctrl or cmd with z undoes and with shift redoes, on the one scene writer e
   assert.match(undo, /if \(readOnly\) return;/, "a read-only canvas never walks its history");
   assert.doesNotMatch(undo, /saveScene\(/, "undo never reaches around the funnel to the server");
 
-  const redo = between(page, "const redo = useCallback(", "\n  const toggle =");
+  const redo = between(page, "const redo = useCallback(", "\n  const forgetHistory =");
   assert.match(redo, /redoHistory\(undoStack\.current, redoStack\.current,/, "redo asks the pure step for the scene");
   assert.match(redo, /update\(step\.scene\);/, "redo writes through the same funnel as every other edit");
   assert.match(redo, /if \(readOnly\) return;/, "a read-only canvas never walks its history");
@@ -1850,7 +1857,7 @@ test("selection, pan and zoom never enter the history", () => {
   const pan = between(page, "const onPanMove =", "\n  const endPan =");
   const marquee = between(page, "const onMarqueeMove =", "\n  const endMarquee =");
   const wheel = between(page, "const onWheel = (event: WheelEvent) => {", 'element.addEventListener("wheel"');
-  const toggle = between(page, "const toggle =", "\n  const add =");
+  const toggle = between(page, "const toggle = (id: string)", "\n  const add =");
   const showFrame = between(page, "const showFrame =", "\n  const stepFrame =");
   for (const [label, handler] of [
     ["a pan", pan],
@@ -2237,7 +2244,6 @@ test("the artboard keeps the canvas gestures and adds the interior selection on 
     "only the active artboard card owns the bridge channel",
   );
   assert.match(page, /onInteriorReply=\{onInteriorReply\}/, "the card hands the hit-test replies back");
-  assert.match(page, /interiorAction=\{interiorAction\}/, "the inspector opens on the chosen section");
 });
 
 test("closing the inspector only lasts while the same thing stays selected", () => {
@@ -2258,6 +2264,10 @@ test("the bottom pill no longer carries a disabled delete", () => {
 
 test("the keyboard deletes and duplicates the selected artboard element", () => {
   const page = canvasPage();
-  assert.match(page, /interiorStructureRef\.current\("duplicate"\)/);
+  assert.match(
+    between(page, "if (event.metaKey || event.ctrlKey) {", "const target = event.target;"),
+    /event\.key\.toLowerCase\(\) === "d"[\s\S]*interiorStructureRef\.current\("duplicate"\)/,
+    "cmd or ctrl with d duplicates inside the modifier branch, which returns before any later check",
+  );
   assert.match(page, /interiorStructureRef\.current\("remove"\)/);
 });

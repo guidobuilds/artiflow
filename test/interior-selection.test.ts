@@ -8,14 +8,12 @@ import { interiorTextEmptyStateOf } from "../packages/domain/src/interior-text.t
 import {
   INTERIOR_ELEMENT_PROPERTIES,
   INTERIOR_HOVER_INTERVAL_MS,
-  INTERIOR_QUICK_ACTIONS,
   interiorBridgeReplyOf,
   interiorHitSelectsArtboard,
   interiorDocumentOf,
   interiorEditingIn,
   interiorHoverDue,
   interiorOverlayOf,
-  interiorPanelTargetOf,
   interiorPatchRequestOf,
   interiorPointOf,
   interiorRequestIdOf,
@@ -295,24 +293,7 @@ test("switching page or frame drops the interior selection", () => {
   assert.equal(interiorSelectionHeldOn(null, { frameId: "frame-1", pageId: "page-1" }), null);
 });
 
-test("the quick bar offers only the actions that work, in order", () => {
-  assert.deepEqual(
-    INTERIOR_QUICK_ACTIONS.map((action) => action.label),
-    ["Fill", "Border", "Radius", "Properties"],
-  );
-  assert.equal(new Set(INTERIOR_QUICK_ACTIONS.map((action) => action.id)).size, 4);
-});
-
-test("properties opens the element properties section and every action maps to a real section", () => {
-  assert.equal(interiorPanelTargetOf(null), null);
-  assert.deepEqual(interiorPanelTargetOf("properties"), {
-    action: "properties",
-    label: "Element properties",
-    section: "element",
-  });
-  for (const action of ["fill", "border", "radius"] as const) {
-    assert.equal(interiorPanelTargetOf(action)?.section, "element");
-  }
+test("the element properties section keeps its heading", () => {
   assert.equal(INTERIOR_ELEMENT_PROPERTIES, "Element properties");
 });
 

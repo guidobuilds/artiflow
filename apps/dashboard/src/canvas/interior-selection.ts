@@ -81,26 +81,12 @@ export type InteriorRequestKind = "hover" | "select" | "snapshot" | "patch" | "i
 
 export type InteriorCorner = "nw" | "ne" | "sw" | "se";
 
-export type InteriorQuickAction = "fill" | "border" | "radius" | "properties";
-
 export type InteriorQuickActionIcon = "rect" | "frame" | "grid" | "sort" | "text" | "link" | "layers";
 
 export type InteriorInsertAction = {
   readonly id: InteriorInsertKind;
   readonly label: string;
   readonly icon: InteriorQuickActionIcon;
-};
-
-export type InteriorQuickActionSpec = {
-  readonly id: InteriorQuickAction;
-  readonly label: string;
-  readonly icon: InteriorQuickActionIcon;
-};
-
-export type InteriorPanelTarget = {
-  readonly action: InteriorQuickAction;
-  readonly label: string;
-  readonly section: "frame" | "element";
 };
 
 export type InteriorOverlayHandle = { readonly corner: InteriorCorner; readonly rect: InteriorRect };
@@ -188,13 +174,6 @@ export type InteriorBridgeChannel = {
   readonly format: (requestId: string, format: InteriorTextFormat) => void;
   readonly focus: () => void;
 };
-
-export const INTERIOR_QUICK_ACTIONS: readonly InteriorQuickActionSpec[] = [
-  { id: "fill", label: "Fill", icon: "rect" },
-  { id: "border", label: "Border", icon: "frame" },
-  { id: "radius", label: "Radius", icon: "grid" },
-  { id: "properties", label: "Properties", icon: "layers" },
-];
 
 export const INTERIOR_INSERT_ACTIONS: readonly InteriorInsertAction[] = [
   { id: "text", label: "Text", icon: "text" },
@@ -440,14 +419,6 @@ export const interiorSelectionHeldOn = (
 
 export const interiorHitSelectsArtboard = (hit: InteriorHitTest | null): boolean =>
   hit === null || hit.tag.toLowerCase() === "body" || hit.tag.toLowerCase() === "html";
-
-export const interiorPanelTargetOf = (action: InteriorQuickAction | null): InteriorPanelTarget | null => {
-  if (action === null) return null;
-  const spec = INTERIOR_QUICK_ACTIONS.find((entry) => entry.id === action);
-  if (spec === undefined) return null;
-  if (action === "properties") return { action, label: INTERIOR_ELEMENT_PROPERTIES, section: "element" };
-  return { action, label: spec.label, section: "element" };
-};
 
 export const interiorOverlayOf = ({
   box,

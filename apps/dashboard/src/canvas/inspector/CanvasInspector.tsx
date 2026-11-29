@@ -1,0 +1,110 @@
+import type { InteriorEdits } from "../hooks/useInteriorEdits.ts";
+import type { InteriorSession } from "../hooks/useInteriorSession.ts";
+import { InteriorProperties } from "../interior-properties.ts";
+import type { ScenePage, Scene, SceneNode } from "@artiflow/domain/scene";
+import { ArtboardInspector } from "./ArtboardInspector.tsx";
+import { ElementInspector } from "./ElementInspector.tsx";
+import { TextInspector } from "./TextInspector.tsx";
+import { frameIsLocked, updateTextNode } from "../scene-api.ts";
+import { SceneAutosave } from "../scene-autosave.ts";
+
+export function CanvasInspector({
+  inspectorShown,
+  selectedNode,
+  readOnly,
+  trackTextEdit,
+  update,
+  session,
+  scene,
+  endTextEdit,
+  removeSelected,
+  closeInspector,
+  page,
+  pages,
+  toggleFrameLock,
+  assignSelectionToPage,
+  interior,
+  edits,
+}: {
+  inspectorShown: boolean;
+  selectedNode: SceneNode | null;
+  readOnly: boolean;
+  trackTextEdit: () => void;
+  update: (next: Scene) => void;
+  session: React.RefObject<SceneAutosave | null>;
+  scene: Scene;
+  endTextEdit: () => void;
+  removeSelected: () => void;
+  closeInspector: () => void;
+  page: ScenePage | null;
+  pages: ScenePage[];
+  toggleFrameLock: () => void;
+  assignSelectionToPage: (id: string) => void;
+  interior: InteriorSession;
+  edits: InteriorEdits;
+}) {
+  const { interiorAppearanceNode, interiorAppearance, applyInteriorAppearance, interiorPanelNode, runInteriorExport } =
+    edits;
+  const {
+    interiorSnapshot,
+    interiorEditing,
+    interiorPatchPending,
+    interiorPatchRefusal,
+    interiorExport,
+    requestInteriorPatch,
+    artboardFrame,
+  } = interior;
+  return !inspectorShown ? null : selectedNode?.type === "text" ? (
+    <TextInspector
+      node={selectedNode}
+      disabled={readOnly}
+      onChange={(patch) => {
+        trackTextEdit();
+        update(updateTextNode(session.current?.state.scene ?? scene, selectedNode.id, patch));
+      }}
+      onEndEdit={endTextEdit}
+      onRemove={removeSelected}
+      onClose={closeInspector}
+    />
+  ) : interiorAppearanceNode !== null ? (
+    <ElementInspector
+      node={interiorAppearanceNode}
+      disabled={readOnly}
+      interiorAppearance={interiorAppearance}
+      onInteriorAppearance={applyInteriorAppearance}
+      onClose={closeInspector}
+    >
+      {interiorPanelNode === null ? null : (
+        <InteriorProperties
+          node={interiorPanelNode}
+          digest={interiorSnapshot?.digest ?? null}
+          disabled={readOnly || !interiorEditing}
+          pending={interiorPatchPending}
+          refusal={interiorPatchRefusal}
+          exportPending={interiorExport.pending}
+          exportNotice={interiorExport.notice}
+          exportError={interiorExport.error}
+          onPatch={(ops) => requestInteriorPatch(interiorPanelNode.id, ops)}
+          onExport={(request) => void runInteriorExport(request)}
+        />
+      )}
+    </ElementInspector>
+  ) : artboardFrame !== null ? (
+    <ArtboardInspector
+      name={artboardFrame.name}
+      width={artboardFrame.w}
+      height={artboardFrame.h}
+      locked={frameIsLocked(artboardFrame)}
+      pageId={artboardFrame.page ?? page?.id ?? ""}
+      pages={pages}
+      disabled={readOnly}
+      exportPending={interiorExport.pending}
+      exportNotice={interiorExport.notice}
+      exportError={interiorExport.error}
+      onToggleLock={toggleFrameLock}
+      onMoveToPage={assignSelectionToPage}
+      onExport={(exportScale) => void runInteriorExport({ target: "artboard", scale: exportScale })}
+      onClose={closeInspector}
+    />
+  ) : null;
+}

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/utils.ts";
 
-import { interiorColorHexOf, type InteriorAppearanceColorInput } from "../interior-appearance-panel.ts";
+import { interiorColorHexOf, type InteriorAppearanceColorInput } from "../interior-appearance-markup.ts";
 
 export const COLOR_SWATCHES = [
   "#ffffff",

@@ -1762,7 +1762,8 @@ informan al pie con `… N more not shown`, y los motivos de truncamiento del sn
 editor) la sección muestra un placeholder discreto: `Element layers unavailable`.
 
 Piezas: `apps/dashboard/src/canvas/interior-tree.ts` (modelo), `apps/dashboard/src/canvas/interior-layers.ts`
-(sección del panel), `apps/dashboard/src/canvas/CanvasEditorPage.tsx` (estado de selección y montaje).
+(sección del panel), `apps/dashboard/src/canvas/hooks/useInteriorSession.ts` (estado de selección) y
+`apps/dashboard/src/canvas/chrome/LayersPanel.tsx` (montaje).
 
 ### 16.4 Selección visual y barra del elemento
 
@@ -1808,7 +1809,8 @@ anterior.
 Piezas de este corte: `apps/dashboard/src/canvas/interior-selection.ts` (geometría de outline y barra del elemento,
 modos, throttling y validación de respuestas), `packages/domain/src/interior-bridge.ts` (el cuerpo
 del puente que compone el editor), `apps/dashboard/src/canvas/artboard-frame.tsx` (canal por iframe y
-sección del panel) y `apps/dashboard/src/canvas/CanvasEditorPage.tsx` (hover, click, overlay y foco).
+sección del panel), `apps/dashboard/src/canvas/hooks/useInteriorPointer.ts` (hover y click) y
+`apps/dashboard/src/canvas/stage/SelectionOverlay.tsx` (overlay).
 
 ### 16.5 Play e `isInteractive`: la marca, no la puerta
 
@@ -1939,7 +1941,7 @@ válidas y acotadas, que es la entrada que ese corte necesita.
 Piezas: `packages/domain/src/interior-appearance.ts` (lista blanca, patrones, límites, parche,
 lectura, cuerpo del segundo puente), `apps/dashboard/src/canvas/interior-appearance-panel.ts` (secciones,
 reductor y markup del panel), `apps/dashboard/src/canvas/artboard-frame.tsx` (canal `snapshot`/`patch` y
-montaje del panel), `apps/dashboard/src/canvas/CanvasEditorPage.tsx` (selección, pedido de snapshot y
+montaje del panel), `apps/dashboard/src/canvas/hooks/useInteriorSession.ts` (selección, pedido de snapshot y
 reenvío del parche), `apps/dashboard/src/canvas/interior-selection.ts` (composición del documento y
 validación de respuestas).
 
@@ -2011,7 +2013,7 @@ Piezas: `packages/domain/src/interior-insert.ts` (tipos, tabla de piezas, valida
 tercer puente), `apps/dashboard/src/canvas/interior-selection.ts` (acciones, posición por rol, geometría de
 la pill, lectura del snapshot), `apps/dashboard/src/canvas/interior-insert-toolbar.tsx` (la pill),
 `apps/dashboard/src/canvas/artboard-frame.tsx` (canal `insert`),
-`apps/dashboard/src/canvas/CanvasEditorPage.tsx` (ancla, pedido y selección de la pieza nueva).
+`apps/dashboard/src/canvas/hooks/useInteriorEdits.ts` (ancla, pedido y selección de la pieza nueva).
 
 ### 16.8 Export de un PNG por selección
 
@@ -2063,8 +2065,8 @@ el caso de los artboards autocontenidos del producto.
 
 Piezas: `apps/dashboard/src/canvas/artboard-export.ts` (región, recorte, SVG, detección de recursos
 remotos, nombre de archivo y copy), `apps/dashboard/src/canvas/artboard-export-png.ts` (fragmento con
-`DOMParser`, rasterizado con `canvas` y descarga), `apps/dashboard/src/canvas/interior-properties.ts`
-(bloque Export del panel), `apps/dashboard/src/canvas/CanvasEditorPage.tsx` (pedido del HTML del artboard
+`DOMParser`, rasterizado con `canvas` y descarga), `apps/dashboard/src/canvas/interior-export-markup.ts`
+(bloque Export del panel), `apps/dashboard/src/canvas/hooks/useInteriorEdits.ts` (pedido del HTML del artboard
 y estado del export).
 
 ### 16.9 Reordenar elementos internos
@@ -2128,8 +2130,8 @@ Piezas: `packages/domain/src/interior-move.ts` (forma del pedido, matemática de
 y `apps/api/src/viewer/interior-bridge-script.ts` (aplicación en el frame, con paridad byte a byte),
 `apps/dashboard/src/canvas/interior-tree.ts` y `apps/dashboard/src/canvas/interior-layers.ts` (filas
 arrastrables y drop-target), `apps/dashboard/src/canvas/interior-selection.ts` (canal `move` y textos de
-rechazo), `apps/dashboard/src/canvas/artboard-frame.tsx` y `apps/dashboard/src/canvas/CanvasEditorPage.tsx`
-(gesto en el canvas, Alt+↑/↓, aviso y refresco de la selección).
+rechazo), `apps/dashboard/src/canvas/artboard-frame.tsx`, `apps/dashboard/src/canvas/hooks/useStageGestures.ts` (gesto
+en el canvas) y `apps/dashboard/src/canvas/hooks/useCanvasShortcuts.ts` (Alt+↑/↓).
 
 ### 16.10 Escape: una pila de capas
 

@@ -1,0 +1,383 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ArtboardInteraction } from "../artboard-interaction.ts";
+import {
+  interiorEditingIn,
+  interiorInsertedSelectionOf,
+  interiorMoveRefusalOf,
+  interiorMovedSelectionOf,
+  interiorPatchRequestOf,
+  interiorRequestIdOf,
+  interiorHitSelectsArtboard,
+  interiorRequestKindOf,
+  interiorTextSessionIdOf,
+  type InteriorBridgeChannel,
+  type InteriorBridgeReply,
+  type InteriorPoint,
+  type InteriorSelection,
+  type InteriorTextEdit,
+  type InteriorView,
+} from "../interior-selection.ts";
+import type { SceneFrame } from "@artiflow/domain/scene";
+import type { InteriorFailure, InteriorHitTest, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
+import type { InteriorPatchOp } from "@artiflow/domain/interior-edit";
+import type { InteriorStructureOp } from "@artiflow/domain/interior-insert";
+import {
+  interiorDropPlacementOf,
+  interiorMoveTargetOf,
+  interiorNodeAcceptsChildrenOf,
+  interiorNodeOf,
+  type InteriorMoveRequest,
+} from "@artiflow/domain/interior-move";
+
+export function useInteriorSession({
+  interiorKey,
+  frame,
+  artboardView,
+  interaction,
+}: {
+  interiorKey: string | null;
+  frame: SceneFrame | null;
+  artboardView: { frameId: string | null; pageId: string | null };
+  interaction: ArtboardInteraction | null;
+}) {
+  const [interiorSnapshot, setInteriorSnapshot] = useState<InteriorSnapshot | null>(null);
+  const interiorSnapshotRef = useRef<InteriorSnapshot | null>(null);
+  const interiorPatchPendingRef = useRef<string | null>(null);
+  const interiorInsertIdRef = useRef<string | null>(null);
+  const interiorInsertNodeRef = useRef<string | null>(null);
+  const [interiorPatchPending, setInteriorPatchPending] = useState(false);
+  const [interiorInsertPending, setInteriorInsertPending] = useState(false);
+  const [interiorPatchRefusal, setInteriorPatchRefusal] = useState<InteriorFailure | null>(null);
+  const [interiorSelection, setInteriorSelection] = useState<InteriorSelection | null>(null);
+  const [interiorHover, setInteriorHover] = useState<InteriorSelection | null>(null);
+  const [interiorExport, setInteriorExport] = useState<{
+    readonly pending: boolean;
+    readonly notice: string | null;
+    readonly error: string | null;
+  }>({ pending: false, notice: null, error: null });
+  const [interiorText, setInteriorText] = useState<InteriorTextEdit | null>(null);
+  const interiorChannel = useRef<InteriorBridgeChannel | null>(null);
+  const interiorView = useRef<InteriorView>({ frameId: null, pageId: null });
+  const interiorSeq = useRef(0);
+  const interiorStructureRef = useRef<(op: InteriorStructureOp) => void>(() => undefined);
+  const interiorHoverId = useRef<string | null>(null);
+  const interiorHoverAt = useRef<number | null>(null);
+  const interiorPressPoint = useRef<InteriorPoint | null>(null);
+  const interiorEditHit = useRef<string | null>(null);
+  const interiorTextRef = useRef<InteriorTextEdit | null>(null);
+  const interiorMoveDrag = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    unit: number;
+    point: InteriorPoint;
+  } | null>(null);
+  const interiorMoveDragged = useRef(false);
+  const interiorMoveHit = useRef<{ requestId: string; point: InteriorPoint } | null>(null);
+  const interiorMovePending = useRef<string | null>(null);
+  const [interiorMoveOffset, setInteriorMoveOffset] = useState<InteriorPoint | null>(null);
+  const [interiorMoveRefusal, setInteriorMoveRefusal] = useState<string | null>(null);
+  const holdInteriorSnapshot = useCallback((next: InteriorSnapshot | null) => {
+    interiorSnapshotRef.current = next;
+    setInteriorSnapshot(next);
+  }, []);
+  useEffect(() => {
+    holdInteriorSnapshot(null);
+    setInteriorSelection(null);
+    setInteriorPatchRefusal(null);
+  }, [interiorKey, holdInteriorSnapshot]);
+  const artboardFrame = frame !== null && frame.source !== undefined ? frame : null;
+  const interiorEditing = artboardFrame !== null && interiorEditingIn(artboardView, interaction);
+  useEffect(() => {
+    interiorView.current = { frameId: artboardView.frameId, pageId: artboardView.pageId };
+    interiorHoverId.current = null;
+    interiorHoverAt.current = null;
+    interiorPressPoint.current = null;
+    interiorEditHit.current = null;
+    interiorTextRef.current = null;
+    interiorInsertIdRef.current = null;
+    interiorInsertNodeRef.current = null;
+    setInteriorInsertPending(false);
+    setInteriorSelection(null);
+    setInteriorHover(null);
+    setInteriorText(null);
+  }, [artboardView.frameId, artboardView.pageId]);
+  useEffect(() => {
+    interiorHoverId.current = null;
+    interiorHoverAt.current = null;
+    interiorEditHit.current = null;
+    interiorTextRef.current = null;
+    setInteriorHover(null);
+    setInteriorText(null);
+  }, [interaction]);
+  const requestInteriorHit = (kind: "hover" | "select", point: InteriorPoint): string | null => {
+    const channel = interiorChannel.current;
+    if (channel === null) return null;
+    interiorSeq.current += 1;
+    const requestId = interiorRequestIdOf(kind, interiorSeq.current);
+    channel.hitTest(requestId, point);
+    return requestId;
+  };
+  const requestInteriorSnapshot = useCallback(() => {
+    const channel = interiorChannel.current;
+    if (channel === null) return;
+    interiorSeq.current += 1;
+    channel.snapshot(interiorRequestIdOf("snapshot", interiorSeq.current));
+  }, []);
+  const requestInteriorPatch = useCallback(
+    (nodeId: string, ops: readonly InteriorPatchOp[]) => {
+      const channel = interiorChannel.current;
+      const digest = interiorSnapshotRef.current?.digest ?? null;
+      if (channel === null || digest === null) {
+        setInteriorPatchRefusal("stale");
+        requestInteriorSnapshot();
+        return;
+      }
+      const request = interiorPatchRequestOf(nodeId, digest, ops);
+      if (request === null) {
+        setInteriorPatchRefusal("invalid-edit");
+        return;
+      }
+      interiorSeq.current += 1;
+      const requestId = interiorRequestIdOf("patch", interiorSeq.current);
+      interiorPatchPendingRef.current = requestId;
+      setInteriorPatchPending(true);
+      setInteriorPatchRefusal(null);
+      channel.patch(requestId, request);
+    },
+    [requestInteriorSnapshot],
+  );
+  const requestInteriorMove = useCallback((request: InteriorMoveRequest) => {
+    const channel = interiorChannel.current;
+    if (channel === null) return;
+    interiorSeq.current += 1;
+    const requestId = interiorRequestIdOf("move", interiorSeq.current);
+    interiorMovePending.current = requestId;
+    setInteriorMoveRefusal(null);
+    channel.move(requestId, request);
+  }, []);
+  const resolveInteriorDrop = useCallback(
+    (hit: InteriorHitTest | null, point: InteriorPoint) => {
+      const current = interiorSelection;
+      const snapshot = interiorSnapshotRef.current;
+      if (hit === null || current === null) return;
+      if (snapshot === null) {
+        requestInteriorSnapshot();
+        return;
+      }
+      const node = interiorNodeOf(snapshot.root, hit.id);
+      const placement = interiorDropPlacementOf({
+        pointer: point,
+        box: hit.box,
+        container: node === null ? true : interiorNodeAcceptsChildrenOf(node),
+      });
+      const resolved = interiorMoveTargetOf({ snapshot, nodeId: current.hit.id, targetId: hit.id, placement });
+      if (!resolved.ok) {
+        if (resolved.failure === "unchanged" || resolved.failure === "same-node") return;
+        setInteriorMoveRefusal(interiorMoveRefusalOf(resolved.failure));
+        return;
+      }
+      requestInteriorMove(resolved.request);
+    },
+    [interiorSelection, requestInteriorMove, requestInteriorSnapshot],
+  );
+  const beginTextEdit = useCallback((hit: InteriorHitTest) => {
+    const channel = interiorChannel.current;
+    const view = interiorView.current;
+    if (channel === null || view.frameId === null) return;
+    interiorSeq.current += 1;
+    const requestId = interiorTextSessionIdOf(interiorSeq.current);
+    const next: InteriorTextEdit = {
+      frameId: view.frameId,
+      pageId: view.pageId,
+      hit,
+      requestId,
+      state: null,
+      text: "",
+      notice: null,
+    };
+    interiorTextRef.current = next;
+    setInteriorText(next);
+    channel.editText(requestId, { on: true, id: hit.id });
+    channel.focus();
+  }, []);
+  const onInteriorReply = useCallback(
+    (reply: InteriorBridgeReply) => {
+      if (reply.kind === "text-state") {
+        const current = interiorTextRef.current;
+        if (current === null || reply.requestId !== current.requestId) return;
+        if (!reply.state.editing) {
+          interiorTextRef.current = null;
+          setInteriorText(null);
+          return;
+        }
+        const next: InteriorTextEdit = { ...current, state: reply.state, text: reply.state.text, notice: null };
+        interiorTextRef.current = next;
+        setInteriorText(next);
+        return;
+      }
+      if (reply.kind === "text") {
+        const current = interiorTextRef.current;
+        if (current === null || reply.requestId !== current.requestId) return;
+        const next: InteriorTextEdit = { ...current, text: reply.text };
+        interiorTextRef.current = next;
+        setInteriorText(next);
+        return;
+      }
+      if (reply.kind === "format") {
+        const current = interiorTextRef.current;
+        if (current === null || reply.requestId !== current.requestId) return;
+        if (reply.outcome === "applied") return;
+        const notice =
+          reply.outcome === "no-selection"
+            ? "Select the text you want to format first."
+            : reply.outcome === "not-editing"
+              ? "The element left text editing. Double click it again."
+              : "That formatting is not available in this element.";
+        const next: InteriorTextEdit = { ...current, notice };
+        interiorTextRef.current = next;
+        setInteriorText(next);
+        return;
+      }
+      if (reply.kind === "snapshot") {
+        const view = interiorView.current;
+        if (view.frameId === null) return;
+        holdInteriorSnapshot(reply.snapshot);
+        const pending = interiorInsertNodeRef.current;
+        if (pending === null) return;
+        interiorInsertNodeRef.current = null;
+        const selection = interiorInsertedSelectionOf({ snapshot: reply.snapshot, nodeId: pending, view });
+        if (selection !== null) {
+          setInteriorSelection(selection);
+          setInteriorPatchRefusal(null);
+        }
+        return;
+      }
+      if (reply.kind === "structured") {
+        if (interiorInsertIdRef.current !== reply.requestId) return;
+        interiorInsertIdRef.current = null;
+        interiorInsertNodeRef.current = reply.nodeId;
+        setInteriorInsertPending(false);
+        requestInteriorSnapshot();
+        return;
+      }
+      if (reply.kind === "inserted") {
+        if (interiorInsertIdRef.current !== reply.requestId) return;
+        interiorInsertIdRef.current = null;
+        interiorInsertNodeRef.current = reply.nodeId;
+        setInteriorInsertPending(false);
+        requestInteriorSnapshot();
+        return;
+      }
+      if (reply.kind === "move") {
+        if (interiorMovePending.current === reply.requestId) interiorMovePending.current = null;
+        if (!reply.changed) return;
+        setInteriorSelection((current) => interiorMovedSelectionOf(current, reply.nodeId));
+        setInteriorMoveRefusal(null);
+        requestInteriorSnapshot();
+        return;
+      }
+      if (reply.kind === "error") {
+        if (interiorInsertIdRef.current !== reply.requestId) return;
+        interiorInsertIdRef.current = null;
+        interiorInsertNodeRef.current = null;
+        setInteriorInsertPending(false);
+        if (interiorMovePending.current !== reply.requestId) return;
+        interiorMovePending.current = null;
+        setInteriorMoveRefusal(interiorMoveRefusalOf(reply.reason));
+        requestInteriorSnapshot();
+        return;
+      }
+      if (reply.kind !== "hit") return;
+      const kind = interiorRequestKindOf(reply.requestId);
+      const view = interiorView.current;
+      if (view.frameId === null) return;
+      if (kind === "edit") {
+        if (reply.requestId !== interiorEditHit.current) return;
+        interiorEditHit.current = null;
+        if (reply.hit !== null) beginTextEdit(reply.hit);
+        return;
+      }
+      if (kind === "move") {
+        const pending = interiorMoveHit.current;
+        if (pending === null || reply.requestId !== pending.requestId) return;
+        interiorMoveHit.current = null;
+        setInteriorMoveOffset(null);
+        resolveInteriorDrop(reply.hit, pending.point);
+        return;
+      }
+      if (kind === "hover") {
+        if (reply.requestId !== interiorHoverId.current) return;
+        setInteriorHover(reply.hit === null ? null : { frameId: view.frameId, pageId: view.pageId, hit: reply.hit });
+        return;
+      }
+      if (kind !== "select") return;
+      const hit = interiorHitSelectsArtboard(reply.hit) ? null : reply.hit;
+      setInteriorSelection(hit === null ? null : { frameId: view.frameId, pageId: view.pageId, hit });
+      setInteriorPatchRefusal(null);
+      if (hit === null) holdInteriorSnapshot(null);
+      else requestInteriorSnapshot();
+    },
+    [beginTextEdit, holdInteriorSnapshot, requestInteriorSnapshot, resolveInteriorDrop],
+  );
+
+  const stopInteriorText = useCallback(() => {
+    const editingText = interiorTextRef.current;
+    if (editingText === null) return;
+    interiorTextRef.current = null;
+    setInteriorText(null);
+    interiorChannel.current?.editText(editingText.requestId, { on: false, id: editingText.hit.id });
+  }, []);
+  const clearInteriorSelection = useCallback(() => {
+    interiorHoverId.current = null;
+    interiorHoverAt.current = null;
+    setInteriorHover(null);
+    setInteriorSelection(null);
+  }, []);
+
+  return {
+    stopInteriorText,
+    clearInteriorSelection,
+    interiorSnapshot,
+    interiorSnapshotRef,
+    interiorInsertIdRef,
+    interiorPatchPending,
+    interiorInsertPending,
+    setInteriorInsertPending,
+    interiorPatchRefusal,
+    interiorSelection,
+    setInteriorSelection,
+    interiorHover,
+    setInteriorHover,
+    interiorExport,
+    setInteriorExport,
+    interiorText,
+    setInteriorText,
+    interiorChannel,
+    interiorView,
+    interiorSeq,
+    interiorStructureRef,
+    interiorHoverId,
+    interiorHoverAt,
+    interiorPressPoint,
+    interiorEditHit,
+    interiorTextRef,
+    interiorMoveDrag,
+    interiorMoveDragged,
+    interiorMoveHit,
+    interiorMoveOffset,
+    setInteriorMoveOffset,
+    interiorMoveRefusal,
+    setInteriorMoveRefusal,
+    artboardFrame,
+    interiorEditing,
+    requestInteriorHit,
+    requestInteriorSnapshot,
+    requestInteriorPatch,
+    requestInteriorMove,
+    beginTextEdit,
+    onInteriorReply,
+  };
+}
+
+export type InteriorSession = ReturnType<typeof useInteriorSession>;

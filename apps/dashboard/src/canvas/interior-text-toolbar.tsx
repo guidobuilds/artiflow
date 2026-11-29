@@ -18,7 +18,7 @@ import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolba
 import { cn } from "@/lib/utils.ts";
 
 import { COLOR_SWATCHES } from "./inspector/ColorField.tsx";
-import { interiorColorHexOf } from "./interior-appearance-panel.ts";
+import { interiorColorHexOf } from "./interior-appearance-markup.ts";
 import type { InteriorTextEdit, InteriorTextToolbarGeometry } from "./interior-selection.ts";
 
 const MARKS: readonly { id: InteriorTextControlId; icon: IconName }[] = [

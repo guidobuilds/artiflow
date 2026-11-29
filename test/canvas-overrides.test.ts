@@ -77,7 +77,7 @@ type HistoryStep = { undo: Scene[]; redo: Scene[]; scene: Scene };
 const historyModule = async () => {
   const page = canvasEditorSource();
   const at = page.indexOf("export const HISTORY_LIMIT");
-  const to = page.indexOf("\nconst withoutNodes", at);
+  const to = page.indexOf("\ntype TextEdit", at);
   assert.ok(at >= 0 && to > at, "the canvas screen still carries its history region");
   const code = stripTypeScriptTypes(page.slice(at, to), { mode: "strip" });
   const url = `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
