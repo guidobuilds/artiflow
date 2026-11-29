@@ -20,6 +20,8 @@ import {
   interiorPointOf,
   interiorRequestIdOf,
   interiorRequestKindOf,
+  interiorMoveRefusalOf,
+  interiorMovedSelectionOf,
   interiorSelectionHeldOn,
   interiorTextEditHeldOn,
   interiorTextSessionIdOf,
@@ -410,4 +412,44 @@ test("a text edit is dropped when the page or the frame it belongs to changes", 
   assert.equal(interiorTextEditHeldOn(edit, { frameId: "frame-1", pageId: "page-2" }), null);
   assert.equal(interiorTextEditHeldOn(edit, { frameId: "frame-2", pageId: "page-1" }), null);
   assert.equal(interiorTextEditHeldOn(null, { frameId: "frame-1", pageId: "page-1" }), null);
+});
+
+test("a move reply travels back with the new path and the digest", () => {
+  const frame = {};
+  const context = { nonce, source: frame, frame };
+  const reply = envelope({
+    type: "artboard:move:result",
+    requestId: "move:7",
+    nodeId: "0/0/0/1",
+    parentId: "0/0/0",
+    index: 1,
+    digest: "0123456789abcdef",
+    changed: true,
+  });
+  assert.deepEqual(interiorBridgeReplyOf(reply, context), {
+    kind: "move",
+    requestId: "move:7",
+    nodeId: "0/0/0/1",
+    parentId: "0/0/0",
+    index: 1,
+    digest: "0123456789abcdef",
+    changed: true,
+  });
+  assert.equal(interiorBridgeReplyOf({ ...reply, nodeId: "0/x" }, context), null);
+  assert.equal(interiorBridgeReplyOf({ ...reply, index: -1 }, context), null);
+  assert.equal(interiorBridgeReplyOf({ ...reply, changed: "yes" }, context), null);
+  assert.equal(interiorRequestKindOf("move:7"), "move");
+  assert.equal(interiorRequestIdOf("move", 7), "move:7");
+});
+
+test("the selection follows the moved element and every refusal has words", () => {
+  const selection: InteriorSelection = { frameId: "frame-1", pageId: null, hit: hitOf({ x: 0, y: 0, width: 10, height: 10 }) };
+  assert.deepEqual(interiorMovedSelectionOf(selection, "0/0/1")?.hit.id, "0/0/1");
+  assert.equal(interiorMovedSelectionOf(selection, "0/0/1")?.frameId, "frame-1");
+  assert.equal(interiorMovedSelectionOf(null, "0/0/1"), null);
+  assert.match(interiorMoveRefusalOf("guarded"), /form field|editable/);
+  assert.match(interiorMoveRefusalOf("too-deep"), /deeper/);
+  assert.match(interiorMoveRefusalOf("cycle"), /inside itself/);
+  assert.match(interiorMoveRefusalOf("missing-node"), /no longer has that element/);
+  assert.match(interiorMoveRefusalOf("invalid-edit"), /cannot move there/);
 });

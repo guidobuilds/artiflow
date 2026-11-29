@@ -1914,6 +1914,70 @@ montaje del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (selección, pedid
 reenvío del parche), `apps/dashboard/src/interior-selection.ts` (composición del documento y
 validación de respuestas).
 
+### 16.7 Reordenar elementos internos
+
+Estado: reordenado por drag dentro del artboard, con dos superficies y un comando nuevo del
+interior. No cambia la escena, ni la persistencia, ni el HTML sellado del `pick`.
+
+**El comando.** Ordenar es una escritura en el DOM del frame, así que viaja por el mismo canal que
+`artboard:patch` y con la misma forma: `artboard:move {requestId, nodeId, parentId, index}`. El
+`index` es la posición entre los hijos del padre **después** de que el nodo haya salido de la
+lista, que es exactamente lo que espera `insertBefore`: mover un nodo de índice 0 al índice 1 de
+su propio padre significa "queda detrás de su hermano siguiente", no "vuelve a su lugar". El
+puente valida la forma, busca los dos nodos por camino, aplica `insertBefore` (`removeChild` lo
+hace el propio DOM cuando el nodo cambia de padre) y responde `artboard:move:result` con el camino
+**nuevo** del nodo movido, el camino del padre, la posición real que ocupó y el digest del
+documento después del cambio, más `changed`. Cuando la posición pedida es la que el nodo ya ocupa,
+responde `changed: false` con el digest intacto y no toca el DOM.
+
+**Las reglas.** Un nodo no se mueve dentro de sí mismo ni de su propio subárbol (`invalid-edit`), no
+entra en un campo de formulario ni en un subárbol `contenteditable` (`invalid-edit`, el puente
+mira el atributo y todos los ancestros del padre nuevo), no supera la profundidad del protocolo
+(`INTERIOR_MAX_DEPTH`, 24, contada como profundidad del padre más la altura del subárbol movido) y
+no acepta un `index` negativo, fraccionario o más allá del final del padre. El nodo raíz (`"0"`)
+nunca se mueve. Un nodo que no puede tener hijos no se ofrece como destino "dentro": el puntero en
+su banda media cae a "después", así que una fila hoja nunca promete un destino que no puede tomar.
+
+**El árbol de capas.** Cada fila es arrastrable y la posición del puntero decide el destino, con el
+mismo reparto que el editor de referencia: el cuarto superior de la fila significa **antes**, el
+cuarto inferior **después** y el medio **dentro**; la fila se marca con `data-drop` y el origen con
+`data-dragging`, y el indicador es solo CSS. La resolución vive en el dominio
+(`interiorMoveTargetOf`), no en el componente: dado el snapshot, el nodo que se arrastra, la fila
+de destino y la colocación, devuelve el `{parentId, index}` listo para el puente, con el ajuste de
+índice cuando el nodo ya estaba en ese padre y salía de una posición anterior al destino. Los
+rechazos (`guarded`, `too-deep`, `cycle`, `missing-node`) se muestran como un aviso del panel; un
+destino que no cambia nada no dice nada.
+
+**El canvas.** Arrastrar con el elemento ya seleccionado mueve el outline sin tocar el frame: el
+rectángulo se dibuja desplazado mientras el gesto está armado. Al soltar, el editor pide un
+hit-test en el punto de destino (con un `requestId` de tipo `move:`), y con el `box` del impacto y
+la posición del puntero resuelve la misma colocación que el árbol; el resultado se manda al puente
+y, cuando el movimiento se aplica, la selección sigue al nodo por su camino nuevo mientras se
+refresca el snapshot. Un clic sin arrastre sigue seleccionando como siempre: el gesto solo se arma
+después del umbral de arrastre.
+
+**El teclado.** Alt+↑/↓ mueve el elemento seleccionado entre sus hermanos, con la paridad pedida
+respecto de frames y notas: arriba es el hermano anterior y abajo el siguiente, y en los bordes no
+pasa nada. Frames y notas se reordenan por z-order en la escena; el interior se reordena en el
+orden del documento, que es el que el árbol muestra y el que el DOM tiene.
+
+**Lo que este corte no hace.** No hay undo/redo del interior: el historial del editor cubre la
+escena, y las escrituras del interior (parche, texto, apariencia, orden) todavía no entran en él,
+así que deshacer un movimiento llega con el corte que unifique las dos escrituras. Y no persiste:
+igual que el parche y la apariencia, el movimiento vive en el DOM del frame mientras el preview
+está montado; la escena sigue siendo la fuente de verdad de los nodos del lienzo y la escritura
+del HTML reordenado con el serializador de §16.2 llega con la ola de integración. Inventar aquí una
+persistencia parcial dejaría el editor con dos verdades.
+
+Piezas: `packages/domain/src/interior-move.ts` (forma del pedido, matemática del drop, resolución a
+`{parentId, index}`, paso entre hermanos, guardas), `packages/domain/src/interior-protocol.ts`
+(comando y respuesta `artboard:move`/`artboard:move:result`), `packages/domain/src/interior-bridge.ts`
+y `apps/api/src/viewer/interior-bridge-script.ts` (aplicación en el frame, con paridad byte a byte),
+`apps/dashboard/src/interior-tree.ts` y `apps/dashboard/src/interior-layers.ts` (filas
+arrastrables y drop-target), `apps/dashboard/src/interior-selection.ts` (canal `move` y textos de
+rechazo), `apps/dashboard/src/artboard-frame.tsx` y `apps/dashboard/src/CanvasEditorPage.tsx`
+(gesto en el canvas, Alt+↑/↓, aviso y refresco de la selección).
+
 ## 17. Glosario
 
 - **Artefacto** — el objeto con dueño. Tiene un tipo y una revisión publicada.

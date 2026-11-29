@@ -132,6 +132,15 @@ export function ArtboardCard({
           ops: request.ops,
         });
       },
+      move: (requestId, request) => {
+        post({
+          type: "artboard:move",
+          requestId,
+          nodeId: request.nodeId,
+          parentId: request.parentId,
+          index: request.index,
+        });
+      },
       editText: (requestId, command) => {
         post(
           command.on
