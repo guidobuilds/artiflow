@@ -212,6 +212,36 @@ export class FakeElement {
   getBoundingClientRect(): FakeRect {
     return this.rect;
   }
+
+  insertBefore(node: FakeElement, reference: FakeElement | null): FakeElement {
+    if (reference !== null && reference.parentElement !== this) throw new Error("reference is not a child");
+    const previous = node.parentElement;
+    if (previous !== null && previous !== this) previous.removeChild(node);
+    const current = this.children.indexOf(node);
+    if (current >= 0) this.children.splice(current, 1);
+    const at = reference === null ? this.children.length : this.children.indexOf(reference);
+    this.children.splice(at, 0, node);
+    node.parentElement = this;
+    return node;
+  }
+
+  appendChild(node: FakeElement): FakeElement {
+    return this.insertBefore(node, null);
+  }
+
+  removeChild(node: FakeElement): FakeElement {
+    const at = this.children.indexOf(node);
+    if (at < 0) throw new Error("node is not a child");
+    this.children.splice(at, 1);
+    node.parentElement = null;
+    return node;
+  }
+
+  get nextElementSibling(): FakeElement | null {
+    const parent = this.parentElement;
+    if (parent === null) return null;
+    return parent.children[parent.children.indexOf(this) + 1] ?? null;
+  }
 }
 
 export type FakeFrame = {

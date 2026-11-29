@@ -1,4 +1,5 @@
 import { BRIDGE_CHANNEL, BRIDGE_VERSION, type BridgeNonce } from "./html-bridge.ts";
+import { interiorMoveFailureOf, interiorMoveIndexIsValid } from "./interior-move.ts";
 import {
   interiorEditDigestIsValid,
   interiorEditNodeIdIsValid,
@@ -166,6 +167,13 @@ export type InteriorCommand =
       readonly digest: string;
       readonly ops: readonly InteriorPatchOp[];
     }
+  | {
+      readonly type: "artboard:move";
+      readonly requestId: string;
+      readonly nodeId: string;
+      readonly parentId: string;
+      readonly index: number;
+    }
   | { readonly type: "artboard:edit-text:start"; readonly requestId: string; readonly id: string }
   | { readonly type: "artboard:edit-text:stop"; readonly requestId: string }
   | { readonly type: "artboard:format"; readonly requestId: string; readonly format: InteriorTextFormat };
@@ -182,6 +190,15 @@ export type InteriorReply =
       readonly type: "artboard:patch:result";
       readonly requestId: string;
       readonly nodeId: string;
+      readonly digest: string;
+      readonly changed: boolean;
+    }
+  | {
+      readonly type: "artboard:move:result";
+      readonly requestId: string;
+      readonly nodeId: string;
+      readonly parentId: string;
+      readonly index: number;
       readonly digest: string;
       readonly changed: boolean;
     }
@@ -458,6 +475,8 @@ const COMMAND_KEYS = new Set([...new Set([
   "ops",
   "id",
   "format",
+  "parentId",
+  "index",
 ])]);
 
 const validNodeId = (value: unknown): value is string =>
@@ -466,7 +485,8 @@ const validNodeId = (value: unknown): value is string =>
 const validCommand = (raw: Record<string, unknown>): boolean => {
   if (!Object.keys(raw).every((key) => COMMAND_KEYS.has(key))) return false;
   if (!validRequestId(raw.requestId)) return false;
-  const idle = raw.limits === undefined && raw.x === undefined && raw.y === undefined;
+  const idle =
+    raw.limits === undefined && raw.x === undefined && raw.y === undefined && raw.parentId === undefined && raw.index === undefined;
   switch (raw.type) {
     case "artboard:snapshot":
       return (
@@ -477,20 +497,32 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
         raw.format === undefined
       );
     case "artboard:hit-test":
-      return validCoordinate(raw.x) && validCoordinate(raw.y) && raw.limits === undefined;
-    case "artboard:patch":
-      return (
-        raw.limits === undefined &&
-        raw.x === undefined &&
-        raw.y === undefined &&
-        interiorPatchFailureOf({ nodeId: raw.nodeId, digest: raw.digest, ops: raw.ops }) === null
-      );
       return (
         validCoordinate(raw.x) &&
         validCoordinate(raw.y) &&
         raw.limits === undefined &&
         raw.id === undefined &&
         raw.format === undefined
+      );
+    case "artboard:patch":
+      return (
+        raw.limits === undefined &&
+        raw.x === undefined &&
+        raw.y === undefined &&
+        raw.id === undefined &&
+        raw.format === undefined &&
+        interiorPatchFailureOf({ nodeId: raw.nodeId, digest: raw.digest, ops: raw.ops }) === null
+      );
+    case "artboard:move":
+      return (
+        raw.limits === undefined &&
+        raw.x === undefined &&
+        raw.y === undefined &&
+        raw.id === undefined &&
+        raw.format === undefined &&
+        raw.digest === undefined &&
+        raw.ops === undefined &&
+        interiorMoveFailureOf({ nodeId: raw.nodeId, parentId: raw.parentId, index: raw.index }) === null
       );
     case "artboard:edit-text:start":
       return idle && raw.format === undefined && validNodeId(raw.id);
@@ -640,6 +672,14 @@ export const interiorReplyIsValid = (raw: unknown): boolean => {
     case "artboard:patch:result":
       return (
         interiorEditNodeIdIsValid(raw.nodeId) &&
+        interiorEditDigestIsValid(raw.digest) &&
+        typeof raw.changed === "boolean"
+      );
+    case "artboard:move:result":
+      return (
+        interiorEditNodeIdIsValid(raw.nodeId) &&
+        interiorEditNodeIdIsValid(raw.parentId) &&
+        interiorMoveIndexIsValid(raw.index) &&
         interiorEditDigestIsValid(raw.digest) &&
         typeof raw.changed === "boolean"
       );
