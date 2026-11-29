@@ -1626,12 +1626,13 @@ del padre, con el mismo canal y la misma verificación que el puente de comentar
 (`packages/domain/html-bridge.ts`): `channel`, `version` y `nonce`, más un `requestId` de
 correlación por mensaje.
 
-| Dirección     | Mensaje                   | Respuesta                                                        |
-| ------------- | ------------------------- | ---------------------------------------------------------------- |
-| padre → frame | `artboard:snapshot`       | `artboard:snapshot:result` con el árbol, o `artboard:error`      |
-| padre → frame | `artboard:hit-test {x,y}` | `artboard:hit-test:result` con el nodo superior o `hit: null`    |
-| padre → frame | —                         | `artboard:error` con `unsupported`, `out-of-frame` o `too-large` |
-| frame → padre | `artboard:ready`          | anuncia que el puente está montado                               |
+| Dirección     | Mensaje                     | Respuesta                                                        |
+| ------------- | --------------------------- | ---------------------------------------------------------------- |
+| padre → frame | `artboard:snapshot`         | `artboard:snapshot:result` con el árbol, o `artboard:error`      |
+| padre → frame | `artboard:hit-test {x,y}`   | `artboard:hit-test:result` con el nodo superior o `hit: null`    |
+| padre → frame | `artboard:patch {id,style}` | `artboard:patch:result` con el `style` resultante (§16.6)        |
+| padre → frame | —                           | `artboard:error` con `unsupported`, `out-of-frame` o `too-large` |
+| frame → padre | `artboard:ready`            | anuncia que el puente está montado                               |
 
 **Qué es un nodo.** `id` (camino de índices de elementos desde `document.documentElement`),
 `tag`, `role`, `box` en coordenadas del frame (el viewport del iframe, redondeado a dos
@@ -1755,7 +1756,6 @@ editor) la sección muestra un placeholder discreto: `Element layers unavailable
 Piezas: `apps/dashboard/src/interior-tree.ts` (modelo), `apps/dashboard/src/interior-layers.ts`
 (sección del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (estado de selección y montaje).
 
-
 ### 16.4 Selección visual y quick-bar de lectura
 
 El puente de interior entra al iframe del editor como un `<script>` más: el editor compone la
@@ -1779,8 +1779,8 @@ siguen igual.
 
 **Quick-bar.** Anclada a la caja del elemento: Fill, Border, Radius, Spacing, Lock, Comment y
 Properties. Cada botón abre el panel Artboard edits en su sección; Properties apunta a las
-propiedades del frame y las demás anuncian `Element internals — coming soon` hasta que exista el
-editor de internos. Ninguna edita todavía.
+propiedades del frame, Fill, Border y Radius abren el editor de apariencia del §16.6, y Spacing,
+Lock y Comment siguen anunciando `Element internals — coming soon`.
 
 **Degradación.** Si el puente no está (preview no listo, o el frame no responde), no hay respuesta,
 no hay outline ni quick-bar, y no se escribe nada en la consola. En interact mode el iframe come
@@ -1845,6 +1845,74 @@ escena. Queda como follow-up explícito, no como deuda silenciosa.
 Piezas: `packages/domain/src/scene.ts` (`isInteractive`, `frameIsInteractiveOf`,
 `validateSceneV2`), `packages/mcp-server/src/scene-tools.ts` (esquema de `add_frame` y
 `update_frame`), `apps/api/src/viewer/views/scene.ts` (la marca en la barra).
+
+### 16.6 Apariencia por elemento interno
+
+Estado: edición de apariencia sobre el elemento seleccionado. No cambia ningún formato público: ni
+el `pick`, ni el HTML del sandbox, ni el esquema de la escena.
+
+**Las secciones.** El panel del artboard suma, para el elemento seleccionado, cinco secciones:
+**Fill** (color picker en hex más un interruptor `None`), **Opacity** (0–100 %), **Radius** (un
+valor uniforme o los cuatro vértices), **Border** (`none`, `uniforme` o `por lado`, con ancho,
+estilo y color) y **Effects** (una sola `box-shadow` a partir de desplazamientos, desenfoque y
+color). Cualquiera de los botones Fill, Border o Radius de la quick-bar abre el bloque con su
+sección enfocada; Spacing, Lock y Comment siguen sin editor.
+
+Cada sección es una función pura de la apariencia (`interiorAppearanceSectionsOf`), así que el
+panel se prueba sin DOM: los campos, sus límites y sus opciones se comparan contra un valor de
+apariencia, y cada cambio pasa por un reductor (`interiorAppearanceUpdated`) que recorta en vez de
+aceptar lo que un campo libre pueda escribir.
+
+**Qué se escribe.** La apariencia se traduce a declaraciones inline (`interiorAppearancePatchOf`),
+nunca a CSS generado: `background-color`, `opacity` (el porcentaje se convierte a 0–1 y el 100 % no
+se escribe, porque es el valor por defecto), `border-radius` **o** los cuatro
+`border-*-radius`, `border-width`/`-style`/`-color` **o** los doce `border-<lado>-*`, y
+`box-shadow` en forma de string (`0px 4px 12px #000000`). El modo uniforme limpia la familia por
+lado y el modo por lado limpia los atajos, así que cambiar de modo nunca deja restos del anterior.
+Un valor en `null` en el parche significa **borrar** la declaración: `None` quita
+`background-color` en lugar de escribir `transparent`.
+
+**Lista blanca y límites.** Escribir estilos dentro del iframe es la operación más delicada del
+editor, así que la lista blanca es corta y cerrada (`INTERIOR_APPEARANCE_RULES`, 23 propiedades) y
+cada propiedad tiene un tipo con su propio patrón (`INTERIOR_APPEARANCE_PATTERNS`): color hex de 3,
+4, 6 u 8 dígitos, opacidad 0–1 con hasta tres decimales, longitudes en `px` hasta 9999, radio de 1
+a 4 longitudes, estilos de borde de un conjunto de cinco palabras y una sombra con tres longitudes
+hasta 512 y un color hex. Además: un parche no puede traer más de 32 declaraciones y ningún valor
+pasa de 128 caracteres. Las mismas reglas, patrones y límites viajan como literales al cuerpo del
+puente: el frame valida por su cuenta y el test de paridad comprueba que el frame acepte
+exactamente los valores que el dominio acepta.
+
+**El canal.** El cuerpo del puente de interior está duplicado byte a byte en el visor y está
+anclado por un test de paridad, así que la escritura viaja por un **segundo** cuerpo
+(`interiorAppearanceBridgeBody`) que el editor compone a continuación del primero, con el mismo
+canal, la misma versión, el mismo nonce y la misma verificación de `requestId`. Los tipos de
+mensaje son disjuntos: el puente de lectura ignora `artboard:patch` y el de escritura ignora
+`artboard:snapshot`. Del lado del frame, un parche que nombra una propiedad fuera de la lista, un
+valor fuera de patrón, un `id` que no es un camino de índices o un nodo que no existe responde
+`artboard:error` (`unsupported` u `out-of-frame`) y **no toca el elemento**: el DOM queda como
+estaba.
+
+**Lectura y round-trip.** Un nodo se identifica por su camino (`interiorSnapshotNodeOf`), el mismo
+que devuelve el hit-test y que usa el árbol de capas. Después de cada escritura, y al cambiar de
+nodo, de artboard, de sección o de modo: el editor vuelve a pedir `artboard:snapshot` y el panel se
+llena con los valores actuales (`interiorAppearanceOf`). La lectura prefiere el atributo `inline`
+del nodo —lo que el editor escribió— y cae a los `styles` calculados que el snapshot ya trae para
+`background-color`, `opacity` y el borde uniforme. La lista de lectura del snapshot **no** se
+amplía con las longhand por lado ni con `box-shadow`: en un navegador real esas propiedades
+calculadas nunca vienen vacías, y sumarlas inflaría cada snapshot hasta el techo de bytes.
+
+**Lo que este corte no hace.** No persiste el outline completo en la escena: la escritura vive en
+el DOM del frame mientras el preview está montado, y la escena sigue siendo la fuente de verdad de
+los nodos del lienzo. Convertir la apariencia en overrides de la escena (y su re-serialización con
+el tokenizador de §16.2) llega con el corte de persistencia; el parche ya produce declaraciones
+válidas y acotadas, que es la entrada que ese corte necesita.
+
+Piezas: `packages/domain/src/interior-appearance.ts` (lista blanca, patrones, límites, parche,
+lectura, cuerpo del segundo puente), `apps/dashboard/src/interior-appearance-panel.ts` (secciones,
+reductor y markup del panel), `apps/dashboard/src/artboard-frame.tsx` (canal `snapshot`/`patch` y
+montaje del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (selección, pedido de snapshot y
+reenvío del parche), `apps/dashboard/src/interior-selection.ts` (composición del documento y
+validación de respuestas).
 
 ## 17. Glosario
 
