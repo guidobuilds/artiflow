@@ -13,6 +13,36 @@ export type FakeSpec = {
 
 export const DEFAULT_FAKE_RECT: FakeRect = { left: 0, top: 0, width: 100, height: 40 };
 
+export class FakeStyle {
+  readonly declarations = new Map<string, string>();
+  readonly owner: FakeElement;
+
+  constructor(owner: FakeElement) {
+    this.owner = owner;
+  }
+
+  setProperty(name: string, value: string): void {
+    this.declarations.set(name, value);
+    this.flush();
+  }
+
+  removeProperty(name: string): void {
+    this.declarations.delete(name);
+    this.flush();
+  }
+
+  getPropertyValue(name: string): string {
+    return this.declarations.get(name) ?? "";
+  }
+
+  flush(): void {
+    this.written = true;
+    const text = [...this.declarations].map(([name, value]) => `${name}: ${value};`).join(" ");
+    if (text === "") this.owner.attributes.delete("style");
+    else this.owner.attributes.set("style", text);
+  }
+}
+
 export class FakeElement {
   readonly tagName: string;
   readonly attributes: Map<string, string>;
@@ -20,6 +50,7 @@ export class FakeElement {
   readonly children: FakeElement[] = [];
   readonly ownText: string;
   readonly rect: FakeRect;
+  readonly style: FakeStyle;
   parentElement: FakeElement | null = null;
 
   constructor(spec: FakeSpec) {
@@ -28,6 +59,7 @@ export class FakeElement {
     this.styles = new Map(Object.entries(spec.styles ?? {}));
     this.ownText = spec.text ?? "";
     this.rect = { ...DEFAULT_FAKE_RECT, ...spec.rect };
+    this.style = new FakeStyle(this);
     for (const child of spec.children ?? []) {
       const element = new FakeElement(child);
       element.parentElement = this;
