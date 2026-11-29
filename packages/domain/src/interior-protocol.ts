@@ -461,7 +461,7 @@ const validLimits = (value: unknown): boolean => {
   );
 };
 
-const COMMAND_KEYS = new Set([...new Set([
+const COMMAND_KEYS = new Set([
   "channel",
   "version",
   "nonce",
@@ -477,7 +477,7 @@ const COMMAND_KEYS = new Set([...new Set([
   "format",
   "parentId",
   "index",
-])]);
+]);
 
 const validNodeId = (value: unknown): value is string =>
   isString(value) && value.length <= INTERIOR_TEXT_MAX_ID && interiorPathOf(value) !== null;
@@ -486,7 +486,11 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
   if (!Object.keys(raw).every((key) => COMMAND_KEYS.has(key))) return false;
   if (!validRequestId(raw.requestId)) return false;
   const idle =
-    raw.limits === undefined && raw.x === undefined && raw.y === undefined && raw.parentId === undefined && raw.index === undefined;
+    raw.limits === undefined &&
+    raw.x === undefined &&
+    raw.y === undefined &&
+    raw.parentId === undefined &&
+    raw.index === undefined;
   switch (raw.type) {
     case "artboard:snapshot":
       return (

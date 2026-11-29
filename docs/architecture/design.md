@@ -13,31 +13,31 @@ Antes de esta épica, Artiflow publicaba páginas HTML y documentos Markdown, y 
 
 Ahora hay dos salidas de primera clase:
 
-| Antes | Ahora |
-| --- | --- |
-| Página HTML o Markdown | Igual, y además un **Diseño** con artboards vivos. |
-| Frame = nodos posicionados | Frame puede ser un **artboard**: referencia a una revisión HTML inmutable. |
+| Antes                       | Ahora                                                                       |
+| --------------------------- | --------------------------------------------------------------------------- |
+| Página HTML o Markdown      | Igual, y además un **Diseño** con artboards vivos.                          |
+| Frame = nodos posicionados  | Frame puede ser un **artboard**: referencia a una revisión HTML inmutable.  |
 | Un HTML se reemplaza entero | Un Diseño guarda **overrides** de texto/estilo sin tocar el HTML de origen. |
-| Sin páginas internas | **Páginas de diseño**, notas, títulos, guías y lock dentro de un Diseño. |
-| Sin prototipos | **Focus**, **Play** y navegación entre pantallas. |
-| Sin feedback dirigido | **Pedir un cambio** desde una selección, con ancla por artboard y revisión. |
-| Versiones solo por API | Abrir/comparar/restaurar revisiones y **enlaces públicos fijados**. |
-| Un canvas básico | **Tokens, componentes**, sistema de diseño y **entrega** con copia sellada. |
+| Sin páginas internas        | **Páginas de diseño**, notas, títulos, guías y lock dentro de un Diseño.    |
+| Sin prototipos              | **Focus**, **Play** y navegación entre pantallas.                           |
+| Sin feedback dirigido       | **Pedir un cambio** desde una selección, con ancla por artboard y revisión. |
+| Versiones solo por API      | Abrir/comparar/restaurar revisiones y **enlaces públicos fijados**.         |
+| Un canvas básico            | **Tokens, componentes**, sistema de diseño y **entrega** con copia sellada. |
 
 Las diez entregas que produjeron esto:
 
-| # | Entrega | Qué dejó |
-| --- | --- | --- |
-| 01 | Crear y abrir Página o Diseño | `url` en la respuesta MCP; registro lee `canvas` como **Diseño**; escena inválida rechazada al publicar. |
-| 02 | Artboards vivos | `frame.source {artifactId, revisionId, mode}`; render sellado; viewport 390/1280. |
-| 03 | Focus y Play | `?frame&view&width`; enlace profundo; navegación por mensajes cerrados. |
-| 04 | Pedir cambios | Puente de selección; referencia portable; ancla `artboard-point`; redacción fail-closed. |
-| 05 | Revisiones y enlaces | `?revision=`; comparar A/B; restore con CAS; `pinnedRevisionId` en links públicos. |
-| 06 | Páginas, notas, guías, lock | `pages`, anotaciones `title`/`note`, `guides`, `locked`; lock aplicado en el motor. |
-| 07 | Edición directa | `overrides` por frame y elemento; picker; variantes; undo. |
-| 08 | Sistema de diseño | `system {tokens, components}`; presets reutilizables; `scene_system`. |
-| 09 | Biblioteca y retomar | Filtro por tipo; 404 de targets inválidos; ejemplos; `artifact_resolve_link`. |
-| 10 | Entrega | `delivery` por frame; traspaso; resumen; copia HTML sellada con manifiesto. |
+| #   | Entrega                       | Qué dejó                                                                                                 |
+| --- | ----------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 01  | Crear y abrir Página o Diseño | `url` en la respuesta MCP; registro lee `canvas` como **Diseño**; escena inválida rechazada al publicar. |
+| 02  | Artboards vivos               | `frame.source {artifactId, revisionId, mode}`; render sellado; viewport 390/1280.                        |
+| 03  | Focus y Play                  | `?frame&view&width`; enlace profundo; navegación por mensajes cerrados.                                  |
+| 04  | Pedir cambios                 | Puente de selección; referencia portable; ancla `artboard-point`; redacción fail-closed.                 |
+| 05  | Revisiones y enlaces          | `?revision=`; comparar A/B; restore con CAS; `pinnedRevisionId` en links públicos.                       |
+| 06  | Páginas, notas, guías, lock   | `pages`, anotaciones `title`/`note`, `guides`, `locked`; lock aplicado en el motor.                      |
+| 07  | Edición directa               | `overrides` por frame y elemento; picker; variantes; undo.                                               |
+| 08  | Sistema de diseño             | `system {tokens, components}`; presets reutilizables; `scene_system`.                                    |
+| 09  | Biblioteca y retomar          | Filtro por tipo; 404 de targets inválidos; ejemplos; `artifact_resolve_link`.                            |
+| 10  | Entrega                       | `delivery` por frame; traspaso; resumen; copia HTML sellada con manifiesto.                              |
 
 ---
 
@@ -153,7 +153,10 @@ Una escena es el JSON que se guarda como revisión del Diseño. Forma actual (ca
     {
       "id": "a",
       "name": "Propuesta A",
-      "x": 0, "y": 0, "w": 1440, "h": 900,
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
       "nodes": [],
       "page": "exploracion",
       "source": { "artifactId": "…", "revisionId": "…", "mode": "fluid" },
@@ -170,13 +173,28 @@ Una escena es el JSON que se guarda como revisión del Diseño. Forma actual (ca
     }
   ],
   "nodes": [
-    { "id": "n1", "type": "rect", "x": 0, "y": -120, "w": 800, "h": 80, "fill": "#111", "annotation": { "kind": "title", "targets": ["a", "b"] } }
+    {
+      "id": "n1",
+      "type": "rect",
+      "x": 0,
+      "y": -120,
+      "w": 800,
+      "h": 80,
+      "fill": "#111",
+      "annotation": { "kind": "title", "targets": ["a", "b"] }
+    }
   ],
   "pages": [{ "id": "exploracion", "name": "Exploración" }],
   "guides": { "kind": "columns", "count": 12, "gutter": 24, "margin": 80 },
   "system": {
     "tokens": [{ "id": "primary", "kind": "color", "name": "Primary", "value": "#ff6a2b" }],
-    "components": [{ "id": "button-primary", "name": "Primary button", "entries": [{ "selector": "#cta", "style": { "color": { "token": "primary" } } }] }]
+    "components": [
+      {
+        "id": "button-primary",
+        "name": "Primary button",
+        "entries": [{ "selector": "#cta", "style": { "color": { "token": "primary" } } }]
+      }
+    ]
   },
   "delivery": { "startFrameId": "a", "notes": "Entregar A; B queda como exploración." }
 }
@@ -184,25 +202,25 @@ Una escena es el JSON que se guarda como revisión del Diseño. Forma actual (ca
 
 ### Límites del modelo
 
-| Límite | Valor |
-| --- | --- |
-| Frames por Diseño | 200 |
-| Nodos por escena | 2.000 |
-| Profundidad | 2 (un frame contiene nodos; no hay anidamiento) |
-| Páginas de diseño | 40 |
-| Guías | 24 (un spec por escena) |
-| Overrides por frame | 40 |
-| Componentes atados por frame | 8 |
-| Tokens por sistema | 60 |
-| Componentes por sistema | 24 |
-| Entradas por componente | 20 |
-| Notas de traspaso | 2.000 caracteres |
-| Texto de un override | 400 caracteres |
-| Tamaño de fuente | 6–200 |
-| Espaciado | 0–96 |
-| Viewports de artboard | 390 y 1280 |
-| HTML inline de un artboard | 1 MiB |
-| Enlace de Play: estado entre pantallas | 2.048 caracteres |
+| Límite                                 | Valor                                           |
+| -------------------------------------- | ----------------------------------------------- |
+| Frames por Diseño                      | 200                                             |
+| Nodos por escena                       | 2.000                                           |
+| Profundidad                            | 2 (un frame contiene nodos; no hay anidamiento) |
+| Páginas de diseño                      | 40                                              |
+| Guías                                  | 24 (un spec por escena)                         |
+| Overrides por frame                    | 40                                              |
+| Componentes atados por frame           | 8                                               |
+| Tokens por sistema                     | 60                                              |
+| Componentes por sistema                | 24                                              |
+| Entradas por componente                | 20                                              |
+| Notas de traspaso                      | 2.000 caracteres                                |
+| Texto de un override                   | 400 caracteres                                  |
+| Tamaño de fuente                       | 6–200                                           |
+| Espaciado                              | 0–96                                            |
+| Viewports de artboard                  | 390 y 1280                                      |
+| HTML inline de un artboard             | 1 MiB                                           |
+| Enlace de Play: estado entre pantallas | 2.048 caracteres                                |
 
 ### Reglas estructurales
 
@@ -268,22 +286,22 @@ El visor web muestra **lo publicado**; el editor y las tools de escena leen el *
 
 ## 5. Superficies y URLs
 
-| Superficie | Ruta | Qué hace |
-| --- | --- | --- |
-| Biblioteca | `/library` | Lista propia y compartida, filtro por tipo (`?kind=`), abre Página o Diseño. |
-| Editor de canvas | `/canvas/<id>` | Edita el borrador: frames, artboards, páginas, notas, guías, lock, overrides, sistema. |
-| Editor de documento | `/edit/<id>` | Markdown con autosave, historial y comentarios. |
-| Visor | `/artifact/<id>` | Renderiza la revisión publicada. |
-| Visor con foco | `/artifact/<id>?frame=<id>&view=focus&width=390` | Abre un artboard en Focus. |
-| Visor en Play | `/artifact/<id>?frame=<id>&view=play&width=1280` | Inicia el prototipo. |
-| Visor con página | `/artifact/<id>?page=<id>` | Abre una página de diseño. |
-| Visor con revisión | `/artifact/<id>?revision=<revId>` | Muestra esa revisión y nunca sigue la última. |
-| Comparar | `/artifact/<id>/compare?from=<revA>&to=<revB>&frame=<id>` | Mismo artboard en A y B. |
-| Entrega | `/api/artifacts/<id>/delivery` | Manifiesto y resumen (editor). |
-| Entrega HTML | `/api/artifacts/<id>/delivery?format=html` | Copia autocontenida (editor). |
-| Comentarios | `/artifact/<id>/comments` y `/api/artifacts/<id>/comments` | Hilos con anclas. |
-| Enlace público | `/share/<token>` | Vista pública, con pin opcional. |
-| MCP | `POST /mcp` | Tools y recurso MCP Apps. |
+| Superficie          | Ruta                                                       | Qué hace                                                                               |
+| ------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Biblioteca          | `/library`                                                 | Lista propia y compartida, filtro por tipo (`?kind=`), abre Página o Diseño.           |
+| Editor de canvas    | `/canvas/<id>`                                             | Edita el borrador: frames, artboards, páginas, notas, guías, lock, overrides, sistema. |
+| Editor de documento | `/edit/<id>`                                               | Markdown con autosave, historial y comentarios.                                        |
+| Visor               | `/artifact/<id>`                                           | Renderiza la revisión publicada.                                                       |
+| Visor con foco      | `/artifact/<id>?frame=<id>&view=focus&width=390`           | Abre un artboard en Focus.                                                             |
+| Visor en Play       | `/artifact/<id>?frame=<id>&view=play&width=1280`           | Inicia el prototipo.                                                                   |
+| Visor con página    | `/artifact/<id>?page=<id>`                                 | Abre una página de diseño.                                                             |
+| Visor con revisión  | `/artifact/<id>?revision=<revId>`                          | Muestra esa revisión y nunca sigue la última.                                          |
+| Comparar            | `/artifact/<id>/compare?from=<revA>&to=<revB>&frame=<id>`  | Mismo artboard en A y B.                                                               |
+| Entrega             | `/api/artifacts/<id>/delivery`                             | Manifiesto y resumen (editor).                                                         |
+| Entrega HTML        | `/api/artifacts/<id>/delivery?format=html`                 | Copia autocontenida (editor).                                                          |
+| Comentarios         | `/artifact/<id>/comments` y `/api/artifacts/<id>/comments` | Hilos con anclas.                                                                      |
+| Enlace público      | `/share/<token>`                                           | Vista pública, con pin opcional.                                                       |
+| MCP                 | `POST /mcp`                                                | Tools y recurso MCP Apps.                                                              |
 
 Un target inexistente o mal formado (`frame`, `page`, `revision`) responde 404 con su propia vista; no cae al canvas ni a la última revisión.
 
@@ -341,14 +359,14 @@ Un target inexistente o mal formado (`frame`, `page`, `revision`) responde 404 c
 
 27 herramientas en `POST /mcp`, agrupadas:
 
-| Grupo | Herramientas |
-| --- | --- |
-| Ingesta | `artifact_start_upload`, `artifact_put_chunk`, `artifact_commit`, `artifact_write` |
-| Lectura y metadata | `artifact_get`, `artifact_get_scene`, `artifact_get_markdown`, `artifact_resolve_link`, `artifact_update_metadata` |
-| Documentos | `document_create`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_apply`, `document_publish`, `artifact_edit_lines` |
-| Escena y Diseño | `scene_outline`, `scene_read`, `scene_system`, `scene_apply` |
-| Comentarios | `artifact_list_comments`, `artifact_add_comment`, `artifact_reply_comment`, `artifact_resolve_comment`, `artifact_unresolve_comment` |
-| Assets | `asset_upload` |
+| Grupo              | Herramientas                                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ingesta            | `artifact_start_upload`, `artifact_put_chunk`, `artifact_commit`, `artifact_write`                                                                     |
+| Lectura y metadata | `artifact_get`, `artifact_get_scene`, `artifact_get_markdown`, `artifact_resolve_link`, `artifact_update_metadata`                                     |
+| Documentos         | `document_create`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_apply`, `document_publish`, `artifact_edit_lines` |
+| Escena y Diseño    | `scene_outline`, `scene_read`, `scene_system`, `scene_apply`                                                                                           |
+| Comentarios        | `artifact_list_comments`, `artifact_add_comment`, `artifact_reply_comment`, `artifact_resolve_comment`, `artifact_unresolve_comment`                   |
+| Assets             | `asset_upload`                                                                                                                                         |
 
 ### Operaciones de escena
 
@@ -412,18 +430,18 @@ Recorrido mínimo:
 
 ## 11. Mapa del código
 
-| Área | Archivos |
-| --- | --- |
-| Modelo de escena | `packages/domain/src/scene.ts`, `scene-operations.ts`, `scene-pages.ts`, `scene-link.ts` |
-| Overrides y sistema | `packages/domain/src/scene-overrides.ts`, `design-system.ts`, `design-values.ts` |
-| Entrega | `packages/domain/src/scene-delivery.ts`, `apps/api/src/viewer/views/delivery.ts` |
-| Render del visor | `apps/api/src/viewer/views/scene.ts`, `canvas-controller.ts`, `compare.ts` |
-| Puentes | `apps/api/src/viewer/selection-bridge-script.ts`, `overrides-bridge-script.ts`, `artboard-pick.ts` |
-| Resolución y permisos | `apps/api/src/viewer/artboards.ts`, `routes/artboard-sources.ts` |
-| Rutas | `apps/api/src/routes/library.ts`, `sharing.ts`, `scene.ts`, `editing.ts`, `comments.ts`, `examples.ts` |
-| Editor | `apps/dashboard/src/CanvasEditorPage.tsx`, `artboard-frame.tsx`, `artboard-override-draft.ts`, `design-system-panel.tsx` |
-| MCP | `packages/mcp-server/src/server.ts`, `scene-tools.ts` |
-| Persistencia | `apps/api/src/domain/documents/service.ts`, `drizzle/0021_artboard_anchor.sql`, `drizzle/0022_pinned_share_revision.sql` |
+| Área                  | Archivos                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Modelo de escena      | `packages/domain/src/scene.ts`, `scene-operations.ts`, `scene-pages.ts`, `scene-link.ts`                                 |
+| Overrides y sistema   | `packages/domain/src/scene-overrides.ts`, `design-system.ts`, `design-values.ts`                                         |
+| Entrega               | `packages/domain/src/scene-delivery.ts`, `apps/api/src/viewer/views/delivery.ts`                                         |
+| Render del visor      | `apps/api/src/viewer/views/scene.ts`, `canvas-controller.ts`, `compare.ts`                                               |
+| Puentes               | `apps/api/src/viewer/selection-bridge-script.ts`, `overrides-bridge-script.ts`, `artboard-pick.ts`                       |
+| Resolución y permisos | `apps/api/src/viewer/artboards.ts`, `routes/artboard-sources.ts`                                                         |
+| Rutas                 | `apps/api/src/routes/library.ts`, `sharing.ts`, `scene.ts`, `editing.ts`, `comments.ts`, `examples.ts`                   |
+| Editor                | `apps/dashboard/src/CanvasEditorPage.tsx`, `artboard-frame.tsx`, `artboard-override-draft.ts`, `design-system-panel.tsx` |
+| MCP                   | `packages/mcp-server/src/server.ts`, `scene-tools.ts`                                                                    |
+| Persistencia          | `apps/api/src/domain/documents/service.ts`, `drizzle/0021_artboard_anchor.sql`, `drizzle/0022_pinned_share_revision.sql` |
 
 ---
 

@@ -135,8 +135,8 @@ selection in a stack (flex) or a grid. A new piece is selected as soon as it exi
 element among its siblings with Alt+↑ and Alt+↓. Guardrails keep a move inside what the document can
 express: no cycles, no reparenting into a form field or an editable subtree, and a bounded depth.
 
-**Use the artboard.** An artboard is a running page. *Interact* hands the pointer and the keyboard to it,
-so its buttons, inputs and scripts behave like the published page; *Back to editing* returns the pointer
+**Use the artboard.** An artboard is a running page. _Interact_ hands the pointer and the keyboard to it,
+so its buttons, inputs and scripts behave like the published page; _Back to editing_ returns the pointer
 to the canvas without reloading the document.
 
 **Focus and Play.** The same document is looked at in three modes. **Canvas** places and compares

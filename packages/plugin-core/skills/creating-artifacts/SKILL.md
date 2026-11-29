@@ -213,8 +213,16 @@ A frame may reference an existing HTML artifact instead of holding nodes, so a D
 proposals side by side:
 
 ```json
-{ "id": "proposal-a", "name": "Proposal A", "x": 0, "y": 0, "w": 390, "h": 640, "nodes": [],
-  "source": { "artifactId": "<page-id>", "revisionId": "<revision-id>", "mode": "fluid" } }
+{
+  "id": "proposal-a",
+  "name": "Proposal A",
+  "x": 0,
+  "y": 0,
+  "w": 390,
+  "h": 640,
+  "nodes": [],
+  "source": { "artifactId": "<page-id>", "revisionId": "<revision-id>", "mode": "fluid" }
+}
 ```
 
 - read the page first and pin the `revisionId` it answers; `mode` is `fixed` or `fluid`. The page is

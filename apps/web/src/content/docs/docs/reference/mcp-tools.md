@@ -702,12 +702,12 @@ accepts; `seq` is the sequence `scene_apply` takes as `baseSeq`.
 
 ### `scene_read` — one frame, or the canvas level
 
-| Field        | Type   | Required | Rules                                             |
-| ------------ | ------ | -------- | ------------------------------------------------- |
-| `artifactId` | string | yes      | 1–100 characters                                  |
-| `frameId`    | string | no       | 1–200 characters; omit it to read the loose nodes |
-| `nodeIds`    | array  | no       | 1–200 node ids; omitted reads every node          |
-| `includeHtml` | boolean | no      | `false` omits an inline artboard's HTML; `true` delivers it even past the read window |
+| Field         | Type    | Required | Rules                                                                                 |
+| ------------- | ------- | -------- | ------------------------------------------------------------------------------------- |
+| `artifactId`  | string  | yes      | 1–100 characters                                                                      |
+| `frameId`     | string  | no       | 1–200 characters; omit it to read the loose nodes                                     |
+| `nodeIds`     | array   | no       | 1–200 node ids; omitted reads every node                                              |
+| `includeHtml` | boolean | no       | `false` omits an inline artboard's HTML; `true` delivers it even past the read window |
 
 With a `frameId`, one frame comes back:
 
@@ -816,30 +816,30 @@ no longer declares; they render as if it applied nothing. A Design with no syste
 
 Each operation is one of:
 
-| Op                    | Fields                                                                                              |
-| --------------------- | --------------------------------------------------------------------------------------------------- |
-| `add_frame`           | `frame` with `id`, `name`, `x`, `y`, `w`, `h` and either `nodes` or `html` + `mode`, optional `page`, `locked` and `delivery` |
-| `update_frame`        | `id`, and `props` with any of `name`, `x`, `y`, `w`, `h`, `html`, `mode`, `page`, `locked`, `delivery` |
-| `remove_frame`        | `id`                                                                                                |
-| `add_node`            | `frameId`, and `node` with `id`, `type`, `x`, `y`, `w`, `h` and its fields                          |
-| `update_node`         | `id`, and `props` with any node property except `id`                                                |
-| `move_node`           | `id`, `x`, `y`, optional `w` and `h`                                                                |
-| `reorder_node`        | `id`, and `index` inside its frame (`0` is the back, the last index the front)                      |
-| `remove_node`         | `id`                                                                                                |
-| `add_canvas_node`     | `node` with `id`, `type`, `x`, `y`, `w`, `h` and its fields, added to the canvas level              |
-| `update_canvas_node`  | `id`, and `props` with any node property except `id`, plus `page` and `annotation`                  |
-| `move_canvas_node`    | `id`, `x`, `y`, optional `w` and `h`                                                                |
-| `reorder_canvas_node` | `id`, and `index` on the canvas level (`0` is the back, the last index the front)                   |
-| `remove_canvas_node`  | `id`                                                                                                |
-| `add_page`            | `page` with `id` and `name`, appended to the design pages                                           |
-| `update_page`         | `id`, and `props` with `name`                                                                       |
+| Op                    | Fields                                                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `add_frame`           | `frame` with `id`, `name`, `x`, `y`, `w`, `h` and either `nodes` or `html` + `mode`, optional `page`, `locked` and `delivery`        |
+| `update_frame`        | `id`, and `props` with any of `name`, `x`, `y`, `w`, `h`, `html`, `mode`, `page`, `locked`, `delivery`                               |
+| `remove_frame`        | `id`                                                                                                                                 |
+| `add_node`            | `frameId`, and `node` with `id`, `type`, `x`, `y`, `w`, `h` and its fields                                                           |
+| `update_node`         | `id`, and `props` with any node property except `id`                                                                                 |
+| `move_node`           | `id`, `x`, `y`, optional `w` and `h`                                                                                                 |
+| `reorder_node`        | `id`, and `index` inside its frame (`0` is the back, the last index the front)                                                       |
+| `remove_node`         | `id`                                                                                                                                 |
+| `add_canvas_node`     | `node` with `id`, `type`, `x`, `y`, `w`, `h` and its fields, added to the canvas level                                               |
+| `update_canvas_node`  | `id`, and `props` with any node property except `id`, plus `page` and `annotation`                                                   |
+| `move_canvas_node`    | `id`, `x`, `y`, optional `w` and `h`                                                                                                 |
+| `reorder_canvas_node` | `id`, and `index` on the canvas level (`0` is the back, the last index the front)                                                    |
+| `remove_canvas_node`  | `id`                                                                                                                                 |
+| `add_page`            | `page` with `id` and `name`, appended to the design pages                                                                            |
+| `update_page`         | `id`, and `props` with `name`                                                                                                        |
 | `remove_page`         | `id`; refuses with `page_not_empty` while a frame or note still belongs to it, and with `last_page` for the last page of a v2 Design |
-| `reorder_page`        | `id`, and `index` in the page order (`0` is first)                                                  |
-| `set_system`          | `system` with `tokens` and `components`, or `null` to remove it                                     |
-| `set_scene_delivery`  | `delivery` with `startFrameId` and `notes`, or `null` to remove it                                  |
-| `apply_component`     | `frameId` of an artboard, and `componentId` of a component the scene declares                       |
-| `remove_component`    | `frameId`, and the `componentId` to unbind from that artboard                                       |
-| `replace_scene`       | `scene`: the escape hatch that replaces the whole scene, which must keep the document format version |
+| `reorder_page`        | `id`, and `index` in the page order (`0` is first)                                                                                   |
+| `set_system`          | `system` with `tokens` and `components`, or `null` to remove it                                                                      |
+| `set_scene_delivery`  | `delivery` with `startFrameId` and `notes`, or `null` to remove it                                                                   |
+| `apply_component`     | `frameId` of an artboard, and `componentId` of a component the scene declares                                                        |
+| `remove_component`    | `frameId`, and the `componentId` to unbind from that artboard                                                                        |
+| `replace_scene`       | `scene`: the escape hatch that replaces the whole scene, which must keep the document format version                                 |
 
 An artboard is either a frame with `nodes` or an artboard whose HTML travels inside the scene
 (`html`, a non-empty UTF-8 document, plus `mode`: `fixed` or `fluid`), never both. `html` and `mode`

@@ -1354,7 +1354,8 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     const point = interiorPointAt(event.currentTarget, entry, event.clientX, event.clientY);
     if (point === null) return false;
     const box = current.hit.box;
-    const inside = point.x >= box.x && point.x <= box.x + box.width && point.y >= box.y && point.y <= box.y + box.height;
+    const inside =
+      point.x >= box.x && point.x <= box.x + box.width && point.y >= box.y && point.y <= box.y + box.height;
     if (!inside) return false;
     interiorMoveDrag.current = {
       pointerId: event.pointerId,
@@ -2181,7 +2182,9 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                     snapshot={interiorSnapshot}
                     selectedNodeId={interiorSelection === null ? null : interiorSelection.hit.id}
                     onMoveNode={requestInteriorMove}
-                    onMoveRefusal={(failure: InteriorMoveFailure) => setInteriorMoveRefusal(interiorMoveRefusalOf(failure))}
+                    onMoveRefusal={(failure: InteriorMoveFailure) =>
+                      setInteriorMoveRefusal(interiorMoveRefusalOf(failure))
+                    }
                     onSelectNode={(id) => {
                       const ancestorHit = interiorSelection?.hit ?? null;
                       const base =

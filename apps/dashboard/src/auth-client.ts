@@ -643,7 +643,8 @@ export async function restoreRevision(
   if (result.ok) return result;
   if (result.code === "restore_pending_changes") return { ...result, error: RESTORE_PENDING };
   if (result.code === "concurrent_edit") return { ...result, error: RESTORE_CONFLICT };
-  if (result.code === "revision_not_found") return { ...result, error: "That version is not in this artifact's history." };
+  if (result.code === "revision_not_found")
+    return { ...result, error: "That version is not in this artifact's history." };
   return result;
 }
 

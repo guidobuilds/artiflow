@@ -2032,6 +2032,7 @@ remotos, nombre de archivo y copy), `apps/dashboard/src/artboard-export-png.ts` 
 `DOMParser`, rasterizado con `canvas` y descarga), `apps/dashboard/src/interior-properties.ts`
 (bloque Export del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (pedido del HTML del artboard
 y estado del export).
+
 ### 16.9 Reordenar elementos internos
 
 Estado: reordenado por drag dentro del artboard, con dos superficies y un comando nuevo del

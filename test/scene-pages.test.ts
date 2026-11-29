@@ -65,17 +65,7 @@ const apply = (scene: Scene, operations: readonly SceneOperation[]): Scene => {
 const paged = (): Scene => apply(base(), OPERATIONS);
 
 const render = (scene: Scene, pageId: string | null = null, view: SceneRenderView = CANVAS): string =>
-  renderSceneDocument(
-    scene,
-    undefined,
-    undefined,
-    [],
-    "canvas",
-    {},
-    view,
-    undefined,
-    pageId,
-  );
+  renderSceneDocument(scene, undefined, undefined, [], "canvas", {}, view, undefined, pageId);
 
 test("two design pages hold their own artboards and notes and the second page link opens it", () => {
   const scene = paged();
@@ -97,7 +87,10 @@ test("two design pages hold their own artboards and notes and the second page li
   assert.equal(approved.includes('data-frame-id="a"'), false, "the exploration artboard stays off the approved page");
   assert.equal(approved.includes('data-annotation="note"'), false, "the note stays off the approved page");
   assert.ok(approved.includes('href="?page=page-explore"'), "the page switcher links the other page");
-  assert.ok(approved.includes('class="scene-page" href="?page=page-approved" aria-current="page"'), "the opened page is marked current");
+  assert.ok(
+    approved.includes('class="scene-page" href="?page=page-approved" aria-current="page"'),
+    "the opened page is marked current",
+  );
 
   const link = parseSceneLink(new URLSearchParams("?page=page-approved"));
   assert.equal(link.page, "page-approved");
@@ -117,7 +110,9 @@ test("a frame and a note move between pages without changing their geometry", ()
     { op: "update_canvas_node", id: "note-b", props: { page: "page-approved" } },
   ]);
   assert.deepEqual(
-    scenePageContent(moved, "page-approved").frames.map((entry) => entry.id).sort(),
+    scenePageContent(moved, "page-approved")
+      .frames.map((entry) => entry.id)
+      .sort(),
     ["b", "c"],
   );
   assert.deepEqual(
@@ -150,7 +145,16 @@ test("a title explains several artboards and a single-board title is refused", (
   const oneTarget = validateScene({
     ...base(),
     nodes: [
-      { id: "lonely", type: "text", x: 0, y: 0, w: 10, h: 10, text: "One", annotation: { kind: "title", targets: ["a"] } },
+      {
+        id: "lonely",
+        type: "text",
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        text: "One",
+        annotation: { kind: "title", targets: ["a"] },
+      },
     ],
   });
   assert.equal(oneTarget.ok, false);
@@ -161,7 +165,16 @@ test("a title explains several artboards and a single-board title is refused", (
   const unknownTarget = validateScene({
     ...base(),
     nodes: [
-      { id: "odd", type: "text", x: 0, y: 0, w: 10, h: 10, text: "Odd", annotation: { kind: "title", targets: ["a", "ghost"] } },
+      {
+        id: "odd",
+        type: "text",
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        text: "Odd",
+        annotation: { kind: "title", targets: ["a", "ghost"] },
+      },
     ],
   });
   assert.equal(unknownTarget.ok, false);
@@ -245,7 +258,11 @@ test("page operations refuse a page that still holds content and keep ids unique
   const withEmpty = apply(scene, [{ op: "add_page", page: { id: "page-empty", name: "Empty" } }]);
   const empty = applySceneOperations(withEmpty, [{ op: "remove_page", id: "page-empty" }]);
   assert.equal(empty.ok, true, "a page with no content can be removed");
-  if (empty.ok) assert.deepEqual(empty.value.scene.pages?.map((page) => page.id), ["page-explore", "page-approved"]);
+  if (empty.ok)
+    assert.deepEqual(
+      empty.value.scene.pages?.map((page) => page.id),
+      ["page-explore", "page-approved"],
+    );
 
   const duplicateId = validateScene({
     ...base(),
@@ -306,25 +323,37 @@ test("a scene without pages, notes, guides or lock keeps the document it always 
 
 test("the operation diff carries pages, notes and lock back into the scene", () => {
   const previous = base();
-  const next = apply(previous, [
-    ...OPERATIONS,
-    { op: "update_frame", id: "c", props: { locked: true } },
-  ]);
+  const next = apply(previous, [...OPERATIONS, { op: "update_frame", id: "c", props: { locked: true } }]);
   const operations = diffSceneOperations(previous, next);
-  assert.ok(operations.some((operation) => operation.op === "add_page"), "the diff adds the new pages");
-  assert.ok(operations.some((operation) => operation.op === "update_canvas_node"), "the diff moves the notes");
+  assert.ok(
+    operations.some((operation) => operation.op === "add_page"),
+    "the diff adds the new pages",
+  );
+  assert.ok(
+    operations.some((operation) => operation.op === "update_canvas_node"),
+    "the diff moves the notes",
+  );
   const replay = apply(previous, operations);
   assert.equal(canonicalScene(replay), canonicalScene(next), "replaying the diff rebuilds the same document");
 });
 
-const plain = (): Scene => ({
-  formatVersion: SCENE_FORMAT_VERSION,
-  frames: [
-    { id: "a", name: "A", x: 0, y: 0, w: 390, h: 640, nodes: [{ id: "a1", type: "text", x: 0, y: 0, w: 100, h: 20, text: "A" }] },
-    { id: "b", name: "B", x: 500, y: 0, w: 390, h: 640, nodes: [] },
-  ],
-  nodes: [],
-}) as unknown as Scene;
+const plain = (): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    frames: [
+      {
+        id: "a",
+        name: "A",
+        x: 0,
+        y: 0,
+        w: 390,
+        h: 640,
+        nodes: [{ id: "a1", type: "text", x: 0, y: 0, w: 100, h: 20, text: "A" }],
+      },
+      { id: "b", name: "B", x: 500, y: 0, w: 390, h: 640, nodes: [] },
+    ],
+    nodes: [],
+  }) as unknown as Scene;
 
 const lockedPlain = (): Scene => apply(plain(), [{ op: "update_frame", id: "a", props: { locked: true } }]);
 
@@ -335,9 +364,7 @@ const withFrame = (scene: Scene, id: string, patch: Record<string, unknown>): Sc
 
 test("a locked artboard cannot be moved, emptied or removed through replace_scene", () => {
   const locked = lockedPlain();
-  const moved = applySceneOperations(locked, [
-    { op: "replace_scene", scene: withFrame(locked, "a", { x: 40 }) },
-  ]);
+  const moved = applySceneOperations(locked, [{ op: "replace_scene", scene: withFrame(locked, "a", { x: 40 }) }]);
   assert.equal(moved.ok, false);
   if (!moved.ok) {
     assert.equal(moved.reason, "frame_locked");

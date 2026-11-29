@@ -31,7 +31,7 @@ export type ArtboardAttribute = {
   readonly name: string;
   readonly rawName: string;
   readonly value: string;
-  readonly quote: "\"" | "'" | "";
+  readonly quote: '"' | "'" | "";
   readonly start: number;
   readonly end: number;
   readonly valueStart: number | null;
@@ -54,7 +54,12 @@ export type ArtboardElement = {
   readonly children: readonly ArtboardItem[];
 };
 
-export type ArtboardText = { readonly kind: "text"; readonly start: number; readonly end: number; readonly raw: string };
+export type ArtboardText = {
+  readonly kind: "text";
+  readonly start: number;
+  readonly end: number;
+  readonly raw: string;
+};
 
 export type ArtboardMarkup = {
   readonly kind: "markup";
@@ -90,8 +95,7 @@ type MutableElement = {
   children: ArtboardItem[];
 };
 
-const isNameStart = (character: string | undefined): boolean =>
-  character !== undefined && /[A-Za-z_:]/.test(character);
+const isNameStart = (character: string | undefined): boolean => character !== undefined && /[A-Za-z_:]/.test(character);
 
 const isNameChar = (character: string | undefined): boolean =>
   character !== undefined && /[A-Za-z0-9_:.-]/.test(character);
@@ -108,7 +112,7 @@ const scanTagEnd = (source: string, from: number): number => {
   let cursor = from;
   while (cursor < source.length) {
     const character = source[cursor];
-    if (character === "\"" || character === "'") {
+    if (character === '"' || character === "'") {
       cursor = findQuotedEnd(source, cursor + 1, character) + 1;
       continue;
     }
@@ -152,7 +156,7 @@ const parseAttributes = (
       let valueCursor = afterName + 1;
       while (valueCursor < to && isSpace(source[valueCursor])) valueCursor += 1;
       const opener = source[valueCursor];
-      if (opener === "\"" || opener === "'") {
+      if (opener === '"' || opener === "'") {
         quote = opener;
         valueStart = valueCursor + 1;
         valueEnd = findQuotedEnd(source, valueStart, opener);
@@ -346,7 +350,7 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   amp: "&",
   lt: "<",
   gt: ">",
-  quot: "\"",
+  quot: '"',
   apos: "'",
   nbsp: "\u00a0",
 };
@@ -364,7 +368,7 @@ export const decodeArtboardText = (text: string): string =>
     return NAMED_ENTITIES[body.toLowerCase()] ?? match;
   });
 
-export const escapeArtboardAttribute = (value: string, quote: "\"" | "'" = "\""): string => {
+export const escapeArtboardAttribute = (value: string, quote: '"' | "'" = '"'): string => {
   const escaped = value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return quote === "'" ? escaped.replace(/'/g, "&#39;") : escaped.replace(/"/g, "&quot;");
 };
@@ -475,7 +479,7 @@ export const splitStyleDeclarations = (raw: string): string[] => {
       if (character === quote) quote = null;
       continue;
     }
-    if (character === "\"" || character === "'") {
+    if (character === '"' || character === "'") {
       quote = character;
       current += character;
       continue;
@@ -495,10 +499,7 @@ export const splitStyleDeclarations = (raw: string): string[] => {
 
 const DECLARATION = /^(\s*)([-\w]+)(\s*:\s*)([\s\S]*?)(\s*)$/;
 
-export const applyStyleDeclarations = (
-  raw: string,
-  declarations: Readonly<Record<string, string | null>>,
-): string => {
+export const applyStyleDeclarations = (raw: string, declarations: Readonly<Record<string, string | null>>): string => {
   const pending = new Map(Object.entries(declarations).map(([name, value]) => [name.trim().toLowerCase(), value]));
   if (raw.trim() === "") {
     const fresh = [...pending.entries()]
@@ -576,7 +577,11 @@ const planElement = (
     if (existing.value === entry.value) continue;
     const replacement: Replacement =
       existing.quote === ""
-        ? { start: existing.start, end: existing.end, text: `${existing.rawName}="${escapeArtboardAttribute(entry.value)}"` }
+        ? {
+            start: existing.start,
+            end: existing.end,
+            text: `${existing.rawName}="${escapeArtboardAttribute(entry.value)}"`,
+          }
         : {
             start: existing.valueStart ?? existing.start,
             end: existing.valueEnd ?? existing.end,
@@ -650,13 +655,13 @@ export function serializeArtboardLive(
   }
   const accepted: Plan[] = [];
   const ordered = plans.sort(
-    (left, right) =>
-      left.replacement.start - right.replacement.start || left.replacement.end - right.replacement.end,
+    (left, right) => left.replacement.start - right.replacement.start || left.replacement.end - right.replacement.end,
   );
   let cursor = -1;
   for (const plan of ordered) {
     if (plan.replacement.start < cursor) {
-      for (const change of plan.changes) rejected.push({ path: change.path, name: change.attribute, reason: "conflict" });
+      for (const change of plan.changes)
+        rejected.push({ path: change.path, name: change.attribute, reason: "conflict" });
       continue;
     }
     accepted.push(plan);

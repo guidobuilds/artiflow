@@ -211,7 +211,11 @@ test("the component is exported for the canvas panel", () => {
   assert.equal(typeof InteriorLayers, "function");
 });
 
-const dragMarkup = (view: InteriorTreeView, dragging: string | null, drop: { id: string; placement: "before" | "after" | "inside" } | null) => {
+const dragMarkup = (
+  view: InteriorTreeView,
+  dragging: string | null,
+  drop: { id: string; placement: "before" | "after" | "inside" } | null,
+) => {
   const starts: string[] = [];
   const overs: string[] = [];
   const drops: string[] = [];
@@ -268,7 +272,11 @@ test("a drag over a row reports the placement the pointer asks for", () => {
   const start = section.props.onDragStart as (event: unknown) => void;
   start({ dataTransfer: { setData: () => undefined, effectAllowed: "" } });
   const over = section.props.onDragOver as (event: unknown) => void;
-  over({ preventDefault: () => undefined, clientY: 4, currentTarget: { getBoundingClientRect: () => ({ top: 0, height: 40 }) } });
+  over({
+    preventDefault: () => undefined,
+    clientY: 4,
+    currentTarget: { getBoundingClientRect: () => ({ top: 0, height: 40 }) },
+  });
   const drop = section.props.onDrop as (event: unknown) => void;
   drop({ preventDefault: () => undefined });
   const end = section.props.onDragEnd as () => void;

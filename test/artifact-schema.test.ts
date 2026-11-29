@@ -693,15 +693,17 @@ test("the pinned-revision migration only adds one nullable column and its constr
     `ALTER TABLE "artifactPublicLinks" ADD COLUMN "pinnedRevisionId" text;`,
     `ALTER TABLE "artifactPublicLinks" ADD CONSTRAINT "artifactPublicLinks_pinnedRevisionId_artifactRevisions_id_fk" FOREIGN KEY ("pinnedRevisionId") REFERENCES "public"."artifactRevisions"("id") ON DELETE cascade ON UPDATE no action;`,
   ]);
-  assert.equal(
-    /^(DROP|DELETE|UPDATE|INSERT|TRUNCATE)\b/i.test(migration),
-    false,
-    "no stored row is rewritten or lost",
-  );
+  assert.equal(/^(DROP|DELETE|UPDATE|INSERT|TRUNCATE)\b/i.test(migration), false, "no stored row is rewritten or lost");
   const links = columnsOf("artifactPublicLinks");
-  assert.equal(links.get("pinnedRevisionId")?.notNull, false, "an unpinned link keeps following the latest publication");
+  assert.equal(
+    links.get("pinnedRevisionId")?.notNull,
+    false,
+    "an unpinned link keeps following the latest publication",
+  );
   const foreignKeys = getTableConfig(tables.artifactPublicLinks as PgTable).foreignKeys;
-  const pinned = foreignKeys.find((key) => key.getName() === "artifactPublicLinks_pinnedRevisionId_artifactRevisions_id_fk");
+  const pinned = foreignKeys.find(
+    (key) => key.getName() === "artifactPublicLinks_pinnedRevisionId_artifactRevisions_id_fk",
+  );
   assert.ok(pinned, "the pin is a foreign key, never a free-form id");
   assert.equal(pinned.onDelete, "cascade");
 });

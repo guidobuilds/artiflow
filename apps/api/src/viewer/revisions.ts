@@ -44,7 +44,9 @@ export function versionsOf(input: {
     publishedAt: row.createdAt.toISOString(),
     href: revisionHref(input.artifactId, row.id),
     compareHref:
-      row.id === current ? null : compareHref({ artifactId: input.artifactId, from: row.id, to: current, frameId: input.frameId }),
+      row.id === current
+        ? null
+        : compareHref({ artifactId: input.artifactId, from: row.id, to: current, frameId: input.frameId }),
     latest: row.id === current,
   }));
   return {
@@ -71,7 +73,12 @@ export function pinnedRevisionBanner(input: {
     : [{ href: `/artifact/${encodeURIComponent(input.artifactId)}`, label: "View latest version" }];
   if (input.latest !== null && !newest)
     links.push({
-      href: compareHref({ artifactId: input.artifactId, from: input.viewing.id, to: input.latest.id, frameId: input.frameId }),
+      href: compareHref({
+        artifactId: input.artifactId,
+        from: input.viewing.id,
+        to: input.latest.id,
+        frameId: input.frameId,
+      }),
       label: `Compare with version ${input.latest.number}`,
     });
   const editor = input.canEdit ? editorHref(input.artifactId, input.kind) : null;

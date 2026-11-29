@@ -135,16 +135,16 @@ grant is refused before insert.
 
 ### `artifactPublicLinks`
 
-| Column          | Type                  | Meaning                                                        |
-| --------------- | --------------------- | -------------------------------------------------------------- |
-| `id`            | uuid PK               | Server-generated.                                              |
-| `artifactId`    | text FK               | Cascade.                                                       |
-| `tokenHash`     | text                  | `sha256(token)`, unique and CHECK-enforced lowercase hex.      |
-| `showComments`  | boolean               | Off by default; the owner opts a link into read-only comments. |
-| `revokedAt`     | timestamptz nullable  | Revocation timestamp; row retained for provenance.             |
-| `rotatedFromId` | uuid nullable self-FK | Predecessor in a rotation chain.                               |
+| Column             | Type                                 | Meaning                                                                                                                  |
+| ------------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `id`               | uuid PK                              | Server-generated.                                                                                                        |
+| `artifactId`       | text FK                              | Cascade.                                                                                                                 |
+| `tokenHash`        | text                                 | `sha256(token)`, unique and CHECK-enforced lowercase hex.                                                                |
+| `showComments`     | boolean                              | Off by default; the owner opts a link into read-only comments.                                                           |
+| `revokedAt`        | timestamptz nullable                 | Revocation timestamp; row retained for provenance.                                                                       |
+| `rotatedFromId`    | uuid nullable self-FK                | Predecessor in a rotation chain.                                                                                         |
 | `pinnedRevisionId` | text nullable FK → artifactRevisions | When set, the link always serves that revision; `NULL` follows `artifacts.currentRevisionId`. Cascade with the revision. |
-| `createdAt`     | timestamptz           |                                                                |
+| `createdAt`        | timestamptz                          |                                                                                                                          |
 
 No expiry column: links live until revoked, by product decision. The raw token is
 never stored, logged or returned after creation. A pinned link is resolved per request

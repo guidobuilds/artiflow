@@ -5,3 +5,6 @@ plugins/opencode/dist/
 drizzle/
 brand/
 Artiflow Platform.html
+
+# Byte-exact fixtures: formatting them would change what the serialiser round-trips.
+test/fixtures/

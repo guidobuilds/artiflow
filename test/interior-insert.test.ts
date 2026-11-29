@@ -54,9 +54,11 @@ const at = (frame: FakeFrame, id: string): FakeElement | null => {
   return current;
 };
 
-const results = (frame: FakeFrame) => frame.posted.filter((entry) => (entry as { type?: string }).type === "artboard:insert:result");
+const results = (frame: FakeFrame) =>
+  frame.posted.filter((entry) => (entry as { type?: string }).type === "artboard:insert:result");
 
-const errors = (frame: FakeFrame) => frame.posted.filter((entry) => (entry as { type?: string }).type === "artboard:error");
+const errors = (frame: FakeFrame) =>
+  frame.posted.filter((entry) => (entry as { type?: string }).type === "artboard:error");
 
 const insert = (
   frame: FakeFrame,
@@ -74,7 +76,13 @@ const insert = (
 };
 
 const snapshotDigest = (frame: FakeFrame): string => {
-  frame.send({ channel: INTERIOR_CHANNEL, version: INTERIOR_VERSION, nonce, type: "artboard:snapshot", requestId: "snap:1" });
+  frame.send({
+    channel: INTERIOR_CHANNEL,
+    version: INTERIOR_VERSION,
+    nonce,
+    type: "artboard:snapshot",
+    requestId: "snap:1",
+  });
   const found = frame.posted.filter((entry) => (entry as { type?: string }).type === "artboard:snapshot:result");
   const last = found[found.length - 1] as { snapshot?: { digest?: string } } | undefined;
   return last?.snapshot?.digest ?? "";
@@ -231,16 +239,19 @@ test("an anchor outside the document is refused and nothing is inserted", () => 
 
 test("a message from another window or nonce is ignored", () => {
   const frame = load();
-  frame.sendFrom({ id: "other" }, {
-    channel: INTERIOR_CHANNEL,
-    version: INTERIOR_VERSION,
-    nonce,
-    type: "artboard:insert",
-    requestId: "insert:9",
-    kind: "rect",
-    anchorNodeId: CARD,
-    position: "into",
-  });
+  frame.sendFrom(
+    { id: "other" },
+    {
+      channel: INTERIOR_CHANNEL,
+      version: INTERIOR_VERSION,
+      nonce,
+      type: "artboard:insert",
+      requestId: "insert:9",
+      kind: "rect",
+      anchorNodeId: CARD,
+      position: "into",
+    },
+  );
   frame.send({
     channel: INTERIOR_CHANNEL,
     version: INTERIOR_VERSION,

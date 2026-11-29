@@ -122,7 +122,11 @@ test("a refused write stops the example instead of publishing the rest quietly",
     [],
     "nothing was committed before the Design",
   );
-  assert.match(outcome.detail, /^Sharing a Design · variants: /, "the refusal names the Design that stopped the example");
+  assert.match(
+    outcome.detail,
+    /^Sharing a Design · variants: /,
+    "the refusal names the Design that stopped the example",
+  );
   const unknown = recorder();
   const missing = await createFromExample({
     example: "poster",

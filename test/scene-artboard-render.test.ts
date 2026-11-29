@@ -239,13 +239,17 @@ test("the canvas controller reflows a fluid artboard by width, without scaling i
   vm.createContext(context);
   new vm.Script(artboardControllerScript(), { filename: "artboard-controller.js" }).runInContext(context);
 
-  host.emit("click", { target: { closest: (selector: string) => (selector === ".scene-artboard-width" ? narrow : null) } });
+  host.emit("click", {
+    target: { closest: (selector: string) => (selector === ".scene-artboard-width" ? narrow : null) },
+  });
   assert.equal(iframe.style.width, "390px");
   assert.equal(narrow.getAttribute("aria-pressed"), "true");
   assert.equal(wide.getAttribute("aria-pressed"), "false");
   assert.equal(frame.style.transform, undefined, "the frame is not scaled to fake a narrower page");
 
-  host.emit("click", { target: { closest: (selector: string) => (selector === ".scene-artboard-width" ? wide : null) } });
+  host.emit("click", {
+    target: { closest: (selector: string) => (selector === ".scene-artboard-width" ? wide : null) },
+  });
   assert.equal(iframe.style.width, "1280px");
   assert.equal(narrow.getAttribute("aria-pressed"), "false");
   assert.equal(wide.getAttribute("aria-pressed"), "true");
@@ -282,11 +286,14 @@ test("a BOM and a leading doctype keep the policy right after the doctype and be
   const page = withDocumentPolicy(source);
   assert.equal(page.startsWith("\uFEFF"), true, "the BOM stays first");
   assert.equal(
-    page.startsWith("\uFEFF\n  <!doctype html><meta http-equiv=\"content-security-policy\""),
+    page.startsWith('\uFEFF\n  <!doctype html><meta http-equiv="content-security-policy"'),
     true,
     "the doctype stays first and the policy follows it immediately",
   );
-  assert.ok(page.indexOf("content-security-policy") < page.indexOf("<html>"), "the policy precedes the document element");
+  assert.ok(
+    page.indexOf("content-security-policy") < page.indexOf("<html>"),
+    "the policy precedes the document element",
+  );
   assert.ok(page.indexOf("content-security-policy") < page.indexOf("<head>"));
   assert.ok(page.indexOf("content-security-policy") < page.indexOf("<title>"));
   assert.match(page, /<body><h1>x<\/h1><\/body>/);
@@ -323,7 +330,7 @@ test("a doctype that is not the first token does not push the policy after execu
 });
 
 test("whitespace HTML does not recognize never moves the policy behind a doctype", () => {
-  const source = '<!doctype html><html><head><title>t</title></head><body><h1>x</h1></body></html>';
+  const source = "<!doctype html><html><head><title>t</title></head><body><h1>x</h1></body></html>";
   for (const prefix of ["\u00A0", "\u000B", "\u3000", "\u2003", "\u202F", "\u205F"]) {
     const page = withDocumentPolicy(`${prefix}${source}`);
     assert.equal(page.startsWith(POLICY_ELEMENT), true, `${JSON.stringify(prefix)} keeps the policy first`);
@@ -344,7 +351,7 @@ test("the policy is injected exactly once into a document that does not carry it
 test("a headless page with a doctype keeps the doctype first and the policy next", () => {
   const source = "<!DOCTYPE html><h1>bare</h1>";
   const page = withDocumentPolicy(source);
-  assert.equal(page.startsWith("<!DOCTYPE html><meta http-equiv=\"content-security-policy\""), true);
+  assert.equal(page.startsWith('<!DOCTYPE html><meta http-equiv="content-security-policy"'), true);
   assert.match(page, /<\/h1>$/);
 });
 

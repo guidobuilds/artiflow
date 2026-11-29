@@ -777,10 +777,6 @@ test("the wire contract names the scene envelope and refuses a body without one"
   assert.equal(saveSceneRequestSchema.safeParse({ scene: DRAFTED, expectedSeq: 1.5 }).success, false);
 });
 
-const SOURCE_ID = randomUUID();
-const PINNED_REVISION = randomUUID();
-const LATEST_REVISION = randomUUID();
-
 const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const SOURCE_REVISION = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
 

@@ -30,14 +30,15 @@ const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
 const REVISION_TWO = "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 
-const overrideEntry = (overrides: Record<string, unknown> = {}): SceneOverride => ({
-  key: "node:#hero",
-  selector: "#hero",
-  textHint: "",
-  text: "Share this version",
-  style: { color: "#ff6a2b", fontSize: 20, align: "center", spacing: 4 },
-  ...overrides,
-}) as unknown as SceneOverride;
+const overrideEntry = (overrides: Record<string, unknown> = {}): SceneOverride =>
+  ({
+    key: "node:#hero",
+    selector: "#hero",
+    textHint: "",
+    text: "Share this version",
+    style: { color: "#ff6a2b", fontSize: 20, align: "center", spacing: 4 },
+    ...overrides,
+  }) as unknown as SceneOverride;
 
 const frameOverrides = (overrides: Record<string, unknown> = {}): SceneFrameOverrides =>
   ({
@@ -161,16 +162,20 @@ test("an override without an artboard source is refused", () => {
 });
 
 test("an unknown override property is refused instead of silently stored", () => {
-  assert.equal(refusalOf([artboard({ overrides: frameOverrides({ density: 2 }) })], "density").reason, "unsupported_property");
+  assert.equal(
+    refusalOf([artboard({ overrides: frameOverrides({ density: 2 }) })], "density").reason,
+    "unsupported_property",
+  );
   assert.equal(
     refusalOf([artboard({ overrides: frameOverrides({ entries: [overrideEntry({ weight: 700 })] }) })], "weight")
       .reason,
     "unsupported_property",
   );
   assert.equal(
-    refusalOf([
-      artboard({ overrides: frameOverrides({ entries: [overrideEntry({ style: { lineHeight: 2 } })] }) }),
-    ], "lineHeight").reason,
+    refusalOf(
+      [artboard({ overrides: frameOverrides({ entries: [overrideEntry({ style: { lineHeight: 2 } })] }) })],
+      "lineHeight",
+    ).reason,
     "unsupported_property",
   );
 });
@@ -186,51 +191,63 @@ test("override limits are enforced on text, entry count, font size and spacing",
     const selector = `#hero-${index}`;
     return overrideEntry({ key: elementKeyOf({ selector, textHint: "" }), selector });
   });
-  assert.equal(refusalOf([artboard({ overrides: frameOverrides({ entries: many }) })], "entries").reason, "invalid_override");
   assert.equal(
-    refusalOf([
-      artboard({ overrides: frameOverrides({ entries: [overrideEntry({ style: { fontSize: 900 } })] }) }),
-    ], "fontSize").reason,
+    refusalOf([artboard({ overrides: frameOverrides({ entries: many }) })], "entries").reason,
     "invalid_override",
   );
   assert.equal(
-    refusalOf([
-      artboard({ overrides: frameOverrides({ entries: [overrideEntry({ style: { spacing: -1 } })] }) }),
-    ], "spacing").reason,
+    refusalOf(
+      [artboard({ overrides: frameOverrides({ entries: [overrideEntry({ style: { fontSize: 900 } })] }) })],
+      "fontSize",
+    ).reason,
+    "invalid_override",
+  );
+  assert.equal(
+    refusalOf(
+      [artboard({ overrides: frameOverrides({ entries: [overrideEntry({ style: { spacing: -1 } })] }) })],
+      "spacing",
+    ).reason,
     "invalid_override",
   );
 });
 
 test("an override key must match its locator and stay unique per frame", () => {
   assert.equal(
-    refusalOf([
-      artboard({ overrides: frameOverrides({ entries: [overrideEntry({ key: "node:#other" })] }) }),
-    ], "key").reason,
+    refusalOf([artboard({ overrides: frameOverrides({ entries: [overrideEntry({ key: "node:#other" })] }) })], "key")
+      .reason,
     "invalid_override",
   );
   assert.equal(
-    refusalOf([
-      artboard({
-        overrides: frameOverrides({ entries: [overrideEntry(), overrideEntry({ text: "Second" })] }),
-      }),
-    ], "key").reason,
+    refusalOf(
+      [
+        artboard({
+          overrides: frameOverrides({ entries: [overrideEntry(), overrideEntry({ text: "Second" })] }),
+        }),
+      ],
+      "key",
+    ).reason,
     "invalid_override",
   );
   assert.equal(
-    refusalOf([
-      artboard({ overrides: frameOverrides({ entries: [overrideEntry({ selector: "", textHint: "" })] }) }),
-    ], "selector").reason,
+    refusalOf(
+      [artboard({ overrides: frameOverrides({ entries: [overrideEntry({ selector: "", textHint: "" })] }) })],
+      "selector",
+    ).reason,
     "invalid_override",
   );
 });
 
 test("a colour that could escape the style attribute is refused", () => {
-  for (const color of ["red;}body{display:none", "url(https://example.test/x.png)", "#ff6a2b;background:gold", "rgb(0,0,0);"]) {
+  for (const color of [
+    "red;}body{display:none",
+    "url(https://example.test/x.png)",
+    "#ff6a2b;background:gold",
+    "rgb(0,0,0);",
+  ]) {
     assert.equal(isSceneOverrideColor(color), false, color);
     assert.equal(
-      refusalOf([
-        artboard({ overrides: frameOverrides({ entries: [overrideEntry({ style: { color } })] }) }),
-      ], "color").reason,
+      refusalOf([artboard({ overrides: frameOverrides({ entries: [overrideEntry({ style: { color } })] }) })], "color")
+        .reason,
       "invalid_override",
       color,
     );
@@ -271,13 +288,16 @@ test("a variant applies to one proposal and leaves the other untouched", () => {
   assert.equal(second[0]?.style.fontSize, 17);
   assert.equal(second[0]?.style.spacing, 8);
 
-  const adjusted = applied([
-    {
-      op: "update_frame",
-      id: "c",
-      props: { overrides: frameOverrides({ entries: [bare("#hero")], variant: "warm" }) },
-    },
-  ], value);
+  const adjusted = applied(
+    [
+      {
+        op: "update_frame",
+        id: "c",
+        props: { overrides: frameOverrides({ entries: [bare("#hero")], variant: "warm" }) },
+      },
+    ],
+    value,
+  );
   assert.deepEqual(
     appliedOverridesOf(adjusted.frames[0] as never).map((entry) => entry.style),
     first.map((entry) => entry.style),
@@ -290,13 +310,16 @@ test("a source revision change marks the overrides stale without deleting them",
   const current = scene([artboard({ overrides: frameOverrides() })]);
   assert.equal(overridesStatusOf(current.frames[0] as never), "current");
 
-  const next = applied([
-    {
-      op: "update_frame",
-      id: "a",
-      props: { source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_TWO, mode: "fixed" } },
-    },
-  ], current);
+  const next = applied(
+    [
+      {
+        op: "update_frame",
+        id: "a",
+        props: { source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_TWO, mode: "fixed" } },
+      },
+    ],
+    current,
+  );
   assert.equal(overridesStatusOf(next.frames[0] as never), "stale");
   assert.equal(appliedOverridesOf(next.frames[0] as never).length, 0, "stale overrides are not applied");
   assert.equal(storedOverridesOf(next).entries.length, 1, "the work is preserved");
@@ -308,7 +331,10 @@ test("an override edit round-trips through the operation diff", () => {
   const before = scene([artboard()]);
   const after = scene([artboard({ overrides: frameOverrides() })]);
   const operations = diffSceneOperations(before, after);
-  assert.deepEqual(operations.map((operation) => operation.op), ["update_frame"]);
+  assert.deepEqual(
+    operations.map((operation) => operation.op),
+    ["update_frame"],
+  );
   const replayed = applied(operations, before);
   assert.equal(canonicalScene(replayed), canonicalScene(after));
 });
@@ -317,19 +343,29 @@ test("clearing the overrides is an explicit operation", () => {
   const before = scene([artboard({ overrides: frameOverrides() })]);
   const after = scene([artboard()]);
   const operations = diffSceneOperations(before, after);
-  assert.deepEqual(operations.map((operation) => operation.op), ["update_frame"]);
+  assert.deepEqual(
+    operations.map((operation) => operation.op),
+    ["update_frame"],
+  );
   assert.equal(canonicalScene(applied(operations, before)), canonicalScene(after));
 });
 
 test("a locked proposal keeps its words and colour editable and still refuses geometry", () => {
   const start = scene([artboard({ overrides: frameOverrides(), locked: true })]);
-  const edited = applied([
-    {
-      op: "update_frame",
-      id: "a",
-      props: { overrides: frameOverrides({ entries: [overrideEntry({ text: "Approved words", style: { color: "#2f6fed" } })] }) },
-    },
-  ], start);
+  const edited = applied(
+    [
+      {
+        op: "update_frame",
+        id: "a",
+        props: {
+          overrides: frameOverrides({
+            entries: [overrideEntry({ text: "Approved words", style: { color: "#2f6fed" } })],
+          }),
+        },
+      },
+    ],
+    start,
+  );
   assert.equal(storedOverridesOf(edited).entries[0]?.text, "Approved words");
   assert.equal(storedOverridesOf(edited).entries[0]?.style?.color, "#2f6fed");
   assert.equal(edited.frames[0]?.locked, true);
@@ -351,9 +387,7 @@ test("an invalid override is refused by the operation path and stores nothing", 
 });
 
 test("an override never rewrites the artefact reference of the proposal", () => {
-  const next = applied([
-    { op: "update_frame", id: "a", props: { overrides: frameOverrides() } },
-  ]);
+  const next = applied([{ op: "update_frame", id: "a", props: { overrides: frameOverrides() } }]);
   assert.equal(next.frames[0]?.source?.artifactId, SOURCE_ARTIFACT);
   assert.equal(next.frames[0]?.source?.revisionId, REVISION_ONE);
   assert.equal(next.frames[0]?.nodes.length, 0);
@@ -405,16 +439,14 @@ test("the injected script carries no network or parent access", () => {
 });
 
 test("a stale revision injects no override script at all", () => {
-  const stale = applied(
-    [
-      { op: "update_frame", id: "a", props: { overrides: frameOverrides() } },
-      {
-        op: "update_frame",
-        id: "a",
-        props: { source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_TWO, mode: "fixed" } },
-      },
-    ],
-  );
+  const stale = applied([
+    { op: "update_frame", id: "a", props: { overrides: frameOverrides() } },
+    {
+      op: "update_frame",
+      id: "a",
+      props: { source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_TWO, mode: "fixed" } },
+    },
+  ]);
   const { overrides } = pageScriptOf(stale, "a");
   assert.deepEqual(overrides, []);
 });

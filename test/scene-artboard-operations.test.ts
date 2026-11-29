@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SCENE_FORMAT_VERSION, canonicalScene, validateScene, type Scene, type SceneFrame } from "@artiflow/domain/scene";
+import {
+  SCENE_FORMAT_VERSION,
+  canonicalScene,
+  validateScene,
+  type Scene,
+  type SceneFrame,
+} from "@artiflow/domain/scene";
 import { applySceneOperations, diffSceneOperations, type SceneOperation } from "@artiflow/domain/scene-operations";
 
 const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
@@ -48,8 +54,7 @@ const nodeFrame = (overrides: Record<string, unknown> = {}): Record<string, unkn
   ...overrides,
 });
 
-const scene = (): Scene =>
-  accepted({ formatVersion: SCENE_FORMAT_VERSION, frames: [artboard(), nodeFrame()] });
+const scene = (): Scene => accepted({ formatVersion: SCENE_FORMAT_VERSION, frames: [artboard(), nodeFrame()] });
 
 const applied = (operations: SceneOperation[]): Scene => {
   const result = applySceneOperations(scene(), operations);
@@ -58,7 +63,9 @@ const applied = (operations: SceneOperation[]): Scene => {
   return result.value.scene;
 };
 
-const refused = (operations: SceneOperation[]): { reason: string; opIndex: number; detail: Record<string, unknown> } => {
+const refused = (
+  operations: SceneOperation[],
+): { reason: string; opIndex: number; detail: Record<string, unknown> } => {
   const result = applySceneOperations(scene(), operations);
   assert.equal(result.ok, false, "the batch is refused instead of applied");
   if (result.ok) throw new Error("unreachable");
@@ -114,7 +121,11 @@ test("update_frame with source null clears the artboard reference", () => {
 
 test("update_frame refuses a reference while the frame still holds nodes", () => {
   const outcome = refused([
-    { op: "update_frame", id: "b", props: { source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_ONE, mode: "fixed" } } },
+    {
+      op: "update_frame",
+      id: "b",
+      props: { source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_ONE, mode: "fixed" } },
+    },
   ]);
   assert.equal(outcome.reason, "invalid_source");
   assert.equal(outcome.detail.property, "nodes");

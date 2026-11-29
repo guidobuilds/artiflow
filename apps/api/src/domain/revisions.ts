@@ -21,11 +21,7 @@ export type RevisionSummary = {
   createdAt: Date;
 };
 
-export async function revisionRow(
-  db: AppDb,
-  artifactId: string,
-  revisionId: string,
-): Promise<RevisionRow | undefined> {
+export async function revisionRow(db: AppDb, artifactId: string, revisionId: string): Promise<RevisionRow | undefined> {
   return (
     await db
       .select({

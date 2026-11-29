@@ -52,7 +52,9 @@ export const compareView = (model: ViewerModel, input: CompareInput): ArtifactPa
   const bar = artifactBar({ chrome: model.chrome, backHref: model.backHref, meta: model.meta });
   const panes = input.sides
     .map(
-      (side) => `<section class="cmp-pane" aria-label="${escapeAttribute(`Version ${side.number}, labelled ${side.label}`)}" data-compare-side="${side.label}">
+      (
+        side,
+      ) => `<section class="cmp-pane" aria-label="${escapeAttribute(`Version ${side.number}, labelled ${side.label}`)}" data-compare-side="${side.label}">
 <header class="cmp-head"><b>${side.label}</b><strong>Version ${side.number}</strong><time datetime="${escapeAttribute(side.publishedAt)}">${escapeAttribute(day(side.publishedAt))}</time></header>
 <iframe sandbox="${SANDBOX}" referrerpolicy="no-referrer" srcdoc="${side.srcdoc}"></iframe>
 </section>`,

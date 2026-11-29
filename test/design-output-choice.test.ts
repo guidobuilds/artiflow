@@ -18,7 +18,8 @@ const EMPTY_DESIGN = JSON.stringify({ formatVersion: 1, frames: [] });
 
 type Backend = Parameters<typeof createArtifactTools>[0]["backend"];
 
-const artifactIdFrom = (input: { artifactId?: string }): string => input.artifactId ?? "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
+const artifactIdFrom = (input: { artifactId?: string }): string =>
+  input.artifactId ?? "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 
 const recordingBackend = (written: { kind?: string; title?: string; text?: string }[]): Backend => {
   const base = createMcpBackend(noopDatabase, noopStorage);
@@ -41,7 +42,10 @@ const recordingBackend = (written: { kind?: string; title?: string; text?: strin
   } as unknown as Backend;
 };
 
-type ToolCall = (name: string, args: Record<string, unknown>) => Promise<{
+type ToolCall = (
+  name: string,
+  args: Record<string, unknown>,
+) => Promise<{
   isError?: boolean;
   content: { text?: string }[];
   structuredContent?: Record<string, unknown>;

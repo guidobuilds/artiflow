@@ -46,7 +46,15 @@ const snapshotOf = (root: InteriorNode): InteriorSnapshot => {
   const count = (entry: InteriorNode): number => 1 + entry.children.reduce((total, child) => total + count(child), 0);
   const depth = (entry: InteriorNode): number =>
     entry.children.length === 0 ? 1 : 1 + Math.max(...entry.children.map(depth));
-  return { root, digest: "0123456789abcdef", nodes: count(root), depth: depth(root), bytes: 128, truncated: false, truncation: [] };
+  return {
+    root,
+    digest: "0123456789abcdef",
+    nodes: count(root),
+    depth: depth(root),
+    bytes: 128,
+    truncated: false,
+    truncation: [],
+  };
 };
 
 const tree = snapshotOf(
@@ -141,10 +149,10 @@ test("no reparenting into a form field or anywhere below it", () => {
     ok: false,
     failure: "guarded",
   });
-  assert.deepEqual(
-    interiorMoveTargetOf({ snapshot: tree, nodeId: "0/0/0", targetId: "0/1/3/0", placement: "after" }),
-    { ok: false, failure: "guarded" },
-  );
+  assert.deepEqual(interiorMoveTargetOf({ snapshot: tree, nodeId: "0/0/0", targetId: "0/1/3/0", placement: "after" }), {
+    ok: false,
+    failure: "guarded",
+  });
   assert.equal(interiorGuardedTagsOf(INTERIOR_GUARDED_PARENT_TAGS).textarea, true);
 });
 
@@ -261,12 +269,12 @@ test("the fixtures used above are the snapshots the protocol validates", () => {
 
 const INNER_DEPTH = 21;
 
-const pathId = (length: number): string => interiorPathIdOf(new Array<number>(length).fill(0));
+const pathId = (length: number): string => interiorPathIdOf(Array.from({ length }, () => 0));
 
 const deepParentId = (): string => pathId(INNER_DEPTH);
 
 const nestChain = (length: number): InteriorNode => {
-  const path = new Array<number>(length).fill(0);
+  const path = Array.from({ length }, () => 0);
   const children = length === INNER_DEPTH ? [] : [nestChain(length + 1)];
   return node(path, "div", children, "column");
 };
@@ -345,8 +353,22 @@ test("a move reorders the document and answers with the digest of what it left b
   const reply = lastReply(frame);
   assert.equal(interiorReplyIsValid(reply), true);
   assert.deepEqual(
-    { type: reply.type, requestId: reply.requestId, nodeId: reply.nodeId, parentId: reply.parentId, index: reply.index, changed: reply.changed },
-    { type: "artboard:move:result", requestId: "move:1", nodeId: "0/0/0/1", parentId: "0/0/0", index: 1, changed: true },
+    {
+      type: reply.type,
+      requestId: reply.requestId,
+      nodeId: reply.nodeId,
+      parentId: reply.parentId,
+      index: reply.index,
+      changed: reply.changed,
+    },
+    {
+      type: "artboard:move:result",
+      requestId: "move:1",
+      nodeId: "0/0/0/1",
+      parentId: "0/0/0",
+      index: 1,
+      changed: true,
+    },
   );
   assert.notEqual(reply.digest, before);
   assert.deepEqual(orderOf(frame, "header"), ["title", "card"]);
@@ -445,9 +467,21 @@ test("a move that would push the subtree past the depth limit is refused by the 
   });
   runBridge(bridgeBody, frame);
   const level = (depth: number): string => `0/0${"/0".repeat(depth)}`;
-  send(frame, { type: "artboard:move", requestId: "move:1", nodeId: "0/0/1", parentId: level(INTERIOR_MAX_DEPTH - 3), index: 0 });
+  send(frame, {
+    type: "artboard:move",
+    requestId: "move:1",
+    nodeId: "0/0/1",
+    parentId: level(INTERIOR_MAX_DEPTH - 3),
+    index: 0,
+  });
   assert.equal(lastReply(frame).reason, "invalid-edit");
   assert.equal(frame.root.children[0]?.children[1]?.id, "mover");
-  send(frame, { type: "artboard:move", requestId: "move:2", nodeId: "0/0/1", parentId: level(INTERIOR_MAX_DEPTH - 4), index: 0 });
+  send(frame, {
+    type: "artboard:move",
+    requestId: "move:2",
+    nodeId: "0/0/1",
+    parentId: level(INTERIOR_MAX_DEPTH - 4),
+    index: 0,
+  });
   assert.equal(lastReply(frame).type, "artboard:move:result");
 });

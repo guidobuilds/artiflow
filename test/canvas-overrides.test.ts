@@ -203,11 +203,7 @@ test("a sequence conflict keeps the local edit instead of losing it", async (t) 
     t.mock.timers.tick(AUTOSAVE_MS);
     await flush();
     assert.equal(session.state.status, "conflict");
-    assert.equal(
-      session.state.scene.frames[0]?.overrides?.entries.length,
-      1,
-      "the override survives the conflict",
-    );
+    assert.equal(session.state.scene.frames[0]?.overrides?.entries.length, 1, "the override survives the conflict");
   } finally {
     t.mock.timers.reset();
   }

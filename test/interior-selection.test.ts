@@ -443,7 +443,11 @@ test("a move reply travels back with the new path and the digest", () => {
 });
 
 test("the selection follows the moved element and every refusal has words", () => {
-  const selection: InteriorSelection = { frameId: "frame-1", pageId: null, hit: hitOf({ x: 0, y: 0, width: 10, height: 10 }) };
+  const selection: InteriorSelection = {
+    frameId: "frame-1",
+    pageId: null,
+    hit: hitOf({ x: 0, y: 0, width: 10, height: 10 }),
+  };
   assert.deepEqual(interiorMovedSelectionOf(selection, "0/0/1")?.hit.id, "0/0/1");
   assert.equal(interiorMovedSelectionOf(selection, "0/0/1")?.frameId, "frame-1");
   assert.equal(interiorMovedSelectionOf(null, "0/0/1"), null);

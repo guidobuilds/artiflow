@@ -57,7 +57,6 @@ const fixture: FakeSpec = {
 };
 
 const CARD = "0/0/0";
-const LINE = "0/0/0/0";
 const RAW = "0/0/0/1";
 
 const appearance = (overrides: Partial<InteriorAppearance> = {}): InteriorAppearance => ({

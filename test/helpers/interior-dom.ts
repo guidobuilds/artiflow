@@ -68,7 +68,6 @@ const declarationsOf = (raw: string): [string, string][] => {
   return declarations;
 };
 
-
 export class FakeStyle {
   readonly declarations = new Map<string, string>();
   readonly owner: FakeElement;

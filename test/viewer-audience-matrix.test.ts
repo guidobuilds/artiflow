@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { Hono } from "hono";
 
 import { ARTIFACT_KINDS, rendersScene, type ArtifactKind } from "@artiflow/domain/kinds";
-import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 
 import {
   artifactAssets,

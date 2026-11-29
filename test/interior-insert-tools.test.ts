@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { interiorInsertBridgeBody } from "../packages/domain/src/interior-insert.ts";
-import { INTERIOR_CHANNEL, INTERIOR_VERSION, type InteriorNode, type InteriorSnapshot } from "../packages/domain/src/interior-protocol.ts";
+import {
+  INTERIOR_CHANNEL,
+  INTERIOR_VERSION,
+  type InteriorNode,
+  type InteriorSnapshot,
+} from "../packages/domain/src/interior-protocol.ts";
 import {
   INTERIOR_INSERT_ACTIONS,
   interiorBridgeReplyOf,

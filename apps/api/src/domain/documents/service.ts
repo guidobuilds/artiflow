@@ -25,7 +25,6 @@ import {
   type DocumentOperation,
 } from "@artiflow/domain/document-operations";
 import {
-  SCENE_FORMAT_VERSION,
   canonicalScene,
   readScene,
   sceneBlockIndex,

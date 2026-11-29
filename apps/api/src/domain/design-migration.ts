@@ -2,10 +2,8 @@ import { createHash } from "node:crypto";
 
 import { and, eq } from "drizzle-orm";
 
-import { rendersScene } from "@artiflow/domain/kinds";
 import {
   SCENE_MAX_ARTBOARD_HTML_BYTES,
-  canonicalScene,
   frameSourceOf,
   type ArtboardSource,
   type Scene,
@@ -15,11 +13,11 @@ import {
 import { migrateScene, type SceneHtmlDigest } from "@artiflow/domain/scene-migration";
 
 import type { AppDb } from "../adapters/postgres/db/client.ts";
-import { MAX_ARTIFACT_BYTES, artifactRevisions } from "../adapters/postgres/db/artifact-schema.ts";
+import { artifactRevisions } from "../adapters/postgres/db/artifact-schema.ts";
 import { commentDocument } from "../adapters/postgres/comments-repo.ts";
 import type { Storage } from "../adapters/storage/client.ts";
 import { getRevisionBytes } from "../adapters/storage/s3.ts";
-import { openDraft, type DocumentStore, type SceneUpgrade } from "./documents/service.ts";
+import type { DocumentStore, SceneUpgrade } from "./documents/service.ts";
 
 export const ARTBOARD_SOURCE_REFUSALS = [
   "source_not_readable",

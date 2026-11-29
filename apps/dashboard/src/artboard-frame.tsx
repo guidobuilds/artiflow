@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { createMessageBudget, encodeCommand, parseBridgeMessage } from "@artiflow/domain/html-bridge";
-import { encodeInteriorAppearanceCommand, type InteriorAppearance, type InteriorStylePatch } from "@artiflow/domain/interior-appearance";
+import {
+  encodeInteriorAppearanceCommand,
+  type InteriorAppearance,
+  type InteriorStylePatch,
+} from "@artiflow/domain/interior-appearance";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
 import { encodeInteriorInsertCommand } from "@artiflow/domain/interior-insert";
-import type { InteriorTextFormat } from "@artiflow/domain/interior-text";
 import type { SceneFrame, TextAlign } from "@artiflow/domain/scene";
 import { designLookupOf, type DesignSystem } from "@artiflow/domain/design-system";
 import {
@@ -55,7 +58,11 @@ import {
   type InteriorBridgeReply,
   type InteriorQuickAction,
 } from "./interior-selection.ts";
-import { INTERIOR_APPEARANCE_NO_ELEMENT, interiorAppearancePanelMarkup, interiorAppearanceSectionOf } from "./interior-appearance-panel.ts";
+import {
+  INTERIOR_APPEARANCE_NO_ELEMENT,
+  interiorAppearancePanelMarkup,
+  interiorAppearanceSectionOf,
+} from "./interior-appearance-panel.ts";
 
 const ALIGN_OPTIONS = ["left", "center", "right"] as const satisfies readonly TextAlign[];
 

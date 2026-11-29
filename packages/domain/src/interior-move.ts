@@ -43,8 +43,7 @@ export type InteriorDropTarget = {
   readonly container: boolean;
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -64,9 +63,8 @@ export const interiorDropPlacementOf = (target: InteriorDropTarget): InteriorDro
   return "inside";
 };
 
-export const interiorGuardedTagsOf = (
-  tags: readonly string[] = INTERIOR_GUARDED_PARENT_TAGS,
-): InteriorGuardedTags => Object.fromEntries(tags.map((tag) => [tag.toLowerCase(), true as const]));
+export const interiorGuardedTagsOf = (tags: readonly string[] = INTERIOR_GUARDED_PARENT_TAGS): InteriorGuardedTags =>
+  Object.fromEntries(tags.map((tag) => [tag.toLowerCase(), true as const]));
 
 const GUARDED = interiorGuardedTagsOf();
 
@@ -97,11 +95,7 @@ export const interiorNodeAcceptsChildrenOf = (node: InteriorNode): boolean =>
 export const interiorNodeIsGuardedOf = (node: InteriorNode, guarded: InteriorGuardedTags = GUARDED): boolean =>
   guarded[node.tag.toLowerCase()] === true;
 
-const guardedOnPathOf = (
-  root: InteriorNode,
-  id: string,
-  guarded: InteriorGuardedTags,
-): boolean => {
+const guardedOnPathOf = (root: InteriorNode, id: string, guarded: InteriorGuardedTags): boolean => {
   const path = interiorPathOf(id);
   if (path === null) return false;
   let current: InteriorNode | null = root;
@@ -157,7 +151,8 @@ export const interiorMoveTargetOf = (input: InteriorMoveTargetInput): InteriorMo
   const parentDepth = (interiorPathOf(parentId) ?? []).length + 1;
   if (parentDepth + interiorSubtreeHeightOf(node) > INTERIOR_MAX_DEPTH) return { ok: false, failure: "too-deep" };
   const siblings = parent.children;
-  const rawIndex = placement === "inside" ? siblings.length : siblings.indexOf(target) + (placement === "after" ? 1 : 0);
+  const rawIndex =
+    placement === "inside" ? siblings.length : siblings.indexOf(target) + (placement === "after" ? 1 : 0);
   if (rawIndex < 0) return { ok: false, failure: "missing-node" };
   const oldParentId = interiorParentIdOf(input.nodeId);
   const oldPath = interiorPathOf(input.nodeId) ?? [];

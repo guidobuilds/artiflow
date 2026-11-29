@@ -62,10 +62,13 @@ const glyph = (key: string, path: string, className: string): ReactElement =>
     createElement("path", { d: path }),
   );
 
-const dropPlacementOf = (event: {
-  readonly clientY: number;
-  readonly currentTarget: { getBoundingClientRect(): { top: number; height: number } };
-}, row: InteriorTreeRow): InteriorDropPlacement => {
+const dropPlacementOf = (
+  event: {
+    readonly clientY: number;
+    readonly currentTarget: { getBoundingClientRect(): { top: number; height: number } };
+  },
+  row: InteriorTreeRow,
+): InteriorDropPlacement => {
   const rect = event.currentTarget.getBoundingClientRect();
   return interiorTreeDropPlacementOf({
     pointerY: event.clientY,
@@ -116,7 +119,8 @@ const rowElement = (row: InteriorTreeRow, props: InteriorLayersMarkupProps): Rea
       "data-link": row.link ? "true" : "false",
       "data-selected": row.selected ? "true" : "false",
       "data-dragging": props.dragging === row.id ? "true" : undefined,
-      "data-drop": props.drop !== null && props.drop !== undefined && props.drop.id === row.id ? props.drop.placement : undefined,
+      "data-drop":
+        props.drop !== null && props.drop !== undefined && props.drop.id === row.id ? props.drop.placement : undefined,
       className: `canvas-interior-item${row.selected ? " canvas-interior-item-selected" : ""}`,
       ...rowDropHandlers(row, props),
     },
@@ -189,7 +193,13 @@ export const interiorLayersMarkup = (props: InteriorLayersMarkupProps): ReactEle
   );
 };
 
-export function InteriorLayers({ snapshot, selectedNodeId, onSelectNode, onMoveNode, onMoveRefusal }: InteriorLayersProps): ReactElement {
+export function InteriorLayers({
+  snapshot,
+  selectedNodeId,
+  onSelectNode,
+  onMoveNode,
+  onMoveRefusal,
+}: InteriorLayersProps): ReactElement {
   const [expanded, setExpanded] = useState<readonly string[]>([INTERIOR_TREE_ROOT]);
   const [limit, setLimit] = useState(INTERIOR_TREE_LIMIT);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -218,7 +228,8 @@ export function InteriorLayers({ snapshot, selectedNodeId, onSelectNode, onMoveN
             if (source === null || placement === null || snapshot === null) return;
             const resolved = interiorMoveTargetOf({ snapshot, nodeId: source, targetId: id, placement });
             if (!resolved.ok) {
-              if (resolved.failure !== "unchanged" && resolved.failure !== "same-node") onMoveRefusal?.(resolved.failure);
+              if (resolved.failure !== "unchanged" && resolved.failure !== "same-node")
+                onMoveRefusal?.(resolved.failure);
               return;
             }
             onMoveNode(resolved.request);

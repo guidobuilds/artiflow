@@ -417,7 +417,8 @@ export const interiorMoveRefusalOf = (failure: InteriorMoveFailure | InteriorFai
   if (failure === "guarded") return INTERIOR_MOVE_GUARDED;
   if (failure === "too-deep") return INTERIOR_MOVE_TOO_DEEP;
   if (failure === "cycle" || failure === "same-node") return INTERIOR_MOVE_CYCLE;
-  if (failure === "missing-node" || failure === "invalid-node" || failure === "invalid-parent") return INTERIOR_MOVE_MISSING;
+  if (failure === "missing-node" || failure === "invalid-node" || failure === "invalid-parent")
+    return INTERIOR_MOVE_MISSING;
   return INTERIOR_MOVE_REFUSED;
 };
 

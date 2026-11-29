@@ -160,6 +160,7 @@ then batch, then re-read:
    (`add_canvas_node` through `remove_canvas_node`), the page operations
    (`add_page`, `update_page`, `remove_page`, `reorder_page`) and `replace_scene`.
    One failed op changes nothing.
+
 - Organize with pages: assign a frame with `update_frame` `page` and a note with
   `update_canvas_node` `page`; content without a page belongs to the first one, so
   a scene with no `pages` behaves as one surface. Explain a group with a
@@ -199,8 +200,16 @@ A frame may reference an existing HTML artifact instead of holding nodes, so a D
 proposals side by side:
 
 ```json
-{ "id": "proposal-a", "name": "Proposal A", "x": 0, "y": 0, "w": 390, "h": 640, "nodes": [],
-  "source": { "artifactId": "<page-id>", "revisionId": "<revision-id>", "mode": "fluid" } }
+{
+  "id": "proposal-a",
+  "name": "Proposal A",
+  "x": 0,
+  "y": 0,
+  "w": 390,
+  "h": 640,
+  "nodes": [],
+  "source": { "artifactId": "<page-id>", "revisionId": "<revision-id>", "mode": "fluid" }
+}
 ```
 
 - read the page first and pin the `revisionId` it answers; `mode` is `fixed` or `fluid`. The page is

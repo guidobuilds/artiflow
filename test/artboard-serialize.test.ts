@@ -19,7 +19,10 @@ import {
 
 const FIXTURES = new URL("./fixtures/artboard/", import.meta.url);
 
-const fixtureNames = (): string[] => readdirSync(FIXTURES).filter((name) => name.endsWith(".html")).sort();
+const fixtureNames = (): string[] =>
+  readdirSync(FIXTURES)
+    .filter((name) => name.endsWith(".html"))
+    .sort();
 
 const fixture = (name: string): string => readFileSync(new URL(name, FIXTURES), "utf8");
 
@@ -71,7 +74,24 @@ test("the matrix covers quotes, entities, svg, script, whitespace, comments and 
   const mixed = parseArtboardDocument(fixture("mixed.html"));
   assert.deepEqual(
     mixed.elements.map((element) => element.tag),
-    ["html", "head", "meta", "title", "style", "body", "main", "section", "h1", "p", "strong", "pre", "figure", "svg", "figcaption", "script"],
+    [
+      "html",
+      "head",
+      "meta",
+      "title",
+      "style",
+      "body",
+      "main",
+      "section",
+      "h1",
+      "p",
+      "strong",
+      "pre",
+      "figure",
+      "svg",
+      "figcaption",
+      "script",
+    ],
   );
   assert.equal(artboardElementAt(mixed, "0/1/0/0")?.tag, "section");
   assert.equal(artboardElementAt(mixed, "0/1/0")?.tag, "main");
@@ -102,9 +122,7 @@ test("an inline padding edit changes only the target style attribute", () => {
   const card = artboardElementAt(document, "0/0/0/0");
   assert.equal(card?.tag, "div");
   assert.equal(artboardAttributeOf(card, "id")?.value, "card");
-  const write = serializeArtboardLive(source, [
-    { kind: "style", path: "0/0/0/0", declarations: { padding: "24px" } },
-  ]);
+  const write = serializeArtboardLive(source, [{ kind: "style", path: "0/0/0/0", declarations: { padding: "24px" } }]);
   assert.deepEqual(write.rejected, []);
   assert.equal(write.changes.length, 1);
   const change = write.changes[0];
@@ -128,13 +146,15 @@ test("a style edit on an element without a style attribute inserts one and nothi
   const span = changedSpan(source, write.html);
   assert.equal(span.removed, "");
   assert.equal(span.added, ' style="margin: 0"');
-  assert.equal(write.html.includes("<p style=\"margin: 0\">Texto"), true);
+  assert.equal(write.html.includes('<p style="margin: 0">Texto'), true);
 });
 
 test("the same style edit twice is idempotent", () => {
   const source = fixture("edit.html");
   const once = serializeArtboardLive(source, [{ kind: "style", path: "0/0/0/0", declarations: { padding: "24px" } }]);
-  const twice = serializeArtboardLive(once.html, [{ kind: "style", path: "0/0/0/0", declarations: { padding: "24px" } }]);
+  const twice = serializeArtboardLive(once.html, [
+    { kind: "style", path: "0/0/0/0", declarations: { padding: "24px" } },
+  ]);
   assert.equal(twice.html, once.html);
   assert.deepEqual(twice.changes, []);
 });
@@ -147,9 +167,7 @@ test("attribute writes preserve every other byte of the document", () => {
   ]);
   assert.deepEqual(write.rejected, []);
   assert.equal(
-    write.html.includes(
-      '<div id="other" style="padding: 2px" class="otro" data-x="a &quot;b&quot; &amp; &lt;c&gt;">',
-    ),
+    write.html.includes('<div id="other" style="padding: 2px" class="otro" data-x="a &quot;b&quot; &amp; &lt;c&gt;">'),
     true,
   );
   assert.deepEqual(
@@ -186,7 +204,10 @@ test("edits that target missing nodes or oversized values are rejected, never gu
 
 test("node identity survives reformatting but not a style change", () => {
   const source = fixture("edit.html");
-  const reformatted = source.replace('<div id="card" style="padding: 8px; color: #111">', "<div   id='card'\n    style=\"padding: 8px;   color: #111\"   >");
+  const reformatted = source.replace(
+    '<div id="card" style="padding: 8px; color: #111">',
+    "<div   id='card'\n    style=\"padding: 8px;   color: #111\"   >",
+  );
   assert.notEqual(reformatted, source);
   const before = artboardIdentityOf(parseArtboardDocument(source));
   const after = artboardIdentityOf(parseArtboardDocument(reformatted));
@@ -235,7 +256,7 @@ test("style declarations are split without breaking quoted or parenthesised semi
     "background-image: url(data:image/png;base64,AAA)",
     " color: red",
   ]);
-  assert.deepEqual(splitStyleDeclarations("content: \"a;b\""), ["content: \"a;b\""]);
+  assert.deepEqual(splitStyleDeclarations('content: "a;b"'), ['content: "a;b"']);
 });
 
 test("style declaration edits keep untouched declarations exactly as written", () => {
@@ -283,7 +304,7 @@ test("a one mebibyte artboard parses, rewrites and digests within a bounded cost
 });
 
 test("interior node ids are the same paths the serializer assigns to the artboard", () => {
-  const source = "<div id=\"root\"><p>a</p><span>b</span><figure><img alt=\"x\"></figure></div>";
+  const source = '<div id="root"><p>a</p><span>b</span><figure><img alt="x"></figure></div>';
   const document = parseArtboardDocument(source);
   const frame = createFakeFrame({
     tag: "div",
@@ -311,6 +332,9 @@ test("interior node ids are the same paths the serializer assigns to the artboar
     for (const child of node.children) walk(child as never);
   };
   walk((snapshot.snapshot as { root: never }).root);
-  assert.deepEqual(ids, document.elements.map((element) => element.path));
+  assert.deepEqual(
+    ids,
+    document.elements.map((element) => element.path),
+  );
   assert.deepEqual(ids, ["0", "0/0", "0/1", "0/2", "0/2/0"]);
 });

@@ -245,9 +245,8 @@ test("the script keeps one DOM read per node and no hidden timers", () => {
 const digestOfSnapshot = (frame: ReturnType<typeof createFakeFrame>, requestId: string): string => {
   frame.send(envelope({ type: "artboard:snapshot", requestId }));
   const results = repliesOf(frame, "artboard:snapshot:result");
-  return String(
-    results[results.length - 1]?.snapshot && (results[results.length - 1]?.snapshot as Record<string, unknown>).digest,
-  );
+  const last = results.at(-1)?.snapshot;
+  return last === undefined ? "" : String((last as Record<string, unknown>).digest ?? "");
 };
 
 const patchOf = (nodeId: string, digest: string, ops: unknown[]) =>
