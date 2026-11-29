@@ -1,16 +1,25 @@
 import { createElement, useMemo, useState, type ReactElement } from "react";
 import type { InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import {
+  interiorMoveTargetOf,
+  type InteriorDropPlacement,
+  type InteriorMoveFailure,
+  type InteriorMoveRequest,
+} from "@artiflow/domain/interior-move";
+import {
   INTERIOR_CHEVRON_GLYPH,
   INTERIOR_LINK_GLYPH,
   INTERIOR_ROLE_GLYPH,
   INTERIOR_TREE_LIMIT,
   INTERIOR_TREE_ROOT,
   INTERIOR_TREE_UNAVAILABLE,
+  interiorTreeDropPlacementOf,
   interiorTreeLimitNext,
   interiorTreeReveal,
+  interiorTreeRowAcceptsChildrenOf,
   interiorTreeToggle,
   interiorTreeViewOf,
+  type InteriorTreeDrop,
   type InteriorTreeRow,
   type InteriorTreeView,
 } from "./interior-tree.ts";
@@ -19,6 +28,8 @@ export type InteriorLayersProps = {
   readonly snapshot: InteriorSnapshot | null;
   readonly selectedNodeId: string | null;
   readonly onSelectNode: (id: string) => void;
+  readonly onMoveNode?: (request: InteriorMoveRequest) => void;
+  readonly onMoveRefusal?: (failure: InteriorMoveFailure) => void;
 };
 
 export type InteriorLayersMarkupProps = {
@@ -26,6 +37,12 @@ export type InteriorLayersMarkupProps = {
   readonly onToggle: (id: string) => void;
   readonly onSelect: (id: string) => void;
   readonly onShowMore: () => void;
+  readonly dragging?: string | null;
+  readonly drop?: InteriorTreeDrop | null;
+  readonly onRowDragStart?: (id: string) => void;
+  readonly onRowDragOver?: (id: string, placement: InteriorDropPlacement) => void;
+  readonly onRowDragEnd?: () => void;
+  readonly onRowDrop?: (id: string) => void;
 };
 
 const glyph = (key: string, path: string, className: string): ReactElement =>
@@ -45,6 +62,46 @@ const glyph = (key: string, path: string, className: string): ReactElement =>
     createElement("path", { d: path }),
   );
 
+const dropPlacementOf = (event: {
+  readonly clientY: number;
+  readonly currentTarget: { getBoundingClientRect(): { top: number; height: number } };
+}, row: InteriorTreeRow): InteriorDropPlacement => {
+  const rect = event.currentTarget.getBoundingClientRect();
+  return interiorTreeDropPlacementOf({
+    pointerY: event.clientY,
+    top: rect.top,
+    height: rect.height,
+    container: interiorTreeRowAcceptsChildrenOf(row),
+  });
+};
+
+const rowDropHandlers = (row: InteriorTreeRow, props: InteriorLayersMarkupProps): Record<string, unknown> => {
+  if (props.onRowDragStart === undefined) return {};
+  return {
+    draggable: true,
+    onDragStart: (event: { dataTransfer?: { setData(type: string, value: string): void; effectAllowed: string } }) => {
+      if (event.dataTransfer !== undefined) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", row.id);
+      }
+      props.onRowDragStart?.(row.id);
+    },
+    onDragOver: (event: {
+      preventDefault(): void;
+      clientY: number;
+      currentTarget: { getBoundingClientRect(): { top: number; height: number } };
+    }) => {
+      event.preventDefault();
+      props.onRowDragOver?.(row.id, dropPlacementOf(event, row));
+    },
+    onDrop: (event: { preventDefault(): void }) => {
+      event.preventDefault();
+      props.onRowDrop?.(row.id);
+    },
+    onDragEnd: () => props.onRowDragEnd?.(),
+  };
+};
+
 const rowElement = (row: InteriorTreeRow, props: InteriorLayersMarkupProps): ReactElement =>
   createElement(
     "li",
@@ -58,7 +115,10 @@ const rowElement = (row: InteriorTreeRow, props: InteriorLayersMarkupProps): Rea
       "data-role": row.role,
       "data-link": row.link ? "true" : "false",
       "data-selected": row.selected ? "true" : "false",
+      "data-dragging": props.dragging === row.id ? "true" : undefined,
+      "data-drop": props.drop !== null && props.drop !== undefined && props.drop.id === row.id ? props.drop.placement : undefined,
       className: `canvas-interior-item${row.selected ? " canvas-interior-item-selected" : ""}`,
+      ...rowDropHandlers(row, props),
     },
     createElement(
       "div",
@@ -129,14 +189,40 @@ export const interiorLayersMarkup = (props: InteriorLayersMarkupProps): ReactEle
   );
 };
 
-export function InteriorLayers({ snapshot, selectedNodeId, onSelectNode }: InteriorLayersProps): ReactElement {
+export function InteriorLayers({ snapshot, selectedNodeId, onSelectNode, onMoveNode, onMoveRefusal }: InteriorLayersProps): ReactElement {
   const [expanded, setExpanded] = useState<readonly string[]>([INTERIOR_TREE_ROOT]);
   const [limit, setLimit] = useState(INTERIOR_TREE_LIMIT);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [drop, setDrop] = useState<InteriorTreeDrop | null>(null);
   const view = useMemo(
     () => interiorTreeViewOf({ snapshot, expanded, selected: selectedNodeId, limit }),
     [snapshot, expanded, selectedNodeId, limit],
   );
+  const reset = (): void => {
+    setDragging(null);
+    setDrop(null);
+  };
   return interiorLayersMarkup({
+    dragging,
+    drop,
+    onRowDragStart: onMoveNode === undefined ? undefined : (id) => setDragging(id),
+    onRowDragOver: onMoveNode === undefined ? undefined : (id, placement) => setDrop({ id, placement }),
+    onRowDragEnd: onMoveNode === undefined ? undefined : reset,
+    onRowDrop:
+      onMoveNode === undefined
+        ? undefined
+        : (id) => {
+            const source = dragging;
+            const placement = drop !== null && drop.id === id ? drop.placement : null;
+            reset();
+            if (source === null || placement === null || snapshot === null) return;
+            const resolved = interiorMoveTargetOf({ snapshot, nodeId: source, targetId: id, placement });
+            if (!resolved.ok) {
+              if (resolved.failure !== "unchanged" && resolved.failure !== "same-node") onMoveRefusal?.(resolved.failure);
+              return;
+            }
+            onMoveNode(resolved.request);
+          },
     view,
     onToggle: (id) => {
       if (expanded.includes(id)) {
