@@ -308,7 +308,6 @@ test("the properties panel shows the export group with both scales and the actio
     onDraft: () => {},
     onCommit: () => {},
     onDiscard: () => {},
-    onClose: () => {},
     onExportTarget: () => {},
     onExportScale: () => {},
     onExport: () => {},
@@ -350,7 +349,6 @@ test("a pending export disables the action and an error replaces the notice", ()
     onDraft: () => {},
     onCommit: () => {},
     onDiscard: () => {},
-    onClose: () => {},
     onExportTarget: () => {},
     onExportScale: () => {},
     onExport: () => {},
@@ -398,8 +396,8 @@ test("an export without a snapshot or with remote resources refuses before captu
 
 test("the canvas editor wires the export request into the properties panel", () => {
   const page = canvasEditorSource();
-  assert.match(page, /import \{ artboardExportPngOf \} from "\.\/artboard-export-png\.ts";/);
-  assert.match(page, /import \{ fetchArtboardPick \} from "\.\/artboard-source\.ts";/);
+  assert.match(page, /import \{ artboardExportPngOf \} from "\.\.?\/artboard-export-png\.ts";/);
+  assert.match(page, /import \{ fetchArtboardPick \} from "\.\.?\/artboard-source\.ts";/);
   assert.match(page, /onExport=\{\(request\) => void runInteriorExport\(request\)\}/);
   assert.match(page, /exportPending=\{interiorExport\.pending\}/);
   assert.match(page, /const pick = await fetchArtboardPick\(initial\.artifactId, target\.id\);/);

@@ -4,16 +4,16 @@ import { test } from "node:test";
 import { INTERIOR_APPEARANCE_DEFAULT, type InteriorAppearance } from "../packages/domain/src/interior-appearance.ts";
 import type { InteriorNode, InteriorSnapshot } from "../packages/domain/src/interior-protocol.ts";
 import {
-  interiorColorHexOf,
-  INTERIOR_APPEARANCE_SECTION_IDS,
   interiorAppearancePanelMarkup,
+  interiorColorHexOf,
+} from "../apps/dashboard/src/canvas/interior-appearance-markup.ts";
+import {
+  INTERIOR_APPEARANCE_SECTION_IDS,
   interiorAppearanceRequestIdOf,
-  interiorAppearanceSectionOf,
   interiorAppearanceSectionsOf,
   interiorAppearanceUpdated,
   interiorSnapshotNodeOf,
 } from "../apps/dashboard/src/canvas/interior-appearance-panel.ts";
-import { interiorPanelTargetOf } from "../apps/dashboard/src/canvas/interior-selection.ts";
 
 type Element = { type: unknown; props: Record<string, unknown> };
 
@@ -221,15 +221,6 @@ test("values outside the limits are clamped instead of stored", () => {
   );
   assert.equal(interiorAppearanceUpdated(start, "border.width", 12.4).border.width, 12);
   assert.equal(interiorAppearanceUpdated(start, "opacity", Number.NaN).opacity, 100);
-});
-
-test("every appearance action on the quick bar opens a working section", () => {
-  for (const action of ["fill", "radius", "border"] as const) {
-    assert.equal(interiorPanelTargetOf(action)?.section, "element");
-    assert.notEqual(interiorAppearanceSectionOf(action), null, `${action} has a section`);
-  }
-  assert.equal(interiorPanelTargetOf("properties")?.section, "element");
-  assert.equal(interiorAppearanceSectionOf(null), null);
 });
 
 test("a selected node is found by its snapshot path and nowhere else", () => {

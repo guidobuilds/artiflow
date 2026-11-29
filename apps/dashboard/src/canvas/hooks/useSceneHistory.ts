@@ -1,0 +1,120 @@
+import { useCallback, useRef } from "react";
+
+import { canonicalScene, readEditorScene, type Scene, type SceneNode } from "@artiflow/domain/scene";
+
+import type { SceneAutosave } from "../scene-autosave.ts";
+
+export const HISTORY_LIMIT = 50;
+
+export const commitHistory = (undo: Scene[], redo: Scene[], before: Scene): { undo: Scene[]; redo: Scene[] } => ({
+  undo: [...undo, before].slice(-HISTORY_LIMIT),
+  redo: [],
+});
+
+export const undoHistory = (
+  undo: Scene[],
+  redo: Scene[],
+  current: Scene,
+): { undo: Scene[]; redo: Scene[]; scene: Scene } | null => {
+  const before = undo.at(-1);
+  if (before === undefined) return null;
+  return { undo: undo.slice(0, -1), redo: [...redo, current].slice(-HISTORY_LIMIT), scene: before };
+};
+
+export const redoHistory = (
+  undo: Scene[],
+  redo: Scene[],
+  current: Scene,
+): { undo: Scene[]; redo: Scene[]; scene: Scene } | null => {
+  const after = redo.at(-1);
+  if (after === undefined) return null;
+  return { undo: [...undo, current].slice(-HISTORY_LIMIT), redo: redo.slice(0, -1), scene: after };
+};
+
+type TextEdit = { id: string; snapshot: Scene };
+
+export function useSceneHistory({
+  session,
+  scene,
+  readOnly,
+  selectedNode,
+  update,
+}: {
+  session: { readonly current: SceneAutosave | null };
+  scene: Scene;
+  readOnly: boolean;
+  selectedNode: SceneNode | null;
+  update: (next: Scene) => void;
+}) {
+  const undoStack = useRef<Scene[]>([]);
+  const redoStack = useRef<Scene[]>([]);
+  const textEdit = useRef<TextEdit | null>(null);
+
+  const commitEdit = useCallback((before: Scene) => {
+    const next = commitHistory(undoStack.current, redoStack.current, before);
+    undoStack.current = next.undo;
+    redoStack.current = next.redo;
+  }, []);
+
+  const editScene = useCallback(
+    (next: Scene) => {
+      const current = session.current?.state.scene ?? scene;
+      if (next !== current) commitEdit(current);
+      update(next);
+    },
+    [commitEdit, scene, update],
+  );
+
+  const commitOverrides = useCallback(
+    (next: Scene) => {
+      if (!readEditorScene(next).ok) return;
+      editScene(next);
+    },
+    [editScene],
+  );
+
+  const endTextEdit = useCallback(() => {
+    const pending = textEdit.current;
+    textEdit.current = null;
+    if (pending === null) return;
+    const current = session.current?.state.scene ?? scene;
+    if (canonicalScene(pending.snapshot) === canonicalScene(current)) return;
+    commitEdit(pending.snapshot);
+  }, [commitEdit, scene]);
+
+  const trackTextEdit = useCallback(() => {
+    if (selectedNode === null) return;
+    const pending = textEdit.current;
+    if (pending !== null && pending.id !== selectedNode.id) endTextEdit();
+    if (textEdit.current === null)
+      textEdit.current = { id: selectedNode.id, snapshot: session.current?.state.scene ?? scene };
+  }, [endTextEdit, scene, selectedNode]);
+
+  const undo = useCallback(() => {
+    if (readOnly) return;
+    endTextEdit();
+    const step = undoHistory(undoStack.current, redoStack.current, session.current?.state.scene ?? scene);
+    if (step === null) return;
+    undoStack.current = step.undo;
+    redoStack.current = step.redo;
+    update(step.scene);
+  }, [endTextEdit, readOnly, scene, update]);
+
+  const redo = useCallback(() => {
+    if (readOnly) return;
+    endTextEdit();
+    const step = redoHistory(undoStack.current, redoStack.current, session.current?.state.scene ?? scene);
+    if (step === null) return;
+    undoStack.current = step.undo;
+    redoStack.current = step.redo;
+    update(step.scene);
+  }, [endTextEdit, readOnly, scene, update]);
+
+  const forgetHistory = () => {
+    undoStack.current = [];
+    redoStack.current = [];
+    textEdit.current = null;
+  };
+
+  return { commitEdit, editScene, commitOverrides, endTextEdit, trackTextEdit, undo, redo, forgetHistory };
+}

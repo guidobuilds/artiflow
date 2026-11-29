@@ -439,9 +439,28 @@ Recorrido mínimo:
 | Puentes               | `apps/api/src/viewer/selection-bridge-script.ts`, `overrides-bridge-script.ts`, `artboard-pick.ts`                       |
 | Resolución y permisos | `apps/api/src/viewer/artboards.ts`, `routes/artboard-sources.ts`                                                         |
 | Rutas                 | `apps/api/src/routes/library.ts`, `sharing.ts`, `scene.ts`, `editing.ts`, `comments.ts`, `examples.ts`                   |
-| Editor                | `apps/dashboard/src/canvas/CanvasEditorPage.tsx`, `artboard-frame.tsx`, `design-system-panel.tsx`                        |
+| Editor                | `apps/dashboard/src/canvas/CanvasEditorPage.tsx` (orquesta), `chrome/`, `stage/`, `inspector/`, `hooks/`                 |
 | MCP                   | `packages/mcp-server/src/server.ts`, `scene-tools.ts`                                                                    |
 | Persistencia          | `apps/api/src/domain/documents/service.ts`, `drizzle/0021_artboard_anchor.sql`, `drizzle/0022_pinned_share_revision.sql` |
+
+El editor de un Diseño se reparte en cuatro carpetas bajo `apps/dashboard/src/canvas/`, y ningún archivo
+pasa de unas 500 líneas:
+
+- `CanvasEditorPage.tsx` sólo orquesta: tiene el estado compartido, llama a los hooks y monta las piezas.
+- `chrome/`: lo que rodea al lienzo. Barra superior, panel de páginas, capas, píldora de herramientas, zoom y
+  dock de utilidades.
+- `stage/`: el lienzo. Superficie, encabezado de artboard, superposición de selección, barra de elemento y
+  banner de interacción.
+- `inspector/`: el inspector flotante y sus variantes (texto, elemento, artboard).
+- `hooks/`: la lógica.
+  - `useSceneSession` guarda.
+  - `useSceneHistory` deshace y rehace.
+  - `useViewport` maneja zoom y paneo.
+  - `useCanvasShortcuts` agrupa los atajos.
+  - `useStageGestures` y `useLayerDrag` manejan los gestos.
+  - `useInteriorSession`, `useInteriorPointer` y `useInteriorEdits` manejan el puente con el interior de un
+    artboard.
+  - `useSceneActions` cubre páginas y nodos.
 
 ---
 

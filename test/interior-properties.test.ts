@@ -106,7 +106,6 @@ const markup = (target: InteriorNode, overrides: Record<string, unknown> = {}) =
       handlers.patches += 1;
     },
     onDiscard: () => undefined,
-    onClose: () => undefined,
     onExportTarget: () => undefined,
     onExportScale: () => undefined,
     onExport: () => undefined,
@@ -280,7 +279,7 @@ test("the panel offers a direction, alignment and justification select for a fle
   assert.equal(collect(element, (entry) => entry.type === "textarea").length, 0);
 });
 
-test("the panel shows the pending state, the error and closes itself", () => {
+test("the panel shows the pending state and the error, and leaves closing to the inspector", () => {
   const pending = markup(row, { pending: true }).element;
   assert.equal(
     collect(pending, (entry) => entry.type === "p").some((entry) =>
@@ -293,7 +292,7 @@ test("the panel shows the pending state, the error and closes itself", () => {
   assert.equal(errors.length, 1);
   assert.deepEqual(childrenOf(errors[0] as Element), ["The artboard refused that edit."]);
   const close = collect(failed, (entry) => entry.props["aria-label"] === "Close element properties");
-  assert.equal(close.length, 1);
+  assert.equal(close.length, 0, "the section has no close of its own; the inspector closes it");
 });
 
 test("the panel disables every field while the editor is read only", () => {

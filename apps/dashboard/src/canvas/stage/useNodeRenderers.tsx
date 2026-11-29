@@ -1,0 +1,143 @@
+import type { StageGestures } from "../hooks/useStageGestures.ts";
+import { NO_OFFSET, nodeLabel, nodeStyle } from "./canvas-model.ts";
+import { Icon } from "@/components/ui/icon.tsx";
+import type { Scene, SceneNode } from "@artiflow/domain/scene";
+import type { Point } from "../hooks/useViewport.ts";
+import { locateNode } from "../scene-api.ts";
+
+export function useNodeRenderers({
+  scene,
+  isSelected,
+  toggle,
+  setSelected,
+  selectedNode,
+  gestures,
+}: {
+  scene: Scene;
+  isSelected: (id: string) => boolean;
+  toggle: (id: string) => void;
+  setSelected: React.Dispatch<React.SetStateAction<string[]>>;
+  selectedNode: SceneNode | null;
+  gestures: StageGestures;
+}) {
+  const {
+    startLayerDrag,
+    onLayerDragMove,
+    endLayerDrag,
+    cancelLayerDrag,
+    layerDragged,
+    startDrag,
+    onPointerMove,
+    endDrag,
+    nodeDragged,
+  } = gestures;
+  const nodeTypeOf = (id: string): SceneNode["type"] | null => locateNode(scene, id)?.node.type ?? null;
+  const layerRow = (row: { id: string; label: string }) => {
+    const type = nodeTypeOf(row.id);
+    return (
+      <div
+        key={row.id}
+        role="button"
+        tabIndex={0}
+        aria-selected={isSelected(row.id)}
+        className={`canvas-layer-row${isSelected(row.id) ? " canvas-layer-row-selected" : ""}`}
+        onPointerDown={(event) => startLayerDrag(event, row.id)}
+        onPointerMove={onLayerDragMove}
+        onPointerUp={endLayerDrag}
+        onPointerCancel={cancelLayerDrag}
+        onClick={(event) => {
+          if (layerDragged.current) return;
+          if (event.shiftKey) {
+            toggle(row.id);
+            return;
+          }
+          setSelected([row.id]);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          if (event.shiftKey) {
+            toggle(row.id);
+            return;
+          }
+          setSelected([row.id]);
+        }}
+      >
+        <Icon name={type === "text" ? "text" : type === "image" ? "image" : "rect"} className="size-3.5" />
+        <span>{row.label}</span>
+      </div>
+    );
+  };
+  const handles = (node: SceneNode) =>
+    selectedNode?.id === node.id ? (
+      <>
+        <span
+          aria-hidden="true"
+          data-handle="width"
+          className="canvas-handle canvas-handle-width"
+          onPointerDown={(event) => startDrag(event, node, "width")}
+        />
+        <span
+          aria-hidden="true"
+          data-handle="height"
+          className="canvas-handle canvas-handle-height"
+          onPointerDown={(event) => startDrag(event, node, "height")}
+        />
+        <span
+          aria-hidden="true"
+          data-handle="both"
+          className="canvas-handle canvas-handle-corner"
+          onPointerDown={(event) => startDrag(event, node, "both")}
+        />
+      </>
+    ) : null;
+  const nodeMarkup = (node: SceneNode, active: boolean, offset: Point = NO_OFFSET) => (
+    <div
+      key={node.id}
+      role="button"
+      tabIndex={active ? 0 : -1}
+      aria-label={nodeLabel(node)}
+      aria-pressed={isSelected(node.id)}
+      className={`canvas-node canvas-node-${node.type} ${isSelected(node.id) ? "canvas-node-selected" : ""}`}
+      style={nodeStyle(node, offset)}
+      onPointerDown={(event) => startDrag(event, node, "move")}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (nodeDragged.current) return;
+        if (event.shiftKey) {
+          toggle(node.id);
+          return;
+        }
+        setSelected([node.id]);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        if (event.shiftKey) {
+          toggle(node.id);
+          return;
+        }
+        setSelected([node.id]);
+      }}
+    >
+      {node.type === "text" ? node.text : null}
+      {node.type === "image" ? <span className="canvas-image-label">Image · {node.assetId.slice(0, 12)}</span> : null}
+      {node.type === "path" ? (
+        <svg aria-hidden="true" width="100%" height="100%" viewBox={`0 0 ${node.w} ${node.h}`} fill="none">
+          <path
+            d={node.d}
+            fill={node.fill ?? "none"}
+            stroke={node.stroke ?? "none"}
+            strokeWidth={node.strokeWidth ?? 0}
+          />
+        </svg>
+      ) : null}
+      {handles(node)}
+    </div>
+  );
+
+  return { layerRow, nodeMarkup };
+}
