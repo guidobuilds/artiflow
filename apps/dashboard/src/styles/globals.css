@@ -1216,6 +1216,17 @@
   width: calc(13px * var(--canvas-interior-inverse));
   height: calc(13px * var(--canvas-interior-inverse));
 }
+.canvas-insert-toolbar {
+  gap: calc(1px * var(--canvas-interior-inverse));
+  border-color: var(--accent);
+}
+.canvas-insert-toolbar[aria-busy="true"] {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.canvas-insert-action[data-insert-kind="link"] {
+  color: var(--accent);
+}
 .canvas-text-toolbar {
   position: absolute;
   display: flex;

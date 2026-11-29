@@ -30,11 +30,15 @@ import {
   INTERIOR_QUICK_ACTIONS,
   interiorEditingIn,
   interiorHoverDue,
+  interiorInsertRequestOf,
+  interiorInsertToolbarOf,
+  interiorInsertedSelectionOf,
   interiorOverlayOf,
   interiorPointOf,
   interiorPatchRequestOf,
   interiorRequestIdOf,
   interiorRequestKindOf,
+  interiorSnapshotNodeAt,
   interiorTextSessionIdOf,
   interiorTextToolbarOf,
   type InteriorBridgeChannel,
@@ -64,8 +68,10 @@ import {
 } from "@artiflow/domain/scene-overrides";
 import type { InteriorFailure, InteriorHitTest, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import type { InteriorPatchOp } from "@artiflow/domain/interior-edit";
+import { interiorInsertPositionOf, type InteriorInsertKind } from "@artiflow/domain/interior-insert";
 import type { InteriorTextFormat } from "@artiflow/domain/interior-text";
 import { InteriorLayers } from "./interior-layers.ts";
+import { InteriorInsertToolbar } from "./interior-insert-toolbar.tsx";
 import { InteriorProperties, interiorPropertiesNodeOf } from "./interior-properties.ts";
 import { InteriorTextToolbar } from "./interior-text-toolbar.tsx";
 import { getArtifactDetail } from "./editor-api.ts";
@@ -281,7 +287,10 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const [interiorSnapshot, setInteriorSnapshot] = useState<InteriorSnapshot | null>(null);
   const interiorSnapshotRef = useRef<InteriorSnapshot | null>(null);
   const interiorPatchPendingRef = useRef<string | null>(null);
+  const interiorInsertIdRef = useRef<string | null>(null);
+  const interiorInsertNodeRef = useRef<string | null>(null);
   const [interiorPatchPending, setInteriorPatchPending] = useState(false);
+  const [interiorInsertPending, setInteriorInsertPending] = useState(false);
   const [interiorPatchRefusal, setInteriorPatchRefusal] = useState<InteriorFailure | null>(null);
   const [interiorSelection, setInteriorSelection] = useState<InteriorSelection | null>(null);
   const [interiorHover, setInteriorHover] = useState<InteriorSelection | null>(null);
@@ -389,6 +398,9 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     interiorPressPoint.current = null;
     interiorEditHit.current = null;
     interiorTextRef.current = null;
+    interiorInsertIdRef.current = null;
+    interiorInsertNodeRef.current = null;
+    setInteriorInsertPending(false);
     setInteriorSelection(null);
     setInteriorHover(null);
     setInteriorAction(null);
@@ -496,6 +508,36 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
         const next: InteriorTextEdit = { ...current, notice };
         interiorTextRef.current = next;
         setInteriorText(next);
+        return;
+      }
+      if (reply.kind === "snapshot") {
+        const view = interiorView.current;
+        if (view.frameId === null) return;
+        holdInteriorSnapshot(reply.snapshot);
+        const pending = interiorInsertNodeRef.current;
+        if (pending === null) return;
+        interiorInsertNodeRef.current = null;
+        const selection = interiorInsertedSelectionOf({ snapshot: reply.snapshot, nodeId: pending, view });
+        if (selection !== null) {
+          setInteriorSelection(selection);
+          setInteriorAction(null);
+          setInteriorPatchRefusal(null);
+        }
+        return;
+      }
+      if (reply.kind === "inserted") {
+        if (interiorInsertIdRef.current !== reply.requestId) return;
+        interiorInsertIdRef.current = null;
+        interiorInsertNodeRef.current = reply.nodeId;
+        setInteriorInsertPending(false);
+        requestInteriorSnapshot();
+        return;
+      }
+      if (reply.kind === "error") {
+        if (interiorInsertIdRef.current !== reply.requestId) return;
+        interiorInsertIdRef.current = null;
+        interiorInsertNodeRef.current = null;
+        setInteriorInsertPending(false);
         return;
       }
       if (reply.kind !== "hit") return;
@@ -1318,6 +1360,31 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
       ? interiorOverlayOf({ box: interiorFocusBox.hit.box, placement: placementOf(artboardFrame.id), scale })
       : null;
   const interiorUnit = scale > 0 && Number.isFinite(scale) ? scale : 1;
+  const interiorInsertGeometry =
+    interiorEditing && interiorFocusBox !== null && interiorSelectedBox !== null && artboardFrame !== null
+      ? interiorInsertToolbarOf({
+          box: interiorSelectedBox.hit.box,
+          placement: placementOf(artboardFrame.id),
+          scale,
+        })
+      : null;
+  const applyInteriorInsert = (kind: InteriorInsertKind) => {
+    const channel = interiorChannel.current;
+    const view = interiorView.current;
+    if (channel === null || view.frameId === null || interiorSelectedBox === null) return;
+    const anchorNode = interiorSnapshotNodeAt(interiorSnapshot, interiorSelectedBox.hit.id);
+    const request = interiorInsertRequestOf({
+      kind,
+      anchorNodeId: interiorSelectedBox.hit.id,
+      position: interiorInsertPositionOf(kind, anchorNode?.role ?? null),
+    });
+    if (request === null) return;
+    interiorSeq.current += 1;
+    const requestId = interiorRequestIdOf("insert", interiorSeq.current);
+    interiorInsertIdRef.current = requestId;
+    setInteriorInsertPending(true);
+    channel.insert(requestId, request);
+  };
   const textEditingHere = interiorText !== null && artboardFrame !== null && interiorText.frameId === artboardFrame.id;
   const textGeometry =
     textEditingHere && interiorText !== null && artboardFrame !== null
@@ -1707,6 +1774,13 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                             </button>
                           ))}
                         </div>
+                        {interiorInsertGeometry === null ? null : (
+                          <InteriorInsertToolbar
+                            geometry={interiorInsertGeometry}
+                            busy={interiorInsertPending}
+                            onInsert={applyInteriorInsert}
+                          />
+                        )}
                       </>
                     )}
                   </div>
