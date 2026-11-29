@@ -180,7 +180,16 @@ databaseTest("revocation sets a timestamp and keeps the row, and no link carries
     `select column_name from information_schema.columns where table_name = 'artifactPublicLinks' order by 1`,
   );
   const names = columns.rows.map((row) => row.column_name);
-  assert.deepEqual(names, ["artifactId", "createdAt", "id", "revokedAt", "rotatedFromId", "showComments", "tokenHash"]);
+  assert.deepEqual(names, [
+    "artifactId",
+    "createdAt",
+    "id",
+    "pinnedRevisionId",
+    "revokedAt",
+    "rotatedFromId",
+    "showComments",
+    "tokenHash",
+  ]);
   assert.equal(
     names.some((name) => /expir/i.test(name)),
     false,
@@ -252,6 +261,7 @@ databaseTest(
       keys.rows.map((row) => [row.table_name, row.column_name, row.delete_action]),
       [
         ["artifactPublicLinks", "artifactId", "c"],
+        ["artifactPublicLinks", "pinnedRevisionId", "c"],
         ["artifactPublicLinks", "rotatedFromId", "n"],
         ["artifactShares", "artifactId", "c"],
         ["artifactShares", "grantedByUserId", "c"],
