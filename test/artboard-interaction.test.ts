@@ -13,6 +13,13 @@ import { canvasEditorSource } from "./helpers/canvas-source.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
+const between = (text: string, start: string, end: string): string => {
+  const from = text.indexOf(start);
+  assert.ok(from >= 0, `the source still carries ${start}`);
+  const to = text.indexOf(end, from + start.length);
+  return text.slice(from, to < 0 ? undefined : to);
+};
+
 const cardSource = (): string => {
   const text = source("../apps/dashboard/src/canvas/artboard-frame.tsx");
   const start = text.indexOf("export function ArtboardCard");
@@ -90,17 +97,12 @@ test("the mode change keeps the artboard document alive", () => {
   assert.match(card, /sandbox="allow-scripts"/);
 });
 
-test("the exit control sits right after the artboard and says what it does", () => {
-  const card = cardSource();
-  const exit = card.indexOf("Back to editing");
-  const start = card.indexOf("<iframe");
-  assert.ok(start >= 0 && exit > start, "the exit control follows the artboard in the tab order");
-  assert.match(card, /aria-pressed=\{live\}/);
-  assert.match(card, /\{live \? "Back to editing" : "Interact"\}/, "the idle control is labelled Interact");
-  assert.match(
-    cssBlock('.canvas-artboard[data-interactive="true"] .canvas-artboard-interact'),
-    /background: var\(--accent\)/,
-  );
+test("the artboard header toggles Interact and says what it does", () => {
+  const header = source("../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx");
+  assert.match(header, /label=\{live \? "Back to editing" : "Interact"\}/, "the idle control is labelled Interact");
+  assert.match(header, /pressed=\{live\}/);
+  assert.match(header, /shortcut=\{live \? "Esc" : undefined\}/, "the live control names its shortcut");
+  assert.equal(cardSource().includes("Back to editing"), false, "the card lays no control over the artboard");
 });
 
 test("the pick page keeps its own clicks until the selector mode is on", () => {
@@ -115,17 +117,16 @@ test("the pick page keeps its own clicks until the selector mode is on", () => {
 
 test("entering from an artboard that is not the active one selects it and keeps it live", () => {
   const pageSource = canvasEditorSource();
-  const at = pageSource.indexOf("onInteractionToggle={() => {");
-  assert.ok(at >= 0, "the card asks the editor to toggle the mode");
-  const handler = pageSource.slice(at, at + 700);
-  assert.match(handler, /showFrame\(entry\.id\);/, "the artboard that enters becomes the active one");
+  assert.match(pageSource, /onInteract=\{\(\) => toggleInteraction\(entry\.id\)\}/, "the header asks the editor");
+  const handler = between(pageSource, "const toggleInteraction = (frameId: string) => {", "\n  };");
+  assert.match(handler, /showFrame\(frameId\);/, "the artboard that enters becomes the active one");
   assert.ok(
-    handler.indexOf("showFrame(entry.id)") < handler.indexOf("interactionToggle("),
+    handler.indexOf("showFrame(frameId)") < handler.indexOf("interactionToggle("),
     "the selection lands before the mode so the inspector follows it",
   );
   assert.match(
     handler,
-    /if \(interaction !== null && interaction\.frameId === entry\.id\) \{\s*setInteraction\(null\);\s*return;/,
+    /if \(interaction !== null && interaction\.frameId === frameId\) \{\s*setInteraction\(null\);\s*return;/,
   );
   const entered = interactionToggle(null, view("frame-2"));
   assert.deepEqual(entered, { frameId: "frame-2", pageId: page }, "the pressed artboard is the one that goes live");
@@ -175,15 +176,14 @@ test("no effect reopens the mode by itself", () => {
 
 test("the canvas keeps its own way out on screen", () => {
   const pageSource = canvasEditorSource();
-  assert.match(pageSource, /className="canvas-artboard-exit" data-artboard-exit=/);
-  assert.match(
-    pageSource,
-    /className="canvas-artboard-exit-action" onClick=\{\(\) => setInteraction\(null\)\}/,
-    "the canvas-level exit closes the mode directly",
-  );
+  assert.match(pageSource, /className="canvas-artboard-exit" role="status" data-artboard-exit=/);
+  const banner = between(pageSource, 'className="canvas-artboard-exit"', "</div>");
+  assert.match(banner, /label="Back to editing"/);
+  assert.match(banner, /shortcut="Esc"/, "the banner names its shortcut");
+  assert.match(banner, /onClick=\{\(\) => setInteraction\(null\)\}/, "the canvas-level exit closes the mode directly");
   const block = cssBlock(".canvas-artboard-exit");
   assert.match(block, /position: absolute/);
-  assert.match(block, /bottom: 68px/, "it stays off the artboard, above the canvas toolbar");
+  assert.match(block, /top: 12px/, "it sits at the top of the canvas, off the artboard");
   assert.equal(block.includes("canvas-frames-panel"), false);
   const card = cardSource();
   assert.match(card, /sandbox="allow-scripts"/);

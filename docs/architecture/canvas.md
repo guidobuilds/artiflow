@@ -240,8 +240,14 @@ Decisiones que sostienen la entrega:
   mismo endpoint que el selector de elementos (`GET /api/artifacts/:id/frames/:frameId/pick`) y lo
   muestra dentro de un `iframe` con `sandbox="allow-scripts"` sin `allow-same-origin` y
   `referrer-policy: no-referrer`, que toma el ancho y el alto del frame. El HTML no se inyecta en el
-  DOM del padre y la tarjeta no le impone ninguna barra: `Interact`, `Focus` y `Play` son tres
-  accesos compactos en la esquina.
+  DOM del padre y la tarjeta no pone ningún control encima del artboard.
+- **Encabezado del artboard.** Arriba de cada artboard hay un encabezado (`ArtboardHeader`) con el
+  nombre (y un candado si está bloqueado) a la izquierda y, a la derecha, `Interact`, `Focus`,
+  `Play` y un menú ⋯ con bloquear posición, mover a otra página y exportar PNG (que selecciona el
+  artboard y abre su inspector). Las acciones aparecen al pasar el cursor, con el artboard
+  seleccionado o en modo Interact. El encabezado se escala con la inversa del zoom, así que mide lo
+  mismo en pantalla con cualquier zoom, y todos sus colores salen de los tokens. Cada acción tiene
+  tooltip.
 - **Interact: el artboard real, sin perder el canvas.** Por defecto el `iframe` y su contenedor
   llevan `pointer-events: none` y `tabIndex: -1`, así que el puntero, la rueda y el zoom siguen
   siendo del canvas y un click en el cuerpo del artboard sigue seleccionando y arrastrando el
@@ -252,17 +258,16 @@ Decisiones que sostienen la entrega:
   (`showFrame`), así que el activo y el inspector siguen al artboard que recibe los eventos y no al
   que estaba seleccionado: entrar desde un frame que no era el activo deja ese frame activo y vivo,
   y no remonta su `iframe` —el preview se guarda por frame, no por frame activo—. El modo se sale
-  con el mismo control ya rotulado **Back to editing**, con la barra **Back to editing** del canvas,
+  con el mismo control del encabezado, ya rotulado **Back to editing**, con el banner del canvas
+  («Interacting with …» y **Back to editing**, con Esc en su tooltip),
   con `Escape` —también con el foco dentro del `iframe`—, al pulsar cualquier otro artboard
   (`selectionLeavesInteraction`) y al cambiar de artboard o de página (`interactionHeldOn`). Un
   solo effect lo sostiene o lo cierra; ninguno lo vuelve a abrir. Dentro del `iframe`, el puente
   interior escucha `keydown` en burbuja y, si el HTML del artboard no consumió la tecla
   (`defaultPrevented`) ni hay texto en edición, envía `artboard:escape` por el canal con nonce; el
-  editor lo acepta sólo de ese frame y lo trata como un Escape propio. El botón sigue siendo la
-  salida con mouse: en el orden de tabulación queda inmediatamente después del `iframe`, al que
-  sigue el primer tab stop del artboard. La barra del canvas vive sobre la
-  herramienta de edición, fuera de la superficie que el paneo y el zoom transforman, así que el
-  control al pie del artboard puede quedar fuera de pantalla sin dejar a nadie sin salida. Cambiar
+  editor lo acepta sólo de ese frame y lo trata como un Escape propio. El banner vive arriba del
+  canvas, fuera de la superficie que el paneo y el zoom transforman, así que el encabezado del
+  artboard puede quedar fuera de pantalla sin dejar a nadie sin salida. Cambiar
   de modo no reescribe `srcDoc` ni remonta el `iframe`: solo cambian `data-interactive`, `tabIndex`
   y la clase, así que el documento no se recarga ni se trunca. El sandbox, el `referrerPolicy` y la
   CSP no cambian.

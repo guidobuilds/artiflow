@@ -94,7 +94,9 @@ import {
   type InteriorMoveRequest,
 } from "@artiflow/domain/interior-move";
 import type { InteriorTextFormat } from "@artiflow/domain/interior-text";
+import { sceneViewHref } from "@artiflow/domain/scene-link";
 import { InteriorLayers } from "./interior-layers.ts";
+import { ArtboardHeader } from "./stage/ArtboardHeader.tsx";
 import { ElementBar } from "./stage/ElementBar.tsx";
 import { InteriorProperties, interiorPropertiesNodeOf, type InteriorExportRequest } from "./interior-properties.ts";
 import { InteriorTextToolbar } from "./interior-text-toolbar.tsx";
@@ -1652,6 +1654,15 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     channel.structure(requestId, op, interiorSelectedBox.hit.id);
   };
   interiorStructureRef.current = applyInteriorStructure;
+  const toggleInteraction = (frameId: string) => {
+    if (interaction !== null && interaction.frameId === frameId) {
+      setInteraction(null);
+      return;
+    }
+    showFrame(frameId);
+    setInteraction((current) => interactionToggle(current, { frameId, pageId: artboardView.pageId }));
+  };
+  const viewerPath = `/artifact/${encodeURIComponent(initial.artifactId)}`;
   const interiorParent =
     interiorSelectedBox === null ? null : interiorParentSelectionOf(interiorSnapshot, interiorSelectedBox);
   const selectInteriorParent = () => {
@@ -1952,7 +1963,45 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                         if (entry.id === artboardFrame?.id) clearInteriorHover();
                       }}
                     >
-                      {frameIsLocked(entry) ? <span className="canvas-frame-lock">Locked</span> : null}
+                      {entry.source === undefined ? (
+                        frameIsLocked(entry) ? (
+                          <span className="canvas-frame-lock">Locked</span>
+                        ) : null
+                      ) : (
+                        <ArtboardHeader
+                          name={entry.name}
+                          width={entry.w}
+                          scale={scale}
+                          shown={artboardSelected === entry.id || frameIsInteractive(interaction, entry.id)}
+                          selected={artboardSelected === entry.id}
+                          locked={frameIsLocked(entry)}
+                          live={frameIsInteractive(interaction, entry.id)}
+                          ready={entry.source !== undefined}
+                          readOnly={readOnly}
+                          pageId={entry.page ?? page?.id ?? ""}
+                          pages={pages}
+                          focusHref={sceneViewHref(viewerPath, {
+                            view: "focus",
+                            frameId: entry.id,
+                            width: 390,
+                            page: null,
+                          })}
+                          playHref={sceneViewHref(viewerPath, {
+                            view: "play",
+                            frameId: entry.id,
+                            width: 390,
+                            page: null,
+                          })}
+                          onInteract={() => toggleInteraction(entry.id)}
+                          onToggleLock={() => editScene(setFrameLocked(scene, entry.id, !frameIsLocked(entry)))}
+                          onMoveToPage={(pageId) => editScene(assignFramePage(scene, entry.id, pageId))}
+                          onExport={() => {
+                            showFrame(entry.id);
+                            setArtboardSelected(entry.id);
+                            setInspectorClosedFor(null);
+                          }}
+                        />
+                      )}
                       {entry.source === undefined ? (
                         entry.nodes.map((node) => nodeMarkup(node, active))
                       ) : (
@@ -1964,16 +2013,6 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                           textEditing={interiorText !== null && interiorText.frameId === entry.id}
                           interiorChannel={entry.id === artboardFrame?.id ? interiorChannel : undefined}
                           onInteriorReply={onInteriorReply}
-                          onInteractionToggle={() => {
-                            if (interaction !== null && interaction.frameId === entry.id) {
-                              setInteraction(null);
-                              return;
-                            }
-                            showFrame(entry.id);
-                            setInteraction((current) =>
-                              interactionToggle(current, { frameId: entry.id, pageId: artboardView.pageId }),
-                            );
-                          }}
                         />
                       )}
                     </div>
@@ -2256,13 +2295,18 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
             ) : null}
           </nav>
           {interactiveArtboard === null ? null : (
-            <div className="canvas-artboard-exit" data-artboard-exit={interactiveArtboard.id}>
+            <div className="canvas-artboard-exit" role="status" data-artboard-exit={interactiveArtboard.id}>
+              <span aria-hidden="true" className="canvas-artboard-exit-dot" />
               <p className="canvas-artboard-exit-label">
-                {interactiveArtboard.name} is live: clicks and keys go to its HTML.
+                Interacting with <strong>{interactiveArtboard.name}</strong>
               </p>
-              <button type="button" className="canvas-artboard-exit-action" onClick={() => setInteraction(null)}>
-                Back to editing
-              </button>
+              <ToolbarButton
+                label="Back to editing"
+                showLabel
+                shortcut="Esc"
+                className="canvas-artboard-exit-action"
+                onClick={() => setInteraction(null)}
+              />
             </div>
           )}
           <Toolbar label="Edit" floating className="canvas-pill">
