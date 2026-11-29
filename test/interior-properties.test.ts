@@ -101,12 +101,16 @@ const markup = (target: InteriorNode, overrides: Record<string, unknown> = {}) =
   const handlers: { drafted: typeof drafted; patches: number } = { drafted, patches: 0 };
   const element = interiorPropertiesMarkup({
     view: view(target, drafted, overrides),
+    exportView: { target: "selection", scale: 1, pending: false, notice: null, error: null },
     onDraft: () => undefined,
     onCommit: () => {
       handlers.patches += 1;
     },
     onDiscard: () => undefined,
     onClose: () => undefined,
+    onExportTarget: () => undefined,
+    onExportScale: () => undefined,
+    onExport: () => undefined,
   }) as unknown as Element;
   return { element, handlers };
 };

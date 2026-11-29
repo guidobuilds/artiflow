@@ -18,6 +18,9 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import DeleteModal from "./DeleteModal.tsx";
 import { DesignSystemPanel } from "./design-system-panel.tsx";
 import { ArtboardCard, ArtboardOverrideEditor } from "./artboard-frame.tsx";
+import { artboardExportPngOf } from "./artboard-export-png.ts";
+import { ARTBOARD_EXPORT_FAILED, ARTBOARD_EXPORT_UNAVAILABLE } from "./artboard-export.ts";
+import { fetchArtboardPick } from "./artboard-source.ts";
 import {
   frameIsInteractive,
   interactionHeldOn,
@@ -66,7 +69,7 @@ import type { InteriorFailure, InteriorHitTest, InteriorSnapshot } from "@artifl
 import type { InteriorPatchOp } from "@artiflow/domain/interior-edit";
 import type { InteriorTextFormat } from "@artiflow/domain/interior-text";
 import { InteriorLayers } from "./interior-layers.ts";
-import { InteriorProperties, interiorPropertiesNodeOf } from "./interior-properties.ts";
+import { InteriorProperties, interiorPropertiesNodeOf, type InteriorExportRequest } from "./interior-properties.ts";
 import { InteriorTextToolbar } from "./interior-text-toolbar.tsx";
 import { getArtifactDetail } from "./editor-api.ts";
 import { queryKeys } from "./query/keys.ts";
@@ -286,6 +289,11 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const [interiorSelection, setInteriorSelection] = useState<InteriorSelection | null>(null);
   const [interiorHover, setInteriorHover] = useState<InteriorSelection | null>(null);
   const [interiorAction, setInteriorAction] = useState<InteriorQuickAction | null>(null);
+  const [interiorExport, setInteriorExport] = useState<{
+    readonly pending: boolean;
+    readonly notice: string | null;
+    readonly error: string | null;
+  }>({ pending: false, notice: null, error: null });
   const [interiorText, setInteriorText] = useState<InteriorTextEdit | null>(null);
   const [guidesVisible, setGuidesVisible] = useState(false);
   const [activePage, setActivePage] = useState<string | null>(null);
@@ -1313,6 +1321,40 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
       ? interiorPropertiesNodeOf(interiorSnapshot, interiorSelectedBox.hit.id)
       : null;
   const interiorInspectorOpen = inspectorOpen || interiorPanelNode !== null;
+  const runInteriorExport = async (request: InteriorExportRequest) => {
+    const target = artboardFrame;
+    const snapshot = interiorSnapshotRef.current ?? interiorSnapshot;
+    const selectionId = interiorSelectedBox?.hit.id ?? null;
+    if (target === null || snapshot === null) {
+      setInteriorExport({ pending: false, notice: null, error: ARTBOARD_EXPORT_UNAVAILABLE });
+      return;
+    }
+    setInteriorExport({ pending: true, notice: null, error: null });
+    const pick = await fetchArtboardPick(initial.artifactId, target.id);
+    if (pick === null) {
+      setInteriorExport({ pending: false, notice: null, error: ARTBOARD_EXPORT_FAILED });
+      return;
+    }
+    const selection =
+      selectionId === null
+        ? null
+        : (interiorPropertiesNodeOf(snapshot, selectionId)?.box ?? interiorSelectedBox?.hit.box ?? null);
+    const outcome = await artboardExportPngOf({
+      html: pick.html,
+      snapshot,
+      selection,
+      selectionId,
+      target: request.target,
+      scale: request.scale,
+      title: documentTitle,
+      frameName: target.name,
+    });
+    setInteriorExport(
+      outcome.status === "saved"
+        ? { pending: false, notice: `Saved ${outcome.filename}.`, error: null }
+        : { pending: false, notice: null, error: outcome.message },
+    );
+  };
   const interiorGeometry =
     interiorEditing && interiorFocusBox !== null && artboardFrame !== null
       ? interiorOverlayOf({ box: interiorFocusBox.hit.box, placement: placementOf(artboardFrame.id), scale })
@@ -2060,8 +2102,12 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                 disabled={readOnly || !interiorEditing}
                 pending={interiorPatchPending}
                 refusal={interiorPatchRefusal}
+                exportPending={interiorExport.pending}
+                exportNotice={interiorExport.notice}
+                exportError={interiorExport.error}
                 onPatch={(ops) => requestInteriorPatch(interiorPanelNode.id, ops)}
                 onClose={() => setInteriorAction(null)}
+                onExport={(request) => void runInteriorExport(request)}
               />
             )}
           </ArtboardOverrideEditor>
