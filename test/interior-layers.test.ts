@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { InteriorLayers, interiorLayersMarkup } from "../apps/dashboard/src/interior-layers.ts";
-import { INTERIOR_TREE_ROOT, interiorTreeViewOf, type InteriorTreeView } from "../apps/dashboard/src/interior-tree.ts";
+import {
+  INTERIOR_TREE_ROOT,
+  interiorTreeDropPlacementOf,
+  interiorTreeRowAcceptsChildrenOf,
+  interiorTreeViewOf,
+  type InteriorTreeView,
+} from "../apps/dashboard/src/interior-tree.ts";
 import {
   interiorPathIdOf,
   type InteriorNode,
@@ -203,4 +209,88 @@ test("the footer and the show-more button report the nodes left out", () => {
 
 test("the component is exported for the canvas panel", () => {
   assert.equal(typeof InteriorLayers, "function");
+});
+
+const dragMarkup = (view: InteriorTreeView, dragging: string | null, drop: { id: string; placement: "before" | "after" | "inside" } | null) => {
+  const starts: string[] = [];
+  const overs: string[] = [];
+  const drops: string[] = [];
+  let ends = 0;
+  const element = interiorLayersMarkup({
+    view,
+    dragging,
+    drop,
+    onToggle: () => undefined,
+    onSelect: () => undefined,
+    onShowMore: () => undefined,
+    onRowDragStart: (id) => starts.push(id),
+    onRowDragOver: (id, placement) => overs.push(`${id}:${placement}`),
+    onRowDrop: (id) => drops.push(id),
+    onRowDragEnd: () => {
+      ends += 1;
+    },
+  });
+  return { element, starts, overs, drops, ends: () => ends };
+};
+
+test("dragging a row marks the source and the row the drop lands on", () => {
+  const view = interiorTreeViewOf({ snapshot, expanded: [INTERIOR_TREE_ROOT] });
+  const { element } = dragMarkup(view, "0/1", { id: "0/0", placement: "inside" });
+  const items = collect(element, (entry) => entry.props["role"] === "treeitem");
+  const at = (id: string) => items.find((item) => item.props["data-node-id"] === id);
+  assert.equal(at("0/0")?.props["data-drop"], "inside");
+  assert.equal(at("0/1")?.props["data-dragging"], "true");
+  assert.equal(at("0/2")?.props["data-drop"], undefined);
+  assert.equal(at("0/2")?.props["data-dragging"], undefined);
+  assert.equal(at("0/0")?.props.draggable, true);
+  assert.equal(typeof at("0/0")?.props.onDragOver, "function");
+  assert.equal(typeof at("0/0")?.props.onDrop, "function");
+  assert.equal(typeof at("0/0")?.props.onDragEnd, "function");
+});
+
+test("the tree without a move handler never offers a drag", () => {
+  const view = interiorTreeViewOf({ snapshot, expanded: [INTERIOR_TREE_ROOT] });
+  const { element } = markup(view);
+  const items = collect(element, (entry) => entry.props["role"] === "treeitem");
+  for (const item of items) {
+    assert.equal(item.props.draggable, undefined);
+    assert.equal(item.props.onDragStart, undefined);
+    assert.equal(item.props["data-drop"], undefined);
+  }
+});
+
+test("a drag over a row reports the placement the pointer asks for", () => {
+  const view = interiorTreeViewOf({ snapshot, expanded: [INTERIOR_TREE_ROOT] });
+  const { element, starts, overs, drops, ends } = dragMarkup(view, "0/2", { id: "0/0", placement: "before" });
+  const items = collect(element, (entry) => entry.props["role"] === "treeitem");
+  const section = items.find((item) => item.props["data-node-id"] === "0/0");
+  assert.ok(section !== undefined);
+  const start = section.props.onDragStart as (event: unknown) => void;
+  start({ dataTransfer: { setData: () => undefined, effectAllowed: "" } });
+  const over = section.props.onDragOver as (event: unknown) => void;
+  over({ preventDefault: () => undefined, clientY: 4, currentTarget: { getBoundingClientRect: () => ({ top: 0, height: 40 }) } });
+  const drop = section.props.onDrop as (event: unknown) => void;
+  drop({ preventDefault: () => undefined });
+  const end = section.props.onDragEnd as () => void;
+  end();
+  assert.deepEqual(starts, ["0/0"]);
+  assert.deepEqual(overs, ["0/0:before"]);
+  assert.deepEqual(drops, ["0/0"]);
+  assert.equal(ends(), 1);
+});
+
+test("a row only claims a drop inside it when its element takes children", () => {
+  assert.equal(interiorTreeRowAcceptsChildrenOf({ role: "text", children: 0 }), false);
+  assert.equal(interiorTreeRowAcceptsChildrenOf({ role: "graphic", children: 0 }), false);
+  assert.equal(interiorTreeRowAcceptsChildrenOf({ role: "column", children: 0 }), true);
+  assert.equal(interiorTreeRowAcceptsChildrenOf({ role: "row", children: 0 }), true);
+  assert.equal(interiorTreeRowAcceptsChildrenOf({ role: "text", children: 2 }), true);
+});
+
+test("the row placement is the shared drop math in row coordinates", () => {
+  assert.equal(interiorTreeDropPlacementOf({ pointerY: 1, top: 0, height: 40, container: true }), "before");
+  assert.equal(interiorTreeDropPlacementOf({ pointerY: 20, top: 0, height: 40, container: true }), "inside");
+  assert.equal(interiorTreeDropPlacementOf({ pointerY: 39, top: 0, height: 40, container: true }), "after");
+  assert.equal(interiorTreeDropPlacementOf({ pointerY: 19, top: 0, height: 40, container: false }), "before");
+  assert.equal(interiorTreeDropPlacementOf({ pointerY: 21, top: 0, height: 40, container: false }), "after");
 });

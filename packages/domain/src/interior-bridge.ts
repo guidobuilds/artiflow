@@ -31,6 +31,8 @@ import {
   INTERIOR_TEXT_MAX_TEXT,
 } from "./interior-text.ts";
 
+import { INTERIOR_GUARDED_PARENT_TAGS, INTERIOR_MOVE_MAX_INDEX } from "./interior-move.ts";
+
 export type InteriorBridgeOptions = { nonce: string };
 
 const literal = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
@@ -732,6 +734,54 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
   };
   const validRequestId = (value) =>
     typeof value === "string" && value.length > 0 && value.length <= REQUEST_ID_LIMIT;
+  const MOVE_GUARDED = new Set(${literal(INTERIOR_GUARDED_PARENT_TAGS)});
+  const MOVE_MAX_INDEX = ${literal(INTERIOR_MOVE_MAX_INDEX)};
+  const moveDepthOf = (element) => {
+    let depth = 0;
+    let current = element;
+    while (current) {
+      depth += 1;
+      current = current === document.documentElement ? null : current.parentElement;
+    }
+    return depth;
+  };
+  const moveSubtreeHeightOf = (element) => {
+    const children = element.children ? Array.prototype.slice.call(element.children) : [];
+    let height = 0;
+    for (let index = 0; index < children.length; index += 1) {
+      const candidate = moveSubtreeHeightOf(children[index]);
+      if (candidate > height) height = candidate;
+    }
+    return height + 1;
+  };
+  const moveGuardedOf = (element) => {
+    let current = element;
+    while (current) {
+      if (MOVE_GUARDED.has(String(current.tagName || "").toLowerCase())) return true;
+      const editable = attributeOf(current, "contenteditable").trim().toLowerCase();
+      if (editable !== "" && editable !== "false") return true;
+      current = current === document.documentElement ? null : current.parentElement;
+    }
+    return false;
+  };
+  const moveInsideOf = (element, candidate) => {
+    let current = candidate;
+    while (current) {
+      if (current === element) return true;
+      current = current.parentElement;
+    }
+    return false;
+  };
+  const moveFailureOf = (move) => {
+    if (!move || typeof move !== "object") return "invalid-node";
+    if (typeof move.nodeId !== "string" || !NODE_PATH.test(move.nodeId)) return "invalid-node";
+    if (typeof move.parentId !== "string") return "invalid-parent";
+    if (move.parentId !== "0" && !NODE_PATH.test(move.parentId)) return "invalid-parent";
+    if (typeof move.index !== "number" || !Number.isSafeInteger(move.index)) return "invalid-index";
+    if (move.index < 0 || move.index > MOVE_MAX_INDEX) return "invalid-index";
+    if (move.nodeId === move.parentId) return "same-node";
+    return null;
+  };
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent) return;
     const data = event.data;
@@ -788,6 +838,65 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       } catch (error) {
         post({ type: "artboard:error", requestId: data.requestId, reason: "unsupported" });
       }
+      return;
+    }
+    if (data.type === "artboard:move") {
+      const move = { nodeId: data.nodeId, parentId: data.parentId, index: data.index };
+      if (moveFailureOf(move) !== null) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "invalid-edit" });
+        return;
+      }
+      const element = elementAt(move.nodeId);
+      const parent = elementAt(move.parentId);
+      if (element === null || parent === null) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "missing-node" });
+        return;
+      }
+      if (parent === element || moveInsideOf(element, parent) || moveGuardedOf(parent)) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "invalid-edit" });
+        return;
+      }
+      if (moveDepthOf(parent) + moveSubtreeHeightOf(element) > DEFAULT_LIMITS.maxDepth) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "invalid-edit" });
+        return;
+      }
+      const children = parent.children ? Array.prototype.slice.call(parent.children) : [];
+      const rest = children.filter((entry) => entry !== element);
+      if (move.index > rest.length) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "invalid-edit" });
+        return;
+      }
+      const before = digest();
+      if (element.parentElement === parent && children.indexOf(element) === move.index) {
+        post({
+          type: "artboard:move:result",
+          requestId: data.requestId,
+          nodeId: move.nodeId,
+          parentId: move.parentId,
+          index: move.index,
+          digest: before,
+          changed: false,
+        });
+        return;
+      }
+      try {
+        parent.insertBefore(element, rest[move.index] === undefined ? null : rest[move.index]);
+      } catch (error) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "unsupported" });
+        return;
+      }
+      const landed = indexOfElement(parent, element);
+      const landedPath = pathOfElement(element);
+      const parentPath = pathOfElement(parent);
+      post({
+        type: "artboard:move:result",
+        requestId: data.requestId,
+        nodeId: landedPath === null ? move.nodeId : idOf(landedPath),
+        parentId: parentPath === null ? move.parentId : idOf(parentPath),
+        index: landed < 0 ? move.index : landed,
+        digest: digest(),
+        changed: before !== digest(),
+      });
       return;
     }
     if (data.type === "artboard:edit-text:start") {

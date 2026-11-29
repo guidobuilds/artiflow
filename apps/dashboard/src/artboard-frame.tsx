@@ -138,6 +138,15 @@ export function ArtboardCard({
         const message = encodeInteriorAppearanceCommand({ type: "artboard:patch", requestId, id, style }, nonce);
         frameRef.current?.contentWindow?.postMessage(message, "*");
       },
+      move: (requestId, request) => {
+        post({
+          type: "artboard:move",
+          requestId,
+          nodeId: request.nodeId,
+          parentId: request.parentId,
+          index: request.index,
+        });
+      },
       editText: (requestId, command) => {
         post(
           command.on

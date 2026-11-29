@@ -241,8 +241,10 @@ export class FakeElement {
     return child;
   }
 
-  remove(): void {
-    this.parentElement?.removeChild(this);
+  get nextElementSibling(): FakeElement | null {
+    const parent = this.parentElement;
+    if (parent === null) return null;
+    return parent.children[parent.children.indexOf(this) + 1] ?? null;
   }
 }
 

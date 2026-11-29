@@ -13,6 +13,7 @@ import {
   type InteriorInsertPosition,
 } from "@artiflow/domain/interior-insert";
 import { INTERIOR_APPEARANCE_SECTION_IDS } from "./interior-appearance-panel.ts";
+import type { InteriorMoveFailure, InteriorMoveRequest } from "@artiflow/domain/interior-move";
 import {
   interiorPatchFailureOf,
   type InteriorPatchOp,
@@ -40,6 +41,11 @@ export const INTERIOR_TEXT_TOOLBAR_ROOM_SCREEN_PX = 86;
 export const INTERIOR_COMING_SOON = "Element internals — coming soon";
 export const INTERIOR_ELEMENT_PROPERTIES = "Element properties";
 export const INTERIOR_PROPERTIES_STALE = "The artboard changed on its own; the fields were reloaded from it.";
+export const INTERIOR_MOVE_REFUSED = "That element cannot move there.";
+export const INTERIOR_MOVE_GUARDED = "Elements inside a form field or editable text stay where they are.";
+export const INTERIOR_MOVE_TOO_DEEP = "That spot would nest the element deeper than the artboard allows.";
+export const INTERIOR_MOVE_CYCLE = "An element cannot move inside itself.";
+export const INTERIOR_MOVE_MISSING = "The artboard no longer has that element; the layers were reloaded.";
 
 export type InteriorPoint = { readonly x: number; readonly y: number };
 
@@ -71,7 +77,7 @@ export type InteriorSelection = {
   readonly hit: InteriorHitTest;
 };
 
-export type InteriorRequestKind = "hover" | "select" | "snapshot" | "patch" | "insert" | "edit";
+export type InteriorRequestKind = "hover" | "select" | "snapshot" | "patch" | "insert" | "edit" | "move";
 
 export type InteriorCorner = "nw" | "ne" | "sw" | "se";
 
@@ -131,6 +137,15 @@ export type InteriorBridgeReply =
       readonly nodeId: string;
       readonly digest: string;
     }
+  | {
+      readonly kind: "move";
+      readonly requestId: string;
+      readonly nodeId: string;
+      readonly parentId: string;
+      readonly index: number;
+      readonly digest: string;
+      readonly changed: boolean;
+    }
   | { readonly kind: "error"; readonly requestId: string; readonly reason: InteriorFailure }
   | { readonly kind: "text-state"; readonly requestId: string; readonly state: InteriorTextState }
   | { readonly kind: "text"; readonly requestId: string; readonly id: string; readonly text: string }
@@ -161,6 +176,7 @@ export type InteriorBridgeChannel = {
   readonly patch: (requestId: string, request: InteriorPatchRequest) => void;
   readonly patchAppearance: (requestId: string, id: string, style: InteriorStylePatch) => void;
   readonly insert: (requestId: string, request: InteriorInsertRequest) => void;
+  readonly move: (requestId: string, request: InteriorMoveRequest) => void;
   readonly editText: (requestId: string, command: { readonly on: boolean; readonly id: string }) => void;
   readonly format: (requestId: string, format: InteriorTextFormat) => void;
   readonly focus: () => void;
@@ -281,7 +297,7 @@ export const interiorRequestIdOf = (kind: InteriorRequestKind, seq: number): str
   `${kind}:${Math.max(0, Math.trunc(seq))}`;
 
 export const interiorRequestKindOf = (requestId: string): InteriorRequestKind | null => {
-  for (const kind of ["hover", "select", "snapshot", "patch"] as const) {
+  for (const kind of ["hover", "select", "snapshot", "patch", "move"] as const) {
     if (requestId.startsWith(`${kind}:`)) return kind;
   }
   if (requestId.startsWith("insert:")) return "insert";
@@ -327,6 +343,17 @@ export const interiorBridgeReplyOf = (raw: unknown, context: InteriorReplyContex
       kind: "patch",
       requestId,
       nodeId: record.nodeId as string,
+      digest: record.digest as string,
+      changed: record.changed === true,
+    };
+  }
+  if (record.type === "artboard:move:result") {
+    return {
+      kind: "move",
+      requestId,
+      nodeId: record.nodeId as string,
+      parentId: record.parentId as string,
+      index: record.index as number,
       digest: record.digest as string,
       changed: record.changed === true,
     };
@@ -385,6 +412,19 @@ export const interiorTextToolbarOf = ({
     inverse: 1 / unit,
   };
 };
+
+export const interiorMoveRefusalOf = (failure: InteriorMoveFailure | InteriorFailure): string => {
+  if (failure === "guarded") return INTERIOR_MOVE_GUARDED;
+  if (failure === "too-deep") return INTERIOR_MOVE_TOO_DEEP;
+  if (failure === "cycle" || failure === "same-node") return INTERIOR_MOVE_CYCLE;
+  if (failure === "missing-node" || failure === "invalid-node" || failure === "invalid-parent") return INTERIOR_MOVE_MISSING;
+  return INTERIOR_MOVE_REFUSED;
+};
+
+export const interiorMovedSelectionOf = (
+  current: InteriorSelection | null,
+  nodeId: string,
+): InteriorSelection | null => (current === null ? null : { ...current, hit: { ...current.hit, id: nodeId } });
 
 export const interiorSelectionHeldOn = (
   current: InteriorSelection | null,

@@ -5,6 +5,7 @@ import {
   type InteriorSnapshot,
   type InteriorTruncation,
 } from "@artiflow/domain/interior-protocol";
+import { interiorDropPlacementOf, type InteriorDropPlacement } from "@artiflow/domain/interior-move";
 
 export const INTERIOR_TREE_ROOT = "0";
 export const INTERIOR_TREE_LIMIT = 300;
@@ -128,3 +129,23 @@ export const interiorTreeToggle = (expanded: readonly string[], id: string): rea
 export const interiorTreeReveal = (id: string): readonly string[] => interiorAncestorsOf(id);
 
 export const interiorTreeLimitNext = (limit: number): number => Math.max(1, Math.floor(limit)) + INTERIOR_TREE_STEP;
+
+export type InteriorTreeDrop = {
+  readonly id: string;
+  readonly placement: InteriorDropPlacement;
+};
+
+export const interiorTreeRowAcceptsChildrenOf = (row: Pick<InteriorTreeRow, "role" | "children">): boolean =>
+  row.children > 0 || row.role === "row" || row.role === "column";
+
+export const interiorTreeDropPlacementOf = (input: {
+  readonly pointerY: number;
+  readonly top: number;
+  readonly height: number;
+  readonly container: boolean;
+}): InteriorDropPlacement =>
+  interiorDropPlacementOf({
+    pointer: { x: 0, y: input.pointerY },
+    box: { x: 0, y: input.top, width: 0, height: input.height },
+    container: input.container,
+  });
