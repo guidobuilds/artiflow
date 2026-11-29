@@ -24,6 +24,9 @@ const declarationsOf = (raw: string): [string, string][] => {
   }
   return declarations;
 };
+type Listener = (event: unknown) => void;
+
+export type ExecCall = { name: string; value: unknown };
 
 export class FakeElement {
   readonly tagName: string;
@@ -31,8 +34,11 @@ export class FakeElement {
   readonly styles: Map<string, string>;
   readonly children: FakeElement[] = [];
   readonly rect: FakeRect;
+  readonly listeners = new Map<string, Listener[]>();
   parentElement: FakeElement | null = null;
   #ownText: string;
+  focused = false;
+  blurred = false;
 
   constructor(spec: FakeSpec) {
     this.tagName = spec.tag.toUpperCase();
@@ -55,6 +61,10 @@ export class FakeElement {
 
   get ownText(): string {
     return this.#ownText;
+  }
+
+  get contentEditable(): string {
+    return this.attributes.get("contenteditable") ?? "inherit";
   }
 
   get textContent(): string {
@@ -92,16 +102,112 @@ export class FakeElement {
   getBoundingClientRect(): FakeRect {
     return this.rect;
   }
+
+  addEventListener(type: string, handler: Listener): void {
+    const handlers = this.listeners.get(type) ?? [];
+    handlers.push(handler);
+    this.listeners.set(type, handlers);
+  }
+
+  removeEventListener(type: string, handler: Listener): void {
+    const handlers = this.listeners.get(type) ?? [];
+    this.listeners.set(
+      type,
+      handlers.filter((entry) => entry !== handler),
+    );
+  }
+
+  emit(type: string, event: unknown = {}): void {
+    for (const handler of this.listeners.get(type) ?? []) handler(event);
+  }
+
+  focus(): void {
+    this.focused = true;
+  }
+
+  blur(): void {
+    this.blurred = true;
+  }
+}
+
+export type FakeText = { parentElement: FakeElement | null; data: string; isText: true };
+
+export const textNodeOf = (element: FakeElement, data: string): FakeText => ({
+  parentElement: element,
+  data,
+  isText: true,
+});
+
+export class FakeRange {
+  startContainer: unknown = null;
+  endContainer: unknown = null;
+  startOffset = 0;
+  endOffset = 0;
+
+  selectNodeContents(container: unknown): void {
+    this.startContainer = container;
+    this.endContainer = container;
+    this.startOffset = 0;
+    this.endOffset =
+      typeof container === "object" && container !== null && "textContent" in container
+        ? String((container as { textContent: unknown }).textContent).length
+        : 0;
+  }
+
+  setStart(container: unknown, offset: number): void {
+    this.startContainer = container;
+    this.startOffset = offset;
+  }
+
+  setEnd(container: unknown, offset: number): void {
+    this.endContainer = container;
+    this.endOffset = offset;
+  }
+}
+
+export class FakeSelection {
+  readonly ranges: FakeRange[] = [];
+
+  get rangeCount(): number {
+    return this.ranges.length;
+  }
+
+  getRangeAt(index: number): FakeRange {
+    const range = this.ranges[index];
+    if (range === undefined) throw new Error(`no selection range at ${index}`);
+    return range;
+  }
+
+  removeAllRanges(): void {
+    this.ranges.length = 0;
+  }
+
+  addRange(range: FakeRange): void {
+    this.ranges.push(range);
+  }
+
+  selectAllChildren(container: unknown): void {
+    const range = new FakeRange();
+    range.selectNodeContents(container);
+    this.removeAllRanges();
+    this.addRange(range);
+  }
 }
 
 export type FakeFrame = {
   window: Record<string, unknown>;
   document: Record<string, unknown>;
+  selection: FakeSelection;
+  execCalls: ExecCall[];
   root: FakeElement;
   posted: unknown[];
   send: (data: unknown) => void;
   sendFrom: (source: unknown, data: unknown) => void;
   elementAt: (id: string) => FakeElement;
+  setCommandState: (name: string, on: boolean) => void;
+  setCommandValue: (name: string, value: string) => void;
+  emitDocument: (type: string) => void;
+  select: (container: unknown, start: number, end: number) => void;
 };
 
 const flatten = (element: FakeElement, into: FakeElement[] = []): FakeElement[] => {
@@ -117,6 +223,11 @@ export function createFakeFrame(spec: FakeSpec): FakeFrame {
   const root = new FakeElement(spec);
   const posted: unknown[] = [];
   const listeners: ((event: unknown) => void)[] = [];
+  const documentListeners = new Map<string, Listener[]>();
+  const execCalls: ExecCall[] = [];
+  const commandStates = new Map<string, boolean>();
+  const commandValues = new Map<string, string>();
+  const selection = new FakeSelection();
   const parent = {
     id: "parent",
     postMessage: (message: unknown) => {
@@ -129,6 +240,11 @@ export function createFakeFrame(spec: FakeSpec): FakeFrame {
     scrollY: 0,
     innerWidth: 800,
     innerHeight: 600,
+    focused: false,
+    focus: () => {
+      windowObject.focused = true;
+    },
+    getSelection: () => selection,
     addEventListener: (type: string, handler: (event: unknown) => void) => {
       if (type === "message") listeners.push(handler);
     },
@@ -142,7 +258,25 @@ export function createFakeFrame(spec: FakeSpec): FakeFrame {
   const documentObject: Record<string, unknown> = {
     readyState: "complete",
     documentElement: root,
-    addEventListener: () => undefined,
+    addEventListener: (type: string, handler: Listener) => {
+      const handlers = documentListeners.get(type) ?? [];
+      handlers.push(handler);
+      documentListeners.set(type, handlers);
+    },
+    removeEventListener: (type: string, handler: Listener) => {
+      const handlers = documentListeners.get(type) ?? [];
+      documentListeners.set(
+        type,
+        handlers.filter((entry) => entry !== handler),
+      );
+    },
+    createRange: () => new FakeRange(),
+    execCommand: (name: string, _ui: unknown, value: unknown) => {
+      execCalls.push({ name, value });
+      return true;
+    },
+    queryCommandState: (name: string) => commandStates.get(name) === true,
+    queryCommandValue: (name: string) => commandValues.get(name) ?? "",
     elementFromPoint: (x: number, y: number) => {
       const elements = flatten(root).reverse();
       return elements.find((element) => contains(element.rect, x, y)) ?? null;
@@ -159,7 +293,37 @@ export function createFakeFrame(spec: FakeSpec): FakeFrame {
     if (found === undefined) throw new Error(`no fake element with id ${id}`);
     return found;
   };
-  return { window: windowObject, document: documentObject, root, posted, send, sendFrom, elementAt };
+  const setCommandState = (name: string, on: boolean): void => {
+    commandStates.set(name, on);
+  };
+  const setCommandValue = (name: string, value: string): void => {
+    commandValues.set(name, value);
+  };
+  const emitDocument = (type: string): void => {
+    for (const handler of documentListeners.get(type) ?? []) handler({});
+  };
+  const select = (container: unknown, start: number, end: number): void => {
+    const range = new FakeRange();
+    range.setStart(container, start);
+    range.setEnd(container, end);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  };
+  return {
+    window: windowObject,
+    document: documentObject,
+    selection,
+    execCalls,
+    root,
+    posted,
+    send,
+    sendFrom,
+    elementAt,
+    setCommandState,
+    setCommandValue,
+    emitDocument,
+    select,
+  };
 }
 
 export function runBridge(body: string, frame: FakeFrame): void {

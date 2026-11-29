@@ -16,6 +16,7 @@
     "./interior-protocol": "./src/interior-protocol.ts",
     "./interior-bridge": "./src/interior-bridge.ts",
     "./interior-edit": "./src/interior-edit.ts",
+    "./interior-text": "./src/interior-text.ts",
     "./artboard-serialize": "./src/artboard-serialize.ts",
     "./kinds": "./src/kinds.ts",
     "./freshness": "./src/freshness.ts",

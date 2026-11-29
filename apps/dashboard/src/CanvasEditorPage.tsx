@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -34,11 +35,14 @@ import {
   interiorPatchRequestOf,
   interiorRequestIdOf,
   interiorRequestKindOf,
+  interiorTextSessionIdOf,
+  interiorTextToolbarOf,
   type InteriorBridgeChannel,
   type InteriorBridgeReply,
   type InteriorPoint,
   type InteriorQuickAction,
   type InteriorSelection,
+  type InteriorTextEdit,
   type InteriorView,
 } from "./interior-selection.ts";
 import { invalidateLibrary, libraryOwnedQuery } from "./query/library.ts";
@@ -60,8 +64,10 @@ import {
 } from "@artiflow/domain/scene-overrides";
 import type { InteriorFailure, InteriorHitTest, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import type { InteriorPatchOp } from "@artiflow/domain/interior-edit";
+import type { InteriorTextFormat } from "@artiflow/domain/interior-text";
 import { InteriorLayers } from "./interior-layers.ts";
 import { InteriorProperties, interiorPropertiesNodeOf } from "./interior-properties.ts";
+import { InteriorTextToolbar } from "./interior-text-toolbar.tsx";
 import { getArtifactDetail } from "./editor-api.ts";
 import { queryKeys } from "./query/keys.ts";
 import {
@@ -280,6 +286,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const [interiorSelection, setInteriorSelection] = useState<InteriorSelection | null>(null);
   const [interiorHover, setInteriorHover] = useState<InteriorSelection | null>(null);
   const [interiorAction, setInteriorAction] = useState<InteriorQuickAction | null>(null);
+  const [interiorText, setInteriorText] = useState<InteriorTextEdit | null>(null);
   const [guidesVisible, setGuidesVisible] = useState(false);
   const [activePage, setActivePage] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -315,6 +322,8 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const interiorHoverId = useRef<string | null>(null);
   const interiorHoverAt = useRef<number | null>(null);
   const interiorPressPoint = useRef<InteriorPoint | null>(null);
+  const interiorEditHit = useRef<string | null>(null);
+  const interiorTextRef = useRef<InteriorTextEdit | null>(null);
 
   useEffect(() => {
     const controller = new SceneAutosave(initial, sceneSaver(initial.artifactId), setState, () => {});
@@ -378,14 +387,20 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     interiorHoverId.current = null;
     interiorHoverAt.current = null;
     interiorPressPoint.current = null;
+    interiorEditHit.current = null;
+    interiorTextRef.current = null;
     setInteriorSelection(null);
     setInteriorHover(null);
     setInteriorAction(null);
+    setInteriorText(null);
   }, [artboardView.frameId, artboardView.pageId]);
   useEffect(() => {
     interiorHoverId.current = null;
     interiorHoverAt.current = null;
+    interiorEditHit.current = null;
+    interiorTextRef.current = null;
     setInteriorHover(null);
+    setInteriorText(null);
   }, [interaction]);
   const requestInteriorHit = (kind: "hover" | "select", point: InteriorPoint): string | null => {
     const channel = interiorChannel.current;
@@ -424,31 +439,75 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     },
     [requestInteriorSnapshot],
   );
+  const beginTextEdit = useCallback((hit: InteriorHitTest) => {
+    const channel = interiorChannel.current;
+    const view = interiorView.current;
+    if (channel === null || view.frameId === null) return;
+    interiorSeq.current += 1;
+    const requestId = interiorTextSessionIdOf(interiorSeq.current);
+    const next: InteriorTextEdit = {
+      frameId: view.frameId,
+      pageId: view.pageId,
+      hit,
+      requestId,
+      state: null,
+      text: "",
+      notice: null,
+    };
+    interiorTextRef.current = next;
+    setInteriorText(next);
+    setInteriorAction(null);
+    channel.editText(requestId, { on: true, id: hit.id });
+    channel.focus();
+  }, []);
   const onInteriorReply = useCallback(
     (reply: InteriorBridgeReply) => {
-      const view = interiorView.current;
-      if (view.frameId === null) return;
-      if (reply.kind === "snapshot") {
-        holdInteriorSnapshot(reply.snapshot);
+      if (reply.kind === "text-state") {
+        const current = interiorTextRef.current;
+        if (current === null || reply.requestId !== current.requestId) return;
+        if (!reply.state.editing) {
+          interiorTextRef.current = null;
+          setInteriorText(null);
+          return;
+        }
+        const next: InteriorTextEdit = { ...current, state: reply.state, text: reply.state.text, notice: null };
+        interiorTextRef.current = next;
+        setInteriorText(next);
         return;
       }
-      if (reply.kind === "patch") {
-        if (interiorPatchPendingRef.current !== reply.requestId) return;
-        interiorPatchPendingRef.current = null;
-        setInteriorPatchPending(false);
-        requestInteriorSnapshot();
+      if (reply.kind === "text") {
+        const current = interiorTextRef.current;
+        if (current === null || reply.requestId !== current.requestId) return;
+        const next: InteriorTextEdit = { ...current, text: reply.text };
+        interiorTextRef.current = next;
+        setInteriorText(next);
         return;
       }
-      if (reply.kind === "error") {
-        if (interiorPatchPendingRef.current === null) return;
-        interiorPatchPendingRef.current = null;
-        setInteriorPatchPending(false);
-        setInteriorPatchRefusal(reply.reason);
-        if (reply.reason === "stale") requestInteriorSnapshot();
+      if (reply.kind === "format") {
+        const current = interiorTextRef.current;
+        if (current === null || reply.requestId !== current.requestId) return;
+        if (reply.outcome === "applied") return;
+        const notice =
+          reply.outcome === "no-selection"
+            ? "Select the text you want to format first."
+            : reply.outcome === "not-editing"
+              ? "The element left text editing. Double click it again."
+              : "That formatting is not available in this element.";
+        const next: InteriorTextEdit = { ...current, notice };
+        interiorTextRef.current = next;
+        setInteriorText(next);
         return;
       }
       if (reply.kind !== "hit") return;
       const kind = interiorRequestKindOf(reply.requestId);
+      const view = interiorView.current;
+      if (view.frameId === null) return;
+      if (kind === "edit") {
+        if (reply.requestId !== interiorEditHit.current) return;
+        interiorEditHit.current = null;
+        if (reply.hit !== null) beginTextEdit(reply.hit);
+        return;
+      }
       if (kind === "hover") {
         if (reply.requestId !== interiorHoverId.current) return;
         setInteriorHover(reply.hit === null ? null : { frameId: view.frameId, pageId: view.pageId, hit: reply.hit });
@@ -461,7 +520,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
       if (reply.hit === null) holdInteriorSnapshot(null);
       else requestInteriorSnapshot();
     },
-    [holdInteriorSnapshot, requestInteriorSnapshot],
+    [beginTextEdit, holdInteriorSnapshot, requestInteriorSnapshot],
   );
   const interiorPointAt = (element: HTMLElement, entry: SceneFrame, clientX: number, clientY: number) => {
     const rect = element.getBoundingClientRect();
@@ -504,6 +563,34 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     if (!interiorEditing || point === null || target === null) return;
     if (frameDragged.current || nodeDragged.current) return;
     requestInteriorHit("select", point);
+  };
+  const startTextEditAt = (event: ReactMouseEvent<HTMLDivElement>, entry: SceneFrame) => {
+    const target = artboardFrame;
+    const channel = interiorChannel.current;
+    if (!interiorEditing || target === null || channel === null || entry.id !== target.id) return;
+    const point = interiorPointAt(event.currentTarget, entry, event.clientX, event.clientY);
+    if (point === null) return;
+    interiorSeq.current += 1;
+    const requestId = interiorRequestIdOf("edit", interiorSeq.current);
+    interiorEditHit.current = requestId;
+    channel.hitTest(requestId, point);
+  };
+  const applyTextFormat = (format: InteriorTextFormat) => {
+    const current = interiorTextRef.current;
+    const channel = interiorChannel.current;
+    if (current === null || channel === null) return;
+    const next: InteriorTextEdit = { ...current, notice: null };
+    interiorTextRef.current = next;
+    setInteriorText(next);
+    channel.focus();
+    channel.format(current.requestId, format);
+  };
+  const stopTextEdit = () => {
+    const current = interiorTextRef.current;
+    if (current === null) return;
+    interiorTextRef.current = null;
+    setInteriorText(null);
+    interiorChannel.current?.editText(current.requestId, { on: false, id: current.hit.id });
   };
   const layout = surfaceLayout(frames, visibleNotes);
   const hasSurface = frames.length > 0 || visibleNotes.length > 0;
@@ -812,6 +899,13 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
         return;
       }
       if (event.key === "Escape") {
+        const editingText = interiorTextRef.current;
+        if (editingText !== null) {
+          interiorTextRef.current = null;
+          setInteriorText(null);
+          interiorChannel.current?.editText(editingText.requestId, { on: false, id: editingText.hit.id });
+          return;
+        }
         if (interiorSelection !== null || interiorHover !== null || interiorAction !== null) {
           interiorHoverId.current = null;
           interiorHoverAt.current = null;
@@ -1224,6 +1318,15 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
       ? interiorOverlayOf({ box: interiorFocusBox.hit.box, placement: placementOf(artboardFrame.id), scale })
       : null;
   const interiorUnit = scale > 0 && Number.isFinite(scale) ? scale : 1;
+  const textEditingHere = interiorText !== null && artboardFrame !== null && interiorText.frameId === artboardFrame.id;
+  const textGeometry =
+    textEditingHere && interiorText !== null && artboardFrame !== null
+      ? interiorTextToolbarOf({ box: interiorText.hit.box, placement: placementOf(artboardFrame.id), scale })
+      : null;
+  const textOutline =
+    textEditingHere && interiorText !== null && artboardFrame !== null
+      ? interiorOverlayOf({ box: interiorText.hit.box, placement: placementOf(artboardFrame.id), scale }).outline
+      : null;
   const interiorRectStyle = (rect: { x: number; y: number; width: number; height: number }): CSSProperties => ({
     left: rect.x,
     top: rect.y,
@@ -1500,6 +1603,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                       data-frame-id={entry.id}
                       style={{ left: at.x, top: at.y, width: entry.w, height: entry.h }}
                       onPointerDown={(event) => startFrameDrag(event, entry)}
+                      onDoubleClick={(event) => startTextEditAt(event, entry)}
                       onPointerMove={onFramePointerMove}
                       onPointerUp={onFramePointerUp}
                       onPointerCancel={onFramePointerCancel}
@@ -1516,6 +1620,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                           frame={entry}
                           seq={state.seq}
                           interactive={frameIsInteractive(interaction, entry.id)}
+                          textEditing={interiorText !== null && interiorText.frameId === entry.id}
                           interiorChannel={entry.id === artboardFrame?.id ? interiorChannel : undefined}
                           onInteriorReply={onInteriorReply}
                           onInteractionToggle={() => {
@@ -1533,6 +1638,27 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                     </div>
                   );
                 })}
+                {textGeometry === null || textOutline === null || interiorText === null ? null : (
+                  <div
+                    className="canvas-interior"
+                    data-kind="text"
+                    data-interior-frame={artboardFrame?.id}
+                    style={{ "--canvas-interior-inverse": String(textGeometry.inverse) } as CSSProperties}
+                  >
+                    <div
+                      className="canvas-interior-outline"
+                      aria-hidden="true"
+                      data-interior-element={interiorText.hit.id}
+                      style={interiorRectStyle(textOutline)}
+                    />
+                    <InteriorTextToolbar
+                      edit={interiorText}
+                      geometry={textGeometry}
+                      onFormat={applyTextFormat}
+                      onStop={stopTextEdit}
+                    />
+                  </div>
+                )}
                 {visibleNotes.map((node) => nodeMarkup(node, true, layout.origin))}
                 {interiorGeometry === null ? null : (
                   <div
@@ -1548,7 +1674,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                       data-interior-tag={interiorFocusBox?.hit.tag}
                       style={interiorRectStyle(interiorGeometry.outline)}
                     />
-                    {interiorSelectedBox === null ? null : (
+                    {interiorSelectedBox === null || textEditingHere ? null : (
                       <>
                         {interiorGeometry.handles.map((handle) => (
                           <span
