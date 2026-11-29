@@ -1,4 +1,24 @@
 import { BRIDGE_CHANNEL, BRIDGE_VERSION, type BridgeNonce } from "./html-bridge.ts";
+import {
+  INTERIOR_TEXT_ALIGNS,
+  INTERIOR_TEXT_BLOCKS,
+  INTERIOR_TEXT_LISTS,
+  INTERIOR_TEXT_MARKS,
+  INTERIOR_TEXT_MAX_ID,
+  INTERIOR_TEXT_MAX_TAG,
+  INTERIOR_TEXT_MAX_TEXT,
+  INTERIOR_TEXT_OUTCOMES,
+  interiorTextColorOf,
+  interiorTextFormatIsValid,
+  interiorTextHrefOf,
+  type InteriorTextAlign,
+  type InteriorTextBlock,
+  type InteriorTextFormat,
+  type InteriorTextList,
+  type InteriorTextOutcome,
+  type InteriorTextRange,
+  type InteriorTextState,
+} from "./interior-text.ts";
 
 export const INTERIOR_CHANNEL = BRIDGE_CHANNEL;
 export const INTERIOR_VERSION = BRIDGE_VERSION;
@@ -129,7 +149,10 @@ export type InteriorCommand =
       readonly requestId: string;
       readonly x: number;
       readonly y: number;
-    };
+    }
+  | { readonly type: "artboard:edit-text:start"; readonly requestId: string; readonly id: string }
+  | { readonly type: "artboard:edit-text:stop"; readonly requestId: string }
+  | { readonly type: "artboard:format"; readonly requestId: string; readonly format: InteriorTextFormat };
 
 export type InteriorReply =
   | { readonly type: "artboard:ready"; readonly requestId: string }
@@ -139,6 +162,9 @@ export type InteriorReply =
       readonly requestId: string;
       readonly hit: InteriorHitTest | null;
     }
+  | { readonly type: "artboard:edit-text:state"; readonly requestId: string; readonly state: InteriorTextState }
+  | { readonly type: "artboard:set-text"; readonly requestId: string; readonly id: string; readonly text: string }
+  | { readonly type: "artboard:format:result"; readonly requestId: string; readonly outcome: InteriorTextOutcome }
   | { readonly type: "artboard:error"; readonly requestId: string; readonly reason: InteriorFailure };
 
 export type InteriorFailure = "unsupported" | "out-of-frame" | "too-large";
@@ -152,13 +178,7 @@ export type InteriorEnvelope = {
 };
 
 export type InteriorValidationFailure =
-  | "not-an-object"
-  | "wrong-channel"
-  | "wrong-version"
-  | "wrong-source"
-  | "wrong-nonce"
-  | "budget"
-  | "schema";
+  "not-an-object" | "wrong-channel" | "wrong-version" | "wrong-source" | "wrong-nonce" | "budget" | "schema";
 
 export type InteriorValidation =
   | { readonly ok: true; readonly message: InteriorEnvelope & InteriorMessage }
@@ -242,8 +262,7 @@ export const interiorStylesOf = (read: (property: InteriorStyleProperty) => stri
   return styles;
 };
 
-export const interiorPathIdOf = (path: readonly number[]): string =>
-  path.length === 0 ? "0" : `0/${path.join("/")}`;
+export const interiorPathIdOf = (path: readonly number[]): string => (path.length === 0 ? "0" : `0/${path.join("/")}`);
 
 export const interiorPathOf = (id: string): number[] | null => {
   if (id === "0") return [];
@@ -392,22 +411,47 @@ const validLimits = (value: unknown): boolean => {
   );
 };
 
-const COMMAND_KEYS = new Set(["channel", "version", "nonce", "type", "requestId", "limits", "x", "y"]);
+const COMMAND_KEYS = new Set(["channel", "version", "nonce", "type", "requestId", "limits", "x", "y", "id", "format"]);
+
+const validNodeId = (value: unknown): value is string =>
+  isString(value) && value.length <= INTERIOR_TEXT_MAX_ID && interiorPathOf(value) !== null;
 
 const validCommand = (raw: Record<string, unknown>): boolean => {
   if (!Object.keys(raw).every((key) => COMMAND_KEYS.has(key))) return false;
   if (!validRequestId(raw.requestId)) return false;
+  const idle = raw.limits === undefined && raw.x === undefined && raw.y === undefined;
   switch (raw.type) {
     case "artboard:snapshot":
-      return validLimits(raw.limits) && raw.x === undefined && raw.y === undefined;
+      return (
+        validLimits(raw.limits) &&
+        raw.x === undefined &&
+        raw.y === undefined &&
+        raw.id === undefined &&
+        raw.format === undefined
+      );
     case "artboard:hit-test":
-      return validCoordinate(raw.x) && validCoordinate(raw.y) && raw.limits === undefined;
+      return (
+        validCoordinate(raw.x) &&
+        validCoordinate(raw.y) &&
+        raw.limits === undefined &&
+        raw.id === undefined &&
+        raw.format === undefined
+      );
+    case "artboard:edit-text:start":
+      return idle && raw.format === undefined && validNodeId(raw.id);
+    case "artboard:edit-text:stop":
+      return idle && raw.format === undefined && raw.id === undefined;
+    case "artboard:format":
+      return idle && raw.id === undefined && interiorTextFormatIsValid(raw.format);
     default:
       return false;
   }
 };
 
-export function encodeInteriorCommand(command: InteriorCommand, nonce: BridgeNonce): InteriorEnvelope & InteriorMessage {
+export function encodeInteriorCommand(
+  command: InteriorCommand,
+  nonce: BridgeNonce,
+): InteriorEnvelope & InteriorMessage {
   return { channel: INTERIOR_CHANNEL, version: INTERIOR_VERSION, nonce, ...command };
 }
 
@@ -477,6 +521,56 @@ export const interiorHitTestIsValid = (value: unknown): boolean =>
   value.ancestors.every((ancestor) => isString(ancestor) && interiorPathOf(ancestor) !== null) &&
   (value.ancestors as readonly string[]).length <= INTERIOR_MAX_DEPTH + 1;
 
+const STATE_KEYS = new Set([
+  "editing",
+  "id",
+  "tag",
+  "block",
+  "marks",
+  "align",
+  "list",
+  "color",
+  "href",
+  "text",
+  "range",
+]);
+
+const validTextRange = (value: unknown, length: number): value is InteriorTextRange =>
+  isRecord(value) &&
+  Object.keys(value).length === 2 &&
+  isCount(value.start) &&
+  isCount(value.end) &&
+  value.start <= value.end &&
+  value.end <= length;
+
+const validTextBlock = (value: unknown): value is InteriorTextBlock =>
+  (INTERIOR_TEXT_BLOCKS as readonly string[]).includes(value as string);
+
+const validTextAlign = (value: unknown): value is InteriorTextAlign =>
+  (INTERIOR_TEXT_ALIGNS as readonly string[]).includes(value as string);
+
+const validTextList = (value: unknown): value is InteriorTextList =>
+  (INTERIOR_TEXT_LISTS as readonly string[]).includes(value as string);
+
+export const interiorTextStateIsValid = (value: unknown): boolean => {
+  if (!isRecord(value)) return false;
+  if (Object.keys(value).length !== STATE_KEYS.size) return false;
+  if (!Object.keys(value).every((key) => STATE_KEYS.has(key))) return false;
+  if (typeof value.editing !== "boolean") return false;
+  if (!(value.id === null || validNodeId(value.id))) return false;
+  if (!isString(value.tag) || value.tag.length === 0 || value.tag.length > INTERIOR_TEXT_MAX_TAG) return false;
+  if (!(value.block === null || validTextBlock(value.block))) return false;
+  if (!Array.isArray(value.marks) || value.marks.length > INTERIOR_TEXT_MARKS.length) return false;
+  if (!value.marks.every((mark) => (INTERIOR_TEXT_MARKS as readonly unknown[]).includes(mark))) return false;
+  if (new Set(value.marks).size !== value.marks.length) return false;
+  if (!validTextAlign(value.align)) return false;
+  if (!(value.list === null || validTextList(value.list))) return false;
+  if (interiorTextColorOf(value.color) !== value.color) return false;
+  if (interiorTextHrefOf(value.href) !== value.href) return false;
+  if (!isString(value.text) || value.text.length > INTERIOR_TEXT_MAX_TEXT) return false;
+  return validTextRange(value.range, value.text.length);
+};
+
 export const interiorReplyIsValid = (raw: unknown): boolean => {
   if (!isRecord(raw)) return false;
   if (!validRequestId(raw.requestId)) return false;
@@ -487,6 +581,12 @@ export const interiorReplyIsValid = (raw: unknown): boolean => {
       return interiorSnapshotIsValid(raw.snapshot);
     case "artboard:hit-test:result":
       return raw.hit === null || interiorHitTestIsValid(raw.hit);
+    case "artboard:edit-text:state":
+      return interiorTextStateIsValid(raw.state);
+    case "artboard:set-text":
+      return validNodeId(raw.id) && isString(raw.text) && raw.text.length <= INTERIOR_TEXT_MAX_TEXT;
+    case "artboard:format:result":
+      return (INTERIOR_TEXT_OUTCOMES as readonly unknown[]).includes(raw.outcome);
     case "artboard:error":
       return raw.reason === "unsupported" || raw.reason === "out-of-frame" || raw.reason === "too-large";
     default:
