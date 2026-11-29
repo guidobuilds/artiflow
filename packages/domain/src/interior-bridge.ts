@@ -749,6 +749,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       return;
     }
     if (data.type === "artboard:patch") {
+      if (data.nodeId === undefined && data.style !== undefined) return;
       const patch = { nodeId: data.nodeId, digest: data.digest, ops: data.ops };
       if (patchFailureOf(patch) !== null) {
         post({ type: "artboard:error", requestId: data.requestId, reason: "invalid-edit" });

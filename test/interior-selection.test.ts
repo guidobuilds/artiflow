@@ -309,10 +309,14 @@ test("properties opens the element properties section while the rest announce th
     section: "element",
     comingSoon: false,
   });
-  for (const action of ["fill", "border", "radius", "spacing", "lock", "comment"] as const) {
-    const target = interiorPanelTargetOf(action);
+  for (const implemented of ["fill", "border", "radius"] as const) {
+    const target = interiorPanelTargetOf(implemented);
     assert.equal(target?.section, "element");
-    assert.equal(target?.comingSoon, true);
+    assert.equal(target?.comingSoon, false);
+  }
+  for (const action of ["spacing", "lock", "comment"] as const) {
+    assert.equal(interiorPanelTargetOf(action)?.section, "element");
+    assert.equal(interiorPanelTargetOf(action)?.comingSoon, true);
   }
   assert.equal(INTERIOR_COMING_SOON, "Element internals — coming soon");
   assert.equal(INTERIOR_ELEMENT_PROPERTIES, "Element properties");

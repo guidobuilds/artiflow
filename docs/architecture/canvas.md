@@ -1626,20 +1626,19 @@ del padre, con el mismo canal y la misma verificación que el puente de comentar
 (`packages/domain/html-bridge.ts`): `channel`, `version` y `nonce`, más un `requestId` de
 correlación por mensaje.
 
-| Dirección     | Mensaje                   | Respuesta                                                                                                 |
-| ------------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
-| padre → frame | `artboard:snapshot`       | `artboard:snapshot:result` con el árbol y su digest, o `artboard:error`                                   |
-| padre → frame | `artboard:hit-test {x,y}` | `artboard:hit-test:result` con el nodo superior o `hit: null`                                             |
-| padre → frame | `artboard:patch`          | `artboard:patch:result` con el digest nuevo, o `artboard:error` (§16.6)                                   |
-| padre → frame | —                         | `artboard:error` con `unsupported`, `out-of-frame`, `too-large`, `stale`, `missing-node` o `invalid-edit` |
-| frame → padre | `artboard:ready`          | anuncia que el puente está montado                                                                        |
+| Dirección     | Mensaje                     | Respuesta                                                        |
+| ------------- | --------------------------- | ---------------------------------------------------------------- |
+| padre → frame | `artboard:snapshot`         | `artboard:snapshot:result` con el árbol, o `artboard:error`      |
+| padre → frame | `artboard:hit-test {x,y}`   | `artboard:hit-test:result` con el nodo superior o `hit: null`    |
+| padre → frame | `artboard:patch {id,style}` | `artboard:patch:result` con el `style` resultante (§16.6)        |
+| padre → frame | —                           | `artboard:error` con `unsupported`, `out-of-frame` o `too-large` |
+| frame → padre | `artboard:ready`            | anuncia que el puente está montado                               |
 
 **Qué es un nodo.** `id` (camino de índices de elementos desde `document.documentElement`),
 `tag`, `role`, `box` en coordenadas del frame (el viewport del iframe, redondeado a dos
 decimales), `text` plano colapsado con tope de 400 caracteres, `styles` resueltos por
 `getComputedStyle` limitados a una lista blanca, `inline` con el atributo `style` tal como está
-escrito (lo necesita la escritura), y `children` en orden de documento. El snapshot lleva además
-un `digest` del documento vivo: es el guardián de concurrencia que compara la escritura (§16.6).
+escrito (lo necesita la escritura), y `children` en orden de documento.
 
 **Roles.** Se derivan, no se preguntan. La escalera es explícita y se evalúa en este orden:
 
@@ -1656,11 +1655,9 @@ un `digest` del documento vivo: es el guardián de concurrencia que compara la e
 
 **Lista blanca de estilos.** Tamaño, `min`/`max`, `display`, `flex-direction`, `flex-wrap`,
 plantillas y flujo de grid, `gap`/`row-gap`/`column-gap`, `align-*`, `justify-*`, `padding-*`,
-`margin-*`, `background-color`, `background-image`, `color`, `font-family`, `font-size`,
-`border-width`, `border-style`, `border-color`, `border-radius`, `opacity`, `overflow-x`,
-`overflow-y`, `position` y `cursor`. Se envían solo las propiedades con valor no vacío. `font-*`
-entra como lectura: el panel de propiedades muestra la tipografía heredada y no la edita en este
-corte.
+`margin-*`, `background-color`, `background-image`, `color`, `border-width`, `border-style`,
+`border-color`, `border-radius`, `opacity`, `overflow-x`, `overflow-y`, `position` y `cursor`.
+Se envían solo las propiedades con valor no vacío.
 
 **Límites y truncado.** Profundidad ≤ 24, ≤ 5000 nodos, ≤ 512 KiB por snapshot y 400 caracteres
 de texto por nodo. Una petición puede **bajar** esos límites; nunca subirlos. Cuando se toca un
@@ -1781,9 +1778,9 @@ la selección. El estado es separado del de nodos y notas: la marquesina y la se
 siguen igual.
 
 **Quick-bar.** Anclada a la caja del elemento: Fill, Border, Radius, Spacing, Lock, Comment y
-Properties. Properties abre la sección **Element properties** del inspector (§16.6); las demás
-anuncian `Element internals — coming soon` dentro del panel Artboard edits hasta que exista su
-editor. Leer, escribir y pintar son tres cortes: este es solo lectura.
+Properties. Cada botón abre el panel Artboard edits en su sección; Properties apunta a las
+propiedades del frame, Fill, Border y Radius abren el editor de apariencia del §16.6, y Spacing,
+Lock y Comment siguen anunciando `Element internals — coming soon`.
 
 **Degradación.** Si el puente no está (preview no listo, o el frame no responde), no hay respuesta,
 no hay outline ni quick-bar, y no se escribe nada en la consola. En interact mode el iframe come
@@ -1849,82 +1846,73 @@ Piezas: `packages/domain/src/scene.ts` (`isInteractive`, `frameIsInteractiveOf`,
 `validateSceneV2`), `packages/mcp-server/src/scene-tools.ts` (esquema de `add_frame` y
 `update_frame`), `apps/api/src/viewer/views/scene.ts` (la marca en la barra).
 
-### 16.6 Element properties: escritura mínima por elemento interno
+### 16.6 Apariencia por elemento interno
 
-**Qué hace.** Con un nodo interno seleccionado, la quick-bar abre la sección **Element properties**
-del inspector del canvas. De ahí salen tres grupos de campos — **Text**, **Size** y **Layout** — y
-cada commit viaja al iframe como un patch tipado. El iframe aplica el cambio sobre el nodo que ya
-tiene, sin reconstruir el documento, y responde con el digest nuevo; el editor pide un snapshot
-nuevo para que el outline, el árbol de capas y los valores heredados muestren lo aplicado.
+Estado: edición de apariencia sobre el elemento seleccionado. No cambia ningún formato público: ni
+el `pick`, ni el HTML del sandbox, ni el esquema de la escena.
 
-**El mensaje.** `artboard:patch` con `requestId`, `nodeId` (el mismo camino de índices del
-snapshot), `digest` y hasta 24 operaciones:
+**Las secciones.** El panel del artboard suma, para el elemento seleccionado, cinco secciones:
+**Fill** (color picker en hex más un interruptor `None`), **Opacity** (0–100 %), **Radius** (un
+valor uniforme o los cuatro vértices), **Border** (`none`, `uniforme` o `por lado`, con ancho,
+estilo y color) y **Effects** (una sola `box-shadow` a partir de desplazamientos, desenfoque y
+color). Cualquiera de los botones Fill, Border o Radius de la quick-bar abre el bloque con su
+sección enfocada; Spacing, Lock y Comment siguen sin editor.
 
-| Operación                                   | Efecto                                                  |
-| ------------------------------------------- | ------------------------------------------------------- |
-| `{kind: "inline-style", name, value}`       | escribe una declaración en el atributo `style` del nodo |
-| `{kind: "inline-style", name, value: null}` | borra esa declaración                                   |
-| `{kind: "text", value}`                     | reemplaza el texto plano del nodo                       |
+Cada sección es una función pura de la apariencia (`interiorAppearanceSectionsOf`), así que el
+panel se prueba sin DOM: los campos, sus límites y sus opciones se comparan contra un valor de
+apariencia, y cada cambio pasa por un reductor (`interiorAppearanceUpdated`) que recorta en vez de
+aceptar lo que un campo libre pueda escribir.
 
-La respuesta es `artboard:patch:result` con `nodeId`, el `digest` posterior a aplicar y `changed`
-(`false` cuando la operación era idempotente). Un rechazo llega como `artboard:error` con
-`stale`, `missing-node`, `invalid-edit` o `unsupported`: son casos distintos a propósito, porque el
-panel reacciona distinto a "la artboard cambió" que a "ese nodo ya no está".
+**Qué se escribe.** La apariencia se traduce a declaraciones inline (`interiorAppearancePatchOf`),
+nunca a CSS generado: `background-color`, `opacity` (el porcentaje se convierte a 0–1 y el 100 % no
+se escribe, porque es el valor por defecto), `border-radius` **o** los cuatro
+`border-*-radius`, `border-width`/`-style`/`-color` **o** los doce `border-<lado>-*`, y
+`box-shadow` en forma de string (`0px 4px 12px #000000`). El modo uniforme limpia la familia por
+lado y el modo por lado limpia los atajos, así que cambiar de modo nunca deja restos del anterior.
+Un valor en `null` en el parche significa **borrar** la declaración: `None` quita
+`background-color` en lugar de escribir `transparent`.
 
-**El DSL vive en `packages/domain/src/interior-edit.ts`**, no en el puente: la lista blanca de
-propiedades editables, los topes (24 operaciones, 120 bytes por valor de estilo, 2000 bytes de
-texto, 8 KiB por patch), las formas de valor que se rechazan (`;`, `{}`, `<>`, `url(`, `@import`,
-`expression(`, `javascript:`, comentarios CSS) y el merge de declaraciones. El puente recibe esos
-valores como literales y ejecuta la misma regla; los tests puros (`test/interior-edit.test.ts`)
-fijan la regla, y el test del puente prueba que la aplicación real coincide.
+**Lista blanca y límites.** Escribir estilos dentro del iframe es la operación más delicada del
+editor, así que la lista blanca es corta y cerrada (`INTERIOR_APPEARANCE_RULES`, 23 propiedades) y
+cada propiedad tiene un tipo con su propio patrón (`INTERIOR_APPEARANCE_PATTERNS`): color hex de 3,
+4, 6 u 8 dígitos, opacidad 0–1 con hasta tres decimales, longitudes en `px` hasta 9999, radio de 1
+a 4 longitudes, estilos de borde de un conjunto de cinco palabras y una sombra con tres longitudes
+hasta 512 y un color hex. Además: un parche no puede traer más de 32 declaraciones y ningún valor
+pasa de 128 caracteres. Las mismas reglas, patrones y límites viajan como literales al cuerpo del
+puente: el frame valida por su cuenta y el test de paridad comprueba que el frame acepte
+exactamente los valores que el dominio acepta.
 
-**Los campos.**
+**El canal.** El cuerpo del puente de interior está duplicado byte a byte en el visor y está
+anclado por un test de paridad, así que la escritura viaja por un **segundo** cuerpo
+(`interiorAppearanceBridgeBody`) que el editor compone a continuación del primero, con el mismo
+canal, la misma versión, el mismo nonce y la misma verificación de `requestId`. Los tipos de
+mensaje son disjuntos: el puente de lectura ignora `artboard:patch` y el de escritura ignora
+`artboard:snapshot`. Del lado del frame, un parche que nombra una propiedad fuera de la lista, un
+valor fuera de patrón, un `id` que no es un camino de índices o un nodo que no existe responde
+`artboard:error` (`unsupported` u `out-of-frame`) y **no toca el elemento**: el DOM queda como
+estaba.
 
-- **Text**: un textarea con el texto actual, solo para nodos con texto propio y sin hijos de
-  elemento. Commit → una operación `text`. El snapshot colapsa espacios y corta a 400 caracteres,
-  así que el textarea muestra la forma canónica del texto, no necesariamente la fuente original.
-- **Size**: ancho y alto en píxeles con valor inicial en `box` del snapshot. Vaciar un campo
-  equivale a "según el contenido" (`auto`) y borra la declaración; cualquier cosa que no sea un
-  número de píxeles entre 0 y 10000 se rechaza antes de salir del editor.
-- **Layout**: dirección flex (`row`/`column` y sus reversos), `gap`, `align-items`,
-  `justify-content` y los cuatro `padding-*`. Dirección, gap y align/justify aparecen solo en un
-  contenedor flex; el padding aplica a cualquier caja. Los selectores de align/justify incluyen la
-  opción vacía ("From artboard") para devolver la propiedad al documento.
-- **From the artboard**: `font-family` y `font-size` heredados, en lectura. Es la línea que evita
-  que el editor parezca capaz de cambiar la tipografía cuando todavía no lo es.
+**Lectura y round-trip.** Un nodo se identifica por su camino (`interiorSnapshotNodeOf`), el mismo
+que devuelve el hit-test y que usa el árbol de capas. Después de cada escritura, y al cambiar de
+nodo, de artboard, de sección o de modo: el editor vuelve a pedir `artboard:snapshot` y el panel se
+llena con los valores actuales (`interiorAppearanceOf`). La lectura prefiere el atributo `inline`
+del nodo —lo que el editor escribió— y cae a los `styles` calculados que el snapshot ya trae para
+`background-color`, `opacity` y el borde uniforme. La lista de lectura del snapshot **no** se
+amplía con las longhand por lado ni con `box-shadow`: en un navegador real esas propiedades
+calculadas nunca vienen vacías, y sumarlas inflaría cada snapshot hasta el techo de bytes.
 
-**El digest como guardián.** Al enviar un patch el editor manda el digest del snapshot que tiene
-en pantalla. Si no coincide con el documento vivo, el puente responde `stale`, no toca nada y el
-editor pide un snapshot nuevo: los campos se recargan desde la artboard y el texto de confort
-avisa que la artboard cambió sola. La regla no adivina qué se movió, y por eso nunca escribe a
-ciegas. Un patch repetido da `changed: false`, así que aplicar dos veces lo mismo no ensucia nada.
+**Lo que este corte no hace.** No persiste el outline completo en la escena: la escritura vive en
+el DOM del frame mientras el preview está montado, y la escena sigue siendo la fuente de verdad de
+los nodos del lienzo. Convertir la apariencia en overrides de la escena (y su re-serialización con
+el tokenizador de §16.2) llega con el corte de persistencia; el parche ya produce declaraciones
+válidas y acotadas, que es la entrada que ese corte necesita.
 
-**Lo que este corte deliberadamente no hace.**
-
-- **No persiste el outline.** El patch aplica sobre el DOM del iframe y reporta el digest; nadie
-  serializa `serializeArtboardLive` al storing de la escena todavía. El artboard guarda cuando el
-  guardado del frame ocurre por su camino normal, igual que antes. Persistir la escritura del
-  outline es el corte siguiente, y hasta entonces el snapshot y el digest no sobreviven a recargar
-  el artboard.
-- **No hay undo/redo interno.** La pila de deshacer del editor es de la escena, y esta escritura
-  todavía no vive en la escena; sumar una pila propia sin persistencia sería prometer un historial
-  que se pierde al recargar. Llega junto con la persistencia.
-- **No edita tipografía, colores ni bordes.** El DSL contiene `color`, `font-size` o
-  `border-radius` como propiedades válidas, pero el panel no las expone en este corte: los campos
-  son los de arriba y nada más.
-- **No pide permitir crecer el documento.** Un patch nunca agrega ni quita nodos, ni mueve el
-  camino de los demás: cambia atributos de un nodo existente.
-
-**Degradación.** Sin snapshot no hay sección (el inspector muestra el panel de artboard de
-siempre), sin digest no se envía ningún patch, y una refusal se muestra como alerta sin inventar
-que el cambio se aplicó. Con la escena en solo lectura los campos quedan deshabilitados.
-
-Piezas: `packages/domain/src/interior-edit.ts` (DSL, topes, digest y merge de estilos),
-`packages/domain/src/interior-protocol.ts` (`artboard:patch`, `artboard:patch:result` y el digest
-del snapshot), `packages/domain/src/interior-bridge.ts` y `apps/api/src/viewer/interior-bridge-script.ts`
-(el puente que aplica), `apps/dashboard/src/interior-properties.ts` (modelo y sección),
-`apps/dashboard/src/interior-selection.ts` (canal `snapshot`/`patch` y validación de respuestas) y
-`apps/dashboard/src/CanvasEditorPage.tsx` (estado del patch, re-snapshot y montaje).
+Piezas: `packages/domain/src/interior-appearance.ts` (lista blanca, patrones, límites, parche,
+lectura, cuerpo del segundo puente), `apps/dashboard/src/interior-appearance-panel.ts` (secciones,
+reductor y markup del panel), `apps/dashboard/src/artboard-frame.tsx` (canal `snapshot`/`patch` y
+montaje del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (selección, pedido de snapshot y
+reenvío del parche), `apps/dashboard/src/interior-selection.ts` (composición del documento y
+validación de respuestas).
 
 ## 17. Glosario
 

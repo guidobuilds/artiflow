@@ -312,5 +312,9 @@ test("the empty state belongs to the panel copy the canvas shows without a node"
 test("only the coming soon actions keep their notice inside the artboard edits panel", () => {
   assert.equal(interiorComingSoonPanelOf(null), null);
   assert.equal(interiorComingSoonPanelOf(interiorPanelTargetOf("properties")), null);
-  assert.equal(interiorComingSoonPanelOf(interiorPanelTargetOf("fill"))?.action, "fill");
+  for (const implemented of ["fill", "radius", "border"] as const)
+    assert.equal(interiorComingSoonPanelOf(interiorPanelTargetOf(implemented)), null);
+  assert.equal(interiorComingSoonPanelOf(interiorPanelTargetOf("spacing"))?.action, "spacing");
+  assert.equal(interiorComingSoonPanelOf(interiorPanelTargetOf("lock"))?.action, "lock");
+  assert.equal(interiorComingSoonPanelOf(interiorPanelTargetOf("comment"))?.action, "comment");
 });

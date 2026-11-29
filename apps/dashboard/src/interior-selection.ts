@@ -1,4 +1,6 @@
 import { interiorBridgeScript } from "@artiflow/domain/interior-bridge";
+import { interiorAppearanceBridgeScript, interiorAppearanceReplyIsValid } from "@artiflow/domain/interior-appearance";
+import { INTERIOR_APPEARANCE_SECTION_IDS } from "./interior-appearance-panel.ts";
 import {
   interiorPatchFailureOf,
   type InteriorPatchOp,
@@ -100,6 +102,7 @@ export type InteriorBridgeReply =
       readonly digest: string;
       readonly changed: boolean;
     }
+  | { readonly kind: "patched"; readonly requestId: string; readonly id: string; readonly inline: string }
   | { readonly kind: "error"; readonly requestId: string; readonly reason: InteriorFailure }
   | { readonly kind: "text-state"; readonly requestId: string; readonly state: InteriorTextState }
   | { readonly kind: "text"; readonly requestId: string; readonly id: string; readonly text: string }
@@ -144,7 +147,7 @@ export const INTERIOR_QUICK_ACTIONS: readonly InteriorQuickActionSpec[] = [
 ];
 
 export const interiorDocumentOf = (html: string, nonce: string): string =>
-  html === "" ? "" : `${html}${interiorBridgeScript({ nonce })}`;
+  html === "" ? "" : `${html}${interiorBridgeScript({ nonce })}${interiorAppearanceBridgeScript({ nonce })}`;
 
 export const interiorPointOf = (
   rect: InteriorClientRect,
@@ -183,6 +186,15 @@ export const interiorBridgeReplyOf = (raw: unknown, context: InteriorReplyContex
   if (record.channel !== INTERIOR_CHANNEL || record.version !== INTERIOR_VERSION) return null;
   if (record.nonce !== context.nonce) return null;
   if (context.source !== context.frame) return null;
+  if (record.type === "artboard:patch:result" && record.id !== undefined && record.inline !== undefined) {
+    if (!interiorAppearanceReplyIsValid(record)) return null;
+    return {
+      kind: "patched",
+      requestId: record.requestId as string,
+      id: record.id as string,
+      inline: record.inline as string,
+    };
+  }
   if (!interiorReplyIsValid(record)) return null;
   const requestId = record.requestId as string;
   if (record.type === "artboard:ready") return { kind: "ready" };
@@ -266,7 +278,8 @@ export const interiorPanelTargetOf = (action: InteriorQuickAction | null): Inter
   if (action === "properties") {
     return { action, label: INTERIOR_ELEMENT_PROPERTIES, section: "element", comingSoon: false };
   }
-  return { action, label: spec.label, section: "element", comingSoon: true };
+  const implemented = INTERIOR_APPEARANCE_SECTION_IDS.find((section) => section === action) !== undefined;
+  return { action, label: spec.label, section: "element", comingSoon: !implemented };
 };
 
 export const interiorOverlayOf = ({
