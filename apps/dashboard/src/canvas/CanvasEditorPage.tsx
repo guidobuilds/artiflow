@@ -15,7 +15,7 @@ import { Logo } from "@/components/ui/logo.tsx";
 import { Menu, MenuHead, MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip.tsx";
-import DeleteModal from "./DeleteModal.tsx";
+import DeleteModal from "../DeleteModal.tsx";
 import { DesignSystemPanel } from "./design-system-panel.tsx";
 import { ArtboardCard, ArtboardOverrideEditor } from "./artboard-frame.tsx";
 import { artboardExportPngOf } from "./artboard-export-png.ts";
@@ -28,7 +28,7 @@ import {
   selectionLeavesInteraction,
   type ArtboardInteraction,
 } from "./artboard-interaction.ts";
-import ShareModal from "./ShareModal.tsx";
+import ShareModal from "../ShareModal.tsx";
 import {
   INTERIOR_QUICK_ACTIONS,
   interiorEditingIn,
@@ -54,7 +54,7 @@ import {
   type InteriorTextEdit,
   type InteriorView,
 } from "./interior-selection.ts";
-import { invalidateLibrary, libraryOwnedQuery } from "./query/library.ts";
+import { invalidateLibrary, libraryOwnedQuery } from "../query/library.ts";
 import {
   canonicalScene,
   frameSourceOf,
@@ -95,8 +95,8 @@ import { InteriorLayers } from "./interior-layers.ts";
 import { InteriorInsertToolbar } from "./interior-insert-toolbar.tsx";
 import { InteriorProperties, interiorPropertiesNodeOf, type InteriorExportRequest } from "./interior-properties.ts";
 import { InteriorTextToolbar } from "./interior-text-toolbar.tsx";
-import { getArtifactDetail } from "./editor-api.ts";
-import { queryKeys } from "./query/keys.ts";
+import { getArtifactDetail } from "../editor-api.ts";
+import { queryKeys } from "../query/keys.ts";
 import {
   DEFAULT_SCENE_GUIDES,
   addRectNode,

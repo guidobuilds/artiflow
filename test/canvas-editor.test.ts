@@ -39,10 +39,11 @@ import {
   textNode,
   updateTextNode,
   type SurfaceLayout,
-} from "../apps/dashboard/src/scene-api.ts";
-import { SceneAutosave } from "../apps/dashboard/src/scene-autosave.ts";
+} from "../apps/dashboard/src/canvas/scene-api.ts";
+import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { AUTOSAVE_MS } from "../apps/dashboard/src/editor-autosave.ts";
 import { surfaceLayout as domainSurfaceLayout, type Scene, type SceneFrame } from "@artiflow/domain/scene";
+import { canvasEditorSource } from "./helpers/canvas-source.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -63,7 +64,7 @@ const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
-const canvasPage = () => source("../apps/dashboard/src/CanvasEditorPage.tsx");
+const canvasPage = () => canvasEditorSource();
 const between = (text: string, start: string, end: string): string => {
   const at = text.indexOf(start);
   const to = at < 0 ? -1 : text.indexOf(end, at + start.length);
@@ -1184,7 +1185,7 @@ test("a conflict keeps the local scene, stops writing and surfaces the conflict"
 });
 
 test("the canvas screen wires every required gesture to the scene writer", () => {
-  const page = source("../apps/dashboard/src/CanvasEditorPage.tsx");
+  const page = canvasEditorSource();
   const markdown = source("../apps/dashboard/src/EditorPage.tsx");
   assert.match(page, /new SceneAutosave\(/);
   assert.match(page, /saveScene\(/);
@@ -1250,7 +1251,7 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
 });
 
 test("a press on a frame drags the frame through one materialising write and one history entry", () => {
-  const page = source("../apps/dashboard/src/CanvasEditorPage.tsx");
+  const page = canvasEditorSource();
   const startFrameDrag = /const startFrameDrag =[\s\S]*?const onFrameDragMove/.exec(page)?.[0];
   assert.ok(startFrameDrag, "the frame gesture still starts in one press handler");
   assert.match(
@@ -1309,7 +1310,7 @@ test("a press on a frame drags the frame through one materialising write and one
 });
 
 test("a press inside a multi-selection drags the whole group instead of the frame around it", () => {
-  const page = source("../apps/dashboard/src/CanvasEditorPage.tsx");
+  const page = canvasEditorSource();
 
   const startGroupDrag = between(page, "const startGroupDrag =", "\n  const startFrameDrag =");
   assert.match(
@@ -1395,7 +1396,7 @@ test("a press inside a multi-selection drags the whole group instead of the fram
 });
 
 test("the canvas wheel pans the view by default and zooms only with ctrl or cmd", () => {
-  const page = source("../apps/dashboard/src/CanvasEditorPage.tsx");
+  const page = canvasEditorSource();
   const handler = /const onWheel = [\s\S]*?\n    \};/.exec(page)?.[0];
   assert.ok(handler, "the stage still owns one native wheel listener");
 
@@ -1434,7 +1435,7 @@ test("the canvas wheel pans the view by default and zooms only with ctrl or cmd"
 });
 
 test("a shift click on the canvas adds to the selection instead of starting a native text selection", () => {
-  const page = source("../apps/dashboard/src/CanvasEditorPage.tsx");
+  const page = canvasEditorSource();
   const css = source("../apps/dashboard/src/styles/globals.css");
 
   const startDrag = /const startDrag =[\s\S]*?const onPointerMove/.exec(page)?.[0];

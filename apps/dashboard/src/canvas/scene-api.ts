@@ -8,7 +8,7 @@ import {
   type TextStyle,
 } from "@artiflow/domain/scene";
 
-import { manageRequest, type LocationTarget } from "./auth-client.ts";
+import { manageRequest, type LocationTarget } from "../auth-client.ts";
 
 export type SceneDraft = {
   artifactId: string;

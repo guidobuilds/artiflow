@@ -11,8 +11,8 @@ import {
   interiorAppearanceSectionsOf,
   interiorAppearanceUpdated,
   interiorSnapshotNodeOf,
-} from "../apps/dashboard/src/interior-appearance-panel.ts";
-import { interiorPanelTargetOf } from "../apps/dashboard/src/interior-selection.ts";
+} from "../apps/dashboard/src/canvas/interior-appearance-panel.ts";
+import { interiorPanelTargetOf } from "../apps/dashboard/src/canvas/interior-selection.ts";
 
 type Element = { type: unknown; props: Record<string, unknown> };
 

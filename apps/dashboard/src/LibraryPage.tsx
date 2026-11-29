@@ -29,7 +29,7 @@ import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
 import { cn } from "@/lib/utils.ts";
 import { editsSceneInApp, iconFor, labelFor, pluralFor, type KindIcon } from "@artiflow/domain/kinds";
 import { openArtifact } from "./editor-api.ts";
-import { openCanvas } from "./scene-api.ts";
+import { openCanvas } from "./canvas/scene-api.ts";
 import ShareModal from "./ShareModal.tsx";
 import DeleteModal from "./DeleteModal.tsx";
 import CommandPalette from "./CommandPalette.tsx";

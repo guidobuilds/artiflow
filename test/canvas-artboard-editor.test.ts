@@ -4,7 +4,7 @@ import { afterEach, test } from "node:test";
 
 import type { SceneFrame } from "@artiflow/domain/scene";
 
-import { artboardPreviewKeyOf, loadArtboardPreview } from "../apps/dashboard/src/artboard-preview.ts";
+import { artboardPreviewKeyOf, loadArtboardPreview } from "../apps/dashboard/src/canvas/artboard-preview.ts";
 
 const DESIGN = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
@@ -49,7 +49,7 @@ const pickBody = (html: string) => ({
 });
 
 const cardSource = (): string => {
-  const text = source("../apps/dashboard/src/artboard-frame.tsx");
+  const text = source("../apps/dashboard/src/canvas/artboard-frame.tsx");
   const start = text.indexOf("export function ArtboardCard");
   const end = text.indexOf("type OverrideField");
   assert.ok(start >= 0 && end > start, "ArtboardCard is the first component of the module");
@@ -138,7 +138,7 @@ test("the canvas preview cannot take the pointer of the canvas", () => {
 });
 
 test("the live artboard carries the interior bridge and only answers for its own frame", () => {
-  const card = source("../apps/dashboard/src/artboard-frame.tsx");
+  const card = source("../apps/dashboard/src/canvas/artboard-frame.tsx");
 
   assert.match(
     card,
@@ -172,7 +172,7 @@ test("the live artboard carries the interior bridge and only answers for its own
 });
 
 test("the artboard panel opens the section the quick bar asked for", () => {
-  const card = source("../apps/dashboard/src/artboard-frame.tsx");
+  const card = source("../apps/dashboard/src/canvas/artboard-frame.tsx");
 
   assert.match(
     card,

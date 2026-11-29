@@ -17,7 +17,7 @@ import AdminInvitationsPage from "./AdminInvitationsPage.tsx";
 import AdminPasswordPolicyPage from "./AdminPasswordPolicyPage.tsx";
 import AdminSsoPage from "./AdminSsoPage.tsx";
 import AdminUsersPage from "./AdminUsersPage.tsx";
-import CanvasEditorPage from "./CanvasEditorPage.tsx";
+import CanvasEditorPage from "./canvas/CanvasEditorPage.tsx";
 import ConsentPage from "./ConsentPage.tsx";
 import { getDocument } from "./editor-api.ts";
 import EditorPage from "./EditorPage.tsx";
@@ -35,7 +35,7 @@ import {
   type AdminUsersSearchParams,
   type LibrarySearchParams,
 } from "./route-search.ts";
-import { getScene } from "./scene-api.ts";
+import { getScene } from "./canvas/scene-api.ts";
 
 const ARTIFACT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 

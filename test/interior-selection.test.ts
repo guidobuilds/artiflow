@@ -28,7 +28,7 @@ import {
   interiorTextToolbarOf,
   type InteriorSelection,
   type InteriorTextEdit,
-} from "../apps/dashboard/src/interior-selection.ts";
+} from "../apps/dashboard/src/canvas/interior-selection.ts";
 
 const nonce = "nonce-selection";
 

@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { InteriorLayers, interiorLayersMarkup } from "../apps/dashboard/src/interior-layers.ts";
+import { InteriorLayers, interiorLayersMarkup } from "../apps/dashboard/src/canvas/interior-layers.ts";
 import {
   INTERIOR_TREE_ROOT,
   interiorTreeDropPlacementOf,
   interiorTreeRowAcceptsChildrenOf,
   interiorTreeViewOf,
   type InteriorTreeView,
-} from "../apps/dashboard/src/interior-tree.ts";
+} from "../apps/dashboard/src/canvas/interior-tree.ts";
 import {
   interiorPathIdOf,
   type InteriorNode,

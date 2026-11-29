@@ -15,7 +15,7 @@ import {
   overrideDraftOf,
   overrideNumberCommit,
   overrideShownStylesOf,
-} from "../apps/dashboard/src/artboard-override-draft.ts";
+} from "../apps/dashboard/src/canvas/artboard-override-draft.ts";
 
 const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";

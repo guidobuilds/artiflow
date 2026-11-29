@@ -1741,7 +1741,7 @@ Con un artboard v2 activo, el panel del editor suma una sección **Element layer
 Layers. Se deriva del snapshot del §16.1, no del DOM del frame: el panel solo recibe el snapshot
 por prop, así que el frame sigue siendo entrada no confiable y el árbol es de lectura.
 
-El modelo plano vive en `apps/dashboard/src/interior-tree.ts`: recorre en pre-orden los niveles
+El modelo plano vive en `apps/dashboard/src/canvas/interior-tree.ts`: recorre en pre-orden los niveles
 expandidos y entrega filas con profundidad, rol, etiqueta, tooltip, marca de enlace y marca de
 selección. Un nodo con hijos trae `aria-expanded`; los demás no. La expansión es un conjunto de
 ids, y revelar un nodo profundo abre todos sus ancestros (`interiorAncestorsOf`), que es el enlace
@@ -1753,8 +1753,8 @@ informan al pie con `… N more not shown`, y los motivos de truncamiento del sn
 `data-interior-truncation`. Sin snapshot (o con el puente todavía sin inyectar en el preview del
 editor) la sección muestra un placeholder discreto: `Element layers unavailable`.
 
-Piezas: `apps/dashboard/src/interior-tree.ts` (modelo), `apps/dashboard/src/interior-layers.ts`
-(sección del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (estado de selección y montaje).
+Piezas: `apps/dashboard/src/canvas/interior-tree.ts` (modelo), `apps/dashboard/src/canvas/interior-layers.ts`
+(sección del panel), `apps/dashboard/src/canvas/CanvasEditorPage.tsx` (estado de selección y montaje).
 
 ### 16.4 Selección visual y quick-bar de lectura
 
@@ -1787,10 +1787,10 @@ no hay outline ni quick-bar, y no se escribe nada en la consola. En interact mod
 los eventos: nada de hit-test, outline ni quick-bar, y al volver a editar reaparece la selección
 anterior.
 
-Piezas de este corte: `apps/dashboard/src/interior-selection.ts` (geometría de outline y quick-bar,
+Piezas de este corte: `apps/dashboard/src/canvas/interior-selection.ts` (geometría de outline y quick-bar,
 modos, throttling y validación de respuestas), `packages/domain/src/interior-bridge.ts` (el cuerpo
-del puente que compone el editor), `apps/dashboard/src/artboard-frame.tsx` (canal por iframe y
-sección del panel) y `apps/dashboard/src/CanvasEditorPage.tsx` (hover, click, overlay y foco).
+del puente que compone el editor), `apps/dashboard/src/canvas/artboard-frame.tsx` (canal por iframe y
+sección del panel) y `apps/dashboard/src/canvas/CanvasEditorPage.tsx` (hover, click, overlay y foco).
 
 ### 16.5 Play e `isInteractive`: la marca, no la puerta
 
@@ -1908,10 +1908,10 @@ el tokenizador de §16.2) llega con el corte de persistencia; el parche ya produ
 válidas y acotadas, que es la entrada que ese corte necesita.
 
 Piezas: `packages/domain/src/interior-appearance.ts` (lista blanca, patrones, límites, parche,
-lectura, cuerpo del segundo puente), `apps/dashboard/src/interior-appearance-panel.ts` (secciones,
-reductor y markup del panel), `apps/dashboard/src/artboard-frame.tsx` (canal `snapshot`/`patch` y
-montaje del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (selección, pedido de snapshot y
-reenvío del parche), `apps/dashboard/src/interior-selection.ts` (composición del documento y
+lectura, cuerpo del segundo puente), `apps/dashboard/src/canvas/interior-appearance-panel.ts` (secciones,
+reductor y markup del panel), `apps/dashboard/src/canvas/artboard-frame.tsx` (canal `snapshot`/`patch` y
+montaje del panel), `apps/dashboard/src/canvas/CanvasEditorPage.tsx` (selección, pedido de snapshot y
+reenvío del parche), `apps/dashboard/src/canvas/interior-selection.ts` (composición del documento y
 validación de respuestas).
 
 ### 16.7 Inserción de piezas en el interior
@@ -1974,10 +1974,10 @@ Convertir piezas en overrides de la escena —con la re-serialización estable d
 corte de persistencia, que es el mismo que ya espera la apariencia.
 
 Piezas: `packages/domain/src/interior-insert.ts` (tipos, tabla de piezas, validación, cuerpo del
-tercer puente), `apps/dashboard/src/interior-selection.ts` (acciones, posición por rol, geometría de
-la pill, lectura del snapshot), `apps/dashboard/src/interior-insert-toolbar.tsx` (la pill),
-`apps/dashboard/src/artboard-frame.tsx` (canal `insert`),
-`apps/dashboard/src/CanvasEditorPage.tsx` (ancla, pedido y selección de la pieza nueva).
+tercer puente), `apps/dashboard/src/canvas/interior-selection.ts` (acciones, posición por rol, geometría de
+la pill, lectura del snapshot), `apps/dashboard/src/canvas/interior-insert-toolbar.tsx` (la pill),
+`apps/dashboard/src/canvas/artboard-frame.tsx` (canal `insert`),
+`apps/dashboard/src/canvas/CanvasEditorPage.tsx` (ancla, pedido y selección de la pieza nueva).
 
 ### 16.8 Export de un PNG por selección
 
@@ -2027,10 +2027,10 @@ selectores `body` no alcanza al contenedor del export (que es un `div`); lo que 
 tipografía y el color de raíz que el snapshot trae. Los `data:` URL funcionan sin problema, que es
 el caso de los artboards autocontenidos del producto.
 
-Piezas: `apps/dashboard/src/artboard-export.ts` (región, recorte, SVG, detección de recursos
-remotos, nombre de archivo y copy), `apps/dashboard/src/artboard-export-png.ts` (fragmento con
-`DOMParser`, rasterizado con `canvas` y descarga), `apps/dashboard/src/interior-properties.ts`
-(bloque Export del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (pedido del HTML del artboard
+Piezas: `apps/dashboard/src/canvas/artboard-export.ts` (región, recorte, SVG, detección de recursos
+remotos, nombre de archivo y copy), `apps/dashboard/src/canvas/artboard-export-png.ts` (fragmento con
+`DOMParser`, rasterizado con `canvas` y descarga), `apps/dashboard/src/canvas/interior-properties.ts`
+(bloque Export del panel), `apps/dashboard/src/canvas/CanvasEditorPage.tsx` (pedido del HTML del artboard
 y estado del export).
 
 ### 16.9 Reordenar elementos internos
@@ -2092,9 +2092,9 @@ Piezas: `packages/domain/src/interior-move.ts` (forma del pedido, matemática de
 `{parentId, index}`, paso entre hermanos, guardas), `packages/domain/src/interior-protocol.ts`
 (comando y respuesta `artboard:move`/`artboard:move:result`), `packages/domain/src/interior-bridge.ts`
 y `apps/api/src/viewer/interior-bridge-script.ts` (aplicación en el frame, con paridad byte a byte),
-`apps/dashboard/src/interior-tree.ts` y `apps/dashboard/src/interior-layers.ts` (filas
-arrastrables y drop-target), `apps/dashboard/src/interior-selection.ts` (canal `move` y textos de
-rechazo), `apps/dashboard/src/artboard-frame.tsx` y `apps/dashboard/src/CanvasEditorPage.tsx`
+`apps/dashboard/src/canvas/interior-tree.ts` y `apps/dashboard/src/canvas/interior-layers.ts` (filas
+arrastrables y drop-target), `apps/dashboard/src/canvas/interior-selection.ts` (canal `move` y textos de
+rechazo), `apps/dashboard/src/canvas/artboard-frame.tsx` y `apps/dashboard/src/canvas/CanvasEditorPage.tsx`
 (gesto en el canvas, Alt+↑/↓, aviso y refresco de la selección).
 
 ## 17. Glosario

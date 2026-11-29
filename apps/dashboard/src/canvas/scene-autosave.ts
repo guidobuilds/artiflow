@@ -1,7 +1,7 @@
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 
-import type { ManageResult } from "./auth-client.ts";
-import { AUTOSAVE_MS } from "./editor-autosave.ts";
+import type { ManageResult } from "../auth-client.ts";
+import { AUTOSAVE_MS } from "../editor-autosave.ts";
 import type { SavedScene } from "./scene-api.ts";
 
 export type SceneSaveStatus = "saved" | "unsaved" | "saving" | "conflict" | "readonly" | "error" | "restoring";

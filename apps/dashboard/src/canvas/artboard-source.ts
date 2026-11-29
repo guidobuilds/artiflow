@@ -1,4 +1,4 @@
-import { manageRequest } from "./auth-client.ts";
+import { manageRequest } from "../auth-client.ts";
 
 const REVISION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const record = (value: unknown): value is Record<string, unknown> =>
