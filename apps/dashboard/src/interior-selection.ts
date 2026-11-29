@@ -1,5 +1,9 @@
 import { interiorBridgeScript } from "@artiflow/domain/interior-bridge";
-import { interiorAppearanceBridgeScript, interiorAppearanceReplyIsValid } from "@artiflow/domain/interior-appearance";
+import {
+  interiorAppearanceBridgeScript,
+  interiorAppearanceReplyIsValid,
+  type InteriorStylePatch,
+} from "@artiflow/domain/interior-appearance";
 import {
   interiorInsertBridgeScript,
   interiorInsertKindIsValid,
@@ -155,6 +159,7 @@ export type InteriorBridgeChannel = {
   readonly hitTest: (requestId: string, point: InteriorPoint) => void;
   readonly snapshot: (requestId: string) => void;
   readonly patch: (requestId: string, request: InteriorPatchRequest) => void;
+  readonly patchAppearance: (requestId: string, id: string, style: InteriorStylePatch) => void;
   readonly insert: (requestId: string, request: InteriorInsertRequest) => void;
   readonly editText: (requestId: string, command: { readonly on: boolean; readonly id: string }) => void;
   readonly format: (requestId: string, format: InteriorTextFormat) => void;

@@ -71,6 +71,13 @@ import {
 } from "@artiflow/domain/scene-overrides";
 import type { InteriorFailure, InteriorHitTest, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import type { InteriorPatchOp } from "@artiflow/domain/interior-edit";
+import {
+  interiorAppearanceOf,
+  interiorAppearancePatchOf,
+  interiorStylePatchIsValid,
+  type InteriorAppearance,
+} from "@artiflow/domain/interior-appearance";
+import { interiorAppearanceRequestIdOf, interiorSnapshotNodeOf } from "./interior-appearance-panel.ts";
 import { interiorInsertPositionOf, type InteriorInsertKind } from "@artiflow/domain/interior-insert";
 import type { InteriorTextFormat } from "@artiflow/domain/interior-text";
 import { InteriorLayers } from "./interior-layers.ts";
@@ -1362,6 +1369,19 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     interiorAction === "properties" && interiorSelectedBox !== null
       ? interiorPropertiesNodeOf(interiorSnapshot, interiorSelectedBox.hit.id)
       : null;
+  const interiorAppearanceNode =
+    interiorSelectedBox === null ? null : interiorSnapshotNodeOf(interiorSnapshot, interiorSelectedBox.hit.id);
+  const interiorAppearance = interiorAppearanceNode === null ? null : interiorAppearanceOf(interiorAppearanceNode);
+  const applyInteriorAppearance = (next: InteriorAppearance) => {
+    const channel = interiorChannel.current;
+    const node = interiorAppearanceNode;
+    if (channel === null || node === null) return;
+    const patch = interiorAppearancePatchOf(next);
+    if (!interiorStylePatchIsValid(patch)) return;
+    interiorSeq.current += 1;
+    channel.patchAppearance(interiorAppearanceRequestIdOf("patch", interiorSeq.current), node.id, patch);
+    requestInteriorSnapshot();
+  };
   const interiorInspectorOpen = inspectorOpen || interiorPanelNode !== null;
   const runInteriorExport = async (request: InteriorExportRequest) => {
     const target = artboardFrame;
@@ -2155,6 +2175,9 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
             system={scene.system}
             disabled={readOnly}
             interiorAction={interiorAction}
+            interiorNode={interiorAppearanceNode}
+            interiorAppearance={interiorAppearance}
+            onInteriorAppearance={applyInteriorAppearance}
             onAdd={(target) =>
               commitOverrides(addFrameOverride(session.current?.state.scene ?? scene, frame.id, target))
             }
