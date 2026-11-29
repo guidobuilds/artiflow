@@ -70,6 +70,7 @@ const paths = {
     </>
   ),
   chev: <path d="m7 10 5 5 5-5" />,
+  "chev-up": <path d="m7 14 5-5 5 5" />,
   right: <path d="m9 6 6 6-6 6" />,
   more: (
     <>

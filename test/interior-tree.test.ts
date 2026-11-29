@@ -155,6 +155,11 @@ test("labels collapse whitespace, fall back to the tag and keep the full text in
   assert.equal(image?.label, "<img>");
   assert.equal(image?.title, "img");
   assert.equal(interiorTreeLabelOf({ tag: "div", text: "a\n b" }), "a b");
+  assert.equal(
+    interiorTreeLabelOf({ tag: "section", text: "Title :root{color:red}", children: [{}] }),
+    "<section>",
+    "a container is named by its tag, never by the text of everything inside it",
+  );
   assert.equal(interiorTreeTitleOf({ tag: "div", text: "  " }), "div");
 });
 

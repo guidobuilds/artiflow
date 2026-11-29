@@ -419,12 +419,15 @@ scene lo resuelven, y un documento que no las declara se comporta exactamente co
   página nunca reutiliza el id de un frame o de un nodo. El contenido sin `page` pertenece a la
   primera página declarada, de modo que agregar páginas a un Diseño existente no esconde nada. Una
   página de diseño es una sección del mismo Diseño, no una página HTML autónoma. En el editor, el
-  panel **Pages** del ángulo superior izquierdo es la única lista de páginas: marca la activa y crea
-  una nueva; renombrar, reordenar y eliminar viven detrás del botón de acciones de esa misma página.
-  Eliminar respeta las reglas del formato: se deshabilita para una página con contenido y para la
-  última página de un Diseño v2. Un único desplegable **Canvas actions** mantiene el resto fuera de
-  la altura por defecto del panel: el bloqueo, el traslado de la selección a otra página y las capas
-  de un artboard de nodos o las notas del lienzo. Así el panel nunca lista todos los frames. Las guías
+  panel **Pages** del ángulo superior izquierdo es la única lista de páginas: marca la activa en un
+  tono neutro (el acento queda para la selección en el lienzo) y crea una nueva. Cada fila tiene, al
+  pasar el cursor, un menú ⋯ con Rename, Move up, Move down y Delete page; un doble clic renombra en
+  el lugar (Enter confirma, Esc cancela). Eliminar respeta las reglas del formato: se deshabilita
+  para una página con contenido y para la última página de un Diseño v2, y el menú dice por qué.
+  Debajo, **Layers** es una sección plegable con las capas del artboard activo, las notas del
+  lienzo y el árbol de elementos del artboard; sólo aparece cuando hay algo que listar, y el panel
+  nunca lista todos los frames. Bloquear un artboard y moverlo a otra página viven en su encabezado
+  y en su inspector. Las guías
   son un menú de vista junto al botón `?`: elegir el tipo que declara el Diseño y mostrarlas u
   ocultarlas son dos decisiones separadas. En el visor, el
   enlace acepta `?page=<id>`, la vista general dibuja solo esa página y ofrece un conmutador; sin
