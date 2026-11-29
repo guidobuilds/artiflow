@@ -51,7 +51,7 @@ const pickBody = (html: string) => ({
 const cardSource = (): string => {
   const text = source("../apps/dashboard/src/canvas/artboard-frame.tsx");
   const start = text.indexOf("export function ArtboardCard");
-  const end = text.indexOf("type OverrideField");
+  const end = text.indexOf("export function ArtboardElementInspector");
   assert.ok(start >= 0 && end > start, "ArtboardCard is the first component of the module");
   return text.slice(start, end);
 };
@@ -176,7 +176,7 @@ test("the artboard panel opens the section the quick bar asked for", () => {
 
   assert.match(
     card,
-    /const interiorTarget = interiorPanelTargetOf\(interiorAction \?\? null\);/,
+    /const interiorTarget = interiorPanelTargetOf\(interiorAction\);/,
     "the target comes from the pure mapping",
   );
   assert.match(
@@ -184,11 +184,7 @@ test("the artboard panel opens the section the quick bar asked for", () => {
     /data-interior-section=\{interiorTarget\.section\}/,
     "the panel anchors the section it was asked for",
   );
-  assert.match(
-    card,
-    /className="canvas-interior-coming">\{INTERIOR_COMING_SOON\}/,
-    "sections without a reader announce their state",
-  );
+  assert.doesNotMatch(card, /coming soon|INTERIOR_COMING_SOON/i, "no section announces a feature that does not exist");
   assert.match(card, /node\.scrollIntoView\(\{ block: "nearest" \}\)/, "the chosen section comes into view");
   assert.match(card, /node\.focus\(\{ preventScroll: true \}\)/, "the chosen section takes focus");
 });

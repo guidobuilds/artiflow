@@ -8,7 +8,6 @@ import {
   INTERIOR_PROPERTIES_JUSTIFIES,
   INTERIOR_PROPERTIES_MAX_PIXELS,
   INTERIOR_PROPERTIES_UNAVAILABLE,
-  interiorComingSoonPanelOf,
   interiorLengthOf,
   interiorPropertiesCommitOf,
   interiorPropertiesDraftOf,
@@ -18,7 +17,7 @@ import {
   interiorPropertiesRefusalOf,
   interiorPropertiesViewOf,
 } from "../apps/dashboard/src/canvas/interior-properties.ts";
-import { INTERIOR_ELEMENT_PROPERTIES, interiorPanelTargetOf } from "../apps/dashboard/src/canvas/interior-selection.ts";
+import { INTERIOR_ELEMENT_PROPERTIES } from "../apps/dashboard/src/canvas/interior-selection.ts";
 
 type Element = { type: unknown; props: Record<string, unknown> };
 
@@ -311,14 +310,4 @@ test("the panel disables every field while the editor is read only", () => {
 
 test("the empty state belongs to the panel copy the canvas shows without a node", () => {
   assert.equal(INTERIOR_PROPERTIES_UNAVAILABLE, "Select an element inside the artboard to edit its properties.");
-});
-
-test("only the coming soon actions keep their notice inside the artboard edits panel", () => {
-  assert.equal(interiorComingSoonPanelOf(null), null);
-  assert.equal(interiorComingSoonPanelOf(interiorPanelTargetOf("properties")), null);
-  for (const implemented of ["fill", "radius", "border"] as const)
-    assert.equal(interiorComingSoonPanelOf(interiorPanelTargetOf(implemented)), null);
-  assert.equal(interiorComingSoonPanelOf(interiorPanelTargetOf("spacing"))?.action, "spacing");
-  assert.equal(interiorComingSoonPanelOf(interiorPanelTargetOf("lock"))?.action, "lock");
-  assert.equal(interiorComingSoonPanelOf(interiorPanelTargetOf("comment"))?.action, "comment");
 });
