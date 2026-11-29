@@ -1,4 +1,14 @@
 import {
+  INTERIOR_EDIT_DIGEST_SOURCE,
+  INTERIOR_EDIT_FORBIDDEN_VALUE_SOURCE,
+  INTERIOR_EDIT_MAX_OPS,
+  INTERIOR_EDIT_MAX_PATCH_BYTES,
+  INTERIOR_EDIT_MAX_STYLE_VALUE_BYTES,
+  INTERIOR_EDIT_MAX_TEXT_BYTES,
+  INTERIOR_EDIT_PATH_SOURCE,
+  INTERIOR_EDIT_STYLE_PROPERTIES,
+} from "./interior-edit.ts";
+import {
   INTERIOR_BUTTON_ROLES,
   INTERIOR_CHANNEL,
   INTERIOR_GRAPHIC_TAGS,
@@ -21,6 +31,15 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
   const BUTTON_ROLES = ${literal(INTERIOR_BUTTON_ROLES)};
   const DEFAULT_LIMITS = ${literal(INTERIOR_LIMITS)};
   const REQUEST_ID_LIMIT = ${literal(INTERIOR_MAX_REQUEST_ID)};
+  const EDIT_STYLE_PROPERTIES = ${literal(INTERIOR_EDIT_STYLE_PROPERTIES)};
+  const EDIT_MAX_OPS = ${literal(INTERIOR_EDIT_MAX_OPS)};
+  const EDIT_MAX_STYLE_VALUE_BYTES = ${literal(INTERIOR_EDIT_MAX_STYLE_VALUE_BYTES)};
+  const EDIT_MAX_TEXT_BYTES = ${literal(INTERIOR_EDIT_MAX_TEXT_BYTES)};
+  const EDIT_MAX_PATCH_BYTES = ${literal(INTERIOR_EDIT_MAX_PATCH_BYTES)};
+  const EDIT_STYLE_SET = new Set(EDIT_STYLE_PROPERTIES);
+  const FORBIDDEN_VALUE = new RegExp(${literal(INTERIOR_EDIT_FORBIDDEN_VALUE_SOURCE)}, "i");
+  const DIGEST_SHAPE = new RegExp(${literal(INTERIOR_EDIT_DIGEST_SOURCE)});
+  const NODE_PATH = new RegExp(${literal(INTERIOR_EDIT_PATH_SOURCE)});
   const encoder = new TextEncoder();
   const byteLength = (value) => encoder.encode(value).length;
   const literalNumber = (value, fallback) => {
@@ -168,6 +187,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     measureDepth(tree, 1);
     return {
       root: tree,
+      digest: digest(),
       nodes: budget.nodes,
       depth,
       bytes: budget.bytes,
@@ -193,6 +213,205 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     const tag = String(target.tagName || "").toLowerCase();
     return { id: idOf(path), ancestors: ancestorsOf(path), tag, box: boxOf(target) };
   };
+  const digestOfText = (text) => {
+    let first = 0x811c9dc5;
+    let second = 0x01000193;
+    for (let index = 0; index < text.length; index += 1) {
+      const code = text.charCodeAt(index);
+      first = Math.imul(first ^ code, 0x01000193) >>> 0;
+      second = Math.imul(second ^ code, 0x00000101) >>> 0;
+      second = (second + code) >>> 0;
+    }
+    const hex = (value) => (value >>> 0).toString(16).padStart(8, "0");
+    return hex(first) + hex(second);
+  };
+  const attributeNamesOf = (element) => {
+    try {
+      if (typeof element.getAttributeNames === "function") return element.getAttributeNames();
+      if (element.attributes && typeof element.attributes.length === "number") {
+        const names = [];
+        for (let index = 0; index < element.attributes.length; index += 1) {
+          const attribute = element.attributes[index];
+          if (attribute && typeof attribute.name === "string") names.push(attribute.name);
+        }
+        return names;
+      }
+    } catch (error) {}
+    return [];
+  };
+  const attributeOf = (element, name) => {
+    try {
+      const value = element.getAttribute ? element.getAttribute(name) : null;
+      return typeof value === "string" ? value : "";
+    } catch (error) {
+      return "";
+    }
+  };
+  const digest = () => {
+    const parts = [];
+    const walk = (element) => {
+      if (!element) return;
+      parts.push(String(element.tagName || "").toLowerCase());
+      const names = attributeNamesOf(element).slice().sort();
+      for (const name of names) parts.push(name + "=" + attributeOf(element, name));
+      const children = element.children ? Array.prototype.slice.call(element.children) : [];
+      if (children.length === 0) {
+        let text = "";
+        try { text = typeof element.textContent === "string" ? element.textContent : ""; } catch (error) { text = ""; }
+        parts.push("#t:" + text);
+      }
+      for (const child of children) {
+        parts.push("<");
+        walk(child);
+      }
+      parts.push(">");
+    };
+    try {
+      walk(document.documentElement);
+    } catch (error) {
+      return "";
+    }
+    return digestOfText(parts.join(String.fromCharCode(1)));
+  };
+  const pathOf = (id) => {
+    if (id === "0") return [];
+    if (typeof id !== "string" || !NODE_PATH.test(id)) return null;
+    const segments = id.slice(2).split("/");
+    const path = [];
+    for (const segment of segments) {
+      const value = Number(segment);
+      if (!Number.isSafeInteger(value) || value < 0) return null;
+      path.push(value);
+    }
+    return path;
+  };
+  const elementAt = (id) => {
+    const path = pathOf(id);
+    if (path === null) return null;
+    let current = document.documentElement;
+    for (const index of path) {
+      const children = current.children ? Array.prototype.slice.call(current.children) : [];
+      if (index >= children.length) return null;
+      current = children[index];
+    }
+    return current;
+  };
+  const patchFailureOf = (patch) => {
+    if (!patch || typeof patch !== "object") return "invalid-node";
+    if (pathOf(patch.nodeId) === null && patch.nodeId !== "0") return "invalid-node";
+    if (typeof patch.digest !== "string" || !DIGEST_SHAPE.test(patch.digest)) return "invalid-digest";
+    if (!Array.isArray(patch.ops)) return "unknown-op";
+    if (patch.ops.length === 0) return "empty-ops";
+    if (patch.ops.length > EDIT_MAX_OPS) return "too-many-ops";
+    for (const op of patch.ops) {
+      if (!op || typeof op !== "object") return "unknown-op";
+      if (op.kind === "text") {
+        if (Object.keys(op).length !== 2) return "unknown-op";
+        if (typeof op.value !== "string") return "invalid-value";
+        if (byteLength(op.value) > EDIT_MAX_TEXT_BYTES) return "too-long";
+        continue;
+      }
+      if (op.kind !== "inline-style") return "unknown-op";
+      if (Object.keys(op).length !== 3) return "unknown-op";
+      if (typeof op.name !== "string" || !EDIT_STYLE_SET.has(op.name)) return "unknown-property";
+      if (op.value === null) continue;
+      if (typeof op.value !== "string" || op.value.trim() === "") return "invalid-value";
+      if (FORBIDDEN_VALUE.test(op.value)) return "invalid-value";
+      if (byteLength(op.value) > EDIT_MAX_STYLE_VALUE_BYTES) return "too-long";
+    }
+    try {
+      if (byteLength(JSON.stringify(patch.ops)) > EDIT_MAX_PATCH_BYTES) return "too-long";
+    } catch (error) {
+      return "unknown-op";
+    }
+    return null;
+  };
+  const stylePartsOf = (raw) => {
+    const parts = [];
+    let current = "";
+    let quote = null;
+    let depth = 0;
+    for (const character of raw) {
+      if (quote !== null) {
+        current += character;
+        if (character === quote) quote = null;
+        continue;
+      }
+      if (character === '"' || character === "'") {
+        quote = character;
+        current += character;
+        continue;
+      }
+      if (character === "(") depth += 1;
+      if (character === ")") depth = Math.max(0, depth - 1);
+      if (character === ";" && depth === 0) {
+        parts.push(current);
+        current = "";
+        continue;
+      }
+      current += character;
+    }
+    parts.push(current);
+    return parts;
+  };
+  const DECLARATION = /^(\\s*)([-\\w]+)(\\s*:\\s*)([\\s\\S]*?)(\\s*)$/;
+  const mergedStyleOf = (raw, ops) => {
+    const pending = new Map();
+    for (const op of ops) {
+      if (op.kind !== "inline-style") continue;
+      pending.set(String(op.name).trim().toLowerCase(), op.value);
+    }
+    if (pending.size === 0) return raw;
+    if (raw.trim() === "") {
+      const fresh = [];
+      pending.forEach((value, name) => {
+        if (value !== null) fresh.push(name + ": " + String(value).trim());
+      });
+      return fresh.join("; ");
+    }
+    const parts = stylePartsOf(raw);
+    for (let index = 0; index < parts.length; index += 1) {
+      const part = parts[index];
+      const match = DECLARATION.exec(part);
+      if (match === null) continue;
+      const name = String(match[2] || "").toLowerCase();
+      if (!pending.has(name)) continue;
+      const value = pending.get(name);
+      pending.delete(name);
+      if (value === null) {
+        parts[index] = null;
+        continue;
+      }
+      const trimmed = String(value).trim();
+      if (trimmed === String(match[4] || "").trim()) continue;
+      parts[index] = String(match[1] || "") + String(match[2] || "") + String(match[3] || "") + trimmed + String(match[5] || "");
+    }
+    const added = [];
+    pending.forEach((value, name) => {
+      if (value !== null) added.push(name + ": " + String(value).trim());
+    });
+    if (added.length > 0) {
+      const trailing = parts.length > 1 && String(parts[parts.length - 1] || "").trim() === "";
+      const anchor = trailing ? parts.length - 1 : parts.length;
+      parts.splice(anchor, 0, ...added.map((entry) => " " + entry));
+    }
+    return parts.filter((part) => part !== null).join(";");
+  };
+  const applyPatch = (element, ops) => {
+    for (const op of ops) {
+      if (op.kind === "text") element.textContent = op.value;
+    }
+    const styleOps = ops.filter((op) => op.kind === "inline-style");
+    if (styleOps.length === 0) return;
+    const raw = attributeOf(element, "style");
+    const next = mergedStyleOf(raw, styleOps);
+    if (next === raw) return;
+    if (next.trim() === "") {
+      if (typeof element.removeAttribute === "function") element.removeAttribute("style");
+      return;
+    }
+    if (typeof element.setAttribute === "function") element.setAttribute("style", next);
+  };
   const validRequestId = (value) =>
     typeof value === "string" && value.length > 0 && value.length <= REQUEST_ID_LIMIT;
   window.addEventListener("message", (event) => {
@@ -206,6 +425,37 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
         const tree = snapshot(data.limits);
         if (tree === null) post({ type: "artboard:error", requestId: data.requestId, reason: "too-large" });
         else post({ type: "artboard:snapshot:result", requestId: data.requestId, snapshot: tree });
+      } catch (error) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "unsupported" });
+      }
+      return;
+    }
+    if (data.type === "artboard:patch") {
+      const patch = { nodeId: data.nodeId, digest: data.digest, ops: data.ops };
+      if (patchFailureOf(patch) !== null) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "invalid-edit" });
+        return;
+      }
+      const element = elementAt(patch.nodeId);
+      if (element === null) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "missing-node" });
+        return;
+      }
+      const before = digest();
+      if (before !== "" && patch.digest !== before) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "stale" });
+        return;
+      }
+      try {
+        applyPatch(element, patch.ops);
+        const after = digest();
+        post({
+          type: "artboard:patch:result",
+          requestId: data.requestId,
+          nodeId: patch.nodeId,
+          digest: after,
+          changed: before !== after,
+        });
       } catch (error) {
         post({ type: "artboard:error", requestId: data.requestId, reason: "unsupported" });
       }
