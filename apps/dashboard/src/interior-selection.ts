@@ -1,5 +1,13 @@
 import { interiorBridgeScript } from "@artiflow/domain/interior-bridge";
 import { interiorAppearanceBridgeScript, interiorAppearanceReplyIsValid } from "@artiflow/domain/interior-appearance";
+import {
+  interiorInsertBridgeScript,
+  interiorInsertKindIsValid,
+  interiorInsertPositionIsValid,
+  interiorInsertReplyIsValid,
+  type InteriorInsertKind,
+  type InteriorInsertPosition,
+} from "@artiflow/domain/interior-insert";
 import { INTERIOR_APPEARANCE_SECTION_IDS } from "./interior-appearance-panel.ts";
 import {
   interiorPatchFailureOf,
@@ -9,9 +17,12 @@ import {
 import {
   INTERIOR_CHANNEL,
   INTERIOR_VERSION,
+  interiorAncestorsOf,
+  interiorPathOf,
   interiorReplyIsValid,
   type InteriorFailure,
   type InteriorHitTest,
+  type InteriorNode,
   type InteriorSnapshot,
 } from "@artiflow/domain/interior-protocol";
 import type { InteriorTextFormat, InteriorTextOutcome, InteriorTextState } from "@artiflow/domain/interior-text";
@@ -56,13 +67,19 @@ export type InteriorSelection = {
   readonly hit: InteriorHitTest;
 };
 
-export type InteriorRequestKind = "hover" | "select" | "snapshot" | "patch" | "edit";
+export type InteriorRequestKind = "hover" | "select" | "snapshot" | "patch" | "insert" | "edit";
 
 export type InteriorCorner = "nw" | "ne" | "sw" | "se";
 
 export type InteriorQuickAction = "fill" | "border" | "radius" | "spacing" | "lock" | "comment" | "properties";
 
-export type InteriorQuickActionIcon = "rect" | "frame" | "grid" | "sort" | "lock" | "chat" | "layers";
+export type InteriorQuickActionIcon = "rect" | "frame" | "grid" | "sort" | "text" | "link" | "lock" | "chat" | "layers";
+
+export type InteriorInsertAction = {
+  readonly id: InteriorInsertKind;
+  readonly label: string;
+  readonly icon: InteriorQuickActionIcon;
+};
 
 export type InteriorQuickActionSpec = {
   readonly id: InteriorQuickAction;
@@ -103,6 +120,13 @@ export type InteriorBridgeReply =
       readonly changed: boolean;
     }
   | { readonly kind: "patched"; readonly requestId: string; readonly id: string; readonly inline: string }
+  | {
+      readonly kind: "inserted";
+      readonly requestId: string;
+      readonly piece: InteriorInsertKind;
+      readonly nodeId: string;
+      readonly digest: string;
+    }
   | { readonly kind: "error"; readonly requestId: string; readonly reason: InteriorFailure }
   | { readonly kind: "text-state"; readonly requestId: string; readonly state: InteriorTextState }
   | { readonly kind: "text"; readonly requestId: string; readonly id: string; readonly text: string }
@@ -131,6 +155,7 @@ export type InteriorBridgeChannel = {
   readonly hitTest: (requestId: string, point: InteriorPoint) => void;
   readonly snapshot: (requestId: string) => void;
   readonly patch: (requestId: string, request: InteriorPatchRequest) => void;
+  readonly insert: (requestId: string, request: InteriorInsertRequest) => void;
   readonly editText: (requestId: string, command: { readonly on: boolean; readonly id: string }) => void;
   readonly format: (requestId: string, format: InteriorTextFormat) => void;
   readonly focus: () => void;
@@ -146,8 +171,88 @@ export const INTERIOR_QUICK_ACTIONS: readonly InteriorQuickActionSpec[] = [
   { id: "properties", label: "Properties", icon: "layers" },
 ];
 
+export const INTERIOR_INSERT_ACTIONS: readonly InteriorInsertAction[] = [
+  { id: "text", label: "Text", icon: "text" },
+  { id: "stack", label: "Wrap in stack", icon: "sort" },
+  { id: "grid", label: "Wrap in grid", icon: "grid" },
+  { id: "rect", label: "Rectangle", icon: "rect" },
+  { id: "link", label: "Link the selection", icon: "link" },
+];
+
+export type InteriorInsertRequest = {
+  readonly kind: InteriorInsertKind;
+  readonly anchorNodeId: string;
+  readonly position: InteriorInsertPosition;
+};
+
+export const interiorInsertRequestOf = (raw: {
+  readonly kind: unknown;
+  readonly anchorNodeId: unknown;
+  readonly position: unknown;
+}): InteriorInsertRequest | null =>
+  interiorInsertKindIsValid(raw.kind) &&
+  interiorInsertPositionIsValid(raw.position) &&
+  typeof raw.anchorNodeId === "string" &&
+  interiorPathOf(raw.anchorNodeId) !== null
+    ? { kind: raw.kind, anchorNodeId: raw.anchorNodeId, position: raw.position }
+    : null;
+
+export const interiorSnapshotNodeAt = (snapshot: InteriorSnapshot | null, id: string): InteriorNode | null => {
+  if (snapshot === null) return null;
+  const path = interiorPathOf(id);
+  if (path === null) return null;
+  let current: InteriorNode | null = snapshot.root;
+  for (const index of path) {
+    const child: InteriorNode | undefined = current?.children[index];
+    if (child === undefined) return null;
+    current = child;
+  }
+  return current;
+};
+
+export const interiorInsertedSelectionOf = ({
+  snapshot,
+  nodeId,
+  view,
+}: {
+  readonly snapshot: InteriorSnapshot | null;
+  readonly nodeId: string;
+  readonly view: InteriorView;
+}): InteriorSelection | null => {
+  if (view.frameId === null) return null;
+  const node = interiorSnapshotNodeAt(snapshot, nodeId);
+  if (node === null) return null;
+  return {
+    frameId: view.frameId,
+    pageId: view.pageId,
+    hit: { id: node.id, ancestors: interiorAncestorsOf(node.id), tag: node.tag, box: node.box },
+  };
+};
+
+export const interiorInsertToolbarOf = ({
+  box,
+  placement,
+  scale,
+}: {
+  readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly placement: InteriorPlacement;
+  readonly scale: number;
+}): InteriorTextToolbarGeometry => {
+  const unit = scale > 0 && Number.isFinite(scale) ? scale : 1;
+  const gap = INTERIOR_QUICK_BAR_GAP_SCREEN_PX / unit;
+  const quickBarAbove = box.y * unit >= INTERIOR_QUICK_BAR_ROOM_SCREEN_PX;
+  return {
+    left: placement.x + box.x,
+    top: quickBarAbove ? placement.y + box.y + box.height + gap : placement.y + box.y - gap,
+    anchor: quickBarAbove ? "below" : "above",
+    inverse: 1 / unit,
+  };
+};
+
 export const interiorDocumentOf = (html: string, nonce: string): string =>
-  html === "" ? "" : `${html}${interiorBridgeScript({ nonce })}${interiorAppearanceBridgeScript({ nonce })}`;
+  html === ""
+    ? ""
+    : `${html}${interiorBridgeScript({ nonce })}${interiorAppearanceBridgeScript({ nonce })}${interiorInsertBridgeScript({ nonce })}`;
 
 export const interiorPointOf = (
   rect: InteriorClientRect,
@@ -174,6 +279,7 @@ export const interiorRequestKindOf = (requestId: string): InteriorRequestKind | 
   for (const kind of ["hover", "select", "snapshot", "patch"] as const) {
     if (requestId.startsWith(`${kind}:`)) return kind;
   }
+  if (requestId.startsWith("insert:")) return "insert";
   if (requestId.startsWith("hover:")) return "hover";
   if (requestId.startsWith("select:")) return "select";
   if (requestId.startsWith("edit:")) return "edit";
@@ -193,6 +299,16 @@ export const interiorBridgeReplyOf = (raw: unknown, context: InteriorReplyContex
       requestId: record.requestId as string,
       id: record.id as string,
       inline: record.inline as string,
+    };
+  }
+  if (record.type === "artboard:insert:result") {
+    if (!interiorInsertReplyIsValid(record)) return null;
+    return {
+      kind: "inserted",
+      requestId: record.requestId as string,
+      piece: record.kind,
+      nodeId: record.nodeId as string,
+      digest: record.digest as string,
     };
   }
   if (!interiorReplyIsValid(record)) return null;

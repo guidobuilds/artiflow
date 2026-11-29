@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } 
 
 import { createMessageBudget, encodeCommand, parseBridgeMessage } from "@artiflow/domain/html-bridge";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
+import { encodeInteriorInsertCommand } from "@artiflow/domain/interior-insert";
 import type { InteriorTextFormat } from "@artiflow/domain/interior-text";
 import type { SceneFrame, TextAlign } from "@artiflow/domain/scene";
 import { designLookupOf, type DesignSystem } from "@artiflow/domain/design-system";
@@ -141,6 +142,21 @@ export function ArtboardCard({
       },
       format: (requestId, format) => {
         post({ type: "artboard:format", requestId, format });
+      },
+      insert: (requestId, request) => {
+        frameRef.current?.contentWindow?.postMessage(
+          encodeInteriorInsertCommand(
+            {
+              type: "artboard:insert",
+              requestId,
+              kind: request.kind,
+              anchorNodeId: request.anchorNodeId,
+              position: request.position,
+            },
+            nonce,
+          ),
+          "*",
+        );
       },
       focus: () => {
         frameRef.current?.focus();
