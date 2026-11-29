@@ -1531,26 +1531,34 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
   assert.match(rename, /if \(event\.key !== "Enter"\) return;[\s\S]*onDone\(value\)/, "Enter confirms it");
   assert.doesNotMatch(panel, /aria-label="Move selection to page"|Lock artboard/, "lock and move live on the artboard");
   assert.doesNotMatch(panel, /Alignment guides|guideLines/, "guides leave the pages panel for the view controls");
-  const guides = between(page, '<div className="canvas-guides-menu">', "</div>");
+  const dock = between(page, "export function UtilityDock(", "\n}\n");
   assert.match(
-    guides,
-    /className="canvas-help canvas-guides-button" aria-label="Alignment guides"/,
-    "the guides menu sits with the shortcuts button at the bottom left, away from the zoom corner",
+    dock,
+    /<Toolbar label="Canvas utilities" floating>/,
+    "guides, design system and shortcuts share one dock",
   );
-  for (const item of ["No guides", "Columns", "Rows", "Grid"])
-    assert.equal(guides.includes(item), true, `the guides menu offers ${item}`);
-  assert.match(guides, /checked=\{scene\.guides === undefined\}/, "the menu marks the guides a design carries");
-  assert.match(guides, /checked=\{scene\.guides\?\.kind === "columns"\}/, "the menu marks the chosen kind");
-  assert.match(guides, /disabled=\{readOnly\}/, "a read-only canvas cannot change the guides it carries");
+  for (const label of ["Alignment guides", "Design system", "Keyboard shortcuts"])
+    assert.match(dock, new RegExp(`label="${label}"`), `the dock offers ${label}`);
+  assert.match(page, /\{ id: "", label: "No guides" \}/);
+  for (const item of ["Columns", "Rows", "Grid"])
+    assert.match(page, new RegExp(`label: "${item}"`), `the guides menu offers ${item}`);
+  assert.match(dock, /checked=\{\(guidesKind \?\? ""\) === kind\.id\}/, "the menu marks the guides a design carries");
+  assert.match(dock, /disabled=\{readOnly\}/, "a read-only canvas cannot change the guides it carries");
   assert.match(
-    guides,
-    /checked=\{guidesVisible\}[\s\S]*?onClick=\{\(\) => setGuidesVisible\(\(visible\) => !visible\)\}/,
+    dock,
+    /checked=\{guidesVisible\} disabled=\{guidesKind === null\} onSelect=\{onToggleGuides\}/,
     "showing the guides is a view toggle of its own, separate from the kind it persists",
   );
-  assert.match(
-    guides,
-    /onClick=\{\(\) => chooseGuides\(""\)\}/,
-    "clearing the guides writes the scene, so the persisted kind and its visibility stay independent",
+  assert.match(page, /onToggleGuides=\{\(\) => setGuidesVisible\(\(visible\) => !visible\)\}/);
+  assert.match(page, /onChooseGuides=\{chooseGuides\}/, "choosing guides writes the scene");
+  assert.match(dock, /open === "shortcuts" \? \(\s*<FloatingPanel/, "shortcuts open in a floating panel");
+  assert.match(dock, /open === "system" \? \(\s*<FloatingPanel/, "the design system opens in a floating panel");
+  assert.match(page, /useState<CanvasUtility \| null>\(null\)/, "one state holds the open panel, so only one opens");
+  assert.doesNotMatch(page, /helpOpen|systemOpen/);
+  assert.doesNotMatch(
+    between(page, '<header className="canvas-topbar"', "</header>"),
+    /Design system/,
+    "the topbar no longer carries the design system",
   );
   assert.match(
     panel,
@@ -1575,8 +1583,8 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
   );
   assert.match(
     css,
-    /\.canvas-guides-menu \{[^}]*bottom: 20px;[^}]*left: 56px;/,
-    "the guides menu is anchored beside the shortcuts button, not in the zoom corner",
+    /\.canvas-dock \{[^}]*bottom: 20px;[^}]*left: 16px;/,
+    "the dock sits bottom left, away from the zoom corner",
   );
   assert.doesNotMatch(
     between(css, ".canvas-zoom {", "}"),
@@ -1601,11 +1609,11 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
 
   assert.match(
     between(page, "const onWheel =", "event.preventDefault();"),
-    /closest\("\.canvas-pages-panel, \.canvas-shortcuts"\)\) return;/,
+    /closest\("\.canvas-pages-panel, \.canvas-dock"\)\) return;/,
     "a wheel over a floating panel scrolls the panel instead of panning the canvas",
   );
   assert.match(page, /event\.key === "\?"/, "the ? key toggles the shortcuts");
-  assert.match(page, /aria-label="Keyboard shortcuts"/);
+  assert.match(page, /title="Keyboard shortcuts"/);
   for (const keys of ["Ctrl/⌘ Z", "Ctrl/⌘ ⇧ Z", "Del / ⌫", "Esc", "Alt ↑ / Alt ↓", "PgUp / PgDn", "Space + drag"])
     assert.equal(page.includes(`"${keys}"`), true, `the shortcuts list ${keys}`);
   assert.match(
