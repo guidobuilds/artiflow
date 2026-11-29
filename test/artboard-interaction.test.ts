@@ -193,12 +193,14 @@ test("the canvas keeps its own way out on screen", () => {
 
 test("Escape leaves the mode before it clears anything else", () => {
   const pageSource = canvasEditorSource();
-  const escape = pageSource.indexOf('if (event.key === "Escape") {');
-  assert.ok(escape >= 0, "the editor handles Escape");
-  const branch = pageSource.slice(escape, pageSource.indexOf("const delta", escape));
-  assert.match(branch, /if \(interaction !== null\) \{\s*setInteraction\(null\);\s*return;/);
-  assert.ok(
-    branch.indexOf("if (interaction !== null)") < branch.indexOf("setSelected([])"),
-    "the mode exits before the selection is cleared",
+  assert.match(
+    pageSource,
+    /useDismissLayer\(interaction !== null, \(\) => setInteraction\(null\), DISMISS_LEVEL\.interaction\);/,
+    "Interact is a layer of its own",
   );
+  assert.match(
+    pageSource,
+    /useDismissLayer\(selected\.length > 0 \|\| marquee !== null, clearSelection, DISMISS_LEVEL\.selection\);/,
+  );
+  assert.equal(pageSource.includes('event.key === "Escape"'), false, "the stack is the only Escape owner");
 });

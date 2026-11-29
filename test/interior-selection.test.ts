@@ -448,3 +448,12 @@ test("the selection follows the moved element and every refusal has words", () =
   assert.match(interiorMoveRefusalOf("missing-node"), /no longer has that element/);
   assert.match(interiorMoveRefusalOf("invalid-edit"), /cannot move there/);
 });
+
+test("a forwarded escape is accepted only from this artboard's frame and nonce", () => {
+  const frame = {};
+  const context = { nonce, source: frame, frame };
+  const reply = envelope({ type: "artboard:escape", requestId: "artboard:escape" });
+  assert.deepEqual(interiorBridgeReplyOf(reply, context), { kind: "escape" });
+  assert.equal(interiorBridgeReplyOf(reply, { ...context, nonce: "other" }), null);
+  assert.equal(interiorBridgeReplyOf(reply, { ...context, source: {} }), null);
+});

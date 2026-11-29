@@ -927,6 +927,14 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       }
     }
   });
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("keydown", (event) => {
+      if (!event || event.defaultPrevented || event.isComposing || edit) return;
+      const key = String(event.key || "");
+      if (key !== "Escape" && key !== "Esc") return;
+      post({ type: "artboard:escape", requestId: "artboard:escape" });
+    });
+  }
   post({ type: "artboard:ready", requestId: "artboard:ready" });`;
 }
 

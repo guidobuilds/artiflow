@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
+import { DismissBlock } from "@/components/ui/use-dismiss-layer.ts";
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
@@ -29,6 +30,7 @@ export function DialogContent({
         data-size={size}
         {...props}
       >
+        <DismissBlock />
         {children}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

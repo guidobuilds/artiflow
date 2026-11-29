@@ -21,3 +21,15 @@ export function useDismissLayer(open: boolean, close: () => void, level: Dismiss
     return dismissStack.register(level, () => latest.current());
   }, [open, level]);
 }
+
+export function useDismissBlock(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    return dismissStack.block();
+  }, [active]);
+}
+
+export function DismissBlock(): null {
+  useDismissBlock(true);
+  return null;
+}

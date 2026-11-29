@@ -15,6 +15,8 @@ import { Logo } from "@/components/ui/logo.tsx";
 import { Menu, MenuHead, MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip.tsx";
+import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
+import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import DeleteModal from "../DeleteModal.tsx";
 import { DesignSystemPanel } from "./design-system-panel.tsx";
 import { ArtboardCard, ArtboardElementInspector } from "./artboard-frame.tsx";
@@ -1040,34 +1042,6 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
         setHelpOpen((open) => !open);
         return;
       }
-      if (event.key === "Escape") {
-        const editingText = interiorTextRef.current;
-        if (editingText !== null) {
-          interiorTextRef.current = null;
-          setInteriorText(null);
-          interiorChannel.current?.editText(editingText.requestId, { on: false, id: editingText.hit.id });
-          return;
-        }
-        if (interiorSelection !== null || interiorHover !== null || interiorAction !== null) {
-          interiorHoverId.current = null;
-          interiorHoverAt.current = null;
-          setInteriorHover(null);
-          setInteriorSelection(null);
-          setInteriorAction(null);
-          return;
-        }
-        if (interaction !== null) {
-          setInteraction(null);
-          return;
-        }
-        setHelpOpen(false);
-        endTextEdit();
-        marqueeStart.current = null;
-        marqueeDragged.current = false;
-        setMarquee(null);
-        setSelected([]);
-        return;
-      }
       const delta =
         event.key === "ArrowRight" || event.key === "PageDown"
           ? 1
@@ -1089,13 +1063,45 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     endTextEdit,
     redo,
     undo,
-    interaction,
     interiorSelection,
-    interiorHover,
-    interiorAction,
     requestInteriorMove,
     requestInteriorSnapshot,
   ]);
+
+  const stopInteriorText = useCallback(() => {
+    const editingText = interiorTextRef.current;
+    if (editingText === null) return;
+    interiorTextRef.current = null;
+    setInteriorText(null);
+    interiorChannel.current?.editText(editingText.requestId, { on: false, id: editingText.hit.id });
+  }, []);
+  const clearInteriorSelection = useCallback(() => {
+    interiorHoverId.current = null;
+    interiorHoverAt.current = null;
+    setInteriorHover(null);
+    setInteriorSelection(null);
+    setInteriorAction(null);
+  }, []);
+  const clearSelection = useCallback(() => {
+    endTextEdit();
+    marqueeStart.current = null;
+    marqueeDragged.current = false;
+    setMarquee(null);
+    setSelected([]);
+  }, [endTextEdit]);
+  useDismissLayer(canvasActionsOpen, () => setCanvasActionsOpen(false), DISMISS_LEVEL.popover);
+  useDismissLayer(pageActionsOpen, () => setPageActionsOpen(false), DISMISS_LEVEL.popover);
+  useDismissLayer(helpOpen, () => setHelpOpen(false), DISMISS_LEVEL.panel);
+  useDismissLayer(systemOpen, () => setSystemOpen(false), DISMISS_LEVEL.panel);
+  useDismissLayer(interiorAction !== null, () => setInteriorAction(null), DISMISS_LEVEL.panel);
+  useDismissLayer(interiorText !== null, stopInteriorText, DISMISS_LEVEL.textEdit);
+  useDismissLayer(interaction !== null, () => setInteraction(null), DISMISS_LEVEL.interaction);
+  useDismissLayer(
+    interiorSelection !== null || interiorHover !== null,
+    clearInteriorSelection,
+    DISMISS_LEVEL.selection,
+  );
+  useDismissLayer(selected.length > 0 || marquee !== null, clearSelection, DISMISS_LEVEL.selection);
 
   const startDrag = (event: ReactPointerEvent<HTMLElement>, node: SceneNode, mode: Mode) => {
     if (readOnly || event.button !== 0) return;
