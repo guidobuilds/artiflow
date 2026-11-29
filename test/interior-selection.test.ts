@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { interiorBridgeBody as domainBridgeBody } from "../packages/domain/src/interior-bridge.ts";
 import { INTERIOR_CHANNEL, INTERIOR_VERSION, type InteriorHitTest } from "../packages/domain/src/interior-protocol.ts";
 import { interiorBridgeBody as apiBridgeBody } from "../apps/api/src/viewer/interior-bridge-script.ts";
+import { interiorTextEmptyStateOf } from "../packages/domain/src/interior-text.ts";
 import {
   INTERIOR_COMING_SOON,
   INTERIOR_HOVER_INTERVAL_MS,
@@ -18,7 +19,11 @@ import {
   interiorRequestIdOf,
   interiorRequestKindOf,
   interiorSelectionHeldOn,
+  interiorTextEditHeldOn,
+  interiorTextSessionIdOf,
+  interiorTextToolbarOf,
   type InteriorSelection,
+  type InteriorTextEdit,
 } from "../apps/dashboard/src/interior-selection.ts";
 
 const nonce = "nonce-selection";
@@ -237,4 +242,94 @@ test("properties targets the artboard panel while element sections announce thei
     assert.equal(target?.comingSoon, true);
   }
   assert.equal(INTERIOR_COMING_SOON, "Element internals — coming soon");
+});
+
+test("a double click asks for the node under the pointer with its own request kind", () => {
+  assert.equal(interiorRequestIdOf("edit", 4), "edit:4");
+  assert.equal(interiorRequestKindOf("edit:4"), "edit");
+  assert.equal(interiorRequestKindOf("text:4"), null);
+  assert.equal(interiorTextSessionIdOf(4), "text:4");
+  assert.equal(interiorTextSessionIdOf(-3), "text:0");
+});
+
+test("the text tool state only reaches the session that opened it", () => {
+  const frame = {};
+  const context = { nonce, source: frame, frame };
+  const state = interiorTextEmptyStateOf("0/1/2", "p");
+  const reply = envelope({
+    type: "artboard:edit-text:state",
+    requestId: "text:1",
+    state: { ...state, text: "Hola", range: { start: 0, end: 4 } },
+  });
+  assert.deepEqual(interiorBridgeReplyOf(reply, context), {
+    kind: "text-state",
+    requestId: "text:1",
+    state: { ...state, text: "Hola", range: { start: 0, end: 4 } },
+  });
+  assert.equal(interiorBridgeReplyOf(reply, { ...context, nonce: "other" }), null);
+  assert.equal(interiorBridgeReplyOf({ ...reply, state: { editing: true } }, context), null);
+});
+
+test("the typed text, the format outcome and the editing stop all arrive as their own reply", () => {
+  const frame = {};
+  const context = { nonce, source: frame, frame };
+  assert.deepEqual(
+    interiorBridgeReplyOf(
+      envelope({ type: "artboard:set-text", requestId: "text:2", id: "0/1", text: "Cobrá" }),
+      context,
+    ),
+    { kind: "text", requestId: "text:2", id: "0/1", text: "Cobrá" },
+  );
+  assert.deepEqual(
+    interiorBridgeReplyOf(
+      envelope({ type: "artboard:format:result", requestId: "text:2", outcome: "no-selection" }),
+      context,
+    ),
+    { kind: "format", requestId: "text:2", outcome: "no-selection" },
+  );
+  for (const rejected of [
+    envelope({ type: "artboard:set-text", requestId: "text:2", id: "hero", text: "x" }),
+    envelope({ type: "artboard:format:result", requestId: "text:2", outcome: "fine" }),
+    envelope({ type: "artboard:edit-text:state", requestId: "text:2", state: null }),
+  ]) {
+    assert.equal(interiorBridgeReplyOf(rejected, context), null, JSON.stringify(rejected));
+  }
+});
+
+test("the floating text toolbar sits over the node in canvas coordinates", () => {
+  const placement = { frameId: "frame-1", x: 120, y: 80 };
+  const box = { x: 10, y: 30, width: 200, height: 40 };
+  const above = interiorTextToolbarOf({ box: { ...box, y: 100 }, placement, scale: 1 });
+  assert.equal(above.anchor, "above");
+  assert.equal(above.left, 130);
+  assert.equal(above.top, 80 + 100 - 10);
+  assert.equal(above.inverse, 1);
+  const zoomed = interiorTextToolbarOf({ box: { ...box, y: 50 }, placement, scale: 2 });
+  assert.equal(zoomed.anchor, "above");
+  assert.equal(zoomed.top, 80 + 50 - 5);
+  assert.equal(zoomed.inverse, 0.5);
+  const below = interiorTextToolbarOf({ box: { ...box, y: 4 }, placement, scale: 1 });
+  assert.equal(below.anchor, "below");
+  assert.equal(below.left, 130);
+  assert.equal(below.top, 80 + 4 + 40 + 10);
+  const degenerate = interiorTextToolbarOf({ box, placement, scale: 0 });
+  assert.equal(degenerate.inverse, 1);
+  assert.equal(degenerate.anchor, "below");
+  assert.equal(degenerate.top, 80 + 30 + 40 + 10);
+});
+
+test("a text edit is dropped when the page or the frame it belongs to changes", () => {
+  const edit: InteriorTextEdit = {
+    frameId: "frame-1",
+    pageId: "page-1",
+    hit: hitOf({ x: 0, y: 0, width: 10, height: 10 }),
+    requestId: "text:1",
+    state: null,
+    text: "",
+    notice: null,
+  };
+  assert.equal(interiorTextEditHeldOn(edit, { frameId: "frame-1", pageId: "page-1" }), edit);
+  assert.equal(interiorTextEditHeldOn(edit, { frameId: "frame-1", pageId: "page-2" }), null);
+  assert.equal(interiorTextEditHeldOn(edit, { frameId: "frame-2", pageId: "page-1" }), null);
+  assert.equal(interiorTextEditHeldOn(null, { frameId: "frame-1", pageId: "page-1" }), null);
 });

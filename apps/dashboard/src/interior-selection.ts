@@ -5,11 +5,14 @@ import {
   interiorReplyIsValid,
   type InteriorHitTest,
 } from "@artiflow/domain/interior-protocol";
+import type { InteriorTextFormat, InteriorTextOutcome, InteriorTextState } from "@artiflow/domain/interior-text";
 
 export const INTERIOR_HOVER_INTERVAL_MS = 24;
 export const INTERIOR_HANDLE_SCREEN_PX = 7;
 export const INTERIOR_QUICK_BAR_GAP_SCREEN_PX = 8;
 export const INTERIOR_QUICK_BAR_ROOM_SCREEN_PX = 44;
+export const INTERIOR_TEXT_TOOLBAR_GAP_SCREEN_PX = 10;
+export const INTERIOR_TEXT_TOOLBAR_ROOM_SCREEN_PX = 86;
 export const INTERIOR_COMING_SOON = "Element internals — coming soon";
 
 export type InteriorPoint = { readonly x: number; readonly y: number };
@@ -42,7 +45,7 @@ export type InteriorSelection = {
   readonly hit: InteriorHitTest;
 };
 
-export type InteriorRequestKind = "hover" | "select";
+export type InteriorRequestKind = "hover" | "select" | "edit";
 
 export type InteriorCorner = "nw" | "ne" | "sw" | "se";
 
@@ -79,12 +82,35 @@ export type InteriorOverlay = {
 
 export type InteriorBridgeReply =
   | { readonly kind: "ready" }
-  | { readonly kind: "hit"; readonly requestId: string; readonly hit: InteriorHitTest | null };
+  | { readonly kind: "hit"; readonly requestId: string; readonly hit: InteriorHitTest | null }
+  | { readonly kind: "text-state"; readonly requestId: string; readonly state: InteriorTextState }
+  | { readonly kind: "text"; readonly requestId: string; readonly id: string; readonly text: string }
+  | { readonly kind: "format"; readonly requestId: string; readonly outcome: InteriorTextOutcome };
 
 export type InteriorReplyContext = { readonly nonce: string; readonly source: unknown; readonly frame: unknown };
 
+export type InteriorTextEdit = {
+  readonly frameId: string;
+  readonly pageId: string | null;
+  readonly hit: InteriorHitTest;
+  readonly requestId: string;
+  readonly state: InteriorTextState | null;
+  readonly text: string;
+  readonly notice: string | null;
+};
+
+export type InteriorTextToolbarGeometry = {
+  readonly left: number;
+  readonly top: number;
+  readonly anchor: "above" | "below";
+  readonly inverse: number;
+};
+
 export type InteriorBridgeChannel = {
   readonly hitTest: (requestId: string, point: InteriorPoint) => void;
+  readonly editText: (requestId: string, command: { readonly on: boolean; readonly id: string }) => void;
+  readonly format: (requestId: string, format: InteriorTextFormat) => void;
+  readonly focus: () => void;
 };
 
 export const INTERIOR_QUICK_ACTIONS: readonly InteriorQuickActionSpec[] = [
@@ -124,6 +150,7 @@ export const interiorRequestIdOf = (kind: InteriorRequestKind, seq: number): str
 export const interiorRequestKindOf = (requestId: string): InteriorRequestKind | null => {
   if (requestId.startsWith("hover:")) return "hover";
   if (requestId.startsWith("select:")) return "select";
+  if (requestId.startsWith("edit:")) return "edit";
   return null;
 };
 
@@ -135,13 +162,51 @@ export const interiorBridgeReplyOf = (raw: unknown, context: InteriorReplyContex
   if (context.source !== context.frame) return null;
   if (!interiorReplyIsValid(record)) return null;
   if (record.type === "artboard:ready") return { kind: "ready" };
+  const requestId = record.requestId as string;
+  if (record.type === "artboard:edit-text:state") {
+    return { kind: "text-state", requestId, state: record.state as InteriorTextState };
+  }
+  if (record.type === "artboard:set-text") {
+    return { kind: "text", requestId, id: record.id as string, text: record.text as string };
+  }
+  if (record.type === "artboard:format:result") {
+    return { kind: "format", requestId, outcome: record.outcome as InteriorTextOutcome };
+  }
   if (record.type !== "artboard:hit-test:result") return null;
   const hit = record.hit;
-  return { kind: "hit", requestId: record.requestId as string, hit: hit === null ? null : (hit as InteriorHitTest) };
+  return { kind: "hit", requestId, hit: hit === null ? null : (hit as InteriorHitTest) };
 };
 
 export const interiorEditingIn = (view: InteriorView, interaction: { readonly frameId: string } | null): boolean =>
   view.frameId !== null && (interaction === null || interaction.frameId !== view.frameId);
+
+export const interiorTextEditHeldOn = (
+  current: InteriorTextEdit | null,
+  view: InteriorView,
+): InteriorTextEdit | null =>
+  current !== null && current.frameId === view.frameId && current.pageId === view.pageId ? current : null;
+
+export const interiorTextSessionIdOf = (seq: number): string => `text:${Math.max(0, Math.trunc(seq))}`;
+
+export const interiorTextToolbarOf = ({
+  box,
+  placement,
+  scale,
+}: {
+  box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  placement: InteriorPlacement;
+  scale: number;
+}): InteriorTextToolbarGeometry => {
+  const unit = scale > 0 && Number.isFinite(scale) ? scale : 1;
+  const gap = INTERIOR_TEXT_TOOLBAR_GAP_SCREEN_PX / unit;
+  const anchor = box.y * unit >= INTERIOR_TEXT_TOOLBAR_ROOM_SCREEN_PX ? "above" : "below";
+  return {
+    left: placement.x + box.x,
+    top: anchor === "above" ? placement.y + box.y - gap : placement.y + box.y + box.height + gap,
+    anchor,
+    inverse: 1 / unit,
+  };
+};
 
 export const interiorSelectionHeldOn = (
   current: InteriorSelection | null,

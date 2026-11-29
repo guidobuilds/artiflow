@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { createMessageBudget, encodeCommand, parseBridgeMessage } from "@artiflow/domain/html-bridge";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
+import type { InteriorTextFormat } from "@artiflow/domain/interior-text";
 import type { SceneFrame, TextAlign } from "@artiflow/domain/scene";
 import { designLookupOf, type DesignSystem } from "@artiflow/domain/design-system";
 import {
@@ -60,6 +61,7 @@ export function ArtboardCard({
   frame,
   seq,
   interactive,
+  textEditing,
   interiorChannel,
   onInteriorReply,
   onInteractionToggle,
@@ -68,6 +70,7 @@ export function ArtboardCard({
   frame: SceneFrame;
   seq: number;
   interactive: boolean;
+  textEditing: boolean;
   interiorChannel?: RefObject<InteriorBridgeChannel | null>;
   onInteriorReply?: (reply: InteriorBridgeReply) => void;
   onInteractionToggle: () => void;
@@ -100,21 +103,37 @@ export function ArtboardCard({
       return;
     }
     const nonce = session.nonce;
+    const post = (message: unknown) => {
+      frameRef.current?.contentWindow?.postMessage(message, "*");
+    };
     const onMessage = (event: MessageEvent) => {
       const reply = interiorBridgeReplyOf(event.data, {
         nonce,
         source: event.source,
         frame: frameRef.current?.contentWindow ?? null,
       });
-      if (reply === null || reply.kind !== "hit") return;
+      if (reply === null) return;
       replyRef.current?.(reply);
     };
     const handler = {
       hitTest: (requestId: string, point: { readonly x: number; readonly y: number }) => {
-        frameRef.current?.contentWindow?.postMessage(
-          encodeInteriorCommand({ type: "artboard:hit-test", requestId, x: point.x, y: point.y }, nonce),
-          "*",
+        post(encodeInteriorCommand({ type: "artboard:hit-test", requestId, x: point.x, y: point.y }, nonce));
+      },
+      editText: (requestId: string, command: { readonly on: boolean; readonly id: string }) => {
+        post(
+          encodeInteriorCommand(
+            command.on
+              ? { type: "artboard:edit-text:start", requestId, id: command.id }
+              : { type: "artboard:edit-text:stop", requestId },
+            nonce,
+          ),
         );
+      },
+      format: (requestId: string, format: InteriorTextFormat) => {
+        post(encodeInteriorCommand({ type: "artboard:format", requestId, format }, nonce));
+      },
+      focus: () => {
+        frameRef.current?.focus();
       },
     };
     channel.current = handler;
@@ -133,6 +152,7 @@ export function ArtboardCard({
       aria-label={`Live artboard ${frame.name}`}
       data-artboard-preview={preview.status}
       data-interactive={live ? "true" : "false"}
+      data-text-editing={textEditing ? "true" : "false"}
       onPointerDown={(event) => {
         if (live) event.stopPropagation();
       }}
