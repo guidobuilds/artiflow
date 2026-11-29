@@ -468,14 +468,12 @@ por byte.
   del `source` sobre la que se editó) y `entries`, una lista de hasta 40 overrides. Un frame sin
   `source` no los acepta: sin artboard vivo no hay nada que sobreescribir, y la validación responde
   `invalid_override`.
-- **Cómo se elige el elemento.** En el editor la persona pulsa **Pick an element on the artboard**:
-  el servidor entrega la misma página sellada del artboard, con el script de overrides y el puente
-  de selección de los pedidos de cambio, y el editor recibe el localizador que produce ese puente.
-  El puente sólo describe el elemento (no edita, no escribe): el editor decide. El puente no se
-  queda con el click por su cuenta: sólo previene el default y describe cuando el contenedor le
-  mandó el modo selector, así que el mismo HTML del endpoint `pick` sigue siendo navegable fuera de
-  ese modo. Esta selección para editar vive sólo en el editor: **ni Focus ni Play la ofrecen**, y
-  Play tampoco muestra ningún control de edición.
+- **Quién los escribe.** El editor ya no ofrece un formulario propio para crearlos: el editor de
+  overrides (selector, texto, variante y el diálogo para elegir elemento) se retiró porque duplicaba
+  la edición interior del §16. Los overrides que ya están guardados se conservan, se validan y se
+  siguen aplicando al renderizar en el editor y en el visor, y el endpoint `pick` sigue sirviendo la
+  página sellada del artboard que usa la vista previa. **Ni Focus ni Play** muestran controles de
+  edición.
 - **Qué localizadores se aceptan.** Tres formas, las mismas que resuelve el puente: `#id` con un
   identificador que no necesite escapes, un único selector de atributo (`[data-block="hero"]`,
   `[data-testid="cta"]`) o el texto del elemento como pista. Cualquier otro selector (`.cta`,
@@ -1777,10 +1775,10 @@ drag de frame o de nodo no es un click. Escape deselecciona, y cambiar de págin
 la selección. El estado es separado del de nodos y notas: la marquesina y la selección de frames
 siguen igual.
 
-**Quick-bar.** Anclada a la caja del elemento: Fill, Border, Radius, Spacing, Lock, Comment y
-Properties. Cada botón abre el panel Artboard edits en su sección; Properties apunta a las
-propiedades del frame, Fill, Border y Radius abren el editor de apariencia del §16.6, y Spacing,
-Lock y Comment siguen anunciando `Element internals — coming soon`.
+**Quick-bar.** Anclada a la caja del elemento: Fill, Border, Radius y Properties. Sólo ofrece
+acciones que funcionan: Fill, Border y Radius abren el editor de apariencia del §16.6 en el
+inspector del elemento, y Properties abre las propiedades del elemento. Ningún control anuncia una
+función que todavía no existe.
 
 **Degradación.** Si el puente no está (preview no listo, o el frame no responde), no hay respuesta,
 no hay outline ni quick-bar, y no se escribe nada en la consola. En interact mode el iframe come
@@ -1856,7 +1854,7 @@ el `pick`, ni el HTML del sandbox, ni el esquema de la escena.
 valor uniforme o los cuatro vértices), **Border** (`none`, `uniforme` o `por lado`, con ancho,
 estilo y color) y **Effects** (una sola `box-shadow` a partir de desplazamientos, desenfoque y
 color). Cualquiera de los botones Fill, Border o Radius de la quick-bar abre el bloque con su
-sección enfocada; Spacing, Lock y Comment siguen sin editor.
+sección enfocada.
 
 Cada sección es una función pura de la apariencia (`interiorAppearanceSectionsOf`), así que el
 panel se prueba sin DOM: los campos, sus límites y sus opciones se comparan contra un valor de

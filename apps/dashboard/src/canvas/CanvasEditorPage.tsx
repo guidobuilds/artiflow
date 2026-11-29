@@ -17,7 +17,7 @@ import { TextLink } from "@/components/ui/text-link.tsx";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import DeleteModal from "../DeleteModal.tsx";
 import { DesignSystemPanel } from "./design-system-panel.tsx";
-import { ArtboardCard, ArtboardOverrideEditor } from "./artboard-frame.tsx";
+import { ArtboardCard, ArtboardElementInspector } from "./artboard-frame.tsx";
 import { artboardExportPngOf } from "./artboard-export-png.ts";
 import { ARTBOARD_EXPORT_FAILED, ARTBOARD_EXPORT_UNAVAILABLE } from "./artboard-export.ts";
 import { fetchArtboardPick } from "./artboard-source.ts";
@@ -65,12 +65,6 @@ import {
   type SceneNode,
   type TextNode,
 } from "@artiflow/domain/scene";
-import {
-  addFrameOverride,
-  patchFrameOverride,
-  removeFrameOverride,
-  setFrameVariant,
-} from "@artiflow/domain/scene-overrides";
 import type { InteriorFailure, InteriorHitTest, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import type { InteriorPatchOp } from "@artiflow/domain/interior-edit";
 import {
@@ -2340,28 +2334,12 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
             onRemove={removeSelected}
           />
         ) : frame !== null && frame.source !== undefined ? (
-          <ArtboardOverrideEditor
-            designId={initial.artifactId}
-            frame={frame}
-            system={scene.system}
+          <ArtboardElementInspector
             disabled={readOnly}
             interiorAction={interiorAction}
             interiorNode={interiorAppearanceNode}
             interiorAppearance={interiorAppearance}
             onInteriorAppearance={applyInteriorAppearance}
-            onAdd={(target) =>
-              commitOverrides(addFrameOverride(session.current?.state.scene ?? scene, frame.id, target))
-            }
-            onPatch={(key, patch) =>
-              commitOverrides(patchFrameOverride(session.current?.state.scene ?? scene, frame.id, key, patch))
-            }
-            onRemove={(key) =>
-              commitOverrides(removeFrameOverride(session.current?.state.scene ?? scene, frame.id, key))
-            }
-            onVariant={(variant) =>
-              commitOverrides(setFrameVariant(session.current?.state.scene ?? scene, frame.id, variant))
-            }
-            onEndEdit={endTextEdit}
           >
             {interiorPanelNode === null ? null : (
               <InteriorProperties
@@ -2378,7 +2356,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                 onExport={(request) => void runInteriorExport(request)}
               />
             )}
-          </ArtboardOverrideEditor>
+          </ArtboardElementInspector>
         ) : null}
       </div>
       {panel === "share" ? (

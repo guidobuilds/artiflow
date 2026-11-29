@@ -430,18 +430,18 @@ Recorrido mínimo:
 
 ## 11. Mapa del código
 
-| Área                  | Archivos                                                                                                                        |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Modelo de escena      | `packages/domain/src/scene.ts`, `scene-operations.ts`, `scene-pages.ts`, `scene-link.ts`                                        |
-| Overrides y sistema   | `packages/domain/src/scene-overrides.ts`, `design-system.ts`, `design-values.ts`                                                |
-| Entrega               | `packages/domain/src/scene-delivery.ts`, `apps/api/src/viewer/views/delivery.ts`                                                |
-| Render del visor      | `apps/api/src/viewer/views/scene.ts`, `canvas-controller.ts`, `compare.ts`                                                      |
-| Puentes               | `apps/api/src/viewer/selection-bridge-script.ts`, `overrides-bridge-script.ts`, `artboard-pick.ts`                              |
-| Resolución y permisos | `apps/api/src/viewer/artboards.ts`, `routes/artboard-sources.ts`                                                                |
-| Rutas                 | `apps/api/src/routes/library.ts`, `sharing.ts`, `scene.ts`, `editing.ts`, `comments.ts`, `examples.ts`                          |
-| Editor                | `apps/dashboard/src/canvas/CanvasEditorPage.tsx`, `artboard-frame.tsx`, `artboard-override-draft.ts`, `design-system-panel.tsx` |
-| MCP                   | `packages/mcp-server/src/server.ts`, `scene-tools.ts`                                                                           |
-| Persistencia          | `apps/api/src/domain/documents/service.ts`, `drizzle/0021_artboard_anchor.sql`, `drizzle/0022_pinned_share_revision.sql`        |
+| Área                  | Archivos                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Modelo de escena      | `packages/domain/src/scene.ts`, `scene-operations.ts`, `scene-pages.ts`, `scene-link.ts`                                 |
+| Overrides y sistema   | `packages/domain/src/scene-overrides.ts`, `design-system.ts`, `design-values.ts`                                         |
+| Entrega               | `packages/domain/src/scene-delivery.ts`, `apps/api/src/viewer/views/delivery.ts`                                         |
+| Render del visor      | `apps/api/src/viewer/views/scene.ts`, `canvas-controller.ts`, `compare.ts`                                               |
+| Puentes               | `apps/api/src/viewer/selection-bridge-script.ts`, `overrides-bridge-script.ts`, `artboard-pick.ts`                       |
+| Resolución y permisos | `apps/api/src/viewer/artboards.ts`, `routes/artboard-sources.ts`                                                         |
+| Rutas                 | `apps/api/src/routes/library.ts`, `sharing.ts`, `scene.ts`, `editing.ts`, `comments.ts`, `examples.ts`                   |
+| Editor                | `apps/dashboard/src/canvas/CanvasEditorPage.tsx`, `artboard-frame.tsx`, `design-system-panel.tsx`                        |
+| MCP                   | `packages/mcp-server/src/server.ts`, `scene-tools.ts`                                                                    |
+| Persistencia          | `apps/api/src/domain/documents/service.ts`, `drizzle/0021_artboard_anchor.sql`, `drizzle/0022_pinned_share_revision.sql` |
 
 ---
 

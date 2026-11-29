@@ -207,16 +207,10 @@ test("values outside the limits are clamped instead of stored", () => {
   assert.equal(interiorAppearanceUpdated(start, "opacity", Number.NaN).opacity, 100);
 });
 
-test("the quick bar opens appearance sections and keeps the rest coming soon", () => {
+test("every appearance action on the quick bar opens a working section", () => {
   for (const action of ["fill", "radius", "border"] as const) {
-    const target = interiorPanelTargetOf(action);
-    assert.equal(target?.section, "element");
-    assert.equal(target?.comingSoon, false, `${action} is implemented`);
-    assert.notEqual(interiorAppearanceSectionOf(action), null);
-  }
-  for (const action of ["spacing", "lock", "comment"] as const) {
-    assert.equal(interiorPanelTargetOf(action)?.comingSoon, true, `${action} still announces its state`);
-    assert.equal(interiorAppearanceSectionOf(action), null);
+    assert.equal(interiorPanelTargetOf(action)?.section, "element");
+    assert.notEqual(interiorAppearanceSectionOf(action), null, `${action} has a section`);
   }
   assert.equal(interiorPanelTargetOf("properties")?.section, "element");
   assert.equal(interiorAppearanceSectionOf(null), null);

@@ -16,7 +16,7 @@ const source = (path: string) => readFileSync(new URL(path, import.meta.url), "u
 const cardSource = (): string => {
   const text = source("../apps/dashboard/src/canvas/artboard-frame.tsx");
   const start = text.indexOf("export function ArtboardCard");
-  const end = text.indexOf("type OverrideField");
+  const end = text.indexOf("export function ArtboardElementInspector");
   assert.ok(start >= 0 && end > start, "ArtboardCard is the first component of the module");
   return text.slice(start, end);
 };

@@ -12,7 +12,6 @@ import {
   type InteriorInsertKind,
   type InteriorInsertPosition,
 } from "@artiflow/domain/interior-insert";
-import { INTERIOR_APPEARANCE_SECTION_IDS } from "./interior-appearance-panel.ts";
 import type { InteriorMoveFailure, InteriorMoveRequest } from "@artiflow/domain/interior-move";
 import {
   interiorPatchFailureOf,
@@ -38,7 +37,6 @@ export const INTERIOR_QUICK_BAR_GAP_SCREEN_PX = 8;
 export const INTERIOR_QUICK_BAR_ROOM_SCREEN_PX = 44;
 export const INTERIOR_TEXT_TOOLBAR_GAP_SCREEN_PX = 10;
 export const INTERIOR_TEXT_TOOLBAR_ROOM_SCREEN_PX = 86;
-export const INTERIOR_COMING_SOON = "Element internals — coming soon";
 export const INTERIOR_ELEMENT_PROPERTIES = "Element properties";
 export const INTERIOR_PROPERTIES_STALE = "The artboard changed on its own; the fields were reloaded from it.";
 export const INTERIOR_MOVE_REFUSED = "That element cannot move there.";
@@ -81,9 +79,9 @@ export type InteriorRequestKind = "hover" | "select" | "snapshot" | "patch" | "i
 
 export type InteriorCorner = "nw" | "ne" | "sw" | "se";
 
-export type InteriorQuickAction = "fill" | "border" | "radius" | "spacing" | "lock" | "comment" | "properties";
+export type InteriorQuickAction = "fill" | "border" | "radius" | "properties";
 
-export type InteriorQuickActionIcon = "rect" | "frame" | "grid" | "sort" | "text" | "link" | "lock" | "chat" | "layers";
+export type InteriorQuickActionIcon = "rect" | "frame" | "grid" | "sort" | "text" | "link" | "layers";
 
 export type InteriorInsertAction = {
   readonly id: InteriorInsertKind;
@@ -101,7 +99,6 @@ export type InteriorPanelTarget = {
   readonly action: InteriorQuickAction;
   readonly label: string;
   readonly section: "frame" | "element";
-  readonly comingSoon: boolean;
 };
 
 export type InteriorOverlayHandle = { readonly corner: InteriorCorner; readonly rect: InteriorRect };
@@ -186,9 +183,6 @@ export const INTERIOR_QUICK_ACTIONS: readonly InteriorQuickActionSpec[] = [
   { id: "fill", label: "Fill", icon: "rect" },
   { id: "border", label: "Border", icon: "frame" },
   { id: "radius", label: "Radius", icon: "grid" },
-  { id: "spacing", label: "Spacing", icon: "sort" },
-  { id: "lock", label: "Lock", icon: "lock" },
-  { id: "comment", label: "Comment", icon: "chat" },
   { id: "properties", label: "Properties", icon: "layers" },
 ];
 
@@ -437,11 +431,8 @@ export const interiorPanelTargetOf = (action: InteriorQuickAction | null): Inter
   if (action === null) return null;
   const spec = INTERIOR_QUICK_ACTIONS.find((entry) => entry.id === action);
   if (spec === undefined) return null;
-  if (action === "properties") {
-    return { action, label: INTERIOR_ELEMENT_PROPERTIES, section: "element", comingSoon: false };
-  }
-  const implemented = INTERIOR_APPEARANCE_SECTION_IDS.find((section) => section === action) !== undefined;
-  return { action, label: spec.label, section: "element", comingSoon: !implemented };
+  if (action === "properties") return { action, label: INTERIOR_ELEMENT_PROPERTIES, section: "element" };
+  return { action, label: spec.label, section: "element" };
 };
 
 export const interiorOverlayOf = ({

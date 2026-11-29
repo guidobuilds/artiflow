@@ -5,11 +5,7 @@ import {
   interiorTextValueIsAllowed,
   type InteriorPatchOp,
 } from "@artiflow/domain/interior-edit";
-import {
-  INTERIOR_ELEMENT_PROPERTIES,
-  INTERIOR_PROPERTIES_STALE,
-  type InteriorPanelTarget,
-} from "./interior-selection.ts";
+import { INTERIOR_ELEMENT_PROPERTIES, INTERIOR_PROPERTIES_STALE } from "./interior-selection.ts";
 import {
   ARTBOARD_EXPORT_PENDING,
   ARTBOARD_EXPORT_SCALES,
@@ -78,9 +74,6 @@ export const interiorPropertiesNodeOf = (snapshot: InteriorSnapshot | null, node
   }
   return null;
 };
-
-export const interiorComingSoonPanelOf = (target: InteriorPanelTarget | null): InteriorPanelTarget | null =>
-  target !== null && target.comingSoon ? target : null;
 
 export const interiorPixelsOf = (value: string | undefined): string | null => {
   if (value === undefined) return null;

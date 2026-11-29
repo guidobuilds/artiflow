@@ -6,7 +6,6 @@ import { INTERIOR_CHANNEL, INTERIOR_VERSION, type InteriorHitTest } from "../pac
 import { interiorBridgeBody as apiBridgeBody } from "../apps/api/src/viewer/interior-bridge-script.ts";
 import { interiorTextEmptyStateOf } from "../packages/domain/src/interior-text.ts";
 import {
-  INTERIOR_COMING_SOON,
   INTERIOR_ELEMENT_PROPERTIES,
   INTERIOR_HOVER_INTERVAL_MS,
   INTERIOR_QUICK_ACTIONS,
@@ -295,32 +294,24 @@ test("switching page or frame drops the interior selection", () => {
   assert.equal(interiorSelectionHeldOn(null, { frameId: "frame-1", pageId: "page-1" }), null);
 });
 
-test("the quick bar exposes the seven reading actions in order", () => {
+test("the quick bar offers only the actions that work, in order", () => {
   assert.deepEqual(
     INTERIOR_QUICK_ACTIONS.map((action) => action.label),
-    ["Fill", "Border", "Radius", "Spacing", "Lock", "Comment", "Properties"],
+    ["Fill", "Border", "Radius", "Properties"],
   );
-  assert.equal(new Set(INTERIOR_QUICK_ACTIONS.map((action) => action.id)).size, 7);
+  assert.equal(new Set(INTERIOR_QUICK_ACTIONS.map((action) => action.id)).size, 4);
 });
 
-test("properties opens the element properties section while the rest announce their coming soon state", () => {
+test("properties opens the element properties section and every action maps to a real section", () => {
   assert.equal(interiorPanelTargetOf(null), null);
   assert.deepEqual(interiorPanelTargetOf("properties"), {
     action: "properties",
     label: "Element properties",
     section: "element",
-    comingSoon: false,
   });
-  for (const implemented of ["fill", "border", "radius"] as const) {
-    const target = interiorPanelTargetOf(implemented);
-    assert.equal(target?.section, "element");
-    assert.equal(target?.comingSoon, false);
-  }
-  for (const action of ["spacing", "lock", "comment"] as const) {
+  for (const action of ["fill", "border", "radius"] as const) {
     assert.equal(interiorPanelTargetOf(action)?.section, "element");
-    assert.equal(interiorPanelTargetOf(action)?.comingSoon, true);
   }
-  assert.equal(INTERIOR_COMING_SOON, "Element internals — coming soon");
   assert.equal(INTERIOR_ELEMENT_PROPERTIES, "Element properties");
 });
 
