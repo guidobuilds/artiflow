@@ -102,13 +102,11 @@ function AdminUsersRoute() {
 }
 
 function LoginRoute() {
-  const location = useLocation();
-  return <LoginPage search={location.searchStr} />;
+  return <LoginPage search={window.location.search} />;
 }
 
 function ConsentRoute() {
-  const location = useLocation();
-  return <ConsentPage search={location.searchStr} />;
+  return <ConsentPage search={window.location.search} />;
 }
 
 function RegisterRoute() {
