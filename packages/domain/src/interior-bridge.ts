@@ -7,6 +7,19 @@ import {
   INTERIOR_STYLE_PROPERTIES,
   INTERIOR_VERSION,
 } from "./interior-protocol.ts";
+import {
+  INTERIOR_TEXT_ALIGNS,
+  INTERIOR_TEXT_BLOCKS,
+  INTERIOR_TEXT_COMMANDS,
+  INTERIOR_TEXT_DEFAULT_COLOR,
+  INTERIOR_TEXT_EDITABLE_TAGS,
+  INTERIOR_TEXT_LISTS,
+  INTERIOR_TEXT_MARKS,
+  INTERIOR_TEXT_MAX_HREF,
+  INTERIOR_TEXT_MAX_ID,
+  INTERIOR_TEXT_MAX_TAG,
+  INTERIOR_TEXT_MAX_TEXT,
+} from "./interior-text.ts";
 
 export type InteriorBridgeOptions = { nonce: string };
 
@@ -21,6 +34,17 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
   const BUTTON_ROLES = ${literal(INTERIOR_BUTTON_ROLES)};
   const DEFAULT_LIMITS = ${literal(INTERIOR_LIMITS)};
   const REQUEST_ID_LIMIT = ${literal(INTERIOR_MAX_REQUEST_ID)};
+  const TEXT_BLOCKS = ${literal(INTERIOR_TEXT_BLOCKS)};
+  const TEXT_MARKS = ${literal(INTERIOR_TEXT_MARKS)};
+  const TEXT_ALIGNS = ${literal(INTERIOR_TEXT_ALIGNS)};
+  const TEXT_LISTS = ${literal(INTERIOR_TEXT_LISTS)};
+  const TEXT_EDITABLE_TAGS = ${literal(INTERIOR_TEXT_EDITABLE_TAGS)};
+  const TEXT_COMMANDS = ${literal(INTERIOR_TEXT_COMMANDS)};
+  const TEXT_DEFAULT_COLOR = ${literal(INTERIOR_TEXT_DEFAULT_COLOR)};
+  const TEXT_MAX_TEXT = ${literal(INTERIOR_TEXT_MAX_TEXT)};
+  const TEXT_MAX_HREF = ${literal(INTERIOR_TEXT_MAX_HREF)};
+  const TEXT_MAX_ID = ${literal(INTERIOR_TEXT_MAX_ID)};
+  const TEXT_MAX_TAG = ${literal(INTERIOR_TEXT_MAX_TAG)};
   const encoder = new TextEncoder();
   const byteLength = (value) => encoder.encode(value).length;
   const literalNumber = (value, fallback) => {
@@ -128,6 +152,44 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     for (let index = 0; index < children.length; index += 1) if (children[index] === child) return index;
     return -1;
   };
+  const pathOfElement = (target) => {
+    const root = document.documentElement;
+    const path = [];
+    let current = target;
+    while (current && current !== root) {
+      const parent = current.parentElement;
+      if (!parent) return null;
+      const index = indexOfElement(parent, current);
+      if (index < 0) return null;
+      path.unshift(index);
+      current = parent;
+    }
+    return current === root ? path : null;
+  };
+  const pathOfId = (id) => {
+    if (typeof id !== "string" || id.length === 0 || id.length > TEXT_MAX_ID) return null;
+    if (id === "0") return [];
+    if (id.indexOf("0/") !== 0) return null;
+    const segments = id.slice(2).split("/");
+    const path = [];
+    for (let index = 0; index < segments.length; index += 1) {
+      const segment = segments[index];
+      if (!/^[0-9]+$/.test(segment)) return null;
+      const value = Number(segment);
+      if (!Number.isSafeInteger(value)) return null;
+      path.push(value);
+    }
+    return path;
+  };
+  const elementOfPath = (path) => {
+    let current = document.documentElement;
+    for (let index = 0; index < path.length; index += 1) {
+      const children = current && current.children ? Array.prototype.slice.call(current.children) : [];
+      current = children[path[index]] || null;
+      if (!current) return null;
+    }
+    return current || null;
+  };
   const snapshot = (request) => {
     const limits = limitsOf(request);
     const root = document.documentElement;
@@ -178,20 +240,276 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
   const hitTest = (x, y) => {
     const target = typeof document.elementFromPoint === "function" ? document.elementFromPoint(x, y) : null;
     if (!target) return null;
-    const root = document.documentElement;
-    const path = [];
-    let current = target;
-    while (current && current !== root) {
-      const parent = current.parentElement;
-      if (!parent) return null;
-      const index = indexOfElement(parent, current);
-      if (index < 0) return null;
-      path.unshift(index);
-      current = parent;
-    }
-    if (current !== root) return null;
+    const path = pathOfElement(target);
+    if (path === null) return null;
     const tag = String(target.tagName || "").toLowerCase();
     return { id: idOf(path), ancestors: ancestorsOf(path), tag, box: boxOf(target) };
+  };
+  const oneOf = (values, raw) => typeof raw === "string" && values.indexOf(raw) !== -1;
+  const colorOf = (raw) => {
+    if (typeof raw !== "string") return null;
+    const trimmed = raw.trim();
+    if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed.toLowerCase();
+    const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(trimmed);
+    if (!short) return null;
+    return ("#" + short[1] + short[1] + short[2] + short[2] + short[3] + short[3]).toLowerCase();
+  };
+  const hrefOf = (raw) => {
+    if (typeof raw !== "string") return null;
+    const trimmed = raw.trim();
+    if (trimmed === "") return "";
+    if (trimmed.length > TEXT_MAX_HREF) return null;
+    if (/[\\u0000-\\u0020\\u007f]/.test(trimmed)) return null;
+    const scheme = /^[a-z][a-z0-9+.-]*:/i.exec(trimmed);
+    if (!scheme) return trimmed;
+    const name = scheme[0].slice(0, -1).toLowerCase();
+    if (name === "http" || name === "https" || name === "mailto" || name === "tel") return trimmed;
+    return null;
+  };
+  const formatOf = (raw) => {
+    if (!raw || typeof raw !== "object") return null;
+    const keys = Object.keys(raw);
+    if (raw.kind === "block") {
+      return keys.length === 2 && keys.indexOf("block") !== -1 && oneOf(TEXT_BLOCKS, raw.block)
+        ? { kind: "block", block: raw.block }
+        : null;
+    }
+    if (raw.kind === "mark") {
+      if (keys.length !== 3 || keys.indexOf("mark") === -1 || keys.indexOf("on") === -1) return null;
+      if (!oneOf(TEXT_MARKS, raw.mark) || typeof raw.on !== "boolean") return null;
+      return { kind: "mark", mark: raw.mark, on: raw.on };
+    }
+    if (raw.kind === "color") {
+      if (keys.length !== 2 || keys.indexOf("color") === -1) return null;
+      const color = colorOf(raw.color);
+      return color === null ? null : { kind: "color", color: color };
+    }
+    if (raw.kind === "link") {
+      if (keys.length !== 2 || keys.indexOf("href") === -1) return null;
+      const href = hrefOf(raw.href);
+      return href === null ? null : { kind: "link", href: href };
+    }
+    if (raw.kind === "list") {
+      if (keys.length !== 2 || keys.indexOf("list") === -1) return null;
+      if (raw.list === null) return { kind: "list", list: null };
+      return oneOf(TEXT_LISTS, raw.list) ? { kind: "list", list: raw.list } : null;
+    }
+    if (raw.kind === "align") {
+      return keys.length === 2 && keys.indexOf("align") !== -1 && oneOf(TEXT_ALIGNS, raw.align)
+        ? { kind: "align", align: raw.align }
+        : null;
+    }
+    return null;
+  };
+  const rawTextOf = (element, limit) => {
+    const raw = element && typeof element.textContent === "string" ? element.textContent : "";
+    const flat = raw.replace(/[\\u0000-\\u001f]+/g, " ").replace(/\\s+/g, " ").trim();
+    return flat.slice(0, limit);
+  };
+  let edit = null;
+  let last = null;
+  let remembered = { color: null, href: null };
+  const selectionOf = () => {
+    try { return typeof window.getSelection === "function" ? window.getSelection() : null; } catch (error) { return null; }
+  };
+  const containsNode = (root, node) => {
+    let current = node || null;
+    while (current) {
+      if (current === root) return true;
+      current = current.parentElement || null;
+    }
+    return false;
+  };
+  const selectionInside = () => {
+    if (!edit) return false;
+    const selection = selectionOf();
+    if (!selection || !selection.rangeCount || typeof selection.getRangeAt !== "function") return false;
+    let range = null;
+    try { range = selection.getRangeAt(0); } catch (error) { return false; }
+    if (!range) return false;
+    return containsNode(edit.element, range.startContainer) && containsNode(edit.element, range.endContainer);
+  };
+  const selectContentsOf = (element) => {
+    const selection = selectionOf();
+    if (!selection || typeof document.createRange !== "function") return;
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    } catch (error) {}
+  };
+  const exec = (name, value) => {
+    if (typeof document.execCommand !== "function") return false;
+    try { return document.execCommand(name, false, value) !== false; } catch (error) { return false; }
+  };
+  const commandState = (name) => {
+    try { return typeof document.queryCommandState === "function" && document.queryCommandState(name) === true; } catch (error) { return false; }
+  };
+  const commandValue = (name) => {
+    try { return typeof document.queryCommandValue === "function" ? String(document.queryCommandValue(name) || "") : ""; } catch (error) { return ""; }
+  };
+  const stateOf = () => {
+    const target = edit || last;
+    if (!target) {
+      return {
+        editing: false,
+        id: null,
+        tag: "p",
+        block: null,
+        marks: [],
+        align: "left",
+        list: null,
+        color: TEXT_DEFAULT_COLOR,
+        href: "",
+        text: "",
+        range: { start: 0, end: 0 },
+      };
+    }
+    const element = target.element;
+    const tag = String((element && element.tagName) || "").toLowerCase().slice(0, TEXT_MAX_TAG);
+    const text = rawTextOf(element, TEXT_MAX_TEXT);
+    const marks = [];
+    for (const mark of TEXT_MARKS) if (commandState(TEXT_COMMANDS[mark])) marks.push(mark);
+    let align = "left";
+    if (commandState(TEXT_COMMANDS.center)) align = "center";
+    else if (commandState(TEXT_COMMANDS.right)) align = "right";
+    else if (commandState(TEXT_COMMANDS.justify)) align = "justify";
+    let list = null;
+    if (commandState(TEXT_COMMANDS.bullets)) list = "ul";
+    else if (commandState(TEXT_COMMANDS.numbers)) list = "ol";
+    let block = null;
+    if (tag === "h1") block = "h1";
+    else if (tag === "h2") block = "h2";
+    else if (tag === "h3") block = "h3";
+    else if (tag === "p") block = "p";
+    const readColor = colorOf(commandValue(TEXT_COMMANDS.color));
+    const readHref = hrefOf(commandValue(TEXT_COMMANDS.link));
+    return {
+      editing: edit !== null,
+      id: target.id,
+      tag: tag === "" ? "p" : tag,
+      block: block,
+      marks: marks,
+      align: align,
+      list: list,
+      color: readColor !== null ? readColor : remembered.color !== null ? remembered.color : TEXT_DEFAULT_COLOR,
+      href: readHref !== null && readHref !== "" ? readHref : remembered.href !== null ? remembered.href : "",
+      text: text,
+      range: { start: 0, end: text.length },
+    };
+  };
+  const postStateWith = (requestId) => post({ type: "artboard:edit-text:state", requestId: requestId, state: stateOf() });
+  const applyFormat = (format) => {
+    if (!edit) return "not-editing";
+    if (!selectionInside()) return "no-selection";
+    if (format.kind === "block") return exec(TEXT_COMMANDS.block, format.block) ? "applied" : "unsupported";
+    if (format.kind === "mark") {
+      const name = TEXT_COMMANDS[format.mark];
+      if (!name) return "unsupported";
+      if (commandState(name) === format.on) return "applied";
+      return exec(name, null) ? "applied" : "unsupported";
+    }
+    if (format.kind === "color") {
+      if (!exec(TEXT_COMMANDS.color, format.color)) return "unsupported";
+      remembered.color = format.color;
+      return "applied";
+    }
+    if (format.kind === "link") {
+      if (format.href === "") {
+        if (!exec(TEXT_COMMANDS.unlink, null)) return "unsupported";
+        remembered.href = "";
+        return "applied";
+      }
+      if (!exec(TEXT_COMMANDS.link, format.href)) return "unsupported";
+      remembered.href = format.href;
+      return "applied";
+    }
+    if (format.kind === "list") {
+      if (format.list === "ol") return exec(TEXT_COMMANDS.numbers, null) ? "applied" : "unsupported";
+      if (format.list === "ul") return exec(TEXT_COMMANDS.bullets, null) ? "applied" : "unsupported";
+      if (commandState(TEXT_COMMANDS.bullets)) return exec(TEXT_COMMANDS.bullets, null) ? "applied" : "unsupported";
+      if (commandState(TEXT_COMMANDS.numbers)) return exec(TEXT_COMMANDS.numbers, null) ? "applied" : "unsupported";
+      return "applied";
+    }
+    if (format.kind === "align") {
+      const name = TEXT_COMMANDS[format.align];
+      return name && exec(name, null) ? "applied" : "unsupported";
+    }
+    return "unsupported";
+  };
+  const handleKeyDown = (event) => {
+    if (!edit) return;
+    const key = String((event && (event.key || event.code)) || "");
+    if (key === "Escape" || key === "Esc") {
+      if (event && typeof event.preventDefault === "function") event.preventDefault();
+      const previous = stopEdit();
+      if (previous) postStateWith(previous.requestId);
+      return;
+    }
+    if (key === "Enter") {
+      if (event && typeof event.preventDefault === "function") event.preventDefault();
+      const tag = String((edit.element && edit.element.tagName) || "").toLowerCase();
+      const name = tag === "li" || tag === "ul" || tag === "ol" ? TEXT_COMMANDS.paragraph : TEXT_COMMANDS.lineBreak;
+      exec(name, null);
+      postStateWith(edit.requestId);
+    }
+  };
+  const handleInput = () => {
+    if (!edit) return;
+    post({ type: "artboard:set-text", requestId: edit.requestId, id: edit.id, text: rawTextOf(edit.element, TEXT_MAX_TEXT) });
+    postStateWith(edit.requestId);
+  };
+  const handleSelectionChange = () => {
+    if (!edit) return;
+    if (!selectionInside()) return;
+    postStateWith(edit.requestId);
+  };
+  const stopEdit = () => {
+    const previous = edit;
+    if (!previous) return null;
+    edit = null;
+    last = previous;
+    try {
+      if (previous.element) {
+        previous.element.removeEventListener("keydown", handleKeyDown);
+        previous.element.removeEventListener("input", handleInput);
+        previous.element.removeAttribute("contenteditable");
+        if (typeof previous.element.blur === "function") previous.element.blur();
+      }
+      if (typeof document.removeEventListener === "function") {
+        document.removeEventListener("selectionchange", handleSelectionChange);
+      }
+    } catch (error) {}
+    const selection = selectionOf();
+    try {
+      if (selection && typeof selection.removeAllRanges === "function") selection.removeAllRanges();
+    } catch (error) {}
+    return previous;
+  };
+  const startEdit = (id, requestId) => {
+    if (edit) stopEdit();
+    const path = pathOfId(id);
+    const element = path === null ? null : elementOfPath(path);
+    if (!element) return null;
+    const tag = String(element.tagName || "").toLowerCase();
+    if (TEXT_EDITABLE_TAGS.indexOf(tag) === -1) return null;
+    remembered = { color: null, href: null };
+    last = null;
+    edit = { id: id, element: element, requestId: requestId };
+    try {
+      element.setAttribute("contenteditable", "true");
+      if (typeof element.focus === "function") element.focus();
+      if (typeof window.focus === "function") window.focus();
+      element.addEventListener("keydown", handleKeyDown);
+      element.addEventListener("input", handleInput);
+      if (typeof document.addEventListener === "function") {
+        document.addEventListener("selectionchange", handleSelectionChange);
+      }
+    } catch (error) {}
+    exec(TEXT_COMMANDS.styleWithCss, "false");
+    selectContentsOf(element);
+    return edit;
   };
   const validRequestId = (value) =>
     typeof value === "string" && value.length > 0 && value.length <= REQUEST_ID_LIMIT;
@@ -218,6 +536,34 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
         post({ type: "artboard:hit-test:result", requestId: data.requestId, hit });
       } catch (error) {
         post({ type: "artboard:error", requestId: data.requestId, reason: "unsupported" });
+      }
+      return;
+    }
+    if (data.type === "artboard:edit-text:start") {
+      try {
+        if (typeof data.id !== "string" || !startEdit(data.id, data.requestId)) {
+          post({ type: "artboard:error", requestId: data.requestId, reason: "unsupported" });
+          return;
+        }
+        postStateWith(data.requestId);
+      } catch (error) {
+        post({ type: "artboard:error", requestId: data.requestId, reason: "unsupported" });
+      }
+      return;
+    }
+    if (data.type === "artboard:edit-text:stop") {
+      stopEdit();
+      postStateWith(data.requestId);
+      return;
+    }
+    if (data.type === "artboard:format") {
+      try {
+        const format = formatOf(data.format);
+        const outcome = format === null ? "unsupported" : applyFormat(format);
+        post({ type: "artboard:format:result", requestId: data.requestId, outcome: outcome });
+        if (outcome === "applied") postStateWith(data.requestId);
+      } catch (error) {
+        post({ type: "artboard:format:result", requestId: data.requestId, outcome: "unsupported" });
       }
     }
   });
