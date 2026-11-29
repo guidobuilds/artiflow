@@ -1756,7 +1756,7 @@ editor) la sección muestra un placeholder discreto: `Element layers unavailable
 Piezas: `apps/dashboard/src/canvas/interior-tree.ts` (modelo), `apps/dashboard/src/canvas/interior-layers.ts`
 (sección del panel), `apps/dashboard/src/canvas/CanvasEditorPage.tsx` (estado de selección y montaje).
 
-### 16.4 Selección visual y quick-bar de lectura
+### 16.4 Selección visual y barra del elemento
 
 El puente de interior entra al iframe del editor como un `<script>` más: el editor compone la
 página que ya devuelve el `pick` con el cuerpo del puente, con un nonce propio y la misma
@@ -1769,7 +1769,7 @@ activo, cada movimiento pide `artboard:hit-test` con las coordenadas del frame (
 rectángulo ya escalado del div), con throttle de 24 ms y solo si el surface está quieto: nada de
 hit-test durante un drag de frame, de nodo o de lienzo, ni con el espacio apretado. La respuesta se
 dibuja como outline en **coordenadas del canvas**: el overlay vive dentro del `.canvas-surface`
-transformado, así que pan y zoom mueven outline, handles y quick-bar sin recalcular nada por
+transformado, así que pan y zoom mueven outline, handles y la barra del elemento sin recalcular nada por
 snapshot. Los handles de esquina compensan la escala para medir siempre lo mismo en pantalla.
 
 **Click.** Un press que no arrastra pide `artboard:hit-test` y fija una selección persistente; un
@@ -1777,17 +1777,27 @@ drag de frame o de nodo no es un click. Escape cierra primero la capa más alta 
 la selección. El estado es separado del de nodos y notas: la marquesina y la selección de frames
 siguen igual.
 
-**Quick-bar.** Anclada a la caja del elemento: Fill, Border, Radius y Properties. Sólo ofrece
-acciones que funcionan: Fill, Border y Radius abren el editor de apariencia del §16.6 en el
-inspector del elemento, y Properties abre las propiedades del elemento. Ningún control anuncia una
-función que todavía no existe.
+**Barra del elemento.** Una selección muestra una sola barra flotante (`ElementBar`), anclada a la
+caja del elemento: seleccionar el padre (sólo si el padre no es el `body`), editar texto (sólo si el
+elemento tiene texto propio), Insertar ▾ (un menú con las cinco piezas de §16.7), duplicar (⌘D) y
+eliminar (Del). Todos los botones son `ToolbarButton`, con tooltip que nombra la acción y su atajo.
+La barra se escala con la inversa del zoom (`--canvas-interior-inverse`), así que mide lo mismo en
+pantalla con cualquier zoom. La apariencia y las propiedades viven en el inspector, que se abre con
+la selección, así que la barra no las repite. El Delete de la barra inferior del canvas sólo aparece
+con una selección de varios nodos; ya no hay un tacho deshabilitado esperando.
+
+**Barra de texto.** Editar texto reemplaza la barra del elemento por la barra de texto: estilo ▾,
+negrita, cursiva, subrayado y tachado, color en un popover (muestras y hex), link en un popover
+(URL, aplicar y quitar), alineación ▾ y listas ▾, y **Done**, cuyo tooltip muestra Esc. No hay
+campos siempre visibles ni un párrafo fijo de ayuda: un mensaje aparece sólo cuando un valor se
+rechaza. Los popovers y menús se cierran con Esc antes que la edición (§16.10).
 
 **Degradación.** Si el puente no está (preview no listo, o el frame no responde), no hay respuesta,
-no hay outline ni quick-bar, y no se escribe nada en la consola. En interact mode el iframe come
-los eventos: nada de hit-test, outline ni quick-bar, y al volver a editar reaparece la selección
+no hay outline ni barra, y no se escribe nada en la consola. En interact mode el iframe come
+los eventos: nada de hit-test, outline ni barra, y al volver a editar reaparece la selección
 anterior.
 
-Piezas de este corte: `apps/dashboard/src/canvas/interior-selection.ts` (geometría de outline y quick-bar,
+Piezas de este corte: `apps/dashboard/src/canvas/interior-selection.ts` (geometría de outline y barra del elemento,
 modos, throttling y validación de respuestas), `packages/domain/src/interior-bridge.ts` (el cuerpo
 del puente que compone el editor), `apps/dashboard/src/canvas/artboard-frame.tsx` (canal por iframe y
 sección del panel) y `apps/dashboard/src/canvas/CanvasEditorPage.tsx` (hover, click, overlay y foco).
@@ -1856,8 +1866,8 @@ muestras, selector y campo hex), **Opacity** (0–100 %), **Radius** (todas las 
 esquina), **Border** (todos los lados o uno por lado, con ancho, estilo y color) y **Shadow** (una
 sola `box-shadow` a partir de desplazamientos, desenfoque y color). Fill, Border y Shadow pueden no
 existir: en ese caso la sección es sólo su título con un botón `+`, y una vez agregada el botón pasa
-a `−` para quitarla. No hay interruptores `None` ni campos vacíos a la vista. Cualquiera de los
-botones Fill, Border o Radius de la quick-bar abre el inspector con su sección enfocada.
+a `−` para quitarla. No hay interruptores `None` ni campos vacíos a la vista. Las secciones ya
+están en el inspector, que aparece con la selección.
 
 **El inspector.** Hay un solo inspector y sólo aparece cuando hay algo seleccionado: un texto del
 canvas, un elemento dentro de un artboard o el artboard mismo (un press sobre el `body` del
@@ -1930,12 +1940,9 @@ validación de respuestas).
 Estado: inserción sobre el elemento seleccionado de un artboard v2, en modo edición. No cambia
 ningún formato público y **no** persiste nada nuevo.
 
-**Las cinco herramientas.** Una segunda pill flotante, `canvas-insert-toolbar`, aparece con la
-selección y ofrece texto, envolver en stack, envolver en grid, rectángulo contenedor y enlace sobre
-la selección. Comparte el markup y los estilos de la pill de acciones (`canvas-interior-quickbar`,
-`canvas-interior-action`): misma caja, mismos botones, misma escala por `--canvas-interior-inverse`.
-Lo único que agrega son tres reglas en `globals.css` (borde de acento, estado ocupado y el color del
-botón de enlace). No hay barra global nueva.
+**Las cinco herramientas.** El menú Insertar de la barra del elemento (§16.4) ofrece texto,
+envolver en stack, envolver en grid, rectángulo contenedor y enlace sobre la selección. No hay una
+segunda barra flotante.
 
 **Dónde se ancla y por qué respeta el flujo.** El ancla es la selección actual, que es lo que deja
 un click en el canvas. La pieza se ubica en `before`, `after` o `into` según el rol del ancla tal
@@ -1976,7 +1983,15 @@ snapshot con el de la respuesta: si los algoritmos se separan, ese test falla.
 editor no adivina: toma el `nodeId` de la respuesta, vuelve a pedir `artboard:snapshot` y deriva la
 selección del snapshot (`interiorInsertedSelectionOf`, con el mismo `id`, `ancestors`, `tag` y `box`
 que produce el hit-test). Así se reusa la selección de §16.4 sin abrir un camino paralelo, y el
-outline, los handles y la quick-bar siguen a la pieza nueva sin código nuevo.
+outline, los handles y la barra del elemento siguen a la pieza nueva sin código nuevo.
+
+**Duplicar y eliminar.** Viajan por el mismo cuerpo del puente con
+`artboard:structure {requestId, op, nodeId}`, donde `op` es `duplicate` o `remove`, y el frame
+responde `artboard:structure:result {requestId, op, nodeId, digest}`. Duplicar inserta una copia
+profunda justo después del elemento y devuelve el camino de la copia; eliminar quita el elemento y
+devuelve el camino del padre. En los dos casos el editor selecciona ese nodo con el mismo camino que
+la inserción. `html`, `head` y `body`, y los hijos directos del documento, no se pueden duplicar ni
+eliminar: responden `artboard:error` y el DOM queda como estaba.
 
 **Persistencia: la misma estrategia.** Igual que §16.6, este corte no persiste el outline completo.
 La inserción vive en el DOM del frame mientras el preview está montado, la escena sigue siendo la

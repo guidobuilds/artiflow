@@ -1595,11 +1595,14 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
     "a narrow screen narrows the panel instead of hiding it",
   );
 
-  const pill = between(page, 'role="toolbar" aria-label="Edit"', "</div>");
+  const pill = between(page, '<Toolbar label="Edit" floating className="canvas-pill">', "</Toolbar>");
   assert.match(pill, /label="Add text"/);
   assert.match(pill, /label="Add rectangle"/);
-  assert.match(pill, /\{selected\.length > 1 \? \(/, "front, back and the count join the pill for a group");
-  assert.match(pill, /disabled=\{readOnly \|\| selected\.length === 0\}/, "delete waits for a selection");
+  assert.match(pill, /\{selected\.length > 1 \? \(/, "front, back, delete and the count join the pill for a group");
+  assert.ok(
+    pill.indexOf('label="Delete selection"') > pill.indexOf("{selected.length > 1 ? ("),
+    "delete only appears with a group selection",
+  );
   assert.match(css, /\.canvas-zoom \{[^}]*right: 16px;[^}]*bottom: 20px;/, "the zoom sits bottom right");
 
   assert.match(
@@ -2218,8 +2221,14 @@ test("the artboard keeps the canvas gestures and adds the interior selection on 
     "the overlay is placed through the surface transform instead of a recomputed snapshot",
   );
   assert.match(page, /className="canvas-interior-handle"/, "the selection draws its corner handles on the overlay");
-  assert.match(page, /role="toolbar"/, "the quick bar is one toolbar");
-  assert.match(page, /INTERIOR_QUICK_ACTIONS\.map/, "every reading action is a toolbar button");
+  assert.equal((page.match(/<ElementBar\b/g) ?? []).length, 1, "a selection shows one element bar");
+  assert.doesNotMatch(page, /InteriorInsertToolbar|canvas-interior-quickbar/, "no second floating bar");
+  const bar = between(page, "export function ElementBar(", "\n}\n");
+  for (const label of ["Select parent", "Edit text", "Insert", "Duplicate", "Delete"]) {
+    assert.match(bar, new RegExp(`label="${label}"`), `${label} is a toolbar button`);
+  }
+  assert.match(bar, /<ToolbarButton/, "the bar is built from the shared toolbar buttons");
+  assert.doesNotMatch(bar, /title=/, "no native title tooltips");
   assert.match(
     page,
     /interiorChannel=\{entry\.id === artboardFrame\?\.id \? interiorChannel : undefined\}/,
@@ -2237,4 +2246,16 @@ test("closing the inspector only lasts while the same thing stays selected", () 
     "a new target, or none, forgets that the inspector was closed",
   );
   assert.match(page, /const inspectorShown = inspectorTarget !== null && inspectorTarget !== inspectorClosedFor;/);
+});
+
+test("the bottom pill no longer carries a disabled delete", () => {
+  const page = canvasPage();
+  const pill = between(page, '<Toolbar label="Edit" floating className="canvas-pill">', "</Toolbar>");
+  assert.doesNotMatch(pill, /label="Delete selection"[\s\S]*disabled=\{readOnly \|\| selected\.length === 0\}/);
+});
+
+test("the keyboard deletes and duplicates the selected artboard element", () => {
+  const page = canvasPage();
+  assert.match(page, /interiorStructureRef\.current\("duplicate"\)/);
+  assert.match(page, /interiorStructureRef\.current\("remove"\)/);
 });

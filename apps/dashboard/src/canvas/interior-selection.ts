@@ -9,7 +9,9 @@ import {
   interiorInsertKindIsValid,
   interiorInsertPositionIsValid,
   interiorInsertReplyIsValid,
+  interiorStructureReplyIsValid,
   type InteriorInsertKind,
+  type InteriorStructureOp,
   type InteriorInsertPosition,
 } from "@artiflow/domain/interior-insert";
 import type { InteriorMoveFailure, InteriorMoveRequest } from "@artiflow/domain/interior-move";
@@ -129,6 +131,12 @@ export type InteriorBridgeReply =
     }
   | { readonly kind: "patched"; readonly requestId: string; readonly id: string; readonly inline: string }
   | {
+      readonly kind: "structured";
+      readonly requestId: string;
+      readonly op: InteriorStructureOp;
+      readonly nodeId: string;
+    }
+  | {
       readonly kind: "inserted";
       readonly requestId: string;
       readonly piece: InteriorInsertKind;
@@ -174,6 +182,7 @@ export type InteriorBridgeChannel = {
   readonly patch: (requestId: string, request: InteriorPatchRequest) => void;
   readonly patchAppearance: (requestId: string, id: string, style: InteriorStylePatch) => void;
   readonly insert: (requestId: string, request: InteriorInsertRequest) => void;
+  readonly structure: (requestId: string, op: InteriorStructureOp, nodeId: string) => void;
   readonly move: (requestId: string, request: InteriorMoveRequest) => void;
   readonly editText: (requestId: string, command: { readonly on: boolean; readonly id: string }) => void;
   readonly format: (requestId: string, format: InteriorTextFormat) => void;
@@ -245,25 +254,21 @@ export const interiorInsertedSelectionOf = ({
   };
 };
 
-export const interiorInsertToolbarOf = ({
-  box,
-  placement,
-  scale,
-}: {
-  readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-  readonly placement: InteriorPlacement;
-  readonly scale: number;
-}): InteriorTextToolbarGeometry => {
-  const unit = scale > 0 && Number.isFinite(scale) ? scale : 1;
-  const gap = INTERIOR_QUICK_BAR_GAP_SCREEN_PX / unit;
-  const quickBarAbove = box.y * unit >= INTERIOR_QUICK_BAR_ROOM_SCREEN_PX;
-  return {
-    left: placement.x + box.x,
-    top: quickBarAbove ? placement.y + box.y + box.height + gap : placement.y + box.y - gap,
-    anchor: quickBarAbove ? "below" : "above",
-    inverse: 1 / unit,
-  };
+export const interiorParentSelectionOf = (
+  snapshot: InteriorSnapshot | null,
+  selection: InteriorSelection,
+): InteriorSelection | null => {
+  const parentId = selection.hit.ancestors[selection.hit.ancestors.length - 1];
+  if (parentId === undefined) return null;
+  const parent = interiorSnapshotNodeAt(snapshot, parentId);
+  if (parent === null) return null;
+  const hit = { id: parent.id, ancestors: interiorAncestorsOf(parent.id), tag: parent.tag, box: parent.box };
+  if (interiorHitSelectsArtboard(hit)) return null;
+  return { frameId: selection.frameId, pageId: selection.pageId, hit };
 };
+
+export const interiorElementHasTextOf = (node: InteriorNode | null): boolean =>
+  node !== null && node.text.trim() !== "" && node.children.length === 0;
 
 export const interiorDocumentOf = (html: string, nonce: string): string =>
   html === ""
@@ -316,6 +321,10 @@ export const interiorBridgeReplyOf = (raw: unknown, context: InteriorReplyContex
       id: record.id as string,
       inline: record.inline as string,
     };
+  }
+  if (record.type === "artboard:structure:result") {
+    if (!interiorStructureReplyIsValid(record)) return null;
+    return { kind: "structured", requestId: record.requestId, op: record.op, nodeId: record.nodeId };
   }
   if (record.type === "artboard:insert:result") {
     if (!interiorInsertReplyIsValid(record)) return null;

@@ -7,6 +7,12 @@ export type InteriorInsertKind = (typeof INTERIOR_INSERT_KINDS)[number];
 
 export const INTERIOR_INSERT_POSITIONS = ["before", "after", "into"] as const;
 
+export const INTERIOR_STRUCTURE_OPS = ["duplicate", "remove"] as const;
+
+export type InteriorStructureOp = (typeof INTERIOR_STRUCTURE_OPS)[number];
+
+export const INTERIOR_STRUCTURE_LOCKED_TAGS = ["html", "head", "body"] as const;
+
 export type InteriorInsertPosition = (typeof INTERIOR_INSERT_POSITIONS)[number];
 
 export const INTERIOR_INSERT_WRAP_KINDS: readonly InteriorInsertKind[] = ["stack", "grid", "link"];
@@ -75,6 +81,21 @@ export type InteriorInsertCommand = {
   readonly position: InteriorInsertPosition;
 };
 
+export type InteriorStructureCommand = {
+  readonly type: "artboard:structure";
+  readonly requestId: string;
+  readonly op: InteriorStructureOp;
+  readonly nodeId: string;
+};
+
+export type InteriorStructureReply = {
+  readonly type: "artboard:structure:result";
+  readonly requestId: string;
+  readonly op: InteriorStructureOp;
+  readonly nodeId: string;
+  readonly digest: string;
+};
+
 export type InteriorInsertReply = {
   readonly type: "artboard:insert:result";
   readonly requestId: string;
@@ -132,6 +153,40 @@ export const interiorInsertReplyIsValid = (raw: unknown): raw is InteriorInsertR
   return validDigest(digest);
 };
 
+export const interiorStructureOpIsValid = (value: unknown): value is InteriorStructureOp =>
+  INTERIOR_STRUCTURE_OPS.includes(value as InteriorStructureOp);
+
+export const interiorStructureCommandOf = (raw: unknown): InteriorStructureCommand | null => {
+  if (!isRecord(raw)) return null;
+  const { requestId, op, nodeId } = raw;
+  if (!validRequestId(requestId)) return null;
+  if (!interiorStructureOpIsValid(op)) return null;
+  if (!validNodeId(nodeId)) return null;
+  return { type: "artboard:structure", requestId, op, nodeId };
+};
+
+export const interiorStructureReplyIsValid = (raw: unknown): raw is InteriorStructureReply => {
+  if (!isRecord(raw)) return false;
+  const { requestId, op, nodeId, digest } = raw;
+  if (raw.type !== "artboard:structure:result") return false;
+  if (!validRequestId(requestId)) return false;
+  if (!interiorStructureOpIsValid(op)) return false;
+  if (!validNodeId(nodeId)) return false;
+  return validDigest(digest);
+};
+
+export function encodeInteriorStructureCommand(
+  command: InteriorStructureCommand,
+  nonce: string,
+): Readonly<Record<string, unknown>> {
+  return {
+    channel: INTERIOR_INSERT_CHANNEL,
+    version: INTERIOR_INSERT_VERSION,
+    nonce,
+    ...command,
+  };
+}
+
 export function encodeInteriorInsertCommand(
   command: InteriorInsertCommand,
   nonce: string,
@@ -155,6 +210,8 @@ export function interiorInsertBridgeBody({ nonce }: InteriorInsertBridgeOptions)
   const PIECES = ${literal(INTERIOR_INSERT_PIECES)};
   const KINDS = ${literal(INTERIOR_INSERT_KINDS)};
   const POSITIONS = ${literal(INTERIOR_INSERT_POSITIONS)};
+  const STRUCTURE_OPS = ${literal(INTERIOR_STRUCTURE_OPS)};
+  const LOCKED_TAGS = ${literal(INTERIOR_STRUCTURE_LOCKED_TAGS)};
   const WRAP_KINDS = ${literal(INTERIOR_INSERT_WRAP_KINDS)};
   const MAX_DEPTH = ${literal(INTERIOR_INSERT_MAX_DEPTH)};
   const REQUEST_ID_LIMIT = ${literal(INTERIOR_INSERT_MAX_REQUEST_ID)};
@@ -298,6 +355,42 @@ export function interiorInsertBridgeBody({ nonce }: InteriorInsertBridgeOptions)
     parent.insertBefore(piece, reference);
     return idOf(piece);
   };
+  const restructure = (element, op) => {
+    const parent = element.parentElement || null;
+    if (!parent || parent === document.documentElement) return null;
+    if (LOCKED_TAGS.indexOf(String(element.tagName || "").toLowerCase()) >= 0) return null;
+    if (op === "duplicate") {
+      if (typeof element.cloneNode !== "function" || typeof parent.insertBefore !== "function") return null;
+      const copy = element.cloneNode(true);
+      parent.insertBefore(copy, element.nextElementSibling || null);
+      return idOf(copy);
+    }
+    if (typeof parent.removeChild !== "function") return null;
+    parent.removeChild(element);
+    return idOf(parent);
+  };
+  const structure = (data) => {
+    if (STRUCTURE_OPS.indexOf(data.op) < 0) {
+      post({ type: "artboard:error", requestId: data.requestId, reason: "unsupported" });
+      return;
+    }
+    const element = elementAt(data.nodeId);
+    if (!element) {
+      post({ type: "artboard:error", requestId: data.requestId, reason: "out-of-frame" });
+      return;
+    }
+    let nodeId = null;
+    try {
+      nodeId = restructure(element, data.op);
+    } catch (error) {
+      nodeId = null;
+    }
+    if (typeof nodeId !== "string" || !elementAt(nodeId)) {
+      post({ type: "artboard:error", requestId: data.requestId, reason: "unsupported" });
+      return;
+    }
+    post({ type: "artboard:structure:result", requestId: data.requestId, op: data.op, nodeId, digest: digest() });
+  };
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent) return;
     const data = event.data;
@@ -305,6 +398,10 @@ export function interiorInsertBridgeBody({ nonce }: InteriorInsertBridgeOptions)
     if (data.channel !== CHANNEL || data.version !== VERSION || data.nonce !== NONCE) return;
     if (typeof data.requestId !== "string" || data.requestId.length === 0) return;
     if (data.requestId.length > REQUEST_ID_LIMIT) return;
+    if (data.type === "artboard:structure") {
+      structure(data);
+      return;
+    }
     if (data.type !== "artboard:insert") return;
     if (KINDS.indexOf(data.kind) < 0 || POSITIONS.indexOf(data.position) < 0) {
       post({ type: "artboard:error", requestId: data.requestId, reason: "unsupported" });

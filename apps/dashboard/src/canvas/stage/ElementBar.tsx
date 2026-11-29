@@ -1,0 +1,95 @@
+import type { CSSProperties } from "react";
+
+import type { InteriorInsertKind, InteriorStructureOp } from "@artiflow/domain/interior-insert";
+
+import { DropdownMenu, DropdownMenuItem } from "@/components/ui/dropdown-menu.tsx";
+import { Icon } from "@/components/ui/icon.tsx";
+import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar.tsx";
+
+import { INTERIOR_INSERT_ACTIONS } from "../interior-selection.ts";
+
+export function ElementBar({
+  tag,
+  left,
+  top,
+  anchor,
+  inverse,
+  busy,
+  readOnly,
+  canSelectParent,
+  canEditText,
+  onSelectParent,
+  onEditText,
+  onInsert,
+  onStructure,
+}: {
+  tag: string;
+  left: number;
+  top: number;
+  anchor: "above" | "below";
+  inverse: number;
+  busy: boolean;
+  readOnly: boolean;
+  canSelectParent: boolean;
+  canEditText: boolean;
+  onSelectParent: () => void;
+  onEditText: () => void;
+  onInsert: (kind: InteriorInsertKind) => void;
+  onStructure: (op: InteriorStructureOp) => void;
+}) {
+  const blocked = readOnly ? "This design is read only" : busy ? "Working…" : undefined;
+  return (
+    <Toolbar
+      label={`Element actions for ${tag}`}
+      floating
+      className="canvas-element-bar"
+      data-anchor={anchor}
+      aria-busy={busy}
+      style={{ left, top, "--canvas-interior-inverse": String(inverse) } as CSSProperties}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      {canSelectParent ? <ToolbarButton label="Select parent" icon="parent" onClick={onSelectParent} /> : null}
+      {canEditText ? (
+        <ToolbarButton label="Edit text" icon="pencil" shortcut="Enter" disabledReason={blocked} onClick={onEditText} />
+      ) : null}
+      <DropdownMenu
+        label="Insert"
+        trigger={
+          <ToolbarButton
+            label="Insert"
+            icon="plus"
+            disabledReason={blocked}
+            trailing={<Icon name="chev" className="size-3" />}
+          />
+        }
+      >
+        {INTERIOR_INSERT_ACTIONS.map((action) => (
+          <DropdownMenuItem
+            key={action.id}
+            icon={action.icon}
+            disabled={blocked !== undefined}
+            onSelect={() => onInsert(action.id)}
+          >
+            {action.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenu>
+      <ToolbarSeparator />
+      <ToolbarButton
+        label="Duplicate"
+        icon="copy"
+        shortcut="⌘D"
+        disabledReason={blocked}
+        onClick={() => onStructure("duplicate")}
+      />
+      <ToolbarButton
+        label="Delete"
+        icon="trash"
+        tone="danger"
+        shortcut="Del"
+        disabledReason={blocked}
+        onClick={() => onStructure("remove")}
+      />
+    </Toolbar>
+  );
+}

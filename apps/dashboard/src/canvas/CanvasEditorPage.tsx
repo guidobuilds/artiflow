@@ -16,6 +16,7 @@ import { TextLink } from "@/components/ui/text-link.tsx";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
+import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar.tsx";
 import DeleteModal from "../DeleteModal.tsx";
 import { DesignSystemPanel } from "./design-system-panel.tsx";
 import { ArtboardCard } from "./artboard-frame.tsx";
@@ -34,11 +35,9 @@ import {
 } from "./artboard-interaction.ts";
 import ShareModal from "../ShareModal.tsx";
 import {
-  INTERIOR_QUICK_ACTIONS,
   interiorEditingIn,
   interiorHoverDue,
   interiorInsertRequestOf,
-  interiorInsertToolbarOf,
   interiorInsertedSelectionOf,
   interiorMoveRefusalOf,
   interiorMovedSelectionOf,
@@ -48,6 +47,8 @@ import {
   interiorRequestIdOf,
   interiorHitSelectsArtboard,
   interiorRequestKindOf,
+  interiorElementHasTextOf,
+  interiorParentSelectionOf,
   interiorSnapshotNodeAt,
   interiorTextSessionIdOf,
   interiorTextToolbarOf,
@@ -78,7 +79,11 @@ import {
   type InteriorAppearance,
 } from "@artiflow/domain/interior-appearance";
 import { interiorAppearanceRequestIdOf, interiorSnapshotNodeOf } from "./interior-appearance-panel.ts";
-import { interiorInsertPositionOf, type InteriorInsertKind } from "@artiflow/domain/interior-insert";
+import {
+  interiorInsertPositionOf,
+  type InteriorInsertKind,
+  type InteriorStructureOp,
+} from "@artiflow/domain/interior-insert";
 import {
   interiorDropPlacementOf,
   interiorMoveTargetOf,
@@ -90,7 +95,7 @@ import {
 } from "@artiflow/domain/interior-move";
 import type { InteriorTextFormat } from "@artiflow/domain/interior-text";
 import { InteriorLayers } from "./interior-layers.ts";
-import { InteriorInsertToolbar } from "./interior-insert-toolbar.tsx";
+import { ElementBar } from "./stage/ElementBar.tsx";
 import { InteriorProperties, interiorPropertiesNodeOf, type InteriorExportRequest } from "./interior-properties.ts";
 import { InteriorTextToolbar } from "./interior-text-toolbar.tsx";
 import { getArtifactDetail } from "../editor-api.ts";
@@ -354,6 +359,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const interiorChannel = useRef<InteriorBridgeChannel | null>(null);
   const interiorView = useRef<InteriorView>({ frameId: null, pageId: null });
   const interiorSeq = useRef(0);
+  const interiorStructureRef = useRef<(op: InteriorStructureOp) => void>(() => undefined);
   const interiorHoverId = useRef<string | null>(null);
   const interiorHoverAt = useRef<number | null>(null);
   const interiorPressPoint = useRef<InteriorPoint | null>(null);
@@ -595,6 +601,14 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
           setInteriorAction(null);
           setInteriorPatchRefusal(null);
         }
+        return;
+      }
+      if (reply.kind === "structured") {
+        if (interiorInsertIdRef.current !== reply.requestId) return;
+        interiorInsertIdRef.current = null;
+        interiorInsertNodeRef.current = reply.nodeId;
+        setInteriorInsertPending(false);
+        requestInteriorSnapshot();
         return;
       }
       if (reply.kind === "inserted") {
@@ -1035,7 +1049,17 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
         editScene(nudgeSelection(session.current?.state.scene ?? scene, selected, step));
         return;
       }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "d" && interiorSelection !== null) {
+        event.preventDefault();
+        interiorStructureRef.current("duplicate");
+        return;
+      }
       if (event.key === "Delete" || event.key === "Backspace") {
+        if (selected.length === 0 && interiorSelection !== null && !readOnly) {
+          event.preventDefault();
+          interiorStructureRef.current("remove");
+          return;
+        }
         if (selected.length === 0 || readOnly) return;
         event.preventDefault();
         editScene(withoutNodes(session.current?.state.scene ?? scene, selected));
@@ -1599,14 +1623,6 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
       ? interiorOverlayOf({ box: interiorFocusBox.hit.box, placement: placementOf(artboardFrame.id), scale })
       : null;
   const interiorUnit = scale > 0 && Number.isFinite(scale) ? scale : 1;
-  const interiorInsertGeometry =
-    interiorEditing && interiorFocusBox !== null && interiorSelectedBox !== null && artboardFrame !== null
-      ? interiorInsertToolbarOf({
-          box: interiorSelectedBox.hit.box,
-          placement: placementOf(artboardFrame.id),
-          scale,
-        })
-      : null;
   const applyInteriorInsert = (kind: InteriorInsertKind) => {
     const channel = interiorChannel.current;
     const view = interiorView.current;
@@ -1623,6 +1639,25 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     interiorInsertIdRef.current = requestId;
     setInteriorInsertPending(true);
     channel.insert(requestId, request);
+  };
+  const applyInteriorStructure = (op: InteriorStructureOp) => {
+    const channel = interiorChannel.current;
+    const view = interiorView.current;
+    if (readOnly || channel === null || view.frameId === null || interiorSelectedBox === null) return;
+    if (interiorHitSelectsArtboard(interiorSelectedBox.hit)) return;
+    interiorSeq.current += 1;
+    const requestId = interiorRequestIdOf("insert", interiorSeq.current);
+    interiorInsertIdRef.current = requestId;
+    setInteriorInsertPending(true);
+    channel.structure(requestId, op, interiorSelectedBox.hit.id);
+  };
+  interiorStructureRef.current = applyInteriorStructure;
+  const interiorParent =
+    interiorSelectedBox === null ? null : interiorParentSelectionOf(interiorSnapshot, interiorSelectedBox);
+  const selectInteriorParent = () => {
+    if (interiorParent === null) return;
+    setInteriorSelection(interiorParent);
+    setInteriorAction(null);
   };
   const textEditingHere = interiorText !== null && artboardFrame !== null && interiorText.frameId === artboardFrame.id;
   const textGeometry =
@@ -2001,35 +2036,23 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                             style={interiorRectStyle(handle.rect)}
                           />
                         ))}
-                        <div
-                          role="toolbar"
-                          aria-label={`Element actions for ${interiorSelectedBox.hit.tag}`}
-                          className="canvas-interior-quickbar"
-                          data-anchor={interiorGeometry.quickBar.anchor}
-                          style={{ left: interiorGeometry.quickBar.left, top: interiorGeometry.quickBar.top }}
-                          onPointerDown={(event) => event.stopPropagation()}
-                        >
-                          {INTERIOR_QUICK_ACTIONS.map((action) => (
-                            <button
-                              key={action.id}
-                              type="button"
-                              className="canvas-interior-action"
-                              aria-label={action.label}
-                              title={action.label}
-                              aria-pressed={interiorAction === action.id}
-                              onClick={() => setInteriorAction(action.id)}
-                            >
-                              <Icon name={action.icon} className="size-3.5" />
-                            </button>
-                          ))}
-                        </div>
-                        {interiorInsertGeometry === null ? null : (
-                          <InteriorInsertToolbar
-                            geometry={interiorInsertGeometry}
-                            busy={interiorInsertPending}
-                            onInsert={applyInteriorInsert}
-                          />
-                        )}
+                        <ElementBar
+                          tag={interiorSelectedBox.hit.tag}
+                          left={interiorGeometry.quickBar.left}
+                          top={interiorGeometry.quickBar.top}
+                          anchor={interiorGeometry.quickBar.anchor}
+                          inverse={1 / interiorUnit}
+                          busy={interiorInsertPending}
+                          readOnly={readOnly}
+                          canSelectParent={interiorParent !== null}
+                          canEditText={interiorElementHasTextOf(
+                            interiorSnapshotNodeAt(interiorSnapshot, interiorSelectedBox.hit.id),
+                          )}
+                          onSelectParent={selectInteriorParent}
+                          onEditText={() => beginTextEdit(interiorSelectedBox.hit)}
+                          onInsert={applyInteriorInsert}
+                          onStructure={applyInteriorStructure}
+                        />
                       </>
                     )}
                   </div>
@@ -2242,47 +2265,48 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
               </button>
             </div>
           )}
-          <div role="toolbar" aria-label="Edit" className="canvas-pill">
-            <IconAction
-              icon="text"
+          <Toolbar label="Edit" floating className="canvas-pill">
+            <ToolbarButton
               label="Add text"
-              disabled={readOnly || frame === null}
+              icon="text"
+              disabledReason={readOnly ? "This design is read only" : frame === null ? "Add a frame first" : undefined}
               onClick={() => add("text")}
             />
-            <IconAction
-              icon="rect"
+            <ToolbarButton
               label="Add rectangle"
-              disabled={readOnly || frame === null}
+              icon="rect"
+              disabledReason={readOnly ? "This design is read only" : frame === null ? "Add a frame first" : undefined}
               onClick={() => add("rect")}
             />
-            <span aria-hidden="true" className="canvas-pill-separator" />
             {selected.length > 1 ? (
               <>
+                <ToolbarSeparator />
                 <span aria-live="polite" className="canvas-pill-count">
                   {selected.length} selected
                 </span>
-                <IconAction
-                  icon="front"
+                <ToolbarButton
                   label="Bring selection to front"
-                  disabled={readOnly}
+                  icon="front"
+                  disabledReason={readOnly ? "This design is read only" : undefined}
                   onClick={bringSelectedToFront}
                 />
-                <IconAction
-                  icon="back"
+                <ToolbarButton
                   label="Send selection to back"
-                  disabled={readOnly}
+                  icon="back"
+                  disabledReason={readOnly ? "This design is read only" : undefined}
                   onClick={sendSelectedToBack}
+                />
+                <ToolbarButton
+                  label="Delete selection"
+                  icon="trash"
+                  tone="danger"
+                  shortcut="Del"
+                  disabledReason={readOnly ? "This design is read only" : undefined}
+                  onClick={removeSelected}
                 />
               </>
             ) : null}
-            <IconAction
-              icon="trash"
-              label="Delete selection"
-              className="canvas-pill-danger"
-              disabled={readOnly || selected.length === 0}
-              onClick={removeSelected}
-            />
-          </div>
+          </Toolbar>
           <div role="group" aria-label="Canvas zoom" className="canvas-zoom">
             <IconAction icon="min" label="Zoom out" onClick={() => zoomAt(viewport.w / 2, viewport.h / 2, 0.8)} />
             <output aria-label="Zoom level">{zoomLevel}%</output>
