@@ -653,10 +653,11 @@ snapshot, so the viewer and a public link serve the edits immediately. A draft w
 
 ## Scene tools
 
-A `canvas` or `deck` artifact renders a **scene**: versioned JSON of frames and nodes. A scene has two
-levels: **frames**, each with its own nodes, and the **canvas level**, the loose nodes that belong to no
-frame and paint on the board itself. The scene shape, node types and validation rules are on
-[Canvas](/docs/artifacts/canvas/).
+A `canvas` or `deck` artifact renders a **scene**: versioned JSON. A `deck` scene is frames with nodes,
+ordered as slides. A `canvas` scene in format 2 adds **pages**, and each artboard frame carries its own
+`html` and `mode` instead of pointing at another artifact, so the scene holds the whole Design. Both
+shapes keep the **canvas level**: the loose nodes that belong to no frame and paint on the page itself.
+The scene shape, limits and validation rules are on [Canvas](/docs/artifacts/canvas/).
 
 The scene arrives as artifact bytes — `artifact_write` or `artifact_commit` with `kind: "canvas"` or
 `kind: "deck"` and the scene JSON as its content — and the three tools below work on the current draft of
@@ -668,17 +669,28 @@ read with `invalid_scene`, the failing `path` and the engine's reason (`malforme
 
 ### `scene_outline` — the frame index
 
-Input `{ artifactId }`. Returns frames only, never the node bodies, plus the loose-node count:
+Input `{ artifactId }`. Returns the pages and frames with their bounds, never the node bodies or the HTML, plus the loose-node count:
 
 ```json
 {
   "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
   "revisionId": "0b7d9c31-2a4e-4d6f-8a19-3c5e7f2b1d84",
   "seq": 4,
-  "formatVersion": 1,
+  "formatVersion": 2,
   "frameCount": 1,
-  "looseNodeCount": 2,
-  "frames": [{ "id": "checkout", "name": "Checkout", "nodeCount": 2, "bbox": { "x": 0, "y": 0, "w": 375, "h": 812 } }]
+  "looseNodeCount": 0,
+  "pageCount": 1,
+  "pages": [{ "id": "flow", "name": "Booking flow", "frameCount": 1, "noteCount": 0 }],
+  "frames": [
+    {
+      "id": "pick-time",
+      "name": "Pick a time",
+      "nodeCount": 0,
+      "htmlBytes": 2528,
+      "bbox": { "x": 0, "y": 0, "w": 390, "h": 844 }
+    }
+  ],
+  "guides": null
 }
 ```
 

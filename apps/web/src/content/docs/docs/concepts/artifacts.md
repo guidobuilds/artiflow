@@ -25,11 +25,12 @@ stable id, and an ordered list of **revisions**.
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `html` (default) | A **Page**: one self-contained page. Inline CSS and JavaScript run inside a sandboxed frame; comments anchor to an element or a point.                                    |
 | `markdown`       | UTF-8 text rendered by the viewer, editable in the dashboard, line-editable and commentable over MCP as well.                                                             |
-| `canvas`         | A **Design**: a versioned JSON scene of frames and nodes, opened in its own canvas space and editable in the dashboard. See [Canvas](/docs/artifacts/canvas/).            |
+| `canvas`         | A **Design**: one self-contained scene of pages and artboards, each artboard carrying its own HTML, opened in its own canvas space and edited element by element in the dashboard. See [Canvas](/docs/artifacts/canvas/). |
 | `deck`           | The same scene format, with slides in order and a presentation view. See [Deck](/docs/artifacts/deck/).                                                                   |
 
 A Page and a Design are the two creation outputs: the request or the person chooses one, and both
-open through the same viewer route. Canvas and deck comments anchor to a node. See
+open through the same viewer route. A deck's comments anchor to a node; a Design's anchor to an artboard,
+and anchoring to an element inside one is not available yet. See
 [Canvas](/docs/artifacts/canvas/) and [Deck](/docs/artifacts/deck/).
 
 ## Limits
