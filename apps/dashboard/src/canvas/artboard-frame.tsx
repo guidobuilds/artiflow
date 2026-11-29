@@ -4,7 +4,6 @@ import { encodeInteriorAppearanceCommand, type InteriorStylePatch } from "@artif
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
 import { encodeInteriorInsertCommand, encodeInteriorStructureCommand } from "@artiflow/domain/interior-insert";
 import type { SceneFrame } from "@artiflow/domain/scene";
-import { sceneViewHref } from "@artiflow/domain/scene-link";
 
 import { dismissTopLayer } from "@/components/ui/dismiss-stack.ts";
 
@@ -29,7 +28,6 @@ export function ArtboardCard({
   textEditing,
   interiorChannel,
   onInteriorReply,
-  onInteractionToggle,
 }: {
   designId: string;
   frame: SceneFrame;
@@ -38,7 +36,6 @@ export function ArtboardCard({
   textEditing: boolean;
   interiorChannel?: RefObject<InteriorBridgeChannel | null>;
   onInteriorReply?: (reply: InteriorBridgeReply) => void;
-  onInteractionToggle: () => void;
 }) {
   const key = artboardPreviewKeyOf(designId, frame, seq);
   const [preview, setPreview] = useState<ArtboardPreviewState>(ARTBOARD_PREVIEW_LOADING);
@@ -156,7 +153,6 @@ export function ArtboardCard({
     };
   }, [interiorChannel, session, source]);
   if (frame.source === undefined) return null;
-  const viewerPath = `/artifact/${encodeURIComponent(designId)}`;
   const live = interactive && preview.status === "ready";
   return (
     <div
@@ -188,34 +184,6 @@ export function ArtboardCard({
             : "This artboard could not be rendered here; open it with Focus or Play."}
         </p>
       )}
-      <div className="canvas-artboard-links" onPointerDown={(event) => event.stopPropagation()}>
-        <button
-          type="button"
-          className="canvas-artboard-link canvas-artboard-interact"
-          aria-pressed={live}
-          disabled={preview.status !== "ready"}
-          title={
-            live
-              ? "Back to editing: the artboard stops receiving clicks and keys."
-              : "Interact: clicks and keys reach the artboard HTML instead of the canvas."
-          }
-          onClick={onInteractionToggle}
-        >
-          {live ? "Back to editing" : "Interact"}
-        </button>
-        <a
-          className="canvas-artboard-link"
-          href={sceneViewHref(viewerPath, { view: "focus", frameId: frame.id, width: 390, page: null })}
-        >
-          Focus
-        </a>
-        <a
-          className="canvas-artboard-link"
-          href={sceneViewHref(viewerPath, { view: "play", frameId: frame.id, width: 390, page: null })}
-        >
-          Play
-        </a>
-      </div>
     </div>
   );
 }

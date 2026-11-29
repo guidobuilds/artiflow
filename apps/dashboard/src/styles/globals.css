@@ -2332,88 +2332,99 @@ mark.viewer-comment-mark-resolved {
   font-size: 11px;
   text-align: center;
 }
-.canvas-artboard-links {
+.canvas-artboard-header {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
+  bottom: 100%;
+  left: 0;
+  z-index: 3;
   display: flex;
-  gap: 4px;
-  margin: 0;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding-bottom: 4px;
+  transform-origin: 0 100%;
+  transform: scale(var(--canvas-interior-inverse));
   pointer-events: auto;
 }
-.canvas-artboard-link {
-  border: 1px solid #333333;
-  border-radius: 6px;
-  background: #1b1b1b;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
-  color: #f4f4f2;
-  font:
-    500 11px/1 system-ui,
-    sans-serif;
-  padding: 5px 8px;
-  text-decoration: none;
-}
-.canvas-artboard-link:hover {
-  background: #262626;
-}
-.canvas-artboard-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.canvas-artboard-interact {
-  cursor: pointer;
-  font: inherit;
-}
-.canvas-artboard-interact:disabled {
+.canvas-artboard-name {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--fg-subtle);
+  font-size: 12px;
+  font-weight: 500;
   cursor: default;
-  opacity: 0.6;
 }
-.canvas-artboard[data-interactive="true"] .canvas-artboard-interact {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-fg);
+.canvas-artboard-header[data-selected="true"] .canvas-artboard-name {
+  color: var(--accent);
+}
+.canvas-artboard-actions {
+  flex-shrink: 0;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-floating);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 120ms var(--ease),
+    visibility 0s linear 120ms;
+}
+.canvas-frame:hover .canvas-artboard-actions,
+.canvas-artboard-header[data-shown="true"] .canvas-artboard-actions,
+.canvas-artboard-actions:focus-within,
+.canvas-artboard-actions:has([data-state="open"]) {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 120ms var(--ease);
 }
 .canvas-artboard-exit {
   position: absolute;
-  bottom: 68px;
+  top: 12px;
   left: 50%;
   z-index: 10;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   max-width: calc(100% - 32px);
-  padding: 6px 6px 6px 12px;
-  border: 1px solid var(--line-strong);
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--accent);
   border-radius: 12px;
   background: var(--bg-raised);
   box-shadow: var(--shadow-floating);
   transform: translateX(-50%);
+  animation: pop-in 150ms var(--ease);
+}
+.canvas-artboard-exit-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent);
 }
 .canvas-artboard-exit-label {
   margin: 0;
   overflow: hidden;
   color: var(--fg-muted);
-  font:
-    500 11.5px/1.3 system-ui,
-    sans-serif;
+  font-size: 12.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.canvas-artboard-exit-label strong {
+  color: var(--fg);
+  font-weight: 600;
+}
 .canvas-artboard-exit-action {
-  flex: none;
-  padding: 5px 10px;
-  border: 1px solid var(--accent);
-  border-radius: 8px;
   background: var(--accent);
   color: var(--accent-fg);
-  cursor: pointer;
-  font:
-    600 11.5px/1 system-ui,
-    sans-serif;
 }
-.canvas-artboard-exit-action:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.canvas-artboard-exit-action:hover {
+  background: var(--accent);
+  color: var(--accent-fg);
+  filter: brightness(1.08);
 }
 .canvas-artboard-update {
   display: flex;

@@ -16,6 +16,8 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
+import { canvasEditorSource } from "./helpers/canvas-source.ts";
+
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -108,11 +110,14 @@ test("the preview takes the width and height of its own frame", () => {
   assert.match(card, /height: frame\.h/);
 });
 
-test("the artboard still offers Focus and Play links", () => {
-  const card = cardSource();
-  assert.match(card, /view: "focus"/);
-  assert.match(card, /view: "play"/);
-  assert.match(card, /sceneViewHref\(viewerPath/);
+test("the artboard header offers Focus and Play links", () => {
+  const page = canvasEditorSource();
+  assert.match(page, /view: "focus"/);
+  assert.match(page, /view: "play"/);
+  assert.match(page, /sceneViewHref\(viewerPath/);
+  const header = source("../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx");
+  assert.match(header, /<HeaderLink label="Focus"/);
+  assert.match(header, /<HeaderLink label="Play"/);
 });
 
 test("the card lays no bar over the artboard HTML", () => {
@@ -121,11 +126,12 @@ test("the card lays no bar over the artboard HTML", () => {
   assert.equal(card.includes("canvas-artboard-hint"), false);
   const css = source("../apps/dashboard/src/styles/globals.css");
   assert.equal(css.includes(".canvas-artboard-info"), false);
-  const start = css.indexOf(".canvas-artboard-links {");
-  assert.ok(start >= 0, "the canvas styles the artboard links");
+  assert.equal(card.includes("canvas-artboard-links"), false, "no links inside the artboard");
+  const start = css.indexOf(".canvas-artboard-header {");
+  assert.ok(start >= 0, "the canvas styles the artboard header");
   const block = css.slice(start, css.indexOf("}", start));
-  assert.match(block, /position: absolute/);
-  assert.equal(block.includes("left: 0"), false);
+  assert.match(block, /bottom: 100%/, "the header sits above the artboard");
+  assert.match(block, /transform: scale\(var\(--canvas-interior-inverse\)\)/, "it keeps its screen size at any zoom");
 });
 
 test("the canvas preview cannot take the pointer of the canvas", () => {
