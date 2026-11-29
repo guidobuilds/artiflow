@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { InteriorLayers, interiorLayersMarkup } from "../apps/dashboard/src/interior-layers.ts";
@@ -110,6 +111,16 @@ test("the section is a smoke render of the panel placeholder when there is no sn
   assert.equal(placeholders.length, 1);
   assert.equal(textOf(placeholders[0] as Element), "Element layers unavailable");
   assert.equal(collect(element, (entry) => entry.type === "ul").length, 0);
+});
+
+test("the layers section owns a class the selection overlay does not position", () => {
+  const { element } = markup(interiorTreeViewOf({ snapshot: null }));
+  const section = collect(element, (entry) => entry.type === "section")[0];
+  assert.equal(section?.props["className"], "canvas-element-layers");
+  const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  const rules = css.match(/^\.canvas-interior \{/gm) ?? [];
+  assert.equal(rules.length, 1, "only the selection overlay defines .canvas-interior");
+  assert.match(css, /^\.canvas-element-layers \{\s*display: grid;/m);
 });
 
 test("rows carry the role, the link marker and the tooltip of their node", () => {

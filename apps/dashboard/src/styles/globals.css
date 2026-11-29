@@ -2010,7 +2010,7 @@
   color: var(--fg-subtle);
   font-size: 11px;
 }
-.canvas-interior {
+.canvas-element-layers {
   display: grid;
   gap: 4px;
   padding-top: 8px;

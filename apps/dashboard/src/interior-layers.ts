@@ -164,7 +164,7 @@ export const interiorLayersMarkup = (props: InteriorLayersMarkupProps): ReactEle
   return createElement(
     "section",
     {
-      className: "canvas-interior",
+      className: "canvas-element-layers",
       "aria-label": "Element layers",
       "data-interior-available": view.available ? "true" : "false",
       "data-interior-truncation": view.truncation.join(" "),
