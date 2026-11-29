@@ -54,8 +54,11 @@ const collapseWhitespace = (text: string): string => text.replace(/\s+/g, " ").t
 export const interiorTreeCountOf = (node: InteriorNode): number =>
   1 + node.children.reduce((total, child) => total + interiorTreeCountOf(child), 0);
 
-export const interiorTreeLabelOf = (node: Pick<InteriorNode, "tag" | "text">): string => {
+export const interiorTreeLabelOf = (
+  node: Pick<InteriorNode, "tag" | "text"> & { readonly children?: readonly unknown[] },
+): string => {
   const text = collapseWhitespace(node.text);
+  if ((node.children?.length ?? 0) > 0) return `<${node.tag}>`;
   return text === "" ? `<${node.tag}>` : text;
 };
 

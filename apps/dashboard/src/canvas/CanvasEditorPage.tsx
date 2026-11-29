@@ -96,6 +96,7 @@ import {
 import type { InteriorTextFormat } from "@artiflow/domain/interior-text";
 import { sceneViewHref } from "@artiflow/domain/scene-link";
 import { InteriorLayers } from "./interior-layers.ts";
+import { PagesPanel } from "./chrome/PagesPanel.tsx";
 import { ArtboardHeader } from "./stage/ArtboardHeader.tsx";
 import { ElementBar } from "./stage/ElementBar.tsx";
 import { InteriorProperties, interiorPropertiesNodeOf, type InteriorExportRequest } from "./interior-properties.ts";
@@ -309,8 +310,6 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   const [fitted, setFitted] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
-  const [pageActionsOpen, setPageActionsOpen] = useState(false);
-  const [canvasActionsOpen, setCanvasActionsOpen] = useState(false);
   const [interaction, setInteraction] = useState<ArtboardInteraction | null>(null);
   const [interiorSnapshot, setInteriorSnapshot] = useState<InteriorSnapshot | null>(null);
   const interiorSnapshotRef = useRef<InteriorSnapshot | null>(null);
@@ -853,7 +852,6 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
 
   const showPage = (id: string) => {
     setActivePage(id);
-    setPageActionsOpen(false);
     setSelected([]);
     const target = scene.frames.find((entry) => (entry.page ?? pages[0]?.id) === id);
     setActiveFrame(target?.id ?? null);
@@ -865,30 +863,32 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     if (next === scene) return;
     editScene(next);
     setActivePage(id);
-    setPageActionsOpen(false);
   };
 
-  const renamePage = (name: string) => {
-    if (page === null) return;
-    const next = renameScenePage(scene, page.id, name);
+  const renamePage = (id: string, name: string) => {
+    const next = renameScenePage(scene, id, name);
     if (next !== scene) editScene(next);
   };
 
-  const movePage = (delta: number) => {
-    if (page === null) return;
-    const index = pages.findIndex((entry) => entry.id === page.id);
-    const next = reorderScenePage(scene, page.id, index + delta);
+  const movePage = (id: string, delta: number) => {
+    const index = pages.findIndex((entry) => entry.id === id);
+    const next = reorderScenePage(scene, id, index + delta);
     if (next !== scene) editScene(next);
   };
 
-  const dropPage = () => {
-    if (page === null) return;
-    const next = removeScenePage(scene, page.id);
+  const dropPage = (id: string) => {
+    const next = removeScenePage(scene, id);
     if (next === scene) return;
     editScene(next);
-    setActivePage(null);
-    setPageActionsOpen(false);
+    if (id === page?.id) setActivePage(null);
   };
+
+  const pageRemoveBlocked = (id: string): string | null =>
+    canRemoveScenePage(scene, id)
+      ? null
+      : pages.length <= 1
+        ? "A design keeps at least one page."
+        : "Move or delete what is on this page first.";
 
   const assignSelectionToPage = (id: string) => {
     let next = scene;
@@ -1121,8 +1121,6 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     setSelected([]);
     setArtboardSelected(null);
   }, [endTextEdit]);
-  useDismissLayer(canvasActionsOpen, () => setCanvasActionsOpen(false), DISMISS_LEVEL.popover);
-  useDismissLayer(pageActionsOpen, () => setPageActionsOpen(false), DISMISS_LEVEL.popover);
   useDismissLayer(helpOpen, () => setHelpOpen(false), DISMISS_LEVEL.panel);
   useDismissLayer(systemOpen, () => setSystemOpen(false), DISMISS_LEVEL.panel);
   useDismissLayer(interiorAction !== null, () => setInteriorAction(null), DISMISS_LEVEL.panel);
@@ -1662,6 +1660,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     showFrame(frameId);
     setInteraction((current) => interactionToggle(current, { frameId, pageId: artboardView.pageId }));
   };
+  const interiorLayersShown = interiorKey !== null && interiorSnapshot !== null;
   const viewerPath = `/artifact/${encodeURIComponent(initial.artifactId)}`;
   const interiorParent =
     interiorSelectedBox === null ? null : interiorParentSelectionOf(interiorSnapshot, interiorSelectedBox);
@@ -2110,190 +2109,59 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
               style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
             />
           )}
-          <nav aria-label="Design pages" className="canvas-pages-panel">
-            <div className="canvas-pages-head">
-              <h2 className="canvas-pages-title">Pages</h2>
-              <span aria-hidden="true" className="canvas-pages-count">
-                {pages.length}
-              </span>
-              <IconAction icon="plus" label="New page" disabled={readOnly} onClick={createPage} />
-            </div>
-            {pages.length === 0 ? (
-              <div className="canvas-pages-empty">
-                <p>One canvas, no pages yet. Pages keep a large design organized.</p>
-                <button type="button" className="canvas-page-action" disabled={readOnly} onClick={createPage}>
-                  Organize in pages
-                </button>
-              </div>
-            ) : (
-              <ol className="canvas-pages-list">
-                {pages.map((entry, index) => {
-                  const current = entry.id === page?.id;
-                  return (
-                    <li key={entry.id}>
-                      <div className="canvas-page-line" data-active={current ? "true" : undefined}>
-                        <button
-                          type="button"
-                          className="canvas-page-row"
-                          aria-current={current ? "true" : undefined}
-                          title={entry.name}
-                          onClick={() => showPage(entry.id)}
-                        >
-                          <span className="canvas-page-name">{entry.name}</span>
-                          <span className="canvas-page-count">{pageItemCount(entry.id)}</span>
-                        </button>
-                        {current ? (
-                          <button
-                            type="button"
-                            className="canvas-page-more"
-                            aria-label="Page actions"
-                            aria-expanded={pageActionsOpen}
-                            aria-controls={`page-actions-${entry.id}`}
-                            onClick={() => setPageActionsOpen((open) => !open)}
-                          >
-                            <Icon name="more" className="size-3.5" />
-                          </button>
-                        ) : null}
-                      </div>
-                      {current && pageActionsOpen ? (
-                        <div
-                          id={`page-actions-${entry.id}`}
-                          role="group"
-                          aria-label="Page actions"
-                          className="canvas-page-actions"
-                        >
-                          <label className="canvas-page-field">
-                            Page name
-                            <input
-                              value={entry.name}
-                              aria-label="Page name"
-                              disabled={readOnly}
-                              onChange={(event) => renamePage(event.target.value)}
-                            />
-                          </label>
-                          <div className="canvas-page-actions-row">
-                            <IconAction
-                              icon="chev"
-                              className="canvas-page-step canvas-page-up"
-                              label="Move page up"
-                              disabled={readOnly || index === 0}
-                              onClick={() => movePage(-1)}
-                            />
-                            <IconAction
-                              icon="chev"
-                              className="canvas-page-step"
-                              label="Move page down"
-                              disabled={readOnly || index === pages.length - 1}
-                              onClick={() => movePage(1)}
-                            />
-                            <IconAction
-                              icon="trash"
-                              className="canvas-page-step canvas-page-remove"
-                              label="Remove page"
-                              disabled={readOnly || !canRemoveScenePage(scene, entry.id)}
-                              onClick={dropPage}
-                            />
-                          </div>
-                        </div>
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
-            <button
-              type="button"
-              className="canvas-panel-toggle"
-              aria-expanded={canvasActionsOpen}
-              aria-controls="canvas-actions"
-              onClick={() => setCanvasActionsOpen((open) => !open)}
-            >
-              <Icon name="more" className="size-3.5" />
-              <span className="canvas-panel-toggle-label">Canvas actions</span>
-              <Icon name="chev" className="canvas-panel-chev size-3.5" />
-            </button>
-            {canvasActionsOpen ? (
-              <div id="canvas-actions" role="group" aria-label="Canvas actions" className="canvas-panel-secondary">
-                <p className="canvas-panel-heading">Selection</p>
-                <div className="canvas-selection-row">
-                  <IconAction
-                    icon="lock"
-                    label={frame !== null && frameIsLocked(frame) ? "Unlock artboard" : "Lock artboard"}
-                    aria-pressed={frame !== null && frameIsLocked(frame)}
-                    className={frame !== null && frameIsLocked(frame) ? "canvas-lock-on" : undefined}
-                    disabled={readOnly || frame === null}
-                    onClick={toggleFrameLock}
-                  />
-                  <span className="canvas-selection-name">{frame?.name ?? "No artboard"}</span>
-                </div>
-                <label className="canvas-page-field">
-                  Move to
-                  <select
-                    aria-label="Move selection to page"
-                    value={frame?.page ?? page?.id ?? ""}
-                    disabled={readOnly || pages.length === 0}
-                    onChange={(event) => assignSelectionToPage(event.target.value)}
-                  >
-                    {pages.map((entry) => (
-                      <option key={entry.id} value={entry.id}>
-                        {entry.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p className="canvas-panel-heading">Layers</p>
-                {frame === null ? null : (
-                  <div role="group" aria-label="Layers" className="canvas-layers-list">
-                    {layerRowList.length === 0 ? (
-                      <p className="canvas-layers-empty">This artboard has no nodes yet.</p>
-                    ) : (
-                      layerRowList.map(layerRow)
-                    )}
-                  </div>
-                )}
-                {looseRowList.length === 0 ? null : (
-                  <div role="group" aria-label="Canvas layers" className="canvas-layers-list canvas-layers-loose">
-                    <p className="canvas-layers-heading">Canvas</p>
-                    {looseRowList.map(layerRow)}
-                  </div>
-                )}
-                <p className="canvas-layers-hint">Drag to reorder · Alt+↑/↓ moves the selection</p>
-                {interiorMoveRefusal === null ? null : (
-                  <p role="status" className="canvas-interior-notice">
-                    {interiorMoveRefusal}
-                  </p>
-                )}
-                {interiorKey === null ? null : (
-                  <InteriorLayers
-                    key={interiorKey}
-                    snapshot={interiorSnapshot}
-                    selectedNodeId={interiorSelection === null ? null : interiorSelection.hit.id}
-                    onMoveNode={requestInteriorMove}
-                    onMoveRefusal={(failure: InteriorMoveFailure) =>
-                      setInteriorMoveRefusal(interiorMoveRefusalOf(failure))
-                    }
-                    onSelectNode={(id) => {
-                      const ancestorHit = interiorSelection?.hit ?? null;
-                      const base =
-                        ancestorHit !== null && ancestorHit.id === id
-                          ? ancestorHit
-                          : ({
-                              id,
-                              ancestors: [],
-                              tag: "",
-                              box: { x: 0, y: 0, w: 0, h: 0 },
-                            } as unknown as InteriorHitTest);
-                      setInteriorSelection({
-                        frameId: artboardView.frameId ?? "",
-                        pageId: artboardView.pageId,
-                        hit: base,
-                      });
-                    }}
-                  />
-                )}
-              </div>
-            ) : null}
-          </nav>
+          <PagesPanel
+            pages={pages}
+            currentId={page?.id ?? null}
+            readOnly={readOnly}
+            itemCount={pageItemCount}
+            removeBlocked={pageRemoveBlocked}
+            onShow={showPage}
+            onCreate={createPage}
+            onRename={renamePage}
+            onMove={movePage}
+            onRemove={dropPage}
+            layers={
+              layerRowList.length === 0 && looseRowList.length === 0 && interiorLayersShown === false ? null : (
+                <>
+                  {layerRowList.length === 0 ? null : (
+                    <div role="group" aria-label="Artboard layers" className="canvas-layers-list">
+                      {layerRowList.map(layerRow)}
+                    </div>
+                  )}
+                  {looseRowList.length === 0 ? null : (
+                    <div role="group" aria-label="Canvas layers" className="canvas-layers-list canvas-layers-loose">
+                      <p className="canvas-layers-heading">Canvas</p>
+                      {looseRowList.map(layerRow)}
+                    </div>
+                  )}
+                  {interiorMoveRefusal === null ? null : (
+                    <p role="status" className="canvas-interior-notice">
+                      {interiorMoveRefusal}
+                    </p>
+                  )}
+                  {!interiorLayersShown ? null : (
+                    <InteriorLayers
+                      key={interiorKey}
+                      snapshot={interiorSnapshot}
+                      selectedNodeId={interiorSelection === null ? null : interiorSelection.hit.id}
+                      onMoveNode={requestInteriorMove}
+                      onMoveRefusal={(failure: InteriorMoveFailure) =>
+                        setInteriorMoveRefusal(interiorMoveRefusalOf(failure))
+                      }
+                      onSelectNode={(id) => {
+                        const selection = interiorInsertedSelectionOf({
+                          snapshot: interiorSnapshot,
+                          nodeId: id,
+                          view: interiorView.current,
+                        });
+                        if (selection !== null) setInteriorSelection(selection);
+                      }}
+                    />
+                  )}
+                </>
+              )
+            }
+          />
           {interactiveArtboard === null ? null : (
             <div className="canvas-artboard-exit" role="status" data-artboard-exit={interactiveArtboard.id}>
               <span aria-hidden="true" className="canvas-artboard-exit-dot" />
