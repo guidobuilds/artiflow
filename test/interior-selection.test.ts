@@ -1,0 +1,240 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { interiorBridgeBody as domainBridgeBody } from "../packages/domain/src/interior-bridge.ts";
+import { INTERIOR_CHANNEL, INTERIOR_VERSION, type InteriorHitTest } from "../packages/domain/src/interior-protocol.ts";
+import { interiorBridgeBody as apiBridgeBody } from "../apps/api/src/viewer/interior-bridge-script.ts";
+import {
+  INTERIOR_COMING_SOON,
+  INTERIOR_HOVER_INTERVAL_MS,
+  INTERIOR_QUICK_ACTIONS,
+  interiorBridgeReplyOf,
+  interiorDocumentOf,
+  interiorEditingIn,
+  interiorHoverDue,
+  interiorOverlayOf,
+  interiorPanelTargetOf,
+  interiorPointOf,
+  interiorRequestIdOf,
+  interiorRequestKindOf,
+  interiorSelectionHeldOn,
+  type InteriorSelection,
+} from "../apps/dashboard/src/interior-selection.ts";
+
+const nonce = "nonce-selection";
+
+const hitOf = (box: { x: number; y: number; width: number; height: number }): InteriorHitTest => ({
+  id: "0/1/2",
+  ancestors: ["0", "0/1"],
+  tag: "h1",
+  box,
+});
+
+const envelope = (message: Record<string, unknown>) => ({
+  channel: INTERIOR_CHANNEL,
+  version: INTERIOR_VERSION,
+  nonce,
+  ...message,
+});
+
+test("the dashboard bridge body is the same script the frame policy was written against", () => {
+  assert.equal(domainBridgeBody({ nonce }), apiBridgeBody({ nonce }));
+});
+
+test("the iframe document keeps the picked page and adds the interior bridge", () => {
+  const document = interiorDocumentOf("<html><body>hi</body></html>", nonce);
+  assert.ok(document.startsWith("<html><body>hi</body></html>"));
+  assert.match(document, /data-artiflow-interior="artiflow-comments"/);
+  assert.ok(document.includes(nonce));
+  assert.match(document, /artboard:hit-test/);
+});
+
+test("an artboard with no source adds no bridge", () => {
+  assert.equal(interiorDocumentOf("", nonce), "");
+});
+
+test("a pointer over the artboard maps to frame coordinates through the surface zoom", () => {
+  const rect = { left: 100, top: 50, width: 195, height: 320 };
+  assert.deepEqual(interiorPointOf(rect, { clientX: 100, clientY: 50 }, { w: 390, h: 640 }), { x: 0, y: 0 });
+  assert.deepEqual(interiorPointOf(rect, { clientX: 197.5, clientY: 210 }, { w: 390, h: 640 }), { x: 195, y: 320 });
+});
+
+test("a pointer outside the artboard frame has no hit point", () => {
+  const rect = { left: 100, top: 50, width: 195, height: 320 };
+  assert.equal(interiorPointOf(rect, { clientX: 99, clientY: 60 }, { w: 390, h: 640 }), null);
+  assert.equal(interiorPointOf(rect, { clientX: 150, clientY: 371 }, { w: 390, h: 640 }), null);
+  assert.equal(
+    interiorPointOf({ left: 0, top: 0, width: 0, height: 0 }, { clientX: 0, clientY: 0 }, { w: 390, h: 640 }),
+    null,
+  );
+  assert.equal(interiorPointOf(rect, { clientX: 150, clientY: 150 }, { w: 0, h: 0 }), null);
+});
+
+test("hover hit-tests are throttled to the interval", () => {
+  assert.equal(interiorHoverDue(null, 1_000), true);
+  assert.equal(interiorHoverDue(1_000, 1_000 + INTERIOR_HOVER_INTERVAL_MS - 1), false);
+  assert.equal(interiorHoverDue(1_000, 1_000 + INTERIOR_HOVER_INTERVAL_MS), true);
+  assert.equal(interiorHoverDue(Number.NaN, 1_000), true);
+});
+
+test("request ids carry the intent and stay under the protocol limit", () => {
+  assert.equal(interiorRequestIdOf("hover", 3), "hover:3");
+  assert.equal(interiorRequestIdOf("select", 0), "select:0");
+  assert.ok(interiorRequestIdOf("hover", 1_000_000).length <= 128);
+  assert.equal(interiorRequestKindOf("hover:3"), "hover");
+  assert.equal(interiorRequestKindOf("select:0"), "select");
+  assert.equal(interiorRequestKindOf("3"), null);
+  assert.equal(interiorRequestKindOf("snapshot:1"), null);
+});
+
+test("a hit reply from the artboard bridge is accepted only for this nonce and frame", () => {
+  const frame = {};
+  const context = { nonce, source: frame, frame };
+  const reply = envelope({
+    type: "artboard:hit-test:result",
+    requestId: "hover:1",
+    hit: hitOf({ x: 1, y: 2, width: 3, height: 4 }),
+  });
+  assert.deepEqual(interiorBridgeReplyOf(reply, context), {
+    kind: "hit",
+    requestId: "hover:1",
+    hit: hitOf({ x: 1, y: 2, width: 3, height: 4 }),
+  });
+  assert.equal(interiorBridgeReplyOf(reply, { ...context, nonce: "other" }), null);
+  assert.equal(interiorBridgeReplyOf(reply, { ...context, source: {} }), null);
+  assert.equal(interiorBridgeReplyOf({ ...reply, channel: "elsewhere" }, context), null);
+  assert.equal(interiorBridgeReplyOf({ ...reply, version: 1 }, context), null);
+});
+
+test("the bridge ready message is recognised and empty hits come back as null", () => {
+  const frame = {};
+  const context = { nonce, source: frame, frame };
+  assert.deepEqual(interiorBridgeReplyOf(envelope({ type: "artboard:ready", requestId: "artboard:ready" }), context), {
+    kind: "ready",
+  });
+  assert.deepEqual(
+    interiorBridgeReplyOf(envelope({ type: "artboard:hit-test:result", requestId: "select:2", hit: null }), context),
+    { kind: "hit", requestId: "select:2", hit: null },
+  );
+});
+
+test("a malformed or unexpected reply never reaches the canvas state", () => {
+  const frame = {};
+  const context = { nonce, source: frame, frame };
+  const negative = envelope({
+    type: "artboard:hit-test:result",
+    requestId: "hover:1",
+    hit: { id: "0/1", ancestors: ["0"], tag: "h1", box: { x: 0, y: 0, width: -2, height: 4 } },
+  });
+  assert.equal(interiorBridgeReplyOf(negative, context), null);
+  const unknown = envelope({ type: "artboard:snapshot:result", requestId: "hover:1", snapshot: {} });
+  assert.equal(interiorBridgeReplyOf(unknown, context), null);
+  assert.equal(interiorBridgeReplyOf("hit", context), null);
+  assert.equal(interiorBridgeReplyOf(null, context), null);
+  const error = envelope({ type: "artboard:error", requestId: "hover:1", reason: "unsupported" });
+  assert.equal(interiorBridgeReplyOf(error, context), null);
+});
+
+test("the outline and the corner handles land on the element box in canvas coordinates", () => {
+  const overlay = interiorOverlayOf({
+    box: { x: 10, y: 30, width: 100, height: 40 },
+    placement: { x: 200, y: 400 },
+    scale: 2,
+  });
+  assert.deepEqual(overlay.outline, { x: 210, y: 430, width: 100, height: 40 });
+  assert.deepEqual(
+    overlay.handles.map((handle) => [handle.corner, handle.rect.width]),
+    [
+      ["nw", 3.5],
+      ["ne", 3.5],
+      ["sw", 3.5],
+      ["se", 3.5],
+    ],
+  );
+  const corners = overlay.handles.map((handle) => [handle.rect.x, handle.rect.y]);
+  assert.deepEqual(corners, [
+    [208.25, 428.25],
+    [308.25, 428.25],
+    [208.25, 468.25],
+    [308.25, 468.25],
+  ]);
+});
+
+test("the quick bar sits above the element and drops below when the frame top is close", () => {
+  const above = interiorOverlayOf({
+    box: { x: 10, y: 100, width: 100, height: 40 },
+    placement: { x: 0, y: 0 },
+    scale: 1,
+  });
+  assert.equal(above.quickBar.anchor, "above");
+  assert.deepEqual(above.quickBar, { left: 10, top: 92, anchor: "above" });
+  const below = interiorOverlayOf({
+    box: { x: 10, y: 10, width: 100, height: 40 },
+    placement: { x: 0, y: 0 },
+    scale: 1,
+  });
+  assert.equal(below.quickBar.anchor, "below");
+  assert.deepEqual(below.quickBar, { left: 10, top: 58, anchor: "below" });
+});
+
+test("zoom keeps the handles at a constant screen size", () => {
+  const box = { x: 0, y: 200, width: 50, height: 50 };
+  const half = interiorOverlayOf({ box, placement: { x: 0, y: 0 }, scale: 2 });
+  const quarter = interiorOverlayOf({ box, placement: { x: 0, y: 0 }, scale: 0.5 });
+  assert.equal(half.handles[0]?.rect.width ?? 0, 3.5);
+  assert.equal(quarter.handles[0]?.rect.width ?? 0, 14);
+  assert.equal((half.handles[0]?.rect.width ?? 0) * 2, (quarter.handles[0]?.rect.width ?? 0) * 0.5);
+});
+
+test("a degenerate zoom still produces a usable overlay", () => {
+  const overlay = interiorOverlayOf({
+    box: { x: 0, y: 0, width: 10, height: 10 },
+    placement: { x: 0, y: 0 },
+    scale: 0,
+  });
+  assert.ok(overlay.handles.every((handle) => Number.isFinite(handle.rect.width) && handle.rect.width > 0));
+  assert.ok(Number.isFinite(overlay.quickBar.top));
+});
+
+test("interact mode on the artboard turns interior editing off, and another frame does not", () => {
+  assert.equal(interiorEditingIn({ frameId: null, pageId: null }, null), false);
+  assert.equal(interiorEditingIn({ frameId: "frame-1", pageId: "page-1" }, null), true);
+  assert.equal(interiorEditingIn({ frameId: "frame-1", pageId: "page-1" }, { frameId: "frame-1" }), false);
+  assert.equal(interiorEditingIn({ frameId: "frame-1", pageId: "page-1" }, { frameId: "frame-2" }), true);
+});
+
+test("switching page or frame drops the interior selection", () => {
+  const selection: InteriorSelection = {
+    frameId: "frame-1",
+    pageId: "page-1",
+    hit: hitOf({ x: 0, y: 0, width: 10, height: 10 }),
+  };
+  assert.equal(interiorSelectionHeldOn(selection, { frameId: "frame-1", pageId: "page-1" }), selection);
+  assert.equal(interiorSelectionHeldOn(selection, { frameId: "frame-2", pageId: "page-1" }), null);
+  assert.equal(interiorSelectionHeldOn(selection, { frameId: "frame-1", pageId: "page-2" }), null);
+  assert.equal(interiorSelectionHeldOn(null, { frameId: "frame-1", pageId: "page-1" }), null);
+});
+
+test("the quick bar exposes the seven reading actions in order", () => {
+  assert.deepEqual(
+    INTERIOR_QUICK_ACTIONS.map((action) => action.label),
+    ["Fill", "Border", "Radius", "Spacing", "Lock", "Comment", "Properties"],
+  );
+  assert.equal(new Set(INTERIOR_QUICK_ACTIONS.map((action) => action.id)).size, 7);
+});
+
+test("properties targets the artboard panel while element sections announce their coming soon state", () => {
+  assert.equal(interiorPanelTargetOf(null), null);
+  assert.deepEqual(interiorPanelTargetOf("properties"), {
+    action: "properties",
+    label: "Properties",
+    section: "frame",
+    comingSoon: false,
+  });
+  for (const action of ["fill", "border", "radius", "spacing", "lock", "comment"] as const) {
+    const target = interiorPanelTargetOf(action);
+    assert.equal(target?.section, "element");
+    assert.equal(target?.comingSoon, true);
+  }
+  assert.equal(INTERIOR_COMING_SOON, "Element internals — coming soon");
+});

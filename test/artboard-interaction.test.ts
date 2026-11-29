@@ -84,7 +84,7 @@ test("the live artboard never drags the frame and the idle one never eats the cl
 test("the mode change keeps the artboard document alive", () => {
   const card = cardSource();
   assert.equal(card.split("<iframe").length - 1, 1, "the card renders one frame in both modes");
-  assert.match(card, /srcDoc=\{preview\.preview\.html\}/);
+  assert.match(card, /srcDoc=\{srcDoc\}/, "the composed document is set once and does not follow the mode");
   assert.equal(card.includes("key={live"), false, "no remount by mode");
   assert.equal(card.includes("allow-same-origin"), false);
   assert.match(card, /sandbox="allow-scripts"/);

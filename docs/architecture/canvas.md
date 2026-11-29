@@ -1626,12 +1626,12 @@ del padre, con el mismo canal y la misma verificación que el puente de comentar
 (`packages/domain/html-bridge.ts`): `channel`, `version` y `nonce`, más un `requestId` de
 correlación por mensaje.
 
-| Dirección      | Mensaje                  | Respuesta                                                        |
-| -------------- | ------------------------ | ---------------------------------------------------------------- |
-| padre → frame  | `artboard:snapshot`      | `artboard:snapshot:result` con el árbol, o `artboard:error`       |
-| padre → frame  | `artboard:hit-test {x,y}` | `artboard:hit-test:result` con el nodo superior o `hit: null`     |
-| padre → frame  | —                        | `artboard:error` con `unsupported`, `out-of-frame` o `too-large`  |
-| frame → padre  | `artboard:ready`         | anuncia que el puente está montado                                |
+| Dirección     | Mensaje                   | Respuesta                                                        |
+| ------------- | ------------------------- | ---------------------------------------------------------------- |
+| padre → frame | `artboard:snapshot`       | `artboard:snapshot:result` con el árbol, o `artboard:error`      |
+| padre → frame | `artboard:hit-test {x,y}` | `artboard:hit-test:result` con el nodo superior o `hit: null`    |
+| padre → frame | —                         | `artboard:error` con `unsupported`, `out-of-frame` o `too-large` |
+| frame → padre | `artboard:ready`          | anuncia que el puente está montado                               |
 
 **Qué es un nodo.** `id` (camino de índices de elementos desde `document.documentElement`),
 `tag`, `role`, `box` en coordenadas del frame (el viewport del iframe, redondeado a dos
@@ -1643,14 +1643,14 @@ escrito (lo necesita la escritura), y `children` en orden de documento.
 
 | Prioridad | Regla                                                        | Rol       |
 | --------- | ------------------------------------------------------------ | --------- |
-| 1         | `tag` de gráfico (`svg`, `img`, `canvas`, `path`, `g`, …)     | `graphic` |
-| 2         | `button`, `a[href]`, `role` declarado `button`/`link`/`tab`…  | `button`  |
-| 3         | `display` flex con `flex-direction` que empieza en `row`      | `row`     |
-| 4         | `display` flex con `flex-direction` que empieza en `column`   | `column`  |
-| 5         | `display` grid                                                | `row`     |
-| 6         | `display` inline, inline-block                                | `text`    |
-| 7         | bloque con hijos de elemento                                  | `column`  |
-| 8         | cualquier otro caso (bloque hoja)                             | `text`    |
+| 1         | `tag` de gráfico (`svg`, `img`, `canvas`, `path`, `g`, …)    | `graphic` |
+| 2         | `button`, `a[href]`, `role` declarado `button`/`link`/`tab`… | `button`  |
+| 3         | `display` flex con `flex-direction` que empieza en `row`     | `row`     |
+| 4         | `display` flex con `flex-direction` que empieza en `column`  | `column`  |
+| 5         | `display` grid                                               | `row`     |
+| 6         | `display` inline, inline-block                               | `text`    |
+| 7         | bloque con hijos de elemento                                 | `column`  |
+| 8         | cualquier otro caso (bloque hoja)                            | `text`    |
 
 **Lista blanca de estilos.** Tamaño, `min`/`max`, `display`, `flex-direction`, `flex-wrap`,
 plantillas y flujo de grid, `gap`/`row-gap`/`column-gap`, `align-*`, `justify-*`, `padding-*`,
@@ -1755,7 +1755,44 @@ editor) la sección muestra un placeholder discreto: `Element layers unavailable
 Piezas: `apps/dashboard/src/interior-tree.ts` (modelo), `apps/dashboard/src/interior-layers.ts`
 (sección del panel), `apps/dashboard/src/CanvasEditorPage.tsx` (estado de selección y montaje).
 
-### 16.4 Play e `isInteractive`: la marca, no la puerta
+
+### 16.4 Selección visual y quick-bar de lectura
+
+El puente de interior entra al iframe del editor como un `<script>` más: el editor compone la
+página que ya devuelve el `pick` con el cuerpo del puente, con un nonce propio y la misma
+verificación de canal, versión y `requestId` que el resto de los puentes. El contrato del `pick`
+no cambia: el HTML sigue siendo el mismo documento con un script al final.
+
+**Modo normal (no interact).** El wrapper del artboard y el iframe tienen `pointer-events: none`
+mientras el artboard no está en interact, así que los eventos llegan al canvas. Sobre el artboard
+activo, cada movimiento pide `artboard:hit-test` con las coordenadas del frame (convertidas con el
+rectángulo ya escalado del div), con throttle de 24 ms y solo si el surface está quieto: nada de
+hit-test durante un drag de frame, de nodo o de lienzo, ni con el espacio apretado. La respuesta se
+dibuja como outline en **coordenadas del canvas**: el overlay vive dentro del `.canvas-surface`
+transformado, así que pan y zoom mueven outline, handles y quick-bar sin recalcular nada por
+snapshot. Los handles de esquina compensan la escala para medir siempre lo mismo en pantalla.
+
+**Click.** Un press que no arrastra pide `artboard:hit-test` y fija una selección persistente; un
+drag de frame o de nodo no es un click. Escape deselecciona, y cambiar de página o de frame limpia
+la selección. El estado es separado del de nodos y notas: la marquesina y la selección de frames
+siguen igual.
+
+**Quick-bar.** Anclada a la caja del elemento: Fill, Border, Radius, Spacing, Lock, Comment y
+Properties. Cada botón abre el panel Artboard edits en su sección; Properties apunta a las
+propiedades del frame y las demás anuncian `Element internals — coming soon` hasta que exista el
+editor de internos. Ninguna edita todavía.
+
+**Degradación.** Si el puente no está (preview no listo, o el frame no responde), no hay respuesta,
+no hay outline ni quick-bar, y no se escribe nada en la consola. En interact mode el iframe come
+los eventos: nada de hit-test, outline ni quick-bar, y al volver a editar reaparece la selección
+anterior.
+
+Piezas de este corte: `apps/dashboard/src/interior-selection.ts` (geometría de outline y quick-bar,
+modos, throttling y validación de respuestas), `packages/domain/src/interior-bridge.ts` (el cuerpo
+del puente que compone el editor), `apps/dashboard/src/artboard-frame.tsx` (canal por iframe y
+sección del panel) y `apps/dashboard/src/CanvasEditorPage.tsx` (hover, click, overlay y foco).
+
+### 16.5 Play e `isInteractive`: la marca, no la puerta
 
 **El problema.** Hay dos modelos vivos para decir "este artboard se usa, no solo se mira".
 
@@ -1806,6 +1843,8 @@ propio test de export. Tampoco hay toggle en el editor del dashboard: el flag se
 escena. Queda como follow-up explícito, no como deuda silenciosa.
 
 Piezas: `packages/domain/src/scene.ts` (`isInteractive`, `frameIsInteractiveOf`,
+`validateSceneV2`), `packages/mcp-server/src/scene-tools.ts` (esquema de `add_frame` y
+`update_frame`), `apps/api/src/viewer/views/scene.ts` (la marca en la barra).
 
 ## 17. Glosario
 
