@@ -38,6 +38,8 @@ export class SceneAutosave {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
   private forbidden = false;
+  private held = false;
+  private pending: Promise<void> | null = null;
   private save: (scene: Scene, expectedSeq: number) => Promise<ManageResult<SavedScene>>;
   private changed: (state: SceneSaveState) => void;
   private committed: () => void;
@@ -68,6 +70,7 @@ export class SceneAutosave {
   }
   private schedule() {
     clearTimeout(this.timer);
+    if (this.held) return;
     if (this.state.dirty)
       this.timer = setTimeout(() => {
         void this.flush();
@@ -86,8 +89,24 @@ export class SceneAutosave {
     });
     if (!blocked) this.schedule();
   }
-  async flush() {
-    if (this.disposed || !this.state.dirty || !inStates(FLUSHABLE, this.state.status)) return;
+  flush(): Promise<void> {
+    const run = this.runFlush();
+    this.pending = run.finally(() => {
+      if (this.pending === run) this.pending = null;
+    });
+    return run;
+  }
+  hold() {
+    this.held = true;
+    clearTimeout(this.timer);
+  }
+  release() {
+    this.held = false;
+    this.schedule();
+  }
+  private async runFlush() {
+    if (this.pending !== null) await this.pending;
+    if (this.disposed || this.held || !this.state.dirty || !inStates(FLUSHABLE, this.state.status)) return;
     clearTimeout(this.timer);
     const scene = this.state.scene;
     const serialized = canonicalScene(scene);
@@ -120,6 +139,11 @@ export class SceneAutosave {
     if (this.state.status !== "error") return;
     this.publish({ status: "unsaved", code: undefined });
     void this.flush();
+  }
+  adoptSeq(seq: number) {
+    if (this.disposed || !Number.isSafeInteger(seq) || seq <= this.state.seq) return;
+    if (this.state.status === "conflict" || this.state.status === "readonly") return;
+    this.publish({ seq: Math.max(seq, this.state.seq) });
   }
   reject(code: string) {
     clearTimeout(this.timer);

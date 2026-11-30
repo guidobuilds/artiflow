@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { interiorBridgeBody as domainBridgeBody } from "../packages/domain/src/interior-bridge.ts";
 import { INTERIOR_CHANNEL, INTERIOR_VERSION, type InteriorHitTest } from "../packages/domain/src/interior-protocol.ts";
-import { interiorBridgeBody as apiBridgeBody } from "../apps/api/src/viewer/interior-bridge-script.ts";
 import { interiorTextEmptyStateOf } from "../packages/domain/src/interior-text.ts";
 import {
   INTERIOR_ELEMENT_PROPERTIES,
@@ -44,8 +42,11 @@ const envelope = (message: Record<string, unknown>) => ({
   ...message,
 });
 
-test("the dashboard bridge body is the same script the frame policy was written against", () => {
-  assert.equal(domainBridgeBody({ nonce }), apiBridgeBody({ nonce }));
+test("the injected document carries one interior bridge and no second copy", () => {
+  const document = interiorDocumentOf("<html><body>hi</body></html>", nonce);
+  assert.equal(document.split('data-artiflow-interior="').length - 1, 1);
+  assert.equal(document.split('data-artiflow-appearance="').length - 1, 1);
+  assert.equal(document.split('data-artiflow-insert="').length - 1, 1);
 });
 
 test("the iframe document keeps the picked page and adds the interior bridge", () => {

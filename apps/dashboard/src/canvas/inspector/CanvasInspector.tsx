@@ -81,6 +81,7 @@ export function CanvasInspector({
           disabled={readOnly || !interiorEditing}
           pending={interiorPatchPending}
           refusal={interiorPatchRefusal}
+          notice={interior.interiorEditNotice}
           exportPending={interiorExport.pending}
           exportNotice={interiorExport.notice}
           exportError={interiorExport.error}

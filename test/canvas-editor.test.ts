@@ -1147,6 +1147,56 @@ test("a save sends the sequence it read and adopts the sequence the save reports
   }
 });
 
+test("an interior artboard write adopts its sequence so the next scene save does not send an older one", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const calls: unknown[] = [];
+  const session = new SceneAutosave(
+    draft(),
+    async (next, expectedSeq) => {
+      calls.push([next, expectedSeq]);
+      return { ok: true, value: { ...saved, seq: 10 } };
+    },
+    () => {},
+    () => {},
+  );
+  try {
+    session.adoptSeq(9);
+    assert.equal(session.state.seq, 9, "the sequence another writer committed is the one the editor holds");
+    assert.equal(session.state.status, "saved");
+    const moved = moveNode(scene(), "rect-1", 6, 0);
+    session.change(moved);
+    t.mock.timers.tick(AUTOSAVE_MS);
+    await flush();
+    assert.deepEqual(calls, [[moved, 9]], "the scene save carries the adopted sequence");
+    session.adoptSeq(9);
+    session.adoptSeq(3);
+    assert.equal(session.state.seq, 10, "a sequence never moves backwards");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("an interior write does not adopt a sequence over a conflict the person still has to resolve", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const session = new SceneAutosave(
+    draft(),
+    async () => failure("concurrent_edit"),
+    () => {},
+    () => {},
+  );
+  try {
+    session.change(moveNode(scene(), "rect-1", 8, 0));
+    t.mock.timers.tick(AUTOSAVE_MS);
+    await flush();
+    assert.equal(session.state.status, "conflict");
+    session.adoptSeq(12);
+    assert.equal(session.state.seq, 4, "the conflicting draft keeps the sequence the person has to reconcile");
+    assert.equal(session.state.status, "conflict");
+  } finally {
+    session.dispose();
+  }
+});
+
 test("a conflict keeps the local scene, stops writing and surfaces the conflict", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let calls = 0;

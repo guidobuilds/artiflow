@@ -56,6 +56,7 @@ export const INTERIOR_TEXT_BLOCK_LABELS: Readonly<Record<InteriorTextBlock, stri
 
 export const INTERIOR_TEXT_DEFAULT_COLOR = "#111111";
 export const INTERIOR_TEXT_MAX_TEXT = 4000;
+export const INTERIOR_TEXT_MAX_HTML = 16384;
 export const INTERIOR_TEXT_MAX_HREF = 512;
 export const INTERIOR_TEXT_MAX_TAG = 32;
 export const INTERIOR_TEXT_MAX_ID = 64;
@@ -106,6 +107,8 @@ export type InteriorTextState = {
   readonly color: string;
   readonly href: string;
   readonly text: string;
+  readonly html: string;
+  readonly htmlOmitted: boolean;
   readonly range: InteriorTextRange;
 };
 
@@ -372,5 +375,7 @@ export const interiorTextEmptyStateOf = (id: string | null, tag = "p"): Interior
   color: INTERIOR_TEXT_DEFAULT_COLOR,
   href: "",
   text: "",
+  html: "",
+  htmlOmitted: false,
   range: { start: 0, end: 0 },
 });

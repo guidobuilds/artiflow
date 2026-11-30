@@ -1,0 +1,469 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import test from "node:test";
+
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
+import { canonicalScene, type SceneV2 } from "@artiflow/domain/scene";
+
+import { createSceneApp } from "../apps/api/src/routes/scene.ts";
+import type { EditingOptions } from "../apps/api/src/routes/editing.ts";
+import type {
+  ArtifactDocumentState,
+  DocumentStore,
+  DraftRecord,
+  OperationRecord,
+  SnapshotRecord,
+} from "../apps/api/src/domain/documents/service.ts";
+import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
+import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+
+const OWNER_ID = "0f0e6d5c-4b3a-4928-8176-655443322110";
+const DESIGN_ID = randomUUID();
+const ORIGIN = "http://127.0.0.1:5173";
+
+const HTML =
+  '<!doctype html>\n<html><head><title>Home</title></head><body><main><p class="lead">Text</p><button>Buy</button></main></body></html>';
+
+const sceneOf = (html = HTML): SceneV2 => ({
+  formatVersion: 2,
+  pages: [{ id: "page-1", name: "Page 1" }],
+  frames: [{ id: "f1", name: "Home", x: 0, y: 0, w: 320, h: 200, html, mode: "fluid", page: "page-1" }],
+});
+
+const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+
+const fakeStorage = (): Storage & { objects: Map<string, Uint8Array> } => {
+  const objects = new Map<string, Uint8Array>();
+  const client = {
+    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
+      const name = command.constructor.name;
+      const key = String(command.input.Key ?? "");
+      const stored = objects.get(key);
+      if (name === "HeadObjectCommand") {
+        if (!stored) throw Object.assign(new Error("404"), { $metadata: { httpStatusCode: 404 } });
+        return { ContentLength: stored.length };
+      }
+      if (name === "PutObjectCommand") {
+        objects.set(key, Uint8Array.from(command.input.Body as Uint8Array));
+        return {};
+      }
+      if (name === "GetObjectCommand") {
+        if (!stored) throw Object.assign(new Error("404"), { $metadata: { httpStatusCode: 404 } });
+        return {
+          Body: (async function* (): AsyncIterable<Uint8Array> {
+            yield stored;
+          })(),
+        };
+      }
+      throw new Error(`unexpected command ${name}`);
+    },
+  };
+  return {
+    client: client as unknown as Storage["client"],
+    bucket: "test-bucket",
+    checkBucket: async (): Promise<void> => undefined,
+    destroy: (): void => undefined,
+    objects,
+  };
+};
+
+type Query = Promise<unknown[]> & Record<string, unknown>;
+
+const builder = (results: () => unknown[]) => {
+  const chain = (): Query => {
+    const query = Object.assign(Promise.resolve().then(results), {}) as Query;
+    for (const name of [
+      "select",
+      "from",
+      "leftJoin",
+      "innerJoin",
+      "where",
+      "orderBy",
+      "limit",
+      "for",
+      "set",
+      "values",
+      "returning",
+      "insert",
+      "update",
+    ])
+      query[name] = () => query;
+    return query;
+  };
+  return { select: chain, insert: chain, update: chain };
+};
+
+type World = {
+  artifact: {
+    id: string;
+    ownerId: string;
+    kind: string;
+    title: string;
+    revisionId: string;
+    revisionNumber: number;
+    storageKey: string;
+    sha256: string;
+    publishedSeq: number;
+    access: string;
+  };
+  documents: DocumentStore;
+  drafts: Map<string, DraftRecord>;
+  operations: OperationRecord[];
+  storage: ReturnType<typeof fakeStorage>;
+  database: () => Database;
+  draftScene: () => SceneV2 | null;
+  draftHtml: () => string | null;
+};
+
+function world(seed: { scene?: SceneV2; seq?: number } = {}): World {
+  const scene = seed.scene ?? sceneOf();
+  const bytes = new TextEncoder().encode(canonicalScene(scene));
+  const storage = fakeStorage();
+  const storageKey = newRevisionStorageKey();
+  storage.objects.set(storageKey, bytes);
+  const sha256 = digestOf(bytes);
+  const revisionId = randomUUID();
+  const artifact = {
+    id: DESIGN_ID,
+    ownerId: OWNER_ID,
+    kind: "canvas",
+    title: "Home",
+    revisionId,
+    revisionNumber: 1,
+    storageKey,
+    sha256,
+    publishedSeq: 0,
+    access: "owner",
+  };
+  const revisions: (SnapshotRecord & { id: string; revision: number })[] = [
+    {
+      id: revisionId,
+      revision: 1,
+      artifactId: DESIGN_ID,
+      formatVersion: 2,
+      seqFrom: 0,
+      seqTo: 0,
+      sizeBytes: bytes.length,
+      sha256,
+      storageKey,
+      blockIndex: null,
+      createdAt: new Date(),
+    },
+  ];
+  const drafts = new Map<string, DraftRecord>();
+  drafts.set(DESIGN_ID, {
+    artifactId: DESIGN_ID,
+    seq: seed.seq ?? 0,
+    formatVersion: 2,
+    state: { formatVersion: 2, scene },
+    updatedByUserId: null,
+    updatedAt: new Date(),
+  });
+  const operations: (OperationRecord & { id: string })[] = [];
+  let tail: Promise<unknown> = Promise.resolve();
+  const serial = <T>(run: () => Promise<T>): Promise<T> => {
+    const next = tail.then(run, run);
+    tail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  };
+  const documents: DocumentStore = {
+    readArtifact: async (artifactId: string): Promise<ArtifactDocumentState | null> => {
+      if (artifactId !== DESIGN_ID) return null;
+      return {
+        artifactId,
+        kind: artifact.kind,
+        publishedSeq: artifact.publishedSeq,
+        currentRevisionId: artifact.revisionId,
+        revisionCount: revisions.length,
+        latestSnapshot: {
+          storageKey: artifact.storageKey,
+          sha256: artifact.sha256,
+          formatVersion: 2,
+          createdAt: new Date(),
+        },
+      };
+    },
+    readDraft: async (artifactId: string) => drafts.get(artifactId) ?? null,
+    insertDraftIfAbsent: async (record: DraftRecord) => {
+      if (!drafts.has(record.artifactId)) drafts.set(record.artifactId, record);
+      return drafts.get(record.artifactId) as DraftRecord;
+    },
+    readOperation: async (artifactId: string, idempotencyKey: string) =>
+      operations.find((row) => row.artifactId === artifactId && row.idempotencyKey === idempotencyKey) ?? null,
+    readSnapshotAtOrBefore: async (_artifactId: string, seq: number) => {
+      const row = revisions.filter((revision) => revision.seqTo <= seq).sort((a, b) => b.seqTo - a.seqTo)[0];
+      return row ? { seqTo: row.seqTo, storageKey: row.storageKey, sha256: row.sha256, formatVersion: 2 } : null;
+    },
+    readAppliedOperations: async (artifactId: string, afterSeq: number, toSeq: number) =>
+      operations
+        .filter((row) => row.artifactId === artifactId && row.result === "applied")
+        .filter((row) => row.seq > afterSeq && row.seq <= toSeq)
+        .sort((a, b) => a.seq - b.seq),
+    commitOperation: (input) =>
+      serial(async () => {
+        if (operations.some((row) => row.idempotencyKey === input.operation.idempotencyKey))
+          return { committed: false };
+        if (
+          input.draft &&
+          operations.some(
+            (row) =>
+              row.artifactId === input.operation.artifactId &&
+              row.result === "applied" &&
+              row.seq === input.operation.seq,
+          )
+        )
+          return { committed: false };
+        operations.push({ ...input.operation, id: `op-${operations.length + 1}` });
+        if (input.draft) drafts.set(input.draft.artifactId, input.draft);
+        return { committed: true };
+      }),
+    commitSnapshot: async () => ({ committed: false, revisionId: null, revisionNumber: null }),
+  };
+  const database = (): Database => {
+    const db: Record<string, unknown> = builder(() => [artifact]);
+    db.transaction = async (run: (tx: unknown) => Promise<unknown>) =>
+      run(builder(() => [{ currentRevisionId: artifact.revisionId, deletedAt: null }]));
+    return { db } as unknown as Database;
+  };
+  const draftScene = (): SceneV2 | null => {
+    const record = drafts.get(DESIGN_ID);
+    return record ? ((record.state as { scene: SceneV2 }).scene ?? null) : null;
+  };
+  return {
+    artifact,
+    documents,
+    drafts,
+    operations,
+    storage,
+    database,
+    draftScene,
+    draftHtml: () => {
+      const current = draftScene();
+      const frame = current?.frames.find((entry) => entry.id === "f1") as { html?: string } | undefined;
+      return frame?.html ?? null;
+    },
+  };
+}
+
+const appOf = (target: World) =>
+  createSceneApp({
+    database: target.database(),
+    auth: { api: { getSession: async () => ({ user: { id: OWNER_ID } }) } } as unknown as EditingOptions["auth"],
+    storage: target.storage,
+    publicOrigin: ORIGIN,
+    documentStore: target.documents,
+  });
+
+const headers = { origin: ORIGIN, "content-type": "application/json" };
+const htmlPath = (frameId = "f1") => `/api/artifacts/${DESIGN_ID}/frames/${frameId}/html`;
+
+const read = (target: World, frameId = "f1", opId?: string) =>
+  appOf(target).request(opId === undefined ? htmlPath(frameId) : `${htmlPath(frameId)}?opId=${opId}`, {
+    method: "GET",
+    headers: { origin: ORIGIN },
+  });
+
+const write = (target: World, body: unknown, frameId = "f1") =>
+  appOf(target).request(htmlPath(frameId), { method: "PUT", headers, body: JSON.stringify(body) });
+
+const json = async (response: Response): Promise<Record<string, unknown>> =>
+  (await response.json()) as Record<string, unknown>;
+
+const base = (target: World) => sceneArtboardDigest(target.draftHtml() ?? HTML);
+
+const PARAGRAPH = "0/1/0/0";
+
+test("the read reports the draft sequence and the digest of the stored artboard", async () => {
+  const target = world();
+  const response = await read(target);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await json(response), {
+    artifactId: DESIGN_ID,
+    frameId: "f1",
+    seq: 0,
+    htmlDigest: sceneArtboardDigest(HTML),
+    opId: null,
+    opApplied: null,
+  });
+  assert.equal(target.operations.length, 0, "a read appends no operation");
+});
+
+test("the read refuses a frame that holds no artboard", async () => {
+  const target = world();
+  const response = await read(target, "missing");
+  assert.equal(response.status, 409);
+  assert.deepEqual(await json(response), { error: "not_an_artboard" });
+});
+
+test("a typed patch writes the artboard, advances the sequence and answers the new digest", async () => {
+  const target = world();
+  const response = await write(target, {
+    ops: [{ kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "inline-style", name: "color", value: "#ff0000" }] }],
+    htmlDigest: base(target),
+    expectedSeq: 0,
+  });
+  assert.equal(response.status, 200);
+  const body = await json(response);
+  assert.equal(body.seq, 1);
+  assert.equal(body.applied, 1);
+  assert.match(String(target.draftHtml()), /<p class="lead" style="color: #ff0000">Text<\/p>/);
+  assert.equal(body.htmlDigest, sceneArtboardDigest(String(target.draftHtml())));
+  assert.equal(target.operations.length, 1);
+  const reread = await json(await read(target));
+  assert.deepEqual([reread.seq, reread.htmlDigest], [1, body.htmlDigest], "the read reconciles with the write");
+  const receipt = await json(await read(target, "f1", String(body.opId)));
+  assert.deepEqual(
+    [receipt.opApplied, receipt.htmlDigest],
+    [true, body.htmlDigest],
+    "the receipt names the batch the client sent",
+  );
+});
+
+test("a stale digest is refused without writing anything", async () => {
+  const target = world();
+  const before = target.draftHtml();
+  const response = await write(target, {
+    ops: [{ kind: "remove", nodeId: PARAGRAPH }],
+    htmlDigest: "0".repeat(64),
+    expectedSeq: 0,
+  });
+  assert.equal(response.status, 409);
+  const body = await json(response);
+  assert.equal(body.error, "stale_artboard");
+  assert.equal(body.currentHtmlDigest, base(target));
+  assert.equal(target.draftHtml(), before, "the stored artboard is untouched");
+  assert.equal(target.operations.length, 0);
+});
+
+test("the same request identity replayed answers unchanged and never applies twice", async () => {
+  const target = world();
+  const request = {
+    ops: [{ kind: "duplicate", nodeId: PARAGRAPH }],
+    htmlDigest: base(target),
+    expectedSeq: 0,
+    opId: "op-replay-0001",
+  };
+  const first = await write(target, request);
+  assert.equal(first.status, 200);
+  const applied = await json(first);
+  assert.equal(applied.applied, 1);
+  assert.equal(applied.opId, "op-replay-0001");
+  const replay = await write(target, request);
+  assert.equal(replay.status, 200, "a resend with the same identity is not a second write");
+  const replayed = await json(replay);
+  assert.deepEqual([replayed.applied, replayed.htmlDigest], [0, applied.htmlDigest]);
+  assert.equal(String(target.draftHtml()).match(/<p class="lead">Text<\/p>/g)?.length, 2, "applied exactly once");
+  assert.equal(target.operations.length, 1);
+});
+
+test("a request identity that is not a token is refused before the draft is opened", async () => {
+  const target = world();
+  const response = await write(target, {
+    ops: [{ kind: "remove", nodeId: PARAGRAPH }],
+    htmlDigest: base(target),
+    expectedSeq: 0,
+    opId: "not a token",
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await json(response)).error, "op_id_invalid");
+  assert.equal(target.operations.length, 0);
+});
+
+test("a stale sequence names the sequence and the digest the client must reconcile with", async () => {
+  const target = world();
+  const response = await write(target, {
+    ops: [{ kind: "duplicate", nodeId: PARAGRAPH }],
+    htmlDigest: base(target),
+    expectedSeq: 7,
+  });
+  assert.equal(response.status, 409);
+  const body = await json(response);
+  assert.deepEqual(
+    [body.error, body.currentSeq, body.currentHtmlDigest],
+    ["concurrent_edit", 0, base(target)],
+    "the conflict carries both values the client needs",
+  );
+});
+
+test("a stale sequence is refused without writing anything", async () => {
+  const target = world();
+  const before = target.draftHtml();
+  const response = await write(target, {
+    ops: [{ kind: "duplicate", nodeId: PARAGRAPH }],
+    htmlDigest: base(target),
+    expectedSeq: 7,
+  });
+  assert.equal(response.status, 409);
+  const body = await json(response);
+  assert.deepEqual([body.error, body.currentSeq], ["concurrent_edit", 0]);
+  assert.equal(target.draftHtml(), before);
+  assert.equal(target.operations.length, 0);
+});
+
+test("the same operation replayed with the old digest is refused, so a duplicate never applies twice", async () => {
+  const target = world();
+  const request = {
+    ops: [{ kind: "duplicate", nodeId: PARAGRAPH }],
+    htmlDigest: base(target),
+    expectedSeq: 0,
+  };
+  const first = await write(target, request);
+  assert.equal(first.status, 200);
+  const replay = await write(target, request);
+  assert.equal(replay.status, 409);
+  assert.equal((await json(replay)).error, "concurrent_edit", "the sequence already moved");
+  const replayAfterSeq = await write(target, { ...request, expectedSeq: 1 });
+  assert.equal(replayAfterSeq.status, 409);
+  assert.equal(
+    (await json(replayAfterSeq)).error,
+    "stale_artboard",
+    "the digest already moved: it is not applied twice",
+  );
+  assert.equal(String(target.draftHtml()).match(/<p class="lead">Text<\/p>/g)?.length, 2, "applied once");
+});
+
+test("an operation the text surface cannot produce is refused with its reason", async () => {
+  const target = world();
+  const before = target.draftHtml();
+  const response = await write(target, {
+    ops: [{ kind: "content", nodeId: PARAGRAPH, html: "<script>alert(1)</script>" }],
+    htmlDigest: base(target),
+    expectedSeq: 0,
+  });
+  assert.equal(response.status, 409);
+  const body = await json(response);
+  assert.deepEqual([body.error, body.reason], ["edit_rejected", "forbidden-markup"]);
+  assert.equal(target.draftHtml(), before);
+  assert.equal(target.operations.length, 0);
+});
+
+test("a malformed request is refused before the draft is opened", async () => {
+  const target = world();
+  const invalid = [
+    [{ htmlDigest: base(target), expectedSeq: 0 }, "ops_required"],
+    [{ ops: [], htmlDigest: base(target), expectedSeq: 0 }, "edit_invalid"],
+    [{ ops: [{ kind: "remove", nodeId: PARAGRAPH }], htmlDigest: "abc", expectedSeq: 0 }, "html_digest_invalid"],
+    [{ ops: [{ kind: "remove", nodeId: PARAGRAPH }], htmlDigest: base(target) }, "expected_seq_invalid"],
+  ] as const;
+  for (const [body, error] of invalid) {
+    const response = await write(target, body);
+    assert.equal(response.status, 400, error);
+    assert.equal((await json(response)).error, error);
+  }
+  assert.equal(target.operations.length, 0);
+});
+
+test("a write to a frame that holds no artboard is refused", async () => {
+  const target = world();
+  const response = await write(
+    target,
+    { ops: [{ kind: "remove", nodeId: PARAGRAPH }], htmlDigest: base(target), expectedSeq: 0 },
+    "missing",
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await json(response)).error, "not_an_artboard");
+});

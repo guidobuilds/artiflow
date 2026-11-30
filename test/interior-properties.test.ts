@@ -262,6 +262,48 @@ test("the panel renders its own section with a text area, size and layout fields
   );
 });
 
+test("the element text field commits on Enter and leaves Shift+Enter for a line break", () => {
+  const paragraph = row.children[0] as InteriorNode;
+  const { element, handlers } = markup(paragraph);
+  const [textarea] = collect(element, (entry) => entry.props["aria-label"] === "Element text");
+  assert.ok(textarea, "the panel exposes the element text field");
+  const prevented: number[] = [];
+  const onKeyDown = (textarea as Element).props.onKeyDown as (event: {
+    key: string;
+    shiftKey?: boolean;
+    preventDefault: () => void;
+  }) => void;
+  const key = (overrides: { key: string; shiftKey?: boolean }) =>
+    onKeyDown({
+      ...overrides,
+      preventDefault: () => prevented.push(1),
+    });
+  key({ key: "a" });
+  assert.equal(handlers.patches, 0, "typing does not commit on every keystroke");
+  key({ key: "Enter", shiftKey: true });
+  assert.equal(handlers.patches, 0, "Shift+Enter is a line break inside the field");
+  key({ key: "Enter" });
+  assert.equal(handlers.patches, 1, "Enter commits the text the person typed");
+  assert.equal(prevented.length, 1, "the commit keeps the newline out of the field");
+  const blur = (textarea as Element).props.onBlur as () => void;
+  assert.equal(typeof blur, "function", "leaving the field also commits");
+  blur();
+  assert.equal(handlers.patches, 2, "blurring the field commits too");
+});
+
+test("the size field commits on Enter too, so a typed value does not wait for a blur", () => {
+  const { element, handlers } = markup(row);
+  const width = collect(element, (entry) => entry.props["aria-label"] === "Width")[0];
+  assert.ok(width);
+  const onKeyDown = (width as Element).props.onKeyDown as (event: {
+    key: string;
+    shiftKey: boolean;
+    preventDefault: () => void;
+  }) => void;
+  onKeyDown({ key: "Enter", shiftKey: false, preventDefault: () => undefined });
+  assert.equal(handlers.patches, 1);
+});
+
 test("the panel offers a direction, alignment and justification select for a flex container", () => {
   const { element } = markup(row);
   const selects = collect(element, (entry) => entry.type === "select");

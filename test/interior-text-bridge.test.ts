@@ -9,7 +9,7 @@ import {
   type InteriorTextFormat,
   type InteriorTextState,
 } from "../packages/domain/src/interior-text.ts";
-import { interiorBridgeBody } from "../apps/api/src/viewer/interior-bridge-script.ts";
+import { interiorBridgeBody } from "../packages/domain/src/interior-bridge.ts";
 import { createFakeFrame, runBridge, type FakeFrame, type FakeSpec } from "./helpers/interior-dom.ts";
 
 const nonce = "nonce-text";
@@ -356,4 +356,23 @@ test("the domain normaliser and the bridge agree on the formats they keep", () =
     assert.notEqual(interiorTextFormatOf(value), null, JSON.stringify(value));
     assert.equal(format(frame, value).outcome, "applied", JSON.stringify(value));
   }
+});
+
+test("the text state reports the edited markup whole, or marks it omitted when it is too large", () => {
+  const frame = frameWith();
+  const node = frame.elementAt("title");
+  assert.notEqual(node, null);
+  if (node === null) return;
+  node.innerHTML = '<strong class="brand">Hola</strong>';
+  start(frame, "0/0/0", "edit:1");
+  const small = postedOf(frame, frame.posted.length - 1).state as { html: string; htmlOmitted: boolean };
+  assert.equal(small.html, '<strong class="brand">Hola</strong>', "the markup travels whole");
+  assert.equal(small.htmlOmitted, false);
+
+  node.innerHTML = "<p>x</p>".repeat(4000);
+  frame.posted.length = 0;
+  frame.send(envelope({ type: "artboard:edit-text:stop", requestId: "edit:1" }));
+  const large = postedOf(frame, frame.posted.length - 1).state as { html: string; htmlOmitted: boolean };
+  assert.equal(large.html, "", "an oversized markup is not sliced into something that looks complete");
+  assert.equal(large.htmlOmitted, true, "the state says the markup was left out");
 });
