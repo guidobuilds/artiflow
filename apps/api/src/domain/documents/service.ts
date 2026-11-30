@@ -13,6 +13,7 @@ import {
 } from "../../adapters/postgres/db/artifact-schema.ts";
 import type { Storage } from "../../adapters/storage/client.ts";
 import {
+  deleteRevisionBytes,
   getRevisionBytes,
   newRevisionStorageKey,
   putRevisionBytes,
@@ -173,10 +174,13 @@ export type AppliedOperations = {
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
 };
+export type PublishState = "published" | "pending" | "failed";
 export type AppliedAndFrozen = AppliedOperations & {
   published: boolean;
   revisionId: string | null;
   publishedSeq: number;
+  publish: PublishState;
+  publishFailure: string | null;
 };
 export type FreezeOutcome = {
   artifactId: string;
@@ -189,6 +193,7 @@ export type FreezeOutcome = {
   storageKey: string | null;
   sha256: string | null;
   sizeBytes: number | null;
+  publish: PublishState;
 };
 
 export type OpenDraftInput = {
@@ -599,12 +604,24 @@ export async function applyOperationsAndFreeze(input: ApplyOperationsInput): Pro
     artifactId: input.artifactId,
     now: input.now,
   });
-  if (!frozen.ok) return frozen;
+  if (!frozen.ok) {
+    const artifact = await input.store.readArtifact(input.artifactId);
+    return ok({
+      ...applied.value,
+      published: false,
+      revisionId: null,
+      publishedSeq: artifact?.publishedSeq ?? 0,
+      publish: "failed",
+      publishFailure: frozen.reason,
+    });
+  }
   return ok({
     ...applied.value,
     published: frozen.value.frozen,
     revisionId: frozen.value.revisionId,
     publishedSeq: frozen.value.publishedSeq,
+    publish: frozen.value.frozen ? "published" : frozen.value.publish,
+    publishFailure: null,
   });
 }
 
@@ -620,7 +637,19 @@ const unfrozen = (artifactId: string, artifact: ArtifactDocumentState, seq: numb
     storageKey: null,
     sha256: null,
     sizeBytes: null,
+    publish: "pending",
   });
+
+const dropUnreferencedBytes = async (input: {
+  store: DocumentStore;
+  storage: Storage;
+  artifactId: string;
+  storageKey: string;
+}): Promise<void> => {
+  const artifact = await input.store.readArtifact(input.artifactId);
+  if (artifact?.latestSnapshot?.storageKey === input.storageKey) return;
+  await deleteRevisionBytes({ storage: input.storage, storageKey: input.storageKey });
+};
 
 async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>> {
   const { store, storage, artifactId } = input;
@@ -647,7 +676,10 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const storageKey = newRevisionStorageKey();
   const stored = await putRevisionBytes({ storage, storageKey, sha256, bytes });
-  if (!stored.ok) return fail(storageKind(stored.kind), stored.reason);
+  if (!stored.ok) {
+    await dropUnreferencedBytes({ store, storage, artifactId, storageKey });
+    return fail(storageKind(stored.kind), stored.reason);
+  }
   const revision: SnapshotRecord = {
     artifactId,
     formatVersion: state.value.formatVersion,
@@ -665,8 +697,24 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
     expectedDraftSeq: draftSeq,
   });
   if (!committed.committed) {
+    const after = await store.readArtifact(artifactId);
+    await dropUnreferencedBytes({ store, storage, artifactId, storageKey });
+    if (after !== null && after.publishedSeq >= draftSeq)
+      return ok({
+        artifactId,
+        frozen: true,
+        publishedSeq: after.publishedSeq,
+        seq: draftSeq,
+        seqFrom: null,
+        revisionId: after.currentRevisionId,
+        revisionNumber: null,
+        storageKey: null,
+        sha256: null,
+        sizeBytes: null,
+        publish: "published",
+      });
     if (input.force === true) return fail("nothing_to_publish", "no_pending_operations");
-    return unfrozen(artifactId, artifact, draftSeq);
+    return fail("storage", "snapshot_not_committed");
   }
   return ok({
     artifactId,
@@ -679,6 +727,7 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
     storageKey: revision.storageKey,
     sha256,
     sizeBytes: revision.sizeBytes,
+    publish: "published",
   });
 }
 

@@ -40,6 +40,7 @@ import {
 import {
   applyOperationsAndFreeze,
   drizzleDocumentStore,
+  freezeIfDue,
   openDraft,
   type DocumentErrorKind,
 } from "../domain/documents/service.ts";
@@ -148,12 +149,24 @@ export function createSceneApp(options: EditingOptions) {
     if (noCurrent) return noCurrent;
     const notEditor = requireEditor(c, row);
     if (notEditor) return notEditor;
-    const body = (await c.req.json().catch(() => null)) as { scene?: unknown; expectedSeq?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as {
+      scene?: unknown;
+      expectedSeq?: unknown;
+      requestId?: unknown;
+    } | null;
     const wanted = body?.scene;
     if (!isRecord(wanted)) return c.json({ error: "scene_required" }, 400);
     const expectedSeq = body?.expectedSeq;
     if (expectedSeq !== undefined && (!Number.isSafeInteger(expectedSeq) || (expectedSeq as number) < 0))
       return c.json({ error: "expected_seq_invalid" }, 400);
+    const requestedId = body?.requestId;
+    const requestId =
+      requestedId === undefined
+        ? null
+        : typeof requestedId === "string" && FRAME_OP_ID.test(requestedId)
+          ? requestedId
+          : undefined;
+    if (requestId === undefined) return c.json({ error: "request_id_invalid" }, 400);
     if (Buffer.byteLength(JSON.stringify(wanted), "utf8") > cap)
       return c.json({ error: "too_large", maxBytes: cap }, 413);
     const opened = await openDraft({
@@ -165,6 +178,34 @@ export function createSceneApp(options: EditingOptions) {
     if (!opened.ok) return unavailable(c, opened.kind);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
+    if (requestId !== null) {
+      const recorded = await store.readOperation(row.id, requestId);
+      if (recorded !== null) {
+        if (recorded.result !== "applied")
+          return c.json(
+            {
+              error: "operation_rejected",
+              kind: "operation_rejected",
+              reason: "replayed_rejection",
+              currentSeq: current.seq,
+              currentRevisionId: row.revisionId,
+            },
+            409,
+          );
+        const retried = await freezeIfDue({ store, storage, artifactId: row.id });
+        return c.json({
+          artifactId: row.id,
+          seq: current.seq,
+          publishedSeq: retried.ok ? retried.value.publishedSeq : row.publishedSeq,
+          frozen: retried.ok ? retried.value.frozen : false,
+          applied: 0,
+          revisionId:
+            retried.ok && retried.value.revisionId !== null ? retried.value.revisionId : (row.revisionId as string),
+          publish: retried.ok ? (retried.value.frozen ? "published" : "pending") : "failed",
+          publishFailure: retried.ok ? null : retried.reason,
+        } satisfies SavedScene);
+      }
+    }
     if (expectedSeq === undefined)
       return c.json({ error: "sequence_required", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
     if (expectedSeq !== current.seq)
@@ -186,6 +227,8 @@ export function createSceneApp(options: EditingOptions) {
         frozen: false,
         applied: 0,
         revisionId: row.revisionId as string,
+        publish: current.seq > row.publishedSeq ? "pending" : "published",
+        publishFailure: null,
       } satisfies SavedScene);
     if (operations.length === 0) return unchanged();
     const applied = await applyOperationsAndFreeze({
@@ -195,7 +238,7 @@ export function createSceneApp(options: EditingOptions) {
       authorKind: "person",
       authorId: gate.userId,
       baseSeq: current.seq,
-      idempotencyKey: randomUUID(),
+      idempotencyKey: requestId ?? randomUUID(),
       ops: operations,
     });
     if (!applied.ok) {
@@ -217,6 +260,8 @@ export function createSceneApp(options: EditingOptions) {
         applied.value.published && applied.value.revisionId !== null
           ? applied.value.revisionId
           : (row.revisionId as string),
+      publish: applied.value.publish,
+      publishFailure: applied.value.publishFailure,
     } satisfies SavedScene);
   });
 

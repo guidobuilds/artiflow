@@ -299,6 +299,9 @@ function fakeWorkspace() {
           replayed: applied.value.replayed,
           published: applied.value.published,
           revisionId: applied.value.revisionId,
+          publishedSeq: applied.value.publishedSeq,
+          publish: applied.value.publish,
+          publishFailure: applied.value.publishFailure,
         },
       };
     },

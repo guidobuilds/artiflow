@@ -68,6 +68,10 @@ function fakeStorage(): Storage & { objects: Map<string, Uint8Array> } {
           })(),
         };
       }
+      if (name === "DeleteObjectCommand") {
+        objects.delete(key);
+        return {};
+      }
       throw new Error(`unexpected command ${name}`);
     },
   };
@@ -653,12 +657,16 @@ test("freezeIfDue is idempotent under two concurrent calls", async () => {
     freezeIfDue({ store: seeded.store, storage, artifactId: "a1", now: NOW }),
     freezeIfDue({ store: seeded.store, storage, artifactId: "a1", now: NOW }),
   ]);
-  assert.equal(first.ok, true);
-  assert.equal(second.ok, true);
+  assert.deepEqual([first.ok, second.ok], [true, true]);
   if (!first.ok || !second.ok) return;
-  assert.deepEqual([first.value.frozen, second.value.frozen].sort(), [false, true], "exactly one call freezes");
+  assert.deepEqual(
+    [first.value.publish, second.value.publish],
+    ["published", "published"],
+    "both calls report the draft as published once a snapshot covers it",
+  );
   assert.equal(seeded.revisions.length, 1, "two concurrent calls produce one snapshot");
   assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 100);
+  assert.equal(storage.objects.size, 1, "the losing snapshot leaves no unreferenced bytes");
 });
 
 test("freezeIfDue snapshots after the ten minute window since the last snapshot", async () => {
@@ -1271,4 +1279,182 @@ test("a canvas restore refuses an unpublished draft and leaves its scene alone",
   assert.equal(seeded.operations.length, 1, "the refusal appends no operation row");
   assert.equal(seeded.revisions.length, 1, "the refusal writes no snapshot");
   assert.equal(canonicalScene(canvasSceneOf(seeded)), scene, "the unpublished scene survives");
+});
+
+const withFailingPuts = (storage: Storage & { objects: Map<string, Uint8Array> }) => {
+  const original = storage.client;
+  const state = { failing: true };
+  (storage as unknown as { client: Storage["client"] }).client = {
+    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
+      if (state.failing && command.constructor.name === "PutObjectCommand")
+        throw Object.assign(new Error("provider 500"), { $metadata: { httpStatusCode: 500 } });
+      return original.send(command as never);
+    },
+  } as unknown as Storage["client"];
+  return { heal: () => (state.failing = false) };
+};
+
+const agedStore = () => {
+  const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
+  const storage = fakeStorage();
+  seeded.seedSnapshot(storage, PUBLISHED, new Date(NOW.getTime() - FREEZE_INTERVAL_MS - 1));
+  return { seeded, storage };
+};
+
+test("a storage failure between the draft commit and the snapshot keeps the draft and reports a failed publish", async () => {
+  const { seeded, storage } = agedStore();
+  const objectsBefore = storage.objects.size;
+  const puts = withFailingPuts(storage);
+  const applied = await applyOperationsAndFreeze({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 1,
+    idempotencyKey: "save-1",
+    ops: [{ op: "append_blocks", text: "line" }],
+    now: NOW,
+  });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  if (!applied.ok) return;
+  assert.deepEqual(
+    [applied.value.seq, applied.value.publishedSeq, applied.value.publish, applied.value.published],
+    [2, 1, "failed", false],
+    "the draft sequence is confirmed and only the publish failed",
+  );
+  assert.equal(applied.value.publishFailure, "storage_request_failed");
+  assert.equal(applied.value.revisionId, null);
+  assert.equal(draftOf(seeded).seq, 2, "the draft is stored");
+  assert.equal(seeded.revisions.length, 1, "no revision describes the failed publish");
+  assert.equal(storage.objects.size, objectsBefore, "no bytes are left without a revision");
+  puts.heal();
+});
+
+test("a retry with the same identity republishes the pending draft without duplicating the operation", async () => {
+  const { seeded, storage } = agedStore();
+  const puts = withFailingPuts(storage);
+  const first = await applyOperationsAndFreeze({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 1,
+    idempotencyKey: "save-1",
+    ops: [{ op: "append_blocks", text: "line" }],
+    now: NOW,
+  });
+  assert.equal(first.ok && first.value.publish, "failed");
+  puts.heal();
+  const retried = await applyOperationsAndFreeze({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 1,
+    idempotencyKey: "save-1",
+    ops: [{ op: "append_blocks", text: "line" }],
+    now: NOW,
+  });
+  assert.equal(retried.ok, true, retried.ok ? "" : retried.reason);
+  if (!retried.ok) return;
+  assert.deepEqual(
+    [retried.value.replayed, retried.value.seq, retried.value.publish, retried.value.publishedSeq],
+    [true, 2, "published", 2],
+    "the same identity replays and publishes what was already stored",
+  );
+  assert.equal(seeded.operations.length, 1, "the retry appends no second operation");
+  assert.equal(seeded.revisions.length, 2, "the retry lands the snapshot");
+});
+
+test("a retry with a new identity and a stale sequence stays a real conflict", async () => {
+  const { seeded, storage } = agedStore();
+  const puts = withFailingPuts(storage);
+  await applyOperationsAndFreeze({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 1,
+    idempotencyKey: "save-1",
+    ops: [{ op: "append_blocks", text: "line" }],
+    now: NOW,
+  });
+  puts.heal();
+  const fresh = await applyOperationsAndFreeze({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 1,
+    idempotencyKey: "save-2",
+    ops: [{ op: "append_blocks", text: "line" }],
+    now: NOW,
+  });
+  assert.equal(fresh.ok, false);
+  if (fresh.ok) return;
+  assert.deepEqual([fresh.kind, fresh.reason, fresh.currentSeq], ["concurrent_edit", "base_sequence_is_stale", 2]);
+});
+
+test("a snapshot that loses the commit race reports a failed publish and leaves no unreferenced bytes", async () => {
+  const { seeded, storage } = agedStore();
+  const objectsBefore = storage.objects.size;
+  const store = {
+    ...seeded.store,
+    commitSnapshot: async () => ({ committed: false as const, revisionId: null, revisionNumber: null }),
+  };
+  const applied = await applyOperationsAndFreeze({
+    store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 1,
+    idempotencyKey: "save-1",
+    ops: [{ op: "append_blocks", text: "line" }],
+    now: NOW,
+  });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  if (!applied.ok) return;
+  assert.deepEqual([applied.value.publish, applied.value.publishedSeq], ["failed", 1]);
+  assert.equal(applied.value.publishFailure, "snapshot_not_committed");
+  assert.equal(storage.objects.size, objectsBefore, "the written bytes are dropped");
+  assert.equal(seeded.revisions.length, 1);
+});
+
+test("a snapshot that loses the race to a writer that published the same draft reports published", async () => {
+  const { seeded, storage } = agedStore();
+  const store = {
+    ...seeded.store,
+    commitSnapshot: async () => {
+      const artifact = seeded.artifacts.get("a1");
+      if (artifact) {
+        artifact.publishedSeq = 2;
+        artifact.currentRevisionId = "revision-external";
+      }
+      return { committed: false as const, revisionId: null, revisionNumber: null };
+    },
+  };
+  const applied = await applyOperationsAndFreeze({
+    store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 1,
+    idempotencyKey: "save-1",
+    ops: [{ op: "append_blocks", text: "line" }],
+    now: NOW,
+  });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  if (!applied.ok) return;
+  assert.deepEqual(
+    [applied.value.publish, applied.value.publishedSeq, applied.value.revisionId],
+    ["published", 2, "revision-external"],
+    "another writer's snapshot covers this draft",
+  );
 });
