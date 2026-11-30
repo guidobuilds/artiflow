@@ -116,7 +116,7 @@ type DraftState = { seq: number; scene?: { frames?: unknown[] } };
 const verify = async (): Promise<void> => {
   const artifactId = required(flag("artifact"), "the artifact id (--artifact)");
   const expect = flag("expect") ?? "recovered";
-  const db = database();
+  const db = database().db;
   const [artifact] = await db.select().from(artifacts).where(eq(artifacts.id, artifactId)).limit(1);
   if (artifact === undefined) throw new Error(`no artifact ${artifactId}`);
   const [draft] = await db.select().from(documentDrafts).where(eq(documentDrafts.artifactId, artifactId)).limit(1);
