@@ -13,6 +13,7 @@ import {
   type SceneArtboardFrame,
   type SceneV2,
 } from "@artiflow/domain/scene";
+import { editArtboardHtml } from "@artiflow/domain/artboard-frame-edit";
 import { sceneArtboardDigest, sceneArtboardOf } from "@artiflow/domain/scene-artboard";
 import {
   applySceneOperations,
@@ -265,4 +266,143 @@ test("a v1 batch still produces a v1 document", () => {
   assert.equal(outcome.formatVersion, 1);
   const expected = v1Scene({ frames: [{ ...nodeFrame("b"), name: "Renamed" }] as never });
   assert.equal(canonicalScene(outcome.scene), canonicalScene(expected));
+});
+
+const STYLE_BATCH = [
+  { kind: "patch", nodeId: "0/0/0", ops: [{ kind: "inline-style", name: "color", value: "#111111" }] },
+] as const;
+
+test("edit_artboard stores the bytes the editor produces for the same element batch", () => {
+  const digest = sceneArtboardDigest(HTML_A);
+  const viaScene = apply(v2Scene(), [{ op: "edit_artboard", frameId: "a", htmlDigest: digest, ops: [...STYLE_BATCH] }]);
+  const viaEditor = editArtboardHtml({
+    html: HTML_A,
+    expectedHtmlDigest: digest,
+    ops: [...STYLE_BATCH],
+    maxBytes: SCENE_MAX_ARTBOARD_HTML_BYTES,
+  });
+  assert.equal(viaEditor.ok, true);
+  if (!viaEditor.ok) throw new Error("unreachable");
+  const frame = viaScene.scene.frames.find((entry) => entry.id === "a") as SceneArtboardFrame;
+  assert.equal(frame.html, viaEditor.html);
+  assert.equal(sceneArtboardOf(viaScene.scene, "a")?.sha256, viaEditor.htmlDigest);
+  assert.deepEqual(
+    viaScene.boxes,
+    [],
+    "an artboard answers no element box: a box belongs to the browser that laid the document out",
+  );
+});
+
+test("an element batch that changes no byte leaves the stored html untouched", () => {
+  const outcome = apply(v2Scene(), [
+    {
+      op: "edit_artboard",
+      frameId: "a",
+      htmlDigest: sceneArtboardDigest(HTML_A),
+      ops: [{ kind: "tag", nodeId: "0/0/0", tag: "h1" }],
+    },
+  ]);
+  const frame = outcome.scene.frames.find((entry) => entry.id === "a") as SceneArtboardFrame;
+  assert.equal(frame.html, HTML_A);
+  assert.deepEqual(outcome.boxes, [], "a batch that touched nothing reports no box");
+});
+
+test("a stale artboard digest is refused with the digest to reconcile against", () => {
+  const outcome = refused(v2Scene(), [
+    { op: "edit_artboard", frameId: "a", htmlDigest: "0".repeat(64), ops: [{ kind: "remove", nodeId: "0/0/0" }] },
+  ]);
+  assert.equal(outcome.reason, "stale_artboard");
+  assert.equal(outcome.detail.currentHtmlDigest, sceneArtboardDigest(HTML_A));
+});
+
+test("a digest that is not a sha256 is refused as an invalid digest", () => {
+  const outcome = refused(v2Scene(), [
+    { op: "edit_artboard", frameId: "a", htmlDigest: "abc", ops: [{ kind: "remove", nodeId: "0/0/0" }] },
+  ]);
+  assert.equal(outcome.reason, "invalid_html_digest");
+});
+
+test("a failing element operation is refused with its own reason, index and node", () => {
+  const outcome = refused(v2Scene(), [
+    {
+      op: "edit_artboard",
+      frameId: "a",
+      htmlDigest: sceneArtboardDigest(HTML_A),
+      ops: [{ kind: "remove", nodeId: "0" }],
+    },
+  ]);
+  assert.equal(outcome.reason, "invalid_artboard_operation");
+  assert.deepEqual(outcome.detail.artboard, { index: 0, kind: "remove", nodeId: "0", reason: "guarded" });
+});
+
+test("edit_artboard refuses a v1 scene, a frame with nodes and an artboard whose html travels in a revision", () => {
+  const ops = [{ kind: "tag", nodeId: "0/0/0", tag: "p" }] as const;
+  assert.equal(
+    refused(v1Scene(), [{ op: "edit_artboard", frameId: "b", htmlDigest: sceneArtboardDigest(HTML_A), ops: [...ops] }])
+      .reason,
+    "legacy_format",
+  );
+  assert.equal(
+    refused(v2Scene(), [{ op: "edit_artboard", frameId: "b", htmlDigest: sceneArtboardDigest(HTML_A), ops: [...ops] }])
+      .reason,
+    "artboard_html_conflict",
+  );
+  const sourced = {
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "One" }],
+    frames: [
+      {
+        id: "a",
+        name: "Sourced",
+        x: 0,
+        y: 0,
+        w: 390,
+        h: 640,
+        page: "page-1",
+        source: {
+          artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
+          revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70",
+          mode: "fixed",
+        },
+      },
+    ],
+  } as unknown as SceneV2;
+  assert.equal(
+    refused(sourced, [{ op: "edit_artboard", frameId: "a", htmlDigest: sceneArtboardDigest(HTML_A), ops: [...ops] }])
+      .reason,
+    "unsupported_artboard_source",
+  );
+});
+
+test("a locked artboard refuses a change and accepts a batch that changes nothing", () => {
+  const locked = v2Scene({ frames: [{ ...artboard("a", HTML_A, "fluid"), locked: true }, nodeFrame("b")] as never });
+  const change = refused(locked, [
+    { op: "edit_artboard", frameId: "a", htmlDigest: sceneArtboardDigest(HTML_A), ops: [...STYLE_BATCH] },
+  ]);
+  assert.equal(change.reason, "frame_locked");
+  assert.equal(change.opIndex, 0, "the refusal names the operation that would have changed the locked artboard");
+  assert.equal(
+    apply(locked, [
+      {
+        op: "edit_artboard",
+        frameId: "a",
+        htmlDigest: sceneArtboardDigest(HTML_A),
+        ops: [{ kind: "tag", nodeId: "0/0/0", tag: "h1" }],
+      },
+    ]).scene.frames.length,
+    2,
+    "an unchanged batch is not a change to the locked artboard",
+  );
+});
+
+test("a refused batch never mutates the scene it was given", () => {
+  const scene = v2Scene();
+  const result = applySceneOperations(scene, [
+    { op: "edit_artboard", frameId: "a", htmlDigest: sceneArtboardDigest(HTML_A), ops: [...STYLE_BATCH] },
+    { op: "remove_frame", id: "missing" },
+  ]);
+  assert.equal(result.ok, false);
+  if (result.ok) throw new Error("unreachable");
+  assert.equal(result.opIndex, 1);
+  assert.equal(sceneArtboardOf(scene, "a")?.html, HTML_A, "the caller's scene is untouched");
 });
