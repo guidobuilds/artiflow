@@ -107,13 +107,24 @@ const upgradeOf = (outcome: "ok" | "refused"): SceneUpgrade => ({
     outcome === "ok" ? { ok: true, scene: v2Scene() } : { ok: false, reason: "source_not_readable", frameId: "a" },
 });
 
-test("opening a v1 design with two sources migrates it and keeps both artboards", async () => {
+test("opening a v1 design leaves it alone, with its sources and its sequence", async () => {
+  const world = worldOf(v1Scene());
+  const opened = await openDraft({ store: storeOf(world), storage: null as never, artifactId: ARTIFACT });
+  assert.equal(opened.ok, true, opened.ok ? "" : opened.reason);
+  if (!opened.ok) throw new Error("unreachable");
+  assert.equal(opened.value.formatVersion, 1, "a read never migrates");
+  assert.equal(opened.value.seq, 3, "a read never moves the sequence");
+  assert.equal(world.writes, 0, "a read writes nothing");
+  assert.equal(canonicalScene(opened.value.scene as Scene), canonicalScene(v1Scene()));
+});
+
+test("the explicit migration upgrades a v1 design once and keeps both artboards", async () => {
   const world = worldOf(v1Scene());
   const opened = await openDraft({
     store: storeOf(world),
     storage: null as never,
     artifactId: ARTIFACT,
-    upgrade: upgradeOf("ok"),
+    migrate: upgradeOf("ok"),
   });
   assert.equal(opened.ok, true, opened.ok ? "" : opened.reason);
   if (!opened.ok) throw new Error("unreachable");
@@ -131,7 +142,7 @@ test("an unreadable source refuses with a typed migration error and writes nothi
     store: storeOf(world),
     storage: null as never,
     artifactId: ARTIFACT,
-    upgrade: upgradeOf("refused"),
+    migrate: upgradeOf("refused"),
   });
   assert.equal(opened.ok, false);
   if (opened.ok) throw new Error("unreachable");
@@ -141,17 +152,26 @@ test("an unreadable source refuses with a typed migration error and writes nothi
   assert.equal(world.writes, 0);
 });
 
-test("an already v2 draft opens untouched", async () => {
+test("an already v2 draft is not migrated a second time", async () => {
   const world = worldOf(v2Scene());
   const opened = await openDraft({
     store: storeOf(world),
     storage: null as never,
     artifactId: ARTIFACT,
-    upgrade: upgradeOf("ok"),
+    migrate: upgradeOf("ok"),
   });
   assert.equal(opened.ok, true);
   if (!opened.ok) throw new Error("unreachable");
   assert.equal(opened.value.seq, 3);
   assert.equal(canonicalScene(opened.value.scene as SceneV2), canonicalScene(v2Scene()));
+  assert.equal(world.writes, 0);
+});
+
+test("a v1 draft with an unreadable source keeps opening until the explicit migration is asked", async () => {
+  const world = worldOf(v1Scene());
+  const opened = await openDraft({ store: storeOf(world), storage: null as never, artifactId: ARTIFACT });
+  assert.equal(opened.ok, true, "the read is not blocked by a source it will not touch");
+  if (!opened.ok) throw new Error("unreachable");
+  assert.equal(opened.value.formatVersion, 1);
   assert.equal(world.writes, 0);
 });

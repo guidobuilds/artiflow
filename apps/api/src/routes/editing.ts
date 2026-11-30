@@ -24,7 +24,6 @@ import {
   textAt,
   type DocumentStore,
 } from "../domain/documents/service.ts";
-import { sceneUpgradeOf } from "../domain/design-migration.ts";
 import type { DocumentResponse, RevisionListResponse, SavedRevision } from "@artiflow/contracts/document";
 import type { createAuth } from "../auth.ts";
 import {
@@ -311,7 +310,6 @@ export function createEditingApp(options: EditingOptions) {
       store: documents,
       storage,
       artifactId: row.id,
-      upgrade: sceneUpgradeOf({ db: database.db, storage, userId }),
     });
     if (!opened.ok)
       return opened.kind === "not_found"

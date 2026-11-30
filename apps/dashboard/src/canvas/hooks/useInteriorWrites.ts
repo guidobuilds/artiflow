@@ -17,6 +17,7 @@ import {
 import type { SceneAutosave } from "../scene-autosave.ts";
 
 import {
+  artboardHtmlDigestOf,
   interiorChunksOf,
   interiorPinnedOf,
   interiorSuppressedOf,
@@ -141,7 +142,7 @@ export function useInteriorWrites({
     (batch: Batch): Batch => {
       const known = writtenRef.current.get(batch.frameId);
       const source = frameRef.current;
-      const fromScene = source !== null && source.id === batch.frameId ? source.source?.revisionId : undefined;
+      const fromScene = source !== null && source.id === batch.frameId ? artboardHtmlDigestOf(source) : undefined;
       return {
         ...batch,
         baseSeq: session.current?.state.seq ?? batch.baseSeq,
@@ -222,8 +223,10 @@ export function useInteriorWrites({
       if (target === null || target.source === undefined || ops.length === 0) return;
       if (failed.current === null) setStatus("saving");
       const known = writtenRef.current.get(target.id);
-      const baseDigest = known?.to ?? target.source.revisionId;
-      const from = known?.from ?? target.source.revisionId;
+      const sceneDigest = artboardHtmlDigestOf(target);
+      if (sceneDigest === undefined) return;
+      const baseDigest = known?.to ?? sceneDigest;
+      const from = known?.from ?? sceneDigest;
       for (const chunk of interiorChunksOf(ops)) {
         queue.current.push({
           frameId: target.id,
@@ -281,7 +284,7 @@ export function useInteriorWrites({
   }, []);
 
   const suppressed = useCallback(
-    (target: SceneFrame): boolean => interiorSuppressedOf(written.get(target.id), target.source?.revisionId),
+    (target: SceneFrame): boolean => interiorSuppressedOf(written.get(target.id), artboardHtmlDigestOf(target)),
     [written],
   );
 

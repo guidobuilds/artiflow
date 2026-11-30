@@ -92,6 +92,7 @@ export type SceneFramePatch = {
   locked?: boolean;
   overrides?: SceneFrameOverrides | SceneArtboardOverrides | null;
   delivery?: DeliveryStatus | null;
+  isInteractive?: boolean;
 } & { readonly [property: string]: unknown };
 
 export type SceneOperationOptions = { readonly htmlDigest?: (html: string) => string };
@@ -792,6 +793,8 @@ function framePatchOf(before: SceneAnyFrame, after: SceneAnyFrame): SceneFramePa
   if (frameHtmlOf(before) !== frameHtmlOf(after)) patch.html = frameHtmlOf(after);
   if (frameArtboardModeOf(before) !== frameArtboardModeOf(after)) patch.mode = frameArtboardModeOf(after);
   if (before.locked !== after.locked) patch.locked = after.locked;
+  if ((before as { isInteractive?: boolean }).isInteractive !== (after as { isInteractive?: boolean }).isInteractive)
+    patch.isInteractive = (after as { isInteractive?: boolean }).isInteractive;
   if (!sameValue(before.delivery ?? null, after.delivery ?? null)) patch.delivery = after.delivery ?? null;
   return patch as SceneFramePatch;
 }
@@ -810,6 +813,7 @@ function framePatches(before: SceneAnyFrame, after: SceneAnyFrame): { patch: Sce
   if (full.mode !== undefined) grows.mode = full.mode;
   if (full.overrides !== undefined) grows.overrides = full.overrides;
   if (full.delivery !== undefined) grows.delivery = full.delivery;
+  if (full.isInteractive !== undefined) grows.isInteractive = full.isInteractive;
   if (full.w !== undefined) (full.w > before.w ? grows : shrunk).w = full.w;
   if (full.h !== undefined) (full.h > before.h ? grows : shrunk).h = full.h;
   return [

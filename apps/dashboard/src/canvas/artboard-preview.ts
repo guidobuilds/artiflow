@@ -1,6 +1,7 @@
 import type { SceneFrame } from "@artiflow/domain/scene";
 
 import { fetchArtboardPick, type ArtboardPick } from "./artboard-source.ts";
+import { artboardHtmlDigestOf } from "./interior-queue.ts";
 
 export type ArtboardPreview = {
   readonly html: string;
@@ -19,7 +20,14 @@ export const ARTBOARD_PREVIEW_UNAVAILABLE: ArtboardPreviewState = { status: "una
 export const artboardPreviewKeyOf = (designId: string, frame: SceneFrame, seq: number): string | null => {
   const source = frame.source;
   if (source === undefined) return null;
-  return JSON.stringify([designId, frame.id, source.revisionId, source.mode, frame.overrides ?? null, seq]);
+  return JSON.stringify([
+    designId,
+    frame.id,
+    artboardHtmlDigestOf(frame) ?? source.revisionId,
+    source.mode,
+    frame.overrides ?? null,
+    seq,
+  ]);
 };
 
 export const artboardPreviewOf = (pick: ArtboardPick | null): ArtboardPreviewState =>

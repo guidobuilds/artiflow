@@ -119,7 +119,7 @@ test("isInteractive travels through add_frame, update_frame and the canonical ro
 
 test("a non-boolean isInteractive is refused by the scene engine", () => {
   assert.equal(
-    refused(v2Scene(), [{ op: "update_frame", id: "a", props: { isInteractive: "yes" } }]).reason,
+    refused(v2Scene(), [{ op: "update_frame", id: "a", props: { isInteractive: "yes" } as never }]).reason,
     "invalid_interactivity",
   );
 });

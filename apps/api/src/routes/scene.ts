@@ -130,7 +130,6 @@ export function createSceneApp(options: EditingOptions) {
       store,
       storage,
       artifactId: row.id,
-      upgrade: sceneUpgradeOf({ db, storage, userId: gate.userId }),
     });
     if (!opened.ok) return unavailable(c, opened.kind);
     if (opened.value.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
@@ -140,8 +139,50 @@ export function createSceneApp(options: EditingOptions) {
       seq: opened.value.seq,
       publishedSeq: row.publishedSeq,
       revisionId: row.revisionId as string,
-      scene: editorSceneOf(opened.value.scene, row.id),
+      scene: editorSceneOf(opened.value.scene, row.id, row.revisionId as string),
     } satisfies SceneDraftResponse);
+  });
+
+  app.post("/api/artifacts/:id/scene/migrate", async (c) => {
+    const rejected = guard(c);
+    if (rejected) return rejected;
+    const gate = await docGate(c);
+    if (gate instanceof Response) return gate;
+    const row = gate.row;
+    const wrongKind = requireScene(c, row);
+    if (wrongKind) return wrongKind;
+    const noCurrent = requireCurrent(c, row);
+    if (noCurrent) return noCurrent;
+    const notEditor = requireEditor(c, row);
+    if (notEditor) return notEditor;
+    const before = await store.readDraft(row.id);
+    const opened = await openDraft({
+      store,
+      storage,
+      artifactId: row.id,
+      migrate: sceneUpgradeOf({ db, storage, userId: gate.userId }),
+    });
+    if (!opened.ok) {
+      if (opened.kind === "migration")
+        return c.json(
+          {
+            error: "migration_refused",
+            reason: opened.reason,
+            ...(opened.frameId === undefined ? {} : { frameId: opened.frameId }),
+          },
+          409,
+        );
+      return unavailable(c, opened.kind);
+    }
+    if (opened.value.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
+    return c.json({
+      artifactId: row.id,
+      seq: opened.value.seq,
+      publishedSeq: row.publishedSeq,
+      revisionId: row.revisionId as string,
+      migrated: (before?.formatVersion ?? 1) === 1 && opened.value.formatVersion === 2,
+      scene: editorSceneOf(opened.value.scene, row.id, row.revisionId as string),
+    });
   });
 
   app.put("/api/artifacts/:id/scene", async (c) => {
@@ -180,7 +221,6 @@ export function createSceneApp(options: EditingOptions) {
       store,
       storage,
       artifactId: row.id,
-      upgrade: sceneUpgradeOf({ db, storage, userId: gate.userId }),
     });
     if (!opened.ok) return unavailable(c, opened.kind);
     const current = opened.value;
@@ -300,7 +340,6 @@ export function createSceneApp(options: EditingOptions) {
       store,
       storage,
       artifactId: row.id,
-      upgrade: sceneUpgradeOf({ db, storage, userId: gate.userId }),
     });
     if (!opened.ok) return unavailable(c, opened.kind);
     const current = opened.value;
@@ -368,7 +407,6 @@ export function createSceneApp(options: EditingOptions) {
       store,
       storage,
       artifactId: row.id,
-      upgrade: sceneUpgradeOf({ db, storage, userId: gate.userId }),
     });
     if (!opened.ok) return unavailable(c, opened.kind);
     const current = opened.value;
@@ -430,7 +468,6 @@ export function createSceneApp(options: EditingOptions) {
       store,
       storage,
       artifactId: row.id,
-      upgrade: sceneUpgradeOf({ db, storage, userId: gate.userId }),
     });
     if (!opened.ok) return unavailable(c, opened.kind);
     const current = opened.value;
@@ -533,7 +570,6 @@ export function createSceneApp(options: EditingOptions) {
           store,
           storage,
           artifactId: row.id,
-          upgrade: sceneUpgradeOf({ db, storage, userId: gate.userId }),
         })
       : null;
     const storedDigest =
@@ -568,7 +604,6 @@ export function createSceneApp(options: EditingOptions) {
       store,
       storage,
       artifactId: row.id,
-      upgrade: sceneUpgradeOf({ db, storage, userId }),
     });
     if (!opened.ok) {
       if (opened.kind !== "error" || opened.reason !== "draft_state_invalid") return { kind: "unavailable" };

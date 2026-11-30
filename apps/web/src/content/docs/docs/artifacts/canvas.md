@@ -194,6 +194,28 @@ Bytes written for a snapshot that never got recorded are dropped, so storage nev
 revision points to. A snapshot that loses a race to another writer is reported as published when that
 writer's revision already covers the draft.
 
+## What the editor document calls an artboard
+
+The document the editor reads and sends back names each inline artboard by its content: `htmlDigest` is the
+SHA-256 of the HTML the draft holds. `source.revisionId` names a real revision — the one the viewer shows —
+and never a content digest, so two revisions with the same HTML stay different revisions and a digest
+change is not mistaken for a new one. Interior edits compare and rebind against `htmlDigest`, which is why
+saving the HTML of an artboard refreshes the artboard without reusing a digest as an identity.
+
+## How a design saved in the first format becomes the current one
+
+A Design saved before artboards carried their own HTML stays readable exactly as it was: opening it,
+reading it from MCP or saving it back never converts it, never moves its sequence and never reads the
+artifacts its old frames point at. Reading is not a migration.
+
+The conversion is an explicit step of its own: `POST /api/artifacts/<id>/scene/migrate` copies the pinned
+HTML of every old frame into the scene, adds the default page and answers the new sequence and
+`migrated: true`. It records one `replace_scene`, takes a single sequence step and is safe to repeat: a
+second call answers `migrated: false` with the same sequence and writes nothing. When a frame's source
+cannot be read it refuses with `migration_refused` and a typed `reason` (`source_not_readable`,
+`source_wrong_kind`, `source_revision_missing`, ...) plus the `frameId`, and leaves the draft exactly as
+it was.
+
 ## How a page connects to another screen
 
 Artboards run sealed: they have scripts and nothing else — no network, no same-origin access, no top

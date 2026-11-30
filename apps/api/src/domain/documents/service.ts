@@ -215,7 +215,7 @@ export type OpenDraftInput = {
   storage: Storage;
   artifactId: string;
   now?: Date;
-  upgrade?: SceneUpgrade;
+  migrate?: SceneUpgrade;
 };
 
 export type ApplyOperationsInput = OpenDraftInput & {
@@ -428,7 +428,7 @@ const contentOfOpened = (opened: OpenedDraft): DocumentDraftContent =>
     : { formatVersion: opened.formatVersion, scene: opened.scene };
 
 export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<OpenedDraft>> {
-  const { store, storage, artifactId, upgrade } = input;
+  const { store, storage, artifactId, migrate } = input;
   if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
   const artifact = await store.readArtifact(artifactId);
   if (!artifact) return fail("not_found", "artifact_not_found");
@@ -443,7 +443,7 @@ export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<O
       seq: materialised.value.seq,
       kind: materialised.value.kind,
       content: contentOfOpened(materialised.value),
-      upgrade,
+      upgrade: migrate,
       now,
     });
   }
@@ -455,7 +455,7 @@ export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<O
     seq: draft.seq,
     kind: kindOf(artifact),
     content: content.value,
-    upgrade,
+    upgrade: migrate,
     now,
   });
 }
