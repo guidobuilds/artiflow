@@ -28,6 +28,7 @@ import {
   INTERIOR_TEXT_MAX_HREF,
   INTERIOR_TEXT_MAX_ID,
   INTERIOR_TEXT_MAX_TAG,
+  INTERIOR_TEXT_MAX_HTML,
   INTERIOR_TEXT_MAX_TEXT,
 } from "./interior-text.ts";
 
@@ -63,6 +64,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
   const TEXT_COMMANDS = ${literal(INTERIOR_TEXT_COMMANDS)};
   const TEXT_DEFAULT_COLOR = ${literal(INTERIOR_TEXT_DEFAULT_COLOR)};
   const TEXT_MAX_TEXT = ${literal(INTERIOR_TEXT_MAX_TEXT)};
+  const TEXT_MAX_HTML = ${literal(INTERIOR_TEXT_MAX_HTML)};
   const TEXT_MAX_HREF = ${literal(INTERIOR_TEXT_MAX_HREF)};
   const TEXT_MAX_ID = ${literal(INTERIOR_TEXT_MAX_ID)};
   const TEXT_MAX_TAG = ${literal(INTERIOR_TEXT_MAX_TAG)};
@@ -522,6 +524,12 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     }
     return null;
   };
+  const rawHtmlOf = (element, limit) => {
+    try {
+      const raw = element && typeof element.innerHTML === "string" ? element.innerHTML : "";
+      return raw.length > limit ? raw.slice(0, limit) : raw;
+    } catch (error) { return ""; }
+  };
   const rawTextOf = (element, limit) => {
     const raw = element && typeof element.textContent === "string" ? element.textContent : "";
     const flat = raw.replace(/[\\u0000-\\u001f]+/g, " ").replace(/\\s+/g, " ").trim();
@@ -584,6 +592,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
         color: TEXT_DEFAULT_COLOR,
         href: "",
         text: "",
+        html: "",
         range: { start: 0, end: 0 },
       };
     }
@@ -617,6 +626,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       color: readColor !== null ? readColor : remembered.color !== null ? remembered.color : TEXT_DEFAULT_COLOR,
       href: readHref !== null && readHref !== "" ? readHref : remembered.href !== null ? remembered.href : "",
       text: text,
+      html: rawHtmlOf(element, TEXT_MAX_HTML),
       range: { start: 0, end: text.length },
     };
   };

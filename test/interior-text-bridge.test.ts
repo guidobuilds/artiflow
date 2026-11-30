@@ -9,7 +9,7 @@ import {
   type InteriorTextFormat,
   type InteriorTextState,
 } from "../packages/domain/src/interior-text.ts";
-import { interiorBridgeBody } from "../apps/api/src/viewer/interior-bridge-script.ts";
+import { interiorBridgeBody } from "../packages/domain/src/interior-bridge.ts";
 import { createFakeFrame, runBridge, type FakeFrame, type FakeSpec } from "./helpers/interior-dom.ts";
 
 const nonce = "nonce-text";

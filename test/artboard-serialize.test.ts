@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { interiorBridgeBody } from "../apps/api/src/viewer/interior-bridge-script.ts";
+import { interiorBridgeBody } from "../packages/domain/src/interior-bridge.ts";
 import { createFakeFrame, runBridge } from "./helpers/interior-dom.ts";
 import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/interior-protocol.ts";
 import {
