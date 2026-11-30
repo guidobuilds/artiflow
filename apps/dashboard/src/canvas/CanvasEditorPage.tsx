@@ -380,6 +380,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
                   ? "error"
                   : "saved",
           code: writes.code,
+          notice: writes.notice,
           retry,
         }}
       />

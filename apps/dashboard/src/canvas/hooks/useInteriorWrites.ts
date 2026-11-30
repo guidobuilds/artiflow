@@ -15,15 +15,29 @@ import {
 } from "../interior-write.ts";
 import type { SceneAutosave } from "../scene-autosave.ts";
 
-export type InteriorWriteStatus = "idle" | "saving" | "saved" | "conflict" | "error";
+import {
+  interiorChunksOf,
+  interiorPinnedOf,
+  interiorSuppressedOf,
+  type InteriorWrittenFrame,
+} from "../interior-queue.ts";
 
-export type InteriorWrittenFrame = { readonly from: string; readonly to: string };
+export type InteriorWriteStatus = "idle" | "saving" | "saved" | "conflict" | "error";
 
 type Batch = {
   readonly frameId: string;
-  readonly ops: readonly ArtboardOp[];
+  ops: readonly ArtboardOp[];
+  fallback: readonly ArtboardOp[] | null;
+  opId: string;
   baseSeq: number;
   baseDigest: string;
+  from: string;
+};
+
+const newOpId = (): string => {
+  const uuid = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : "";
+  if (uuid !== "") return `op-${uuid}`;
+  return `op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 };
 
 const transportOf = (artifactId: string): InteriorWriteTransport => ({
@@ -46,16 +60,21 @@ const transportOf = (artifactId: string): InteriorWriteTransport => ({
       clearTimeout(timer);
     }
   },
-  state: async (frameId: string) => {
+  state: async (frameId: string, opId: string, timeoutMs: number) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetch(interiorHtmlPath(artifactId, frameId), {
+      const response = await fetch(interiorHtmlPath(artifactId, frameId, opId), {
         method: "GET",
         credentials: "same-origin",
+        signal: controller.signal,
       });
       if (!response.ok) return null;
       return parseInteriorWriteStateValue(await response.json().catch(() => null));
     } catch {
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   },
 });
@@ -71,6 +90,7 @@ export function useInteriorWrites({
 }) {
   const [status, setStatus] = useState<InteriorWriteStatus>("idle");
   const [code, setCode] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [written, setWritten] = useState<ReadonlyMap<string, InteriorWrittenFrame>>(() => new Map());
   const writtenRef = useRef<ReadonlyMap<string, InteriorWrittenFrame>>(written);
   const frameRef = useRef<SceneFrame | null>(frame);
@@ -88,7 +108,7 @@ export function useInteriorWrites({
 
   const remember = useCallback((frameId: string, from: string, to: string) => {
     const next = new Map(writtenRef.current);
-    next.set(frameId, { from, to });
+    next.set(frameId, interiorPinnedOf(next.get(frameId), from, to));
     writtenRef.current = next;
     setWritten(next);
   }, []);
@@ -96,14 +116,14 @@ export function useInteriorWrites({
   const settle = useCallback(
     (batch: Batch, outcome: InteriorWriteOutcome): boolean => {
       if (outcome.status === "written" || outcome.status === "unchanged") {
-        remember(batch.frameId, batch.baseDigest, outcome.htmlDigest);
+        remember(batch.frameId, batch.from, outcome.htmlDigest);
         session.current?.adoptSeq(outcome.seq);
         failed.current = null;
         setStatus("saved");
         setCode(null);
         return true;
       }
-      failed.current = { ...batch, baseDigest: batch.baseDigest, baseSeq: batch.baseSeq };
+      failed.current = batch;
       if (outcome.status === "conflict") {
         setStatus("conflict");
         setCode(outcome.reason);
@@ -114,9 +134,10 @@ export function useInteriorWrites({
         setCode(outcome.reason);
         return false;
       }
-      if (outcome.status === "uncertain") {
+      if (outcome.status === "unconfirmed") {
         setStatus("error");
-        setCode("timeout");
+        setCode("unconfirmed");
+        setNotice("The artboard edit was not confirmed. Reload from the server before editing this artboard again.");
         return false;
       }
       setStatus("error");
@@ -134,48 +155,86 @@ export function useInteriorWrites({
       ...batch,
       baseSeq: session.current?.state.seq ?? batch.baseSeq,
       baseDigest: known?.to ?? fromScene ?? batch.baseDigest,
+      from: batch.from || known?.from || fromScene || batch.baseDigest,
     };
   }, [session]);
 
+  const attempt = useCallback(
+    async (batch: Batch): Promise<boolean> => {
+      transport.current ??= transportOf(artifactId);
+      const sessionNow = session.current;
+      sessionNow?.hold();
+      try {
+        if (sessionNow !== null) await sessionNow.flush();
+        const outcome = await sendInteriorWrite({
+          transport: transport.current,
+          frameId: batch.frameId,
+          ops: batch.ops,
+          opId: batch.opId,
+          baseSeq: batch.baseSeq,
+          baseDigest: batch.baseDigest,
+          timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
+        });
+        if (outcome.status === "rejected" && (outcome.reason === "forbidden-markup" || outcome.reason === "invalid-html")) {
+          if (batch.fallback !== null) {
+            setNotice("The formatted content could not be saved, so the text was saved without its formatting.");
+            const fallbackBatch: Batch = { ...batch, ops: batch.fallback, fallback: null, opId: newOpId() };
+            return settle(fallbackBatch, await sendInteriorWrite({
+              transport: transport.current,
+              frameId: fallbackBatch.frameId,
+              ops: fallbackBatch.ops,
+              opId: fallbackBatch.opId,
+              baseSeq: fallbackBatch.baseSeq,
+              baseDigest: fallbackBatch.baseDigest,
+              timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
+            }));
+          }
+        }
+        return settle(batch, outcome);
+      } finally {
+        sessionNow?.release();
+      }
+    },
+    [artifactId, session, settle],
+  );
+
   const drain = useCallback(async () => {
-    if (running.current) return;
+    if (running.current || failed.current !== null) return;
     running.current = true;
-    transport.current ??= transportOf(artifactId);
     try {
       while (queue.current.length > 0) {
         const batch = baseOf(queue.current[0] as Batch);
         queue.current[0] = batch;
         setStatus("saving");
         setCode(null);
-        const outcome = await sendInteriorWrite({
-          transport: transport.current,
-          frameId: batch.frameId,
-          ops: batch.ops,
-          baseSeq: batch.baseSeq,
-          baseDigest: batch.baseDigest,
-          timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
-        });
-        if (!settle(batch, outcome)) return;
+        const settled = await attempt(batch);
+        if (!settled) return;
         queue.current.shift();
       }
       setStatus((current) => (current === "saving" ? "idle" : current));
     } finally {
       running.current = false;
     }
-  }, [artifactId, baseOf, settle]);
+  }, [attempt, baseOf]);
 
   const enqueue = useCallback(
-    (ops: readonly ArtboardOp[]) => {
+    (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null = null) => {
       const target = frameRef.current;
       if (target === null || target.source === undefined || ops.length === 0) return;
-      if (failed.current !== null) return;
       const known = writtenRef.current.get(target.id);
-      queue.current.push({
-        frameId: target.id,
-        ops: [...ops],
-        baseSeq: session.current?.state.seq ?? 0,
-        baseDigest: known?.to ?? target.source.revisionId,
-      });
+      const baseDigest = known?.to ?? target.source.revisionId;
+      const from = known?.from ?? target.source.revisionId;
+      for (const chunk of interiorChunksOf(ops)) {
+        queue.current.push({
+          frameId: target.id,
+          ops: chunk,
+          fallback,
+          opId: newOpId(),
+          baseSeq: session.current?.state.seq ?? 0,
+          baseDigest,
+          from,
+        });
+      }
       void drain();
     },
     [drain, session],
@@ -187,21 +246,29 @@ export function useInteriorWrites({
     const current = baseOf(batch);
     queue.current[0] = current;
     transport.current ??= transportOf(artifactId);
+    const sessionNow = session.current;
+    sessionNow?.hold();
     setStatus("saving");
     setCode(null);
-    const outcome = await retryInteriorWrite({
-      transport: transport.current,
-      frameId: current.frameId,
-      ops: current.ops,
-      baseSeq: current.baseSeq,
-      baseDigest: current.baseDigest,
-      timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
-    });
-    if (settle(current, outcome)) {
-      queue.current.shift();
-      void drain();
+    try {
+      if (sessionNow !== null) await sessionNow.flush();
+      const outcome = await retryInteriorWrite({
+        transport: transport.current,
+        frameId: current.frameId,
+        ops: current.ops,
+        opId: current.opId,
+        baseSeq: current.baseSeq,
+        baseDigest: current.baseDigest,
+        timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
+      });
+      if (settle(current, outcome)) {
+        queue.current.shift();
+      }
+    } finally {
+      sessionNow?.release();
     }
-  }, [artifactId, baseOf, drain, settle]);
+    void drain();
+  }, [artifactId, baseOf, drain, settle, session]);
 
   const reset = useCallback(() => {
     queue.current = [];
@@ -210,18 +277,15 @@ export function useInteriorWrites({
     setWritten(new Map());
     setStatus("idle");
     setCode(null);
+    setNotice(null);
   }, []);
 
   const suppressed = useCallback(
-    (target: SceneFrame): boolean => {
-      const known = written.get(target.id);
-      if (known === undefined) return false;
-      return target.source?.revisionId === known.from;
-    },
+    (target: SceneFrame): boolean => interiorSuppressedOf(written.get(target.id), target.source?.revisionId),
     [written],
   );
 
-  return { status, code, written, suppressed, enqueue, retry, reset };
+  return { status, code, notice, written, suppressed, enqueue, retry, reset };
 }
 
 export type InteriorWrites = ReturnType<typeof useInteriorWrites>;

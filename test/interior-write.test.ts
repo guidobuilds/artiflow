@@ -16,6 +16,7 @@ import type { ArtboardOp } from "../packages/domain/src/artboard-edits.ts";
 
 const DIGEST = "a".repeat(64);
 const MOVED = "b".repeat(64);
+const OP_ID = "op-00000000-0000-4000-8000-000000000000";
 const OPS: ArtboardOp[] = [{ kind: "patch", nodeId: "0/1/0", ops: [{ kind: "text", value: "Hi" }] }];
 
 type Reply =
@@ -23,111 +24,186 @@ type Reply =
   | { readonly kind: "timeout" }
   | { readonly kind: "network" };
 
+type Probe = {
+  readonly transport: InteriorWriteTransport;
+  readonly sent: InteriorWriteBody[];
+  readonly reconciled: string[];
+};
+
 const transportOf = (
   replies: readonly Reply[],
-  state: InteriorWriteState | null | (() => InteriorWriteState | null) = { seq: 3, htmlDigest: DIGEST },
-) => {
+  receipt: InteriorWriteState | ((opId: string) => InteriorWriteState | null) | null = {
+    seq: 3,
+    htmlDigest: DIGEST,
+    opApplied: false,
+  },
+): Probe => {
   const sent: InteriorWriteBody[] = [];
+  const reconciled: string[] = [];
   let index = 0;
-  const readState = typeof state === "function" ? state : () => state;
+  const readReceipt = typeof receipt === "function" ? receipt : () => receipt;
   const transport: InteriorWriteTransport = {
     write: async (_frameId, body, timeoutMs) => {
       sent.push(body);
       assert.equal(timeoutMs, INTERIOR_WRITE_TIMEOUT_MS);
       return replies[index++] ?? { kind: "timeout" };
     },
-    state: async () => readState(),
+    state: async (_frameId, opId, timeoutMs) => {
+      reconciled.push(opId);
+      assert.equal(timeoutMs, INTERIOR_WRITE_TIMEOUT_MS, "the reconcile read is bounded like the write");
+      return readReceipt(opId);
+    },
   };
-  return { transport, sent };
+  return { transport, sent, reconciled };
 };
 
 const write = (
   replies: readonly Reply[],
-  state?: InteriorWriteState | null | (() => InteriorWriteState | null),
-  base = { baseSeq: 2, baseDigest: DIGEST },
+  receipt?: InteriorWriteState | ((opId: string) => InteriorWriteState | null) | null,
+  base: { baseSeq: number; baseDigest: string } = { baseSeq: 2, baseDigest: DIGEST },
 ) =>
   sendInteriorWrite({
-    transport: transportOf(replies, state).transport,
+    transport: transportOf(replies, receipt).transport,
     frameId: "f1",
     ops: OPS,
+    opId: OP_ID,
     baseSeq: base.baseSeq,
     baseDigest: base.baseDigest,
   });
 
 test("a confirmed write reports the sequence and the digest the server answered", async () => {
-  const outcome = await write([{ kind: "response", status: 200, body: { seq: 4, htmlDigest: MOVED, applied: 1 } }]);
+  const outcome = await write([{ kind: "response", status: 200, body: { seq: 4, htmlDigest: MOVED, applied: 1, opId: OP_ID } }]);
   assert.deepEqual(outcome, { status: "written", seq: 4, htmlDigest: MOVED, applied: 1 });
 });
 
 test("a write that changed nothing is not reported as a save", async () => {
-  const outcome = await write([{ kind: "response", status: 200, body: { seq: 2, htmlDigest: DIGEST, applied: 0 } }]);
+  const outcome = await write([
+    { kind: "response", status: 200, body: { seq: 2, htmlDigest: DIGEST, applied: 0, opId: OP_ID } },
+  ]);
   assert.deepEqual(outcome, { status: "unchanged", seq: 2, htmlDigest: DIGEST });
 });
 
-test("the request carries the operations, the expected digest and the expected sequence", async () => {
+test("the request carries the operations, the digest, the sequence and the request identity", async () => {
   const probe = transportOf([{ kind: "response", status: 200, body: { seq: 3, htmlDigest: MOVED, applied: 1 } }]);
   await sendInteriorWrite({
     transport: probe.transport,
     frameId: "f1",
     ops: OPS,
+    opId: OP_ID,
     baseSeq: 9,
     baseDigest: DIGEST,
   });
-  assert.deepEqual(probe.sent[0], { ops: OPS, htmlDigest: DIGEST, expectedSeq: 9 });
+  assert.deepEqual(probe.sent[0], { ops: OPS, htmlDigest: DIGEST, expectedSeq: 9, opId: OP_ID });
 });
 
 test("a stale digest is a conflict and never turns into a write", async () => {
   const outcome = await write([
-    {
-      kind: "response",
-      status: 409,
-      body: { error: "stale_artboard", currentSeq: 5, currentHtmlDigest: MOVED },
-    },
+    { kind: "response", status: 409, body: { error: "stale_artboard", currentSeq: 5, currentHtmlDigest: MOVED } },
   ]);
-  assert.deepEqual(outcome, {
-    status: "conflict",
-    reason: "stale_artboard",
-    currentSeq: 5,
-    currentHtmlDigest: MOVED,
-  });
+  assert.deepEqual(outcome, { status: "conflict", reason: "stale_artboard", currentSeq: 5, currentHtmlDigest: MOVED });
 });
 
-test("a sequence conflict whose artboard already moved is a landed write, not a resend", async () => {
+test("a sequence conflict whose receipt proves our batch landed is a write, not a resend", async () => {
+  const probe = transportOf([{ kind: "response", status: 409, body: { error: "concurrent_edit", currentSeq: 6 } }], {
+    seq: 6,
+    htmlDigest: MOVED,
+    opApplied: true,
+  });
+  const outcome = await sendInteriorWrite({
+    transport: probe.transport,
+    frameId: "f1",
+    ops: OPS,
+    opId: OP_ID,
+    baseSeq: 2,
+    baseDigest: DIGEST,
+  });
+  assert.deepEqual(outcome, { status: "written", seq: 6, htmlDigest: MOVED, applied: null });
+  assert.equal(probe.sent.length, 1, "nothing is resent once the receipt names our batch");
+});
+
+test("a sequence conflict that only moved the sequence is retried once with the fresh sequence", async () => {
   const probe = transportOf(
-    [{ kind: "response", status: 409, body: { error: "concurrent_edit", currentSeq: 6 } }],
-    { seq: 6, htmlDigest: MOVED },
+    [
+      { kind: "response", status: 409, body: { error: "concurrent_edit", currentSeq: 5 } },
+      { kind: "response", status: 200, body: { seq: 6, htmlDigest: MOVED, applied: 1 } },
+    ],
+    { seq: 5, htmlDigest: DIGEST, opApplied: false },
   );
   const outcome = await sendInteriorWrite({
     transport: probe.transport,
     frameId: "f1",
     ops: OPS,
+    opId: OP_ID,
     baseSeq: 2,
     baseDigest: DIGEST,
   });
-  assert.deepEqual(outcome, { status: "written", seq: 6, htmlDigest: MOVED, applied: null });
-  assert.equal(probe.sent.length, 1, "nothing is resent once the digest shows the write landed");
+  assert.deepEqual(outcome, { status: "written", seq: 6, htmlDigest: MOVED, applied: 1 });
+  assert.equal(probe.sent[0]?.expectedSeq, 2);
+  assert.equal(probe.sent[1]?.expectedSeq, 5, "the retry uses the sequence the server holds");
+  assert.equal(probe.sent[1]?.opId, OP_ID, "the retry keeps the request identity, so it stays idempotent");
 });
 
-test("a timeout whose digest moved is a landed write", async () => {
-  const outcome = await write([{ kind: "timeout" }], { seq: 7, htmlDigest: MOVED });
+test("a timeout whose receipt proves our batch landed is a write", async () => {
+  const outcome = await write([{ kind: "timeout" }], { seq: 7, htmlDigest: MOVED, opApplied: true });
   assert.deepEqual(outcome, { status: "written", seq: 7, htmlDigest: MOVED, applied: null });
 });
 
-test("a timeout whose digest did not move is uncertain, and is not treated as saved", async () => {
-  const outcome = await write([{ kind: "timeout" }], { seq: 2, htmlDigest: DIGEST });
-  assert.deepEqual(outcome, { status: "uncertain" });
+test("a timeout whose receipt denies the batch is resent once with the same identity", async () => {
+  const probe = transportOf(
+    [
+      { kind: "timeout" },
+      { kind: "response", status: 200, body: { seq: 4, htmlDigest: MOVED, applied: 1 } },
+    ],
+    { seq: 2, htmlDigest: DIGEST, opApplied: false },
+  );
+  const outcome = await sendInteriorWrite({
+    transport: probe.transport,
+    frameId: "f1",
+    ops: OPS,
+    opId: OP_ID,
+    baseSeq: 2,
+    baseDigest: DIGEST,
+  });
+  assert.deepEqual(outcome, { status: "written", seq: 4, htmlDigest: MOVED, applied: 1 });
+  assert.equal(probe.sent.length, 2);
+  assert.equal(probe.sent[1]?.opId, OP_ID);
 });
 
-test("a timeout that cannot be reconciled stays uncertain instead of claiming a save", async () => {
-  const outcome = await write([{ kind: "timeout" }], null);
-  assert.deepEqual(outcome, { status: "uncertain" });
+test("a timeout with a changed digest that nobody can attribute is unconfirmed, never Saved", async () => {
+  const probe = transportOf(
+    [{ kind: "timeout" }, { kind: "timeout" }],
+    (_opId: string) => ({ seq: 8, htmlDigest: MOVED, opApplied: false }),
+  );
+  const outcome = await sendInteriorWrite({
+    transport: probe.transport,
+    frameId: "f1",
+    ops: OPS,
+    opId: OP_ID,
+    baseSeq: 2,
+    baseDigest: DIGEST,
+  });
+  assert.deepEqual(outcome, { status: "unconfirmed", htmlDigest: MOVED });
 });
 
-test("a rejected operation keeps its reason", async () => {
-  const outcome = await write([
-    { kind: "response", status: 409, body: { error: "edit_rejected", reason: "forbidden-markup" } },
+test("a timeout that cannot be reconciled stays unconfirmed instead of claiming a save", async () => {
+  const outcome = await write([{ kind: "timeout" }, { kind: "timeout" }], null);
+  assert.deepEqual(outcome, { status: "unconfirmed", htmlDigest: null });
+});
+
+test("a rejected operation keeps its reason and is not retried into the same rejection", async () => {
+  const probe = transportOf([
+    { kind: "response", status: 409, body: { error: "edit_rejected", reason: "structural-order" } },
   ]);
-  assert.deepEqual(outcome, { status: "rejected", reason: "edit_rejected" });
+  const outcome = await sendInteriorWrite({
+    transport: probe.transport,
+    frameId: "f1",
+    ops: OPS,
+    opId: OP_ID,
+    baseSeq: 2,
+    baseDigest: DIGEST,
+  });
+  assert.deepEqual(outcome, { status: "rejected", reason: "structural-order" });
+  assert.equal(probe.sent.length, 1);
 });
 
 test("a transport failure is reported as a failure, not as a conflict", async () => {
@@ -135,12 +211,13 @@ test("a transport failure is reported as a failure, not as a conflict", async ()
   assert.deepEqual(outcome, { status: "failed", code: "network" });
 });
 
-test("retrying first asks the server whether the earlier attempt landed", async () => {
-  const probe = transportOf([], { seq: 8, htmlDigest: MOVED });
+test("retrying asks the receipt first and adopts a batch that landed", async () => {
+  const probe = transportOf([], { seq: 8, htmlDigest: MOVED, opApplied: true });
   const outcome = await retryInteriorWrite({
     transport: probe.transport,
     frameId: "f1",
     ops: OPS,
+    opId: OP_ID,
     baseSeq: 2,
     baseDigest: DIGEST,
   });
@@ -148,24 +225,40 @@ test("retrying first asks the server whether the earlier attempt landed", async 
   assert.equal(probe.sent.length, 0, "a landed write is adopted instead of being sent again");
 });
 
-test("retrying after an untouched artboard sends again with the sequence the server holds", async () => {
+test("retrying an unattributed batch sends it again with the sequence the server holds", async () => {
   const probe = transportOf(
     [{ kind: "response", status: 200, body: { seq: 6, htmlDigest: MOVED, applied: 1 } }],
-    { seq: 5, htmlDigest: DIGEST },
+    { seq: 5, htmlDigest: DIGEST, opApplied: false },
   );
   const outcome = await retryInteriorWrite({
     transport: probe.transport,
     frameId: "f1",
     ops: OPS,
+    opId: OP_ID,
     baseSeq: 2,
     baseDigest: DIGEST,
   });
   assert.deepEqual(outcome, { status: "written", seq: 6, htmlDigest: MOVED, applied: 1 });
   assert.equal(probe.sent[0]?.expectedSeq, 5);
+  assert.equal(probe.sent[0]?.opId, OP_ID);
 });
 
-test("the endpoint path and the parsers keep to the wire contract", () => {
+test("the reconcile read is always bounded by the same timeout as the write", async () => {
+  const probe = transportOf([{ kind: "timeout" }, { kind: "timeout" }], { seq: 2, htmlDigest: DIGEST, opApplied: false });
+  await sendInteriorWrite({
+    transport: probe.transport,
+    frameId: "f1",
+    ops: OPS,
+    opId: OP_ID,
+    baseSeq: 2,
+    baseDigest: DIGEST,
+  });
+  assert.ok(probe.reconciled.length >= 1);
+});
+
+test("the endpoint paths and the parsers keep to the wire contract", () => {
   assert.equal(interiorHtmlPath("a b", "f/1"), "/api/artifacts/a%20b/frames/f%2F1/html");
+  assert.equal(interiorHtmlPath("a", "f1", "op-1"), "/api/artifacts/a/frames/f1/html?opId=op-1");
   assert.deepEqual(parseInteriorWriteValue({ seq: 1, htmlDigest: DIGEST, applied: 2 }), {
     seq: 1,
     htmlDigest: DIGEST,
@@ -173,6 +266,15 @@ test("the endpoint path and the parsers keep to the wire contract", () => {
   });
   assert.equal(parseInteriorWriteValue({ seq: 1, htmlDigest: "nope", applied: 2 }), null);
   assert.equal(parseInteriorWriteValue({ seq: -1, htmlDigest: DIGEST, applied: 2 }), null);
-  assert.deepEqual(parseInteriorWriteStateValue({ seq: 4, htmlDigest: DIGEST }), { seq: 4, htmlDigest: DIGEST });
+  assert.deepEqual(parseInteriorWriteStateValue({ seq: 4, htmlDigest: DIGEST, opApplied: true }), {
+    seq: 4,
+    htmlDigest: DIGEST,
+    opApplied: true,
+  });
+  assert.deepEqual(parseInteriorWriteStateValue({ seq: 4, htmlDigest: DIGEST }), {
+    seq: 4,
+    htmlDigest: DIGEST,
+    opApplied: null,
+  });
   assert.equal(parseInteriorWriteStateValue({ seq: 4 }), null);
 });

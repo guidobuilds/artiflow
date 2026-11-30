@@ -42,6 +42,7 @@ export function TopBar({
     readonly label: string;
     readonly state: "saved" | "saving" | "error" | "conflict";
     readonly code: string | null;
+    readonly notice: string | null;
     readonly retry: () => void;
   };
 }) {
@@ -144,9 +145,10 @@ export function TopBar({
       {interior !== undefined && interior.state === "error" ? (
         <div role="alert" className="editor-notice" data-interior-write="error">
           <p>
-            {interior.code === "timeout"
-              ? "The artboard stopped answering, so the edit is not confirmed as saved."
-              : "The artboard edit was not saved. Your change is still on screen; retry, or reload to check the server version."}
+            {interior.notice ??
+              (interior.code === "unconfirmed"
+                ? "The artboard edit was not confirmed and cannot be attributed to this editor. Reload from the server before editing this artboard again."
+                : "The artboard edit was not saved. Your change is still on screen; retry, or reload to check the server version.")}
           </p>
           <IconAction icon="refresh" label="Retry artboard edit" onClick={interior.retry} />
         </div>

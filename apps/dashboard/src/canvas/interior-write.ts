@@ -6,9 +6,14 @@ export type InteriorWriteBody = {
   readonly ops: readonly ArtboardOp[];
   readonly htmlDigest: string;
   readonly expectedSeq: number;
+  readonly opId: string;
 };
 
-export type InteriorWriteState = { readonly seq: number; readonly htmlDigest: string };
+export type InteriorWriteState = {
+  readonly seq: number;
+  readonly htmlDigest: string;
+  readonly opApplied: boolean | null;
+};
 
 export type InteriorWriteOutcome =
   | { readonly status: "written"; readonly seq: number; readonly htmlDigest: string; readonly applied: number | null }
@@ -20,16 +25,17 @@ export type InteriorWriteOutcome =
       readonly currentHtmlDigest: string | null;
     }
   | { readonly status: "rejected"; readonly reason: string }
-  | { readonly status: "uncertain" }
+  | { readonly status: "unconfirmed"; readonly htmlDigest: string | null }
   | { readonly status: "failed"; readonly code: string };
 
+export type TransportResult =
+  | { readonly kind: "response"; readonly status: number; readonly body: unknown }
+  | { readonly kind: "timeout" }
+  | { readonly kind: "network" };
+
 export type InteriorWriteTransport = {
-  write: (
-    frameId: string,
-    body: InteriorWriteBody,
-    timeoutMs: number,
-  ) => Promise<{ readonly kind: "response"; readonly status: number; readonly body: unknown } | { readonly kind: "timeout" } | { readonly kind: "network" }>;
-  state: (frameId: string) => Promise<InteriorWriteState | null>;
+  write: (frameId: string, body: InteriorWriteBody, timeoutMs: number) => Promise<TransportResult>;
+  state: (frameId: string, opId: string, timeoutMs: number) => Promise<InteriorWriteState | null>;
 };
 
 const DIGEST = /^[0-9a-f]{64}$/;
@@ -40,8 +46,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const whole = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
-export const interiorHtmlPath = (artifactId: string, frameId: string): string =>
-  `/api/artifacts/${encodeURIComponent(artifactId)}/frames/${encodeURIComponent(frameId)}/html`;
+export const interiorHtmlPath = (artifactId: string, frameId: string, opId?: string): string => {
+  const base = `/api/artifacts/${encodeURIComponent(artifactId)}/frames/${encodeURIComponent(frameId)}/html`;
+  return opId === undefined ? base : `${base}?opId=${encodeURIComponent(opId)}`;
+};
 
 export function parseInteriorWriteValue(raw: unknown): { seq: number; htmlDigest: string; applied: number } | null {
   if (!isRecord(raw)) return null;
@@ -53,7 +61,7 @@ export function parseInteriorWriteValue(raw: unknown): { seq: number; htmlDigest
 export function parseInteriorWriteStateValue(raw: unknown): InteriorWriteState | null {
   if (!isRecord(raw)) return null;
   if (!whole(raw.seq) || typeof raw.htmlDigest !== "string" || !DIGEST.test(raw.htmlDigest)) return null;
-  return { seq: raw.seq, htmlDigest: raw.htmlDigest };
+  return { seq: raw.seq, htmlDigest: raw.htmlDigest, opApplied: raw.opApplied === true ? true : raw.opApplied === false ? false : null };
 }
 
 type WriteError = {
@@ -72,18 +80,24 @@ const writeErrorOf = (raw: unknown): WriteError | null => {
   };
 };
 
+const landed = (value: { seq: number; htmlDigest: string; applied: number }): InteriorWriteOutcome =>
+  value.applied === 0
+    ? { status: "unchanged", seq: value.seq, htmlDigest: value.htmlDigest }
+    : { status: "written", seq: value.seq, htmlDigest: value.htmlDigest, applied: value.applied };
+
+type Sent =
+  | { readonly kind: "ok"; readonly value: { seq: number; htmlDigest: string; applied: number } }
+  | { readonly kind: "conflict"; readonly error: WriteError }
+  | { readonly kind: "rejected"; readonly reason: string }
+  | { readonly kind: "failed"; readonly code: string }
+  | { readonly kind: "timeout" };
+
 const sent = async (
   transport: InteriorWriteTransport,
   frameId: string,
   body: InteriorWriteBody,
   timeoutMs: number,
-): Promise<
-  | { readonly kind: "ok"; readonly value: { seq: number; htmlDigest: string; applied: number } }
-  | { readonly kind: "conflict"; readonly error: WriteError }
-  | { readonly kind: "rejected"; readonly reason: string }
-  | { readonly kind: "failed"; readonly code: string }
-  | { readonly kind: "timeout" }
-> => {
+): Promise<Sent> => {
   const result = await transport.write(frameId, body, timeoutMs);
   if (result.kind === "timeout") return { kind: "timeout" };
   if (result.kind === "network") return { kind: "failed", code: "network" };
@@ -93,7 +107,7 @@ const sent = async (
   if (result.status === 409 && error !== null && (error.error === "stale_artboard" || error.error === "concurrent_edit"))
     return { kind: "conflict", error };
   if (result.status === 409 || result.status === 400 || result.status === 413)
-    return { kind: "rejected", reason: error?.error ?? `http_${result.status}` };
+    return { kind: "rejected", reason: isRecord(result.body) && typeof result.body.reason === "string" ? result.body.reason : (error?.error ?? `http_${result.status}`) };
   return { kind: "failed", code: error?.error ?? `http_${result.status}` };
 };
 
@@ -101,56 +115,89 @@ export async function sendInteriorWrite(input: {
   readonly transport: InteriorWriteTransport;
   readonly frameId: string;
   readonly ops: readonly ArtboardOp[];
+  readonly opId: string;
   readonly baseSeq: number;
   readonly baseDigest: string;
   readonly timeoutMs?: number;
 }): Promise<InteriorWriteOutcome> {
   const timeoutMs = input.timeoutMs ?? INTERIOR_WRITE_TIMEOUT_MS;
-  const body: InteriorWriteBody = { ops: input.ops, htmlDigest: input.baseDigest, expectedSeq: input.baseSeq };
+  const body: InteriorWriteBody = {
+    ops: input.ops,
+    htmlDigest: input.baseDigest,
+    expectedSeq: input.baseSeq,
+    opId: input.opId,
+  };
   const first = await sent(input.transport, input.frameId, body, timeoutMs);
   if (first.kind === "ok") return landed(first.value);
   if (first.kind === "rejected") return { status: "rejected", reason: first.reason };
   if (first.kind === "failed") return { status: "failed", code: first.code };
-  if (first.kind === "timeout") {
-    const state = await input.transport.state(input.frameId);
-    if (state === null) return { status: "uncertain" };
-    if (state.htmlDigest !== input.baseDigest)
-      return { status: "written", seq: state.seq, htmlDigest: state.htmlDigest, applied: null };
-    return { status: "uncertain" };
+  const receipt = await input.transport.state(input.frameId, input.opId, timeoutMs);
+  if (receipt?.opApplied === true)
+    return { status: "written", seq: receipt.seq, htmlDigest: receipt.htmlDigest, applied: null };
+  if (first.kind === "conflict") {
+    if (first.error.error === "stale_artboard")
+      return {
+        status: "conflict",
+        reason: "stale_artboard",
+        currentSeq: first.error.currentSeq,
+        currentHtmlDigest: first.error.currentHtmlDigest,
+      };
+    if (receipt === null || receipt.htmlDigest !== input.baseDigest)
+      return {
+        status: "conflict",
+        reason: first.error.error as "concurrent_edit",
+        currentSeq: receipt?.seq ?? first.error.currentSeq,
+        currentHtmlDigest: receipt?.htmlDigest ?? first.error.currentHtmlDigest,
+      };
+    const retried = await sent(
+      input.transport,
+      input.frameId,
+      { ...body, expectedSeq: receipt.seq },
+      timeoutMs,
+    );
+    if (retried.kind === "ok") return landed(retried.value);
+    if (retried.kind === "rejected") return { status: "rejected", reason: retried.reason };
+    if (retried.kind === "conflict")
+      return {
+        status: "conflict",
+        reason: retried.error.error as "stale_artboard" | "concurrent_edit",
+        currentSeq: retried.error.currentSeq,
+        currentHtmlDigest: retried.error.currentHtmlDigest,
+      };
+    const finalReceipt = await input.transport.state(input.frameId, input.opId, timeoutMs);
+    if (finalReceipt?.opApplied === true)
+      return { status: "written", seq: finalReceipt.seq, htmlDigest: finalReceipt.htmlDigest, applied: null };
+    return { status: "unconfirmed", htmlDigest: finalReceipt?.htmlDigest ?? null };
   }
-  const state = await input.transport.state(input.frameId).catch(() => null);
-  if (state !== null && state.htmlDigest !== input.baseDigest)
-    return { status: "written", seq: state.seq, htmlDigest: state.htmlDigest, applied: null };
-  return { status: "conflict", reason: first.error.error as "concurrent_edit", currentSeq: first.error.currentSeq, currentHtmlDigest: first.error.currentHtmlDigest };
+  const resend = await sent(input.transport, input.frameId, body, timeoutMs);
+  if (resend.kind === "ok") return landed(resend.value);
+  if (resend.kind === "rejected") return { status: "rejected", reason: resend.reason };
+  if (resend.kind === "failed") return { status: "failed", code: resend.code };
+  if (resend.kind === "conflict")
+    return {
+      status: "conflict",
+      reason: resend.error.error as "stale_artboard" | "concurrent_edit",
+      currentSeq: resend.error.currentSeq,
+      currentHtmlDigest: resend.error.currentHtmlDigest,
+    };
+  const second = await input.transport.state(input.frameId, input.opId, timeoutMs);
+  if (second?.opApplied === true)
+    return { status: "written", seq: second.seq, htmlDigest: second.htmlDigest, applied: null };
+  return { status: "unconfirmed", htmlDigest: second?.htmlDigest ?? null };
 }
-
-const landed = (value: { seq: number; htmlDigest: string; applied: number }): InteriorWriteOutcome =>
-  value.applied === 0
-    ? { status: "unchanged", seq: value.seq, htmlDigest: value.htmlDigest }
-    : { status: "written", seq: value.seq, htmlDigest: value.htmlDigest, applied: value.applied };
 
 export async function retryInteriorWrite(input: {
   readonly transport: InteriorWriteTransport;
   readonly frameId: string;
   readonly ops: readonly ArtboardOp[];
+  readonly opId: string;
   readonly baseSeq: number;
   readonly baseDigest: string;
   readonly timeoutMs?: number;
 }): Promise<InteriorWriteOutcome> {
-  const state = await input.transport.state(input.frameId).catch(() => null);
-  if (state !== null && state.htmlDigest !== input.baseDigest)
-    return { status: "written", seq: state.seq, htmlDigest: state.htmlDigest, applied: null };
-  return sendInteriorWrite({
-    ...input,
-    baseSeq: state === null ? input.baseSeq : state.seq,
-  });
+  const timeoutMs = input.timeoutMs ?? INTERIOR_WRITE_TIMEOUT_MS;
+  const receipt = await input.transport.state(input.frameId, input.opId, timeoutMs);
+  if (receipt?.opApplied === true)
+    return { status: "written", seq: receipt.seq, htmlDigest: receipt.htmlDigest, applied: null };
+  return sendInteriorWrite({ ...input, baseSeq: receipt?.seq ?? input.baseSeq });
 }
-
-export const interiorWriteLabelOf = (
-  outcome: InteriorWriteOutcome | null,
-): "Saved" | "Saving" | "Not saved" | "Conflict" => {
-  if (outcome === null) return "Saved";
-  if (outcome.status === "written" || outcome.status === "unchanged") return "Saved";
-  if (outcome.status === "conflict") return "Conflict";
-  return "Not saved";
-};
