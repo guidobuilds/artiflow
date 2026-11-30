@@ -1441,12 +1441,19 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
                 artifactId,
                 boardId: anchor.boardId,
               });
-            if (artboardAnchorRefusalOf(identity, anchor) === "revision_mismatch")
-              return refusal("revision_mismatch", "anchor_revision_is_not_the_pinned_source", {
-                artifactId,
-                boardId: anchor.boardId,
-                revisionId: anchor.revisionId,
-              });
+            const anchorRefusal = artboardAnchorRefusalOf(identity, anchor);
+            if (anchorRefusal !== null)
+              return refusal(
+                anchorRefusal,
+                anchorRefusal === "revision_mismatch"
+                  ? "anchor_revision_is_not_the_pinned_source"
+                  : "anchor_names_no_artboard_content",
+                {
+                  artifactId,
+                  boardId: anchor.boardId,
+                  ...(anchor.revisionId === undefined ? {} : { revisionId: anchor.revisionId }),
+                },
+              );
             const sourceId = pinnedArtboardAnchorSourceOf(identity, anchor);
             if (sourceId !== null) {
               const sourceDocument = await backend.commentDocument(client, access.userId, sourceId, "shared");

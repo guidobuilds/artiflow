@@ -19,11 +19,7 @@ import {
   type DeliverySummary,
 } from "@artiflow/domain/scene-delivery";
 import { designLookupOf } from "@artiflow/domain/design-system";
-import {
-  appliedArtboardOverridesOf,
-  appliedOverridesOf,
-  SCENE_HTML_DIGEST_PATTERN,
-} from "@artiflow/domain/scene-overrides";
+import { appliedArtboardOverridesOf, SCENE_HTML_DIGEST_PATTERN } from "@artiflow/domain/scene-overrides";
 import { sceneArtboardDigest, sceneArtboardOf } from "@artiflow/domain/scene-artboard";
 import type { SceneDraftResponse, SavedScene } from "@artiflow/contracts/scene";
 import type { PublishState } from "@artiflow/contracts/document";
@@ -101,6 +97,16 @@ const requireScene = (c: Context, row: DocRow): Response | null =>
 const unavailable = (c: Context, kind: DocumentErrorKind): Response =>
   kind === "not_found" ? c.json({ error: "not_found" }, 404) : c.json({ error: "artifact_unavailable" }, 500);
 
+const RETIRED_SCENE_REASONS: readonly string[] = ["snapshot_is_not_valid_scene", "unsupported_scene_format"];
+
+const unavailableDraft = (
+  c: Context,
+  opened: { readonly kind: DocumentErrorKind; readonly reason?: string },
+): Response =>
+  opened.reason !== undefined && RETIRED_SCENE_REASONS.includes(opened.reason)
+    ? c.json({ error: "unsupported_scene_format", reason: opened.reason }, 409)
+    : unavailable(c, opened.kind);
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -128,7 +134,7 @@ export function createSceneApp(options: EditingOptions) {
       storage,
       artifactId: row.id,
     });
-    if (!opened.ok) return unavailable(c, opened.kind);
+    if (!opened.ok) return unavailableDraft(c, opened);
     if (opened.value.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     return c.json({
       kind: "canvas",
@@ -177,7 +183,7 @@ export function createSceneApp(options: EditingOptions) {
       storage,
       artifactId: row.id,
     });
-    if (!opened.ok) return unavailable(c, opened.kind);
+    if (!opened.ok) return unavailableDraft(c, opened);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     const payloadFingerprint = operationDigest(wanted);
@@ -295,7 +301,7 @@ export function createSceneApp(options: EditingOptions) {
       storage,
       artifactId: row.id,
     });
-    if (!opened.ok) return unavailable(c, opened.kind);
+    if (!opened.ok) return unavailableDraft(c, opened);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     const frameId = c.req.param("frameId") ?? "";
@@ -340,7 +346,7 @@ export function createSceneApp(options: EditingOptions) {
       nonce,
       html: artboardPickPage(
         content,
-        artboard === null ? appliedOverridesOf(frame as never, lookup) : inlineOverrides,
+        artboard === null ? [] : inlineOverrides,
         nonce,
         designSystemStyleTag(current.scene.system),
       ),
@@ -362,7 +368,7 @@ export function createSceneApp(options: EditingOptions) {
       storage,
       artifactId: row.id,
     });
-    if (!opened.ok) return unavailable(c, opened.kind);
+    if (!opened.ok) return unavailableDraft(c, opened);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     const frameId = c.req.param("frameId") ?? "";
@@ -423,7 +429,7 @@ export function createSceneApp(options: EditingOptions) {
       storage,
       artifactId: row.id,
     });
-    if (!opened.ok) return unavailable(c, opened.kind);
+    if (!opened.ok) return unavailableDraft(c, opened);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     const frameId = c.req.param("frameId") ?? "";

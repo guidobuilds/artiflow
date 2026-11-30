@@ -26,6 +26,7 @@ import {
   type DocumentOperation,
 } from "@artiflow/domain/document-operations";
 import {
+  SCENE_FORMAT_VERSION,
   canonicalScene,
   readScene,
   sceneBlockIndex,
@@ -302,9 +303,12 @@ const openedOf = (artifactId: string, seq: number, kind: string, content: Docume
       }
     : { artifactId, seq, formatVersion: content.formatVersion, kind, text: content.text, scene: null };
 
+const RETIRED_SCENE_REASONS = new Set(["unsupported_format_version", "unsupported_artboard_source"]);
+
 const sceneContentOf = (value: unknown): DocumentResult<Scene> => {
   const checked = validateScene(value);
-  return checked.ok ? ok(checked.value) : fail("error", "draft_state_invalid");
+  if (checked.ok) return ok(checked.value);
+  return fail("error", RETIRED_SCENE_REASONS.has(checked.reason) ? "unsupported_scene_format" : "draft_state_invalid");
 };
 
 const draftContentOf = (record: DraftRecord): DocumentResult<DocumentDraftContent> => {
@@ -347,8 +351,8 @@ async function materialise(input: {
     }
   } else if (rendersScene(kind)) {
     content = {
-      formatVersion: 2,
-      scene: { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [] } as SceneV2,
+      formatVersion: SCENE_FORMAT_VERSION,
+      scene: { formatVersion: SCENE_FORMAT_VERSION, pages: [{ id: "page-1", name: "Page 1" }], frames: [] } as SceneV2,
     };
   }
   const record: DraftRecord = {
