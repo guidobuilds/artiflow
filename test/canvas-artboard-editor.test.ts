@@ -68,6 +68,17 @@ test("the preview rebuilds when the HTML or the styles of the artboard change", 
   assert.notEqual(artboardPreviewKeyOf(DESIGN, restyled(), 4), before);
 });
 
+test("the preview follows the content digest the editor document names, not the revision slot", () => {
+  const first = { ...artboard(), htmlDigest: "a".repeat(64) } as SceneFrame;
+  const second = { ...artboard(), htmlDigest: "b".repeat(64) } as SceneFrame;
+  assert.notEqual(artboardPreviewKeyOf(DESIGN, first, 4), artboardPreviewKeyOf(DESIGN, second, 4));
+  assert.notEqual(
+    artboardPreviewKeyOf(DESIGN, first, 4),
+    artboardPreviewKeyOf(DESIGN, artboard(), 4),
+    "an editor document that names a digest is a different artboard than one that only names a revision",
+  );
+});
+
 test("a frame of nodes has no artboard preview", () => {
   const nodes: SceneFrame = { id: "frame-2", name: "Notes", x: 0, y: 0, w: 390, h: 640, nodes: [] };
   assert.equal(artboardPreviewKeyOf(DESIGN, nodes, 1), null);

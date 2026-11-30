@@ -194,6 +194,14 @@ Bytes written for a snapshot that never got recorded are dropped, so storage nev
 revision points to. A snapshot that loses a race to another writer is reported as published when that
 writer's revision already covers the draft.
 
+## What the editor document calls an artboard
+
+The document the editor reads and sends back names each inline artboard by its content: `htmlDigest` is the
+SHA-256 of the HTML the draft holds. `source.revisionId` names a real revision — the one the viewer shows —
+and never a content digest, so two revisions with the same HTML stay different revisions and a digest
+change is not mistaken for a new one. Interior edits compare and rebind against `htmlDigest`, which is why
+saving the HTML of an artboard refreshes the artboard without reusing a digest as an identity.
+
 ## How a design saved in the first format becomes the current one
 
 A Design saved before artboards carried their own HTML stays readable exactly as it was: opening it,

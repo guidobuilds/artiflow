@@ -12,7 +12,7 @@ import {
 import type { SceneFrameOverrides } from "@artiflow/domain/scene-overrides";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
-const REPLACED_FRAME_KEYS = ["html", "source", "overrides", "nodes", "mode"] as const;
+const REPLACED_FRAME_KEYS = ["html", "htmlDigest", "source", "overrides", "nodes", "mode"] as const;
 
 const carriedOf = (frame: Record<string, unknown>): Record<string, unknown> => {
   const copy: Record<string, unknown> = {};
@@ -28,17 +28,17 @@ const overridesViewOf = (overrides: SceneArtboardOverrides, reference: string): 
   ...(overrides.componentIds === undefined ? {} : { componentIds: overrides.componentIds }),
 });
 
-const artboardViewOf = (frame: SceneArtboardFrame, artifactId: string): SceneFrame => {
-  const reference = frame.overrides?.htmlDigest ?? sceneArtboardDigest(frame.html);
+const artboardViewOf = (frame: SceneArtboardFrame, artifactId: string, revisionId: string): SceneFrame => {
   return {
     ...carriedOf(frame as unknown as Record<string, unknown>),
     nodes: [],
-    source: { artifactId, revisionId: reference, mode: frame.mode },
-    ...(frame.overrides === undefined ? {} : { overrides: overridesViewOf(frame.overrides, reference) }),
+    htmlDigest: sceneArtboardDigest(frame.html),
+    source: { artifactId, revisionId, mode: frame.mode },
+    ...(frame.overrides === undefined ? {} : { overrides: overridesViewOf(frame.overrides, revisionId) }),
   } as unknown as SceneFrame;
 };
 
-export const editorSceneOf = (scene: Scene | SceneV2, artifactId: string): Scene => {
+export const editorSceneOf = (scene: Scene | SceneV2, artifactId: string, revisionId: string): Scene => {
   if (scene.formatVersion !== 2) return scene as Scene;
   const v2 = scene as SceneV2;
   return {
@@ -47,7 +47,7 @@ export const editorSceneOf = (scene: Scene | SceneV2, artifactId: string): Scene
     frames: v2.frames.map((frame) =>
       frameHtmlOf(frame) === null
         ? (frame as unknown as SceneFrame)
-        : artboardViewOf(frame as SceneArtboardFrame, artifactId),
+        : artboardViewOf(frame as SceneArtboardFrame, artifactId, revisionId),
     ),
   } as Scene;
 };
@@ -63,7 +63,9 @@ const targetFrameOf = (incoming: SceneFrame, stored: SceneV2 | undefined): Scene
   const mode = frameArtboardModeOf(incoming) ?? (prior === undefined ? null : frameArtboardModeOf(prior)) ?? "fluid";
   const inline = prior !== undefined && "html" in prior ? (prior as SceneArtboardFrame) : undefined;
   const htmlChanged = priorHtml !== null && priorHtml !== htmlValue;
-  const digest = htmlChanged ? sceneArtboardDigest(htmlValue) : (inline?.overrides?.htmlDigest ?? sceneArtboardDigest(htmlValue));
+  const digest = htmlChanged
+    ? sceneArtboardDigest(htmlValue)
+    : (inline?.overrides?.htmlDigest ?? sceneArtboardDigest(htmlValue));
   const overrides =
     incoming.overrides === undefined
       ? inline?.overrides === undefined

@@ -215,7 +215,6 @@ export type OpenDraftInput = {
   storage: Storage;
   artifactId: string;
   now?: Date;
-  /** Only the explicit v1 -> v2 transition passes this; every read and write leaves it out. */
   migrate?: SceneUpgrade;
 };
 

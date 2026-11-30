@@ -923,8 +923,13 @@ test("the editor loads a v2 draft through the scene client and a move keeps its 
   assert.equal(opened.status, 200);
   const draft = parseSceneDraft(await bodyOf(opened));
   assert.notEqual(draft, null, "the client accepts the editor projection");
-  const frame = draft?.scene.frames[0] as { source?: { revisionId: string }; nodes: unknown[] };
-  assert.match(String(frame.source?.revisionId), /^[0-9a-f]{64}$/, "the artboard keeps its digest identity");
+  const frame = draft?.scene.frames[0] as { source?: { revisionId: string }; nodes: unknown[]; htmlDigest?: string };
+  assert.equal(
+    frame.source?.revisionId,
+    world.artifact.revisionId,
+    "the revision slot names the revision the viewer shows, never a content digest",
+  );
+  assert.match(String(frame.htmlDigest), /^[0-9a-f]{64}$/, "the artboard names its content digest separately");
   assert.deepEqual(frame.nodes, []);
   const placements = draft?.scene.frames.map((entry) => ({ frameId: entry.id, x: entry.x, y: entry.y })) ?? [];
   const moved = moveFrame(draft!.scene, placements, "html-a", 48, 24);
@@ -1131,8 +1136,9 @@ test("a move through the route keeps isInteractive and the untouched fields, and
     [true, "approved", 56, "fluid"],
     "the stored artboard keeps what the move did not touch",
   );
+  const moveOps = (world.operations[0]?.ops ?? []) as { op: string }[];
   assert.deepEqual(
-    (world.operations[0]?.ops as { op: string }[]).map((op) => op.op),
+    moveOps.map((op) => op.op),
     ["update_frame"],
     "the route persists a move, not a whole-scene replacement",
   );
@@ -1176,8 +1182,7 @@ const migrate = (world: World, options: Partial<EditingOptions> = {}) =>
     body: "{}",
   });
 
-const v1Draft = (frame: Record<string, unknown>): Scene =>
-  ({ formatVersion: 1, frames: [frame] }) as unknown as Scene;
+const v1Draft = (frame: Record<string, unknown>): Scene => ({ formatVersion: 1, frames: [frame] }) as unknown as Scene;
 
 const seedV1 = (scene: Scene): World => {
   const world = routeWorld({ draft: { seq: 5, scene } });
@@ -1196,7 +1201,11 @@ test("a GET never migrates a v1 draft and never moves its sequence", async () =>
       w: 390,
       h: 640,
       nodes: [],
-      source: { artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11", revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70", mode: "fluid" },
+      source: {
+        artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
+        revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70",
+        mode: "fluid",
+      },
     }),
   );
   const response = await read(world);
@@ -1215,8 +1224,9 @@ test("the explicit migration upgrades a v1 draft once and is idempotent", async 
   assert.deepEqual([firstBody.migrated, firstBody.seq], [true, 6], "the transition is one CAS step");
   assert.equal(world.drafts.get(CANVAS_ID)?.formatVersion, 2, "the stored draft is v2 after the transition");
   assert.equal((firstBody.scene as { formatVersion?: number }).formatVersion, 1, "the editor still reads a v1 view");
+  const transitionOps = (world.operations[0]?.ops ?? []) as { op: string }[];
   assert.deepEqual(
-    (world.operations[0]?.ops as { op: string }[]).map((op) => op.op),
+    transitionOps.map((op) => op.op),
     ["replace_scene"],
     "the transition records one replace_scene",
   );
@@ -1237,7 +1247,11 @@ test("the explicit migration refuses with a typed reason and writes nothing", as
       w: 390,
       h: 640,
       nodes: [],
-      source: { artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11", revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70", mode: "fluid" },
+      source: {
+        artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
+        revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70",
+        mode: "fluid",
+      },
     }),
   );
   const response = await migrate(world);

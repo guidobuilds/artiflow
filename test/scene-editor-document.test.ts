@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import {
   SCENE_FORMAT_VERSION,
+  canonicalScene,
   readEditorScene,
   validateScene,
   validateSceneV2,
@@ -14,7 +15,6 @@ import {
 } from "@artiflow/domain/scene";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { applySceneOperations, diffSceneOperations } from "@artiflow/domain/scene-operations";
-import { canonicalScene } from "@artiflow/domain/scene";
 
 import { editorSceneOf, editorTargetOf } from "../apps/api/src/viewer/editor-scene.ts";
 import { canvasEditorSource } from "./helpers/canvas-source.ts";
@@ -22,6 +22,7 @@ import { canvasEditorSource } from "./helpers/canvas-source.ts";
 const DESIGN = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const HTML = "<!doctype html><html><body><h1>Turno</h1></body></html>";
 const DIGEST = sceneArtboardDigest(HTML);
+const REVISION = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
 
 const stored = (): SceneV2 => {
   const checked = validateSceneV2({
@@ -73,13 +74,18 @@ test("a persisted v1 scene still refuses a digest as its artboard reference", ()
 });
 
 test("the editor projection is a document the client accepts", () => {
-  const projected = editorSceneOf(stored(), DESIGN);
+  const projected = editorSceneOf(stored(), DESIGN, REVISION);
   assert.equal(projected.formatVersion, SCENE_FORMAT_VERSION);
   const read = readEditorScene(projected);
   assert.equal(read.ok, true, read.ok ? "" : `${read.reason} ${read.path}`);
   const frame = read.value.frames.find((entry) => entry.id === "html-a") as SceneFrame;
-  assert.equal(frame.source?.revisionId, DIGEST);
-  assert.equal(frame.overrides?.sourceRevisionId, DIGEST);
+  assert.equal(frame.source?.revisionId, REVISION, "the revision slot keeps a real revision id");
+  assert.equal(frame.overrides?.sourceRevisionId, REVISION);
+  assert.equal(
+    (frame as unknown as { htmlDigest?: string }).htmlDigest,
+    DIGEST,
+    "the content digest travels under its own name",
+  );
   assert.deepEqual(frame.nodes, []);
   assert.equal((frame as unknown as { html?: string }).html, undefined);
   assert.deepEqual(read.value.pages, stored().pages);
@@ -89,7 +95,7 @@ test("the editor projection is a document the client accepts", () => {
 
 test("moving a projected artboard keeps its HTML and its digest identity", () => {
   const source = stored();
-  const read = readEditorScene(editorSceneOf(source, DESIGN));
+  const read = readEditorScene(editorSceneOf(source, DESIGN, REVISION));
   assert.equal(read.ok, true);
   const moved = {
     ...read.value,
@@ -162,7 +168,7 @@ const artboardWith = (extra: Record<string, unknown>): SceneV2 => {
 
 test("a move keeps isInteractive and every field the change does not touch", () => {
   const source = artboardWith({ isInteractive: true, locked: false, delivery: "approved", future: { tag: "keep" } });
-  const read = readEditorScene(editorSceneOf(source, DESIGN));
+  const read = readEditorScene(editorSceneOf(source, DESIGN, REVISION));
   assert.equal(read.ok, true, read.ok ? "" : `${read.reason} ${read.path}`);
   const projected = read.value.frames[0] as SceneFrame & Record<string, unknown>;
   assert.deepEqual(
@@ -198,18 +204,22 @@ test("a move keeps isInteractive and every field the change does not touch", () 
 test("reading and sending back a stale overrides digest repairs nothing", () => {
   const stale = "0".repeat(64);
   const source = artboardWith({ overrides: { htmlDigest: stale, entries: [] } });
-  const projected = editorSceneOf(source, DESIGN);
+  const projected = editorSceneOf(source, DESIGN, REVISION);
   const target = editorTargetOf(projected, source);
   const checked = validateSceneV2(target);
   assert.equal(checked.ok, true, checked.ok ? "" : `${checked.reason} ${checked.path}`);
   const overrides = (checked.value.frames[0] as SceneV2Frame & { overrides?: { htmlDigest?: string } }).overrides;
   assert.equal(overrides?.htmlDigest, stale, "the stored digest survives the roundtrip");
-  assert.deepEqual(diffSceneOperations(source as never, checked.value as never), [], "an unchanged send-back is a no-op");
+  assert.deepEqual(
+    diffSceneOperations(source as never, checked.value as never),
+    [],
+    "an unchanged send-back is a no-op",
+  );
 });
 
 test("an html change does rebind the overrides to the new digest", () => {
   const source = artboardWith({});
-  const read = readEditorScene(editorSceneOf(source, DESIGN));
+  const read = readEditorScene(editorSceneOf(source, DESIGN, REVISION));
   assert.equal(read.ok, true);
   const retitled = read.value.frames.map((frame) => ({ ...frame, name: "Home 2" }));
   const withNewHtml = editorTargetOf({ ...read.value, frames: retitled } as unknown as Scene, source);

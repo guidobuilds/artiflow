@@ -139,7 +139,7 @@ export function createSceneApp(options: EditingOptions) {
       seq: opened.value.seq,
       publishedSeq: row.publishedSeq,
       revisionId: row.revisionId as string,
-      scene: editorSceneOf(opened.value.scene, row.id),
+      scene: editorSceneOf(opened.value.scene, row.id, row.revisionId as string),
     } satisfies SceneDraftResponse);
   });
 
@@ -181,7 +181,7 @@ export function createSceneApp(options: EditingOptions) {
       publishedSeq: row.publishedSeq,
       revisionId: row.revisionId as string,
       migrated: (before?.formatVersion ?? 1) === 1 && opened.value.formatVersion === 2,
-      scene: editorSceneOf(opened.value.scene, row.id),
+      scene: editorSceneOf(opened.value.scene, row.id, row.revisionId as string),
     });
   });
 
