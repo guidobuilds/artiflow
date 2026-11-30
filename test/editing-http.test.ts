@@ -733,3 +733,22 @@ test("a markdown save with an invalid requestId is refused and writes nothing", 
   assert.equal(world.operations.length, 0);
   assert.equal(world.drafts.size, 0);
 });
+
+test("a markdown replay after another writer changed the same text is still answered as a replay", async () => {
+  const world = routeWorld();
+  const mine = SEEDED.replace("target text", "mine");
+  const theirs = SEEDED.replace("target text", "theirs");
+  assert.equal((await save(world, { text: mine, expectedSeq: 0, requestId: "edit-00000001" })).status, 200);
+  assert.equal((await save(world, { text: theirs, expectedSeq: 1 })).status, 200, "another writer edits the same text");
+  const replay = await save(world, { text: mine, expectedSeq: 1, requestId: "edit-00000001" });
+  assert.equal(replay.status, 200, "the stored payload is recognised although the head moved");
+  const body = (await replay.json()) as Record<string, unknown>;
+  assert.deepEqual([body.seq, body.headSeq], [1, 2], "the replay reports its own sequence and the newer head");
+  assert.equal(world.draftText(), theirs, "the other writer's text is kept");
+  assert.equal(world.operations.length, 2, "the replay appends no operation");
+  const altered = await save(world, { text: "# Altered", expectedSeq: 2, requestId: "edit-00000001" });
+  assert.equal(altered.status, 409, "a different payload under the same identity still refuses");
+  assert.equal(((await altered.json()) as Record<string, unknown>).reason, "request_payload_mismatch");
+  assert.equal(world.draftText(), theirs);
+  assert.equal(world.operations.length, 2);
+});

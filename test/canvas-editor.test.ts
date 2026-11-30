@@ -274,7 +274,7 @@ test("the scene client refuses an answer it cannot verify instead of opening hal
 test("a scene save sends the whole scene against the sequence it read and verifies the answer", async () => {
   const calls = useFetch(() => json(saved));
   const next = moveNode(scene(), "rect-1", 10, 0);
-  assert.deepEqual(await saveScene("a", next, 4), { ok: true, value: saved });
+  assert.deepEqual(await saveScene("a", next, 4), { ok: true, value: { ...saved, headSeq: 5 } });
   assert.deepEqual([calls[0]?.url, calls[0]?.init.method], ["/api/artifacts/a/scene", "PUT"]);
   assert.deepEqual(JSON.parse(calls[0]!.init.body as string), { scene: next, expectedSeq: 4 });
 
@@ -2431,6 +2431,58 @@ test("a real conflict keeps the local scene and stops the autosave from overwrit
     assert.deepEqual(session.state.scene, local, "the local edit is kept for a decision");
     assert.equal(session.state.seq, 4, "no foreign sequence is adopted");
     await session.flush();
+  } finally {
+    session.dispose();
+  }
+});
+
+test("a replay that reports an older sequence or a newer head never moves the confirmed point backwards", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let calls = 0;
+  const replies = [
+    { ok: true as const, value: { ...saved, seq: 5, headSeq: 5 } },
+    { ok: true as const, value: { ...saved, seq: 4, headSeq: 4 } },
+    { ok: true as const, value: { ...saved, seq: 5, headSeq: 7 } },
+  ];
+  const session = new SceneAutosave(
+    draft(),
+    async () => {
+      calls += 1;
+      return replies.shift() ?? { ok: true, value: saved };
+    },
+    () => {},
+    () => {},
+  );
+  try {
+    session.change(moveNode(scene(), "rect-1", 10, 0));
+    await session.flush();
+    assert.deepEqual([session.state.seq, session.state.headSeq, session.state.status], [5, 5, "saved"]);
+    session.change(moveNode(scene(), "rect-1", 20, 0));
+    await session.flush();
+    assert.deepEqual(
+      [session.state.seq, session.state.headSeq, session.state.status],
+      [5, 5, "saved"],
+      "a replay of an older operation does not roll the confirmed sequence back",
+    );
+    session.change(moveNode(scene(), "rect-1", 30, 0));
+    await session.flush();
+    assert.deepEqual(
+      [session.state.seq, session.state.headSeq, session.state.status],
+      [5, 7, "stale"],
+      "a newer head than the confirmed sequence is reported as stale",
+    );
+    const local = session.state.scene;
+    await session.flush();
+    assert.equal(calls, 3, "a stale session sends nothing against the newer head");
+    await session.flush(true);
+    assert.equal(calls, 3, "not even a publish retry while the head moved");
+    assert.deepEqual(session.state.scene, local, "the local scene stays until a decision");
+    session.replace(draft());
+    assert.deepEqual(
+      [session.state.seq, session.state.headSeq, session.state.status],
+      [4, 4, "saved"],
+      "reloading from the server is the recovery path",
+    );
   } finally {
     session.dispose();
   }

@@ -23,6 +23,7 @@ export type ScenePublishState = "published" | "pending" | "failed";
 export type SavedScene = {
   artifactId: string;
   seq: number;
+  headSeq?: number;
   publishedSeq: number;
   frozen: boolean;
   applied: number;
@@ -79,6 +80,7 @@ export function parseSavedScene(body: unknown): SavedScene | null {
   return {
     artifactId: body.artifactId,
     seq: body.seq,
+    headSeq: whole(body.headSeq) ? body.headSeq : body.seq,
     publishedSeq: body.publishedSeq,
     frozen: body.frozen,
     applied: body.applied,

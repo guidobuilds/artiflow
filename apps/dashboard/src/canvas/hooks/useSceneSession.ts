@@ -11,6 +11,7 @@ export function useSceneSession({ initial }: { initial: SceneDraft }) {
   const [state, setState] = useState<SceneSaveState>(() => ({
     revisionId: initial.revisionId,
     seq: initial.seq,
+    headSeq: initial.seq,
     publishedSeq: initial.publishedSeq,
     scene: initial.scene,
     status: "saved",

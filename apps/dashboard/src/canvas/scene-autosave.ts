@@ -4,11 +4,13 @@ import type { ManageResult } from "../auth-client.ts";
 import { AUTOSAVE_MS } from "../editor-autosave.ts";
 import type { SavedScene, ScenePublishState } from "./scene-api.ts";
 
-export type SceneSaveStatus = "saved" | "unsaved" | "saving" | "conflict" | "readonly" | "error" | "restoring";
+export type SceneSaveStatus =
+  "saved" | "unsaved" | "saving" | "conflict" | "readonly" | "error" | "restoring" | "stale";
 
 export type SceneSaveState = {
   revisionId: string;
   seq: number;
+  headSeq: number;
   publishedSeq: number;
   scene: Scene;
   status: SceneSaveStatus;
@@ -28,7 +30,7 @@ export type SceneAutosaveDocument = {
 const IN_FLIGHT: readonly SceneSaveStatus[] = ["saving", "restoring"];
 const FLUSHABLE: readonly SceneSaveStatus[] = ["unsaved", "saved"];
 const IGNORED_EDITS: readonly SceneSaveStatus[] = ["readonly", "restoring"];
-const HELD_EDITS: readonly SceneSaveStatus[] = ["conflict", "error", "saving"];
+const HELD_EDITS: readonly SceneSaveStatus[] = ["conflict", "error", "saving", "stale"];
 const publishStateOf = (seq: number, publishedSeq: number): ScenePublishState =>
   seq > publishedSeq ? "pending" : "published";
 const BLOCKED_RELOAD: readonly SceneSaveStatus[] = [...IN_FLIGHT];
@@ -63,6 +65,7 @@ export class SceneAutosave {
     this.state = {
       revisionId: document.revisionId,
       seq: document.seq,
+      headSeq: document.seq,
       publishedSeq: document.publishedSeq,
       scene: document.scene,
       status: "saved",
@@ -140,14 +143,19 @@ export class SceneAutosave {
     this.baseline = serialized;
     this.savedScene = scene;
     const dirty = canonicalScene(this.state.scene) !== serialized;
+    const seq = Math.max(this.state.seq, result.value.seq);
+    const headSeq = Math.max(seq, result.value.headSeq ?? result.value.seq);
+    const behind = headSeq > seq;
     this.publish({
       revisionId: result.value.revisionId,
-      seq: result.value.seq,
+      seq,
+      headSeq,
       publishedSeq: result.value.publishedSeq,
       dirty,
-      status: dirty ? "unsaved" : "saved",
+      status: behind ? "stale" : dirty ? "unsaved" : "saved",
       publish: result.value.publish,
       publishFailure: result.value.publishFailure,
+      ...(behind ? { code: "head_moved" } : {}),
     });
     this.committed();
     this.schedule();
@@ -167,6 +175,7 @@ export class SceneAutosave {
     const next = Math.max(seq, this.state.seq);
     this.publish({
       seq: next,
+      headSeq: Math.max(next, this.state.headSeq),
       ...(this.state.publish === "failed" ? {} : { publish: publishStateOf(next, this.state.publishedSeq) }),
     });
   }
@@ -193,6 +202,7 @@ export class SceneAutosave {
     this.publish({
       scene: document.scene,
       seq: document.seq,
+      headSeq: document.seq,
       publishedSeq: document.publishedSeq,
       revisionId: document.revisionId,
       dirty: false,

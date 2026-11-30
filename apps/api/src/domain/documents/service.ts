@@ -107,6 +107,7 @@ export type OperationRecord = {
   ops: DocumentOperationsBatch;
   result: "applied" | "rejected";
   idempotencyKey: string;
+  payloadDigest?: string | null;
   createdAt: Date;
 };
 
@@ -223,6 +224,7 @@ export type ApplyOperationsInput = OpenDraftInput & {
   baseSeq: number;
   idempotencyKey: string;
   ops: DocumentOperationsBatch;
+  payloadFingerprint?: string;
   notify?: boolean;
 };
 
@@ -551,13 +553,18 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
   if (!Number.isSafeInteger(baseSeq) || baseSeq < 0) return fail("validation", "base_sequence_out_of_range");
   if (!isIdentifier(idempotencyKey)) return fail("validation", "idempotency_key_required");
   if (!Array.isArray(ops) || ops.length === 0) return fail("validation", "operations_required");
+  const fingerprint = input.payloadFingerprint ?? operationDigest(ops);
   const existing = await store.readOperation(artifactId, idempotencyKey);
-  if (existing)
-    return existing.result === "applied"
-      ? operationDigest(existing.ops) === operationDigest(ops)
-        ? ok(replayOf(existing))
-        : fail("operation_rejected", "request_payload_mismatch", { currentSeq: existing.baseSeq })
-      : fail("operation_rejected", "replayed_rejection", { currentSeq: existing.baseSeq });
+  if (existing) {
+    if (existing.result !== "applied")
+      return fail("operation_rejected", "replayed_rejection", { currentSeq: existing.baseSeq });
+    const recorded = existing.payloadDigest ?? null;
+    const matches =
+      recorded === null ? operationDigest(existing.ops) === operationDigest(ops) : recorded === fingerprint;
+    return matches
+      ? ok(replayOf(existing))
+      : fail("operation_rejected", "request_payload_mismatch", { currentSeq: existing.baseSeq });
+  }
   const opened = await openDraft({ store, storage, artifactId, now: input.now });
   if (!opened.ok) return opened;
   const draft = opened.value;
@@ -575,6 +582,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     ops,
     result: applied.ok ? "applied" : "rejected",
     idempotencyKey,
+    payloadDigest: fingerprint,
     createdAt: now,
   };
   const nextDraft: DraftRecord | null = applied.ok
@@ -1052,6 +1060,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           ops: documentOperations.ops,
           result: documentOperations.result,
           idempotencyKey: documentOperations.idempotencyKey,
+          payloadDigest: documentOperations.payloadDigest,
           createdAt: documentOperations.createdAt,
         })
         .from(documentOperations)
@@ -1093,6 +1102,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           ops: documentOperations.ops,
           result: documentOperations.result,
           idempotencyKey: documentOperations.idempotencyKey,
+          payloadDigest: documentOperations.payloadDigest,
           createdAt: documentOperations.createdAt,
         })
         .from(documentOperations)
@@ -1125,6 +1135,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
             ops: operation.ops,
             result: operation.result,
             idempotencyKey: operation.idempotencyKey,
+            payloadDigest: operation.payloadDigest ?? null,
             createdAt: operation.createdAt,
           })
           .onConflictDoNothing()

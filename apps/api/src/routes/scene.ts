@@ -43,6 +43,7 @@ import {
   drizzleDocumentStore,
   freezeIfDue,
   openDraft,
+  operationDigest,
   type DocumentErrorKind,
 } from "../domain/documents/service.ts";
 import { applyArtboardOps, artboardOpsFailureOf } from "@artiflow/domain/artboard-ops";
@@ -184,15 +185,7 @@ export function createSceneApp(options: EditingOptions) {
     if (!opened.ok) return unavailable(c, opened.kind);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
-    if (!Array.isArray(wanted.frames)) return c.json({ error: "scene_required" }, 400);
-    const target = editorTargetOf(wanted as unknown as Scene, current.scene);
-    const checked = isRecord(target) && target.formatVersion === 2 ? validateSceneV2(target) : validateScene(target);
-    if (!checked.ok)
-      return c.json(
-        { error: "operation_rejected", kind: "validation", reason: checked.reason, path: checked.path },
-        409,
-      );
-    const operations = diffSceneOperations(current.scene, checked.value);
+    const payloadFingerprint = operationDigest(wanted);
     if (requestId !== null) {
       const recorded = await store.readOperation(row.id, requestId);
       if (recorded !== null) {
@@ -207,7 +200,7 @@ export function createSceneApp(options: EditingOptions) {
             },
             409,
           );
-        if (operations.length > 0)
+        if (recorded.payloadDigest != null && recorded.payloadDigest !== payloadFingerprint)
           return c.json(
             {
               error: "operation_rejected",
@@ -233,6 +226,15 @@ export function createSceneApp(options: EditingOptions) {
         } satisfies SavedScene);
       }
     }
+    if (!Array.isArray(wanted.frames)) return c.json({ error: "scene_required" }, 400);
+    const target = editorTargetOf(wanted as unknown as Scene, current.scene);
+    const checked = isRecord(target) && target.formatVersion === 2 ? validateSceneV2(target) : validateScene(target);
+    if (!checked.ok)
+      return c.json(
+        { error: "operation_rejected", kind: "validation", reason: checked.reason, path: checked.path },
+        409,
+      );
+    const operations = diffSceneOperations(current.scene, checked.value);
     if (expectedSeq === undefined)
       return c.json({ error: "sequence_required", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
     if (expectedSeq !== current.seq)
@@ -257,6 +259,7 @@ export function createSceneApp(options: EditingOptions) {
       authorId: gate.userId,
       baseSeq: current.seq,
       idempotencyKey: requestId ?? randomUUID(),
+      payloadFingerprint,
       ops: operations,
     });
     if (!applied.ok) {

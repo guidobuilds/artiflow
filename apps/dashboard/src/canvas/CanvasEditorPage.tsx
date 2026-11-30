@@ -300,6 +300,10 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
       void writes.retry();
       return;
     }
+    if (session.current?.state.status === "stale") {
+      void reload();
+      return;
+    }
     if (session.current?.state.publish === "failed") {
       session.current.retryPublish();
       return;

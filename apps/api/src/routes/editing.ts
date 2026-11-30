@@ -19,6 +19,7 @@ import {
   drizzleDocumentStore,
   freezeIfDue,
   openDraft,
+  operationDigest,
   restoreDocument,
   textAt,
   type DocumentStore,
@@ -317,7 +318,7 @@ export function createEditingApp(options: EditingOptions) {
         ? c.json({ error: "not_found" }, 404)
         : c.json({ error: "artifact_unavailable" }, 500);
     const baseSeq = baseSeqInput as number;
-    const operations = diffDocumentOperations(opened.value.text, body.text);
+    const payloadFingerprint = operationDigest(body.text);
     if (requestId !== null) {
       const recorded = await documents.readOperation(row.id, requestId);
       if (recorded !== null) {
@@ -332,7 +333,7 @@ export function createEditingApp(options: EditingOptions) {
             },
             409,
           );
-        if (operations.length > 0)
+        if (recorded.payloadDigest != null && recorded.payloadDigest !== payloadFingerprint)
           return c.json(
             {
               error: "operation_rejected",
@@ -364,6 +365,7 @@ export function createEditingApp(options: EditingOptions) {
     }
     if (baseSeq !== opened.value.seq)
       return c.json({ error: "concurrent_edit", currentSeq: opened.value.seq, currentRevisionId: row.revisionId }, 409);
+    const operations = diffDocumentOperations(opened.value.text, body.text);
     if (operations.length === 0)
       return c.json({
         artifactId: row.id,
@@ -382,6 +384,7 @@ export function createEditingApp(options: EditingOptions) {
       authorId: userId,
       baseSeq,
       idempotencyKey: requestId ?? randomUUID(),
+      payloadFingerprint,
       ops: operations,
     });
     if (!applied.ok) {

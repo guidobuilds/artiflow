@@ -1048,3 +1048,27 @@ test("a late replay reports the operation sequence, never another writer's head"
   assert.deepEqual(world.draftScene(), RETITLED, "the newer head survives the late attempt");
   assert.equal(world.operations.length, 3, "no operation is appended by the late attempt");
 });
+
+test("an exact replay after another writer changed the same field is still answered as a replay", async () => {
+  const world = routeWorld();
+  const mine = await save(world, { scene: RETITLED, expectedSeq: 0, requestId: "save-00000001" });
+  assert.equal(mine.status, 200);
+  const others = sceneOf([rect("n1", 10, 10), { ...label("n2", 10, 60), text: "Other writer" }]);
+  const other = await save(world, { scene: others, expectedSeq: 1 });
+  assert.equal(other.status, 200, "another writer changes the same text field");
+  const replay = await save(world, { scene: RETITLED, expectedSeq: 1, requestId: "save-00000001" });
+  assert.equal(replay.status, 200, "the stored payload is recognised although the head moved");
+  const body = await bodyOf(replay);
+  assert.deepEqual(
+    [body.seq, body.headSeq, body.applied, body.replayed],
+    [1, 2, 0, undefined],
+    "the replay reports its own sequence and the newer head",
+  );
+  assert.deepEqual(world.draftScene(), others, "the other writer's change survives the replay");
+  assert.equal(world.operations.length, 2, "the replay appends no operation");
+  const altered = await save(world, { scene: DRAGGED, expectedSeq: 2, requestId: "save-00000001" });
+  assert.equal(altered.status, 409, "a different payload under the same identity still refuses");
+  assert.equal((await bodyOf(altered)).reason, "request_payload_mismatch");
+  assert.deepEqual(world.draftScene(), others, "the refused payload changes nothing");
+  assert.equal(world.operations.length, 2);
+});
