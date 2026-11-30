@@ -10,7 +10,9 @@
   "exports": {
     "./artboard-serialize": "./src/artboard-serialize.ts",
     "./artboard-edits": "./src/artboard-edits.ts",
+    "./artboard-frame-edit": "./src/artboard-frame-edit.ts",
     "./artboard-ops": "./src/artboard-ops.ts",
+    "./artboard-tree": "./src/artboard-tree.ts",
     "./artifact-link": "./src/artifact-link.ts",
     "./avatars": "./src/avatars.ts",
     "./comment-anchors": "./src/comment-anchors.ts",

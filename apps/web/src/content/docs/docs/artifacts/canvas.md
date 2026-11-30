@@ -161,7 +161,15 @@ style, replace the text or its markup, rename a block, insert a piece (text, sta
 link), duplicate it, remove it, or move an element into a parent at an index. Each operation names the
 element by the path identity the editor reports, and one serializer in the domain applies the batch to the
 stored HTML, so the bytes in the draft are the bytes the editor would produce for those operations. The
-same vocabulary is what an agent uses to edit an element instead of rewriting the whole artboard.
+same vocabulary is what an agent uses to edit an element instead of rewriting the whole artboard:
+`scene_apply` takes one `edit_artboard` operation with the frame, the digest of the HTML the edit was
+computed from and the same batch of element operations, and the editor and the agent go through one
+implementation in the domain, so the bytes cannot drift between them. It is one operation inside the
+atomic envelope, so it shares the base sequence, the idempotency key and the publication step of every
+other scene write, and its refusals are typed: a different digest answers `stale_artboard` with the
+current one, an element operation that fails answers `invalid_artboard_operation` with the artboard
+reason, its index and the node it named, and a locked artboard answers `frame_locked`. A batch that
+changes no byte reports the same digest and leaves the stored HTML exactly as it was.
 
 The write goes to the artboard rather than the whole scene — `PUT /api/artifacts/<id>/frames/<frame>/html`
 with the operations, the draft **sequence** and the **digest of the HTML** the edit was computed from. The
@@ -287,9 +295,18 @@ The document itself never reaches the network, keeps no storage and loads no ext
 including the metadata of its inline HTML and, when asked, the HTML itself. Both read the current draft
 when there is one, so an agent sees what it just changed.
 
+An inline artboard is a document, so `scene_read` also answers its element tree when asked with
+`includeElements`: the node ids the element operations address, each with its tag, text, attributes and
+content digest, and `elementId` narrows the same read to one subtree. The tree carries no geometry,
+because a box belongs to the browser that laid the document out and not to the stored HTML; what a write
+needs is the identity of the element and the digest of the whole artboard, which the same read answers as
+`htmlSha256`.
+
 `scene_apply` is the write tool: a batch of id-addressed operations against a base sequence, atomic, and
 its answer carries the absolute box of every frame or node the batch touched plus any violation the final
-validation found. It also answers `url`, the link that opens the Design.
+validation found. It also answers `url`, the link that opens the Design. `edit_artboard` is how it edits
+what is inside an artboard instead of rewriting its HTML, with the same operations the editor performs on
+an element.
 
 An artboard is created by adding a frame with `html` and `mode` on a page that already exists.
 `add_frame`, `update_frame` and `replace_scene` all accept `isInteractive`. Reading a Design that was

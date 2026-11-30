@@ -43,6 +43,7 @@ import {
 } from "@artiflow/domain/scene-operations";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
+import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 import { rendersScene } from "@artiflow/domain/kinds";
 
 export const FREEZE_OPERATION_THRESHOLD = 100;
@@ -67,6 +68,8 @@ export type DocumentFailure = {
   currentSeq?: number;
   opIndex?: number;
   frameId?: string;
+  currentHtmlDigest?: string;
+  artboard?: ArtboardOpRejection;
 };
 export type DocumentResult<T> = { ok: true; value: T } | DocumentFailure;
 
@@ -516,7 +519,7 @@ type AttemptedBatch =
       boxes: SceneNodeBox[];
       violations: SceneViolation[];
     }
-  | { ok: false; reason: string; opIndex: number };
+  | { ok: false; reason: string; opIndex: number; currentHtmlDigest?: string; artboard?: ArtboardOpRejection };
 
 function attemptBatch(draft: OpenedDraft, ops: DocumentOperationsBatch): AttemptedBatch {
   if (draft.scene === null) {
@@ -534,7 +537,16 @@ function attemptBatch(draft: OpenedDraft, ops: DocumentOperationsBatch): Attempt
     };
   }
   const applied = applySceneOperations(draft.scene, ops as SceneOperation[], { htmlDigest: sceneArtboardDigest });
-  if (!applied.ok) return { ok: false, reason: applied.reason, opIndex: applied.opIndex };
+  if (!applied.ok)
+    return {
+      ok: false,
+      reason: applied.reason,
+      opIndex: applied.opIndex,
+      ...(applied.detail.currentHtmlDigest === undefined
+        ? {}
+        : { currentHtmlDigest: applied.detail.currentHtmlDigest }),
+      ...(applied.detail.artboard === undefined ? {} : { artboard: applied.detail.artboard }),
+    };
   return {
     ok: true,
     content: { formatVersion: applied.value.formatVersion, scene: applied.value.scene },
@@ -606,7 +618,12 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     return fail("concurrent_edit", "sequence_taken", { currentSeq: current?.seq ?? draft.seq });
   }
   if (!applied.ok)
-    return fail("operation_rejected", applied.reason, { currentSeq: draft.seq, opIndex: applied.opIndex });
+    return fail("operation_rejected", applied.reason, {
+      currentSeq: draft.seq,
+      opIndex: applied.opIndex,
+      ...(applied.currentHtmlDigest === undefined ? {} : { currentHtmlDigest: applied.currentHtmlDigest }),
+      ...(applied.artboard === undefined ? {} : { artboard: applied.artboard }),
+    });
   if (input.notify !== false) announceApplied({ artifactId, seq, baseSeq, authorKind, authorId });
   return ok({
     artifactId,

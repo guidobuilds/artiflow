@@ -1,4 +1,5 @@
 import { designSystemRefusal, type DesignSystem } from "./design-system.ts";
+import type { ArtboardOpRejection } from "./artboard-edits.ts";
 import {
   artboardOverridesRefusal,
   overridesRefusal,
@@ -244,6 +245,8 @@ export type SceneRefusalDetail = {
   property?: string;
   limit?: number;
   depth?: number;
+  currentHtmlDigest?: string;
+  artboard?: ArtboardOpRejection;
 };
 
 export type SceneRefusal = { ok: false; reason: SceneRefusalReason; path: string; detail: SceneRefusalDetail };
