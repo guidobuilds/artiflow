@@ -300,6 +300,10 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
       void writes.retry();
       return;
     }
+    if (session.current?.state.publish === "failed") {
+      session.current.retryPublish();
+      return;
+    }
     session.current?.retry();
   };
   const zoomLevel = Math.round(scale * 100);

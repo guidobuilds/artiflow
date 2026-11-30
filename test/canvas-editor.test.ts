@@ -120,7 +120,16 @@ const draft = () => ({
   revisionId: "r1",
   scene: scene(),
 });
-const saved = { artifactId: "a", seq: 5, publishedSeq: 5, frozen: true, applied: 1, revisionId: "r2" };
+const saved = {
+  artifactId: "a",
+  seq: 5,
+  publishedSeq: 5,
+  frozen: true,
+  applied: 1,
+  revisionId: "r2",
+  publish: "published" as const,
+  publishFailure: null,
+};
 const failure = (code: string) => ({ ok: false as const, error: "refused", code, signInRequired: false });
 const markdown = {
   artifactId: "a",
@@ -2320,4 +2329,58 @@ test("the keyboard deletes and duplicates the selected artboard element", () => 
     "cmd or ctrl with d duplicates inside the modifier branch, which returns before any later check",
   );
   assert.match(page, /interiorStructureRef\.current\("remove"\)/);
+});
+
+test("a failed publish keeps the request identity for the retry and moves to published afterwards", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const requestIds: string[] = [];
+  const replies = [
+    { ok: true as const, value: { ...saved, publish: "failed" as const, publishFailure: "storage_request_failed" } },
+    { ok: true as const, value: { ...saved, publish: "published" as const, publishFailure: null } },
+  ];
+  const session = new SceneAutosave(
+    draft(),
+    async (_next, _expectedSeq, requestId) => {
+      requestIds.push(requestId);
+      return replies.shift() ?? { ok: true, value: saved };
+    },
+    () => {},
+    () => {},
+  );
+  try {
+    session.change(moveNode(scene(), "rect-1", 10, 0));
+    await session.flush();
+    assert.equal(session.state.publish, "failed", "the draft is saved and the publish is not");
+    assert.equal(session.state.status, "saved", "a failed publish is not an unsaved edit");
+    assert.equal(session.state.seq, 5, "the confirmed sequence is adopted");
+    assert.equal(session.state.publishFailure, "storage_request_failed");
+    assert.equal(requestIds.length, 1);
+    await session.flush(true);
+    assert.equal(session.state.publish, "published");
+    assert.equal(requestIds.length, 2);
+    assert.equal(requestIds[1], requestIds[0], "the retry reuses the identity of the stored operation");
+    session.change(moveNode(scene(), "rect-1", 5, 0));
+    await session.flush();
+    assert.equal(requestIds.length, 3);
+    assert.notEqual(requestIds[2], requestIds[0], "a new edit is a new operation");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("retryPublish does nothing while the publication is not failed", async () => {
+  let calls = 0;
+  const session = new SceneAutosave(
+    draft(),
+    async () => {
+      calls += 1;
+      return { ok: true, value: saved };
+    },
+    () => {},
+    () => {},
+  );
+  session.retryPublish();
+  await session.flush();
+  assert.equal(calls, 0, "a healthy session never re-sends on a publish retry");
+  session.dispose();
 });

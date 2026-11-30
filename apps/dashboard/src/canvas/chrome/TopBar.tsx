@@ -108,20 +108,31 @@ export function TopBar({
         {!published ? null : (
           <span
             className="text-[12px] text-fg-subtle"
-            data-publication={state.seq > state.publishedSeq ? "unpublished" : "published"}
+            data-publication={
+              state.publish === "failed" ? "failed" : state.seq > state.publishedSeq ? "unpublished" : "published"
+            }
             title={
-              state.seq > state.publishedSeq
-                ? "The viewer keeps showing the published version until this draft is published."
-                : "The viewer shows this version."
+              state.publish === "failed"
+                ? "The draft is saved on the server but the publish step failed. Retrying publishes it without saving twice."
+                : state.seq > state.publishedSeq
+                  ? "The viewer keeps showing the published version until this draft is published."
+                  : "The viewer shows this version."
             }
           >
             {revisionNumber === null
               ? "Not published yet"
-              : state.seq > state.publishedSeq
-                ? `Unpublished changes · published v${revisionNumber}`
-                : `Published · v${revisionNumber}`}
+              : state.publish === "failed"
+                ? `Draft saved · publish failed · published v${revisionNumber}`
+                : state.seq > state.publishedSeq
+                  ? `Unpublished changes · published v${revisionNumber}`
+                  : `Published · v${revisionNumber}`}
           </span>
         )}
+        {state.publish === "failed" && published ? (
+          <button type="button" className="canvas-topbar-share" onClick={retry}>
+            Retry publish
+          </button>
+        ) : null}
         {owned ? (
           <button type="button" className="canvas-topbar-share" onClick={() => setPanel("share")}>
             Share
