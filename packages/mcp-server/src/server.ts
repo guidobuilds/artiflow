@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { ARTIFACT_KINDS, acceptsTextOperations, rendersScene } from "@artiflow/domain/kinds";
+import { ARTIFACT_KINDS, acceptsTextOperations } from "@artiflow/domain/kinds";
 import { applyLineOps, decodeMarkdownText, joinLines, toLines, type LineOp } from "@artiflow/domain/markdown";
 import {
   BLOCK_KINDS,
@@ -12,9 +12,8 @@ import {
   type DocumentBlock,
   type DocumentOperation,
 } from "@artiflow/domain/document-operations";
-import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
-import { ARTIFACT_LINK_MAX_LENGTH, artifactLinkHref, parseArtifactLink } from "@artiflow/domain/artifact-link";
-import { sceneLinkGap } from "@artiflow/domain/scene-link";
+import { type Scene, type SceneV2 } from "@artiflow/domain/scene";
+import { ARTIFACT_LINK_MAX_LENGTH } from "@artiflow/domain/artifact-link";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 import { artifactMetadataSchema, type ArtifactMetadata } from "@artiflow/contracts/artifacts";
 import {
@@ -25,6 +24,7 @@ import {
   type McpExecutor,
   type McpRevisionInput,
 } from "@artiflow/mcp-server/ports";
+import { resolveViewerLink } from "@artiflow/mcp-server/link-resolution";
 import {
   loadScene,
   sceneApplyInput,
@@ -495,56 +495,15 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async (input) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        const parsed = parseArtifactLink(input.link);
-        if (!parsed.ok) return refusal("invalid_link", parsed.reason);
-        const { artifactId, revisionId } = parsed.link;
-        const row = await selectReadRevision(undefined, access.userId, artifactId, revisionId ?? undefined);
-        if (!row) return refusal("not_found", "link_target_not_visible", { artifactId, revisionId });
-        if (row.deletedAt) return refusal("gone", "artifact_deleted", { artifactId });
-        if (!row.id || !row.sha256 || !row.storageKey || row.revisionNumber === null || row.sizeBytes === null)
-          return refusal("not_found", "revision_not_found", { artifactId, revisionId });
-        const base = {
-          artifactId,
-          title: row.title,
-          kind: row.kind,
-          revisionId: row.id,
-          revisionNumber: row.revisionNumber,
-          pinnedRevision: revisionId !== null,
-          ...viewerLink(artifactId),
-        };
-        const reopened = (sceneLink: typeof parsed.link.scene) =>
-          artifactLinkHref({ artifactId, revisionId: row.id, scene: sceneLink });
-        if (!rendersScene(row.kind))
-          return reply({
-            ...base,
-            link: reopened(parsed.link.scene),
-            target: null,
-            missing:
-              parsed.link.scene.frameId !== null || parsed.link.scene.malformed?.frame === true ? "artboard" : null,
-          });
-        const read = await getRevisionBytes({
-          storageKey: row.storageKey as string,
-          maxBytes: MAX_ARTIFACT_BYTES,
-        });
-        if (!read.ok) return refusalOf(read);
-        const scene = readScene(new TextDecoder().decode(read.value.bytes));
-        if (!scene.ok) return refusal("unreadable_scene", scene.reason);
-        const link = parsed.link.scene;
-        const frame =
-          link.frameId === null ? null : (scene.value.frames.find((entry) => entry.id === link.frameId) ?? null);
-        const pages = Array.isArray(scene.value.pages) ? scene.value.pages : [];
-        const page = link.page === null ? null : (pages.find((entry) => entry.id === link.page) ?? null);
-        return reply({
-          ...base,
-          link: reopened(link),
-          target: {
-            view: link.view,
-            width: link.width,
-            frame: frame === null ? null : { id: frame.id, name: frame.name },
-            page: page === null ? null : { id: page.id, name: page.name },
-          },
-          missing: sceneLinkGap(scene.value, link),
-        });
+        const outcome = await resolveViewerLink(
+          { caps, selectReadRevision, getRevisionBytes },
+          { link: input.link, ownerId: access.userId, viewerUrl: options.viewerUrl },
+        );
+        if (!outcome.ok) {
+          const { error, message, ...extra } = outcome.refusal;
+          return refusal(error, message, extra);
+        }
+        return reply(outcome.value);
       },
     );
 
