@@ -33,6 +33,8 @@ import {
 } from "@artiflow/domain/interior-protocol";
 import type { InteriorTextFormat, InteriorTextOutcome, InteriorTextState } from "@artiflow/domain/interior-text";
 
+export const INTERIOR_BRIDGE_TIMEOUT_MS = 4000;
+
 export const INTERIOR_HOVER_INTERVAL_MS = 24;
 export const INTERIOR_HANDLE_SCREEN_PX = 7;
 export const INTERIOR_QUICK_BAR_GAP_SCREEN_PX = 8;

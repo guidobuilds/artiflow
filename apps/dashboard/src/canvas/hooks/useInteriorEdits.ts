@@ -76,7 +76,15 @@ export function useInteriorEdits({
     const patch = interiorAppearancePatchOf(next);
     if (!interiorStylePatchIsValid(patch)) return;
     interiorSeq.current += 1;
-    channel.patchAppearance(interiorAppearanceRequestIdOf("patch", interiorSeq.current), node.id, patch);
+    const requestId = interiorAppearanceRequestIdOf("patch", interiorSeq.current);
+    interior.track(requestId, [
+      {
+        kind: "patch",
+        nodeId: node.id,
+        ops: Object.entries(patch).map(([name, value]) => ({ kind: "inline-style" as const, name, value })),
+      },
+    ]);
+    channel.patchAppearance(requestId, node.id, patch);
     requestInteriorSnapshot();
   };
   const runInteriorExport = async (request: InteriorExportRequest) => {
@@ -133,6 +141,9 @@ export function useInteriorEdits({
     const requestId = interiorRequestIdOf("insert", interiorSeq.current);
     interiorInsertIdRef.current = requestId;
     setInteriorInsertPending(true);
+    interior.track(requestId, [
+      { kind: "insert", anchorId: interiorSelectedBox.hit.id, position: request.position, piece: kind },
+    ]);
     channel.insert(requestId, request);
   };
   const applyInteriorStructure = (op: InteriorStructureOp) => {
@@ -144,6 +155,7 @@ export function useInteriorEdits({
     const requestId = interiorRequestIdOf("insert", interiorSeq.current);
     interiorInsertIdRef.current = requestId;
     setInteriorInsertPending(true);
+    interior.track(requestId, [{ kind: op, nodeId: interiorSelectedBox.hit.id }]);
     channel.structure(requestId, op, interiorSelectedBox.hit.id);
   };
   interiorStructureRef.current = applyInteriorStructure;
@@ -164,6 +176,7 @@ export function useInteriorEdits({
       : null;
 
   return {
+    interiorEditNotice: interior.interiorEditNotice,
     interiorSelectedBox,
     interiorFocusBox,
     interiorPanelNode,

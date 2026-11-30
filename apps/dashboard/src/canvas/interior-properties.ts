@@ -375,6 +375,7 @@ export type InteriorPropertiesProps = {
   readonly disabled: boolean;
   readonly pending: boolean;
   readonly refusal: InteriorFailure | null;
+  readonly notice?: string | null;
   readonly exportPending: boolean;
   readonly exportNotice: string | null;
   readonly exportError: string | null;
@@ -388,6 +389,7 @@ export function InteriorProperties({
   disabled,
   pending,
   refusal,
+  notice = null,
   exportPending,
   exportNotice,
   exportError,
@@ -416,7 +418,7 @@ export function InteriorProperties({
   };
   const shown = error ?? interiorPropertiesRefusalOf(refusal);
   return interiorPropertiesMarkup({
-    view: interiorPropertiesViewOf({ node, draft, disabled, pending, notice: null, error: shown }),
+    view: interiorPropertiesViewOf({ node, draft, disabled, pending, notice: notice, error: shown }),
     exportView: {
       target: exportTarget,
       scale: exportScale,

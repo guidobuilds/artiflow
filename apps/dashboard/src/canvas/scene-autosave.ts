@@ -121,6 +121,11 @@ export class SceneAutosave {
     this.publish({ status: "unsaved", code: undefined });
     void this.flush();
   }
+  adoptSeq(seq: number) {
+    if (this.disposed || !Number.isSafeInteger(seq) || seq <= this.state.seq) return;
+    if (this.state.status === "conflict" || this.state.status === "readonly") return;
+    this.publish({ seq: Math.max(seq, this.state.seq) });
+  }
   reject(code: string) {
     clearTimeout(this.timer);
     if (code === "forbidden") this.forbidden = true;

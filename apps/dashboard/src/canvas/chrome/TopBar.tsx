@@ -26,6 +26,7 @@ export function TopBar({
   setPanel,
   reload,
   retry,
+  interior,
 }: {
   documentTitle: string;
   revisionNumber: number | null;
@@ -37,7 +38,17 @@ export function TopBar({
   setPanel: (panel: "share" | "delete") => void;
   reload: () => Promise<void>;
   retry: () => void;
+  interior?: {
+    readonly label: string;
+    readonly state: "saved" | "saving" | "error" | "conflict";
+    readonly code: string | null;
+    readonly retry: () => void;
+  };
 }) {
+  const interiorPending = interior !== undefined && interior.state !== "saved";
+  const saveState = interiorPending ? (interior.state as SceneSaveStatus) : state.status;
+  const saveLabel = interiorPending ? interior.label : labels[state.status];
+
   return (
     <>
       <header className="canvas-topbar">
@@ -88,9 +99,9 @@ export function TopBar({
             ) : null}
           </Menu>
         </h1>
-        <span role="status" aria-live="polite" className="canvas-save-state" data-state={state.status}>
+        <span role="status" aria-live="polite" className="canvas-save-state" data-state={saveState}>
           <span aria-hidden="true" className="canvas-save-dot" />
-          {labels[state.status]}
+          {saveLabel}
         </span>
         {!published ? null : (
           <span
@@ -115,6 +126,31 @@ export function TopBar({
           </button>
         ) : null}
       </header>
+      {interior !== undefined && interior.state === "conflict" ? (
+        <div role="alert" className="editor-notice" data-interior-write="conflict">
+          <p>
+            This artboard changed on the server, so the edit was not saved and nothing was overwritten. Reload from
+            the server to keep editing it.
+          </p>
+          <IconAction
+            icon="refresh"
+            label="Reload from server"
+            onClick={() => {
+              void reload();
+            }}
+          />
+        </div>
+      ) : null}
+      {interior !== undefined && interior.state === "error" ? (
+        <div role="alert" className="editor-notice" data-interior-write="error">
+          <p>
+            {interior.code === "timeout"
+              ? "The artboard stopped answering, so the edit is not confirmed as saved."
+              : "The artboard edit was not saved. Your change is still on screen; retry, or reload to check the server version."}
+          </p>
+          <IconAction icon="refresh" label="Retry artboard edit" onClick={interior.retry} />
+        </div>
+      ) : null}
       {state.status === "conflict" ? (
         <div role="alert" className="editor-notice">
           <p>

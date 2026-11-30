@@ -154,6 +154,27 @@ notes or guides. The mode travels in the viewer URL:
 `page` is one of its page ids, and `revision` pins a version. A `frame`, `page` or `revision` the
 artifact no longer holds is named as missing on its own page, and nothing else is drawn in its place.
 
+## How an interior edit is saved
+
+An interior edit becomes a typed operation against one artboard, never a rewritten document: change a
+style, replace the text or its markup, rename a block, insert a piece (text, stack, grid, rectangle or
+link), duplicate it, remove it, or move an element into a parent at an index. Each operation names the
+element by the path identity the editor reports, and one serializer in the domain applies the batch to the
+stored HTML, so the bytes in the draft are the bytes the editor would produce for those operations. The
+same vocabulary is what an agent uses to edit an element instead of rewriting the whole artboard.
+
+The write goes to the artboard rather than the whole scene — `PUT /api/artifacts/<id>/frames/<frame>/html`
+with the operations, the draft **sequence** and the **digest of the HTML** the edit was computed from. The
+server applies it only when both still match: a newer sequence or a different digest answers a conflict,
+and nothing is overwritten. The save state in the top bar says **Saved**, **Saving**, **Not saved** or
+**Conflict**. A request that has not answered after four seconds is reported, and before retrying the
+editor asks the server for the stored digest: an edit that landed despite the timeout is adopted instead of
+applied twice.
+
+Saving an interior edit does not reload the artboard, so the selection, the caret and the scroll of the
+document stay where the person left them. A conflict or a reload from the server reads the HTML back from
+the draft and keeps the selected element when it still exists.
+
 ## How a page connects to another screen
 
 Artboards run sealed: they have scripts and nothing else — no network, no same-origin access, no top
@@ -205,10 +226,6 @@ The document itself never reaches the network, keeps no storage and loads no ext
 
 ## What it does not do yet
 
-- **Edits inside an artboard live in the page, not in the revision.** Selection, properties, text,
-  appearance, insertion and reordering all act on the document inside the artboard while it is open.
-  Saving the interior back into the Design's revision is the next cut; until then, reloading the editor
-  restores the published HTML.
 - **Elements do not move between artboards.** Inheritance and reuse across frames is designed for, not
   built. An artboard is still the unit that is added, moved or removed.
 - **Comments anchor to an artboard, not yet to an element inside it.** A thread carries the artboard and
