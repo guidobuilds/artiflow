@@ -819,6 +819,7 @@ test("a scene with only frame changes still diffs exactly as before loose nodes"
     frames: [
       {
         id: "f1",
+        page: FIXTURE_PAGE.id,
         name: "Renamed",
         x: 100,
         y: 50,

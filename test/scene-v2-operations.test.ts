@@ -49,7 +49,7 @@ const v2Scene = (overrides: Partial<SceneV2> = {}): SceneV2 =>
     ...overrides,
   }) as SceneV2;
 
-const v1Scene = (overrides: Partial<Scene> = {}): Scene =>
+const singlePageScene = (overrides: Partial<Scene> = {}): Scene =>
   ({
     formatVersion: SCENE_FORMAT_VERSION,
     pages: [{ id: "page-1", name: "One" }],
@@ -92,7 +92,7 @@ test("an inline artboard edits its html and mode and moves between pages", () =>
     { op: "update_frame", id: "a", props: { html: HTML_B, mode: "fixed" } },
     { op: "update_frame", id: "a", props: { page: "page-2" } },
   ]);
-  const frame = outcome.scene.frames.find((entry) => entry.id === "a") as SceneArtboardFrame;
+  const frame = outcome.scene.frames.find((entry) => entry.id === "a") as unknown as SceneArtboardFrame;
   assert.equal(frame.html, HTML_B);
   assert.equal(frame.mode, "fixed");
   assert.equal(frame.page, "page-2");
@@ -102,18 +102,18 @@ test("isInteractive travels through add_frame, update_frame and the canonical ro
   const added = apply(v2Scene(), [
     { op: "add_frame", frame: { ...artboard("c", HTML_B), isInteractive: true } as never },
   ]);
-  const flagged = added.scene.frames.find((entry) => entry.id === "c") as SceneArtboardFrame;
+  const flagged = added.scene.frames.find((entry) => entry.id === "c") as unknown as SceneArtboardFrame;
   assert.equal(frameIsInteractiveOf(flagged), true);
   const unflagged = apply(added.scene, [{ op: "update_frame", id: "c", props: { isInteractive: false } }]);
-  const cleared = unflagged.scene.frames.find((entry) => entry.id === "c") as SceneArtboardFrame;
+  const cleared = unflagged.scene.frames.find((entry) => entry.id === "c") as unknown as SceneArtboardFrame;
   assert.equal(frameIsInteractiveOf(cleared), false);
-  const untouched = unflagged.scene.frames.find((entry) => entry.id === "a") as SceneArtboardFrame;
+  const untouched = unflagged.scene.frames.find((entry) => entry.id === "a") as unknown as SceneArtboardFrame;
   assert.equal("isInteractive" in untouched, false, "another frame keeps no flag it never had");
   const canonical = canonicalScene(unflagged.scene);
   const reparsed = readScene(canonical);
-  if (!reparsed.ok || reparsed.value.version !== 2) throw new Error("unreachable");
+  if (!reparsed.ok || reparsed.value.formatVersion !== SCENE_FORMAT_VERSION) throw new Error("unreachable");
   assert.equal(canonicalScene(reparsed.value), canonical);
-  const roundTripped = reparsed.value.frames.find((entry) => entry.id === "c") as SceneArtboardFrame;
+  const roundTripped = reparsed.value.frames.find((entry) => entry.id === "c") as unknown as SceneArtboardFrame;
   assert.equal(frameIsInteractiveOf(roundTripped), false);
 });
 
@@ -124,12 +124,16 @@ test("a non-boolean isInteractive is refused by the scene engine", () => {
   );
 });
 
-test("html on a v1 scene is refused as a legacy format", () => {
+test("a retired document is refused by the format whatever an inline artboard would add", () => {
+  const retired = { ...singlePageScene(), formatVersion: 1 } as unknown as SceneV2;
   assert.equal(
-    refused(v1Scene(), [{ op: "add_frame", frame: artboard("c", HTML_A) as never }]).reason,
-    "legacy_format",
+    refused(retired, [{ op: "add_frame", frame: artboard("c", HTML_A) as never }]).reason,
+    "unsupported_format_version",
   );
-  assert.equal(refused(v1Scene(), [{ op: "update_frame", id: "b", props: { html: HTML_A } }]).reason, "legacy_format");
+  assert.equal(
+    refused(retired, [{ op: "update_frame", id: "b", props: { html: HTML_A } }]).reason,
+    "unsupported_format_version",
+  );
 });
 
 test("html and nodes are mutually exclusive", () => {
@@ -175,7 +179,7 @@ test("an inline artboard keeps the html limits", () => {
   );
 });
 
-test("pages refuse their last page on v2 and keep the v1 behaviour", () => {
+test("pages refuse their last page, and a retired document is refused by the format", () => {
   const emptied = apply(v2Scene(), [{ op: "remove_page", id: "page-2" }]);
   assert.deepEqual(
     emptied.scene.pages.map((page) => page.id),
@@ -188,8 +192,8 @@ test("pages refuse their last page on v2 and keep the v1 behaviour", () => {
     frames: [],
   } as SceneV2;
   assert.equal(refused(single, [{ op: "remove_page", id: "page-1" }]).reason, "last_page");
-  const legacy = apply(v1Scene({ frames: [] }), [{ op: "remove_page", id: "page-1" }]);
-  assert.equal(legacy.scene.pages, undefined);
+  const retired = { ...singlePageScene({ frames: [] }), formatVersion: 1 } as unknown as SceneV2;
+  assert.equal(refused(retired, [{ op: "remove_page", id: "page-1" }]).reason, "unsupported_format_version");
 });
 
 test("a component binds to an inline artboard through its html digest", () => {
@@ -206,14 +210,14 @@ test("a component binds to an inline artboard through its html digest", () => {
   const bound = apply(scene, [{ op: "apply_component", frameId: "a", componentId: "card" }], {
     htmlDigest: sceneArtboardDigest,
   });
-  const frame = bound.scene.frames.find((entry) => entry.id === "a") as SceneArtboardFrame;
+  const frame = bound.scene.frames.find((entry) => entry.id === "a") as unknown as SceneArtboardFrame;
   assert.deepEqual(frame.overrides, {
     htmlDigest: sceneArtboardDigest(HTML_A),
     entries: [],
     componentIds: ["card"],
   });
   const unbound = apply(bound.scene, [{ op: "remove_component", frameId: "a", componentId: "card" }]);
-  const cleared = unbound.scene.frames.find((entry) => entry.id === "a") as SceneArtboardFrame;
+  const cleared = unbound.scene.frames.find((entry) => entry.id === "a") as unknown as SceneArtboardFrame;
   assert.equal(cleared.overrides, undefined);
 });
 
@@ -241,11 +245,12 @@ test("overrides on an inline artboard carry the html digest and reject a malform
   );
 });
 
-test("replace_scene never switches the document version", () => {
+test("replace_scene keeps the single format and refuses a retired replacement", () => {
   const replaced = apply(v2Scene(), [{ op: "replace_scene", scene: v2Scene({ frames: [artboard("a", HTML_B)] }) }]);
-  assert.equal(replaced.formatVersion, 2);
-  assert.equal(refused(v2Scene(), [{ op: "replace_scene", scene: v1Scene() }]).reason, "legacy_format");
-  assert.equal(refused(v1Scene(), [{ op: "replace_scene", scene: v2Scene() }]).reason, "legacy_format");
+  assert.equal(replaced.formatVersion, SCENE_FORMAT_VERSION);
+  const retired = { ...singlePageScene(), formatVersion: 1 } as unknown as SceneV2;
+  assert.equal(refused(v2Scene(), [{ op: "replace_scene", scene: retired }]).reason, "unsupported_format_version");
+  assert.equal(refused(retired, [{ op: "replace_scene", scene: v2Scene() }]).reason, "unsupported_format_version");
 });
 
 test("a v2 diff emits html and mode changes that replay to the same bytes", () => {
@@ -260,9 +265,9 @@ test("a v2 diff emits html and mode changes that replay to the same bytes", () =
   assert.equal(canonicalScene(replay.scene), canonicalScene(after));
 });
 
-test("a v1 batch still produces a v1 document", () => {
-  const outcome = apply(v1Scene(), [{ op: "update_frame", id: "b", props: { name: "Renamed" } }]);
-  assert.equal(outcome.formatVersion, 1);
-  const expected = v1Scene({ frames: [{ ...nodeFrame("b"), name: "Renamed" }] as never });
+test("a node-frame batch keeps the single format", () => {
+  const outcome = apply(singlePageScene(), [{ op: "update_frame", id: "b", props: { name: "Renamed" } }]);
+  assert.equal(outcome.formatVersion, SCENE_FORMAT_VERSION);
+  const expected = singlePageScene({ frames: [{ ...nodeFrame("b"), name: "Renamed" }] as never });
   assert.equal(canonicalScene(outcome.scene), canonicalScene(expected));
 });

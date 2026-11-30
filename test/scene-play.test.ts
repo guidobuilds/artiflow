@@ -2,49 +2,44 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
 
-import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { SCENE_FORMAT_VERSION, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import { DOCUMENT_CSP } from "../apps/api/src/viewer/artifact.ts";
 import { escapeAttribute } from "../apps/api/src/viewer/chrome/theme.ts";
 import { PLAY_CHANNEL, PLAY_VERSION, canvasControllerScript } from "../apps/api/src/viewer/views/canvas-controller.ts";
-import { renderSceneDocument, type SceneArtboards } from "../apps/api/src/viewer/scene.ts";
+import { renderSceneDocument } from "../apps/api/src/viewer/scene.ts";
 
-const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
-const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
-
-const scene = (): Scene => ({
-  formatVersion: SCENE_FORMAT_VERSION,
-  pages: [FIXTURE_PAGE],
-  frames: [
-    {
-      id: "a",
-      name: "Proposal A",
-      x: 0,
-      y: 0,
-      w: 390,
-      h: 640,
-      nodes: [],
-      source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_ONE, mode: "fluid" },
-    },
-    {
-      id: "b",
-      name: "Proposal B",
-      x: 1400,
-      y: 0,
-      w: 1280,
-      h: 720,
-      nodes: [],
-      source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_ONE, mode: "fluid" },
-    },
-    { id: "c", name: "Notes board", x: 2800, y: 0, w: 200, h: 100, nodes: [] },
-  ],
-});
-
-const artboards = (): SceneArtboards => ({
-  a: { kind: "ready", html: "<h1>Proposal A</h1>", revisionNumber: 3, origin: "https://artiflow.test" },
-  b: { kind: "ready", html: "<h1>Proposal B</h1>", revisionNumber: 4, origin: "https://artiflow.test" },
-});
+const scene = (): SceneV2 =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
+    frames: [
+      {
+        id: "a",
+        name: "Proposal A",
+        x: 0,
+        y: 0,
+        w: 390,
+        h: 640,
+        html: "<h1>Proposal A</h1>",
+        mode: "fluid",
+        page: FIXTURE_PAGE.id,
+      },
+      {
+        id: "b",
+        name: "Proposal B",
+        x: 1400,
+        y: 0,
+        w: 1280,
+        h: 720,
+        html: "<h1>Proposal B</h1>",
+        mode: "fluid",
+        page: FIXTURE_PAGE.id,
+      },
+      { id: "c", name: "Notes board", x: 2800, y: 0, w: 200, h: 100, nodes: [], page: FIXTURE_PAGE.id },
+    ],
+  }) as SceneV2;
 
 const frameTag = (html: string, id: string): string => {
   const start = html.indexOf(`data-frame-id="${id}"`);
@@ -78,7 +73,7 @@ const CANVAS_ARTBOARD_POLICY =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src data:";
 
 test("Focus opens the requested artboard with a width control and a way back", () => {
-  const html = renderSceneDocument(scene(), "a", undefined, [], "canvas", artboards(), {
+  const html = renderSceneDocument(scene(), "a", undefined, [], "canvas", undefined, {
     kind: "focus",
     width: 390,
   });
@@ -96,7 +91,7 @@ test("Focus opens the requested artboard with a width control and a way back", (
 });
 
 test("Focus at 1280 gives the artboard the desktop width", () => {
-  const html = renderSceneDocument(scene(), "a", undefined, [], "canvas", artboards(), {
+  const html = renderSceneDocument(scene(), "a", undefined, [], "canvas", undefined, {
     kind: "focus",
     width: 1280,
   });
@@ -107,7 +102,7 @@ test("Focus at 1280 gives the artboard the desktop width", () => {
 });
 
 test("Focus keeps the artboard sealed while it fills the view", () => {
-  const html = renderSceneDocument(scene(), "a", undefined, [], "canvas", artboards(), {
+  const html = renderSceneDocument(scene(), "a", undefined, [], "canvas", undefined, {
     kind: "focus",
     width: 390,
   });
@@ -124,7 +119,7 @@ test("Focus keeps the artboard sealed while it fills the view", () => {
 });
 
 test("Play starts at the artboard of the link and shows no editing chrome", () => {
-  const html = renderSceneDocument(scene(), "a", undefined, [], "canvas", artboards(), {
+  const html = renderSceneDocument(scene(), "a", undefined, [], "canvas", undefined, {
     kind: "play",
     width: 390,
   });
@@ -143,7 +138,7 @@ test("Play starts at the artboard of the link and shows no editing chrome", () =
 });
 
 test("Play keeps every screen rendered so a connection can reach another one", () => {
-  const html = renderSceneDocument(scene(), "a", undefined, [], "canvas", artboards(), {
+  const html = renderSceneDocument(scene(), "a", undefined, [], "canvas", undefined, {
     kind: "play",
     width: 390,
   });
@@ -155,7 +150,7 @@ test("Play keeps every screen rendered so a connection can reach another one", (
 });
 
 test("a document without Play mode keeps its exact render and policy", () => {
-  const canvas = renderSceneDocument(scene(), "a", undefined, [], "canvas", artboards());
+  const canvas = renderSceneDocument(scene(), "a", undefined, [], "canvas");
   assert.equal(bodyTag(canvas).includes("data-scene-view"), false, "the canvas is the default view");
   assert.match(canvas, /id="fit"/);
   assert.match(canvas, /id="frame-index"/);
@@ -168,7 +163,7 @@ test("a document without Play mode keeps its exact render and policy", () => {
     { kind: "play", width: 390 } as const,
   ])
     assert.equal(
-      policyOf(renderSceneDocument(scene(), "a", undefined, [], "canvas", artboards(), view)),
+      policyOf(renderSceneDocument(scene(), "a", undefined, [], "canvas", undefined, view)),
       CANVAS_ARTBOARD_POLICY,
       `${view.kind} keeps the canvas policy`,
     );
@@ -564,7 +559,6 @@ test("a fluid artboard in the canvas keeps the authored frame width", () => {
     undefined,
     [],
     "canvas",
-    artboards(),
   );
   assert.match(
     frameTag(html, "a"),
@@ -574,7 +568,7 @@ test("a fluid artboard in the canvas keeps the authored frame width", () => {
 });
 
 test("Back to canvas is offered only inside Focus", () => {
-  const html = renderSceneDocument(scene(), undefined, undefined, [], "canvas", artboards());
+  const html = renderSceneDocument(scene(), undefined, undefined, [], "canvas");
   assert.match(html, /\.scene-artboard-back\{display:none\}/);
   assert.match(html, /body\[data-scene-view="focus"\] \.scene-artboard-back\{display:inline-flex\}/);
   assert.doesNotMatch(html, /body\[data-scene-view="canvas"\] \.scene-artboard-back/);

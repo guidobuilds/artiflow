@@ -77,8 +77,8 @@ test("the variants example writes one self-contained Design whose artboards carr
   );
   const scene = readScene(new TextDecoder().decode(writes[0]!.input.bytes));
   assert.equal(scene.ok, true, "the Design example is a scene this build can read");
-  if (!scene.ok || scene.value.version !== 2) return;
-  assert.equal(scene.value.pages.length, 1);
+  if (!scene.ok || scene.value.formatVersion !== 2) return;
+  assert.equal(scene.value.pages?.length, 1);
   assert.equal(scene.value.frames.length, 2);
   assert.equal(scene.value.frames[0]?.name, "A · stacked");
   assert.equal(scene.value.frames[1]?.name, "B · inline");

@@ -56,6 +56,7 @@ const OPERATIONS: SceneOperation[] = [
   { op: "update_frame", id: "c", props: { page: "page-approved" } },
   { op: "update_canvas_node", id: "label-explore", props: { page: "page-explore" } },
   { op: "update_canvas_node", id: "note-b", props: { page: "page-explore" } },
+  { op: "remove_page", id: FIXTURE_PAGE.id },
 ];
 
 const apply = (scene: Scene, operations: readonly SceneOperation[]): Scene => {
@@ -291,7 +292,7 @@ test("page operations refuse a page that still holds content and keep ids unique
   ]);
 });
 
-test("a scene without pages, notes, guides or lock keeps the document it always had", () => {
+test("a scene with nothing but its page keeps the document it always had", () => {
   const legacy = {
     formatVersion: SCENE_FORMAT_VERSION,
     pages: [FIXTURE_PAGE],
@@ -301,7 +302,7 @@ test("a scene without pages, notes, guides or lock keeps the document it always 
   const checked = validateScene(legacy);
   assert.equal(checked.ok, true);
   const plain = canonicalScene(legacy);
-  assert.equal(plain.includes("pages"), false);
+  assert.equal(plain.includes('"pages":[{"id":"page-1"'), true, "the page is the only addition the format requires");
   assert.equal(plain.includes("guides"), false);
   assert.equal(plain.includes("locked"), false);
   if (!checked.ok) return;
@@ -409,6 +410,7 @@ test("a locked artboard cannot be moved, emptied or removed through replace_scen
       id: frame.id,
     })),
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: locked.pages,
   } as unknown as Scene;
   const reordered = applySceneOperations(locked, [{ op: "replace_scene", scene: scrambled }]);
   assert.equal(reordered.ok, true, "the comparison ignores key order");
@@ -440,10 +442,7 @@ test("unlocking is explicit and a move needs a later batch", () => {
 });
 
 test("the first page keeps its implicit content until that content names a page", () => {
-  const twoPages = apply(plain(), [
-    { op: "add_page", page: { id: "page-1", name: "One" } },
-    { op: "add_page", page: { id: "page-2", name: "Two" } },
-  ]);
+  const twoPages = apply(plain(), [{ op: "add_page", page: { id: "page-2", name: "Two" } }]);
   const refused = applySceneOperations(twoPages, [{ op: "remove_page", id: "page-1" }]);
   assert.equal(refused.ok, false);
   if (!refused.ok) assert.equal(refused.reason, "page_not_empty");

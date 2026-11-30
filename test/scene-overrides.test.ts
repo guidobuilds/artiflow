@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { createContext, runInContext } from "node:vm";
 
-import { canonicalScene, validateScene, type Scene } from "@artiflow/domain/scene";
+import {
+  canonicalScene,
+  validateScene,
+  type Scene,
+  type SceneArtboardFrame,
+  type SceneArtboardOverrides,
+} from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { v2Scene } from "./scene-fixtures.ts";
 import { applySceneOperations, diffSceneOperations, type SceneOperation } from "@artiflow/domain/scene-operations";
 import {
@@ -10,7 +18,7 @@ import {
   SCENE_MAX_OVERRIDE_TEXT,
   SCENE_VARIANTS,
   addFrameOverride,
-  appliedOverridesOf,
+  appliedArtboardOverridesOf,
   elementKeyOf,
   isEditableTarget,
   isResolvableLocator,
@@ -20,16 +28,15 @@ import {
   resolvedStyleOf,
   variantStyleOf,
   type AppliedOverride,
-  type SceneFrameOverrides,
   type SceneOverride,
 } from "@artiflow/domain/scene-overrides";
 import { overridesBridgeScript } from "../apps/api/src/viewer/overrides-bridge-script.ts";
 import { artboardPickPage } from "../apps/api/src/viewer/artboard-pick.ts";
 import { renderSceneDocument, type SceneArtboards } from "../apps/api/src/viewer/scene.ts";
 
-const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
-const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
-const REVISION_TWO = "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
+const HTML = '<!doctype html><html><body><h1 id="hero">Home</h1></body></html>';
+const HTML_MOVED = `${HTML}<!-- moved -->`;
+const DIGEST_ONE = createHash("sha256").update(HTML, "utf8").digest("hex");
 
 const overrideEntry = (overrides: Record<string, unknown> = {}): SceneOverride =>
   ({
@@ -41,12 +48,12 @@ const overrideEntry = (overrides: Record<string, unknown> = {}): SceneOverride =
     ...overrides,
   }) as unknown as SceneOverride;
 
-const frameOverrides = (overrides: Record<string, unknown> = {}): SceneFrameOverrides =>
+const frameOverrides = (overrides: Record<string, unknown> = {}): SceneArtboardOverrides =>
   ({
-    sourceRevisionId: REVISION_ONE,
+    htmlDigest: DIGEST_ONE,
     entries: [overrideEntry()],
     ...overrides,
-  }) as unknown as SceneFrameOverrides;
+  }) as unknown as SceneArtboardOverrides;
 
 const artboard = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   id: "a",
@@ -55,8 +62,8 @@ const artboard = (overrides: Record<string, unknown> = {}): Record<string, unkno
   y: 0,
   w: 390,
   h: 640,
-  nodes: [],
-  source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_ONE, mode: "fixed" },
+  html: HTML,
+  mode: "fixed",
   ...overrides,
 });
 
@@ -96,11 +103,11 @@ const applied = (operations: SceneOperation[], start: Scene = scene()): Scene =>
 const pageScriptOf = (sceneValue: Scene, frameId: string): { source: string; overrides: readonly unknown[] } => {
   const frame = sceneValue.frames.find((entry) => entry.id === frameId);
   assert.ok(frame !== undefined);
-  const overrides = appliedOverridesOf(frame);
+  const overrides = appliedArtboardOverridesOf(frame as unknown as SceneArtboardFrame, sceneArtboardDigest);
   return { overrides, source: `<html><body></body></html>${overridesBridgeScript({ overrides })}` };
 };
 
-const storedOverridesOf = (value: Scene, index = 0): SceneFrameOverrides => {
+const storedOverridesOf = (value: Scene, index = 0): SceneArtboardOverrides => {
   const frame = value.frames[index];
   assert.ok(frame?.overrides !== undefined, "the overrides are stored on the frame");
   return frame.overrides;
@@ -151,7 +158,7 @@ test("an element key is stable for a selector and for a text hint", () => {
 test("overrides are stored on the frame and survive canonical serialization", () => {
   const value = scene([artboard({ overrides: frameOverrides() })]);
   const stored = storedOverridesOf(value);
-  assert.equal(stored.sourceRevisionId, REVISION_ONE);
+  assert.equal(stored.htmlDigest, DIGEST_ONE);
   assert.equal(stored.entries.length, 1);
   assert.equal(stored.entries[0]?.text, "Share this version");
   assert.match(canonicalScene(value), /"overrides"/);
@@ -282,8 +289,8 @@ test("a variant applies to one proposal and leaves the other untouched", () => {
       overrides: frameOverrides({ entries: [bare("#hero")], variant: "spacious" }),
     }),
   ]);
-  const first = appliedOverridesOf(value.frames[0] as never);
-  const second = appliedOverridesOf(value.frames[1] as never);
+  const first = appliedArtboardOverridesOf(value.frames[0] as never, sceneArtboardDigest);
+  const second = appliedArtboardOverridesOf(value.frames[1] as never, sceneArtboardDigest);
   assert.equal(first[0]?.style.fontSize, 13);
   assert.equal(first[0]?.style.spacing, 0);
   assert.equal(second[0]?.style.fontSize, 17);
@@ -300,32 +307,36 @@ test("a variant applies to one proposal and leaves the other untouched", () => {
     value,
   );
   assert.deepEqual(
-    appliedOverridesOf(adjusted.frames[0] as never).map((entry) => entry.style),
+    appliedArtboardOverridesOf(adjusted.frames[0] as never, sceneArtboardDigest).map((entry) => entry.style),
     first.map((entry) => entry.style),
     "re-tuning one proposal leaves the other proposal alone",
   );
-  assert.equal(appliedOverridesOf(adjusted.frames[1] as never)[0]?.style.color, "#ff6a2b");
+  assert.equal(appliedArtboardOverridesOf(adjusted.frames[1] as never, sceneArtboardDigest)[0]?.style.color, "#ff6a2b");
 });
 
-test("a source revision change marks the overrides stale without deleting them", () => {
+test("an html change marks the overrides stale without deleting them", () => {
   const current = scene([artboard({ overrides: frameOverrides() })]);
-  assert.equal(overridesStatusOf(current.frames[0] as never), "current");
+  assert.equal(overridesStatusOf(current.frames[0] as never, sceneArtboardDigest), "current");
 
   const next = applied(
     [
       {
         op: "update_frame",
         id: "a",
-        props: { source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_TWO, mode: "fixed" } },
+        props: { html: HTML_MOVED },
       },
     ],
     current,
   );
-  assert.equal(overridesStatusOf(next.frames[0] as never), "stale");
-  assert.equal(appliedOverridesOf(next.frames[0] as never).length, 0, "stale overrides are not applied");
+  assert.equal(overridesStatusOf(next.frames[0] as never, sceneArtboardDigest), "stale");
+  assert.equal(
+    appliedArtboardOverridesOf(next.frames[0] as never, sceneArtboardDigest).length,
+    0,
+    "stale overrides are not applied",
+  );
   assert.equal(storedOverridesOf(next).entries.length, 1, "the work is preserved");
-  assert.equal(next.frames[0]?.source?.revisionId, REVISION_TWO);
-  assert.equal(overridesStatusOf(scene([plainFrame()]).frames[0] as never), "absent");
+
+  assert.equal(overridesStatusOf(scene([plainFrame()]).frames[0] as never, sceneArtboardDigest), "absent");
 });
 
 test("an override edit round-trips through the operation diff", () => {
@@ -387,11 +398,10 @@ test("an invalid override is refused by the operation path and stores nothing", 
   assert.equal(start.frames[0]?.overrides, undefined);
 });
 
-test("an override never rewrites the artefact reference of the proposal", () => {
+test("an override never rewrites the html of the proposal", () => {
   const next = applied([{ op: "update_frame", id: "a", props: { overrides: frameOverrides() } }]);
-  assert.equal(next.frames[0]?.source?.artifactId, SOURCE_ARTIFACT);
-  assert.equal(next.frames[0]?.source?.revisionId, REVISION_ONE);
-  assert.equal(next.frames[0]?.nodes.length, 0);
+  assert.equal((next.frames[0] as unknown as { html?: string }).html, HTML);
+  assert.equal((next.frames[0] as unknown as { mode?: string }).mode, "fixed");
 });
 
 test("the injected script applies text and style inside the sealed page", () => {
@@ -439,13 +449,13 @@ test("the injected script carries no network or parent access", () => {
     assert.equal(script.includes(forbidden), false, forbidden);
 });
 
-test("a stale revision injects no override script at all", () => {
+test("a stale digest injects no override script at all", () => {
   const stale = applied([
     { op: "update_frame", id: "a", props: { overrides: frameOverrides() } },
     {
       op: "update_frame",
       id: "a",
-      props: { source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_TWO, mode: "fixed" } },
+      props: { html: HTML_MOVED },
     },
   ]);
   const { overrides } = pageScriptOf(stale, "a");
@@ -477,8 +487,8 @@ test("the sealed artboard keeps the source html intact and only appends the over
   assert.equal(plain.includes("data-artiflow-overrides"), false, "an unedited proposal carries no override script");
   assert.equal(edited.startsWith(plain), true, "the original document stays byte-identical as the prefix");
   assert.match(edited, /data-artiflow-overrides/);
-  assert.match(edited, /<h1 id="hero">Choose a version<\/h1>/, "the source markup is never rewritten in place");
-  assert.equal(scene([artboard()]).frames[0]?.source?.revisionId, REVISION_ONE);
+  assert.match(edited, /<h1 id="hero">Home<\/h1>/, "the source markup is never rewritten in place");
+  assert.equal((scene([artboard()]).frames[0] as unknown as { html?: string }).html, HTML);
 });
 
 const staleFrame = (): Scene =>
@@ -487,45 +497,61 @@ const staleFrame = (): Scene =>
     {
       op: "update_frame",
       id: "a",
-      props: { source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_TWO, mode: "fixed" } },
+      props: { html: HTML_MOVED },
     },
   ]);
 
 test("a patch that changes nothing is not an edit and never rebinds stale overrides", () => {
   const stale = staleFrame();
-  assert.equal(overridesStatusOf(stale.frames[0] as never), "stale");
-  const same = patchFrameOverride(stale, "a", "node:#hero", { text: "Share this version" });
+  assert.equal(overridesStatusOf(stale.frames[0] as never, sceneArtboardDigest), "stale");
+  const same = patchFrameOverride(stale, "a", "node:#hero", { text: "Share this version" }, sceneArtboardDigest);
   assert.equal(same, stale, "the editor gets the same scene, so no undo step is recorded");
-  assert.equal(overridesStatusOf(same.frames[0] as never), "stale", "the revision is not rebound");
-  assert.deepEqual(appliedOverridesOf(same.frames[0] as never), [], "old edits are not applied to new content");
+  assert.equal(overridesStatusOf(same.frames[0] as never, sceneArtboardDigest), "stale", "the digest is not rebound");
+  assert.deepEqual(
+    appliedArtboardOverridesOf(same.frames[0] as never, sceneArtboardDigest),
+    [],
+    "old edits are not applied to new content",
+  );
 
-  const absent = patchFrameOverride(stale, "a", "node:#gone", { text: "New copy" });
+  const absent = patchFrameOverride(stale, "a", "node:#gone", { text: "New copy" }, sceneArtboardDigest);
   assert.equal(absent, stale, "an element the proposal does not store is not an edit");
-  assert.equal(overridesStatusOf(absent.frames[0] as never), "stale");
-  assert.deepEqual(appliedOverridesOf(absent.frames[0] as never), []);
+  assert.equal(overridesStatusOf(absent.frames[0] as never, sceneArtboardDigest), "stale");
+  assert.deepEqual(appliedArtboardOverridesOf(absent.frames[0] as never, sceneArtboardDigest), []);
 
-  const empty = patchFrameOverride(stale, "a", "node:#hero", {});
+  const empty = patchFrameOverride(stale, "a", "node:#hero", {}, sceneArtboardDigest);
   assert.equal(empty, stale, "an empty patch is not an edit");
 });
 
 test("a deliberate change of a stored element rebinds the stale overrides", () => {
   const stale = staleFrame();
-  const rebound = patchFrameOverride(stale, "a", "node:#hero", { text: "New copy" });
+  const rebound = patchFrameOverride(stale, "a", "node:#hero", { text: "New copy" }, sceneArtboardDigest);
   assert.notEqual(rebound, stale);
-  assert.equal(overridesStatusOf(rebound.frames[0] as never), "current");
-  assert.equal(appliedOverridesOf(rebound.frames[0] as never)[0]?.text, "New copy");
+  assert.equal(overridesStatusOf(rebound.frames[0] as never, sceneArtboardDigest), "current");
+  assert.equal(appliedArtboardOverridesOf(rebound.frames[0] as never, sceneArtboardDigest)[0]?.text, "New copy");
 });
 
 test("an invalid patch value is dropped and the stored value survives", () => {
-  const start = addFrameOverride(scene(), "a", { selector: "#hero", textHint: "" });
-  const dropped = patchFrameOverride(start, "a", "node:#hero", {
-    text: "",
-    style: { fontSize: 0, spacing: -1, color: "url(https://example.test/x.png)" },
-  });
+  const start = addFrameOverride(scene(), "a", { selector: "#hero", textHint: "" }, sceneArtboardDigest);
+  const dropped = patchFrameOverride(
+    start,
+    "a",
+    "node:#hero",
+    {
+      text: "",
+      style: { fontSize: 0, spacing: -1, color: "url(https://example.test/x.png, sceneArtboardDigest)" },
+    },
+    sceneArtboardDigest,
+  );
   assert.equal(dropped, start, "nothing is written, so the scene stays untouched");
   assert.equal(validateScene(dropped).ok, true, "the draft never becomes invalid");
 
-  const partial = patchFrameOverride(start, "a", "node:#hero", { text: "Ok", style: { fontSize: 0 } });
+  const partial = patchFrameOverride(
+    start,
+    "a",
+    "node:#hero",
+    { text: "Ok", style: { fontSize: 0 } },
+    sceneArtboardDigest,
+  );
   const entry = partial.frames[0]?.overrides?.entries[0];
   assert.equal(entry?.text, "Ok", "the valid field lands");
   assert.equal(entry?.style?.fontSize, undefined, "the invalid field does not");
@@ -543,7 +569,11 @@ test("a locator the artboard cannot resolve is refused instead of stored", () =>
       "invalid_override",
       selector,
     );
-    assert.equal(addFrameOverride(base, "a", { selector, textHint: "" }), base, "no inert entry is added");
+    assert.equal(
+      addFrameOverride(base, "a", { selector, textHint: "" }, sceneArtboardDigest),
+      base,
+      "no inert entry is added",
+    );
   }
   for (const selector of ["#hero", "#Hero_2", '[data-block="hero"]', '[data-testid="cta"]'])
     assert.equal(isResolvableLocator({ selector, textHint: "" }), true, selector);
@@ -572,7 +602,7 @@ test("the pick page carries the artboard, its overrides and the selection bridge
   const value = scene([artboard({ overrides: frameOverrides() })]);
   const html = artboardPickPage(
     { kind: "ready", html: '<h1 id="hero">Choose a version</h1>', revisionNumber: 3, origin: "https://artiflow.test" },
-    appliedOverridesOf(value.frames[0] as never),
+    appliedArtboardOverridesOf(value.frames[0] as never, sceneArtboardDigest),
     "nonce-for-picking",
   );
   assert.match(html, /content-security-policy/, "the sealed page keeps the document policy");

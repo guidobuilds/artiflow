@@ -219,7 +219,7 @@ test("a frame without a name is a shape refusal, not an unlabelled outline", () 
 test("a document that is not a scene at all is refused", () => {
   assert.equal(refusalOf(null).reason, "malformed_scene");
   assert.equal(refusalOf([]).reason, "malformed_scene");
-  assert.equal(refusalOf({ formatVersion: SCENE_FORMAT_VERSION }).reason, "malformed_scene");
+  assert.equal(refusalOf({ formatVersion: SCENE_FORMAT_VERSION }).reason, "missing_pages");
   const notJson = readScene("{ this is not json");
   assert.equal(notJson.ok, false);
   if (!notJson.ok) assert.equal(notJson.reason, "malformed_scene");
@@ -227,13 +227,15 @@ test("a document that is not a scene at all is refused", () => {
 
 test("the same scene serialises to the same bytes whatever the key order", () => {
   const left = {
-    formatVersion: 1,
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page 1" }],
     frames: [
       {
         h: 100,
         y: 0,
         name: "Home",
         id: "f1",
+        page: "page-1",
         w: 100,
         x: 0,
         nodes: [{ y: 0, type: "rect", h: 10, x: 0, w: 10, fill: "#fff", id: "n1", radius: -0 }],
@@ -241,10 +243,12 @@ test("the same scene serialises to the same bytes whatever the key order", () =>
     ],
   };
   const right = {
+    pages: [{ name: "Page 1", id: "page-1" }],
     frames: [
       {
         nodes: [{ id: "n1", fill: "#fff", radius: 0, w: 10, x: 0, h: 10, type: "rect", y: 0 }],
         x: 0,
+        page: "page-1",
         w: 100,
         id: "f1",
         name: "Home",
@@ -252,7 +256,7 @@ test("the same scene serialises to the same bytes whatever the key order", () =>
         h: 100,
       },
     ],
-    formatVersion: 1,
+    formatVersion: 2,
   };
   const canonical = canonicalScene(accepted(left));
   assert.equal(canonical, canonicalScene(accepted(right)), "key order never changes the bytes");
@@ -270,9 +274,13 @@ test("canonical serialisation sorts keys and carries no incidental whitespace", 
   );
   assert.equal(
     canonical,
-    '{"formatVersion":1,"frames":[{"h":100,"id":"f1","name":"Home","nodes":[{"fill":"#fff","h":10,"id":"n1","radius":2,"type":"rect","w":10,"x":0,"y":0}],"w":100,"x":0,"y":0}]}',
+    '{"formatVersion":2,"frames":[{"h":100,"id":"f1","name":"Home","nodes":[{"fill":"#fff","h":10,"id":"n1","radius":2,"type":"rect","w":10,"x":0,"y":0}],"page":"page-1","w":100,"x":0,"y":0}],"pages":[{"id":"page-1","name":"Page 1"}]}',
   );
-  assert.equal(/\s/.test(canonical), false, "no incidental whitespace lands in the signature");
+  assert.equal(
+    /\s/.test(canonical.replace(/"(?:[^"\\]|\\.)*"/g, '""')),
+    false,
+    "no incidental whitespace lands outside the string values",
+  );
 });
 
 test("the node index names the frame and geometry of every node of the scene", () => {
@@ -476,7 +484,7 @@ test("a scene without loose nodes serialises to the bytes it always had", () => 
   const canonical = canonicalScene(accepted(scene()));
   assert.equal(
     canonical,
-    '{"formatVersion":1,"frames":[{"h":100,"id":"f1","name":"Home","nodes":[{"fill":"#ffffff","h":10,"id":"n1","type":"rect","w":10,"x":0,"y":0}],"w":100,"x":0,"y":0}]}',
+    '{"formatVersion":2,"frames":[{"h":100,"id":"f1","name":"Home","nodes":[{"fill":"#ffffff","h":10,"id":"n1","type":"rect","w":10,"x":0,"y":0}],"page":"page-1","w":100,"x":0,"y":0}],"pages":[{"id":"page-1","name":"Page 1"}]}',
     "the frame-only bytes are unchanged",
   );
   assert.equal(canonicalScene(accepted(scene({ nodes: [] }))), canonical, "an empty nodes array adds no key");
@@ -490,7 +498,7 @@ test("loose nodes serialise after the frames and round trip exactly", () => {
   const bytes = canonicalScene(first);
   assert.equal(
     bytes,
-    '{"formatVersion":1,"frames":[{"h":100,"id":"f1","name":"Home","nodes":[{"fill":"#ffffff","h":10,"id":"n1","type":"rect","w":10,"x":0,"y":0}],"w":100,"x":0,"y":0}],"nodes":[{"fill":"#ffffff","h":10,"id":"c1","type":"rect","w":10,"x":0,"y":0}]}',
+    '{"formatVersion":2,"frames":[{"h":100,"id":"f1","name":"Home","nodes":[{"fill":"#ffffff","h":10,"id":"n1","type":"rect","w":10,"x":0,"y":0}],"page":"page-1","w":100,"x":0,"y":0}],"nodes":[{"fill":"#ffffff","h":10,"id":"c1","type":"rect","w":10,"x":0,"y":0}],"pages":[{"id":"page-1","name":"Page 1"}]}',
   );
   const reread = readScene(bytes);
   assert.equal(reread.ok, true);

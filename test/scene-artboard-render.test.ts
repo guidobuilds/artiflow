@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
 
-import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { SCENE_FORMAT_VERSION, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import { artboardControllerScript } from "../apps/api/src/viewer/views/artboard-controller.ts";
@@ -10,40 +10,43 @@ import { DOCUMENT_CSP, withDocumentPolicy } from "../apps/api/src/viewer/artifac
 import { escapeAttribute } from "../apps/api/src/viewer/chrome/theme.ts";
 import { renderSceneDocument, type SceneArtboards } from "../apps/api/src/viewer/scene.ts";
 
-const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
-const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
+const HTML_A = "<h1>Proposal A v3</h1>";
+const HTML_B = "<h1>Proposal B v2</h1>";
 
-const scene = (overrides: Partial<Scene> = {}): Scene => ({
-  formatVersion: SCENE_FORMAT_VERSION,
-  pages: [FIXTURE_PAGE],
-  frames: [
-    {
-      id: "a",
-      name: "Proposal A",
-      x: 0,
-      y: 0,
-      w: 1280,
-      h: 640,
-      nodes: [],
-      source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_ONE, mode: "fluid" },
-    },
-    {
-      id: "b",
-      name: "Proposal B",
-      x: 1320,
-      y: 0,
-      w: 640,
-      h: 640,
-      nodes: [],
-      source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_ONE, mode: "fixed" },
-    },
-  ],
-  ...overrides,
-});
+const scene = (overrides: Partial<SceneV2> = {}): SceneV2 =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
+    frames: [
+      {
+        id: "a",
+        name: "Proposal A",
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 640,
+        html: HTML_A,
+        mode: "fluid",
+        page: FIXTURE_PAGE.id,
+      },
+      {
+        id: "b",
+        name: "Proposal B",
+        x: 1320,
+        y: 0,
+        w: 640,
+        h: 640,
+        html: HTML_B,
+        mode: "fixed",
+        page: FIXTURE_PAGE.id,
+      },
+    ],
+    ...overrides,
+  }) as SceneV2;
 
 const artboards = (overrides: Partial<SceneArtboards> = {}): SceneArtboards => ({
-  a: { kind: "ready", html: "<h1>Proposal A v3</h1>", revisionNumber: 3, origin: "https://artiflow.test" },
-  b: { kind: "ready", html: "<h1>Proposal B v2</h1>", revisionNumber: 2, origin: "https://artiflow.test" },
+  a: { kind: "ready", html: HTML_A, revisionNumber: null, origin: "https://artiflow.test" },
+  b: { kind: "ready", html: HTML_B, revisionNumber: null, origin: "https://artiflow.test" },
   ...overrides,
 });
 
@@ -60,7 +63,7 @@ const dataUrlOf = (tag: string): string | null => {
   return match === null ? null : Buffer.from(match[1] as string, "base64").toString("utf8");
 };
 
-test("an artboard renders its pinned revision as a sandboxed page, not as nodes", () => {
+test("an inline artboard renders as a sandboxed page, not as nodes", () => {
   const html = renderSceneDocument(scene(), undefined, undefined, [], "canvas", artboards());
   const a = frameTag(html, "a");
   assert.match(a, /class="scene-artboard-frame"/);
@@ -70,7 +73,6 @@ test("an artboard renders its pinned revision as a sandboxed page, not as nodes"
   const page = dataUrlOf(a);
   assert.ok(page !== null, "the artboard carries an inline document");
   assert.match(page, /<h1>Proposal A v3<\/h1>/);
-  assert.match(a, /Proposal A v3|v3/, "the pinned revision is named");
 });
 
 test("a fixed artboard keeps its authored width and offers no viewport switch", () => {
@@ -97,36 +99,35 @@ test("the scene document allows the inline artboard frames it emits", () => {
   assert.match(html, /content-security-policy" content="[^"]*frame-src data:/);
 });
 
-test("an artboard without access shows a clear state and leaks nothing", () => {
-  const html = renderSceneDocument(scene(), undefined, undefined, [], "canvas", {
-    a: { kind: "unavailable", reason: "forbidden" },
-    b: { kind: "unavailable", reason: "missing" },
+test("an inline artboard without html is reported as unavailable, never blank", () => {
+  const empty = scene({
+    frames: [
+      { id: "a", name: "Proposal A", x: 0, y: 0, w: 1280, h: 640, html: "", mode: "fluid", page: FIXTURE_PAGE.id },
+    ] as SceneV2["frames"],
   });
+  const html = renderSceneDocument(empty, undefined, undefined, [], "canvas", {});
   const a = frameTag(html, "a");
   assert.match(a, /scene-artboard-unavailable/);
-  assert.match(a, /not available/i);
-  assert.equal(a.includes("data:text/html"), false);
-  assert.equal(a.includes("Proposal A v3"), false);
-  assert.equal(a.includes("scene-artboard-frame"), false);
-  const b = frameTag(html, "b");
-  assert.match(b, /deleted|no longer available/i);
+  assert.match(a, /no html to show/i);
+  assert.equal(a.includes("data:text/html"), false, "an artboard without html renders no document");
 });
 
-test("an artboard that is too large to inline says so instead of failing the scene", () => {
-  const html = renderSceneDocument(scene(), undefined, undefined, [], "canvas", {
-    a: { kind: "unavailable", reason: "too_large" },
-    b: { kind: "ready", html: "<p>b</p>", revisionNumber: 1, origin: null },
+test("an unavailable inline artboard leaks no document it does not have", () => {
+  const empty = scene({
+    frames: [
+      { id: "a", name: "Proposal A", x: 0, y: 0, w: 1280, h: 640, html: "", mode: "fluid", page: FIXTURE_PAGE.id },
+    ] as SceneV2["frames"],
   });
-  assert.match(frameTag(html, "a"), /too large/i);
-  const b = dataUrlOf(frameTag(html, "b"));
+  const a = frameTag(renderSceneDocument(empty, undefined, undefined, [], "canvas", {}), "a");
+  assert.equal(a.includes("scene-artboard-frame"), false);
+  assert.equal(a.includes(HTML_A), false);
+  assert.match(a, /Proposal A/, "the frame still names itself");
+});
+
+test("an inline artboard document injects no base element", () => {
+  const b = dataUrlOf(frameTag(renderSceneDocument(scene(), undefined, undefined, [], "canvas", artboards()), "b"));
   assert.ok(b !== null);
   assert.equal(b.includes("<base"), false, "the sealed document injects no base element");
-});
-
-test("an artboard without a resolved source is reported as unavailable, never blank", () => {
-  const html = renderSceneDocument(scene(), undefined, undefined, [], "canvas", {});
-  assert.match(frameTag(html, "a"), /not available/i);
-  assert.equal(html.includes("data:text/html"), false);
 });
 
 test("a scene without artboards renders exactly as before", () => {

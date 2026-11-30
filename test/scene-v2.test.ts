@@ -10,6 +10,7 @@ import {
   canonicalScene,
   frameIsInteractiveOf,
   readScene,
+  type Scene,
   validateScene,
   validateSceneV2,
   type SceneArtboardFrame,
@@ -83,7 +84,7 @@ const refused = (input: unknown): string => {
   return result.reason;
 };
 
-const frameAt = (scene: SceneV2, index: number): SceneArtboardFrame => {
+const frameAt = (scene: Scene | SceneV2, index: number): SceneArtboardFrame => {
   const frame = scene.frames[index];
   assert.notEqual(frame, undefined);
   if (frame === undefined || !("html" in frame)) throw new Error("unreachable");
@@ -127,8 +128,8 @@ test("v2 canonical bytes do not depend on key order and survive a round trip", (
   });
   assert.equal(canonicalScene(reordered), canonical);
   const reparsed = readScene(canonical);
-  assert.equal(reparsed.ok, true, reparsed.ok ? "" : `${reparsed.reason} at ${reparsed.path}`);
-  if (!reparsed.ok) throw new Error(reparsed.reason);
+  assert.equal(reparsed.ok, true, "the canonical bytes stay readable");
+  if (!reparsed.ok) throw new Error("unreachable");
   assert.equal(canonicalScene(reparsed.value), canonical);
 });
 
@@ -148,8 +149,8 @@ test("isInteractive survives a canonical round trip and an absent flag is never 
   assert.equal("isInteractive" in frameAt(flagged, 2), false, "the default is absence, not a stored false");
   const canonical = canonicalScene(flagged);
   const reparsed = readScene(canonical);
-  assert.equal(reparsed.ok, true, reparsed.ok ? "" : `${reparsed.reason} at ${reparsed.path}`);
-  if (!reparsed.ok) throw new Error(reparsed.reason);
+  assert.equal(reparsed.ok, true, "the canonical bytes stay readable");
+  if (!reparsed.ok) throw new Error("unreachable");
   assert.equal(canonicalScene(reparsed.value), canonical);
   assert.equal(frameIsInteractiveOf(frameAt(reparsed.value, 0)), true);
   assert.equal(frameIsInteractiveOf(frameAt(reparsed.value, 1)), false);
@@ -387,23 +388,15 @@ test("applied artboard overrides reach the html only while the digest matches", 
   assert.deepEqual(appliedArtboardOverridesOf({ ...frame, html: "changed" }, digestOf), []);
 });
 
-test("v1 override status still compares the pinned source revision", () => {
-  const source = {
-    artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
-    revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70",
-    mode: "fixed" as const,
-  };
+test("override status compares the html digest, and an absent record is absent", () => {
+  const html = "<!doctype html><html><body><h1>Home</h1></body></html>";
+  const digest = digestOf(html);
+  assert.equal(overridesStatusOf({ html, overrides: { htmlDigest: digest, entries: [] } }, digestOf), "current");
   assert.equal(
-    overridesStatusOf({ source, overrides: { sourceRevisionId: source.revisionId, entries: [] } }),
-    "current",
-  );
-  assert.equal(
-    overridesStatusOf({
-      source: { ...source, revisionId: "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d" },
-      overrides: { sourceRevisionId: source.revisionId, entries: [] },
-    }),
+    overridesStatusOf({ html: `${html}<!-- moved -->`, overrides: { htmlDigest: digest, entries: [] } }, digestOf),
     "stale",
   );
+  assert.equal(overridesStatusOf({ html, overrides: undefined }, digestOf), "absent");
 });
 
 test("a v2 frame without a page belongs to the first page and pages stay ordered", () => {

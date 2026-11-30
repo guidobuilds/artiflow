@@ -39,7 +39,7 @@ const v2Scene = (html = HTML): SceneV2 =>
     ],
   }) as SceneV2;
 
-const v1Scene = (): Scene =>
+const retiredScene = (): Scene =>
   ({
     formatVersion: SCENE_FORMAT_VERSION,
     pages: [{ id: "page-1", name: "One" }],
@@ -186,24 +186,16 @@ test("an inline artboard read never asks for a source artifact state", async () 
   assert.equal(calls(), 0);
 });
 
-test("a v1 artboard read keeps its source and sourceState and gains no html fields", async () => {
-  const outcome = await sceneReadOf(portsOf({ scene: v1Scene() }), {
+test("a stored document that still carries a source artboard is refused by name", async () => {
+  const outcome = await sceneReadOf(portsOf({ scene: retiredScene() }), {
     artifactId: ARTIFACT,
     ownerId: OWNER,
     frameId: "a",
     includeHtml: true,
   });
-  if (!outcome.ok || !("frame" in outcome.value)) throw new Error("unreachable");
-  const frame = outcome.value.frame;
-  assert.deepEqual(frame.source, {
-    artifactId: SOURCE_ARTIFACT,
-    revisionId: SOURCE_REVISION,
-    mode: "fixed",
-  });
-  assert.equal(frame.sourceState?.status, "ready");
-  assert.equal(frame.html, undefined);
-  assert.equal(frame.htmlSha256, undefined);
-  assert.equal(frame.mode, undefined);
+  assert.equal(outcome.ok, false, "the retired artboard is refused instead of being read");
+  const refusal = outcome.ok === false ? JSON.stringify(outcome.refusal) : "";
+  assert.match(refusal, /unsupported_artboard_source/, "the retired shape is rejected by name");
 });
 
 test("scene_apply accepts inline html, mode and a v2 scene payload", () => {
