@@ -6,6 +6,7 @@ import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import {
   loadScene,
   sceneApplyInput,
+  sceneApplyOf,
   sceneOutlineOf,
   sceneReadOf,
   type SceneToolPorts,
@@ -279,4 +280,205 @@ test("scene_apply takes isInteractive on an artboard frame and refuses a non-boo
     ],
   });
   assert.equal(nonBoolean.success, false);
+});
+
+type ElementReply = {
+  id: string;
+  tag: string;
+  digest: string;
+  text: string;
+  children: ElementReply[];
+};
+
+type ElementsReply = {
+  frame: {
+    htmlSha256?: string;
+    elements?: { roots: ElementReply[]; nodes: number; truncated: boolean };
+  };
+};
+
+test("scene_read answers the element tree with the identity and digest an edit addresses", async () => {
+  const outcome = await sceneReadOf(portsOf(), {
+    artifactId: ARTIFACT,
+    ownerId: OWNER,
+    frameId: "a",
+    includeElements: true,
+  });
+  assert.equal(outcome.ok, true);
+  if (!outcome.ok) throw new Error("unreachable");
+  const reply = outcome.value as unknown as ElementsReply;
+  const roots = reply.frame.elements?.roots ?? [];
+  assert.deepEqual(
+    roots.map((node) => node.id),
+    ["0"],
+  );
+  const heading = roots[0]?.children[0]?.children[0];
+  assert.deepEqual([heading?.id, heading?.text], ["0/0/0", "Caf\u00e9"]);
+  assert.equal(reply.frame.elements?.truncated, false);
+  assert.equal(
+    reply.frame.htmlSha256,
+    sceneArtboardDigest(HTML),
+    "the digest the read reports is the one an element edit expects",
+  );
+});
+
+test("scene_read narrows the element tree to one subtree and refuses an element it does not hold", async () => {
+  const narrowed = await sceneReadOf(portsOf(), {
+    artifactId: ARTIFACT,
+    ownerId: OWNER,
+    frameId: "a",
+    elementId: "0/0",
+  });
+  assert.equal(narrowed.ok, true);
+  if (!narrowed.ok) throw new Error("unreachable");
+  const roots = (narrowed.value as unknown as ElementsReply).frame.elements?.roots ?? [];
+  assert.deepEqual(
+    roots.map((node) => node.id),
+    ["0/0"],
+  );
+  const unknown = await sceneReadOf(portsOf(), {
+    artifactId: ARTIFACT,
+    ownerId: OWNER,
+    frameId: "a",
+    elementId: "0/9",
+  });
+  assert.equal(unknown.ok, false);
+  if (unknown.ok) throw new Error("unreachable");
+  assert.equal(unknown.refusal.error, "unknown_element");
+});
+
+test("scene_read refuses an element tree on a frame that holds no inline artboard", async () => {
+  const outcome = await sceneReadOf(portsOf(), {
+    artifactId: ARTIFACT,
+    ownerId: OWNER,
+    frameId: "b",
+    includeElements: true,
+  });
+  assert.equal(outcome.ok, false);
+  if (outcome.ok) throw new Error("unreachable");
+  assert.deepEqual([outcome.refusal.error, outcome.refusal.message], ["not_an_artboard", "frame_has_no_inline_html"]);
+});
+
+test("scene_apply refuses an element edit with its own reason, index and node", async () => {
+  const ports = portsOf();
+  ports.sceneApply = async () => ({
+    ok: false,
+    kind: "operation_rejected",
+    reason: "invalid_artboard_operation",
+    currentSeq: 4,
+    opIndex: 0,
+    artboard: { reason: "guarded", index: 0, kind: "remove", nodeId: "0" },
+  });
+  const outcome = await sceneApplyOf(
+    ports,
+    { ownerId: OWNER, authorKind: "agent", authorId: OWNER },
+    {
+      artifactId: ARTIFACT,
+      baseSeq: 4,
+      idempotencyKey: "edit-1",
+      ops: [
+        {
+          op: "edit_artboard",
+          frameId: "a",
+          htmlDigest: sceneArtboardDigest(HTML),
+          ops: [{ kind: "remove", nodeId: "0" }],
+        },
+      ],
+    },
+  );
+  assert.equal(outcome.ok, false);
+  if (outcome.ok) throw new Error("unreachable");
+  assert.deepEqual(outcome.refusal, {
+    error: "invalid_operation",
+    message: "invalid_artboard_operation",
+    artifactId: ARTIFACT,
+    currentSeq: 4,
+    opIndex: 0,
+    artboard: { reason: "guarded", index: 0, kind: "remove", nodeId: "0" },
+  });
+});
+
+test("scene_apply refuses a stale artboard digest with the digest to reconcile against", async () => {
+  const ports = portsOf();
+  ports.sceneApply = async () => ({
+    ok: false,
+    kind: "operation_rejected",
+    reason: "stale_artboard",
+    currentSeq: 4,
+    opIndex: 0,
+    currentHtmlDigest: sceneArtboardDigest(HTML),
+  });
+  const outcome = await sceneApplyOf(
+    ports,
+    { ownerId: OWNER, authorKind: "agent", authorId: OWNER },
+    {
+      artifactId: ARTIFACT,
+      baseSeq: 4,
+      idempotencyKey: "edit-2",
+      ops: [
+        {
+          op: "edit_artboard",
+          frameId: "a",
+          htmlDigest: "0".repeat(64),
+          ops: [{ kind: "tag", nodeId: "0/0/0", tag: "p" }],
+        },
+      ],
+    },
+  );
+  assert.equal(outcome.ok, false);
+  if (outcome.ok) throw new Error("unreachable");
+  assert.deepEqual(
+    [outcome.refusal.message, outcome.refusal.currentHtmlDigest],
+    ["stale_artboard", sceneArtboardDigest(HTML)],
+  );
+});
+
+test("the apply schema takes an element edit whole and leaves its payload for the domain to judge", () => {
+  const accepted = sceneApplyInput.safeParse({
+    artifactId: ARTIFACT,
+    baseSeq: 4,
+    idempotencyKey: "edit-3",
+    ops: [
+      {
+        op: "edit_artboard",
+        frameId: "a",
+        htmlDigest: sceneArtboardDigest(HTML),
+        ops: [
+          { kind: "patch", nodeId: "0/0/0", ops: [{ kind: "inline-style", name: "color", value: "#111111" }] },
+          { kind: "tag", nodeId: "0/0/0", tag: "h2", extra: true },
+        ],
+      },
+    ],
+  });
+  assert.equal(accepted.success, true, accepted.success ? "" : accepted.error.message);
+  assert.match(JSON.stringify(accepted.data), /"extra":true/, "the edge never strips what the domain has to refuse");
+  const badDigest = sceneApplyInput.safeParse({
+    artifactId: ARTIFACT,
+    baseSeq: 4,
+    idempotencyKey: "edit-4",
+    ops: [{ op: "edit_artboard", frameId: "a", htmlDigest: "abc", ops: [{ kind: "remove", nodeId: "0/0/0" }] }],
+  });
+  assert.equal(badDigest.success, false);
+});
+
+test("an element read without a frame is refused instead of silently ignored", async () => {
+  const outcome = await sceneReadOf(portsOf(), { artifactId: ARTIFACT, ownerId: OWNER, includeElements: true });
+  assert.equal(outcome.ok, false);
+  if (outcome.ok) throw new Error("unreachable");
+  assert.deepEqual([outcome.refusal.error, outcome.refusal.message], ["invalid_request", "element_read_needs_a_frame"]);
+});
+
+test("an element tree over the read window refuses with both sizes instead of truncating", async () => {
+  const many = `<html><body>${"<p>row</p>".repeat(600)}</body></html>`;
+  const outcome = await sceneReadOf(portsOf({ scene: v2Scene(many) }), {
+    artifactId: ARTIFACT,
+    ownerId: OWNER,
+    frameId: "a",
+    includeElements: true,
+  });
+  assert.equal(outcome.ok, false);
+  if (outcome.ok) throw new Error("unreachable");
+  assert.equal(outcome.refusal.error, "too_large");
+  assert.equal(outcome.refusal.maxBytes, 65_536);
+  assert.equal(typeof outcome.refusal.observedBytes, "number");
 });
