@@ -19,7 +19,11 @@ const REVISION = "0d6f9a2c-1b7e-4a55-8f2d-2f1c9b6d4e70";
 const scene = (extra: Record<string, unknown> = {}) =>
   readScene(
     JSON.stringify({
-      formatVersion: 1,
+      formatVersion: 2,
+      pages: [
+        { id: "page-1", name: "Page 1" },
+        { id: "review", name: "Review" },
+      ],
       frames: [
         {
           id: "board-a",
@@ -28,8 +32,9 @@ const scene = (extra: Record<string, unknown> = {}) =>
           y: 0,
           w: 390,
           h: 844,
-          nodes: [],
-          source: { artifactId: ARTIFACT, revisionId: REVISION, mode: "fluid" },
+          html: "<!doctype html><html><body><h1>A</h1></body></html>",
+          mode: "fluid",
+          page: "page-1",
         },
       ],
       ...extra,
@@ -37,7 +42,7 @@ const scene = (extra: Record<string, unknown> = {}) =>
   );
 
 const sceneOf = () => {
-  const parsed = scene({ pages: [{ id: "review", name: "Review" }] });
+  const parsed = scene();
   assert.equal(parsed.ok, true);
   return parsed.ok ? parsed.value : (undefined as never);
 };
@@ -111,10 +116,13 @@ test("a named artboard or page that the artifact no longer holds is reported, no
   assert.equal(sceneLinkGap(value, { view: "focus", frameId: "board-gone", width: 390, page: null }), "artboard");
   assert.equal(sceneLinkGap(value, { view: "canvas", frameId: null, width: null, page: "review" }), null);
   assert.equal(sceneLinkGap(value, { view: "canvas", frameId: null, width: null, page: "epsilon" }), "page");
-  const pageless = scene();
-  assert.equal(pageless.ok, true);
-  if (!pageless.ok) return;
-  assert.equal(sceneLinkGap(pageless.value, { view: "canvas", frameId: null, width: null, page: "review" }), "page");
+  const withoutReview = scene({ pages: [{ id: "page-1", name: "Page 1" }] });
+  assert.equal(withoutReview.ok, true);
+  if (!withoutReview.ok) return;
+  assert.equal(
+    sceneLinkGap(withoutReview.value, { view: "canvas", frameId: null, width: null, page: "review" }),
+    "page",
+  );
 });
 
 test("a frame or page that is present but cannot address anything is not silently dropped", () => {

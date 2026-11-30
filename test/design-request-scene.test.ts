@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import { renderSceneDocument, type SceneArtboards } from "../apps/api/src/viewer/scene.ts";
 
-const REVISION_A = "33333333-3333-4333-8333-333333333333";
-const REVISION_B = "66666666-6666-4666-8666-666666666666";
+const HTML_A = '<!doctype html><button data-testid="cta">Start free</button>';
+const HTML_B = "<!doctype html><p>Other proposal</p>";
+const DIGEST_A = sceneArtboardDigest(HTML_A);
+const DIGEST_B = sceneArtboardDigest(HTML_B);
 
-const scene: Scene = {
+const scene = {
   formatVersion: SCENE_FORMAT_VERSION,
   pages: [FIXTURE_PAGE],
   frames: [
@@ -20,8 +23,9 @@ const scene: Scene = {
       y: 0,
       w: 400,
       h: 300,
-      nodes: [],
-      source: { artifactId: "22222222-2222-4222-8222-222222222222", revisionId: REVISION_A, mode: "fixed" },
+      html: HTML_A,
+      mode: "fixed",
+      page: FIXTURE_PAGE.id,
     },
     {
       id: "frame-b",
@@ -30,25 +34,16 @@ const scene: Scene = {
       y: 0,
       w: 400,
       h: 300,
-      nodes: [],
-      source: { artifactId: "22222222-2222-4222-8222-222222222222", revisionId: REVISION_B, mode: "fixed" },
+      html: HTML_B,
+      mode: "fixed",
+      page: FIXTURE_PAGE.id,
     },
   ],
-};
+} as unknown as Scene;
 
 const artboards: SceneArtboards = {
-  "frame-a": {
-    kind: "ready",
-    html: '<!doctype html><button data-testid="cta">Start free</button>',
-    revisionNumber: 12,
-    origin: null,
-  },
-  "frame-b": {
-    kind: "ready",
-    html: "<!doctype html><p>Other proposal</p>",
-    revisionNumber: 3,
-    origin: null,
-  },
+  "frame-a": { kind: "ready", html: HTML_A, revisionNumber: null, origin: null },
+  "frame-b": { kind: "ready", html: HTML_B, revisionNumber: null, origin: null },
 };
 
 const request = {
@@ -63,7 +58,7 @@ const request = {
 const anchorA = {
   kind: "artboard-point",
   boardId: "frame-a",
-  revisionId: REVISION_A,
+  htmlDigest: DIGEST_A,
   selector: 'button[data-testid="cta"]',
   textHint: "Start free",
   x: 0.4,
@@ -74,7 +69,7 @@ const anchorA = {
 const anchorB = {
   kind: "artboard-point",
   boardId: "frame-b",
-  revisionId: REVISION_B,
+  htmlDigest: DIGEST_B,
   selector: "",
   textHint: "Other proposal",
   x: 0.5,
@@ -149,7 +144,10 @@ test("a request card carries the portable reference with the design, artboard, r
   assert.ok(raw.includes("Pending"));
   assert.ok(raw.includes("Design: Shared version picker (design-1)"));
   assert.ok(raw.includes("Artboard: Variant A (frame-a)"));
-  assert.ok(raw.includes(`Pinned source revision: v12 (${REVISION_A})`));
+  assert.ok(
+    raw.includes(`Pinned source revision: ${DIGEST_A}`),
+    "the reference pins the content digest of the artboard",
+  );
   assert.ok(raw.includes("point 0.4, 0.6 of the element · viewport 1280px"));
   assert.ok(raw.includes("Request from the person (the only instruction in this reference):"));
   assert.ok(raw.includes("Change the label to &quot;Try it&quot;."));
@@ -171,11 +169,24 @@ test("a deck never grows the artboard request surface", () => {
   assert.equal(raw.includes("data-artiflow-selection="), false);
 });
 
-test("an artboard the viewer cannot read gets no bridge and no reference text", () => {
-  const raw = page({
-    artboards: { "frame-a": { kind: "unavailable", reason: "forbidden" }, "frame-b": artboards["frame-b"]! },
-  });
-  assert.equal(raw.includes("This proposal is not available to you."), true);
+test("an artboard without html gets no bridge and no reference text", () => {
+  const raw = renderSceneDocument(
+    {
+      ...scene,
+      frames: [
+        { ...(scene.frames[0] as unknown as { html: string }), html: "" } as unknown as Scene["frames"][number],
+        scene.frames[1]!,
+      ],
+    },
+    undefined,
+    undefined,
+    threads,
+    undefined,
+    artboards,
+    { kind: "canvas" },
+    { ...request, canComment: true },
+  );
+  assert.equal(raw.includes("This proposal has no html to show."), true);
   assert.equal([...raw.matchAll(/src="data:text\/html;base64,/g)].length, 1, "the unreadable artboard has no document");
   assert.ok(htmlOf(raw, 0).includes("data-artiflow-selection="), "the readable artboard stays selectable");
   const card = cardOf(raw, "thread-a");
@@ -200,7 +211,10 @@ test("returning to the same artboard keeps the thread anchored to its revision",
     {
       ...scene,
       frames: [
-        { ...scene.frames[0]!, source: { ...scene.frames[0]!.source!, revisionId: REVISION_B } },
+        {
+          ...(scene.frames[0] as unknown as { html: string }),
+          html: `${HTML_B}<!-- changed -->`,
+        } as unknown as Scene["frames"][number],
         scene.frames[1]!,
       ],
     },

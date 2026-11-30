@@ -12,6 +12,7 @@ import {
   type McpCommentRow,
 } from "@artiflow/mcp-server/ports";
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
@@ -20,11 +21,11 @@ const DESIGN = "11111111-1111-4111-8111-111111111111";
 const SOURCE = "22222222-2222-4222-8222-222222222222";
 const OWNER = "44444444-4444-4444-8444-444444444444";
 const DESIGN_REVISION = "55555555-5555-4555-8555-555555555555";
-const SOURCE_REVISION = "33333333-3333-4333-8333-333333333333";
-const OLD_REVISION = "77777777-7777-4777-8777-777777777777";
-const OTHER_REVISION = "66666666-6666-4666-8666-666666666666";
+const HTML_A = '<!doctype html><html><body><button data-testid="cta">Start free</button></body></html>';
+const DIGEST_A = sceneArtboardDigest(HTML_A);
+const STALE_DIGEST = sceneArtboardDigest("<!doctype html><html><body><p>Stale</p></body></html>");
 
-const scene: Scene = {
+const scene = {
   formatVersion: SCENE_FORMAT_VERSION,
   pages: [FIXTURE_PAGE],
   frames: [
@@ -35,17 +36,18 @@ const scene: Scene = {
       y: 0,
       w: 400,
       h: 300,
-      nodes: [],
-      source: { artifactId: SOURCE, revisionId: SOURCE_REVISION, mode: "fixed" },
+      html: HTML_A,
+      mode: "fixed",
+      page: FIXTURE_PAGE.id,
     },
     { id: "frame-plain", name: "Plain", x: 0, y: 600, w: 200, h: 200, nodes: [] },
   ],
-};
+} as unknown as Scene;
 
 const anchor = {
   kind: "artboard-point",
   boardId: "frame-a",
-  revisionId: SOURCE_REVISION,
+  htmlDigest: DIGEST_A,
   selector: 'button[data-testid="cta"]',
   textHint: "Start free",
   x: 0.4,
@@ -170,7 +172,7 @@ const list = async (source: SourceKind, activeScene: Scene = scene) => {
   return { result, world };
 };
 
-test("the agent surface accepts an artboard request anchored to the pinned revision", async () => {
+test("the agent surface accepts an artboard request anchored to the content digest", async () => {
   const { result, world } = await call("html");
   assert.equal(result.isError, undefined);
   assert.deepEqual(world.inserted[0]?.anchor, anchor);
@@ -190,25 +192,24 @@ test("a frame without an artboard refuses by name", async () => {
   assert.equal(payloadOf(result).error, "unknown_source");
 });
 
-test("a request pinned to another revision refuses by name", async () => {
-  const { result } = await call("html", { ...anchor, revisionId: OLD_REVISION });
+test("a request anchored to other content refuses by name", async () => {
+  const { result } = await call("html", { ...anchor, htmlDigest: STALE_DIGEST });
   assert.equal(result.isError, true);
   assert.equal(payloadOf(result).error, "revision_mismatch");
 });
 
-test("a source the caller cannot read refuses without revealing whether it exists", async () => {
+test("an artboard that lives in the scene records a request without a source document", async () => {
   const { result, world } = await call(null);
-  assert.equal(result.isError, true);
-  assert.equal(payloadOf(result).error, "source_unavailable");
-  assert.deepEqual(world.inserted, []);
-  assert.equal(JSON.stringify(payloadOf(result)).includes("Start free"), false);
-  assert.equal(world.byteReads(), 0);
+  assert.equal(result.isError, undefined, "the artboard html travels in the scene");
+  assert.deepEqual(world.inserted[0]?.anchor, anchor);
+  assert.equal(world.byteReads(), 0, "no artifact bytes are read to anchor the request");
 });
 
-test("a source that is not an HTML page refuses as unavailable", async () => {
-  const { result, world } = await call("markdown");
+test("a request that names a retired source revision refuses by name", async () => {
+  const retired = { ...anchor, htmlDigest: undefined, revisionId: "33333333-3333-4333-8333-333333333333" };
+  const { result, world } = await call("html", retired);
   assert.equal(result.isError, true);
-  assert.equal(payloadOf(result).error, "source_unavailable");
+  assert.equal(payloadOf(result).error, "unknown_source");
   assert.deepEqual(world.inserted, []);
 });
 
@@ -222,7 +223,7 @@ type ListedThread = {
 
 const threadsOf = (result: ToolResult): ListedThread[] => (payloadOf(result).comments ?? []) as ListedThread[];
 
-test("the agent surface lists an artboard anchor to a caller who can read the source", async () => {
+test("the agent surface lists an artboard anchor to a reader of the design", async () => {
   const { result, world } = await list("html");
   assert.equal(result.isError, undefined);
   const threads = threadsOf(result);
@@ -233,47 +234,41 @@ test("the agent surface lists an artboard anchor to a caller who can read the so
   assert.equal(world.byteReads(), 0, "listing never reads source bytes");
 });
 
-test("the agent surface redacts an artboard locator from a caller who cannot read the source", async () => {
+test("the agent surface lists the locator an inline artboard captured without a source document", async () => {
   const { result, world } = await list(null);
   assert.equal(result.isError, undefined, "the thread is still listed");
   const threads = threadsOf(result);
-  assert.deepEqual(threads[0]?.anchor, { ...anchor, selector: "", textHint: "(hidden)" });
-  assert.equal(threads[0]?.anchor?.x, anchor.x, "the geometry still places the request");
-  assert.deepEqual(threads[0]?.replies[0]?.anchor, { ...anchor, selector: "", textHint: "(hidden)" });
+  assert.deepEqual(threads[0]?.anchor, anchor);
+  assert.deepEqual(threads[0]?.replies[0]?.anchor, anchor, "a reply inherits the root locator");
   assert.equal(threads[0]?.body, "Change the label", "the person's own words stay");
   assert.equal(threads[0]?.replies[0]?.body, "Also the icon");
-  assert.equal(JSON.stringify(payloadOf(result)).includes("Start free"), false, "no artifact text leaves");
-  assert.equal(JSON.stringify(payloadOf(result)).includes("data-testid"), false, "no selector leaves");
-  assert.equal(world.byteReads(), 0, "redaction decides on permission, not on source bytes");
+  assert.equal(world.byteReads(), 0, "listing never reads source bytes");
 });
 
-test("an unreadable source that is not an HTML page is redacted as well", async () => {
+test("an artifact row of another kind never gates the locator of an inline artboard", async () => {
   const { result } = await list("markdown");
-  assert.deepEqual(threadsOf(result)[0]?.anchor, { ...anchor, selector: "", textHint: "(hidden)" });
+  assert.deepEqual(threadsOf(result)[0]?.anchor, anchor);
 });
 
 const repinnedScene: Scene = {
   ...scene,
   frames: [
     {
-      ...scene.frames[0]!,
-      source: {
-        ...(scene.frames[0]!.source as { artifactId: string; revisionId: string; mode: "fixed" }),
-        revisionId: OTHER_REVISION,
-      },
-    },
+      ...(scene.frames[0] as unknown as { html: string }),
+      html: `${HTML_A}<!-- changed -->`,
+    } as unknown as Scene["frames"][number],
     scene.frames[1]!,
   ],
 };
 
 const framelessScene: Scene = { ...scene, frames: [scene.frames[1]!] };
 
-test("the agent surface redacts a repinned frame without source access", async () => {
+test("the agent surface lists a repinned frame raw without any source document", async () => {
   const { result } = await list(null, repinnedScene);
-  assert.deepEqual(threadsOf(result)[0]?.anchor, { ...anchor, selector: "", textHint: "(hidden)" });
+  assert.deepEqual(threadsOf(result)[0]?.anchor, anchor);
 });
 
-test("the agent surface lists a repinned frame raw to a caller with source access", async () => {
+test("the agent surface lists a repinned frame raw to a reader of the design", async () => {
   const { result } = await list("html", repinnedScene);
   assert.deepEqual(threadsOf(result)[0]?.anchor, anchor);
 });

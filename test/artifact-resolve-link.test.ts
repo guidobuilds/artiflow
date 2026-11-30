@@ -15,7 +15,8 @@ const PAGE = "d41c9a3e-6f2b-4d8c-a1b0-3e5f7a9c2d64";
 const REVISION = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
 const sceneText = JSON.stringify({
-  formatVersion: 1,
+  formatVersion: 2,
+  pages: [{ id: "review", name: "Review" }],
   frames: [
     {
       id: "variant-a",
@@ -24,11 +25,11 @@ const sceneText = JSON.stringify({
       y: 0,
       w: 390,
       h: 844,
-      nodes: [],
-      source: { artifactId: PAGE, revisionId: REVISION, mode: "fluid" },
+      html: "<!doctype html><html><body><h1>Stacked</h1></body></html>",
+      mode: "fluid",
+      page: "review",
     },
   ],
-  pages: [{ id: "review", name: "Review" }],
 });
 
 type Row = {

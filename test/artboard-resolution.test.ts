@@ -1,126 +1,90 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { SCENE_FORMAT_VERSION, SCENE_MAX_ARTBOARD_HTML_BYTES, validateScene, type Scene } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
-import { resolveSceneArtboards, type SourceArtifactRow } from "../apps/api/src/viewer/artboards.ts";
+import { resolveSceneArtboards, type ArtboardReadDeps } from "../apps/api/src/viewer/artboards.ts";
 
-const PAGE = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
-const OTHER_PAGE = "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b";
-const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
+const HTML_A = "<!doctype html><html><body><h1>Pinned</h1></body></html>";
+const HTML_B = "<!doctype html><html><body><h1>Other</h1></body></html>";
 
-const scene = (): Scene => ({
-  formatVersion: SCENE_FORMAT_VERSION,
-  pages: [FIXTURE_PAGE],
-  frames: [
-    {
-      id: "a",
-      name: "A",
-      x: 0,
-      y: 0,
-      w: 390,
-      h: 640,
-      nodes: [],
-      source: { artifactId: PAGE, revisionId: REVISION_ONE, mode: "fluid" },
-    },
-    {
-      id: "b",
-      name: "B",
-      x: 430,
-      y: 0,
-      w: 390,
-      h: 640,
-      nodes: [],
-      source: { artifactId: OTHER_PAGE, revisionId: REVISION_ONE, mode: "fixed" },
-    },
-    { id: "c", name: "C", x: 860, y: 0, w: 390, h: 640, nodes: [] },
-  ],
+const scene = (): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
+    frames: [
+      { id: "a", name: "A", x: 0, y: 0, w: 390, h: 640, html: HTML_A, mode: "fluid", page: FIXTURE_PAGE.id },
+      { id: "b", name: "B", x: 430, y: 0, w: 390, h: 640, html: HTML_B, mode: "fixed", page: FIXTURE_PAGE.id },
+      { id: "c", name: "C", x: 860, y: 0, w: 390, h: 640, nodes: [], page: FIXTURE_PAGE.id },
+    ],
+  }) as unknown as Scene;
+
+const emptyArtboardScene = (): Scene =>
+  ({
+    ...scene(),
+    frames: [{ id: "a", name: "A", x: 0, y: 0, w: 390, h: 640, html: "", mode: "fluid", page: FIXTURE_PAGE.id }],
+  }) as unknown as Scene;
+
+const throwingDeps = (seen: string[] = []): ArtboardReadDeps => ({
+  origin: "https://artiflow.test",
+  maxBytes: 1024,
+  sourceOf: async (artifactId, revisionId) => {
+    seen.push(`${artifactId}:${revisionId}`);
+    throw new Error("an inline artboard never reads a stored source");
+  },
+  bytesOf: async () => {
+    throw new Error("an inline artboard never reads stored bytes");
+  },
 });
 
-const row = (overrides: Partial<SourceArtifactRow> = {}): SourceArtifactRow => ({
-  artifactId: PAGE,
-  kind: "html",
-  deletedAt: null,
-  revisionId: REVISION_ONE,
-  revisionNumber: 3,
-  sizeBytes: 40,
-  storageKey: "revisions/page",
-  sha256: "a".repeat(64),
-  ...overrides,
+test("an inline artboard resolves from the scene and never reads a stored source", async () => {
+  const seen: string[] = [];
+  const artboards = await resolveSceneArtboards(scene(), "user-1", throwingDeps(seen));
+  const a = artboards.a;
+  assert.equal(a?.kind, "ready");
+  assert.equal(a !== undefined && a.kind === "ready" ? a.html : null, HTML_A);
+  assert.equal(a !== undefined && a.kind === "ready" ? a.origin : null, "https://artiflow.test");
+  const b = artboards.b;
+  assert.equal(b !== undefined && b.kind === "ready" ? b.html : null, HTML_B);
+  assert.deepEqual(seen, [], "no source row is looked up");
 });
 
-const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+test("an anonymous viewer reads the inline artboards the design already carries", async () => {
+  const artboards = await resolveSceneArtboards(scene(), null, throwingDeps());
+  assert.equal(artboards.a?.kind, "ready");
+  assert.equal(artboards.b?.kind, "ready");
+});
 
-const resolve = (
-  overrides: {
-    viewerId?: string | null;
-    rows?: Record<string, SourceArtifactRow | null>;
-    bytes?: Uint8Array | null;
-    maxBytes?: number;
-    origin?: string | null;
-    seen?: string[];
-  } = {},
-) =>
-  resolveSceneArtboards(scene(), overrides.viewerId === undefined ? "user-1" : overrides.viewerId, {
-    origin: overrides.origin === undefined ? "https://artiflow.test" : overrides.origin,
-    maxBytes: overrides.maxBytes ?? 1024,
-    sourceOf: async (artifactId, revisionId) => {
-      overrides.seen?.push(`${artifactId}:${revisionId}`);
-      const rows = overrides.rows ?? {
-        [PAGE]: row(),
-        [OTHER_PAGE]: row({ artifactId: OTHER_PAGE, revisionNumber: 1 }),
-      };
-      return Object.hasOwn(rows, artifactId) ? (rows[artifactId] ?? null) : null;
-    },
-    bytesOf: async () => (overrides.bytes === undefined ? bytes("<h1>pinned</h1>") : overrides.bytes),
+test("a frame without html resolves no artboard", async () => {
+  const artboards = await resolveSceneArtboards(scene(), "user-1", throwingDeps());
+  assert.equal(artboards.c, undefined);
+});
+
+test("an artboard without html is reported by name instead of embedded", async () => {
+  const artboards = await resolveSceneArtboards(emptyArtboardScene(), "user-1", throwingDeps());
+  assert.deepEqual(artboards.a, { kind: "unavailable", reason: "invalid" });
+  assert.equal(artboards.a !== undefined && "html" in artboards.a, false, "no document is carried for it");
+});
+
+test("the inline budget is enforced when the scene is written, never when it is read", () => {
+  const oversized = validateScene({
+    ...scene(),
+    frames: [
+      {
+        id: "a",
+        name: "A",
+        x: 0,
+        y: 0,
+        w: 390,
+        h: 640,
+        html: "x".repeat(SCENE_MAX_ARTBOARD_HTML_BYTES + 1),
+        mode: "fluid",
+        page: FIXTURE_PAGE.id,
+      },
+    ],
   });
-
-test("losing access to the source turns the artboard unavailable without reading its bytes", async () => {
-  let read = 0;
-  const frames = await resolveSceneArtboards(scene(), "user-2", {
-    origin: null,
-    maxBytes: 1024,
-    sourceOf: async (artifactId) => (artifactId === PAGE ? null : row({ artifactId: OTHER_PAGE })),
-    bytesOf: async () => {
-      read += 1;
-      return bytes("<h1>secret</h1>");
-    },
-  });
-  assert.deepEqual(frames.a, { kind: "unavailable", reason: "forbidden" });
-  assert.equal(frames.a !== undefined && "html" in frames.a, false);
-  assert.equal(read, 1, "only the reachable source was read");
-});
-
-test("an anonymous viewer of a Design never gets source content", async () => {
-  const frames = await resolve({ viewerId: null });
-  assert.deepEqual(frames.a, { kind: "unavailable", reason: "forbidden" });
-  assert.deepEqual(frames.b, { kind: "unavailable", reason: "forbidden" });
-});
-
-test("a source that is not an HTML page is refused by name", async () => {
-  for (const kind of ["markdown", "canvas", "deck"]) {
-    const frames = await resolve({ rows: { [PAGE]: row({ kind }), [OTHER_PAGE]: row({ artifactId: OTHER_PAGE }) } });
-    assert.deepEqual(frames.a, { kind: "unavailable", reason: "not_html" }, `a ${kind} source is never embedded`);
-  }
-});
-
-test("a source above the inline budget is not read at all", async () => {
-  let read = 0;
-  const frames = await resolveSceneArtboards(scene(), "user-1", {
-    origin: null,
-    maxBytes: 1024,
-    sourceOf: async (artifactId) => row({ artifactId, sizeBytes: 4096 }),
-    bytesOf: async () => {
-      read += 1;
-      return bytes("<h1>big</h1>");
-    },
-  });
-  assert.deepEqual(frames.a, { kind: "unavailable", reason: "too_large" });
-  assert.equal(read, 0);
-});
-
-test("unreadable stored bytes degrade to missing instead of failing the Design", async () => {
-  const frames = await resolve({ bytes: null });
-  assert.deepEqual(frames.a, { kind: "unavailable", reason: "missing" });
+  assert.equal(oversized.ok, false, "an artboard above the inline budget cannot be stored");
+  assert.equal(oversized.ok === false ? oversized.reason : "", "artboard_html_too_large");
+  assert.equal(oversized.ok === false ? oversized.path : "", "frames[0].html");
 });
