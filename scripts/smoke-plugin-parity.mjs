@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-// Independent smoke for the OpenCode parity surface: design-system read, comment threads and
-// viewer-link resolution, exercised over the same /api/v1 routes the plugin calls.
-//
-//   ARTIFLOW_URL=https://artifacts.example ARTIFLOW_TOKEN=<access token> \
-//   ARTIFLOW_ARTIFACT=<canvas id> ARTIFLOW_LINK=<viewer link> \
-//   node scripts/smoke-plugin-parity.mjs
-//
-// Comment mutations write to the instance, so they only run with ARTIFLOW_SMOKE_WRITE=1 and a
-// markdown ARTIFLOW_DOCUMENT. Nothing here opens a browser or drives the UI.
 
 import { createArtifactApi } from "../packages/plugin-core/src/api.ts";
 
