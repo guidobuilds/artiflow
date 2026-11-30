@@ -95,7 +95,7 @@ const seed = async (): Promise<void> => {
   if (!written.ok) throw new Error(`the fixture could not be written: ${written.kind} ${written.reason}`);
   const artifactId = written.value.artifactId;
   console.log(`artifact:      ${artifactId}`);
-  console.log(`revision:      ${written.value.revision.revisionNumber} (${written.value.revision.id})`);
+  console.log(`revision:      ${written.value.revisionNumber} (${written.value.revisionId})`);
   console.log(`scene sha256:  ${createHash("sha256").update(bytes).digest("hex")}`);
   console.log("");
   console.log("Next, in this order:");
