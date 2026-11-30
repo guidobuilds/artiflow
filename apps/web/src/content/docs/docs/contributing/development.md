@@ -54,10 +54,6 @@ either port is taken; `ARTIFLOW_DEV_RUNTIME=bun|node` picks the API runtime (def
 | `test`                         | Root suite: unit tests plus service-gated integration suites.                               |
 | `scripts`, `drizzle`, `docker` | Repository checks, additive migrations, images and the Caddyfile.                           |
 
-The architecture notes under `docs/architecture/` describe current behavior, module boundaries and the
-security model; `docs/runbook.md` is the local operations guide. Both are repository-facing, not part of
-this site.
-
 ## Tests and checks
 
 The root suite runs on Node, not Bun: on Bun 1.3.10 the `node:test` shim ignores `{ skip }`, so
@@ -80,8 +76,8 @@ environment-gated suites execute instead of skipping, and `node:module` lacks
 | `bun run check:effects`    | `scripts/check-effect-fetches.mjs` fails when a dashboard effect calls `fetch` or an HTTP client.                                                                                                                                             |
 | `bun run web:verify`       | `astro check`, the docs build, then the built-output verifier; the only docs check that reads `apps/web/dist`.                                                                                                                                |
 
-The integration stack and its exact sequence live in `docs/runbook.md`; never point those commands at
-data you care about. The docs site has its own checks:
+The integration stack is defined by `docker-compose.yml` and `test/integration-config.example`; never
+point those commands at data you care about. The docs site has its own checks:
 
 ```sh
 node --test test/web-docs.test.ts         # workspace config, sidebar groups and every /docs/ link
@@ -149,12 +145,12 @@ search service to run.
   call inside a dashboard `useEffect` or `useLayoutEffect`. Those loads belong in TanStack Query.
 - Product queries belong behind repositories that take the typed database from `apps/api/src/db/client.ts`.
   HTTP routes and MCP tools consume the same operations instead of duplicating SQL.
-- Security invariants are summarized in `docs/architecture/README.md`; artifact bytes never execute on
-  the application origin and permissions are checked before any byte is read.
+- Artifact bytes never execute on the application origin, and permissions are checked before any byte
+  is read.
 - Migrations are additive and generated with `bun run db:generate`; never create roles, databases,
   buckets or bucket policies from this repository.
-- If a statement in `README.md` or `docs/` stops being true after your change, fix it in the same pull
-  request.
+- If a statement in `README.md` or this site stops being true after your change, fix it in the same
+  pull request.
 
 ## Next
 
