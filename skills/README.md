@@ -10,6 +10,12 @@ never fork it.
 | [`creating-artifacts/SKILL.md`](creating-artifacts/SKILL.md) | Creation procedure: artifact kinds, the viewer sandbox and CSP, the staged upload flow, markdown line editing, comments, revisions, limits, typed errors. Load before writing artifact content or calling `artifact_*` tools. |
 | [`using-artiflow/SKILL.md`](using-artiflow/SKILL.md)         | Platform capability map: what Artiflow can and cannot do (sharing, links, auth, scopes). Load when deciding how to fulfil a request that involves the platform.                                                               |
 
+### Repository-only skill
+
+[`writing-product-docs/SKILL.md`](writing-product-docs/SKILL.md) teaches maintainers how to write
+and review the product documentation on the website. It is not packaged into a harness: it edits
+`apps/web/src/content/docs/docs/`, not an artifact through MCP.
+
 ## Installing into a harness
 
 Skills are plain `SKILL.md` folders; every harness below discovers them from a

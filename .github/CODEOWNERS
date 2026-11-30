@@ -8,4 +8,4 @@ docker/ @guidobuilds
 drizzle/ @guidobuilds
 scripts/ @guidobuilds
 test/ @guidobuilds
-docs/ @guidobuilds
+apps/web/ @guidobuilds

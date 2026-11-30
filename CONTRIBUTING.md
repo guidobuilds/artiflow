@@ -22,9 +22,10 @@ external services that you provide; nothing here creates or provisions them.
 Read, in this order:
 
 - [`README.md`](README.md) — requirements, quick path and deployment overview.
-- [`docs/runbook.md`](docs/runbook.md) — first run, MCP flow and troubleshooting.
-- [`docs/architecture/README.md`](docs/architecture/README.md) — how the system is
-  put together.
+- [Development](https://artiflow.dev/docs/contributing/development/) — repository
+  layout, tests and the checks that run in CI.
+- [`skills/writing-product-docs/SKILL.md`](skills/writing-product-docs/SKILL.md) — how
+  to update the product documentation.
 
 ## Get the project running
 
@@ -175,9 +176,9 @@ variable in that file is missing and when any test skips. A skip is not a pass:
 the suite did not prove the invariant. The same rule is what the `integration`
 job enforces.
 
-The self-contained stack and the exact sequence are in
-[`docs/runbook.md`](docs/runbook.md#integration-suite). Never point these
-commands at a database or bucket that holds real data. The security-sandbox
+The self-contained stack is defined by `docker-compose.yml` and
+`test/integration-config.example`. Never point these commands at a database or
+bucket that holds real data. The security-sandbox
 reproducer is not a CI step: its control test still requires the viewer body to
 be the stored HTML byte for byte, and the viewer now appends the comment bridge
 inside the frame, so the run exits 3 before the race says anything. Updating
@@ -237,15 +238,13 @@ Examples:
   `AppDb`/`AppTx` from `apps/api/src/db/client.ts`. HTTP routes and MCP tools consume
   the same operations instead of duplicating SQL. Prefer Drizzle builders; keep
   typed `sql` fragments for CAS, database-clock expressions and constructs
-  without a builder. See [`docs/architecture/modules.md`](docs/architecture/modules.md).
+  without a builder. `bun run check:boundaries` enforces the import edges.
 - **Errors:** configuration and migration failures are explicit error classes
   (`ConfigError`, `MigrationTargetError`). Expected domain refusals are mapped to
   typed results at the transaction boundary, not thrown through the HTTP layer.
-- **Security:** the invariants are in
-  [`docs/architecture/README.md` §7](docs/architecture/README.md#7-security-model-summary).
-  Artifact bytes never execute on the application origin, and permissions are
-  checked before any byte is read. Do not relax those guards to make a feature
-  easier.
+- **Security:** artifact bytes never execute on the application origin, and
+  permissions are checked before any byte is read. Do not relax those guards to
+  make a feature easier.
 
 ## Migrations
 
@@ -271,12 +270,10 @@ Examples:
 
 ## Update the documentation
 
-Documentation is part of the change, not a follow-up:
+Product documentation is the website docs under
+`apps/web/src/content/docs/docs/`. Read
+[`skills/writing-product-docs/SKILL.md`](skills/writing-product-docs/SKILL.md) before
+adding or changing a page, then run `bun run check:docs` and `bun run web:verify`.
 
-- `README.md` — user-facing setup, requirements or deployment behavior.
-- `docs/runbook.md` — how to operate, verify or troubleshoot the system.
-- `docs/architecture/*` — module boundaries, data model, flows or invariants.
-- `docs/README.md` — the documentation index and planned site navigation.
-
-If a statement in the docs is no longer true after your change, fix it in the same
-PR.
+Documentation is part of the change, not a follow-up. If a statement in `README.md`
+or the website docs is no longer true after your change, fix it in the same PR.
