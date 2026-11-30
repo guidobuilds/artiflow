@@ -1136,3 +1136,34 @@ test("a move through the route keeps isInteractive and the untouched fields, and
     "the route persists a move, not a whole-scene replacement",
   );
 });
+
+test("a send-back with no change does not reactivate stale overrides", async () => {
+  const stale = "0".repeat(64);
+  const draftScene = {
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "a1",
+        name: "Home",
+        x: 40,
+        y: 20,
+        w: 390,
+        h: 640,
+        html: "<!doctype html><html><body><h1>Home</h1></body></html>",
+        mode: "fluid",
+        page: "page-1",
+        overrides: { htmlDigest: stale, entries: [] },
+      },
+    ],
+  } as unknown as Scene;
+  const world = routeWorld({ draft: { seq: 4, scene: draftScene } });
+  const readBody = await bodyOf(await read(world));
+  const response = await save(world, { scene: readBody.scene, expectedSeq: 4 });
+  const saved = await bodyOf(response);
+  const stored = world.draftScene() as unknown as { frames: { overrides?: { htmlDigest?: string } }[] };
+  assert.equal(response.status, 200);
+  assert.deepEqual([saved.applied, saved.seq], [0, 4], "an unchanged send-back applies nothing");
+  assert.equal(world.operations.length, 0, "and appends no operation row");
+  assert.equal(stored.frames[0]?.overrides?.htmlDigest, stale, "the stale digest is not repaired by reading");
+});

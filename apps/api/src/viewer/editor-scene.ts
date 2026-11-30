@@ -62,13 +62,15 @@ const targetFrameOf = (incoming: SceneFrame, stored: SceneV2 | undefined): Scene
   if (htmlValue === null) return incoming as unknown as SceneV2Frame;
   const mode = frameArtboardModeOf(incoming) ?? (prior === undefined ? null : frameArtboardModeOf(prior)) ?? "fluid";
   const inline = prior !== undefined && "html" in prior ? (prior as SceneArtboardFrame) : undefined;
+  const htmlChanged = priorHtml !== null && priorHtml !== htmlValue;
+  const digest = htmlChanged ? sceneArtboardDigest(htmlValue) : (inline?.overrides?.htmlDigest ?? sceneArtboardDigest(htmlValue));
   const overrides =
     incoming.overrides === undefined
       ? inline?.overrides === undefined
         ? undefined
-        : { ...inline.overrides, htmlDigest: sceneArtboardDigest(htmlValue) }
+        : { ...inline.overrides, htmlDigest: digest }
       : {
-          htmlDigest: sceneArtboardDigest(htmlValue),
+          htmlDigest: digest,
           entries: incoming.overrides.entries,
           ...(incoming.overrides.variant === undefined ? {} : { variant: incoming.overrides.variant }),
           ...(incoming.overrides.componentIds === undefined ? {} : { componentIds: incoming.overrides.componentIds }),

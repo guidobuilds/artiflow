@@ -194,3 +194,27 @@ test("a move keeps isInteractive and every field the change does not touch", () 
   if (!replay.ok) return;
   assert.equal(canonicalScene(replay.value.scene), canonicalScene(checked.value), "the operations reproduce the move");
 });
+
+test("reading and sending back a stale overrides digest repairs nothing", () => {
+  const stale = "0".repeat(64);
+  const source = artboardWith({ overrides: { htmlDigest: stale, entries: [] } });
+  const projected = editorSceneOf(source, DESIGN);
+  const target = editorTargetOf(projected, source);
+  const checked = validateSceneV2(target);
+  assert.equal(checked.ok, true, checked.ok ? "" : `${checked.reason} ${checked.path}`);
+  const overrides = (checked.value.frames[0] as SceneV2Frame & { overrides?: { htmlDigest?: string } }).overrides;
+  assert.equal(overrides?.htmlDigest, stale, "the stored digest survives the roundtrip");
+  assert.deepEqual(diffSceneOperations(source as never, checked.value as never), [], "an unchanged send-back is a no-op");
+});
+
+test("an html change does rebind the overrides to the new digest", () => {
+  const source = artboardWith({});
+  const read = readEditorScene(editorSceneOf(source, DESIGN));
+  assert.equal(read.ok, true);
+  const retitled = read.value.frames.map((frame) => ({ ...frame, name: "Home 2" }));
+  const withNewHtml = editorTargetOf({ ...read.value, frames: retitled } as unknown as Scene, source);
+  const checked = validateSceneV2(withNewHtml);
+  assert.equal(checked.ok, true);
+  const overrides = (checked.value.frames[0] as { overrides?: { htmlDigest?: string } }).overrides;
+  assert.equal(overrides?.htmlDigest, DIGEST, "the digest still describes the stored html");
+});
