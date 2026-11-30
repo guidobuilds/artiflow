@@ -1,27 +1,3 @@
-/**
- * Deterministic fixture for exercising the canvas save/publish split by hand.
- *
- * It seeds one canvas artifact with a published revision, through the same
- * production modules the API uses, so a validator can drive the real routes or
- * the dashboard against a known state. Every command prints what it changed and
- * what to look at next.
- *
- * Usage:
- *   bun scripts/canvas-publish-fixture.ts seed --owner <userId> [--title <name>]
- *   bun scripts/canvas-publish-fixture.ts verify --artifact <artifactId> --expect failed|recovered
- *
- * Connections come from flags or environment, never from a committed default:
- *   --database  / DATABASE_URL           PostgreSQL connection string
- *   --endpoint  / S3_ENDPOINT            storage endpoint
- *   --bucket    / S3_BUCKET              storage bucket
- *   --region    / S3_REGION              storage region (default: garage)
- *   --access-key / S3_ACCESS_KEY_ID      storage access key
- *   --secret-key / S3_SECRET_ACCESS_KEY  storage secret key
- *
- * Failure injection needs no code change: stop the storage service, save, retry.
- *   docker compose stop garage
- *   docker compose start garage
- */
 import { createHash, randomUUID } from "node:crypto";
 
 import { SCENE_FORMAT_VERSION, canonicalScene, sceneBytes, type Scene } from "@artiflow/domain/scene";
