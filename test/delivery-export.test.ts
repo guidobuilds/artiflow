@@ -238,7 +238,11 @@ test("the copy is byte-identical for the same delivery", () => {
 });
 
 test("a delivery with no marked frame still opens and says so", () => {
-  const empty = { formatVersion: SCENE_FORMAT_VERSION, pages: [FIXTURE_PAGE], frames: [frame("home", "Home")] } as unknown as Scene;
+  const empty = {
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
+    frames: [frame("home", "Home")],
+  } as unknown as Scene;
   const html = renderDeliveryDocument(inputOf({ scene: empty, artboards: {}, digests: {} }));
   assert.equal(html.includes("This delivery carries no marked frame yet."), true);
   assert.equal(html.includes("Start: none."), true);

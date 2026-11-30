@@ -491,7 +491,11 @@ test("every ordering of a frame's nodes diffs to reorders that replay exactly", 
   ];
   for (const order of orders) {
     const nodes = order.map((id) => frame.nodes.find((node) => node.id === id)!);
-    const after = accepted({ formatVersion: SCENE_FORMAT_VERSION, pages: [FIXTURE_PAGE], frames: [{ ...frame, nodes }] });
+    const after = accepted({
+      formatVersion: SCENE_FORMAT_VERSION,
+      pages: [FIXTURE_PAGE],
+      frames: [{ ...frame, nodes }],
+    });
     const operations = diffSceneOperations(before, after);
     const label = order.join();
     if (label === "a,b,c") {
@@ -510,7 +514,11 @@ test("every ordering of a frame's nodes diffs to reorders that replay exactly", 
 });
 
 test("a scene that does not validate refuses the batch before any operation runs", () => {
-  const broken = { formatVersion: SCENE_FORMAT_VERSION, pages: [FIXTURE_PAGE], frames: base().frames } as unknown as Scene;
+  const broken = {
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
+    frames: base().frames,
+  } as unknown as Scene;
   (broken.frames[0] as unknown as { nodes: unknown[] }).nodes.push({
     id: "n1",
     type: "rect",
