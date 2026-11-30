@@ -12,6 +12,7 @@ import {
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createStorage } from "../apps/api/src/adapters/storage/client.ts";
 import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
+import { drizzleDocumentStore, publish } from "../apps/api/src/domain/documents/service.ts";
 
 const args = process.argv.slice(2);
 const command = args[0] ?? "";
@@ -84,18 +85,15 @@ const seed = async (): Promise<void> => {
   const title = flag("title") ?? "Publish fixture";
   const db = database();
   const bytes = sceneBytes(scene());
-  const written = await writeArtifact({
-    database: db,
-    storage: storage(),
-    ownerId,
-    bytes,
-    kind: "canvas",
-    title,
-  });
+  const bucket = storage();
+  const written = await writeArtifact({ database: db, storage: bucket, ownerId, bytes, kind: "canvas", title });
   if (!written.ok) throw new Error(`the fixture could not be written: ${written.kind} ${written.reason}`);
   const artifactId = written.value.artifactId;
+  const frozen = await publish({ store: drizzleDocumentStore(db), storage: bucket, artifactId });
+  if (!frozen.ok) throw new Error(`the fixture baseline could not be published: ${frozen.kind} ${frozen.reason}`);
   console.log(`artifact:      ${artifactId}`);
   console.log(`revision:      ${written.value.revisionNumber} (${written.value.revisionId})`);
+  console.log(`published seq: ${frozen.value.publishedSeq}`);
   console.log(`scene sha256:  ${createHash("sha256").update(bytes).digest("hex")}`);
   console.log("");
   console.log("Next, in this order:");
