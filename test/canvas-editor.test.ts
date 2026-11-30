@@ -120,7 +120,16 @@ const draft = () => ({
   revisionId: "r1",
   scene: scene(),
 });
-const saved = { artifactId: "a", seq: 5, publishedSeq: 5, frozen: true, applied: 1, revisionId: "r2" };
+const saved = {
+  artifactId: "a",
+  seq: 5,
+  publishedSeq: 5,
+  frozen: true,
+  applied: 1,
+  revisionId: "r2",
+  publish: "published" as const,
+  publishFailure: null,
+};
 const failure = (code: string) => ({ ok: false as const, error: "refused", code, signInRequired: false });
 const markdown = {
   artifactId: "a",
@@ -265,7 +274,7 @@ test("the scene client refuses an answer it cannot verify instead of opening hal
 test("a scene save sends the whole scene against the sequence it read and verifies the answer", async () => {
   const calls = useFetch(() => json(saved));
   const next = moveNode(scene(), "rect-1", 10, 0);
-  assert.deepEqual(await saveScene("a", next, 4), { ok: true, value: saved });
+  assert.deepEqual(await saveScene("a", next, 4), { ok: true, value: { ...saved, headSeq: 5 } });
   assert.deepEqual([calls[0]?.url, calls[0]?.init.method], ["/api/artifacts/a/scene", "PUT"]);
   assert.deepEqual(JSON.parse(calls[0]!.init.body as string), { scene: next, expectedSeq: 4 });
 
@@ -1142,6 +1151,56 @@ test("a save sends the sequence it read and adopts the sequence the save reports
     t.mock.timers.tick(AUTOSAVE_MS);
     await flush();
     assert.deepEqual(calls[1], [again, 5], "the next save uses the adopted sequence");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("an interior artboard write adopts its sequence so the next scene save does not send an older one", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const calls: unknown[] = [];
+  const session = new SceneAutosave(
+    draft(),
+    async (next, expectedSeq) => {
+      calls.push([next, expectedSeq]);
+      return { ok: true, value: { ...saved, seq: 10 } };
+    },
+    () => {},
+    () => {},
+  );
+  try {
+    session.adoptSeq(9);
+    assert.equal(session.state.seq, 9, "the sequence another writer committed is the one the editor holds");
+    assert.equal(session.state.status, "saved");
+    const moved = moveNode(scene(), "rect-1", 6, 0);
+    session.change(moved);
+    t.mock.timers.tick(AUTOSAVE_MS);
+    await flush();
+    assert.deepEqual(calls, [[moved, 9]], "the scene save carries the adopted sequence");
+    session.adoptSeq(9);
+    session.adoptSeq(3);
+    assert.equal(session.state.seq, 10, "a sequence never moves backwards");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("an interior write does not adopt a sequence over a conflict the person still has to resolve", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const session = new SceneAutosave(
+    draft(),
+    async () => failure("concurrent_edit"),
+    () => {},
+    () => {},
+  );
+  try {
+    session.change(moveNode(scene(), "rect-1", 8, 0));
+    t.mock.timers.tick(AUTOSAVE_MS);
+    await flush();
+    assert.equal(session.state.status, "conflict");
+    session.adoptSeq(12);
+    assert.equal(session.state.seq, 4, "the conflicting draft keeps the sequence the person has to reconcile");
+    assert.equal(session.state.status, "conflict");
   } finally {
     session.dispose();
   }
@@ -2270,4 +2329,161 @@ test("the keyboard deletes and duplicates the selected artboard element", () => 
     "cmd or ctrl with d duplicates inside the modifier branch, which returns before any later check",
   );
   assert.match(page, /interiorStructureRef\.current\("remove"\)/);
+});
+
+test("a failed publish keeps the request identity for the retry and moves to published afterwards", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const requestIds: string[] = [];
+  const replies = [
+    { ok: true as const, value: { ...saved, publish: "failed" as const, publishFailure: "storage_request_failed" } },
+    { ok: true as const, value: { ...saved, publish: "published" as const, publishFailure: null } },
+  ];
+  const session = new SceneAutosave(
+    draft(),
+    async (_next, _expectedSeq, requestId) => {
+      requestIds.push(requestId);
+      return replies.shift() ?? { ok: true, value: saved };
+    },
+    () => {},
+    () => {},
+  );
+  try {
+    session.change(moveNode(scene(), "rect-1", 10, 0));
+    await session.flush();
+    assert.equal(session.state.publish, "failed", "the draft is saved and the publish is not");
+    assert.equal(session.state.status, "saved", "a failed publish is not an unsaved edit");
+    assert.equal(session.state.seq, 5, "the confirmed sequence is adopted");
+    assert.equal(session.state.publishFailure, "storage_request_failed");
+    assert.equal(requestIds.length, 1);
+    await session.flush(true);
+    assert.equal(session.state.publish, "published");
+    assert.equal(requestIds.length, 2);
+    assert.equal(requestIds[1], requestIds[0], "the retry reuses the identity of the stored operation");
+    session.change(moveNode(scene(), "rect-1", 5, 0));
+    await session.flush();
+    assert.equal(requestIds.length, 3);
+    assert.notEqual(requestIds[2], requestIds[0], "a new edit is a new operation");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("retryPublish does nothing while the publication is not failed", async () => {
+  let calls = 0;
+  const session = new SceneAutosave(
+    draft(),
+    async () => {
+      calls += 1;
+      return { ok: true, value: saved };
+    },
+    () => {},
+    () => {},
+  );
+  session.retryPublish();
+  await session.flush();
+  assert.equal(calls, 0, "a healthy session never re-sends on a publish retry");
+  session.dispose();
+});
+
+test("an edit after a failed publish sends its own identity, never the failed one", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ids: string[] = [];
+  const replies = [
+    { ok: true as const, value: { ...saved, publish: "failed" as const, publishFailure: "storage_request_failed" } },
+    { ok: true as const, value: { ...saved, seq: 6, publish: "pending" as const, publishFailure: null } },
+  ];
+  const session = new SceneAutosave(
+    draft(),
+    async (_next, _expectedSeq, requestId) => {
+      ids.push(requestId);
+      return replies.shift() ?? { ok: true, value: saved };
+    },
+    () => {},
+    () => {},
+  );
+  try {
+    session.change(moveNode(scene(), "rect-1", 10, 0));
+    await session.flush();
+    assert.equal(session.state.publish, "failed");
+    session.change(moveNode(scene(), "rect-1", 22, 0));
+    await session.flush();
+    assert.equal(ids.length, 2);
+    assert.notEqual(ids[1], ids[0], "a new edit is a new operation, even while a publish is pending");
+    assert.equal(session.state.publish, "pending");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("a real conflict keeps the local scene and stops the autosave from overwriting it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const session = new SceneAutosave(
+    draft(),
+    async () => ({ ok: false as const, error: "Conflict", code: "concurrent_edit", signInRequired: false }),
+    () => {},
+    () => {},
+  );
+  try {
+    const local = moveNode(scene(), "rect-1", 12, 0);
+    session.change(local);
+    await session.flush();
+    assert.equal(session.state.status, "conflict");
+    assert.deepEqual(session.state.scene, local, "the local edit is kept for a decision");
+    assert.equal(session.state.seq, 4, "no foreign sequence is adopted");
+    await session.flush();
+  } finally {
+    session.dispose();
+  }
+});
+
+test("a replay that reports an older sequence or a newer head never moves the confirmed point backwards", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let calls = 0;
+  const replies = [
+    { ok: true as const, value: { ...saved, seq: 5, headSeq: 5 } },
+    { ok: true as const, value: { ...saved, seq: 4, headSeq: 4 } },
+    { ok: true as const, value: { ...saved, seq: 5, headSeq: 7 } },
+  ];
+  const session = new SceneAutosave(
+    draft(),
+    async () => {
+      calls += 1;
+      return replies.shift() ?? { ok: true, value: saved };
+    },
+    () => {},
+    () => {},
+  );
+  try {
+    session.change(moveNode(scene(), "rect-1", 10, 0));
+    await session.flush();
+    assert.deepEqual([session.state.seq, session.state.headSeq, session.state.status], [5, 5, "saved"]);
+    session.change(moveNode(scene(), "rect-1", 20, 0));
+    await session.flush();
+    assert.deepEqual(
+      [session.state.seq, session.state.headSeq, session.state.status],
+      [5, 5, "saved"],
+      "a replay of an older operation does not roll the confirmed sequence back",
+    );
+    session.change(moveNode(scene(), "rect-1", 30, 0));
+    await session.flush();
+    assert.deepEqual(
+      [session.state.seq, session.state.headSeq, session.state.status],
+      [5, 7, "stale"],
+      "a newer head than the confirmed sequence is reported as stale",
+    );
+    const local = session.state.scene;
+    await session.flush();
+    assert.equal(calls, 3, "a stale session sends nothing against the newer head");
+    await session.flush(true);
+    assert.equal(calls, 3, "not even a publish retry while the head moved");
+    assert.deepEqual(session.state.scene, local, "the local scene stays until a decision");
+    session.replace(draft());
+    assert.deepEqual(
+      [session.state.seq, session.state.headSeq, session.state.status],
+      [4, 4, "saved"],
+      "reloading from the server is the recovery path",
+    );
+  } finally {
+    session.dispose();
+  }
 });

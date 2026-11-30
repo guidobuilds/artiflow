@@ -13,6 +13,7 @@ import {
 } from "../../adapters/postgres/db/artifact-schema.ts";
 import type { Storage } from "../../adapters/storage/client.ts";
 import {
+  deleteRevisionBytes,
   getRevisionBytes,
   newRevisionStorageKey,
   putRevisionBytes,
@@ -106,6 +107,7 @@ export type OperationRecord = {
   ops: DocumentOperationsBatch;
   result: "applied" | "rejected";
   idempotencyKey: string;
+  payloadDigest?: string | null;
   createdAt: Date;
 };
 
@@ -173,10 +175,26 @@ export type AppliedOperations = {
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
 };
+export type PublishState = "published" | "pending" | "failed";
+
+const stableJson = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value !== null && typeof value === "object")
+    return `{${Object.keys(value as Record<string, unknown>)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableJson((value as Record<string, unknown>)[key])}`)
+      .join(",")}}`;
+  return JSON.stringify(value ?? null) ?? "null";
+};
+
+export const operationDigest = (ops: unknown): string =>
+  createHash("sha256").update(stableJson(ops), "utf8").digest("hex");
 export type AppliedAndFrozen = AppliedOperations & {
   published: boolean;
   revisionId: string | null;
   publishedSeq: number;
+  publish: PublishState;
+  publishFailure: string | null;
 };
 export type FreezeOutcome = {
   artifactId: string;
@@ -189,6 +207,7 @@ export type FreezeOutcome = {
   storageKey: string | null;
   sha256: string | null;
   sizeBytes: number | null;
+  publish: PublishState;
 };
 
 export type OpenDraftInput = {
@@ -196,7 +215,7 @@ export type OpenDraftInput = {
   storage: Storage;
   artifactId: string;
   now?: Date;
-  upgrade?: SceneUpgrade;
+  migrate?: SceneUpgrade;
 };
 
 export type ApplyOperationsInput = OpenDraftInput & {
@@ -205,6 +224,7 @@ export type ApplyOperationsInput = OpenDraftInput & {
   baseSeq: number;
   idempotencyKey: string;
   ops: DocumentOperationsBatch;
+  payloadFingerprint?: string;
   notify?: boolean;
 };
 
@@ -408,7 +428,7 @@ const contentOfOpened = (opened: OpenedDraft): DocumentDraftContent =>
     : { formatVersion: opened.formatVersion, scene: opened.scene };
 
 export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<OpenedDraft>> {
-  const { store, storage, artifactId, upgrade } = input;
+  const { store, storage, artifactId, migrate } = input;
   if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
   const artifact = await store.readArtifact(artifactId);
   if (!artifact) return fail("not_found", "artifact_not_found");
@@ -423,7 +443,7 @@ export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<O
       seq: materialised.value.seq,
       kind: materialised.value.kind,
       content: contentOfOpened(materialised.value),
-      upgrade,
+      upgrade: migrate,
       now,
     });
   }
@@ -435,7 +455,7 @@ export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<O
     seq: draft.seq,
     kind: kindOf(artifact),
     content: content.value,
-    upgrade,
+    upgrade: migrate,
     now,
   });
 }
@@ -533,11 +553,18 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
   if (!Number.isSafeInteger(baseSeq) || baseSeq < 0) return fail("validation", "base_sequence_out_of_range");
   if (!isIdentifier(idempotencyKey)) return fail("validation", "idempotency_key_required");
   if (!Array.isArray(ops) || ops.length === 0) return fail("validation", "operations_required");
+  const fingerprint = input.payloadFingerprint ?? operationDigest(ops);
   const existing = await store.readOperation(artifactId, idempotencyKey);
-  if (existing)
-    return existing.result === "applied"
+  if (existing) {
+    if (existing.result !== "applied")
+      return fail("operation_rejected", "replayed_rejection", { currentSeq: existing.baseSeq });
+    const recorded = existing.payloadDigest ?? null;
+    const matches =
+      recorded === null ? operationDigest(existing.ops) === operationDigest(ops) : recorded === fingerprint;
+    return matches
       ? ok(replayOf(existing))
-      : fail("operation_rejected", "replayed_rejection", { currentSeq: existing.baseSeq });
+      : fail("operation_rejected", "request_payload_mismatch", { currentSeq: existing.baseSeq });
+  }
   const opened = await openDraft({ store, storage, artifactId, now: input.now });
   if (!opened.ok) return opened;
   const draft = opened.value;
@@ -555,6 +582,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     ops,
     result: applied.ok ? "applied" : "rejected",
     idempotencyKey,
+    payloadDigest: fingerprint,
     createdAt: now,
   };
   const nextDraft: DraftRecord | null = applied.ok
@@ -599,12 +627,24 @@ export async function applyOperationsAndFreeze(input: ApplyOperationsInput): Pro
     artifactId: input.artifactId,
     now: input.now,
   });
-  if (!frozen.ok) return frozen;
+  if (!frozen.ok) {
+    const artifact = await input.store.readArtifact(input.artifactId);
+    return ok({
+      ...applied.value,
+      published: false,
+      revisionId: null,
+      publishedSeq: artifact?.publishedSeq ?? 0,
+      publish: "failed",
+      publishFailure: frozen.reason,
+    });
+  }
   return ok({
     ...applied.value,
     published: frozen.value.frozen,
     revisionId: frozen.value.revisionId,
     publishedSeq: frozen.value.publishedSeq,
+    publish: frozen.value.frozen ? "published" : frozen.value.publish,
+    publishFailure: null,
   });
 }
 
@@ -620,7 +660,19 @@ const unfrozen = (artifactId: string, artifact: ArtifactDocumentState, seq: numb
     storageKey: null,
     sha256: null,
     sizeBytes: null,
+    publish: "pending",
   });
+
+const dropUnreferencedBytes = async (input: {
+  store: DocumentStore;
+  storage: Storage;
+  artifactId: string;
+  storageKey: string;
+}): Promise<void> => {
+  const artifact = await input.store.readArtifact(input.artifactId);
+  if (artifact?.latestSnapshot?.storageKey === input.storageKey) return;
+  await deleteRevisionBytes({ storage: input.storage, storageKey: input.storageKey });
+};
 
 async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>> {
   const { store, storage, artifactId } = input;
@@ -647,7 +699,10 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const storageKey = newRevisionStorageKey();
   const stored = await putRevisionBytes({ storage, storageKey, sha256, bytes });
-  if (!stored.ok) return fail(storageKind(stored.kind), stored.reason);
+  if (!stored.ok) {
+    await dropUnreferencedBytes({ store, storage, artifactId, storageKey });
+    return fail(storageKind(stored.kind), stored.reason);
+  }
   const revision: SnapshotRecord = {
     artifactId,
     formatVersion: state.value.formatVersion,
@@ -665,8 +720,24 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
     expectedDraftSeq: draftSeq,
   });
   if (!committed.committed) {
+    const after = await store.readArtifact(artifactId);
+    await dropUnreferencedBytes({ store, storage, artifactId, storageKey });
+    if (after !== null && after.publishedSeq >= draftSeq)
+      return ok({
+        artifactId,
+        frozen: true,
+        publishedSeq: after.publishedSeq,
+        seq: draftSeq,
+        seqFrom: null,
+        revisionId: after.currentRevisionId,
+        revisionNumber: null,
+        storageKey: null,
+        sha256: null,
+        sizeBytes: null,
+        publish: "published",
+      });
     if (input.force === true) return fail("nothing_to_publish", "no_pending_operations");
-    return unfrozen(artifactId, artifact, draftSeq);
+    return fail("storage", "snapshot_not_committed");
   }
   return ok({
     artifactId,
@@ -679,6 +750,7 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
     storageKey: revision.storageKey,
     sha256,
     sizeBytes: revision.sizeBytes,
+    publish: "published",
   });
 }
 
@@ -988,6 +1060,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           ops: documentOperations.ops,
           result: documentOperations.result,
           idempotencyKey: documentOperations.idempotencyKey,
+          payloadDigest: documentOperations.payloadDigest,
           createdAt: documentOperations.createdAt,
         })
         .from(documentOperations)
@@ -1029,6 +1102,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           ops: documentOperations.ops,
           result: documentOperations.result,
           idempotencyKey: documentOperations.idempotencyKey,
+          payloadDigest: documentOperations.payloadDigest,
           createdAt: documentOperations.createdAt,
         })
         .from(documentOperations)
@@ -1061,6 +1135,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
             ops: operation.ops,
             result: operation.result,
             idempotencyKey: operation.idempotencyKey,
+            payloadDigest: operation.payloadDigest ?? null,
             createdAt: operation.createdAt,
           })
           .onConflictDoNothing()

@@ -12,6 +12,15 @@ import {
 import type { SceneFrameOverrides } from "@artiflow/domain/scene-overrides";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
+const REPLACED_FRAME_KEYS = ["html", "htmlDigest", "source", "overrides", "nodes", "mode"] as const;
+
+const carriedOf = (frame: Record<string, unknown>): Record<string, unknown> => {
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(frame))
+    if (!(REPLACED_FRAME_KEYS as readonly string[]).includes(key)) copy[key] = value;
+  return copy;
+};
+
 const overridesViewOf = (overrides: SceneArtboardOverrides, reference: string): SceneFrameOverrides => ({
   sourceRevisionId: reference,
   entries: overrides.entries,
@@ -19,25 +28,17 @@ const overridesViewOf = (overrides: SceneArtboardOverrides, reference: string): 
   ...(overrides.componentIds === undefined ? {} : { componentIds: overrides.componentIds }),
 });
 
-const artboardViewOf = (frame: SceneArtboardFrame, artifactId: string): SceneFrame => {
-  const reference = frame.overrides?.htmlDigest ?? sceneArtboardDigest(frame.html);
+const artboardViewOf = (frame: SceneArtboardFrame, artifactId: string, revisionId: string): SceneFrame => {
   return {
-    id: frame.id,
-    name: frame.name,
-    x: frame.x,
-    y: frame.y,
-    w: frame.w,
-    h: frame.h,
+    ...carriedOf(frame as unknown as Record<string, unknown>),
     nodes: [],
-    source: { artifactId, revisionId: reference, mode: frame.mode },
-    ...(frame.page === undefined ? {} : { page: frame.page }),
-    ...(frame.locked === undefined ? {} : { locked: frame.locked }),
-    ...(frame.delivery === undefined ? {} : { delivery: frame.delivery }),
-    ...(frame.overrides === undefined ? {} : { overrides: overridesViewOf(frame.overrides, reference) }),
-  } as SceneFrame;
+    htmlDigest: sceneArtboardDigest(frame.html),
+    source: { artifactId, revisionId, mode: frame.mode },
+    ...(frame.overrides === undefined ? {} : { overrides: overridesViewOf(frame.overrides, revisionId) }),
+  } as unknown as SceneFrame;
 };
 
-export const editorSceneOf = (scene: Scene | SceneV2, artifactId: string): Scene => {
+export const editorSceneOf = (scene: Scene | SceneV2, artifactId: string, revisionId: string): Scene => {
   if (scene.formatVersion !== 2) return scene as Scene;
   const v2 = scene as SceneV2;
   return {
@@ -46,12 +47,14 @@ export const editorSceneOf = (scene: Scene | SceneV2, artifactId: string): Scene
     frames: v2.frames.map((frame) =>
       frameHtmlOf(frame) === null
         ? (frame as unknown as SceneFrame)
-        : artboardViewOf(frame as SceneArtboardFrame, artifactId),
+        : artboardViewOf(frame as SceneArtboardFrame, artifactId, revisionId),
     ),
   } as Scene;
 };
 
 const targetFrameOf = (incoming: SceneFrame, stored: SceneV2 | undefined): SceneV2Frame => {
+  if (typeof incoming !== "object" || incoming === null || Array.isArray(incoming))
+    return incoming as unknown as SceneV2Frame;
   const html = frameHtmlOf(incoming);
   const prior = stored?.frames.find((frame) => frame.id === incoming.id);
   const priorHtml = prior === undefined ? null : frameHtmlOf(prior);
@@ -59,29 +62,25 @@ const targetFrameOf = (incoming: SceneFrame, stored: SceneV2 | undefined): Scene
   if (htmlValue === null) return incoming as unknown as SceneV2Frame;
   const mode = frameArtboardModeOf(incoming) ?? (prior === undefined ? null : frameArtboardModeOf(prior)) ?? "fluid";
   const inline = prior !== undefined && "html" in prior ? (prior as SceneArtboardFrame) : undefined;
+  const htmlChanged = priorHtml !== null && priorHtml !== htmlValue;
+  const digest = htmlChanged
+    ? sceneArtboardDigest(htmlValue)
+    : (inline?.overrides?.htmlDigest ?? sceneArtboardDigest(htmlValue));
   const overrides =
     incoming.overrides === undefined
       ? inline?.overrides === undefined
         ? undefined
-        : { ...inline.overrides, htmlDigest: sceneArtboardDigest(htmlValue) }
+        : { ...inline.overrides, htmlDigest: digest }
       : {
-          htmlDigest: sceneArtboardDigest(htmlValue),
+          htmlDigest: digest,
           entries: incoming.overrides.entries,
           ...(incoming.overrides.variant === undefined ? {} : { variant: incoming.overrides.variant }),
           ...(incoming.overrides.componentIds === undefined ? {} : { componentIds: incoming.overrides.componentIds }),
         };
   return {
-    id: incoming.id,
-    name: incoming.name,
-    x: incoming.x,
-    y: incoming.y,
-    w: incoming.w,
-    h: incoming.h,
+    ...carriedOf(incoming as unknown as Record<string, unknown>),
     html: htmlValue,
     mode,
-    ...(incoming.page === undefined ? {} : { page: incoming.page }),
-    ...(incoming.locked === undefined ? {} : { locked: incoming.locked }),
-    ...(incoming.delivery === undefined ? {} : { delivery: incoming.delivery }),
     ...(overrides === undefined ? {} : { overrides }),
   } as SceneV2Frame;
 };

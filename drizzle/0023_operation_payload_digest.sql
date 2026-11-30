@@ -1,0 +1,1 @@
+ALTER TABLE "documentOperations" ADD COLUMN "payloadDigest" text;

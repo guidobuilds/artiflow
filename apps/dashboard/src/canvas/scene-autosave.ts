@@ -2,18 +2,22 @@ import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 
 import type { ManageResult } from "../auth-client.ts";
 import { AUTOSAVE_MS } from "../editor-autosave.ts";
-import type { SavedScene } from "./scene-api.ts";
+import type { SavedScene, ScenePublishState } from "./scene-api.ts";
 
-export type SceneSaveStatus = "saved" | "unsaved" | "saving" | "conflict" | "readonly" | "error" | "restoring";
+export type SceneSaveStatus =
+  "saved" | "unsaved" | "saving" | "conflict" | "readonly" | "error" | "restoring" | "stale";
 
 export type SceneSaveState = {
   revisionId: string;
   seq: number;
+  headSeq: number;
   publishedSeq: number;
   scene: Scene;
   status: SceneSaveStatus;
   dirty: boolean;
   code?: string;
+  publish: ScenePublishState;
+  publishFailure: string | null;
 };
 
 export type SceneAutosaveDocument = {
@@ -26,7 +30,9 @@ export type SceneAutosaveDocument = {
 const IN_FLIGHT: readonly SceneSaveStatus[] = ["saving", "restoring"];
 const FLUSHABLE: readonly SceneSaveStatus[] = ["unsaved", "saved"];
 const IGNORED_EDITS: readonly SceneSaveStatus[] = ["readonly", "restoring"];
-const HELD_EDITS: readonly SceneSaveStatus[] = ["conflict", "error", "saving"];
+const HELD_EDITS: readonly SceneSaveStatus[] = ["conflict", "error", "saving", "stale"];
+const publishStateOf = (seq: number, publishedSeq: number): ScenePublishState =>
+  seq > publishedSeq ? "pending" : "published";
 const BLOCKED_RELOAD: readonly SceneSaveStatus[] = [...IN_FLIGHT];
 
 const inStates = (states: readonly SceneSaveStatus[], status: SceneSaveStatus): boolean => states.includes(status);
@@ -38,12 +44,16 @@ export class SceneAutosave {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
   private forbidden = false;
-  private save: (scene: Scene, expectedSeq: number) => Promise<ManageResult<SavedScene>>;
+  private held = false;
+  private pending: Promise<void> | null = null;
+  private requestId = crypto.randomUUID();
+  private identityPayload: string | null = null;
+  private save: (scene: Scene, expectedSeq: number, requestId: string) => Promise<ManageResult<SavedScene>>;
   private changed: (state: SceneSaveState) => void;
   private committed: () => void;
   constructor(
     document: SceneAutosaveDocument,
-    save: (scene: Scene, expectedSeq: number) => Promise<ManageResult<SavedScene>>,
+    save: (scene: Scene, expectedSeq: number, requestId: string) => Promise<ManageResult<SavedScene>>,
     changed: (state: SceneSaveState) => void,
     committed: () => void,
   ) {
@@ -55,10 +65,13 @@ export class SceneAutosave {
     this.state = {
       revisionId: document.revisionId,
       seq: document.seq,
+      headSeq: document.seq,
       publishedSeq: document.publishedSeq,
       scene: document.scene,
       status: "saved",
       dirty: false,
+      publish: publishStateOf(document.seq, document.publishedSeq),
+      publishFailure: null,
     };
   }
   private publish(patch: Partial<SceneSaveState>) {
@@ -68,6 +81,7 @@ export class SceneAutosave {
   }
   private schedule() {
     clearTimeout(this.timer);
+    if (this.held) return;
     if (this.state.dirty)
       this.timer = setTimeout(() => {
         void this.flush();
@@ -86,15 +100,38 @@ export class SceneAutosave {
     });
     if (!blocked) this.schedule();
   }
-  async flush() {
-    if (this.disposed || !this.state.dirty || !inStates(FLUSHABLE, this.state.status)) return;
+  flush(force = false): Promise<void> {
+    const run = this.runFlush(force);
+    this.pending = run.finally(() => {
+      if (this.pending === run) this.pending = null;
+    });
+    return run;
+  }
+  hold() {
+    this.held = true;
     clearTimeout(this.timer);
-    const scene = this.state.scene;
+  }
+  release() {
+    this.held = false;
+    this.schedule();
+  }
+  private async runFlush(force = false) {
+    if (this.pending !== null) await this.pending;
+    if (this.disposed || this.held) return;
+    if (force ? !inStates(FLUSHABLE, this.state.status) : !this.state.dirty || !inStates(FLUSHABLE, this.state.status))
+      return;
+    clearTimeout(this.timer);
+    const scene = force ? this.savedScene : this.state.scene;
     const serialized = canonicalScene(scene);
+    if (this.identityPayload !== serialized) {
+      this.requestId = crypto.randomUUID();
+      this.identityPayload = serialized;
+    }
+    const requestId = this.requestId;
     this.publish({ status: "saving", code: undefined });
     let result: ManageResult<SavedScene>;
     try {
-      result = await this.save(scene, this.state.seq);
+      result = await this.save(scene, this.state.seq, requestId);
     } catch {
       result = { ok: false, code: "network", error: "Save failed", signInRequired: false };
     }
@@ -106,12 +143,19 @@ export class SceneAutosave {
     this.baseline = serialized;
     this.savedScene = scene;
     const dirty = canonicalScene(this.state.scene) !== serialized;
+    const seq = Math.max(this.state.seq, result.value.seq);
+    const headSeq = Math.max(seq, result.value.headSeq ?? result.value.seq);
+    const behind = headSeq > seq;
     this.publish({
       revisionId: result.value.revisionId,
-      seq: result.value.seq,
+      seq,
+      headSeq,
       publishedSeq: result.value.publishedSeq,
       dirty,
-      status: dirty ? "unsaved" : "saved",
+      status: behind ? "stale" : dirty ? "unsaved" : "saved",
+      publish: result.value.publish,
+      publishFailure: result.value.publishFailure,
+      ...(behind ? { code: "head_moved" } : {}),
     });
     this.committed();
     this.schedule();
@@ -120,6 +164,20 @@ export class SceneAutosave {
     if (this.state.status !== "error") return;
     this.publish({ status: "unsaved", code: undefined });
     void this.flush();
+  }
+  retryPublish(): void {
+    if (this.state.publish !== "failed") return;
+    void this.flush(true);
+  }
+  adoptSeq(seq: number) {
+    if (this.disposed || !Number.isSafeInteger(seq) || seq <= this.state.seq) return;
+    if (this.state.status === "conflict" || this.state.status === "readonly") return;
+    const next = Math.max(seq, this.state.seq);
+    this.publish({
+      seq: next,
+      headSeq: Math.max(next, this.state.headSeq),
+      ...(this.state.publish === "failed" ? {} : { publish: publishStateOf(next, this.state.publishedSeq) }),
+    });
   }
   reject(code: string) {
     clearTimeout(this.timer);
@@ -139,13 +197,18 @@ export class SceneAutosave {
     clearTimeout(this.timer);
     this.baseline = canonicalScene(document.scene);
     this.savedScene = document.scene;
+    this.requestId = crypto.randomUUID();
+    this.identityPayload = null;
     this.publish({
       scene: document.scene,
       seq: document.seq,
+      headSeq: document.seq,
       publishedSeq: document.publishedSeq,
       revisionId: document.revisionId,
       dirty: false,
       code: undefined,
+      publish: publishStateOf(document.seq, document.publishedSeq),
+      publishFailure: null,
       status: this.forbidden ? "readonly" : "saved",
     });
   }

@@ -28,6 +28,7 @@ export function ArtboardCard({
   textEditing,
   interiorChannel,
   onInteriorReply,
+  suppressed = false,
 }: {
   designId: string;
   frame: SceneFrame;
@@ -36,8 +37,10 @@ export function ArtboardCard({
   textEditing: boolean;
   interiorChannel?: RefObject<InteriorBridgeChannel | null>;
   onInteriorReply?: (reply: InteriorBridgeReply) => void;
+  suppressed?: boolean;
 }) {
   const key = artboardPreviewKeyOf(designId, frame, seq);
+  const effectiveKey = suppressed ? null : key;
   const [preview, setPreview] = useState<ArtboardPreviewState>(ARTBOARD_PREVIEW_LOADING);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const replyRef = useRef<((reply: InteriorBridgeReply) => void) | undefined>(onInteriorReply);
@@ -45,7 +48,7 @@ export function ArtboardCard({
     replyRef.current = onInteriorReply;
   }, [onInteriorReply]);
   useEffect(() => {
-    if (key === null) return;
+    if (effectiveKey === null) return;
     let cancelled = false;
     void loadArtboardPreview(designId, frame.id).then((next) => {
       if (!cancelled) setPreview(next);
@@ -53,7 +56,7 @@ export function ArtboardCard({
     return () => {
       cancelled = true;
     };
-  }, [key, designId, frame.id]);
+  }, [effectiveKey, designId, frame.id]);
   const source = preview.status === "ready" ? preview.preview.html : "";
   const session = useMemo(() => ({ html: source, nonce: crypto.randomUUID() }), [source]);
   const srcDoc = useMemo(() => interiorDocumentOf(session.html, session.nonce), [session]);

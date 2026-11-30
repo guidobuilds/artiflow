@@ -293,6 +293,7 @@ export const documentOperations = pgTable(
     authorKind: text("authorKind").notNull(),
     authorId: text("authorId").notNull(),
     ops: jsonb("ops").notNull(),
+    payloadDigest: text("payloadDigest"),
     result: text("result").notNull(),
     idempotencyKey: text("idempotencyKey").notNull(),
     createdAt: date("createdAt").notNull().defaultNow(),

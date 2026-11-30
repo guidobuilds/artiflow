@@ -23,6 +23,7 @@ import { useSceneActions } from "./hooks/useSceneActions.ts";
 import { useInteriorEdits } from "./hooks/useInteriorEdits.ts";
 import { useStageGestures } from "./hooks/useStageGestures.ts";
 import { useInteriorSession } from "./hooks/useInteriorSession.ts";
+import { useInteriorWrites } from "./hooks/useInteriorWrites.ts";
 import { useSceneHistory } from "./hooks/useSceneHistory.ts";
 import { useViewport } from "./hooks/useViewport.ts";
 import { TopBar } from "./chrome/TopBar.tsx";
@@ -111,7 +112,14 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
   }, [artboardView.frameId, artboardView.pageId]);
   const artboardSource = frame === null ? null : frameSourceOf(frame);
   const interiorKey = frame === null || artboardSource === null ? null : `${frame.id}:${artboardSource.revisionId}`;
-  const interior = useInteriorSession({ interiorKey, frame, artboardView, interaction });
+  const writes = useInteriorWrites({ artifactId: initial.artifactId, frame, session });
+  const interior = useInteriorSession({
+    interiorKey,
+    frame,
+    artboardView,
+    interaction,
+    onInteriorOp: writes.enqueue,
+  });
   const {
     interiorSnapshot,
     interiorSnapshotRef,
@@ -282,11 +290,26 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
       return;
     }
     controller.replace(result.value);
+    writes.reset();
     setActiveFrame(result.value.scene.frames[0]?.id ?? null);
     setSelected([]);
     forgetHistory();
   };
-  const retry = () => session.current?.retry();
+  const retry = () => {
+    if (writes.status === "error" || writes.status === "conflict") {
+      void writes.retry();
+      return;
+    }
+    if (session.current?.state.status === "stale") {
+      void reload();
+      return;
+    }
+    if (session.current?.state.publish === "failed") {
+      session.current.retryPublish();
+      return;
+    }
+    session.current?.retry();
+  };
   const zoomLevel = Math.round(scale * 100);
   const layerRowList = frame === null ? [] : layerRows(frame);
   const looseRowList = layerRows({ nodes: visibleNotes });
@@ -347,6 +370,27 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
         setPanel={setPanel}
         reload={reload}
         retry={retry}
+        interior={{
+          label:
+            writes.status === "saving"
+              ? "Saving"
+              : writes.status === "conflict"
+                ? "Conflict"
+                : writes.status === "error"
+                  ? "Not saved"
+                  : "Saved",
+          state:
+            writes.status === "saving"
+              ? "saving"
+              : writes.status === "conflict"
+                ? "conflict"
+                : writes.status === "error"
+                  ? "error"
+                  : "saved",
+          code: writes.code,
+          notice: writes.notice,
+          retry,
+        }}
       />
       <div className="canvas-workspace">
         <div className="canvas-stage-wrap" ref={stage}>
@@ -378,6 +422,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
             interior={interior}
             gestures={gestures}
             edits={edits}
+            suppressedReload={writes.suppressed}
           />
           {marquee === null ? null : (
             <div

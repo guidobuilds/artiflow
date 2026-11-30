@@ -28,7 +28,10 @@ type FakeStorage = Storage & { objects: Map<string, Uint8Array> };
 const providerError = (status: number): Error =>
   Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
 
-function fakeStorage(seed: Record<string, Uint8Array> = {}): FakeStorage {
+function fakeStorage(
+  seed: Record<string, Uint8Array> = {},
+  puts: { failing: boolean } = { failing: false },
+): FakeStorage {
   const objects = new Map<string, Uint8Array>(Object.entries(seed));
   const client = {
     send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
@@ -40,6 +43,7 @@ function fakeStorage(seed: Record<string, Uint8Array> = {}): FakeStorage {
         return { ContentLength: stored.length };
       }
       if (name === "PutObjectCommand") {
+        if (puts.failing) throw providerError(500);
         objects.set(key, Uint8Array.from(command.input.Body as Uint8Array));
         return {};
       }
@@ -147,6 +151,7 @@ const builder = (results: () => unknown[]) => {
       "returning",
       "insert",
       "update",
+      "$dynamic",
     ])
       query[name] = () => query;
     return query;
@@ -156,7 +161,8 @@ const builder = (results: () => unknown[]) => {
 
 function routeWorld(options: WorldOptions = {}) {
   const bytes = new TextEncoder().encode(canonicalScene(PUBLISHED));
-  const storage = fakeStorage();
+  const puts = { failing: false };
+  const storage = fakeStorage({}, puts);
   const storageKey = newRevisionStorageKey();
   storage.objects.set(storageKey, bytes);
   const sha256 = digestOf(bytes);
@@ -311,6 +317,7 @@ function routeWorld(options: WorldOptions = {}) {
     documents,
     database,
     storage,
+    puts,
     draftScene,
     user: options.user ?? OWNER_ID,
   };
@@ -387,12 +394,22 @@ test("a PUT with the right sequence applies and answers the new sequence", async
   const response = await save(world, { scene: RETITLED, expectedSeq: 0 });
   assert.equal(response.status, 200);
   const body = await bodyOf(response);
-  assert.deepEqual(Object.keys(body).sort(), ["applied", "artifactId", "frozen", "publishedSeq", "revisionId", "seq"]);
+  assert.deepEqual(Object.keys(body).sort(), [
+    "applied",
+    "artifactId",
+    "frozen",
+    "publish",
+    "publishFailure",
+    "publishedSeq",
+    "revisionId",
+    "seq",
+  ]);
   assert.deepEqual(
     [body.seq, body.publishedSeq, body.frozen, body.applied, body.revisionId],
     [1, 0, false, 1, world.artifact.revisionId],
     "an unfrozen save reports the draft sequence and keeps the published revision",
   );
+  assert.equal(body.publish, "pending", "a stored draft with no snapshot yet is pending, not failed");
   assert.deepEqual(savedSceneSchema.parse(body), body, "the save matches the wire contract");
   assert.deepEqual(world.draftScene(), RETITLED);
   const again = await save(world, { scene: RETITLED, expectedSeq: 1 });
@@ -546,6 +563,8 @@ test("a deck opens the same scene draft and saves through the same route", async
     seq: 1,
     publishedSeq: 0,
     frozen: false,
+    publish: "pending",
+    publishFailure: null,
     applied: 1,
     revisionId: world.artifact.revisionId,
   });
@@ -904,8 +923,13 @@ test("the editor loads a v2 draft through the scene client and a move keeps its 
   assert.equal(opened.status, 200);
   const draft = parseSceneDraft(await bodyOf(opened));
   assert.notEqual(draft, null, "the client accepts the editor projection");
-  const frame = draft?.scene.frames[0] as { source?: { revisionId: string }; nodes: unknown[] };
-  assert.match(String(frame.source?.revisionId), /^[0-9a-f]{64}$/, "the artboard keeps its digest identity");
+  const frame = draft?.scene.frames[0] as { source?: { revisionId: string }; nodes: unknown[]; htmlDigest?: string };
+  assert.equal(
+    frame.source?.revisionId,
+    world.artifact.revisionId,
+    "the revision slot names the revision the viewer shows, never a content digest",
+  );
+  assert.match(String(frame.htmlDigest), /^[0-9a-f]{64}$/, "the artboard names its content digest separately");
   assert.deepEqual(frame.nodes, []);
   const placements = draft?.scene.frames.map((entry) => ({ frameId: entry.id, x: entry.x, y: entry.y })) ?? [];
   const moved = moveFrame(draft!.scene, placements, "html-a", 48, 24);
@@ -918,4 +942,324 @@ test("the editor loads a v2 draft through the scene client and a move keeps its 
   const stored = world.draftScene() as unknown as { frames: { html?: string; x: number }[] };
   assert.equal(stored.frames[0]?.html, "<!doctype html><html><body><h1>One</h1></body></html>");
   assert.equal(stored.frames[0]?.x, 48);
+});
+
+const AGED_SNAPSHOT = FREEZE_INTERVAL_MS + 1;
+
+test("a save whose snapshot write fails answers 200 with the confirmed sequence and a failed publish", async () => {
+  const world = routeWorld({ snapshotAgeMs: AGED_SNAPSHOT });
+  world.puts.failing = true;
+  const response = await save(world, { scene: RETITLED, expectedSeq: 0, requestId: "save-00000001" });
+  assert.equal(response.status, 200, "the draft was stored, so the save is not an error");
+  const body = await bodyOf(response);
+  assert.deepEqual(
+    [body.seq, body.publishedSeq, body.publish, body.frozen, body.applied],
+    [1, 0, "failed", false, 1],
+    "the confirmed sequence and the failed publish are both reported",
+  );
+  assert.equal(body.revisionId, world.artifact.revisionId, "the previous published revision stays published");
+  assert.deepEqual(savedSceneSchema.parse(body), body, "the failed publish matches the wire contract");
+  assert.deepEqual(world.draftScene(), RETITLED, "the draft is stored");
+  assert.equal(world.revisions.length, 1, "no revision describes the failed publish");
+  assert.equal(world.operations.length, 1);
+});
+
+test("retrying the same requestId publishes the stored draft without a false conflict or a duplicate", async () => {
+  const world = routeWorld({ snapshotAgeMs: AGED_SNAPSHOT });
+  world.puts.failing = true;
+  const failed = await save(world, { scene: RETITLED, expectedSeq: 0, requestId: "save-00000001" });
+  assert.equal(failed.status, 200);
+  assert.equal((await bodyOf(failed)).publish, "failed");
+  world.puts.failing = false;
+  const retried = await save(world, { scene: RETITLED, expectedSeq: 0, requestId: "save-00000001" });
+  assert.equal(retried.status, 200, "the same identity is answered instead of a conflict");
+  const body = await bodyOf(retried);
+  assert.deepEqual(
+    [body.seq, body.publishedSeq, body.publish, body.applied],
+    [1, 1, "published", 0],
+    "the retry publishes what was already stored",
+  );
+  assert.equal(world.operations.length, 1, "the retry does not duplicate the operation");
+  assert.equal(world.revisions.length, 2, "the retry lands the snapshot");
+  assert.deepEqual(world.draftScene(), RETITLED, "the stored scene is unchanged");
+});
+
+test("a new requestId with a stale sequence stays a real conflict", async () => {
+  const world = routeWorld();
+  const first = await save(world, { scene: RETITLED, expectedSeq: 0, requestId: "save-00000001" });
+  assert.equal(first.status, 200);
+  const second = await save(world, { scene: DRAGGED, expectedSeq: 0, requestId: "save-00000002" });
+  assert.equal(second.status, 409);
+  assert.deepEqual(await bodyOf(second), {
+    error: "concurrent_edit",
+    currentSeq: 1,
+    currentRevisionId: world.artifact.revisionId,
+  });
+  assert.equal(world.operations.length, 1, "the refused save appends nothing");
+  assert.deepEqual(world.draftScene(), RETITLED, "the refused save leaves the draft alone");
+});
+
+test("an invalid requestId is refused before anything is written", async () => {
+  const world = routeWorld();
+  const response = await save(world, { scene: RETITLED, expectedSeq: 0, requestId: "not a valid id" });
+  assert.deepEqual([response.status, await bodyOf(response)], [400, { error: "request_id_invalid" }]);
+  assert.equal(world.operations.length, 0);
+  assert.equal(world.drafts.size, 0);
+});
+
+test("an unchanged save reports a pending publication and writes nothing", async () => {
+  const world = routeWorld();
+  await save(world, { scene: RETITLED, expectedSeq: 0, requestId: "save-00000001" });
+  const again = await save(world, { scene: RETITLED, expectedSeq: 1, requestId: "save-00000002" });
+  const body = await bodyOf(again);
+  assert.deepEqual([body.seq, body.publish, body.applied], [1, "pending", 0]);
+  assert.equal(world.operations.length, 1);
+});
+
+test("the same requestId with a different scene refuses and writes nothing", async () => {
+  const world = routeWorld();
+  const first = await save(world, { scene: RETITLED, expectedSeq: 0, requestId: "save-00000001" });
+  assert.equal(first.status, 200);
+  const reused = await save(world, { scene: DRAGGED, expectedSeq: 1, requestId: "save-00000001" });
+  assert.equal(reused.status, 409, "a different payload is not a replay of the stored operation");
+  assert.deepEqual(await bodyOf(reused), {
+    error: "operation_rejected",
+    kind: "operation_rejected",
+    reason: "request_payload_mismatch",
+    currentSeq: 1,
+    currentRevisionId: world.artifact.revisionId,
+  });
+  assert.deepEqual(world.draftScene(), RETITLED, "the refused save leaves the stored scene alone");
+  assert.equal(world.operations.length, 1, "the refused save appends no operation");
+});
+
+test("a late replay reports the operation sequence, never another writer's head", async () => {
+  const world = routeWorld();
+  const mine = await save(world, { scene: RETITLED, expectedSeq: 0, requestId: "save-00000001" });
+  assert.equal(mine.status, 200);
+  const other = await save(world, { scene: DRAGGED, expectedSeq: 1, requestId: "save-00000002" });
+  assert.equal(other.status, 200);
+  const reverted = await save(world, { scene: RETITLED, expectedSeq: 2, requestId: "save-00000003" });
+  assert.equal(reverted.status, 200, "another writer can return the scene to the same content");
+  const replayed = await save(world, { scene: RETITLED, expectedSeq: 1, requestId: "save-00000001" });
+  assert.equal(replayed.status, 200);
+  const body = await bodyOf(replayed);
+  assert.deepEqual(
+    [body.seq, body.headSeq],
+    [1, 3],
+    "the replay reports the sequence of the stored operation and the head separately",
+  );
+  const after = await save(world, { scene: DRAGGED, expectedSeq: 1, requestId: "save-00000004" });
+  assert.equal(after.status, 409, "a client that stayed behind cannot overwrite the newer head");
+  assert.deepEqual(world.draftScene(), RETITLED, "the newer head survives the late attempt");
+  assert.equal(world.operations.length, 3, "no operation is appended by the late attempt");
+});
+
+test("an exact replay after another writer changed the same field is still answered as a replay", async () => {
+  const world = routeWorld();
+  const mine = await save(world, { scene: RETITLED, expectedSeq: 0, requestId: "save-00000001" });
+  assert.equal(mine.status, 200);
+  const others = sceneOf([rect("n1", 10, 10), { ...label("n2", 10, 60), text: "Other writer" }]);
+  const other = await save(world, { scene: others, expectedSeq: 1 });
+  assert.equal(other.status, 200, "another writer changes the same text field");
+  const replay = await save(world, { scene: RETITLED, expectedSeq: 1, requestId: "save-00000001" });
+  assert.equal(replay.status, 200, "the stored payload is recognised although the head moved");
+  const body = await bodyOf(replay);
+  assert.deepEqual(
+    [body.seq, body.headSeq, body.applied, body.replayed],
+    [1, 2, 0, undefined],
+    "the replay reports its own sequence and the newer head",
+  );
+  assert.deepEqual(world.draftScene(), others, "the other writer's change survives the replay");
+  assert.equal(world.operations.length, 2, "the replay appends no operation");
+  const altered = await save(world, { scene: DRAGGED, expectedSeq: 2, requestId: "save-00000001" });
+  assert.equal(altered.status, 409, "a different payload under the same identity still refuses");
+  assert.equal((await bodyOf(altered)).reason, "request_payload_mismatch");
+  assert.deepEqual(world.draftScene(), others, "the refused payload changes nothing");
+  assert.equal(world.operations.length, 2);
+});
+
+test("a frame that is not an object in a PUT is refused as a validation error and writes nothing", async () => {
+  const world = routeWorld({ draft: { seq: 2, scene: PUBLISHED } });
+  for (const broken of [null, "nope", 7]) {
+    const response = await save(world, {
+      scene: { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [broken] },
+      expectedSeq: 2,
+    });
+    assert.equal(response.status, 409, "an invalid frame is a refusal, never a server error");
+    assert.deepEqual(await bodyOf(response), {
+      error: "operation_rejected",
+      kind: "validation",
+      reason: "malformed_scene",
+      path: "frames[0]",
+    });
+    assert.equal(world.drafts.get(CANVAS_ID)?.seq, 2, "the draft sequence did not move");
+    assert.deepEqual(world.draftScene(), PUBLISHED, "the stored scene is untouched");
+    assert.equal(world.operations.length, 0, "no operation row was appended");
+  }
+});
+
+test("a move through the route keeps isInteractive and the untouched fields, and appends a move", async () => {
+  const draftScene = {
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "a1",
+        name: "Home",
+        x: 40,
+        y: 20,
+        w: 390,
+        h: 640,
+        html: "<!doctype html><html><body><h1>Home</h1></body></html>",
+        mode: "fluid",
+        page: "page-1",
+        locked: false,
+        isInteractive: true,
+        delivery: "approved",
+      },
+    ],
+  } as unknown as Scene;
+  const world = routeWorld({ draft: { seq: 3, scene: draftScene } });
+  const readBody = await bodyOf(await read(world));
+  const scene = readBody.scene as Scene;
+  const projected = scene.frames[0] as unknown as Record<string, unknown>;
+  const moved = { ...scene, frames: scene.frames.map((frame) => ({ ...frame, x: (frame as { x: number }).x + 16 })) };
+  const response = await save(world, { scene: moved, expectedSeq: 3 });
+  assert.equal(response.status, 200);
+  const saved = await bodyOf(response);
+  assert.equal(saved.applied, 1);
+  const stored = world.draftScene() as unknown as { frames: Record<string, unknown>[] };
+  assert.equal(projected.isInteractive, true, "the projection already carries the flag");
+  assert.deepEqual(
+    [stored.frames[0]?.isInteractive, stored.frames[0]?.delivery, stored.frames[0]?.x, stored.frames[0]?.mode],
+    [true, "approved", 56, "fluid"],
+    "the stored artboard keeps what the move did not touch",
+  );
+  const moveOps = (world.operations[0]?.ops ?? []) as { op: string }[];
+  assert.deepEqual(
+    moveOps.map((op) => op.op),
+    ["update_frame"],
+    "the route persists a move, not a whole-scene replacement",
+  );
+});
+
+test("a send-back with no change does not reactivate stale overrides", async () => {
+  const stale = "0".repeat(64);
+  const draftScene = {
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "a1",
+        name: "Home",
+        x: 40,
+        y: 20,
+        w: 390,
+        h: 640,
+        html: "<!doctype html><html><body><h1>Home</h1></body></html>",
+        mode: "fluid",
+        page: "page-1",
+        overrides: { htmlDigest: stale, entries: [] },
+      },
+    ],
+  } as unknown as Scene;
+  const world = routeWorld({ draft: { seq: 4, scene: draftScene } });
+  const readBody = await bodyOf(await read(world));
+  const response = await save(world, { scene: readBody.scene, expectedSeq: 4 });
+  const saved = await bodyOf(response);
+  const stored = world.draftScene() as unknown as { frames: { overrides?: { htmlDigest?: string } }[] };
+  assert.equal(response.status, 200);
+  assert.deepEqual([saved.applied, saved.seq], [0, 4], "an unchanged send-back applies nothing");
+  assert.equal(world.operations.length, 0, "and appends no operation row");
+  assert.equal(stored.frames[0]?.overrides?.htmlDigest, stale, "the stale digest is not repaired by reading");
+});
+
+const migrate = (world: World, options: Partial<EditingOptions> = {}) =>
+  appOf(world, options).request(`/api/artifacts/${CANVAS_ID}/scene/migrate`, {
+    method: "POST",
+    headers,
+    body: "{}",
+  });
+
+const v1Draft = (frame: Record<string, unknown>): Scene => ({ formatVersion: 1, frames: [frame] }) as unknown as Scene;
+
+const seedV1 = (scene: Scene): World => {
+  const world = routeWorld({ draft: { seq: 5, scene } });
+  const record = world.drafts.get(CANVAS_ID);
+  if (record) record.formatVersion = 1;
+  return world;
+};
+
+test("a GET never migrates a v1 draft and never moves its sequence", async () => {
+  const world = seedV1(
+    v1Draft({
+      id: "f1",
+      name: "Home",
+      x: 0,
+      y: 0,
+      w: 390,
+      h: 640,
+      nodes: [],
+      source: {
+        artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
+        revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70",
+        mode: "fluid",
+      },
+    }),
+  );
+  const response = await read(world);
+  assert.equal(response.status, 200);
+  const body = await bodyOf(response);
+  assert.deepEqual([body.seq, (body.scene as { formatVersion?: number }).formatVersion], [5, 1]);
+  assert.equal(world.operations.length, 0, "the read appends no migration operation");
+  assert.equal(world.drafts.get(CANVAS_ID)?.formatVersion, 1, "the draft stays v1");
+});
+
+test("the explicit migration upgrades a v1 draft once and is idempotent", async () => {
+  const world = seedV1(v1Draft({ id: "f1", name: "Home", x: 0, y: 0, w: 300, h: 200, nodes: [rect("n1", 10, 10)] }));
+  const first = await migrate(world);
+  assert.equal(first.status, 200);
+  const firstBody = await bodyOf(first);
+  assert.deepEqual([firstBody.migrated, firstBody.seq], [true, 6], "the transition is one CAS step");
+  assert.equal(world.drafts.get(CANVAS_ID)?.formatVersion, 2, "the stored draft is v2 after the transition");
+  assert.equal((firstBody.scene as { formatVersion?: number }).formatVersion, 1, "the editor still reads a v1 view");
+  const transitionOps = (world.operations[0]?.ops ?? []) as { op: string }[];
+  assert.deepEqual(
+    transitionOps.map((op) => op.op),
+    ["replace_scene"],
+    "the transition records one replace_scene",
+  );
+  const second = await migrate(world);
+  assert.equal(second.status, 200);
+  const secondBody = await bodyOf(second);
+  assert.deepEqual([secondBody.migrated, secondBody.seq], [false, 6], "a second run changes nothing");
+  assert.equal(world.operations.length, 1, "and appends no operation");
+});
+
+test("the explicit migration refuses with a typed reason and writes nothing", async () => {
+  const world = seedV1(
+    v1Draft({
+      id: "f1",
+      name: "Home",
+      x: 0,
+      y: 0,
+      w: 390,
+      h: 640,
+      nodes: [],
+      source: {
+        artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
+        revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70",
+        mode: "fluid",
+      },
+    }),
+  );
+  const response = await migrate(world);
+  assert.equal(response.status, 409);
+  const body = await bodyOf(response);
+  assert.equal(body.error, "migration_refused");
+  assert.equal(typeof body.reason, "string");
+  assert.equal(body.frameId, "f1");
+  assert.equal(world.operations.length, 0, "nothing was recorded");
+  assert.deepEqual([world.drafts.get(CANVAS_ID)?.seq, world.drafts.get(CANVAS_ID)?.formatVersion], [5, 1]);
 });

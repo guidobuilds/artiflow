@@ -154,6 +154,68 @@ notes or guides. The mode travels in the viewer URL:
 `page` is one of its page ids, and `revision` pins a version. A `frame`, `page` or `revision` the
 artifact no longer holds is named as missing on its own page, and nothing else is drawn in its place.
 
+## How an interior edit is saved
+
+An interior edit becomes a typed operation against one artboard, never a rewritten document: change a
+style, replace the text or its markup, rename a block, insert a piece (text, stack, grid, rectangle or
+link), duplicate it, remove it, or move an element into a parent at an index. Each operation names the
+element by the path identity the editor reports, and one serializer in the domain applies the batch to the
+stored HTML, so the bytes in the draft are the bytes the editor would produce for those operations. The
+same vocabulary is what an agent uses to edit an element instead of rewriting the whole artboard.
+
+The write goes to the artboard rather than the whole scene — `PUT /api/artifacts/<id>/frames/<frame>/html`
+with the operations, the draft **sequence** and the **digest of the HTML** the edit was computed from. The
+server applies it only when both still match: a newer sequence or a different digest answers a conflict,
+and nothing is overwritten. The save state in the top bar says **Saved**, **Saving**, **Not saved** or
+**Conflict**. A request that has not answered after four seconds is reported, and before retrying the
+editor asks the server for the stored digest: an edit that landed despite the timeout is adopted instead of
+applied twice.
+
+Saving an interior edit does not reload the artboard, so the selection, the caret and the scroll of the
+document stay where the person left them. A conflict or a reload from the server reads the HTML back from
+the draft and keeps the selected element when it still exists.
+
+## How a save is confirmed
+
+A save writes the draft first and publishes a snapshot afterwards, so the two can end differently. The
+response of `PUT /api/artifacts/<id>/scene` and of the document save reports both: the **sequence** the
+draft was stored at, the **published sequence**, and a `publish` field that says `published` when this save
+landed a snapshot, `pending` when the snapshot is not due yet, and `failed` when the draft was stored but
+the snapshot could not be written. A save whose draft was stored answers **200** even when the publish
+failed: the viewer keeps showing the last published revision, and the top bar says **Draft saved · publish
+failed** with a retry that publishes the stored draft without saving it twice.
+
+Every save carries a `requestId` that names the operation. Retrying with the same `requestId` is answered
+from the stored operation — no duplicate, no false conflict — and retries the pending publication. A
+different `requestId` against an older sequence is a real conflict and still refuses. The same identity
+rule governs interior artboard edits through their `opId`.
+
+Bytes written for a snapshot that never got recorded are dropped, so storage never keeps an object that no
+revision points to. A snapshot that loses a race to another writer is reported as published when that
+writer's revision already covers the draft.
+
+## What the editor document calls an artboard
+
+The document the editor reads and sends back names each inline artboard by its content: `htmlDigest` is the
+SHA-256 of the HTML the draft holds. `source.revisionId` names a real revision — the one the viewer shows —
+and never a content digest, so two revisions with the same HTML stay different revisions and a digest
+change is not mistaken for a new one. Interior edits compare and rebind against `htmlDigest`, which is why
+saving the HTML of an artboard refreshes the artboard without reusing a digest as an identity.
+
+## How a design saved in the first format becomes the current one
+
+A Design saved before artboards carried their own HTML stays readable exactly as it was: opening it,
+reading it from MCP or saving it back never converts it, never moves its sequence and never reads the
+artifacts its old frames point at. Reading is not a migration.
+
+The conversion is an explicit step of its own: `POST /api/artifacts/<id>/scene/migrate` copies the pinned
+HTML of every old frame into the scene, adds the default page and answers the new sequence and
+`migrated: true`. It records one `replace_scene`, takes a single sequence step and is safe to repeat: a
+second call answers `migrated: false` with the same sequence and writes nothing. When a frame's source
+cannot be read it refuses with `migration_refused` and a typed `reason` (`source_not_readable`,
+`source_wrong_kind`, `source_revision_missing`, ...) plus the `frameId`, and leaves the draft exactly as
+it was.
+
 ## How a page connects to another screen
 
 Artboards run sealed: they have scripts and nothing else — no network, no same-origin access, no top
@@ -205,10 +267,6 @@ The document itself never reaches the network, keeps no storage and loads no ext
 
 ## What it does not do yet
 
-- **Edits inside an artboard live in the page, not in the revision.** Selection, properties, text,
-  appearance, insertion and reordering all act on the document inside the artboard while it is open.
-  Saving the interior back into the Design's revision is the next cut; until then, reloading the editor
-  restores the published HTML.
 - **Elements do not move between artboards.** Inheritance and reuse across frames is designed for, not
   built. An artboard is still the unit that is added, moved or removed.
 - **Comments anchor to an artboard, not yet to an element inside it.** A thread carries the artboard and

@@ -13,7 +13,7 @@ import {
   interiorSnapshotIsValid,
   type InteriorNode,
 } from "../packages/domain/src/interior-protocol.ts";
-import { interiorBridgeBody, interiorBridgeScript } from "../apps/api/src/viewer/interior-bridge-script.ts";
+import { interiorBridgeBody, interiorBridgeScript } from "../packages/domain/src/interior-bridge.ts";
 import { DEFAULT_FAKE_RECT, createFakeFrame, runBridge, type FakeSpec } from "./helpers/interior-dom.ts";
 
 const nonce = "nonce-bridge";
@@ -216,11 +216,11 @@ test("a byte budget nobody can satisfy becomes an explicit too-large error", () 
   assert.equal(repliesOf(frame, "artboard:error")[0]?.requestId, "r1");
 });
 
-test("the injected script never re-renders markup and never asks for same-origin", () => {
+test("the injected script reads markup but never re-renders it and never asks for same-origin", () => {
   const script = interiorBridgeScript({ nonce });
   assert.match(script, /<script data-artiflow-interior="artiflow-comments" data-nonce="nonce-bridge">/);
   assert.match(script, /<\/script>$/);
-  assert.doesNotMatch(script, /innerHTML/);
+  assert.doesNotMatch(script, /innerHTML\s*=(?!=)/);
   assert.doesNotMatch(script, /outerHTML/);
   assert.doesNotMatch(script, /document\.write/);
   assert.doesNotMatch(script, /allow-same-origin/);

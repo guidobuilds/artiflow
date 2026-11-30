@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+export const publishStateSchema = z.enum(["published", "pending", "failed"]);
+export type PublishState = z.infer<typeof publishStateSchema>;
+
 export const documentResponseSchema = z.object({
   artifactId: z.string(),
   title: z.string().nullable(),
@@ -17,6 +20,10 @@ export const saveDocumentRequestSchema = z
     text: z.string(),
     expectedRevisionId: z.string().min(1).optional(),
     expectedSeq: z.number().int().nonnegative().optional(),
+    requestId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{8,64}$/)
+      .optional(),
   })
   .refine((body) => body.expectedSeq === undefined || body.expectedRevisionId === undefined, {
     path: ["expectedSeq"],
@@ -35,7 +42,10 @@ export const savedRevisionSchema = z.object({
   sha256: z.string().optional(),
   restoredFrom: z.string().optional(),
   seq: z.number().int().nonnegative().optional(),
+  headSeq: z.number().int().nonnegative().optional(),
   publishedSeq: z.number().int().nonnegative().optional(),
+  publish: publishStateSchema.optional(),
+  publishFailure: z.string().nullable().optional(),
 });
 export type SavedRevision = z.infer<typeof savedRevisionSchema>;
 

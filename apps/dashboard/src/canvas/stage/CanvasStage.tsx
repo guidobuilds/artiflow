@@ -49,6 +49,7 @@ export function CanvasStage({
   interior,
   gestures,
   edits,
+  suppressedReload,
 }: {
   hasSurface: boolean;
   view: { x: number; y: number };
@@ -77,6 +78,7 @@ export function CanvasStage({
   interior: InteriorSession;
   gestures: StageGestures;
   edits: InteriorEdits;
+  suppressedReload?: (frame: SceneFrame) => boolean;
 }) {
   const {
     textGeometry,
@@ -205,6 +207,7 @@ export function CanvasStage({
                     textEditing={interiorText !== null && interiorText.frameId === entry.id}
                     interiorChannel={entry.id === artboardFrame?.id ? interiorChannel : undefined}
                     onInteriorReply={onInteriorReply}
+                    suppressed={suppressedReload?.(entry) ?? false}
                   />
                 )}
               </div>

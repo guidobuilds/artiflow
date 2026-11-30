@@ -201,6 +201,32 @@ export function encodeInteriorInsertCommand(
 
 const literal = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
 
+const escapeInsertText = (text: string): string =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const escapeInsertAttribute = (value: string): string =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+export const interiorInsertMarkupOf = (kind: InteriorInsertKind): string => {
+  const piece = INTERIOR_INSERT_PIECES[kind];
+  const declarations = Object.entries(piece.styles)
+    .map(([name, value]) => `${name}: ${value};`)
+    .join(" ");
+  const href = piece.href === null ? "" : ` href="${escapeInsertAttribute(piece.href)}"`;
+  const style = declarations === "" ? "" : ` style="${escapeInsertAttribute(declarations)}"`;
+  return `<${piece.tag}${href}${style}>${escapeInsertText(piece.text)}</${piece.tag}>`;
+};
+
+export const interiorInsertMarkupByKind = (): Readonly<Record<InteriorInsertKind, string>> =>
+  Object.fromEntries(INTERIOR_INSERT_KINDS.map((kind) => [kind, interiorInsertMarkupOf(kind)])) as Readonly<
+    Record<InteriorInsertKind, string>
+  >;
+
 export type InteriorInsertBridgeOptions = { nonce: string };
 
 export function interiorInsertBridgeBody({ nonce }: InteriorInsertBridgeOptions): string {

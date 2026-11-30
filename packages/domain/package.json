@@ -9,6 +9,8 @@
   },
   "exports": {
     "./artboard-serialize": "./src/artboard-serialize.ts",
+    "./artboard-edits": "./src/artboard-edits.ts",
+    "./artboard-ops": "./src/artboard-ops.ts",
     "./artifact-link": "./src/artifact-link.ts",
     "./avatars": "./src/avatars.ts",
     "./comment-anchors": "./src/comment-anchors.ts",
