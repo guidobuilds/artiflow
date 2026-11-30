@@ -261,8 +261,11 @@ const appOf = (target: World) =>
 const headers = { origin: ORIGIN, "content-type": "application/json" };
 const htmlPath = (frameId = "f1") => `/api/artifacts/${DESIGN_ID}/frames/${frameId}/html`;
 
-const read = (target: World, frameId = "f1") =>
-  appOf(target).request(htmlPath(frameId), { method: "GET", headers: { origin: ORIGIN } });
+const read = (target: World, frameId = "f1", opId?: string) =>
+  appOf(target).request(opId === undefined ? htmlPath(frameId) : `${htmlPath(frameId)}?opId=${opId}`, {
+    method: "GET",
+    headers: { origin: ORIGIN },
+  });
 
 const write = (target: World, body: unknown, frameId = "f1") =>
   appOf(target).request(htmlPath(frameId), { method: "PUT", headers, body: JSON.stringify(body) });
@@ -283,6 +286,8 @@ test("the read reports the draft sequence and the digest of the stored artboard"
     frameId: "f1",
     seq: 0,
     htmlDigest: sceneArtboardDigest(HTML),
+    opId: null,
+    opApplied: null,
   });
   assert.equal(target.operations.length, 0, "a read appends no operation");
 });
@@ -310,6 +315,12 @@ test("a typed patch writes the artboard, advances the sequence and answers the n
   assert.equal(target.operations.length, 1);
   const reread = await json(await read(target));
   assert.deepEqual([reread.seq, reread.htmlDigest], [1, body.htmlDigest], "the read reconciles with the write");
+  const receipt = await json(await read(target, "f1", String(body.opId)));
+  assert.deepEqual(
+    [receipt.opApplied, receipt.htmlDigest],
+    [true, body.htmlDigest],
+    "the receipt names the batch the client sent",
+  );
 });
 
 test("a stale digest is refused without writing anything", async () => {
@@ -326,6 +337,56 @@ test("a stale digest is refused without writing anything", async () => {
   assert.equal(body.currentHtmlDigest, base(target));
   assert.equal(target.draftHtml(), before, "the stored artboard is untouched");
   assert.equal(target.operations.length, 0);
+});
+
+test("the same request identity replayed answers unchanged and never applies twice", async () => {
+  const target = world();
+  const request = {
+    ops: [{ kind: "duplicate", nodeId: PARAGRAPH }],
+    htmlDigest: base(target),
+    expectedSeq: 0,
+    opId: "op-replay-0001",
+  };
+  const first = await write(target, request);
+  assert.equal(first.status, 200);
+  const applied = await json(first);
+  assert.equal(applied.applied, 1);
+  assert.equal(applied.opId, "op-replay-0001");
+  const replay = await write(target, request);
+  assert.equal(replay.status, 200, "a resend with the same identity is not a second write");
+  const replayed = await json(replay);
+  assert.deepEqual([replayed.applied, replayed.htmlDigest], [0, applied.htmlDigest]);
+  assert.equal(String(target.draftHtml()).match(/<p class="lead">Text<\/p>/g)?.length, 2, "applied exactly once");
+  assert.equal(target.operations.length, 1);
+});
+
+test("a request identity that is not a token is refused before the draft is opened", async () => {
+  const target = world();
+  const response = await write(target, {
+    ops: [{ kind: "remove", nodeId: PARAGRAPH }],
+    htmlDigest: base(target),
+    expectedSeq: 0,
+    opId: "not a token",
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await json(response)).error, "op_id_invalid");
+  assert.equal(target.operations.length, 0);
+});
+
+test("a stale sequence names the sequence and the digest the client must reconcile with", async () => {
+  const target = world();
+  const response = await write(target, {
+    ops: [{ kind: "duplicate", nodeId: PARAGRAPH }],
+    htmlDigest: base(target),
+    expectedSeq: 7,
+  });
+  assert.equal(response.status, 409);
+  const body = await json(response);
+  assert.deepEqual(
+    [body.error, body.currentSeq, body.currentHtmlDigest],
+    ["concurrent_edit", 0, base(target)],
+    "the conflict carries both values the client needs",
+  );
 });
 
 test("a stale sequence is refused without writing anything", async () => {
