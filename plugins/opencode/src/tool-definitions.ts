@@ -1,5 +1,10 @@
 import { ARTIFACT_KINDS } from "@artiflow/domain/kinds";
-import { sceneApplyInputSchema, sceneOutlineInputSchema, sceneReadInputSchema } from "@artiflow/plugin-core/tools";
+import {
+  commentAnchorJsonSchema,
+  sceneApplyInputSchema,
+  sceneOutlineInputSchema,
+  sceneReadInputSchema,
+} from "@artiflow/plugin-core/tools";
 
 export interface ToolDefinition {
   name: string;
@@ -81,6 +86,13 @@ export const toolDefinitions: ToolDefinition[] = [
     required: ["artifactId"],
   },
   {
+    name: "resolve_link",
+    description:
+      "Turn a viewer link a person pasted back into a usable reference: the artifact, the revision it pins, and the artboard and page it names, with their names. Accepts the absolute viewer URL or the /artifact/<id> path with its revision, frame, page, view and width query. A link whose artboard, page or revision no longer exists answers with missing set to artboard or page and opens nothing in its place. Refusals keep the instance's typed form: invalid_link with blank, too_long, not_a_link, not_an_artifact_link, invalid_artifact_id or invalid_revision_id; not_found with link_target_not_visible or revision_not_found; gone; unreadable_scene. Read-only, and the inverse of viewer_url.",
+    properties: { link: { type: "string", minLength: 1, maxLength: 2000 } },
+    required: ["link"],
+  },
+  {
     name: "write",
     description:
       "Inline write for small payloads; use write_file for large HTML/markdown (model output-token limit). Optional kind html/markdown and title. To update an existing artifact pass artifactId together with expectedRevisionId; a stale expectedRevisionId refuses with concurrent_commit or concurrent_edit and currentRevisionId instead of overwriting. Instance validation and typed errors are returned unchanged.",
@@ -95,11 +107,46 @@ export const toolDefinitions: ToolDefinition[] = [
     required: ["path"],
   },
   {
+    name: "add_comment",
+    description:
+      "Comment on one owned artifact at a discriminated anchor: markdown accepts { kind: 'text-range', startLine, startCol, endLine, endCol, quotedText } with 1-indexed UTF-16 columns, end-exclusive, and quotedText matching the CURRENT source exactly; html accepts { kind: 'element', ... } and { kind: 'page-point', ... }; a canvas accepts { kind: 'board-point', ... } and { kind: 'artboard-point', ... }. The plugin reads the document revision immediately before posting it as expectedRevisionId, so a concurrent edit refuses with revision_conflict and writes nothing. Nonblank body, at most 4000 characters; the quote at most 2000. Refusals keep the instance's typed form: validation, anchor_mismatch, unsupported_anchor_kind, unknown_node, unknown_frame, too_large, not_found, gone and wrong_kind. Commenting needs comments:write, so a connection that never granted it is asked to reauthorize once instead of reusing an old token.",
+    properties: { artifactId: string, anchor: commentAnchorJsonSchema, body: string },
+    required: ["artifactId", "anchor", "body"],
+  },
+  {
+    name: "reply_comment",
+    description:
+      "Reply to a root comment on one owned artifact. The reply inherits the root's anchor and quote even when the quote is now stale, because a thread is about the text it was opened on; it creates no revision. Replying to a reply refuses with nested_reply, an unknown or foreign commentId with comment_not_found, and a non-uuid with not_found. Requires comments:write.",
+    properties: { artifactId: string, commentId: string, body: string },
+    required: ["artifactId", "commentId", "body"],
+  },
+  {
+    name: "resolve_comment",
+    description:
+      "Mark a root comment thread on one owned artifact as resolved by setting its resolvedAt timestamp. A reply refuses with root_required; an unknown or foreign id with comment_not_found. Requires comments:write.",
+    properties: { artifactId: string, commentId: string },
+    required: ["artifactId", "commentId"],
+  },
+  {
+    name: "unresolve_comment",
+    description:
+      "Reopen a resolved root comment thread on one owned artifact by clearing its resolvedAt timestamp. A reply refuses with root_required; an unknown or foreign id with comment_not_found. Requires comments:write.",
+    properties: { artifactId: string, commentId: string },
+    required: ["artifactId", "commentId"],
+  },
+  {
     name: "scene_outline",
     description:
       "Frame index of one owned canvas artifact: frame ids, names, geometry and node counts, plus the loose canvas-level node count. Read-only; it creates no revision and no scene state.",
     properties: sceneOutlineInputSchema.properties,
     required: sceneOutlineInputSchema.required,
+  },
+  {
+    name: "scene_system",
+    description:
+      "Read one owned Design's design system: the colour, font-size and spacing tokens with the values they resolve to, the CSS variables the sealed bridge declares inside every artboard, and each named component with the element locators and styles it applies plus the ids and names of the artboards that apply it, so a change to the common definition can be judged before it is made. Read-only: no revision is created and the draft sequence does not move. A Design with no system answers empty lists and an empty css string; any artifact kind that is not a canvas refuses with wrong_kind.",
+    properties: { artifactId: string },
+    required: ["artifactId"],
   },
   {
     name: "scene_read",

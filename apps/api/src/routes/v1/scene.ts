@@ -8,6 +8,7 @@ import {
   sceneOutlineOf,
   sceneReadInput,
   sceneReadOf,
+  sceneSystemOf,
   type SceneRefusalBody,
 } from "@artiflow/mcp-server/scene-tools";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
@@ -20,7 +21,7 @@ import type { Storage } from "../../adapters/storage/client.ts";
 
 type Options = { database: Database; storage: Storage };
 
-const failureStatus: Record<string, 400 | 404 | 409 | 413> = {
+const failureStatus: Record<string, 400 | 404 | 409 | 413 | 500> = {
   not_found: 404,
   gone: 404,
   unknown_frame: 404,
@@ -29,6 +30,7 @@ const failureStatus: Record<string, 400 | 404 | 409 | 413> = {
   concurrent_edit: 409,
   invalid_scene: 400,
   invalid_operation: 400,
+  unreadable_scene: 500,
   too_large: 413,
 };
 
@@ -47,6 +49,18 @@ const nodeIdsOf = (value: string | undefined): string[] | undefined => {
 export function createSceneV1App({ database, storage }: Options): Hono {
   const backend = createMcpBackend(database, storage);
   const app = new Hono();
+
+  app.get("/api/artifacts/:id/scene/system", async (c: Context) => {
+    const principal = readPrincipal(c.req.raw.headers);
+    if (principal === null || !principal.scopes.includes("artifacts:read")) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+    const artifactId = c.req.param("id") ?? "";
+    if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
+    const outcome = await sceneSystemOf(backend, { artifactId, ownerId: principal.userId });
+    if (!outcome.ok) return refused(c, outcome.refusal);
+    return c.json(outcome.value, 200);
+  });
 
   app.get("/api/artifacts/:id/scene/outline", async (c: Context) => {
     const principal = readPrincipal(c.req.raw.headers);
