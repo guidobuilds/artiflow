@@ -69,16 +69,25 @@ export function createSceneV1App({ database, storage }: Options): Hono {
     if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
     const frameId = emptyToUndefined(c.req.query("frameId"));
     const nodeIds = nodeIdsOf(c.req.query("nodeIds"));
+    const elementId = emptyToUndefined(c.req.query("elementId"));
+    const includeElements = c.req.query("includeElements") === "true" ? true : undefined;
     if (nodeIds !== undefined && nodeIds.length > MAX_SCENE_READ_NODES) {
       return c.json(sceneNodeCapRefusal(artifactId, nodeIds.length), 413);
     }
-    const parsed = sceneReadInput.omit({ artifactId: true }).safeParse({ frameId, nodeIds });
+    const parsed = sceneReadInput.omit({ artifactId: true }).safeParse({
+      frameId,
+      nodeIds,
+      includeElements,
+      elementId,
+    });
     if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
     const outcome = await sceneReadOf(backend, {
       artifactId,
       ownerId: principal.userId,
       frameId: parsed.data.frameId,
       nodeIds: parsed.data.nodeIds,
+      includeElements: parsed.data.includeElements,
+      elementId: parsed.data.elementId,
     });
     if (!outcome.ok) return refused(c, outcome.refusal);
     return c.json(outcome.value, 200);
