@@ -299,7 +299,7 @@ export async function loadScene(
   if (!row.id) return { ok: false, refusal: { error: "not_found", message: "revision_not_found", artifactId } };
   const draft = await ports.documentDraft(ownerId, artifactId);
   if (!draft.ok) return { ok: false, refusal: sceneFailureRefusal(draft, artifactId) };
-  const parsed = readScene(draft.value.text, { acceptV2: true });
+  const parsed = readScene(draft.value.text);
   if (!parsed.ok)
     return {
       ok: false,
@@ -307,7 +307,7 @@ export async function loadScene(
     };
   return {
     ok: true,
-    value: { revisionId: row.id, kind: row.kind, seq: draft.value.seq, scene: parsed.value.scene },
+    value: { revisionId: row.id, kind: row.kind, seq: draft.value.seq, scene: parsed.value },
   };
 }
 

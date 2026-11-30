@@ -3,7 +3,7 @@ import { z } from "zod";
 import { publishStateSchema } from "./document.ts";
 
 export const sceneEnvelopeSchema = z.looseObject({
-  formatVersion: z.number().int().positive(),
+  formatVersion: z.literal(2),
   frames: z.array(z.record(z.string(), z.unknown())),
 });
 export type SceneEnvelope = z.infer<typeof sceneEnvelopeSchema>;

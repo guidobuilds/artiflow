@@ -8,7 +8,6 @@ import {
   isDeliveryStatus,
   readArtboardSource,
   validateScene,
-  validateSceneV2,
   type ArtboardMode,
   type ArtboardSource,
   type DeliveryStatus,
@@ -50,7 +49,6 @@ export type SceneOperationRefusalReason =
   | "unknown_page"
   | "page_not_empty"
   | "last_page"
-  | "legacy_format"
   | "frame_locked"
   | "unknown_component"
   | "non_positive_size"
@@ -161,8 +159,7 @@ function clone<T>(value: T): T {
   return copy as T;
 }
 
-const validateAny = (input: unknown) =>
-  isRecord(input) && input.formatVersion === 2 ? validateSceneV2(input) : validateScene(input);
+const validateAny = (input: unknown) => validateScene(input);
 
 const refusal = (reason: SceneOperationRefusalReason, opIndex: number, detail: SceneOperationDetail = {}) => ({
   ok: false as const,
@@ -295,7 +292,6 @@ const frameOperationIndex = (
 
 const inlinePropsRefusal = (draft: SceneAnyDocument, props: Record<string, unknown>, id: string): Step | null => {
   if (!("html" in props) && !("mode" in props)) return null;
-  if (draft.formatVersion !== 2) return stepRefusal("legacy_format", { property: "html", id });
   if ("nodes" in props) return stepRefusal("artboard_html_conflict", { property: "nodes", id });
   if ("source" in props && props.source !== null)
     return stepRefusal("unsupported_artboard_source", { property: "source", id });
@@ -696,8 +692,7 @@ function removeComponent(draft: SceneAnyDocument, raw: Record<string, unknown>):
 function replaceScene(draft: SceneAnyDocument, raw: Record<string, unknown>): Step {
   const scene = raw.scene;
   if (!isRecord(scene)) return stepRefusal("invalid_arguments", { property: "scene" });
-  const checked = scene.formatVersion === draft.formatVersion ? validateAny(scene) : null;
-  if (checked === null) return stepRefusal("legacy_format", { property: "scene" });
+  const checked = validateAny(scene);
   if (!checked.ok) return stepRefusal(checked.reason, { ...checked.detail, path: checked.path });
   for (const key of Object.keys(draft)) delete (draft as unknown as Record<string, unknown>)[key];
   Object.assign(draft, checked.value);
