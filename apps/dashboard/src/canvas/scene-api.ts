@@ -18,13 +18,18 @@ export type SceneDraft = {
   scene: Scene;
 };
 
+export type ScenePublishState = "published" | "pending" | "failed";
+
 export type SavedScene = {
   artifactId: string;
   seq: number;
+  headSeq?: number;
   publishedSeq: number;
   frozen: boolean;
   applied: number;
   revisionId: string;
+  publish: ScenePublishState;
+  publishFailure: string | null;
 };
 
 const MIN_NODE_SIZE = 4;
@@ -64,20 +69,35 @@ export function parseSavedScene(body: unknown): SavedScene | null {
   if (!named(body.artifactId) || !named(body.revisionId)) return null;
   if (!whole(body.seq) || !whole(body.publishedSeq) || !whole(body.applied)) return null;
   if (typeof body.frozen !== "boolean") return null;
+  const publish =
+    body.publish === "published" || body.publish === "pending" || body.publish === "failed"
+      ? body.publish
+      : body.frozen
+        ? "published"
+        : body.seq > body.publishedSeq
+          ? "pending"
+          : "published";
   return {
     artifactId: body.artifactId,
     seq: body.seq,
+    headSeq: whole(body.headSeq) ? body.headSeq : body.seq,
     publishedSeq: body.publishedSeq,
     frozen: body.frozen,
     applied: body.applied,
     revisionId: body.revisionId,
+    publish,
+    publishFailure: typeof body.publishFailure === "string" ? body.publishFailure : null,
   };
 }
 
 export const getScene = (id: string) => manageRequest<SceneDraft>(path(id), "GET", parseSceneDraft);
 
-export const saveScene = (id: string, scene: Scene, expectedSeq: number) =>
-  manageRequest<SavedScene>(path(id), "PUT", parseSavedScene, { scene, expectedSeq });
+export const saveScene = (id: string, scene: Scene, expectedSeq: number, requestId?: string) =>
+  manageRequest<SavedScene>(path(id), "PUT", parseSavedScene, {
+    scene,
+    expectedSeq,
+    ...(requestId === undefined ? {} : { requestId }),
+  });
 
 export async function openCanvas(artifact: { id: string; viewerHref: string }, target: LocationTarget): Promise<void> {
   const draft = await getScene(artifact.id);

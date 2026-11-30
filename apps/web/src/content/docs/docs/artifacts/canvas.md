@@ -175,6 +175,25 @@ Saving an interior edit does not reload the artboard, so the selection, the care
 document stay where the person left them. A conflict or a reload from the server reads the HTML back from
 the draft and keeps the selected element when it still exists.
 
+## How a save is confirmed
+
+A save writes the draft first and publishes a snapshot afterwards, so the two can end differently. The
+response of `PUT /api/artifacts/<id>/scene` and of the document save reports both: the **sequence** the
+draft was stored at, the **published sequence**, and a `publish` field that says `published` when this save
+landed a snapshot, `pending` when the snapshot is not due yet, and `failed` when the draft was stored but
+the snapshot could not be written. A save whose draft was stored answers **200** even when the publish
+failed: the viewer keeps showing the last published revision, and the top bar says **Draft saved · publish
+failed** with a retry that publishes the stored draft without saving it twice.
+
+Every save carries a `requestId` that names the operation. Retrying with the same `requestId` is answered
+from the stored operation — no duplicate, no false conflict — and retries the pending publication. A
+different `requestId` against an older sequence is a real conflict and still refuses. The same identity
+rule governs interior artboard edits through their `opId`.
+
+Bytes written for a snapshot that never got recorded are dropped, so storage never keeps an object that no
+revision points to. A snapshot that loses a race to another writer is reported as published when that
+writer's revision already covers the draft.
+
 ## How a page connects to another screen
 
 Artboards run sealed: they have scripts and nothing else — no network, no same-origin access, no top

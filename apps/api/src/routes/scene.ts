@@ -27,6 +27,7 @@ import {
 } from "@artiflow/domain/scene-overrides";
 import { sceneArtboardDigest, sceneArtboardOf } from "@artiflow/domain/scene-artboard";
 import type { SceneDraftResponse, SavedScene } from "@artiflow/contracts/scene";
+import type { PublishState } from "@artiflow/contracts/document";
 import {
   docGateFor,
   editingSession,
@@ -40,7 +41,9 @@ import {
 import {
   applyOperationsAndFreeze,
   drizzleDocumentStore,
+  freezeIfDue,
   openDraft,
+  operationDigest,
   type DocumentErrorKind,
 } from "../domain/documents/service.ts";
 import { applyArtboardOps, artboardOpsFailureOf } from "@artiflow/domain/artboard-ops";
@@ -65,6 +68,8 @@ export type FrameHtmlState = {
   readonly htmlDigest: string;
   readonly opId: string | null;
   readonly opApplied: boolean | null;
+  readonly publishedSeq: number;
+  readonly publish: PublishState;
 };
 
 export type FrameHtmlWrite = {
@@ -74,6 +79,9 @@ export type FrameHtmlWrite = {
   readonly htmlDigest: string;
   readonly applied: number;
   readonly opId: string;
+  readonly publishedSeq: number;
+  readonly publish: PublishState;
+  readonly publishFailure: string | null;
 };
 
 const FRAME_OP_ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -148,12 +156,24 @@ export function createSceneApp(options: EditingOptions) {
     if (noCurrent) return noCurrent;
     const notEditor = requireEditor(c, row);
     if (notEditor) return notEditor;
-    const body = (await c.req.json().catch(() => null)) as { scene?: unknown; expectedSeq?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as {
+      scene?: unknown;
+      expectedSeq?: unknown;
+      requestId?: unknown;
+    } | null;
     const wanted = body?.scene;
     if (!isRecord(wanted)) return c.json({ error: "scene_required" }, 400);
     const expectedSeq = body?.expectedSeq;
     if (expectedSeq !== undefined && (!Number.isSafeInteger(expectedSeq) || (expectedSeq as number) < 0))
       return c.json({ error: "expected_seq_invalid" }, 400);
+    const requestedId = body?.requestId;
+    const requestId =
+      requestedId === undefined
+        ? null
+        : typeof requestedId === "string" && FRAME_OP_ID.test(requestedId)
+          ? requestedId
+          : undefined;
+    if (requestId === undefined) return c.json({ error: "request_id_invalid" }, 400);
     if (Buffer.byteLength(JSON.stringify(wanted), "utf8") > cap)
       return c.json({ error: "too_large", maxBytes: cap }, 413);
     const opened = await openDraft({
@@ -165,10 +185,47 @@ export function createSceneApp(options: EditingOptions) {
     if (!opened.ok) return unavailable(c, opened.kind);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
-    if (expectedSeq === undefined)
-      return c.json({ error: "sequence_required", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
-    if (expectedSeq !== current.seq)
-      return c.json({ error: "concurrent_edit", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
+    const payloadFingerprint = operationDigest(wanted);
+    if (requestId !== null) {
+      const recorded = await store.readOperation(row.id, requestId);
+      if (recorded !== null) {
+        if (recorded.result !== "applied")
+          return c.json(
+            {
+              error: "operation_rejected",
+              kind: "operation_rejected",
+              reason: "replayed_rejection",
+              currentSeq: current.seq,
+              currentRevisionId: row.revisionId,
+            },
+            409,
+          );
+        if (recorded.payloadDigest != null && recorded.payloadDigest !== payloadFingerprint)
+          return c.json(
+            {
+              error: "operation_rejected",
+              kind: "operation_rejected",
+              reason: "request_payload_mismatch",
+              currentSeq: current.seq,
+              currentRevisionId: row.revisionId,
+            },
+            409,
+          );
+        const retried = await freezeIfDue({ store, storage, artifactId: row.id });
+        return c.json({
+          artifactId: row.id,
+          seq: recorded.seq,
+          headSeq: current.seq,
+          publishedSeq: retried.ok ? retried.value.publishedSeq : row.publishedSeq,
+          frozen: retried.ok ? retried.value.frozen : false,
+          applied: 0,
+          revisionId:
+            retried.ok && retried.value.revisionId !== null ? retried.value.revisionId : (row.revisionId as string),
+          publish: retried.ok ? (retried.value.frozen ? "published" : "pending") : "failed",
+          publishFailure: retried.ok ? null : retried.reason,
+        } satisfies SavedScene);
+      }
+    }
     if (!Array.isArray(wanted.frames)) return c.json({ error: "scene_required" }, 400);
     const target = editorTargetOf(wanted as unknown as Scene, current.scene);
     const checked = isRecord(target) && target.formatVersion === 2 ? validateSceneV2(target) : validateScene(target);
@@ -178,6 +235,10 @@ export function createSceneApp(options: EditingOptions) {
         409,
       );
     const operations = diffSceneOperations(current.scene, checked.value);
+    if (expectedSeq === undefined)
+      return c.json({ error: "sequence_required", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
+    if (expectedSeq !== current.seq)
+      return c.json({ error: "concurrent_edit", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
     const unchanged = (): Response =>
       c.json({
         artifactId: row.id,
@@ -186,6 +247,8 @@ export function createSceneApp(options: EditingOptions) {
         frozen: false,
         applied: 0,
         revisionId: row.revisionId as string,
+        publish: current.seq > row.publishedSeq ? "pending" : "published",
+        publishFailure: null,
       } satisfies SavedScene);
     if (operations.length === 0) return unchanged();
     const applied = await applyOperationsAndFreeze({
@@ -195,7 +258,8 @@ export function createSceneApp(options: EditingOptions) {
       authorKind: "person",
       authorId: gate.userId,
       baseSeq: current.seq,
-      idempotencyKey: randomUUID(),
+      idempotencyKey: requestId ?? randomUUID(),
+      payloadFingerprint,
       ops: operations,
     });
     if (!applied.ok) {
@@ -217,6 +281,8 @@ export function createSceneApp(options: EditingOptions) {
         applied.value.published && applied.value.revisionId !== null
           ? applied.value.revisionId
           : (row.revisionId as string),
+      publish: applied.value.publish,
+      publishFailure: applied.value.publishFailure,
     } satisfies SavedScene);
   });
 
@@ -320,6 +386,8 @@ export function createSceneApp(options: EditingOptions) {
       htmlDigest: artboard.sha256,
       opId,
       opApplied: opId === null ? null : recorded?.result === "applied",
+      publishedSeq: row.publishedSeq,
+      publish: current.seq > row.publishedSeq ? "pending" : "published",
     } satisfies FrameHtmlState);
   });
 
@@ -391,6 +459,9 @@ export function createSceneApp(options: EditingOptions) {
         htmlDigest: recordedDigest ?? artboard.sha256,
         applied: 0,
         opId,
+        publishedSeq: row.publishedSeq,
+        publish: current.seq > row.publishedSeq ? "pending" : "published",
+        publishFailure: null,
       } satisfies FrameHtmlWrite);
     }
     if (expectedSeq !== current.seq)
@@ -424,6 +495,9 @@ export function createSceneApp(options: EditingOptions) {
         htmlDigest: artboard.sha256,
         applied: 0,
         opId,
+        publishedSeq: row.publishedSeq,
+        publish: current.seq > row.publishedSeq ? "pending" : "published",
+        publishFailure: null,
       } satisfies FrameHtmlWrite);
     const applied = await applyOperationsAndFreeze({
       store,
@@ -473,6 +547,9 @@ export function createSceneApp(options: EditingOptions) {
       htmlDigest: storedDigest,
       applied: replayed ? 0 : written.applied,
       opId,
+      publishedSeq: applied.value.publishedSeq,
+      publish: applied.value.publish,
+      publishFailure: applied.value.publishFailure,
     } satisfies FrameHtmlWrite);
   });
 

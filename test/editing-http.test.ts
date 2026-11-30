@@ -21,7 +21,7 @@ import { copyRevisionBytes } from "../apps/api/src/domain/commit-flow.ts";
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const payload = (size = 128): Buffer => randomBytes(size);
 
-type FakeOptions = { failCommands?: readonly string[] };
+type FakeOptions = { failCommands?: readonly string[]; control?: { failPuts: boolean } };
 type FakeStorage = Storage & { objects: Map<string, Uint8Array> };
 
 const providerError = (status: number): Error =>
@@ -33,6 +33,7 @@ function fakeStorage(seed: Record<string, Uint8Array> = {}, options: FakeOptions
     send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
       const name = command.constructor.name;
       if (options.failCommands?.includes(name)) throw providerError(500);
+      if (name === "PutObjectCommand" && options.control?.failPuts === true) throw providerError(500);
       const key = String(command.input.Key ?? "");
       const stored = objects.get(key);
       if (name === "HeadObjectCommand") {
@@ -190,7 +191,8 @@ const builder = (results: () => unknown[]) => {
 function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: number } = {}) {
   const text = options.text ?? SEEDED;
   const bytes = new TextEncoder().encode(text);
-  const storage = fakeStorage();
+  const control = { failPuts: false };
+  const storage = fakeStorage({}, { control });
   const storageKey = newRevisionStorageKey();
   storage.objects.set(storageKey, bytes);
   const sha256 = digestOf(bytes);
@@ -327,7 +329,7 @@ function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: num
     const draft = drafts.get(DOCUMENT_ID);
     return draft ? (draft.state as { text: string }).text : null;
   };
-  return { artifact, revisions, drafts, operations, documents, database, storage, draftText };
+  return { artifact, revisions, drafts, operations, documents, database, storage, control, draftText };
 }
 
 type World = ReturnType<typeof routeWorld>;
@@ -449,7 +451,16 @@ test("a client that omits expectedSeq on a draftless artifact still gets the who
   const response = await save(world, { text: "# Rewritten whole", expectedRevisionId: world.artifact.revisionId });
   assert.equal(response.status, 200);
   const body = (await response.json()) as Record<string, unknown>;
-  assert.deepEqual(Object.keys(body).sort(), ["artifactId", "revisionId", "revisionNumber", "sha256", "sizeBytes"]);
+  assert.deepEqual(Object.keys(body).sort(), [
+    "artifactId",
+    "publish",
+    "publishFailure",
+    "revisionId",
+    "revisionNumber",
+    "sha256",
+    "sizeBytes",
+  ]);
+  assert.equal(body.publish, "published", "the whole-revision path is a published write");
   assert.notEqual(body.revisionId, world.artifact.revisionId, "the save creates a whole new revision");
   assert.equal(body.revisionNumber, 2);
   assert.equal(typeof body.sizeBytes, "number");
@@ -684,4 +695,60 @@ test("the restore refusals keep their codes, statuses and write nothing", async 
   assert.equal(world.drafts.size, 0, "a refused restore opens no draft");
   assert.equal(world.storage.objects.size, 1, "a refused restore writes no object");
   assert.equal(world.artifact.revisionId, seeded.id, "a refused restore leaves the published pointer alone");
+});
+
+test("a markdown save whose snapshot write fails reports the stored draft and a retry with the same requestId publishes it", async () => {
+  const world = routeWorld({ snapshotAgeMs: FREEZE_INTERVAL_MS + 60_000 });
+  const edited = `${SEEDED}\n\nline`;
+  world.control.failPuts = true;
+  const failed = await save(world, { text: edited, expectedSeq: 0, requestId: "edit-00000001" });
+  assert.equal(failed.status, 200, "the draft was stored, so the save is not an error");
+  const body = (await failed.json()) as Record<string, unknown>;
+  assert.deepEqual(
+    [body.seq, body.publishedSeq, body.publish, body.publishFailure],
+    [1, 0, "failed", "storage_request_failed"],
+    "the confirmed sequence and the failed publish are both reported",
+  );
+  assert.equal(body.revisionId, world.artifact.revisionId, "the previous published revision stays published");
+  assert.equal(world.operations.length, 1);
+  assert.equal(world.revisions.length, 1, "no revision describes the failed publish");
+  world.control.failPuts = false;
+  const retried = await save(world, { text: edited, expectedSeq: 0, requestId: "edit-00000001" });
+  assert.equal(retried.status, 200, "the same identity is answered instead of a conflict");
+  const again = (await retried.json()) as Record<string, unknown>;
+  assert.deepEqual(
+    [again.seq, again.publishedSeq, again.publish],
+    [1, 1, "published"],
+    "the retry publishes the stored draft",
+  );
+  assert.equal(world.operations.length, 1, "the retry appends no second operation");
+  assert.equal(world.revisions.length, 2, "the retry lands the snapshot");
+  assert.equal(world.draftText(), edited, "the stored text is unchanged");
+});
+
+test("a markdown save with an invalid requestId is refused and writes nothing", async () => {
+  const world = routeWorld();
+  const response = await save(world, { text: "# Nope", expectedSeq: 0, requestId: "bad id" });
+  assert.deepEqual([response.status, await response.json()], [400, { error: "request_id_invalid" }]);
+  assert.equal(world.operations.length, 0);
+  assert.equal(world.drafts.size, 0);
+});
+
+test("a markdown replay after another writer changed the same text is still answered as a replay", async () => {
+  const world = routeWorld();
+  const mine = SEEDED.replace("target text", "mine");
+  const theirs = SEEDED.replace("target text", "theirs");
+  assert.equal((await save(world, { text: mine, expectedSeq: 0, requestId: "edit-00000001" })).status, 200);
+  assert.equal((await save(world, { text: theirs, expectedSeq: 1 })).status, 200, "another writer edits the same text");
+  const replay = await save(world, { text: mine, expectedSeq: 1, requestId: "edit-00000001" });
+  assert.equal(replay.status, 200, "the stored payload is recognised although the head moved");
+  const body = (await replay.json()) as Record<string, unknown>;
+  assert.deepEqual([body.seq, body.headSeq], [1, 2], "the replay reports its own sequence and the newer head");
+  assert.equal(world.draftText(), theirs, "the other writer's text is kept");
+  assert.equal(world.operations.length, 2, "the replay appends no operation");
+  const altered = await save(world, { text: "# Altered", expectedSeq: 2, requestId: "edit-00000001" });
+  assert.equal(altered.status, 409, "a different payload under the same identity still refuses");
+  assert.equal(((await altered.json()) as Record<string, unknown>).reason, "request_payload_mismatch");
+  assert.equal(world.draftText(), theirs);
+  assert.equal(world.operations.length, 2);
 });

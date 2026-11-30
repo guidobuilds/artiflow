@@ -288,6 +288,8 @@ test("the read reports the draft sequence and the digest of the stored artboard"
     htmlDigest: sceneArtboardDigest(HTML),
     opId: null,
     opApplied: null,
+    publishedSeq: 0,
+    publish: "published",
   });
   assert.equal(target.operations.length, 0, "a read appends no operation");
 });
@@ -310,6 +312,8 @@ test("a typed patch writes the artboard, advances the sequence and answers the n
   const body = await json(response);
   assert.equal(body.seq, 1);
   assert.equal(body.applied, 1);
+  assert.equal(typeof body.publishedSeq, "number", "the write reports the published sequence");
+  assert.ok(["published", "pending", "failed"].includes(String(body.publish)), "the write reports the publish state");
   assert.match(String(target.draftHtml()), /<p class="lead" style="color: #ff0000">Text<\/p>/);
   assert.equal(body.htmlDigest, sceneArtboardDigest(String(target.draftHtml())));
   assert.equal(target.operations.length, 1);

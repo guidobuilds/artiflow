@@ -156,6 +156,8 @@ export type McpDocumentApplyInput = {
   idempotencyKey: string;
   ops: DocumentOperation[];
 };
+export type McpPublishState = "published" | "pending" | "failed";
+
 export type McpDocumentApplied = {
   artifactId: string;
   seq: number;
@@ -163,6 +165,9 @@ export type McpDocumentApplied = {
   replayed: boolean;
   published: boolean;
   revisionId: string | null;
+  publishedSeq: number;
+  publish: McpPublishState;
+  publishFailure: string | null;
 };
 export type McpDocumentPublished = {
   artifactId: string;
@@ -188,6 +193,9 @@ export type McpSceneApplied = {
   replayed: boolean;
   published: boolean;
   revisionId: string | null;
+  publishedSeq: number;
+  publish: McpPublishState;
+  publishFailure: string | null;
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
 };
