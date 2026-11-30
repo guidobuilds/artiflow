@@ -35,9 +35,7 @@ import {
   SCENE_MAX_FRAME_COMPONENTS,
   artboardOverridesRefusal,
   baseOverridesOf,
-  overridesRefusal,
   setFrameOverrides,
-  type SceneFrameOverrides,
 } from "./scene-overrides.ts";
 
 export type SceneOperationRefusalReason =
@@ -88,7 +86,7 @@ export type SceneFramePatch = {
   source?: ArtboardSource | null;
   page?: string | null;
   locked?: boolean;
-  overrides?: SceneFrameOverrides | SceneArtboardOverrides | null;
+  overrides?: SceneArtboardOverrides | null;
   delivery?: DeliveryStatus | null;
   isInteractive?: boolean;
 } & { readonly [property: string]: unknown };
@@ -349,7 +347,7 @@ function updateFrame(draft: SceneAnyDocument, raw: Record<string, unknown>): Ste
     const overrides =
       artboard !== null
         ? artboardOverridesRefusal(props.overrides, "props.overrides")
-        : overridesRefusal(props.overrides, "props.overrides");
+        : artboardOverridesRefusal(props.overrides, "props.overrides");
     if (overrides !== null) return stepRefusal(overrides.reason, { ...overrides.detail, path: overrides.path });
   }
   if ("delivery" in props && props.delivery !== null && !isDeliveryStatus(props.delivery))
@@ -366,7 +364,7 @@ function updateFrame(draft: SceneAnyDocument, raw: Record<string, unknown>): Ste
   }
   if ("overrides" in props) {
     if (props.overrides === null) delete frame.overrides;
-    else frame.overrides = props.overrides as SceneFrameOverrides;
+    else frame.overrides = props.overrides as SceneArtboardOverrides;
   }
   if ("page" in props) {
     if (props.page === null) delete frame.page;
@@ -646,7 +644,7 @@ function applyComponent(draft: SceneAnyDocument, raw: Record<string, unknown>, o
     return { ok: true, touched: [] };
   }
   if (frameSourceOf(frame) === null) return stepRefusal("invalid_source", { property: "source", id: frame.id });
-  const base = baseOverridesOf(frame as SceneFrame);
+  const base = options.htmlDigest === undefined ? null : baseOverridesOf(frame as SceneFrame, options.htmlDigest);
   if (base === null) return stepRefusal("invalid_source", { property: "source", id: frame.id });
   if ((base.componentIds ?? []).includes(componentId)) return { ok: true, touched: [] };
   if ((base.componentIds ?? []).length >= SCENE_MAX_FRAME_COMPONENTS)

@@ -2,7 +2,6 @@ import { designSystemRefusal, type DesignSystem } from "./design-system.ts";
 import {
   artboardOverridesRefusal,
   SCENE_HTML_DIGEST_PATTERN,
-  type SceneFrameOverrides,
   type SceneOverride,
   type SceneVariantId,
 } from "./scene-overrides.ts";
@@ -111,7 +110,7 @@ export type SceneFrame = {
   source?: ArtboardSource;
   page?: string;
   locked?: boolean;
-  overrides?: SceneFrameOverrides;
+  overrides?: SceneArtboardOverrides;
   delivery?: DeliveryStatus;
 } & SceneUnknowns;
 

@@ -25,10 +25,17 @@ import {
   SCENE_OVERRIDE_STYLE_KEYS,
   baseOverridesOf,
   setFrameOverrides,
-  type SceneFrameOverrides,
   type SceneOverride,
+  type SceneHtmlDigest,
 } from "./scene-overrides.ts";
-import type { Scene, SceneAnyFrame, SceneFrame, SceneRefusal, SceneRefusalDetail } from "./scene.ts";
+import type {
+  Scene,
+  SceneAnyFrame,
+  SceneArtboardOverrides,
+  SceneFrame,
+  SceneRefusal,
+  SceneRefusalDetail,
+} from "./scene.ts";
 
 export const DESIGN_MAX_TOKENS = 60;
 export const DESIGN_MAX_COMPONENTS = 24;
@@ -467,14 +474,17 @@ export const updateDesignComponent = (
   });
 };
 
-export const removeDesignComponent = (scene: Scene, id: string): Scene => {
+export const removeDesignComponent = (scene: Scene, id: string, htmlDigest?: SceneHtmlDigest): Scene => {
   const system = systemOf(scene);
   if (!system.components.some((entry) => entry.id === id)) return scene;
   const cleared = withSystem(scene, {
     ...system,
     components: system.components.filter((entry) => entry.id !== id),
   });
-  return cleared.frames.reduce((next, frame) => removeDesignComponentFromFrame(next, frame.id, id), cleared);
+  return cleared.frames.reduce(
+    (next, frame) => removeDesignComponentFromFrame(next, frame.id, id),
+    cleared,
+  );
 };
 
 export const componentFromFrame = (scene: Scene, frameId: string, id: string, name: string): DesignComponent | null => {
@@ -490,11 +500,16 @@ export const componentFromFrame = (scene: Scene, frameId: string, id: string, na
   return { id, name, entries };
 };
 
-export const applyDesignComponent = (scene: Scene, frameId: string, componentId: string): Scene => {
+export const applyDesignComponent = (
+  scene: Scene,
+  frameId: string,
+  componentId: string,
+  htmlDigest?: SceneHtmlDigest,
+): Scene => {
   if (!designComponentsOf(scene.system).some((component) => component.id === componentId)) return scene;
   const frame = scene.frames.find((entry) => entry.id === frameId);
   if (frame === undefined) return scene;
-  const base = baseOverridesOf(frame);
+  const base = baseOverridesOf(frame, htmlDigest);
   if (base === null) return scene;
   if ((base.componentIds ?? []).includes(componentId)) return scene;
   if ((base.componentIds ?? []).length >= SCENE_MAX_FRAME_COMPONENTS) return scene;
@@ -506,7 +521,7 @@ export const removeDesignComponentFromFrame = (scene: Scene, frameId: string, co
   if (frame === undefined || frame.overrides === undefined) return scene;
   const componentIds = frame.overrides.componentIds ?? [];
   if (!componentIds.includes(componentId)) return scene;
-  const remaining: SceneFrameOverrides = { ...frame.overrides };
+  const remaining: SceneArtboardOverrides = { ...frame.overrides };
   const next = componentIds.filter((id) => id !== componentId);
   if (next.length === 0) delete remaining.componentIds;
   else remaining.componentIds = next;
