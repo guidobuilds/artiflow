@@ -527,8 +527,9 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
   const rawHtmlOf = (element, limit) => {
     try {
       const raw = element && typeof element.innerHTML === "string" ? element.innerHTML : "";
-      return raw.length > limit ? raw.slice(0, limit) : raw;
-    } catch (error) { return ""; }
+      const bytes = typeof TextEncoder === "function" ? new TextEncoder().encode(raw).length : raw.length;
+      return bytes > limit ? { html: "", omitted: true } : { html: raw, omitted: false };
+    } catch (error) { return { html: "", omitted: true }; }
   };
   const rawTextOf = (element, limit) => {
     const raw = element && typeof element.textContent === "string" ? element.textContent : "";
@@ -593,6 +594,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
         href: "",
         text: "",
         html: "",
+        htmlOmitted: false,
         range: { start: 0, end: 0 },
       };
     }
@@ -613,6 +615,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     else if (tag === "h2") block = "h2";
     else if (tag === "h3") block = "h3";
     else if (tag === "p") block = "p";
+    const inner = rawHtmlOf(element, TEXT_MAX_HTML);
     const readColor = colorOf(commandValue(TEXT_COMMANDS.color));
     const readHref = hrefOf(commandValue(TEXT_COMMANDS.link));
     return {
@@ -626,7 +629,8 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       color: readColor !== null ? readColor : remembered.color !== null ? remembered.color : TEXT_DEFAULT_COLOR,
       href: readHref !== null && readHref !== "" ? readHref : remembered.href !== null ? remembered.href : "",
       text: text,
-      html: rawHtmlOf(element, TEXT_MAX_HTML),
+      html: inner.html,
+      htmlOmitted: inner.omitted,
       range: { start: 0, end: text.length },
     };
   };

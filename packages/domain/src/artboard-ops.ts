@@ -8,11 +8,13 @@ import {
 import {
   artboardOpsFailureOf,
   byteLength,
+  CONTENT_ATTRIBUTE_NAME,
+  CONTENT_MAX_ATTRIBUTES,
+  CONTENT_URL_ATTRIBUTE_NAMES,
+  FORBIDDEN_CONTENT_TAGS,
   FORBIDDEN_STYLE,
-  FORBIDDEN_URL,
-  CONTENT_ATTRIBUTES,
-  CONTENT_TAGS,
   GUARDED_PARENTS,
+  isSafeContentUrl,
   LOCKED_TAGS,
   rejection,
   type ArtboardOp,
@@ -77,27 +79,39 @@ const applyPatch = (
   return { source: next, rejection: null };
 };
 
-const contentFailureOf = (html: string): boolean => {
-  const document = parseArtboardDocument(html);
-  for (const item of document.items) {
-    if (item.kind === "markup") return true;
-    if (item.kind === "element" && contentElementFailureOf(item)) return true;
+type ContentRefusal = "forbidden-markup" | "invalid-html" | null;
+
+const contentElementRefusalOf = (element: ArtboardElement): ContentRefusal => {
+  if (FORBIDDEN_CONTENT_TAGS.has(element.tag)) return "forbidden-markup";
+  if (element.attributes.length > CONTENT_MAX_ATTRIBUTES) return "invalid-html";
+  for (const attribute of element.attributes) {
+    if (!CONTENT_ATTRIBUTE_NAME.test(attribute.rawName)) return "forbidden-markup";
+    if (attribute.name.startsWith("on")) return "forbidden-markup";
+    if (CONTENT_URL_ATTRIBUTE_NAMES.has(attribute.name) && !isSafeContentUrl(attribute.value)) return "forbidden-markup";
+    if (attribute.name === "style" && FORBIDDEN_STYLE.test(attribute.value)) return "forbidden-markup";
   }
-  return false;
+  if (!element.selfClosing && element.closeStart === null) return "invalid-html";
+  for (const child of element.children) {
+    if (child.kind === "markup") return "invalid-html";
+    if (child.kind === "element") {
+      const refusal = contentElementRefusalOf(child);
+      if (refusal !== null) return refusal;
+    }
+  }
+  return null;
 };
 
-const contentElementFailureOf = (element: ArtboardElement): boolean => {
-  if (!CONTENT_TAGS.has(element.tag)) return true;
-  for (const attribute of element.attributes) {
-    if (!CONTENT_ATTRIBUTES.has(attribute.name)) return true;
-    if (attribute.name === "href" && FORBIDDEN_URL.test(attribute.value)) return true;
-    if (attribute.name === "style" && FORBIDDEN_STYLE.test(attribute.value)) return true;
+const contentRefusalOf = (html: string): ContentRefusal => {
+  if (html.trim() === "") return null;
+  const document = parseArtboardDocument(html);
+  for (const item of document.items) {
+    if (item.kind === "markup") return "invalid-html";
+    if (item.kind === "element") {
+      const refusal = contentElementRefusalOf(item);
+      if (refusal !== null) return refusal;
+    }
   }
-  for (const child of element.children) {
-    if (child.kind === "markup") return true;
-    if (child.kind === "element" && contentElementFailureOf(child)) return true;
-  }
-  return false;
+  return null;
 };
 
 const applyContent = (
@@ -109,8 +123,8 @@ const applyContent = (
   const element = document.byPath.get(op.nodeId) ?? null;
   if (element === null) return { source, rejection: rejection(index, "content", op.nodeId, "missing-node") };
   if (element.selfClosing) return { source, rejection: rejection(index, "content", op.nodeId, "invalid-value") };
-  if (contentFailureOf(op.html))
-    return { source, rejection: rejection(index, "content", op.nodeId, "forbidden-markup") };
+  const refusal = contentRefusalOf(op.html);
+  if (refusal !== null) return { source, rejection: rejection(index, "content", op.nodeId, refusal) };
   const next = splice(source, innerStart(element), innerEnd(element, source.length), op.html);
   return { source: next, rejection: null };
 };

@@ -627,6 +627,7 @@ const STATE_KEYS = new Set([
   "href",
   "text",
   "html",
+  "htmlOmitted",
   "range",
 ]);
 
@@ -664,6 +665,7 @@ export const interiorTextStateIsValid = (value: unknown): boolean => {
   if (interiorTextHrefOf(value.href) !== value.href) return false;
   if (!isString(value.text) || value.text.length > INTERIOR_TEXT_MAX_TEXT) return false;
   if (!isString(value.html) || value.html.length > INTERIOR_TEXT_MAX_HTML) return false;
+  if (typeof value.htmlOmitted !== "boolean") return false;
   return validTextRange(value.range, value.text.length);
 };
 

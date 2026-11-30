@@ -86,20 +86,55 @@ test("a content operation replaces the inner HTML the text editor produced", () 
   assert.match(write.html, /<p class="lead"><strong>Hello<\/strong> <a href="#">there<\/a><\/p>/);
 });
 
-test("content operations refuse markup the text surface cannot produce", () => {
+test("content operations accept the markup the document already holds", () => {
+  for (const inner of [
+    'Hello <strong class="brand">world</strong>',
+    '<span id="lead" data-role="x">text</span>',
+    '<img src="/a.png" alt="">caption',
+    '<a href="#section">go</a>',
+    '<p style="color: red">x</p><ul><li>a</li><li>b</li></ul>',
+    "<br>",
+  ]) {
+    const write = apply([{ kind: "content", nodeId: paragraph, html: inner }]);
+    assert.equal(write.rejection, null, inner);
+    assert.ok(write.html.includes(inner), inner);
+  }
+});
+
+test("content operations refuse active markup and an unbalanced payload", () => {
   for (const inner of [
     "<script>alert(1)</script>",
     '<span onclick="alert(1)">x</span>',
     '<a href="javascript:alert(1)">x</a>',
+    '<a href="data:text/html,x">x</a>',
     '<span style="background:url(http://example.test/x)">x</span>',
     "<iframe srcdoc=x></iframe>",
-    "<!-- comment -->",
-    '<img src="x">',
+    "<style>p{color:red}</style>",
   ]) {
     const write = apply([{ kind: "content", nodeId: paragraph, html: inner }]);
     assert.equal(write.rejection?.reason, "forbidden-markup", inner);
     assert.equal(write.html, html, inner);
   }
+  for (const inner of ["<strong>cut", "<!-- comment -->"]) {
+    const unbalanced = apply([{ kind: "content", nodeId: paragraph, html: inner }]);
+    assert.equal(unbalanced.rejection?.reason, "invalid-html", inner);
+    assert.equal(unbalanced.html, html, inner);
+  }
+});
+
+test("a batch refuses a path-addressed operation after a structural one", () => {
+  const write = apply([
+    { kind: "remove", nodeId: heading },
+    { kind: "patch", nodeId: paragraph, ops: [{ kind: "inline-style", name: "color", value: "#123456" }] },
+  ]);
+  assert.equal(write.rejection?.reason, "structural-order");
+  assert.equal(write.rejection?.index, 1);
+  assert.equal(write.html, html, "the batch is refused whole");
+  const structuralLast = apply([
+    { kind: "patch", nodeId: paragraph, ops: [{ kind: "inline-style", name: "color", value: "#123456" }] },
+    { kind: "remove", nodeId: heading },
+  ]);
+  assert.equal(structuralLast.rejection, null, "a structural operation may close the batch");
 });
 
 test("content operations refuse a payload over the byte budget", () => {
@@ -209,8 +244,8 @@ test("the byte limit is enforced on the result of all the operations", () => {
 
 test("several operations apply in order against the document each step produced", () => {
   const write = apply([
-    { kind: "insert", anchorId: paragraph, position: "after", piece: "text" },
     { kind: "patch", nodeId: paragraph, ops: [{ kind: "inline-style", name: "color", value: "#123456" }] },
+    { kind: "insert", anchorId: paragraph, position: "after", piece: "text" },
   ]);
   assert.equal(write.rejection, null);
   assert.equal(write.applied, 2);

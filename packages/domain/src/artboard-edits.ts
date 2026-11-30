@@ -16,41 +16,54 @@ export const ARTBOARD_OP_CONTENT_MAX_BYTES = 16 * 1024;
 
 export const ARTBOARD_OP_MAX_OPS = 24;
 
-export const ARTBOARD_CONTENT_TAGS: readonly string[] = [
-  "a",
-  "b",
-  "blockquote",
-  "br",
-  "code",
-  "del",
-  "div",
-  "em",
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "i",
-  "li",
-  "mark",
-  "ol",
-  "p",
-  "s",
-  "small",
-  "span",
-  "strike",
-  "strong",
-  "sub",
-  "sup",
-  "u",
-  "ul",
+export const ARTBOARD_CONTENT_FORBIDDEN_TAGS: readonly string[] = [
+  "applet",
+  "base",
+  "embed",
+  "form",
+  "frame",
+  "frameset",
+  "iframe",
+  "input",
+  "link",
+  "math",
+  "meta",
+  "noscript",
+  "object",
+  "option",
+  "optgroup",
+  "script",
+  "select",
+  "style",
+  "svg",
+  "template",
+  "textarea",
 ];
 
-export const ARTBOARD_CONTENT_ATTRIBUTES: readonly string[] = ["style", "href", "target", "rel"];
+export const CONTENT_ATTRIBUTE_NAME = /^[A-Za-z_:][-\w:.]*$/;
 
-export const CONTENT_TAGS: ReadonlySet<string> = new Set(ARTBOARD_CONTENT_TAGS);
-export const CONTENT_ATTRIBUTES: ReadonlySet<string> = new Set(ARTBOARD_CONTENT_ATTRIBUTES);
+export const CONTENT_MAX_ATTRIBUTES = 32;
+
+export const CONTENT_URL_ATTRIBUTES: readonly string[] = [
+  "href",
+  "src",
+  "srcset",
+  "action",
+  "formaction",
+  "poster",
+  "cite",
+  "background",
+];
+
+export const isSafeContentUrl = (value: string): boolean => {
+  const trimmed = value.trim();
+  if (trimmed === "" || trimmed.startsWith("#") || trimmed.startsWith("/") || trimmed.startsWith("./") || trimmed.startsWith("../")) return true;
+  if (/^https?:/i.test(trimmed) || /^mailto:/i.test(trimmed) || /^tel:/i.test(trimmed)) return true;
+  return !/^[a-z][a-z0-9+.-]*:/i.test(trimmed);
+};
+
+export const FORBIDDEN_CONTENT_TAGS: ReadonlySet<string> = new Set(ARTBOARD_CONTENT_FORBIDDEN_TAGS);
+export const CONTENT_URL_ATTRIBUTE_NAMES: ReadonlySet<string> = new Set(CONTENT_URL_ATTRIBUTES);
 export const EDITABLE_TAGS: ReadonlySet<string> = new Set<string>(INTERIOR_TEXT_EDITABLE_TAGS);
 export const GUARDED_PARENTS: ReadonlySet<string> = new Set<string>(INTERIOR_GUARDED_PARENT_TAGS);
 export const LOCKED_TAGS: ReadonlySet<string> = new Set(["html", "head", "body"]);
@@ -75,6 +88,8 @@ export const ARTBOARD_OP_FAILURES = [
   "invalid-value",
   "missing-node",
   "forbidden-markup",
+  "invalid-html",
+  "structural-order",
   "guarded",
   "invalid-index",
   "cycle",
@@ -165,12 +180,19 @@ export const artboardOpFailureOf = (op: unknown, index: number): ArtboardOpRejec
   }
 };
 
+export const ARTBOARD_STRUCTURAL_OPS: readonly string[] = ["insert", "duplicate", "remove", "move"];
+
 export const artboardOpsFailureOf = (ops: unknown): ArtboardOpRejection | null => {
   if (!Array.isArray(ops) || ops.length === 0) return rejection(0, "unknown", null, "unknown-op");
   if (ops.length > ARTBOARD_OP_MAX_OPS) return rejection(0, "unknown", null, "too-large");
+  let structural = false;
   for (let index = 0; index < ops.length; index += 1) {
     const failure = artboardOpFailureOf(ops[index], index);
     if (failure !== null) return failure;
+    const kind = (ops[index] as { kind: string }).kind;
+    const isStructural = ARTBOARD_STRUCTURAL_OPS.includes(kind);
+    if (structural) return rejection(index, kind, null, "structural-order");
+    if (isStructural) structural = true;
   }
   return null;
 };

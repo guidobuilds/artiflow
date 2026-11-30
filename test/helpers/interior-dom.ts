@@ -113,6 +113,7 @@ export class FakeElement {
   readonly listeners = new Map<string, ((event: unknown) => void)[]>();
   #focused = false;
   blurred = false;
+  innerHTML = "";
   parentElement: FakeElement | null = null;
   #ownText: string;
 
