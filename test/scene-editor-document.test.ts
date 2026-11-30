@@ -7,11 +7,14 @@ import {
   readEditorScene,
   validateScene,
   validateSceneV2,
+  type Scene,
   type SceneFrame,
   type SceneV2,
   type SceneV2Frame,
 } from "@artiflow/domain/scene";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
+import { applySceneOperations, diffSceneOperations } from "@artiflow/domain/scene-operations";
+import { canonicalScene } from "@artiflow/domain/scene";
 
 import { editorSceneOf, editorTargetOf } from "../apps/api/src/viewer/editor-scene.ts";
 import { canvasEditorSource } from "./helpers/canvas-source.ts";
@@ -110,4 +113,84 @@ test("the canvas page reads and checks its own scenes with the editor reader", (
   assert.equal(page.includes("validateScene("), false, "the persisted v1 reader cannot judge an editor scene");
   assert.match(page, /readEditorScene\(next\)/);
   assert.match(api, /readEditorScene\(body\.scene\)/);
+});
+
+test("a frame that is not an object is handed to the validator instead of breaking the projector", () => {
+  const source = stored();
+  const target = editorTargetOf(
+    { formatVersion: 1, pages: [{ id: "page-1", name: "Page" }], frames: [null] } as unknown as Scene,
+    source,
+  );
+  assert.deepEqual((target as unknown as { frames: unknown[] }).frames, [null], "the projector leaves the frame alone");
+  const checked = validateSceneV2(target);
+  assert.equal(checked.ok, false, "the validator is the one that judges it");
+  if (checked.ok) return;
+  assert.deepEqual([checked.reason, checked.path], ["malformed_scene", "frames[0]"]);
+  const scalar = editorTargetOf(
+    { formatVersion: 1, pages: [{ id: "page-1", name: "Page" }], frames: ["nope"] } as unknown as Scene,
+    source,
+  );
+  const refused = validateSceneV2(scalar);
+  assert.equal(refused.ok, false);
+  if (refused.ok) return;
+  assert.deepEqual([refused.reason, refused.path], ["malformed_scene", "frames[0]"]);
+});
+
+const artboardWith = (extra: Record<string, unknown>): SceneV2 => {
+  const checked = validateSceneV2({
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page" }],
+    frames: [
+      {
+        id: "html-a",
+        name: "Home",
+        x: 0,
+        y: 0,
+        w: 390,
+        h: 640,
+        html: HTML,
+        mode: "fluid",
+        page: "page-1",
+        overrides: { htmlDigest: DIGEST, entries: [] },
+        ...extra,
+      },
+    ],
+  });
+  assert.equal(checked.ok, true, checked.ok ? "" : `${checked.reason} ${checked.path}`);
+  return checked.value;
+};
+
+test("a move keeps isInteractive and every field the change does not touch", () => {
+  const source = artboardWith({ isInteractive: true, locked: false, delivery: "approved", future: { tag: "keep" } });
+  const read = readEditorScene(editorSceneOf(source, DESIGN));
+  assert.equal(read.ok, true, read.ok ? "" : `${read.reason} ${read.path}`);
+  const projected = read.value.frames[0] as SceneFrame & Record<string, unknown>;
+  assert.deepEqual(
+    [projected.isInteractive, projected.locked, projected.delivery, projected.page],
+    [true, false, "approved", "page-1"],
+    "the projection carries the flags the editor must not drop",
+  );
+  assert.deepEqual(projected.future, { tag: "keep" }, "a field this version does not know survives too");
+  const moved = { ...read.value, frames: [{ ...projected, x: 64 }] };
+  const target = editorTargetOf(moved as unknown as Scene, source);
+  const checked = validateSceneV2(target);
+  assert.equal(checked.ok, true, checked.ok ? "" : `${checked.reason} ${checked.path}`);
+  const frame = checked.value.frames[0] as SceneV2Frame & Record<string, unknown>;
+  assert.deepEqual(
+    [frame.isInteractive, frame.locked, frame.delivery, frame.page, frame.x],
+    [true, false, "approved", "page-1", 64],
+    "the move keeps them",
+  );
+  assert.deepEqual(frame.future, { tag: "keep" });
+  assert.equal((frame.overrides as { htmlDigest?: string }).htmlDigest, DIGEST);
+  const operations = diffSceneOperations(source as never, checked.value as never);
+  assert.deepEqual(
+    operations.map((op: { op: string }) => op.op),
+    ["update_frame"],
+    "a move is a move, never a whole-scene replacement",
+  );
+  const replay = applySceneOperations(source, operations);
+  assert.equal(replay.ok, true);
+  if (!replay.ok) return;
+  assert.equal(canonicalScene(replay.value.scene), canonicalScene(checked.value), "the operations reproduce the move");
 });

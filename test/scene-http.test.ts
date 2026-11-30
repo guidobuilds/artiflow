@@ -1072,3 +1072,67 @@ test("an exact replay after another writer changed the same field is still answe
   assert.deepEqual(world.draftScene(), others, "the refused payload changes nothing");
   assert.equal(world.operations.length, 2);
 });
+
+test("a frame that is not an object in a PUT is refused as a validation error and writes nothing", async () => {
+  const world = routeWorld({ draft: { seq: 2, scene: PUBLISHED } });
+  for (const broken of [null, "nope", 7]) {
+    const response = await save(world, {
+      scene: { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [broken] },
+      expectedSeq: 2,
+    });
+    assert.equal(response.status, 409, "an invalid frame is a refusal, never a server error");
+    assert.deepEqual(await bodyOf(response), {
+      error: "operation_rejected",
+      kind: "validation",
+      reason: "malformed_scene",
+      path: "frames[0]",
+    });
+    assert.equal(world.drafts.get(CANVAS_ID)?.seq, 2, "the draft sequence did not move");
+    assert.deepEqual(world.draftScene(), PUBLISHED, "the stored scene is untouched");
+    assert.equal(world.operations.length, 0, "no operation row was appended");
+  }
+});
+
+test("a move through the route keeps isInteractive and the untouched fields, and appends a move", async () => {
+  const draftScene = {
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "a1",
+        name: "Home",
+        x: 40,
+        y: 20,
+        w: 390,
+        h: 640,
+        html: "<!doctype html><html><body><h1>Home</h1></body></html>",
+        mode: "fluid",
+        page: "page-1",
+        locked: false,
+        isInteractive: true,
+        delivery: "approved",
+      },
+    ],
+  } as unknown as Scene;
+  const world = routeWorld({ draft: { seq: 3, scene: draftScene } });
+  const readBody = await bodyOf(await read(world));
+  const scene = readBody.scene as Scene;
+  const projected = scene.frames[0] as unknown as Record<string, unknown>;
+  const moved = { ...scene, frames: scene.frames.map((frame) => ({ ...frame, x: (frame as { x: number }).x + 16 })) };
+  const response = await save(world, { scene: moved, expectedSeq: 3 });
+  assert.equal(response.status, 200);
+  const saved = await bodyOf(response);
+  assert.equal(saved.applied, 1);
+  const stored = world.draftScene() as unknown as { frames: Record<string, unknown>[] };
+  assert.equal(projected.isInteractive, true, "the projection already carries the flag");
+  assert.deepEqual(
+    [stored.frames[0]?.isInteractive, stored.frames[0]?.delivery, stored.frames[0]?.x, stored.frames[0]?.mode],
+    [true, "approved", 56, "fluid"],
+    "the stored artboard keeps what the move did not touch",
+  );
+  assert.deepEqual(
+    (world.operations[0]?.ops as { op: string }[]).map((op) => op.op),
+    ["update_frame"],
+    "the route persists a move, not a whole-scene replacement",
+  );
+});

@@ -12,6 +12,15 @@ import {
 import type { SceneFrameOverrides } from "@artiflow/domain/scene-overrides";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
+const REPLACED_FRAME_KEYS = ["html", "source", "overrides", "nodes", "mode"] as const;
+
+const carriedOf = (frame: Record<string, unknown>): Record<string, unknown> => {
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(frame))
+    if (!(REPLACED_FRAME_KEYS as readonly string[]).includes(key)) copy[key] = value;
+  return copy;
+};
+
 const overridesViewOf = (overrides: SceneArtboardOverrides, reference: string): SceneFrameOverrides => ({
   sourceRevisionId: reference,
   entries: overrides.entries,
@@ -22,17 +31,9 @@ const overridesViewOf = (overrides: SceneArtboardOverrides, reference: string): 
 const artboardViewOf = (frame: SceneArtboardFrame, artifactId: string): SceneFrame => {
   const reference = frame.overrides?.htmlDigest ?? sceneArtboardDigest(frame.html);
   return {
-    id: frame.id,
-    name: frame.name,
-    x: frame.x,
-    y: frame.y,
-    w: frame.w,
-    h: frame.h,
+    ...carriedOf(frame as unknown as Record<string, unknown>),
     nodes: [],
     source: { artifactId, revisionId: reference, mode: frame.mode },
-    ...(frame.page === undefined ? {} : { page: frame.page }),
-    ...(frame.locked === undefined ? {} : { locked: frame.locked }),
-    ...(frame.delivery === undefined ? {} : { delivery: frame.delivery }),
     ...(frame.overrides === undefined ? {} : { overrides: overridesViewOf(frame.overrides, reference) }),
   } as SceneFrame;
 };
@@ -52,6 +53,8 @@ export const editorSceneOf = (scene: Scene | SceneV2, artifactId: string): Scene
 };
 
 const targetFrameOf = (incoming: SceneFrame, stored: SceneV2 | undefined): SceneV2Frame => {
+  if (typeof incoming !== "object" || incoming === null || Array.isArray(incoming))
+    return incoming as unknown as SceneV2Frame;
   const html = frameHtmlOf(incoming);
   const prior = stored?.frames.find((frame) => frame.id === incoming.id);
   const priorHtml = prior === undefined ? null : frameHtmlOf(prior);
@@ -71,17 +74,9 @@ const targetFrameOf = (incoming: SceneFrame, stored: SceneV2 | undefined): Scene
           ...(incoming.overrides.componentIds === undefined ? {} : { componentIds: incoming.overrides.componentIds }),
         };
   return {
-    id: incoming.id,
-    name: incoming.name,
-    x: incoming.x,
-    y: incoming.y,
-    w: incoming.w,
-    h: incoming.h,
+    ...carriedOf(incoming as unknown as Record<string, unknown>),
     html: htmlValue,
     mode,
-    ...(incoming.page === undefined ? {} : { page: incoming.page }),
-    ...(incoming.locked === undefined ? {} : { locked: incoming.locked }),
-    ...(incoming.delivery === undefined ? {} : { delivery: incoming.delivery }),
     ...(overrides === undefined ? {} : { overrides }),
   } as SceneV2Frame;
 };
