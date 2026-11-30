@@ -418,7 +418,11 @@ test("the same operation replayed with the old digest is refused, so a duplicate
   assert.equal((await json(replay)).error, "concurrent_edit", "the sequence already moved");
   const replayAfterSeq = await write(target, { ...request, expectedSeq: 1 });
   assert.equal(replayAfterSeq.status, 409);
-  assert.equal((await json(replayAfterSeq)).error, "stale_artboard", "the digest already moved: it is not applied twice");
+  assert.equal(
+    (await json(replayAfterSeq)).error,
+    "stale_artboard",
+    "the digest already moved: it is not applied twice",
+  );
   assert.equal(String(target.draftHtml()).match(/<p class="lead">Text<\/p>/g)?.length, 2, "applied once");
 });
 

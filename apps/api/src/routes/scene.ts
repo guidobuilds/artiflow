@@ -335,9 +335,12 @@ export function createSceneApp(options: EditingOptions) {
     if (noCurrent) return noCurrent;
     const notEditor = requireEditor(c, row);
     if (notEditor) return notEditor;
-    const body = (await c.req.json().catch(() => null)) as
-      | { ops?: unknown; htmlDigest?: unknown; expectedSeq?: unknown; opId?: unknown }
-      | null;
+    const body = (await c.req.json().catch(() => null)) as {
+      ops?: unknown;
+      htmlDigest?: unknown;
+      expectedSeq?: unknown;
+      opId?: unknown;
+    } | null;
     if (body === null || !Array.isArray(body.ops)) return c.json({ error: "ops_required" }, 400);
     if (typeof body.htmlDigest !== "string" || !SCENE_HTML_DIGEST_PATTERN.test(body.htmlDigest))
       return c.json({ error: "html_digest_invalid" }, 400);
@@ -352,9 +355,9 @@ export function createSceneApp(options: EditingOptions) {
           : null;
     if (opId === null) return c.json({ error: "op_id_invalid" }, 400);
     const invalid = artboardOpsFailureOf(body.ops);
-    if (invalid !== null)
-      return c.json({ error: "edit_invalid", reason: invalid.reason, index: invalid.index }, 400);
-    if (Buffer.byteLength(JSON.stringify(body.ops), "utf8") > cap) return c.json({ error: "too_large", maxBytes: cap }, 413);
+    if (invalid !== null) return c.json({ error: "edit_invalid", reason: invalid.reason, index: invalid.index }, 400);
+    if (Buffer.byteLength(JSON.stringify(body.ops), "utf8") > cap)
+      return c.json({ error: "too_large", maxBytes: cap }, 413);
     const opened = await openDraft({
       store,
       storage,
@@ -393,10 +396,7 @@ export function createSceneApp(options: EditingOptions) {
     if (expectedSeq !== current.seq)
       return c.json({ error: "concurrent_edit", currentSeq: current.seq, currentHtmlDigest: artboard.sha256 }, 409);
     if (body.htmlDigest !== artboard.sha256)
-      return c.json(
-        { error: "stale_artboard", currentSeq: current.seq, currentHtmlDigest: artboard.sha256 },
-        409,
-      );
+      return c.json({ error: "stale_artboard", currentSeq: current.seq, currentHtmlDigest: artboard.sha256 }, 409);
     const written = applyArtboardOps(artboard.html, body.ops as never, {
       maxBytes: SCENE_MAX_ARTBOARD_HTML_BYTES,
     });

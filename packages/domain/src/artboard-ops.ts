@@ -87,7 +87,8 @@ const contentElementRefusalOf = (element: ArtboardElement): ContentRefusal => {
   for (const attribute of element.attributes) {
     if (!CONTENT_ATTRIBUTE_NAME.test(attribute.rawName)) return "forbidden-markup";
     if (attribute.name.startsWith("on")) return "forbidden-markup";
-    if (CONTENT_URL_ATTRIBUTE_NAMES.has(attribute.name) && !isSafeContentUrl(attribute.value)) return "forbidden-markup";
+    if (CONTENT_URL_ATTRIBUTE_NAMES.has(attribute.name) && !isSafeContentUrl(attribute.value))
+      return "forbidden-markup";
     if (attribute.name === "style" && FORBIDDEN_STYLE.test(attribute.value)) return "forbidden-markup";
   }
   if (!element.selfClosing && element.closeStart === null) return "invalid-html";
@@ -141,16 +142,10 @@ const applyTag = (
     return { source, rejection: rejection(index, "tag", op.nodeId, "invalid-value") };
   const tag = op.tag.toLowerCase();
   if (tag === element.tag) return { source, rejection: null };
-  const closing = splice(
-    source,
-    element.closeStart + 2,
-    element.closeStart + 2 + element.rawName.length,
-    tag,
-  );
+  const closing = splice(source, element.closeStart + 2, element.closeStart + 2 + element.rawName.length, tag);
   const opening = splice(closing, element.openStart + 1, element.openStart + 1 + element.rawName.length, tag);
   return { source: opening, rejection: null };
 };
-
 
 const splitPieceMarkup = (kind: InteriorInsertKind): { readonly open: string; readonly close: string } => {
   const markup = interiorInsertMarkupOf(kind);
@@ -319,4 +314,3 @@ export function applyArtboardOps(
     return { ...original, rejection: rejection(0, "result", null, "too-large") };
   return { html: current, bytes, digest: artboardDigestOf(current), applied, rejection: null };
 }
-

@@ -1,8 +1,4 @@
-import {
-  interiorEditNodeIdIsValid,
-  interiorPatchFailureOf,
-  type InteriorPatchOp,
-} from "./interior-edit.ts";
+import { interiorEditNodeIdIsValid, interiorPatchFailureOf, type InteriorPatchOp } from "./interior-edit.ts";
 import {
   interiorInsertKindIsValid,
   interiorInsertPositionIsValid,
@@ -57,7 +53,14 @@ export const CONTENT_URL_ATTRIBUTES: readonly string[] = [
 
 export const isSafeContentUrl = (value: string): boolean => {
   const trimmed = value.trim();
-  if (trimmed === "" || trimmed.startsWith("#") || trimmed.startsWith("/") || trimmed.startsWith("./") || trimmed.startsWith("../")) return true;
+  if (
+    trimmed === "" ||
+    trimmed.startsWith("#") ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("./") ||
+    trimmed.startsWith("../")
+  )
+    return true;
   if (/^https?:/i.test(trimmed) || /^mailto:/i.test(trimmed) || /^tel:/i.test(trimmed)) return true;
   return !/^[a-z][a-z0-9+.-]*:/i.test(trimmed);
 };
@@ -121,7 +124,12 @@ export const byteLength = (text: string): number => encoder.encode(text).length;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-export const rejection = (index: number, kind: string, nodeId: string | null, reason: ArtboardOpFailure): ArtboardOpRejection => ({
+export const rejection = (
+  index: number,
+  kind: string,
+  nodeId: string | null,
+  reason: ArtboardOpFailure,
+): ArtboardOpRejection => ({
   index,
   kind,
   nodeId,
@@ -159,8 +167,7 @@ export const artboardOpFailureOf = (op: unknown, index: number): ArtboardOpRejec
     case "insert": {
       if (!interiorEditNodeIdIsValid(op.anchorId)) return rejection(index, "insert", null, "invalid-node");
       if (!interiorInsertKindIsValid(op.piece)) return rejection(index, "insert", op.anchorId, "invalid-value");
-      if (!interiorInsertPositionIsValid(op.position))
-        return rejection(index, "insert", op.anchorId, "invalid-value");
+      if (!interiorInsertPositionIsValid(op.position)) return rejection(index, "insert", op.anchorId, "invalid-value");
       return null;
     }
     case "duplicate":
@@ -170,8 +177,7 @@ export const artboardOpFailureOf = (op: unknown, index: number): ArtboardOpRejec
     }
     case "move": {
       if (!interiorEditNodeIdIsValid(op.nodeId)) return rejection(index, "move", null, "invalid-node");
-      if (!interiorEditNodeIdIsValid(op.parentId))
-        return rejection(index, "move", op.nodeId, "invalid-node");
+      if (!interiorEditNodeIdIsValid(op.parentId)) return rejection(index, "move", op.nodeId, "invalid-node");
       if (!interiorMoveIndexIsValid(op.index)) return rejection(index, "move", op.nodeId, "invalid-index");
       return null;
     }
@@ -196,4 +202,3 @@ export const artboardOpsFailureOf = (ops: unknown): ArtboardOpRejection | null =
   }
   return null;
 };
-

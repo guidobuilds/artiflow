@@ -74,7 +74,9 @@ const write = (
   });
 
 test("a confirmed write reports the sequence and the digest the server answered", async () => {
-  const outcome = await write([{ kind: "response", status: 200, body: { seq: 4, htmlDigest: MOVED, applied: 1, opId: OP_ID } }]);
+  const outcome = await write([
+    { kind: "response", status: 200, body: { seq: 4, htmlDigest: MOVED, applied: 1, opId: OP_ID } },
+  ]);
   assert.deepEqual(outcome, { status: "written", seq: 4, htmlDigest: MOVED, applied: 1 });
 });
 
@@ -152,10 +154,7 @@ test("a timeout whose receipt proves our batch landed is a write", async () => {
 
 test("a timeout whose receipt denies the batch is resent once with the same identity", async () => {
   const probe = transportOf(
-    [
-      { kind: "timeout" },
-      { kind: "response", status: 200, body: { seq: 4, htmlDigest: MOVED, applied: 1 } },
-    ],
+    [{ kind: "timeout" }, { kind: "response", status: 200, body: { seq: 4, htmlDigest: MOVED, applied: 1 } }],
     { seq: 2, htmlDigest: DIGEST, opApplied: false },
   );
   const outcome = await sendInteriorWrite({
@@ -172,10 +171,11 @@ test("a timeout whose receipt denies the batch is resent once with the same iden
 });
 
 test("a timeout with a changed digest that nobody can attribute is unconfirmed, never Saved", async () => {
-  const probe = transportOf(
-    [{ kind: "timeout" }, { kind: "timeout" }],
-    (_opId: string) => ({ seq: 8, htmlDigest: MOVED, opApplied: false }),
-  );
+  const probe = transportOf([{ kind: "timeout" }, { kind: "timeout" }], (_opId: string) => ({
+    seq: 8,
+    htmlDigest: MOVED,
+    opApplied: false,
+  }));
   const outcome = await sendInteriorWrite({
     transport: probe.transport,
     frameId: "f1",
@@ -228,10 +228,11 @@ test("retrying asks the receipt first and adopts a batch that landed", async () 
 });
 
 test("retrying an unattributed batch sends it again with the sequence the server holds", async () => {
-  const probe = transportOf(
-    [{ kind: "response", status: 200, body: { seq: 6, htmlDigest: MOVED, applied: 1 } }],
-    { seq: 5, htmlDigest: DIGEST, opApplied: false },
-  );
+  const probe = transportOf([{ kind: "response", status: 200, body: { seq: 6, htmlDigest: MOVED, applied: 1 } }], {
+    seq: 5,
+    htmlDigest: DIGEST,
+    opApplied: false,
+  });
   const outcome = await retryInteriorWrite({
     transport: probe.transport,
     frameId: "f1",
@@ -246,7 +247,11 @@ test("retrying an unattributed batch sends it again with the sequence the server
 });
 
 test("the reconcile read is always bounded by the same timeout as the write", async () => {
-  const probe = transportOf([{ kind: "timeout" }, { kind: "timeout" }], { seq: 2, htmlDigest: DIGEST, opApplied: false });
+  const probe = transportOf([{ kind: "timeout" }, { kind: "timeout" }], {
+    seq: 2,
+    htmlDigest: DIGEST,
+    opApplied: false,
+  });
   await sendInteriorWrite({
     transport: probe.transport,
     frameId: "f1",

@@ -131,8 +131,8 @@ export function TopBar({
       {interior !== undefined && interior.state === "conflict" ? (
         <div role="alert" className="editor-notice" data-interior-write="conflict">
           <p>
-            This artboard changed on the server, so the edit was not saved and nothing was overwritten. Reload from
-            the server to keep editing it.
+            This artboard changed on the server, so the edit was not saved and nothing was overwritten. Reload from the
+            server to keep editing it.
           </p>
           <IconAction
             icon="refresh"

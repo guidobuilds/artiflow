@@ -88,7 +88,11 @@ export function parseInteriorWriteValue(raw: unknown): { seq: number; htmlDigest
 export function parseInteriorWriteStateValue(raw: unknown): InteriorWriteState | null {
   if (!isRecord(raw)) return null;
   if (!whole(raw.seq) || typeof raw.htmlDigest !== "string" || !DIGEST.test(raw.htmlDigest)) return null;
-  return { seq: raw.seq, htmlDigest: raw.htmlDigest, opApplied: raw.opApplied === true ? true : raw.opApplied === false ? false : null };
+  return {
+    seq: raw.seq,
+    htmlDigest: raw.htmlDigest,
+    opApplied: raw.opApplied === true ? true : raw.opApplied === false ? false : null,
+  };
 }
 
 type WriteError = {
@@ -131,10 +135,20 @@ const sent = async (
   const parsed = parseInteriorWriteValue(result.body);
   if (result.status === 200 && parsed !== null) return { kind: "ok", value: parsed };
   const error = writeErrorOf(result.body);
-  if (result.status === 409 && error !== null && (error.error === "stale_artboard" || error.error === "concurrent_edit"))
+  if (
+    result.status === 409 &&
+    error !== null &&
+    (error.error === "stale_artboard" || error.error === "concurrent_edit")
+  )
     return { kind: "conflict", error };
   if (result.status === 409 || result.status === 400 || result.status === 413)
-    return { kind: "rejected", reason: isRecord(result.body) && typeof result.body.reason === "string" ? result.body.reason : (error?.error ?? `http_${result.status}`) };
+    return {
+      kind: "rejected",
+      reason:
+        isRecord(result.body) && typeof result.body.reason === "string"
+          ? result.body.reason
+          : (error?.error ?? `http_${result.status}`),
+    };
   return { kind: "failed", code: error?.error ?? `http_${result.status}` };
 };
 
@@ -176,12 +190,7 @@ export async function sendInteriorWrite(input: {
         currentSeq: receipt?.seq ?? first.error.currentSeq,
         currentHtmlDigest: receipt?.htmlDigest ?? first.error.currentHtmlDigest,
       };
-    const retried = await sent(
-      input.transport,
-      input.frameId,
-      { ...body, expectedSeq: receipt.seq },
-      timeoutMs,
-    );
+    const retried = await sent(input.transport, input.frameId, { ...body, expectedSeq: receipt.seq }, timeoutMs);
     if (retried.kind === "ok") return landed(retried.value);
     if (retried.kind === "rejected") return { status: "rejected", reason: retried.reason };
     if (retried.kind === "conflict")

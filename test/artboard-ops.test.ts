@@ -79,9 +79,7 @@ test("a text patch replaces the content of the node and escapes markup", () => {
 });
 
 test("a content operation replaces the inner HTML the text editor produced", () => {
-  const write = apply([
-    { kind: "content", nodeId: paragraph, html: "<strong>Hello</strong> <a href=\"#\">there</a>" },
-  ]);
+  const write = apply([{ kind: "content", nodeId: paragraph, html: '<strong>Hello</strong> <a href="#">there</a>' }]);
   assert.equal(write.rejection, null);
   assert.match(write.html, /<p class="lead"><strong>Hello<\/strong> <a href="#">there<\/a><\/p>/);
 });
@@ -173,9 +171,7 @@ test("an insert of a wrapping piece wraps the anchor in the shared container", (
   const write = apply([{ kind: "insert", anchorId: paragraph, position: "after", piece: "stack" }]);
   assert.equal(write.rejection, null);
   assert.ok(
-    write.html.includes(
-      `<div style="display: flex; flex-direction: column; gap: 8px;"><p class="lead">Text</p></div>`,
-    ),
+    write.html.includes(`<div style="display: flex; flex-direction: column; gap: 8px;"><p class="lead">Text</p></div>`),
   );
 });
 
@@ -190,7 +186,7 @@ test("duplicate clones exactly the named node and never its ancestor", () => {
 });
 
 test("node paths count elements only, so text and comments do not shift identity", () => {
-  const mixed = '<html><body>text<!-- note --><div>a</div>tail<span>b</span></body></html>';
+  const mixed = "<html><body>text<!-- note --><div>a</div>tail<span>b</span></body></html>";
   const parsed = parseArtboardDocument(mixed);
   assert.deepEqual(
     [...parsed.byPath.entries()].map(([path, element]) => `${path}:${element.tag}`),
@@ -253,7 +249,13 @@ test("structural validation rejects malformed requests before touching the docum
   assert.equal(reasonOf([]), "unknown-op");
   assert.equal(reasonOf([{ kind: "explode", nodeId: heading }]), "unknown-op");
   assert.equal(reasonOf([{ kind: "remove", nodeId: "nope" }]), "invalid-node");
-  assert.equal(reasonOf([{ kind: "remove", nodeId: heading }, { kind: "tag", nodeId: heading, tag: "x" }]), "invalid-value");
+  assert.equal(
+    reasonOf([
+      { kind: "remove", nodeId: heading },
+      { kind: "tag", nodeId: heading, tag: "x" },
+    ]),
+    "invalid-value",
+  );
   assert.equal(reasonOf([{ kind: "move", nodeId: heading, parentId: section, index: -1 }]), "invalid-index");
   const tooMany = Array.from({ length: ARTBOARD_OP_MAX_OPS + 1 }, () => ({ kind: "remove", nodeId: heading }));
   assert.equal(reasonOf(tooMany), "too-large");

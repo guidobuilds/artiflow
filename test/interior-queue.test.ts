@@ -42,7 +42,11 @@ test("successive writes keep the reload reference pinned to the scene revision",
   assert.deepEqual(first, { from: scene, to: "2".repeat(64) });
   assert.equal(interiorSuppressedOf(first, scene), true, "the first write keeps the artboard from reloading");
   const second = interiorPinnedOf(first, scene, "3".repeat(64));
-  assert.deepEqual(second, { from: scene, to: "3".repeat(64) }, "the reference does not roll forward to the last digest");
+  assert.deepEqual(
+    second,
+    { from: scene, to: "3".repeat(64) },
+    "the reference does not roll forward to the last digest",
+  );
   assert.equal(interiorSuppressedOf(second, scene), true, "a second write keeps the session too");
   assert.equal(interiorSuppressedOf(second, "2".repeat(64)), false);
 });

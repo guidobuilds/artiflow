@@ -137,17 +137,20 @@ export function useInteriorWrites({
     [remember, session],
   );
 
-  const baseOf = useCallback((batch: Batch): Batch => {
-    const known = writtenRef.current.get(batch.frameId);
-    const source = frameRef.current;
-    const fromScene = source !== null && source.id === batch.frameId ? source.source?.revisionId : undefined;
-    return {
-      ...batch,
-      baseSeq: session.current?.state.seq ?? batch.baseSeq,
-      baseDigest: known?.to ?? fromScene ?? batch.baseDigest,
-      from: batch.from || known?.from || fromScene || batch.baseDigest,
-    };
-  }, [session]);
+  const baseOf = useCallback(
+    (batch: Batch): Batch => {
+      const known = writtenRef.current.get(batch.frameId);
+      const source = frameRef.current;
+      const fromScene = source !== null && source.id === batch.frameId ? source.source?.revisionId : undefined;
+      return {
+        ...batch,
+        baseSeq: session.current?.state.seq ?? batch.baseSeq,
+        baseDigest: known?.to ?? fromScene ?? batch.baseDigest,
+        from: batch.from || known?.from || fromScene || batch.baseDigest,
+      };
+    },
+    [session],
+  );
 
   const attempt = useCallback(
     async (batch: Batch): Promise<boolean> => {
@@ -165,19 +168,25 @@ export function useInteriorWrites({
           baseDigest: batch.baseDigest,
           timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
         });
-        if (outcome.status === "rejected" && (outcome.reason === "forbidden-markup" || outcome.reason === "invalid-html")) {
+        if (
+          outcome.status === "rejected" &&
+          (outcome.reason === "forbidden-markup" || outcome.reason === "invalid-html")
+        ) {
           if (batch.fallback !== null) {
             setNotice("The formatted content could not be saved, so the text was saved without its formatting.");
             const fallbackBatch: Batch = { ...batch, ops: batch.fallback, fallback: null, opId: newOpId() };
-            return settle(fallbackBatch, await sendInteriorWrite({
-              transport: transport.current,
-              frameId: fallbackBatch.frameId,
-              ops: fallbackBatch.ops,
-              opId: fallbackBatch.opId,
-              baseSeq: fallbackBatch.baseSeq,
-              baseDigest: fallbackBatch.baseDigest,
-              timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
-            }));
+            return settle(
+              fallbackBatch,
+              await sendInteriorWrite({
+                transport: transport.current,
+                frameId: fallbackBatch.frameId,
+                ops: fallbackBatch.ops,
+                opId: fallbackBatch.opId,
+                baseSeq: fallbackBatch.baseSeq,
+                baseDigest: fallbackBatch.baseDigest,
+                timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
+              }),
+            );
           }
         }
         return settle(batch, outcome);

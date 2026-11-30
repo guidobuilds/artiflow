@@ -206,16 +206,19 @@ export function useInteriorSession({
     },
     [requestInteriorSnapshot, track],
   );
-  const requestInteriorMove = useCallback((request: InteriorMoveRequest) => {
-    const channel = interiorChannel.current;
-    if (channel === null) return;
-    interiorSeq.current += 1;
-    const requestId = interiorRequestIdOf("move", interiorSeq.current);
-    interiorMovePending.current = requestId;
-    setInteriorMoveRefusal(null);
-    track(requestId, [{ kind: "move", nodeId: request.nodeId, parentId: request.parentId, index: request.index }]);
-    channel.move(requestId, request);
-  }, [track]);
+  const requestInteriorMove = useCallback(
+    (request: InteriorMoveRequest) => {
+      const channel = interiorChannel.current;
+      if (channel === null) return;
+      interiorSeq.current += 1;
+      const requestId = interiorRequestIdOf("move", interiorSeq.current);
+      interiorMovePending.current = requestId;
+      setInteriorMoveRefusal(null);
+      track(requestId, [{ kind: "move", nodeId: request.nodeId, parentId: request.parentId, index: request.index }]);
+      channel.move(requestId, request);
+    },
+    [track],
+  );
   const resolveInteriorDrop = useCallback(
     (hit: InteriorHitTest | null, point: InteriorPoint) => {
       const current = interiorSelection;
@@ -424,7 +427,11 @@ export function useInteriorSession({
     interiorTextRef.current = null;
     setInteriorText(null);
     interiorChannel.current?.editText(editingText.requestId, { on: false, id: editingText.hit.id });
-    pendingTextStopRef.current = { requestId: editingText.requestId, nodeId: editingText.hit.id, tag: editingText.hit.tag };
+    pendingTextStopRef.current = {
+      requestId: editingText.requestId,
+      nodeId: editingText.hit.id,
+      tag: editingText.hit.tag,
+    };
     setTimeout(() => {
       const pending = pendingTextStopRef.current;
       if (pending === null || pending.requestId !== editingText.requestId) return;
