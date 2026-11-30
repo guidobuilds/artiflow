@@ -56,7 +56,6 @@ import {
 import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
 import { storeArtifactAsset } from "../routes/assets.ts";
 import { currentSourceRevisionOf, sourceArtifactOf } from "../routes/artboard-sources.ts";
-import { sceneUpgradeOf } from "../domain/design-migration.ts";
 import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
 import type { Storage } from "../adapters/storage/client.ts";
 
@@ -160,7 +159,6 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         store: documents,
         storage,
         artifactId: written.value.artifactId,
-        upgrade: sceneUpgradeOf({ db: database.db, storage, userId: ownerId }),
       });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
@@ -183,7 +181,6 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         store: documents,
         storage,
         artifactId,
-        upgrade: sceneUpgradeOf({ db: database.db, storage, userId: ownerId }),
       });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
@@ -203,7 +200,6 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         store: documents,
         storage,
         artifactId,
-        upgrade: sceneUpgradeOf({ db: database.db, storage, userId: ownerId }),
       });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {

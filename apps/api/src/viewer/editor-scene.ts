@@ -35,7 +35,7 @@ const artboardViewOf = (frame: SceneArtboardFrame, artifactId: string): SceneFra
     nodes: [],
     source: { artifactId, revisionId: reference, mode: frame.mode },
     ...(frame.overrides === undefined ? {} : { overrides: overridesViewOf(frame.overrides, reference) }),
-  } as SceneFrame;
+  } as unknown as SceneFrame;
 };
 
 export const editorSceneOf = (scene: Scene | SceneV2, artifactId: string): Scene => {

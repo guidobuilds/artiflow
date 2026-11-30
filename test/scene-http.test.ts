@@ -151,6 +151,7 @@ const builder = (results: () => unknown[]) => {
       "returning",
       "insert",
       "update",
+      "$dynamic",
     ])
       query[name] = () => query;
     return query;
@@ -1166,4 +1167,85 @@ test("a send-back with no change does not reactivate stale overrides", async () 
   assert.deepEqual([saved.applied, saved.seq], [0, 4], "an unchanged send-back applies nothing");
   assert.equal(world.operations.length, 0, "and appends no operation row");
   assert.equal(stored.frames[0]?.overrides?.htmlDigest, stale, "the stale digest is not repaired by reading");
+});
+
+const migrate = (world: World, options: Partial<EditingOptions> = {}) =>
+  appOf(world, options).request(`/api/artifacts/${CANVAS_ID}/scene/migrate`, {
+    method: "POST",
+    headers,
+    body: "{}",
+  });
+
+const v1Draft = (frame: Record<string, unknown>): Scene =>
+  ({ formatVersion: 1, frames: [frame] }) as unknown as Scene;
+
+const seedV1 = (scene: Scene): World => {
+  const world = routeWorld({ draft: { seq: 5, scene } });
+  const record = world.drafts.get(CANVAS_ID);
+  if (record) record.formatVersion = 1;
+  return world;
+};
+
+test("a GET never migrates a v1 draft and never moves its sequence", async () => {
+  const world = seedV1(
+    v1Draft({
+      id: "f1",
+      name: "Home",
+      x: 0,
+      y: 0,
+      w: 390,
+      h: 640,
+      nodes: [],
+      source: { artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11", revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70", mode: "fluid" },
+    }),
+  );
+  const response = await read(world);
+  assert.equal(response.status, 200);
+  const body = await bodyOf(response);
+  assert.deepEqual([body.seq, (body.scene as { formatVersion?: number }).formatVersion], [5, 1]);
+  assert.equal(world.operations.length, 0, "the read appends no migration operation");
+  assert.equal(world.drafts.get(CANVAS_ID)?.formatVersion, 1, "the draft stays v1");
+});
+
+test("the explicit migration upgrades a v1 draft once and is idempotent", async () => {
+  const world = seedV1(v1Draft({ id: "f1", name: "Home", x: 0, y: 0, w: 300, h: 200, nodes: [rect("n1", 10, 10)] }));
+  const first = await migrate(world);
+  assert.equal(first.status, 200);
+  const firstBody = await bodyOf(first);
+  assert.deepEqual([firstBody.migrated, firstBody.seq], [true, 6], "the transition is one CAS step");
+  assert.equal(world.drafts.get(CANVAS_ID)?.formatVersion, 2, "the stored draft is v2 after the transition");
+  assert.equal((firstBody.scene as { formatVersion?: number }).formatVersion, 1, "the editor still reads a v1 view");
+  assert.deepEqual(
+    (world.operations[0]?.ops as { op: string }[]).map((op) => op.op),
+    ["replace_scene"],
+    "the transition records one replace_scene",
+  );
+  const second = await migrate(world);
+  assert.equal(second.status, 200);
+  const secondBody = await bodyOf(second);
+  assert.deepEqual([secondBody.migrated, secondBody.seq], [false, 6], "a second run changes nothing");
+  assert.equal(world.operations.length, 1, "and appends no operation");
+});
+
+test("the explicit migration refuses with a typed reason and writes nothing", async () => {
+  const world = seedV1(
+    v1Draft({
+      id: "f1",
+      name: "Home",
+      x: 0,
+      y: 0,
+      w: 390,
+      h: 640,
+      nodes: [],
+      source: { artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11", revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70", mode: "fluid" },
+    }),
+  );
+  const response = await migrate(world);
+  assert.equal(response.status, 409);
+  const body = await bodyOf(response);
+  assert.equal(body.error, "migration_refused");
+  assert.equal(typeof body.reason, "string");
+  assert.equal(body.frameId, "f1");
+  assert.equal(world.operations.length, 0, "nothing was recorded");
+  assert.deepEqual([world.drafts.get(CANVAS_ID)?.seq, world.drafts.get(CANVAS_ID)?.formatVersion], [5, 1]);
 });
