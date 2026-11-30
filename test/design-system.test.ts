@@ -422,7 +422,7 @@ test("the usage registry names every proposal that applies a component before it
 
 test("a component that left the system is reported as a dangling reference instead of vanishing", () => {
   const applied = applyDesignComponent(sceneWith(designSystem(), [frame("a")]), "a", "card", sceneArtboardDigest);
-  const orphaned = removeDesignComponent(applied, "card", sceneArtboardDigest);
+  const orphaned = removeDesignComponent(applied, "card");
   assert.equal(designComponentsOf(orphaned.system).length, 0);
   assert.equal(orphaned.frames[0]?.overrides?.componentIds, undefined);
   const legacy = sceneWith(undefined, [frame("a", { htmlDigest: DIGEST, entries: [], componentIds: ["card"] })]);

@@ -474,17 +474,14 @@ export const updateDesignComponent = (
   });
 };
 
-export const removeDesignComponent = (scene: Scene, id: string, htmlDigest?: SceneHtmlDigest): Scene => {
+export const removeDesignComponent = (scene: Scene, id: string): Scene => {
   const system = systemOf(scene);
   if (!system.components.some((entry) => entry.id === id)) return scene;
   const cleared = withSystem(scene, {
     ...system,
     components: system.components.filter((entry) => entry.id !== id),
   });
-  return cleared.frames.reduce(
-    (next, frame) => removeDesignComponentFromFrame(next, frame.id, id),
-    cleared,
-  );
+  return cleared.frames.reduce((next, frame) => removeDesignComponentFromFrame(next, frame.id, id), cleared);
 };
 
 export const componentFromFrame = (scene: Scene, frameId: string, id: string, name: string): DesignComponent | null => {
