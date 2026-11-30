@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { encodeInteriorAppearanceCommand, type InteriorStylePatch } from "@artiflow/domain/interior-appearance";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
 import { encodeInteriorInsertCommand, encodeInteriorStructureCommand } from "@artiflow/domain/interior-insert";
-import type { SceneFrame } from "@artiflow/domain/scene";
+import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
 
 import { dismissTopLayer } from "@/components/ui/dismiss-stack.ts";
 

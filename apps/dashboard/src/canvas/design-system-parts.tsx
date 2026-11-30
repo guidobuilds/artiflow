@@ -8,7 +8,7 @@ import {
   type DesignComponentEntry,
   type DesignToken,
 } from "@artiflow/domain/design-system";
-import type { Scene, SceneFrame } from "@artiflow/domain/scene";
+import { frameHtmlOf, type Scene, type SceneFrame } from "@artiflow/domain/scene";
 import {
   SCENE_OVERRIDE_FONT_SIZE_MAX,
   SCENE_OVERRIDE_FONT_SIZE_MIN,

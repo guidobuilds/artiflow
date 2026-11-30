@@ -19,7 +19,7 @@ import {
   type InteriorView,
 } from "../interior-selection.ts";
 import { ARTBOARD_OP_CONTENT_MAX_BYTES, type ArtboardOp } from "@artiflow/domain/artboard-edits";
-import type { SceneFrame } from "@artiflow/domain/scene";
+import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
 import type { InteriorFailure, InteriorHitTest, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import type { InteriorTextState } from "@artiflow/domain/interior-text";
 import type { InteriorPatchOp } from "@artiflow/domain/interior-edit";
