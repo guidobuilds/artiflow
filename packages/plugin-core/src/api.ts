@@ -53,7 +53,14 @@ export type EditLinesInput = { artifactId: string; expectedRevisionId: string; o
 
 export type SceneOutlineInput = { artifactId: string };
 
-export type SceneReadInput = { artifactId: string; frameId?: string; nodeIds?: string[] };
+export type SceneReadInput = {
+  artifactId: string;
+  frameId?: string;
+  nodeIds?: string[];
+  includeHtml?: boolean;
+  includeElements?: boolean;
+  elementId?: string;
+};
 
 export type SceneApplyInput = {
   artifactId: string;
@@ -274,6 +281,11 @@ export function createArtifactApi(options: ArtifactApiOptions) {
         input.nodeIds === undefined || input.nodeIds.length === 0
           ? ""
           : `nodeIds=${input.nodeIds.map((id) => encodeURIComponent(id)).join(",")}`,
+        input.includeHtml === true ? "includeHtml=true" : "",
+        input.includeElements === true ? "includeElements=true" : "",
+        input.elementId === undefined || input.elementId === ""
+          ? ""
+          : `elementId=${encodeURIComponent(input.elementId)}`,
       ].filter((part) => part.length > 0);
       const suffix = query.length === 0 ? "" : `?${query.join("&")}`;
       return sceneReply(await send(`/artifacts/${encodeURIComponent(input.artifactId)}/scene/read${suffix}`));

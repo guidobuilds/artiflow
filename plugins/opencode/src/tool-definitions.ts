@@ -104,14 +104,14 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "scene_read",
     description:
-      "Read one frame of an owned canvas by frameId, or the canvas-level nodes when no frame is given; optional nodeIds narrows the reply to those nodes. Read-only; it creates no revision. A window over the read caps refuses with too_large; an id the scene does not hold refuses with unknown_frame or unknown_node.",
+      "Read one frame of an owned canvas by frameId, or the canvas-level nodes when no frame is given; optional nodeIds narrows the reply to those nodes. includeHtml answers the inline HTML of an artboard; includeElements answers its element tree instead — the node ids an element edit addresses, each with its tag, text, attributes and content digest, and elementId narrows that to one subtree. Read-only; it creates no revision. A window over the read caps refuses with too_large; an id the scene does not hold refuses with unknown_frame or unknown_node.",
     properties: sceneReadInputSchema.properties,
     required: sceneReadInputSchema.required,
   },
   {
     name: "scene_apply",
     description:
-      "One atomic batch of canvas operations against baseSeq: add/update/move/reorder/remove frames, nodes, canvas nodes, design pages, the guides spec and the per-frame lock, or replace_scene. idempotencyKey makes a retried batch replay instead of applying twice. A stale baseSeq refuses with concurrent_edit carrying currentSeq — re-read with scene_outline or scene_read and retry once with that fresh sequence, never blind-retry. The reply carries the new sequence with the computed boxes and violations.",
+      "One atomic batch of canvas operations against baseSeq: add/update/remove frames, nodes, canvas nodes, design pages, the guides spec and the per-frame lock, or replace_scene. edit_artboard edits the elements inside one inline artboard by the node ids scene_read reports, with the htmlSha256 it read as htmlDigest, and stores the HTML the editor's own serializer would produce for the same batch; a stale digest refuses with stale_artboard and the currentHtmlDigest, a failing element operation with invalid_artboard_operation, and a locked artboard with frame_locked. idempotencyKey makes a retried batch replay instead of applying twice. A stale baseSeq refuses with concurrent_edit carrying currentSeq — re-read with scene_outline or scene_read and retry once with that fresh sequence, never blind-retry. The reply carries the new sequence with the computed boxes and violations.",
     properties: sceneApplyInputSchema.properties,
     required: sceneApplyInputSchema.required,
   },
