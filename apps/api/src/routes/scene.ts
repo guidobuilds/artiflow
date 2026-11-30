@@ -554,6 +554,7 @@ export function createSceneApp(options: EditingOptions) {
     row: DocRow,
   ): Promise<
     | { readonly kind: "ok"; readonly document: DeliveryDocumentInput; readonly summary: DeliverySummary }
+    | { readonly kind: "retired_format"; readonly reason: string }
     | { readonly kind: "unavailable" }
     | { readonly kind: "scene_invalid"; readonly reason: string }
     | { readonly kind: "not_an_artboard"; readonly frameId: string }
@@ -566,6 +567,8 @@ export function createSceneApp(options: EditingOptions) {
       artifactId: row.id,
     });
     if (!opened.ok) {
+      const retired = opened.kind === "error" && RETIRED_SCENE_REASONS.includes(opened.reason);
+      if (retired) return { kind: "retired_format", reason: opened.reason };
       if (opened.kind !== "error" || opened.reason !== "draft_state_invalid") return { kind: "unavailable" };
       const stored = await store.readDraft(row.id);
       const state = stored?.state;
@@ -632,6 +635,8 @@ export function createSceneApp(options: EditingOptions) {
     const notEditor = requireEditor(c, row);
     if (notEditor) return notEditor;
     const delivery = await deliveryOf(gate.userId, row);
+    if (delivery.kind === "retired_format")
+      return c.json({ error: "unsupported_scene_format", reason: delivery.reason }, 409);
     if (delivery.kind === "unavailable") return c.json({ error: "artifact_unavailable" }, 500);
     if (delivery.kind === "scene_invalid")
       return c.json({ error: "delivery_scene_invalid", reason: delivery.reason }, 409);

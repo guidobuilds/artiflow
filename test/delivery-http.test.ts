@@ -132,6 +132,13 @@ type WorldOptions = {
   scene?: Scene;
   sources?: "ready" | "unreadable";
   user?: string;
+  retiredFormat?: boolean;
+};
+
+const RETIRED_SCENE = {
+  formatVersion: 1,
+  pages: [{ id: "page-v1", name: "V1" }],
+  frames: [{ id: "frame-v1", name: "V1", x: 0, y: 0, w: 320, h: 200, page: "page-v1", nodes: [] }],
 };
 
 function worldOf(options: WorldOptions = {}) {
@@ -184,8 +191,11 @@ function worldOf(options: WorldOptions = {}) {
   const draft: DraftRecord = {
     artifactId: CANVAS_ID,
     seq: 12,
-    formatVersion: SCENE_FORMAT_VERSION,
-    state: { formatVersion: SCENE_FORMAT_VERSION, scene },
+    formatVersion: options.retiredFormat === true ? 1 : SCENE_FORMAT_VERSION,
+    state:
+      options.retiredFormat === true
+        ? ({ formatVersion: 1, scene: RETIRED_SCENE } as unknown as DraftRecord["state"])
+        : { formatVersion: SCENE_FORMAT_VERSION, scene },
     updatedByUserId: null,
     updatedAt: new Date("2026-11-28T10:05:00.000Z"),
   };
@@ -400,3 +410,17 @@ test("a persisted draft keeps both marks and the handoff for the export", async 
 });
 
 type UnknownScene = { frames: { id: string; delivery?: string }[]; delivery?: unknown };
+
+test("a discontinued scene format refuses the delivery with the scene read's typed error", async () => {
+  const response = await delivery(worldOf({ retiredFormat: true }));
+  assert.equal(response.status, 409, "a retired draft is not a server failure");
+  assert.equal(response.headers.get("content-type")?.includes("application/json"), true);
+  assert.deepEqual(await bodyOf(response), {
+    error: "unsupported_scene_format",
+    reason: "unsupported_scene_format",
+  });
+
+  const copy = await delivery(worldOf({ retiredFormat: true }), "?format=html");
+  assert.equal(copy.status, 409, "the export refuses the same way");
+  assert.equal((await copy.text()).includes("<!doctype html>"), false);
+});
