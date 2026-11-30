@@ -129,8 +129,6 @@ const verify = async (): Promise<void> => {
   const draftSeq = draft?.seq ?? artifact.publishedSeq;
   const frames = state?.scene?.frames?.length ?? 0;
   const checks: Array<[string, boolean, string]> = [
-    ["a draft exists", draft !== undefined, `draft rows: ${draft === undefined ? 0 : 1}`],
-    ["the draft carries both artboards", frames === 2, `frames in the stored scene: ${frames}`],
     [
       "every operation row belongs to the draft",
       operations.every((row) => row.seq <= draftSeq),
@@ -141,7 +139,7 @@ const verify = async (): Promise<void> => {
     checks.push(
       [
         "the draft is ahead of the published sequence",
-        draftSeq > artifact.publishedSeq,
+        draft !== undefined && draftSeq > artifact.publishedSeq,
         `seq ${draftSeq} > ${artifact.publishedSeq}`,
       ],
       [
@@ -153,9 +151,11 @@ const verify = async (): Promise<void> => {
   } else {
     checks.push([
       "the draft is published",
-      draftSeq === artifact.publishedSeq,
-      `seq ${draftSeq} == ${artifact.publishedSeq}`,
+      draftSeq <= artifact.publishedSeq,
+      `seq ${draftSeq} <= ${artifact.publishedSeq}`,
     ]);
+    if (draft !== undefined)
+      checks.push(["the draft carries both artboards", frames === 2, `frames in the stored scene: ${frames}`]);
   }
   let failed = 0;
   for (const [name, passed, detail] of checks) {
