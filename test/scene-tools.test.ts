@@ -8,6 +8,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ARTIFACT_TOOL_NAMES, DOCUMENT_TOOL_NAMES, SCENE_TOOL_NAMES } from "@artiflow/contracts/artifacts";
 import { rendersScene } from "@artiflow/domain/kinds";
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { v2Scene } from "./scene-fixtures.ts";
 import { MAX_SCENE_READ_BYTES, MAX_SCENE_READ_NODES } from "@artiflow/mcp-server/constants";
 import type {
@@ -95,12 +96,12 @@ const looseCanvasText = (frames: Record<string, unknown>[], nodes: Record<string
 
 const HOME = (): Record<string, unknown> => frameOf("f1", "Home", [rectNode("n1")], 100);
 
-const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
-const SOURCE_REVISION = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
-const ARTBOARD = (): Record<string, unknown> => ({
-  ...frameOf("f2", "Artboard", [], 900),
-  source: { artifactId: SOURCE_ARTIFACT, revisionId: SOURCE_REVISION, mode: "fixed" },
-});
+const SOURCE_PAGE_HTML = '<!doctype html><html><body><h1 id="card">Shared</h1></body></html>';
+const ARTBOARD = (): Record<string, unknown> => {
+  const frame = frameOf("f2", "Artboard", [], 900);
+  delete frame.nodes;
+  return { ...frame, html: SOURCE_PAGE_HTML, mode: "fixed" };
+};
 const DESIGN_SYSTEM = {
   tokens: [
     { id: "primary", kind: "color", name: "Primary", value: "#ff6a2b" },
@@ -1190,6 +1191,7 @@ test("a scene with no loose nodes keeps every reply scene tools answered before"
     "name",
     "nodeCount",
     "nodes",
+    "page",
     "w",
     "x",
     "y",
@@ -1339,9 +1341,6 @@ test("artifact_get_scene refuses bytes that are not a scene instead of drawing t
   refused(await callTool("artifact_get_scene", { artifactId: ARTIFACT }), "invalid_scene");
 });
 
-const SOURCE_PAGE = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
-const PINNED_REVISION = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
-
 const artboardText = (): string =>
   canvasText([
     {
@@ -1351,8 +1350,8 @@ const artboardText = (): string =>
       y: 0,
       w: 390,
       h: 640,
-      nodes: [],
-      source: { artifactId: SOURCE_PAGE, revisionId: PINNED_REVISION, mode: "fluid" },
+      html: SOURCE_PAGE_HTML,
+      mode: "fluid",
     },
     {
       id: "board-b",
@@ -1365,72 +1364,36 @@ const artboardText = (): string =>
     },
   ]);
 
-test("scene_read reports the pinned revision and the state of an artboard", async () => {
+test("scene_read reports the html digest and the mode of an artboard, never a source", async () => {
   const workspace = canvasWorkspace({ text: artboardText() });
-  const backend: McpBackend = {
-    ...workspace.backend,
-    artboardStates: async (_requesterId, refs) =>
-      refs.map((ref) => ({
-        artifactId: ref.artifactId,
-        revisionId: ref.revisionId,
-        status: "ready" as const,
-        revisionNumber: 3,
-        currentRevisionId: "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
-        currentRevisionNumber: 5,
-      })),
-  };
-  const { callTool } = await connect(backend);
+  const { callTool } = await connect(workspace.backend);
   const read = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "board-a" }));
   const frame = read.frame as ToolPayload;
-  assert.deepEqual(frame.source, { artifactId: SOURCE_PAGE, revisionId: PINNED_REVISION, mode: "fluid" });
-  assert.deepEqual(frame.sourceState, {
-    artifactId: SOURCE_PAGE,
-    revisionId: PINNED_REVISION,
-    status: "ready",
-    revisionNumber: 3,
-    currentRevisionId: "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
-    currentRevisionNumber: 5,
-  });
+  assert.equal(frame.htmlSha256, sceneArtboardDigest(SOURCE_PAGE_HTML));
+  assert.equal(frame.mode, "fluid");
+  assert.equal(frame.source, undefined, "the retired reference is not reported");
+  assert.equal(frame.sourceState, undefined, "no source state is read or reported");
   assert.equal(frame.nodeCount, 0, "an artboard frame advertises no loose nodes");
 });
 
-test("scene_read reports an artboard it can no longer resolve instead of failing the read", async () => {
+test("scene_read answers an artboard even when no source state can be read", async () => {
   const workspace = canvasWorkspace({ text: artboardText() });
   const backend: McpBackend = {
     ...workspace.backend,
-    artboardStates: async (_requesterId, refs) =>
-      refs.map((ref) => ({
-        artifactId: ref.artifactId,
-        revisionId: ref.revisionId,
-        status: "unavailable" as const,
-        revisionNumber: null,
-        currentRevisionId: null,
-        currentRevisionNumber: null,
-      })),
+    artboardStates: async () => {
+      throw new Error("an inline artboard never asks for a source state");
+    },
   };
   const { callTool } = await connect(backend);
   const read = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "board-a" }));
   const frame = read.frame as ToolPayload;
-  assert.equal((frame.sourceState as ToolPayload).status, "unavailable");
-  assert.equal((frame.sourceState as ToolPayload).revisionNumber, null);
-  assert.deepEqual(frame.source, { artifactId: SOURCE_PAGE, revisionId: PINNED_REVISION, mode: "fluid" });
+  assert.equal(frame.htmlSha256, sceneArtboardDigest(SOURCE_PAGE_HTML));
+  assert.equal(frame.source, undefined);
 });
 
 test("scene_apply answers the absolute link that opens the Design", async () => {
   const workspace = canvasWorkspace({ text: artboardText() });
-  const backend: McpBackend = {
-    ...workspace.backend,
-    artboardStates: async (_requesterId, refs) =>
-      refs.map((ref) => ({
-        artifactId: ref.artifactId,
-        revisionId: ref.revisionId,
-        status: "ready" as const,
-        revisionNumber: 3,
-        currentRevisionId: ref.revisionId,
-        currentRevisionNumber: 3,
-      })),
-  };
-  const { callTool } = await connect(backend, SCOPES, { publicOrigin: "https://artiflow.test" });
+  const { callTool } = await connect(workspace.backend, SCOPES, { publicOrigin: "https://artiflow.test" });
   const before = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "board-b" }));
   const applied = ok(
     await callTool("scene_apply", {
@@ -1447,8 +1410,8 @@ test("scene_apply answers the absolute link that opens the Design", async () => 
             y: 0,
             w: 1280,
             h: 800,
-            nodes: [],
-            source: { artifactId: SOURCE_PAGE, revisionId: PINNED_REVISION, mode: "fixed" },
+            html: SOURCE_PAGE_HTML,
+            mode: "fixed",
           },
         },
       ],
@@ -1456,11 +1419,8 @@ test("scene_apply answers the absolute link that opens the Design", async () => 
   );
   assert.equal(applied.url, `https://artiflow.test/artifact/${ARTIFACT}`);
   const created = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "board-c" }));
-  assert.deepEqual((created.frame as ToolPayload).source, {
-    artifactId: SOURCE_PAGE,
-    revisionId: PINNED_REVISION,
-    mode: "fixed",
-  });
+  assert.equal((created.frame as ToolPayload).mode, "fixed");
+  assert.equal((created.frame as ToolPayload).htmlSha256, sceneArtboardDigest(SOURCE_PAGE_HTML));
 });
 
 test("an agent organizes a design into pages with notes, guides and a locked artboard", async () => {
@@ -1486,10 +1446,11 @@ test("an agent organizes a design into pages with notes, guides and a locked art
           props: { page: "page-explore", annotation: { kind: "title", targets: ["f1", "f2"] } },
         },
         { op: "update_canvas_node", id: "group-title", props: { text: "Exploration" } },
+        { op: "remove_page", id: "page-1" },
       ],
     }),
   );
-  assert.equal(applied.applied, 7);
+  assert.equal(applied.applied, 8);
 
   const outline = ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
   assert.equal(outline.pageCount, 2);

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 
 import { sceneDraftResponseSchema, saveSceneRequestSchema, savedSceneSchema } from "@artiflow/contracts/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
@@ -925,14 +926,11 @@ test("the editor loads a v2 draft through the scene client and a move keeps its 
   assert.equal(opened.status, 200);
   const draft = parseSceneDraft(await bodyOf(opened));
   assert.notEqual(draft, null, "the client accepts the editor projection");
-  const frame = draft?.scene.frames[0] as { source?: { revisionId: string }; nodes: unknown[]; htmlDigest?: string };
-  assert.equal(
-    frame.source?.revisionId,
-    world.artifact.revisionId,
-    "the revision slot names the revision the viewer shows, never a content digest",
-  );
-  assert.match(String(frame.htmlDigest), /^[0-9a-f]{64}$/, "the artboard names its content digest separately");
-  assert.deepEqual(frame.nodes, []);
+  const frame = draft?.scene.frames[0] as { source?: unknown; nodes?: unknown[]; html?: string; htmlDigest?: string };
+  assert.equal(frame.source, undefined, "the draft never invents a revision slot for an inline artboard");
+  assert.equal(frame.html, "<!doctype html><html><body><h1>One</h1></body></html>");
+  assert.match(sceneArtboardDigest(String(frame.html)), /^[0-9a-f]{64}$/);
+  assert.equal(frame.nodes, undefined, "an artboard carries html, never nodes");
   const placements = draft?.scene.frames.map((entry) => ({ frameId: entry.id, x: entry.x, y: entry.y })) ?? [];
   const moved = moveFrame(draft!.scene, placements, "html-a", 48, 24);
   const saved = await save(world, { scene: moved, expectedSeq: draft!.seq });
@@ -940,7 +938,11 @@ test("the editor loads a v2 draft through the scene client and a move keeps its 
   const reopened = parseSceneDraft(await bodyOf(await read(world)));
   assert.equal(reopened?.scene.frames[0]?.x, 48);
   assert.equal(reopened?.scene.frames[0]?.y, 24);
-  assert.equal(reopened?.scene.frames[0]?.source?.revisionId, frame.source?.revisionId);
+  assert.equal(
+    (reopened?.scene.frames[0] as { html?: string } | undefined)?.html,
+    frame.html,
+    "a move keeps the html of the artboard it moved",
+  );
   const stored = world.draftScene() as unknown as { frames: { html?: string; x: number }[] };
   assert.equal(stored.frames[0]?.html, "<!doctype html><html><body><h1>One</h1></body></html>");
   assert.equal(stored.frames[0]?.x, 48);
@@ -1193,7 +1195,7 @@ const seedV1 = (scene: Scene): World => {
   return world;
 };
 
-test("a GET never migrates a v1 draft and never moves its sequence", async () => {
+test("a GET reports a retired draft instead of migrating it", async () => {
   const world = seedV1(
     v1Draft({
       id: "f1",
@@ -1211,35 +1213,22 @@ test("a GET never migrates a v1 draft and never moves its sequence", async () =>
     }),
   );
   const response = await read(world);
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 409, "the retired format is refused with a typed answer");
   const body = await bodyOf(response);
-  assert.deepEqual([body.seq, (body.scene as { formatVersion?: number }).formatVersion], [5, 1]);
-  assert.equal(world.operations.length, 0, "the read appends no migration operation");
-  assert.equal(world.drafts.get(CANVAS_ID)?.formatVersion, 1, "the draft stays v1");
+  assert.equal(body.error, "unsupported_scene_format");
+  assert.equal(world.operations.length, 0, "the read appends no operation");
+  assert.equal(world.drafts.get(CANVAS_ID)?.formatVersion, 1, "the stored draft is left exactly as it was");
 });
 
-test("the explicit migration upgrades a v1 draft once and is idempotent", async () => {
+test("the retired migration endpoint no longer exists", async () => {
   const world = seedV1(v1Draft({ id: "f1", name: "Home", x: 0, y: 0, w: 300, h: 200, nodes: [rect("n1", 10, 10)] }));
-  const first = await migrate(world);
-  assert.equal(first.status, 200);
-  const firstBody = await bodyOf(first);
-  assert.deepEqual([firstBody.migrated, firstBody.seq], [true, 6], "the transition is one CAS step");
-  assert.equal(world.drafts.get(CANVAS_ID)?.formatVersion, 2, "the stored draft is v2 after the transition");
-  assert.equal((firstBody.scene as { formatVersion?: number }).formatVersion, 1, "the editor still reads a v1 view");
-  const transitionOps = (world.operations[0]?.ops ?? []) as { op: string }[];
-  assert.deepEqual(
-    transitionOps.map((op) => op.op),
-    ["replace_scene"],
-    "the transition records one replace_scene",
-  );
-  const second = await migrate(world);
-  assert.equal(second.status, 200);
-  const secondBody = await bodyOf(second);
-  assert.deepEqual([secondBody.migrated, secondBody.seq], [false, 6], "a second run changes nothing");
-  assert.equal(world.operations.length, 1, "and appends no operation");
+  const response = await migrate(world);
+  assert.equal(response.status, 404, "the route that upgraded a scene is gone");
+  assert.equal(world.operations.length, 0, "and nothing was recorded");
+  assert.equal(world.drafts.get(CANVAS_ID)?.formatVersion, 1, "the stored draft keeps its bytes");
 });
 
-test("the explicit migration refuses with a typed reason and writes nothing", async () => {
+test("a retired draft cannot be written back through the same route", async () => {
   const world = seedV1(
     v1Draft({
       id: "f1",
@@ -1256,12 +1245,9 @@ test("the explicit migration refuses with a typed reason and writes nothing", as
       },
     }),
   );
-  const response = await migrate(world);
-  assert.equal(response.status, 409);
+  const response = await save(world, { scene: world.draftScene(), expectedSeq: 5 });
+  assert.equal(response.status, 409, "a save over a retired draft is refused by name");
   const body = await bodyOf(response);
-  assert.equal(body.error, "migration_refused");
-  assert.equal(typeof body.reason, "string");
-  assert.equal(body.frameId, "f1");
-  assert.equal(world.operations.length, 0, "nothing was recorded");
-  assert.deepEqual([world.drafts.get(CANVAS_ID)?.seq, world.drafts.get(CANVAS_ID)?.formatVersion], [5, 1]);
+  assert.equal(body.error, "unsupported_scene_format");
+  assert.equal(world.operations.length, 0, "nothing was written");
 });
