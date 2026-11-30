@@ -1009,3 +1009,42 @@ test("an unchanged save reports a pending publication and writes nothing", async
   assert.deepEqual([body.seq, body.publish, body.applied], [1, "pending", 0]);
   assert.equal(world.operations.length, 1);
 });
+
+test("the same requestId with a different scene refuses and writes nothing", async () => {
+  const world = routeWorld();
+  const first = await save(world, { scene: RETITLED, expectedSeq: 0, requestId: "save-00000001" });
+  assert.equal(first.status, 200);
+  const reused = await save(world, { scene: DRAGGED, expectedSeq: 1, requestId: "save-00000001" });
+  assert.equal(reused.status, 409, "a different payload is not a replay of the stored operation");
+  assert.deepEqual(await bodyOf(reused), {
+    error: "operation_rejected",
+    kind: "operation_rejected",
+    reason: "request_payload_mismatch",
+    currentSeq: 1,
+    currentRevisionId: world.artifact.revisionId,
+  });
+  assert.deepEqual(world.draftScene(), RETITLED, "the refused save leaves the stored scene alone");
+  assert.equal(world.operations.length, 1, "the refused save appends no operation");
+});
+
+test("a late replay reports the operation sequence, never another writer's head", async () => {
+  const world = routeWorld();
+  const mine = await save(world, { scene: RETITLED, expectedSeq: 0, requestId: "save-00000001" });
+  assert.equal(mine.status, 200);
+  const other = await save(world, { scene: DRAGGED, expectedSeq: 1, requestId: "save-00000002" });
+  assert.equal(other.status, 200);
+  const reverted = await save(world, { scene: RETITLED, expectedSeq: 2, requestId: "save-00000003" });
+  assert.equal(reverted.status, 200, "another writer can return the scene to the same content");
+  const replayed = await save(world, { scene: RETITLED, expectedSeq: 1, requestId: "save-00000001" });
+  assert.equal(replayed.status, 200);
+  const body = await bodyOf(replayed);
+  assert.deepEqual(
+    [body.seq, body.headSeq],
+    [1, 3],
+    "the replay reports the sequence of the stored operation and the head separately",
+  );
+  const after = await save(world, { scene: DRAGGED, expectedSeq: 1, requestId: "save-00000004" });
+  assert.equal(after.status, 409, "a client that stayed behind cannot overwrite the newer head");
+  assert.deepEqual(world.draftScene(), RETITLED, "the newer head survives the late attempt");
+  assert.equal(world.operations.length, 3, "no operation is appended by the late attempt");
+});

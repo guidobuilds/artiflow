@@ -31,6 +31,7 @@ export type SaveSceneRequest = z.infer<typeof saveSceneRequestSchema>;
 export const savedSceneSchema = z.object({
   artifactId: z.string(),
   seq: z.number().int().nonnegative(),
+  headSeq: z.number().int().nonnegative().optional(),
   publishedSeq: z.number().int().nonnegative(),
   frozen: z.boolean(),
   applied: z.number().int().nonnegative(),

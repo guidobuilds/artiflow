@@ -433,6 +433,9 @@ test("one replace_text on a twenty-thousand-word document appends one operation 
     replayed: false,
     published: false,
     revisionId: null,
+    publishedSeq: 0,
+    publish: "pending",
+    publishFailure: null,
   });
   assert.equal(workspace.operations.length, 1, "exactly one operation row");
   assert.equal(workspace.operations[0]?.seq, 1);
@@ -599,8 +602,19 @@ test("the six previously registered document tools keep the answers they already
         }),
       ),
     ),
-    ["applied", "artifactId", "baseSeq", "published", "replayed", "revisionId", "seq"],
-    "document_apply keeps its six fields and adds only the freeze report",
+    [
+      "applied",
+      "artifactId",
+      "baseSeq",
+      "publish",
+      "publishFailure",
+      "published",
+      "publishedSeq",
+      "replayed",
+      "revisionId",
+      "seq",
+    ],
+    "document_apply keeps its fields and reports the publication state",
   );
 });
 

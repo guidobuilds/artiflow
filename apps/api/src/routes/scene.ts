@@ -27,6 +27,7 @@ import {
 } from "@artiflow/domain/scene-overrides";
 import { sceneArtboardDigest, sceneArtboardOf } from "@artiflow/domain/scene-artboard";
 import type { SceneDraftResponse, SavedScene } from "@artiflow/contracts/scene";
+import type { PublishState } from "@artiflow/contracts/document";
 import {
   docGateFor,
   editingSession,
@@ -66,6 +67,8 @@ export type FrameHtmlState = {
   readonly htmlDigest: string;
   readonly opId: string | null;
   readonly opApplied: boolean | null;
+  readonly publishedSeq: number;
+  readonly publish: PublishState;
 };
 
 export type FrameHtmlWrite = {
@@ -75,6 +78,9 @@ export type FrameHtmlWrite = {
   readonly htmlDigest: string;
   readonly applied: number;
   readonly opId: string;
+  readonly publishedSeq: number;
+  readonly publish: PublishState;
+  readonly publishFailure: string | null;
 };
 
 const FRAME_OP_ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -178,6 +184,15 @@ export function createSceneApp(options: EditingOptions) {
     if (!opened.ok) return unavailable(c, opened.kind);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
+    if (!Array.isArray(wanted.frames)) return c.json({ error: "scene_required" }, 400);
+    const target = editorTargetOf(wanted as unknown as Scene, current.scene);
+    const checked = isRecord(target) && target.formatVersion === 2 ? validateSceneV2(target) : validateScene(target);
+    if (!checked.ok)
+      return c.json(
+        { error: "operation_rejected", kind: "validation", reason: checked.reason, path: checked.path },
+        409,
+      );
+    const operations = diffSceneOperations(current.scene, checked.value);
     if (requestId !== null) {
       const recorded = await store.readOperation(row.id, requestId);
       if (recorded !== null) {
@@ -192,10 +207,22 @@ export function createSceneApp(options: EditingOptions) {
             },
             409,
           );
+        if (operations.length > 0)
+          return c.json(
+            {
+              error: "operation_rejected",
+              kind: "operation_rejected",
+              reason: "request_payload_mismatch",
+              currentSeq: current.seq,
+              currentRevisionId: row.revisionId,
+            },
+            409,
+          );
         const retried = await freezeIfDue({ store, storage, artifactId: row.id });
         return c.json({
           artifactId: row.id,
-          seq: current.seq,
+          seq: recorded.seq,
+          headSeq: current.seq,
           publishedSeq: retried.ok ? retried.value.publishedSeq : row.publishedSeq,
           frozen: retried.ok ? retried.value.frozen : false,
           applied: 0,
@@ -210,15 +237,6 @@ export function createSceneApp(options: EditingOptions) {
       return c.json({ error: "sequence_required", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
     if (expectedSeq !== current.seq)
       return c.json({ error: "concurrent_edit", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
-    if (!Array.isArray(wanted.frames)) return c.json({ error: "scene_required" }, 400);
-    const target = editorTargetOf(wanted as unknown as Scene, current.scene);
-    const checked = isRecord(target) && target.formatVersion === 2 ? validateSceneV2(target) : validateScene(target);
-    if (!checked.ok)
-      return c.json(
-        { error: "operation_rejected", kind: "validation", reason: checked.reason, path: checked.path },
-        409,
-      );
-    const operations = diffSceneOperations(current.scene, checked.value);
     const unchanged = (): Response =>
       c.json({
         artifactId: row.id,
@@ -365,6 +383,8 @@ export function createSceneApp(options: EditingOptions) {
       htmlDigest: artboard.sha256,
       opId,
       opApplied: opId === null ? null : recorded?.result === "applied",
+      publishedSeq: row.publishedSeq,
+      publish: current.seq > row.publishedSeq ? "pending" : "published",
     } satisfies FrameHtmlState);
   });
 
@@ -436,6 +456,9 @@ export function createSceneApp(options: EditingOptions) {
         htmlDigest: recordedDigest ?? artboard.sha256,
         applied: 0,
         opId,
+        publishedSeq: row.publishedSeq,
+        publish: current.seq > row.publishedSeq ? "pending" : "published",
+        publishFailure: null,
       } satisfies FrameHtmlWrite);
     }
     if (expectedSeq !== current.seq)
@@ -469,6 +492,9 @@ export function createSceneApp(options: EditingOptions) {
         htmlDigest: artboard.sha256,
         applied: 0,
         opId,
+        publishedSeq: row.publishedSeq,
+        publish: current.seq > row.publishedSeq ? "pending" : "published",
+        publishFailure: null,
       } satisfies FrameHtmlWrite);
     const applied = await applyOperationsAndFreeze({
       store,
@@ -518,6 +544,9 @@ export function createSceneApp(options: EditingOptions) {
       htmlDigest: storedDigest,
       applied: replayed ? 0 : written.applied,
       opId,
+      publishedSeq: applied.value.publishedSeq,
+      publish: applied.value.publish,
+      publishFailure: applied.value.publishFailure,
     } satisfies FrameHtmlWrite);
   });
 

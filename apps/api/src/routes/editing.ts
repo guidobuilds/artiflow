@@ -317,6 +317,7 @@ export function createEditingApp(options: EditingOptions) {
         ? c.json({ error: "not_found" }, 404)
         : c.json({ error: "artifact_unavailable" }, 500);
     const baseSeq = baseSeqInput as number;
+    const operations = diffDocumentOperations(opened.value.text, body.text);
     if (requestId !== null) {
       const recorded = await documents.readOperation(row.id, requestId);
       if (recorded !== null) {
@@ -326,6 +327,17 @@ export function createEditingApp(options: EditingOptions) {
               error: "operation_rejected",
               kind: "operation_rejected",
               reason: "replayed_rejection",
+              currentSeq: opened.value.seq,
+              currentRevisionId: row.revisionId,
+            },
+            409,
+          );
+        if (operations.length > 0)
+          return c.json(
+            {
+              error: "operation_rejected",
+              kind: "operation_rejected",
+              reason: "request_payload_mismatch",
               currentSeq: opened.value.seq,
               currentRevisionId: row.revisionId,
             },
@@ -342,7 +354,8 @@ export function createEditingApp(options: EditingOptions) {
               : (row.revisionNumber as number),
           sizeBytes: retried.ok && retried.value.sizeBytes !== null ? retried.value.sizeBytes : undefined,
           sha256: retried.ok && retried.value.sha256 !== null ? retried.value.sha256 : undefined,
-          seq: opened.value.seq,
+          seq: recorded.seq,
+          headSeq: opened.value.seq,
           publishedSeq: retried.ok ? retried.value.publishedSeq : row.publishedSeq,
           publish: retried.ok ? (retried.value.frozen ? "published" : "pending") : "failed",
           publishFailure: retried.ok ? null : retried.reason,
@@ -351,7 +364,6 @@ export function createEditingApp(options: EditingOptions) {
     }
     if (baseSeq !== opened.value.seq)
       return c.json({ error: "concurrent_edit", currentSeq: opened.value.seq, currentRevisionId: row.revisionId }, 409);
-    const operations = diffDocumentOperations(opened.value.text, body.text);
     if (operations.length === 0)
       return c.json({
         artifactId: row.id,

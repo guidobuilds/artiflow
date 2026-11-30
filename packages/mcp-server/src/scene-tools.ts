@@ -48,7 +48,7 @@ import {
   type SceneDeliveryTally,
 } from "@artiflow/domain/scene-delivery";
 import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/domain/scene-operations";
-import type { McpBackend, McpDocumentAuthorKind, McpArtboardState } from "./ports.ts";
+import type { McpBackend, McpDocumentAuthorKind, McpArtboardState, McpPublishState } from "./ports.ts";
 
 export const MAX_SCENE_READ_NODES = 200;
 export const MAX_SCENE_READ_BYTES = 65_536;
@@ -615,6 +615,9 @@ export type SceneApplyValue = {
   replayed: boolean;
   published: boolean;
   revisionId: string | null;
+  publishedSeq: number;
+  publish: McpPublishState;
+  publishFailure: string | null;
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
 };
@@ -651,6 +654,9 @@ export async function sceneApplyOf(
       replayed: applied.value.replayed,
       published: applied.value.published,
       revisionId: applied.value.revisionId,
+      publishedSeq: applied.value.publishedSeq,
+      publish: applied.value.publish,
+      publishFailure: applied.value.publishFailure,
       boxes: applied.value.boxes,
       violations: applied.value.violations,
     },

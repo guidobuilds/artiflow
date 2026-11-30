@@ -175,6 +175,19 @@ export type AppliedOperations = {
   violations: SceneViolation[];
 };
 export type PublishState = "published" | "pending" | "failed";
+
+const stableJson = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value !== null && typeof value === "object")
+    return `{${Object.keys(value as Record<string, unknown>)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableJson((value as Record<string, unknown>)[key])}`)
+      .join(",")}}`;
+  return JSON.stringify(value ?? null) ?? "null";
+};
+
+export const operationDigest = (ops: unknown): string =>
+  createHash("sha256").update(stableJson(ops), "utf8").digest("hex");
 export type AppliedAndFrozen = AppliedOperations & {
   published: boolean;
   revisionId: string | null;
@@ -541,7 +554,9 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
   const existing = await store.readOperation(artifactId, idempotencyKey);
   if (existing)
     return existing.result === "applied"
-      ? ok(replayOf(existing))
+      ? operationDigest(existing.ops) === operationDigest(ops)
+        ? ok(replayOf(existing))
+        : fail("operation_rejected", "request_payload_mismatch", { currentSeq: existing.baseSeq })
       : fail("operation_rejected", "replayed_rejection", { currentSeq: existing.baseSeq });
   const opened = await openDraft({ store, storage, artifactId, now: input.now });
   if (!opened.ok) return opened;

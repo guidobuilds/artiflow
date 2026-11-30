@@ -526,6 +526,9 @@ test("apply answers the applied batch with the new sequence and the touched box"
     replayed: false,
     published: false,
     revisionId: null,
+    publishedSeq: 0,
+    publish: "pending",
+    publishFailure: null,
     boxes: [{ id: NODE, frameId: FRAME, x: 10, y: 20, w: 100, h: 60 }],
     violations: [],
   });

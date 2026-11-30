@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { SCENE_FORMAT_VERSION, canonicalScene, sceneBytes, type Scene } from "@artiflow/domain/scene";
+import { SCENE_FORMAT_VERSION, sceneBytes, type Scene } from "@artiflow/domain/scene";
 import { and, eq } from "drizzle-orm";
 
 import { createDatabase } from "../apps/api/src/adapters/postgres/db/client.ts";

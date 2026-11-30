@@ -1458,3 +1458,34 @@ test("a snapshot that loses the race to a writer that published the same draft r
     "another writer's snapshot covers this draft",
   );
 });
+
+test("the same identity with a different batch refuses with a typed error and writes nothing", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  const base = {
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person" as const,
+    authorId: "u1",
+    now: NOW,
+  };
+  const first = await applyOperations({
+    ...base,
+    baseSeq: 0,
+    idempotencyKey: "save-1",
+    ops: [{ op: "append_blocks", text: "one" }],
+  });
+  assert.equal(first.ok, true);
+  const replay = await applyOperations({
+    ...base,
+    baseSeq: 0,
+    idempotencyKey: "save-1",
+    ops: [{ op: "append_blocks", text: "other" }],
+  });
+  assert.equal(replay.ok, false, "a different payload under the same identity is not a replay");
+  if (replay.ok) return;
+  assert.deepEqual([replay.kind, replay.reason], ["operation_rejected", "request_payload_mismatch"]);
+  assert.equal(seeded.operations.length, 1, "the refused batch appends no operation");
+  assert.equal(draftOf(seeded, "a1").seq, 1, "the draft stays where the accepted batch left it");
+});

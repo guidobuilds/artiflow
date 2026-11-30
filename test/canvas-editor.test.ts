@@ -2384,3 +2384,54 @@ test("retryPublish does nothing while the publication is not failed", async () =
   assert.equal(calls, 0, "a healthy session never re-sends on a publish retry");
   session.dispose();
 });
+
+test("an edit after a failed publish sends its own identity, never the failed one", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ids: string[] = [];
+  const replies = [
+    { ok: true as const, value: { ...saved, publish: "failed" as const, publishFailure: "storage_request_failed" } },
+    { ok: true as const, value: { ...saved, seq: 6, publish: "pending" as const, publishFailure: null } },
+  ];
+  const session = new SceneAutosave(
+    draft(),
+    async (_next, _expectedSeq, requestId) => {
+      ids.push(requestId);
+      return replies.shift() ?? { ok: true, value: saved };
+    },
+    () => {},
+    () => {},
+  );
+  try {
+    session.change(moveNode(scene(), "rect-1", 10, 0));
+    await session.flush();
+    assert.equal(session.state.publish, "failed");
+    session.change(moveNode(scene(), "rect-1", 22, 0));
+    await session.flush();
+    assert.equal(ids.length, 2);
+    assert.notEqual(ids[1], ids[0], "a new edit is a new operation, even while a publish is pending");
+    assert.equal(session.state.publish, "pending");
+  } finally {
+    session.dispose();
+  }
+});
+
+test("a real conflict keeps the local scene and stops the autosave from overwriting it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const session = new SceneAutosave(
+    draft(),
+    async () => ({ ok: false as const, error: "Conflict", code: "concurrent_edit", signInRequired: false }),
+    () => {},
+    () => {},
+  );
+  try {
+    const local = moveNode(scene(), "rect-1", 12, 0);
+    session.change(local);
+    await session.flush();
+    assert.equal(session.state.status, "conflict");
+    assert.deepEqual(session.state.scene, local, "the local edit is kept for a decision");
+    assert.equal(session.state.seq, 4, "no foreign sequence is adopted");
+    await session.flush();
+  } finally {
+    session.dispose();
+  }
+});

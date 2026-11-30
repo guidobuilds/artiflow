@@ -45,6 +45,7 @@ export class SceneAutosave {
   private held = false;
   private pending: Promise<void> | null = null;
   private requestId = crypto.randomUUID();
+  private identityPayload: string | null = null;
   private save: (scene: Scene, expectedSeq: number, requestId: string) => Promise<ManageResult<SavedScene>>;
   private changed: (state: SceneSaveState) => void;
   private committed: () => void;
@@ -119,6 +120,10 @@ export class SceneAutosave {
     clearTimeout(this.timer);
     const scene = force ? this.savedScene : this.state.scene;
     const serialized = canonicalScene(scene);
+    if (this.identityPayload !== serialized) {
+      this.requestId = crypto.randomUUID();
+      this.identityPayload = serialized;
+    }
     const requestId = this.requestId;
     this.publish({ status: "saving", code: undefined });
     let result: ManageResult<SavedScene>;
@@ -134,7 +139,6 @@ export class SceneAutosave {
     }
     this.baseline = serialized;
     this.savedScene = scene;
-    if (result.value.publish !== "failed") this.requestId = crypto.randomUUID();
     const dirty = canonicalScene(this.state.scene) !== serialized;
     this.publish({
       revisionId: result.value.revisionId,
@@ -185,6 +189,7 @@ export class SceneAutosave {
     this.baseline = canonicalScene(document.scene);
     this.savedScene = document.scene;
     this.requestId = crypto.randomUUID();
+    this.identityPayload = null;
     this.publish({
       scene: document.scene,
       seq: document.seq,

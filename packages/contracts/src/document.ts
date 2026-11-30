@@ -42,6 +42,7 @@ export const savedRevisionSchema = z.object({
   sha256: z.string().optional(),
   restoredFrom: z.string().optional(),
   seq: z.number().int().nonnegative().optional(),
+  headSeq: z.number().int().nonnegative().optional(),
   publishedSeq: z.number().int().nonnegative().optional(),
   publish: publishStateSchema.optional(),
   publishFailure: z.string().nullable().optional(),
