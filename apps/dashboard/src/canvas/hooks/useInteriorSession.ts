@@ -115,7 +115,7 @@ export function useInteriorSession({
     setInteriorSelection(null);
     setInteriorPatchRefusal(null);
   }, [interiorKey, holdInteriorSnapshot]);
-  const artboardFrame = frame !== null && frame.source !== undefined ? frame : null;
+  const artboardFrame = frame !== null && frameHtmlOf(frame) !== null ? frame : null;
   const interiorEditing = artboardFrame !== null && interiorEditingIn(artboardView, interaction);
   useEffect(() => {
     interiorView.current = { frameId: artboardView.frameId, pageId: artboardView.pageId };

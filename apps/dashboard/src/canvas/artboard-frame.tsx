@@ -155,7 +155,7 @@ export function ArtboardCard({
       if (channel.current === handler) channel.current = null;
     };
   }, [interiorChannel, session, source]);
-  if (frame.source === undefined) return null;
+  if (frameHtmlOf(frame) === null) return null;
   const live = interactive && preview.status === "ready";
   return (
     <div

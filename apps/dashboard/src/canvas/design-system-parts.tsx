@@ -236,7 +236,7 @@ export function ComponentBlock({
 }) {
   const usedBy = componentUsageOf(scene).components.find((entry) => entry.id === component.id)?.usedBy ?? [];
   const bound = frame?.overrides?.componentIds?.includes(component.id) ?? false;
-  const canBind = frame !== null && frame.source !== undefined;
+  const canBind = frame !== null && frameHtmlOf(frame) !== null;
   return (
     <article className="canvas-system-component" aria-label={`Component ${component.name}`}>
       <header className="canvas-system-component-head">
