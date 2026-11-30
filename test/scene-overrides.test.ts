@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createContext, runInContext } from "node:vm";
 
 import { SCENE_FORMAT_VERSION, canonicalScene, validateScene, type Scene } from "@artiflow/domain/scene";
+import { v2Scene } from "./scene-fixtures.ts";
 import { applySceneOperations, diffSceneOperations, type SceneOperation } from "@artiflow/domain/scene-operations";
 import {
   SCENE_MAX_OVERRIDES,
@@ -71,14 +72,14 @@ const plainFrame = (overrides: Record<string, unknown> = {}): Record<string, unk
 });
 
 const scene = (frames: Record<string, unknown>[] = [artboard()]): Scene => {
-  const result = validateScene({ formatVersion: SCENE_FORMAT_VERSION, frames });
+  const result = validateScene(v2Scene(frames));
   assert.equal(result.ok, true, result.ok ? "" : `${result.reason} at ${result.path}`);
   if (!result.ok) throw new Error("unreachable");
   return result.value;
 };
 
 const refusalOf = (frames: Record<string, unknown>[], pattern: string): { reason: string; path: string } => {
-  const result = validateScene({ formatVersion: SCENE_FORMAT_VERSION, frames });
+  const result = validateScene(v2Scene(frames));
   assert.equal(result.ok, false, "the scene is refused instead of accepted");
   if (result.ok) throw new Error("unreachable");
   assert.match(result.path, new RegExp(pattern));

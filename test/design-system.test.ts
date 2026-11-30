@@ -30,6 +30,7 @@ import {
   type Scene,
   type SceneFrame,
 } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { applySceneOperations, diffSceneOperations } from "@artiflow/domain/scene-operations";
 import {
   addFrameOverride,
@@ -123,6 +124,7 @@ test("a design without a system serialises to the bytes it always had", () => {
   assert.equal(
     canonicalScene({
       formatVersion: SCENE_FORMAT_VERSION,
+      pages: [FIXTURE_PAGE],
       frames: [{ id: "f", name: "F", x: 0, y: 0, w: 10, h: 10, nodes: [] }],
     }),
     '{"formatVersion":1,"frames":[{"h":10,"id":"f","name":"F","nodes":[],"w":10,"x":0,"y":0}]}',

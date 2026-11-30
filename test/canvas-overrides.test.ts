@@ -3,6 +3,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { afterEach, test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, validateScene, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { applySceneOperations } from "@artiflow/domain/scene-operations";
 import {
   SCENE_MAX_OVERRIDES,
@@ -46,6 +47,7 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const scene = (): Scene => {
   const result = validateScene({
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [
       {
         id: "frame-1",

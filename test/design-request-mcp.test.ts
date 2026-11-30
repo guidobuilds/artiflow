@@ -12,6 +12,7 @@ import {
   type McpCommentRow,
 } from "@artiflow/mcp-server/ports";
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 
@@ -25,6 +26,7 @@ const OTHER_REVISION = "66666666-6666-4666-8666-666666666666";
 
 const scene: Scene = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: "frame-a",

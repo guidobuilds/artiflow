@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { designLookupOf, type DesignSystem } from "@artiflow/domain/design-system";
 import { SCENE_FORMAT_VERSION, type Scene, type SceneFrame } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { appliedOverridesOf, type SceneFrameOverrides } from "@artiflow/domain/scene-overrides";
 
 import { artboardPickPage } from "../apps/api/src/viewer/artboard-pick.ts";
@@ -50,6 +51,7 @@ const frame = (id: string, style: Record<string, unknown>, mode: "fixed" | "flui
 
 const sceneWith = (design: DesignSystem | undefined): Scene => ({
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     frame("a", { color: { token: "primary" }, spacing: { token: "gap" } }, "fluid"),
     frame("b", { color: { token: "primary" } }),

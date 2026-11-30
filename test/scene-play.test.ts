@@ -3,6 +3,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import { DOCUMENT_CSP } from "../apps/api/src/viewer/artifact.ts";
 import { escapeAttribute } from "../apps/api/src/viewer/chrome/theme.ts";
@@ -14,6 +15,7 @@ const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
 
 const scene = (): Scene => ({
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: "a",
@@ -175,6 +177,7 @@ test("a document without Play mode keeps its exact render and policy", () => {
 test("a scene without artboards keeps the policy it had before Play existed", () => {
   const plain: Scene = {
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [{ id: "p", name: "Plain", x: 0, y: 0, w: 100, h: 80, nodes: [] }],
   };
   const html = renderSceneDocument(plain);

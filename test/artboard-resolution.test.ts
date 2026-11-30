@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import { resolveSceneArtboards, type SourceArtifactRow } from "../apps/api/src/viewer/artboards.ts";
 
@@ -11,6 +12,7 @@ const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
 
 const scene = (): Scene => ({
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: "a",

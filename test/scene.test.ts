@@ -16,6 +16,7 @@ import {
   validateScene,
   type Scene,
 } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 const node = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   id: "n1",
@@ -30,6 +31,7 @@ const node = (overrides: Record<string, unknown> = {}): Record<string, unknown> 
 
 const frame = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   id: "f1",
+  page: FIXTURE_PAGE.id,
   name: "Home",
   x: 0,
   y: 0,
@@ -41,6 +43,7 @@ const frame = (overrides: Record<string, unknown> = {}): Record<string, unknown>
 
 const scene = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [frame()],
   ...overrides,
 });

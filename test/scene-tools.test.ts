@@ -8,6 +8,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ARTIFACT_TOOL_NAMES, DOCUMENT_TOOL_NAMES, SCENE_TOOL_NAMES } from "@artiflow/contracts/artifacts";
 import { rendersScene } from "@artiflow/domain/kinds";
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { v2Scene } from "./scene-fixtures.ts";
 import { MAX_SCENE_READ_BYTES, MAX_SCENE_READ_NODES } from "@artiflow/mcp-server/constants";
 import type {
   McpBackend,
@@ -78,8 +79,7 @@ const frameOf = (id: string, name: string, nodes: Record<string, unknown>[], x =
   h: 100,
   nodes,
 });
-const sceneOf = (frames: Record<string, unknown>[]): Scene =>
-  ({ formatVersion: SCENE_FORMAT_VERSION, frames }) as unknown as Scene;
+const sceneOf = (frames: Record<string, unknown>[]): Scene => v2Scene(frames);
 const canvasText = (frames: Record<string, unknown>[]): string => canonicalScene(sceneOf(frames));
 const looseNodeOf = (id: string, x = 0, y = 0): Record<string, unknown> => ({
   id,

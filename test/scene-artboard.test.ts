@@ -13,6 +13,7 @@ import {
   type Scene,
   type SceneFrame,
 } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const SOURCE_REVISION = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
@@ -41,6 +42,7 @@ const frame = (overrides: Record<string, unknown> = {}): Record<string, unknown>
 
 const scene = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [frame()],
   ...overrides,
 });

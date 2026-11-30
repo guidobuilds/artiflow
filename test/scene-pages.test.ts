@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, canonicalScene, validateScene, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { applySceneOperations, diffSceneOperations, type SceneOperation } from "@artiflow/domain/scene-operations";
 import { guideLines, scenePageContent, setSceneGuides, DEFAULT_SCENE_GUIDES } from "@artiflow/domain/scene-pages";
 import { parseSceneLink, planSceneView, sceneViewHref } from "@artiflow/domain/scene-link";
@@ -17,6 +18,7 @@ const frame = (id: string, name: string, x: number): Scene["frames"][number] =>
 const base = (): Scene =>
   ({
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [
       { ...frame("a", "Proposal A", 0), nodes: [{ id: "a1", type: "text", x: 0, y: 0, w: 100, h: 20, text: "A" }] },
       frame("b", "Proposal B", 500),
@@ -292,6 +294,7 @@ test("page operations refuse a page that still holds content and keep ids unique
 test("a scene without pages, notes, guides or lock keeps the document it always had", () => {
   const legacy = {
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [frame("a", "Proposal A", 0), frame("c", "Approved A", 1000)],
     nodes: [{ id: "stick", type: "rect", x: 0, y: 700, w: 200, h: 120, fill: "#fff2c2" }],
   } as unknown as Scene;
@@ -340,6 +343,7 @@ test("the operation diff carries pages, notes and lock back into the scene", () 
 const plain = (): Scene =>
   ({
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [
       {
         id: "a",

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, canonicalScene, sceneBlockIndex, sceneBytes, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import {
@@ -26,6 +27,7 @@ const NOW = new Date("2026-11-21T12:00:00.000Z");
 const PUBLISHED = "# Published\n\nbody";
 const CANVAS_SCENE: Scene = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: "f1",

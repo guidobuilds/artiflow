@@ -7,6 +7,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { MAX_SCENE_READ_BYTES, MAX_SCENE_READ_NODES } from "@artiflow/mcp-server/constants";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
@@ -34,6 +35,7 @@ const MARKDOWN_KEY = "artifacts/markdown-1";
 
 const SCENE: Scene = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: FRAME,
@@ -623,6 +625,7 @@ const HEAVY = "frame-heavy";
 
 const heavyScene = (): Scene => ({
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: HEAVY,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import {
   DELIVERY_DOCUMENT_CSP,
@@ -34,6 +35,7 @@ const frame = (id: string, name: string, extra: Record<string, unknown> = {}): R
 
 const SCENE = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     frame("home", "Home", { delivery: "approved", source: source(SOURCE_REVISION_ONE) }),
     frame("promo", "Promo", { delivery: "exploratory", source: source(SOURCE_REVISION_TWO) }),
@@ -236,7 +238,7 @@ test("the copy is byte-identical for the same delivery", () => {
 });
 
 test("a delivery with no marked frame still opens and says so", () => {
-  const empty = { formatVersion: SCENE_FORMAT_VERSION, frames: [frame("home", "Home")] } as unknown as Scene;
+  const empty = { formatVersion: SCENE_FORMAT_VERSION, pages: [FIXTURE_PAGE], frames: [frame("home", "Home")] } as unknown as Scene;
   const html = renderDeliveryDocument(inputOf({ scene: empty, artboards: {}, digests: {} }));
   assert.equal(html.includes("This delivery carries no marked frame yet."), true);
   assert.equal(html.includes("Start: none."), true);

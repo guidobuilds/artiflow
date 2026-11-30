@@ -4,6 +4,7 @@ import test from "node:test";
 
 import { sceneDraftResponseSchema, saveSceneRequestSchema, savedSceneSchema } from "@artiflow/contracts/scene";
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import { createSceneApp } from "../apps/api/src/routes/scene.ts";
 import { moveFrame, parseSceneDraft } from "../apps/dashboard/src/canvas/scene-api.ts";
@@ -802,6 +803,7 @@ const SOURCE_REVISION = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
 const sourcedScene = (): Scene =>
   ({
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [
       {
         id: "f1",

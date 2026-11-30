@@ -110,10 +110,10 @@ test("isInteractive travels through add_frame, update_frame and the canonical ro
   const untouched = unflagged.scene.frames.find((entry) => entry.id === "a") as SceneArtboardFrame;
   assert.equal("isInteractive" in untouched, false, "another frame keeps no flag it never had");
   const canonical = canonicalScene(unflagged.scene);
-  const reparsed = readScene(canonical, { acceptV2: true });
+  const reparsed = readScene(canonical);
   if (!reparsed.ok || reparsed.value.version !== 2) throw new Error("unreachable");
-  assert.equal(canonicalScene(reparsed.value.scene), canonical);
-  const roundTripped = reparsed.value.scene.frames.find((entry) => entry.id === "c") as SceneArtboardFrame;
+  assert.equal(canonicalScene(reparsed.value), canonical);
+  const roundTripped = reparsed.value.frames.find((entry) => entry.id === "c") as SceneArtboardFrame;
   assert.equal(frameIsInteractiveOf(roundTripped), false);
 });
 

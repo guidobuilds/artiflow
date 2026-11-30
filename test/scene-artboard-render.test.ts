@@ -3,6 +3,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import { artboardControllerScript } from "../apps/api/src/viewer/views/artboard-controller.ts";
 import { DOCUMENT_CSP, withDocumentPolicy } from "../apps/api/src/viewer/artifact.ts";
@@ -14,6 +15,7 @@ const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
 
 const scene = (overrides: Partial<Scene> = {}): Scene => ({
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: "a",
@@ -130,6 +132,7 @@ test("an artboard without a resolved source is reported as unavailable, never bl
 test("a scene without artboards renders exactly as before", () => {
   const plain: Scene = {
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [{ id: "p", name: "Plain", x: 0, y: 0, w: 100, h: 80, nodes: [] }],
   };
   const html = renderSceneDocument(plain);
@@ -360,6 +363,7 @@ test("only a scene with artboards allows frame-src data:, and only for its own f
   assert.match(withArtboards, /frame-src data:/);
   const plain: Scene = {
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [{ id: "p", name: "Plain", x: 0, y: 0, w: 100, h: 80, nodes: [] }],
   };
   const without = renderSceneDocument(plain);
