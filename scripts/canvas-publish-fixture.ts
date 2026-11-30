@@ -90,10 +90,12 @@ const seed = async (): Promise<void> => {
   if (!written.ok) throw new Error(`the fixture could not be written: ${written.kind} ${written.reason}`);
   const artifactId = written.value.artifactId;
   const frozen = await publish({ store: drizzleDocumentStore(db), storage: bucket, artifactId });
-  if (!frozen.ok) throw new Error(`the fixture baseline could not be published: ${frozen.kind} ${frozen.reason}`);
+  const alreadyPublished = !frozen.ok && frozen.reason === "no_pending_operations";
+  if (!frozen.ok && !alreadyPublished)
+    throw new Error(`the fixture baseline could not be published: ${frozen.kind} ${frozen.reason}`);
   console.log(`artifact:      ${artifactId}`);
   console.log(`revision:      ${written.value.revisionNumber} (${written.value.revisionId})`);
-  console.log(`published seq: ${frozen.value.publishedSeq}`);
+  console.log(`published seq: ${frozen.ok ? frozen.value.publishedSeq : "already published"}`);
   console.log(`scene sha256:  ${createHash("sha256").update(bytes).digest("hex")}`);
   console.log("");
   console.log("Next, in this order:");
