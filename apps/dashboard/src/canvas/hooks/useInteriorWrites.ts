@@ -6,6 +6,7 @@ import type { SceneFrame } from "@artiflow/domain/scene";
 import {
   INTERIOR_WRITE_TIMEOUT_MS,
   interiorHtmlPath,
+  interiorSettledOf,
   parseInteriorWriteStateValue,
   retryInteriorWrite,
   sendInteriorWrite,
@@ -22,7 +23,9 @@ import {
   type InteriorWrittenFrame,
 } from "../interior-queue.ts";
 
-export type InteriorWriteStatus = "idle" | "saving" | "saved" | "conflict" | "error";
+export type { InteriorWriteStatus } from "../interior-write.ts";
+
+type InteriorWriteStatus = "idle" | "saving" | "saved" | "conflict" | "error";
 
 type Batch = {
   readonly frameId: string;
@@ -115,7 +118,8 @@ export function useInteriorWrites({
 
   const settle = useCallback(
     (batch: Batch, outcome: InteriorWriteOutcome): boolean => {
-      if (outcome.status === "written" || outcome.status === "unchanged") {
+      const settled = interiorSettledOf(outcome);
+      if (settled.saved && (outcome.status === "written" || outcome.status === "unchanged")) {
         remember(batch.frameId, batch.from, outcome.htmlDigest);
         session.current?.adoptSeq(outcome.seq);
         failed.current = null;
@@ -124,24 +128,10 @@ export function useInteriorWrites({
         return true;
       }
       failed.current = batch;
-      if (outcome.status === "conflict") {
-        setStatus("conflict");
-        setCode(outcome.reason);
-        return false;
-      }
-      if (outcome.status === "rejected") {
-        setStatus("error");
-        setCode(outcome.reason);
-        return false;
-      }
-      if (outcome.status === "unconfirmed") {
-        setStatus("error");
-        setCode("unconfirmed");
+      setStatus(settled.status);
+      setCode(settled.code);
+      if (settled.code === "unconfirmed")
         setNotice("The artboard edit was not confirmed. Reload from the server before editing this artboard again.");
-        return false;
-      }
-      setStatus("error");
-      setCode(outcome.code);
       return false;
     },
     [remember, session],
@@ -221,6 +211,7 @@ export function useInteriorWrites({
     (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null = null) => {
       const target = frameRef.current;
       if (target === null || target.source === undefined || ops.length === 0) return;
+      if (failed.current === null) setStatus("saving");
       const known = writtenRef.current.get(target.id);
       const baseDigest = known?.to ?? target.source.revisionId;
       const from = known?.from ?? target.source.revisionId;

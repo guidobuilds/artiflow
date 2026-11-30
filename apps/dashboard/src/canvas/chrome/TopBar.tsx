@@ -3,6 +3,7 @@ import { Logo } from "@/components/ui/logo.tsx";
 import { Menu, MenuHead, MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 
+import { interiorWriteNoticeOf } from "../interior-write.ts";
 import type { SceneSaveState, SceneSaveStatus } from "../scene-autosave.ts";
 
 const labels: Record<SceneSaveStatus, string> = {
@@ -144,12 +145,7 @@ export function TopBar({
       ) : null}
       {interior !== undefined && interior.state === "error" ? (
         <div role="alert" className="editor-notice" data-interior-write="error">
-          <p>
-            {interior.notice ??
-              (interior.code === "unconfirmed"
-                ? "The artboard edit was not confirmed and cannot be attributed to this editor. Reload from the server before editing this artboard again."
-                : "The artboard edit was not saved. Your change is still on screen; retry, or reload to check the server version.")}
-          </p>
+          <p>{interior.notice ?? interiorWriteNoticeOf(interior.code)}</p>
           <IconAction icon="refresh" label="Retry artboard edit" onClick={interior.retry} />
         </div>
       ) : null}

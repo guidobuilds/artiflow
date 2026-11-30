@@ -6,6 +6,8 @@ import {
   interiorHtmlPath,
   parseInteriorWriteStateValue,
   parseInteriorWriteValue,
+  interiorSettledOf,
+  interiorWriteNoticeOf,
   retryInteriorWrite,
   sendInteriorWrite,
   type InteriorWriteBody,
@@ -254,6 +256,36 @@ test("the reconcile read is always bounded by the same timeout as the write", as
     baseDigest: DIGEST,
   });
   assert.ok(probe.reconciled.length >= 1);
+});
+
+test("a write that did not land is never reported as saved", () => {
+  const cases = [
+    [{ status: "written", seq: 3, htmlDigest: MOVED, applied: 1 }, "saved"],
+    [{ status: "unchanged", seq: 3, htmlDigest: MOVED }, "saved"],
+    [{ status: "conflict", reason: "stale_artboard", currentSeq: 3, currentHtmlDigest: MOVED }, "conflict"],
+    [{ status: "rejected", reason: "forbidden-markup" }, "error"],
+    [{ status: "unconfirmed", htmlDigest: MOVED }, "error"],
+    [{ status: "failed", code: "network" }, "error"],
+  ] as const;
+  for (const [outcome, expected] of cases) assert.equal(interiorSettledOf(outcome).status, expected);
+  assert.deepEqual(interiorSettledOf({ status: "failed", code: "network" }), {
+    status: "error",
+    code: "network",
+    saved: false,
+  });
+  assert.deepEqual(interiorSettledOf({ status: "unconfirmed", htmlDigest: null }), {
+    status: "error",
+    code: "unconfirmed",
+    saved: false,
+  });
+  assert.equal(interiorSettledOf({ status: "rejected", reason: "guarded" }).code, "guarded");
+});
+
+test("a failed write explains itself with a sentence that distinguishes the cause", () => {
+  assert.match(interiorWriteNoticeOf("network"), /No connection/);
+  assert.match(interiorWriteNoticeOf("unconfirmed"), /not confirmed/);
+  assert.match(interiorWriteNoticeOf("forbidden-markup"), /refused.*forbidden-markup/);
+  assert.match(interiorWriteNoticeOf(null), /not saved/);
 });
 
 test("the endpoint paths and the parsers keep to the wire contract", () => {

@@ -203,6 +203,14 @@ export type InteriorPropertiesMarkupProps = {
   readonly onExport: () => void;
 };
 
+const commitOnEnter =
+  (props: InteriorPropertiesMarkupProps) =>
+  (event: { key: string; shiftKey?: boolean; preventDefault?: () => void }): void => {
+    if (event.key !== "Enter" || event.shiftKey === true) return;
+    if (typeof event.preventDefault === "function") event.preventDefault();
+    props.onCommit();
+  };
+
 const fieldOf = (
   props: InteriorPropertiesMarkupProps,
   key: keyof InteriorPropertiesDraft,
@@ -222,6 +230,7 @@ const fieldOf = (
       value: props.view.draft[key],
       onChange: (event: { target: { value: string } }) => props.onDraft({ [key]: event.target.value }),
       onBlur: () => props.onCommit(),
+      onKeyDown: commitOnEnter(props),
     }),
   );
 
@@ -317,6 +326,7 @@ export const interiorPropertiesMarkup = (props: InteriorPropertiesMarkupProps): 
               value: view.draft.text,
               onChange: (event: { target: { value: string } }) => props.onDraft({ text: event.target.value }),
               onBlur: () => props.onCommit(),
+              onKeyDown: commitOnEnter(props),
             }),
           ),
         )

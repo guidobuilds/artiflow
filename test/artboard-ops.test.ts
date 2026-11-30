@@ -179,6 +179,29 @@ test("an insert of a wrapping piece wraps the anchor in the shared container", (
   );
 });
 
+test("duplicate clones exactly the named node and never its ancestor", () => {
+  const headingClone = apply([{ kind: "duplicate", nodeId: heading }]);
+  assert.equal(headingClone.rejection, null);
+  assert.equal(headingClone.html.split("<main").length - 1, 1, "the main stays a single one");
+  assert.equal(headingClone.html.split("<h2").length - 1, 2, "the heading is the node that was cloned");
+  const mainClone = apply([{ kind: "duplicate", nodeId: section.replace("/0/0", "/0") }]);
+  assert.equal(mainClone.rejection, null, "duplicating a container is allowed and clones that container");
+  assert.equal(mainClone.html.split("<main").length - 1, 2);
+});
+
+test("node paths count elements only, so text and comments do not shift identity", () => {
+  const mixed = '<html><body>text<!-- note --><div>a</div>tail<span>b</span></body></html>';
+  const parsed = parseArtboardDocument(mixed);
+  assert.deepEqual(
+    [...parsed.byPath.entries()].map(([path, element]) => `${path}:${element.tag}`),
+    ["0:html", "0/0:body", "0/0/0:div", "0/0/1:span"],
+  );
+  const write = apply([{ kind: "duplicate", nodeId: "0/0/0" }], mixed);
+  assert.equal(write.rejection, null);
+  assert.equal(write.html.split("<div>").length - 1, 2);
+  assert.equal(write.html.split("<span>").length - 1, 1, "the sibling is untouched");
+});
+
 test("duplicate clones the subtree right after the node", () => {
   const write = apply([{ kind: "duplicate", nodeId: paragraph }]);
   assert.equal(write.rejection, null);

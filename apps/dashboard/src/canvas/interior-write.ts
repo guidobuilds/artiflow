@@ -2,6 +2,33 @@ import type { ArtboardOp } from "@artiflow/domain/artboard-edits";
 
 export const INTERIOR_WRITE_TIMEOUT_MS = 4000;
 
+export type InteriorWriteStatus = "idle" | "saving" | "saved" | "conflict" | "error";
+
+export type InteriorSettled = {
+  readonly status: InteriorWriteStatus;
+  readonly code: string | null;
+  readonly saved: boolean;
+};
+
+export const interiorSettledOf = (outcome: InteriorWriteOutcome): InteriorSettled => {
+  if (outcome.status === "written" || outcome.status === "unchanged")
+    return { status: "saved", code: null, saved: true };
+  if (outcome.status === "conflict") return { status: "conflict", code: outcome.reason, saved: false };
+  if (outcome.status === "rejected") return { status: "error", code: outcome.reason, saved: false };
+  if (outcome.status === "unconfirmed") return { status: "error", code: "unconfirmed", saved: false };
+  return { status: "error", code: outcome.code, saved: false };
+};
+
+export const interiorWriteNoticeOf = (code: string | null): string => {
+  if (code === "network")
+    return "No connection. The artboard edit is kept in this editor and is not saved; retry when the connection is back.";
+  if (code === "unconfirmed")
+    return "The artboard edit was not confirmed and cannot be attributed to this editor. Reload from the server before editing this artboard again.";
+  if (code !== null)
+    return `The server refused this artboard edit (${code}). Nothing was overwritten; retry, or reload to check the server version.`;
+  return "The artboard edit was not saved. Your change is still on screen; retry, or reload to check the server version.";
+};
+
 export type InteriorWriteBody = {
   readonly ops: readonly ArtboardOp[];
   readonly htmlDigest: string;
