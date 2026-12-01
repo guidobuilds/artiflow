@@ -92,7 +92,7 @@ test("resources/read serves the viewer as an mcp-app HTML document", async () =>
   assert.ok((meta?.csp?.frameDomains ?? []).length > 0, "nested artifact iframes need an explicit frame domain");
 });
 
-test("only the eleven read tools declare readOnlyHint", async () => {
+test("only the thirteen read tools declare readOnlyHint", async () => {
   const { tools } = await connect();
   const readOnly = tools
     .filter((tool) => (tool as { annotations?: { readOnlyHint?: boolean } }).annotations?.readOnlyHint === true)
@@ -108,14 +108,17 @@ test("only the eleven read tools declare readOnlyHint", async () => {
     "document_outline",
     "document_query",
     "document_read",
+    "document_suggestions",
     "scene_outline",
     "scene_read",
     "scene_system",
   ]);
   const others = tools.filter((tool) => !readOnly.includes(tool.name)).map((tool) => tool.name);
-  assert.equal(others.length, 15, "the registry holds twenty-six tools: eleven reads and fifteen writers");
-  assert.ok(others.includes("asset_upload"), "the asset upload writes, so it is one of the fifteen");
-  assert.ok(others.includes("scene_apply"), "scene_apply writes, so it is one of the fifteen");
+  assert.equal(others.length, 17, "the registry holds twenty-nine tools: twelve reads and seventeen writers");
+  assert.ok(others.includes("asset_upload"), "the asset upload writes, so it is one of the seventeen");
+  assert.ok(others.includes("scene_apply"), "scene_apply writes, so it is one of the seventeen");
+  assert.ok(others.includes("document_suggest"), "a proposal writes, so it is one of the seventeen");
+  assert.ok(others.includes("document_decide"), "a decision writes, so it is one of the seventeen");
   for (const name of others)
     assert.equal(
       (tools.find((tool) => tool.name === name) as { annotations?: Record<string, unknown> }).annotations,

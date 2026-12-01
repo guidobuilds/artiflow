@@ -10,12 +10,18 @@ import {
   type McpDocumentApplyInput,
   type McpDocumentCreateInput,
   type McpDocumentBlockRow,
+  type McpDocumentDecideInput,
   type McpDocumentDraft,
   type McpDocumentState,
+  type McpDocumentSuggestInput,
+  type McpDocumentSuggestions,
   type McpExecutor,
   type McpResult,
   type McpSceneApplied,
   type McpSceneApplyInput,
+  type McpSuggestionDecided,
+  type McpSuggestionRow,
+  type McpSuggestionStatus,
   type McpUploadRow,
   McpRollback,
 } from "@artiflow/mcp-server/ports";
@@ -49,10 +55,13 @@ import { commitUpload, writeArtifact } from "../domain/commit-flow.ts";
 import { getCurrentState, renameArtifact, setRevisionCas } from "../domain/commits.ts";
 import {
   applyOperationsAndFreeze,
+  decideSuggestion,
   drizzleDocumentStore,
   ensureBlocks,
+  listSuggestions,
   openDraft,
   publish,
+  suggestOperations,
   textAt,
 } from "../domain/documents/service.ts";
 import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
@@ -277,6 +286,100 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
           blocks: applied.value.blocks,
           deletedBlocks: applied.value.deletedBlocks,
           notices: applied.value.notices,
+        },
+      };
+    },
+    documentSuggest: async (input: McpDocumentSuggestInput) => {
+      const described = await documentOf(input.ownerId, input.artifactId);
+      if (!described.ok) return described;
+      const suggested = await suggestOperations({
+        store: documents,
+        storage,
+        artifactId: input.artifactId,
+        authorKind: input.authorKind,
+        authorId: input.authorId,
+        baseSeq: input.baseSeq,
+        ops: input.ops,
+      });
+      if (!suggested.ok)
+        return {
+          ok: false,
+          kind: suggested.kind,
+          reason: suggested.reason,
+          opIndex: suggested.opIndex,
+          blockId: suggested.blockId,
+          currentHash: suggested.currentHash,
+          currentRev: suggested.currentRev,
+          nearest: suggested.nearest,
+        };
+      return { ok: true, value: suggested.value };
+    },
+    documentSuggestions: async (
+      ownerId: string,
+      artifactId: string,
+      status?: McpSuggestionStatus,
+    ): Promise<McpResult<McpDocumentSuggestions>> => {
+      const described = await documentOf(ownerId, artifactId);
+      if (!described.ok) return described;
+      const listed = await listSuggestions({ store: documents, artifactId, status });
+      if (!listed.ok) return { ok: false, kind: listed.kind, reason: listed.reason };
+      return {
+        ok: true,
+        value: {
+          artifactId,
+          suggestions: listed.value.map(
+            (row): McpSuggestionRow => ({
+              id: row.id,
+              status: row.status,
+              author: { kind: row.authorKind, id: row.authorId },
+              createdAt: row.createdAt,
+              asOf: row.asOf,
+              blocks: row.ops
+                .slice()
+                .sort((left, right) => left.opIndex - right.opIndex)
+                .map((entry) => ({ suggestionId: row.id, blockId: entry.blockId, op: entry.op })),
+            }),
+          ),
+        },
+      };
+    },
+    documentDecide: async (input: McpDocumentDecideInput): Promise<McpResult<McpSuggestionDecided>> => {
+      const found = await documents.readSuggestion?.(input.suggestionId);
+      if (found === null || found === undefined)
+        return { ok: false, kind: "not_found", reason: "suggestion_not_found" };
+      const described = await documentOf(input.ownerId, found.artifactId);
+      if (!described.ok) return described;
+      const decided = await decideSuggestion({
+        store: documents,
+        storage,
+        suggestionId: input.suggestionId,
+        verdict: input.verdict,
+        asOf: input.asOf,
+        authorKind: input.authorKind,
+        authorId: input.authorId,
+      });
+      if (!decided.ok)
+        return {
+          ok: false,
+          kind: decided.kind,
+          reason: decided.reason,
+          currentSeq: decided.currentSeq,
+          opIndex: decided.opIndex,
+          blockId: decided.blockId,
+          currentHash: decided.currentHash,
+          currentRev: decided.currentRev,
+          nearest: decided.nearest,
+        };
+      const applied = decided.value.applied;
+      return {
+        ok: true,
+        value: {
+          suggestionId: decided.value.suggestionId,
+          status: decided.value.status,
+          applied:
+            applied === null
+              ? null
+              : { seq: applied.seq, blocks: applied.blocks, deletedBlocks: applied.deletedBlocks, notices: applied.notices },
         },
       };
     },

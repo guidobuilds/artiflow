@@ -16,6 +16,7 @@ import {
   DOCUMENT_AUTHOR_KINDS,
   DOCUMENT_FORMAT_VERSION,
   DOCUMENT_OPERATION_RESULTS,
+  DOCUMENT_SUGGESTION_STATUSES,
   ASSET_CONTENT_TYPES,
   MAX_ARTIFACT_BYTES,
   MAX_ASSET_BYTES,
@@ -38,6 +39,8 @@ const TABLES = [
   "documentOperations",
   "documentDrafts",
   "documentBlocks",
+  "documentSuggestions",
+  "documentSuggestionOps",
 ];
 const tables = artifactSchema as unknown as Record<string, PgTable>;
 const drizzleDir = new URL("../drizzle/", import.meta.url);
@@ -182,12 +185,33 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["meta", false],
       ["deletedAt", false],
     ],
+    documentSuggestions: [
+      ["id", true],
+      ["artifactId", true],
+      ["baseSeq", true],
+      ["baseRev", true],
+      ["authorKind", true],
+      ["authorId", true],
+      ["status", true],
+      ["asOf", true],
+      ["createdAt", true],
+      ["decidedAt", false],
+      ["decidedBy", false],
+    ],
+    documentSuggestionOps: [
+      ["suggestionId", true],
+      ["opIndex", true],
+      ["blockId", true],
+      ["ifHash", true],
+      ["op", true],
+    ],
   };
   const primaryKeys: Record<string, string | null> = {
     documentDrafts: "artifactId",
     assets: "sha256",
     artifactAssets: null,
     documentBlocks: null,
+    documentSuggestionOps: null,
   };
   for (const [name, wanted] of Object.entries(expected)) {
     assert.equal(getTableConfig(tables[name] as PgTable).name, name);
@@ -232,6 +256,8 @@ test("owner, artifact and upload references cascade to their parents", () => {
     documentOperations: ["artifactId", "artifacts", "id"],
     documentDrafts: ["artifactId", "artifacts", "id"],
     documentBlocks: ["artifactId", "artifacts", "id"],
+    documentSuggestions: ["artifactId", "artifacts", "id"],
+    documentSuggestionOps: ["suggestionId", "documentSuggestions", "id"],
   };
   for (const [name, [column, target, targetColumn]] of Object.entries(expected)) {
     const foreign = getTableConfig(tables[name] as PgTable).foreignKeys.find((key) =>
@@ -658,7 +684,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 25, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 26, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -666,7 +692,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [24, "0024_friendly_vector"],
+    [25, "0025_open_dracula"],
     "the new migration is the last entry",
   );
   assert.deepEqual(
@@ -819,4 +845,76 @@ test("the payload-digest migration only adds one nullable column", () => {
     ['ALTER TABLE "documentOperations" ADD COLUMN "payloadDigest" text;'],
     "an existing operation keeps working with no digest until its next write",
   );
+});
+
+test("the suggestion migration only adds two tables and their index", () => {
+  const migration = readFileSync(new URL("0025_open_dracula.sql", drizzleDir), "utf8");
+  assert.deepEqual(statementsOf(migration), [
+    `CREATE TABLE "documentSuggestionOps" (
+	"suggestionId" text NOT NULL,
+	"opIndex" integer NOT NULL,
+	"blockId" text NOT NULL,
+	"ifHash" text NOT NULL,
+	"op" jsonb NOT NULL,
+	CONSTRAINT "documentSuggestionOps_suggestionId_opIndex_pk" PRIMARY KEY("suggestionId","opIndex"),
+	CONSTRAINT "documentSuggestionOps_opIndex_check" CHECK ("opIndex" >= 0),
+	CONSTRAINT "documentSuggestionOps_blockId_check" CHECK ("blockId" ~ '^b_[0-9a-f]{8}$'),
+	CONSTRAINT "documentSuggestionOps_ifHash_check" CHECK ("ifHash" ~ '^[0-9a-f]{16}$')
+);`,
+    `CREATE TABLE "documentSuggestions" (
+	"id" text PRIMARY KEY NOT NULL,
+	"artifactId" text NOT NULL,
+	"baseSeq" integer NOT NULL,
+	"baseRev" integer NOT NULL,
+	"authorKind" text NOT NULL,
+	"authorId" text NOT NULL,
+	"status" text NOT NULL,
+	"asOf" text NOT NULL,
+	"createdAt" timestamp with time zone DEFAULT now() NOT NULL,
+	"decidedAt" timestamp with time zone,
+	"decidedBy" text,
+	CONSTRAINT "documentSuggestions_id_check" CHECK ("id" ~ '^sg_[0-9a-z]{12}$'),
+	CONSTRAINT "documentSuggestions_baseSeq_check" CHECK ("baseSeq" >= 0),
+	CONSTRAINT "documentSuggestions_baseRev_check" CHECK ("baseRev" >= 0),
+	CONSTRAINT "documentSuggestions_authorKind_check" CHECK ("authorKind" in ('person', 'agent')),
+	CONSTRAINT "documentSuggestions_status_check" CHECK ("status" in ('open', 'accepted', 'rejected', 'withdrawn')),
+	CONSTRAINT "documentSuggestions_asOf_check" CHECK ("asOf" ~ '^[0-9a-f]{64}$')
+);`,
+    `ALTER TABLE "documentSuggestionOps" ADD CONSTRAINT "documentSuggestionOps_suggestionId_documentSuggestions_id_fk" FOREIGN KEY ("suggestionId") REFERENCES "public"."documentSuggestions"("id") ON DELETE cascade ON UPDATE no action;`,
+    `ALTER TABLE "documentSuggestions" ADD CONSTRAINT "documentSuggestions_artifactId_artifacts_id_fk" FOREIGN KEY ("artifactId") REFERENCES "public"."artifacts"("id") ON DELETE cascade ON UPDATE no action;`,
+    `CREATE INDEX "documentSuggestions_artifactId_status_idx" ON "documentSuggestions" USING btree ("artifactId","status");`,
+  ]);
+  assert.equal(
+    /^(DROP|DELETE|UPDATE|INSERT|TRUNCATE)\b/i.test(migration),
+    false,
+    "additive tables and one index only; the draft, its operations and its blocks are untouched",
+  );
+  assert.deepEqual([...DOCUMENT_SUGGESTION_STATUSES], ["open", "accepted", "rejected", "withdrawn"]);
+  assert.deepEqual(checkNames("documentSuggestions"), [
+    "documentSuggestions_id_check",
+    "documentSuggestions_baseSeq_check",
+    "documentSuggestions_baseRev_check",
+    "documentSuggestions_authorKind_check",
+    "documentSuggestions_status_check",
+    "documentSuggestions_asOf_check",
+  ]);
+  assert.deepEqual(checkNames("documentSuggestionOps"), [
+    "documentSuggestionOps_opIndex_check",
+    "documentSuggestionOps_blockId_check",
+    "documentSuggestionOps_ifHash_check",
+  ]);
+  assert.deepEqual(indexNames("documentSuggestions"), [
+    { name: "documentSuggestions_artifactId_status_idx", unique: false, columns: ["artifactId", "status"] },
+  ]);
+  assert.deepEqual(
+    getTableConfig(tables.documentSuggestionOps as PgTable).primaryKeys.map((key) => ({
+      name: key.getName(),
+      columns: key.columns.map((column) => column.name),
+    })),
+    [{ name: "documentSuggestionOps_suggestionId_opIndex_pk", columns: ["suggestionId", "opIndex"] }],
+    "one row per proposed operation, in the order it was proposed",
+  );
+  const decided = columnsOf("documentSuggestions");
+  assert.equal(decided.get("decidedAt")?.notNull, false, "an open suggestion carries no decision time");
+  assert.equal(decided.get("decidedBy")?.notNull, false, "an open suggestion carries no decider");
 });

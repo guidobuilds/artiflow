@@ -1,17 +1,17 @@
 ---
 title: MCP tool reference
-description: All twenty-seven Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All thirty Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 sidebar:
   order: 8
 ---
 
-Artiflow registers **twenty-seven** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **thirty** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
-Fourteen tools move artifact bytes, resolve or label an artifact, seven work on a Markdown document in
-place, three on a canvas scene, one draws a canvas or deck for a host viewer, and one stores an image by
-its digest.
+Fourteen tools move artifact bytes, resolve or label an artifact, ten work on a Markdown document in
+place — seven edit the draft and three handle stored edit proposals — three on a canvas scene, one draws a
+canvas or deck for a host viewer, and one stores an image by its digest.
 
 Configuration, consent and per-client setup are in [Connect an agent](/docs/connect/mcp/).
 
@@ -35,7 +35,7 @@ tool needs is refused with `insufficient_scope` naming that scope.
 | Scope             | Tools                                                                                                                                                                                                          |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `artifacts:write` | the fifteen mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, scene and asset write                                                                             |
-| `artifacts:read`  | `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `scene_outline`, `scene_system`, `scene_read` |
+| `artifacts:read`  | `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_suggestions`, `scene_outline`, `scene_system`, `scene_read` |
 
 The token's subject **is** the owner. No tool accepts an owner or user id, and every artifact,
 upload and comment is resolved inside that owner's scope; a foreign row reads as `not_found`
@@ -60,8 +60,8 @@ without an inline preview can open what it just created. A Page and a Design sha
 the viewer decides what to draw from the stored kind — so the link never changes when an artifact is
 revised.
 
-`document_create`, `document_apply`, `document_publish`, `scene_apply` and `asset_upload` also return
-their payload as `structuredContent`, but carry no viewer `_meta`: there is no artifact page to render
+`document_create`, `document_apply`, `document_suggest`, `document_decide`, `document_publish`,
+`scene_apply` and `asset_upload` also return their payload as `structuredContent`, but carry no viewer `_meta`: there is no artifact page to render
 for a draft, a frame list or an image digest.
 
 A refusal is still a tool result, with `isError: true` and a JSON body of the form
@@ -69,7 +69,7 @@ A refusal is still a tool result, with `isError: true` and a JSON body of the fo
 never reach the handler: the protocol layer answers a JSON-RPC error instead, so a typed error is
 always about an argument the schema accepts but the operation rejects.
 
-## The twenty-seven tools
+## The thirty tools
 
 | Tool                         | Scope             | What it does                                                           |
 | ---------------------------- | ----------------- | ---------------------------------------------------------------------- |
@@ -94,6 +94,9 @@ always about an argument the schema accepts but the operation rejects.
 | `document_query`             | `artifacts:read`  | Find blocks by text, kind, or both                                     |
 | `document_diff`              | `artifacts:read`  | Compare two sequences of a document block by block                     |
 | `document_apply`             | `artifacts:write` | Apply an atomic batch of typed document operations                     |
+| `document_suggest`           | `artifacts:write` | Store an edit proposal without touching the draft                      |
+| `document_suggestions`       | `artifacts:read`  | List the edit proposals stored against one document                    |
+| `document_decide`            | `artifacts:write` | Accept, reject or withdraw one stored edit proposal                    |
 | `document_publish`           | `artifacts:write` | Freeze the draft as the published revision                             |
 | `scene_outline`              | `artifacts:read`  | Outline a canvas scene as one entry per frame and the loose-node count |
 | `scene_system`               | `artifacts:read`  | Read the design system: tokens, components and where each is used      |
@@ -538,6 +541,7 @@ counts (`scannedBlocks`, `indexedBlocks`) instead of answering ids that resolve 
 | `blockIds`   | array   | no       | 1–20 block ids; complete blocks only |
 | `from`       | integer | no       | ≥ 1, clamped to the document         |
 | `to`         | integer | no       | ≥ 1, clamped to the document         |
+| `includeSuggestions` | boolean | no | `blockIds` reads only; folds open proposals in |
 
 With no arguments it answers the outline projection above. `blockIds` returns those blocks with their
 text; `from`/`to` returns numbered lines. Asking for both is `validation` /
@@ -571,6 +575,29 @@ and **65,536 bytes**, and a wider request is refused rather than truncated — `
 `read_window_exceeds_the_line_cap` with `{ maxLines, requestedLines }`, or
 `read_window_exceeds_the_byte_cap` with `{ maxBytes, observedBytes }`. A range that is empty after
 clamping is `validation` / `empty_line_window`.
+
+With `includeSuggestions: true`, a `blockIds` read folds every open proposal into the text of the blocks
+it targets: the proposed text arrives inside `<ins s="<suggestionId>">`, the text it would replace inside
+`<del s="<suggestionId>">`, and an `insert_blocks` proposal appears as an `<ins>` at the start or the end
+of its anchor block. Nothing else changes: the marks are a projection over the draft, the stored text and
+its sequence stay as they were, and the outline and line reads answer the draft untouched whether the
+flag is sent or not.
+
+```json
+{ "blockIds": ["b_88adc324"] }
+```
+
+```json
+{
+  "blocks": [
+    {
+      "id": "b_88adc324",
+      "kind": "paragraph",
+      "text": "<ins s=\"sg_mrmylr4q4wyx\">Ship it on Friday.</ins><del s=\"sg_mrmylr4q4wyx\">Ship it on Monday.</del>"
+    }
+  ]
+}
+```
 
 An id resolves through the stored block index, so it names the block even after another block was
 edited. An id the draft no longer holds — because the block was deleted, or because it never existed —
@@ -784,6 +811,105 @@ whose first attempt was refused answers `invalid_operation` / `replayed_rejectio
 was refused at, so a retry never applies a batch twice. `published` reports whether this call also froze a snapshot;
 `revisionId` names it, and is `null` when the document stayed below the threshold and nothing was
 written to storage.
+
+### `document_suggest` — store a proposal without touching the draft
+
+| Field        | Type    | Required | Rules                                          |
+| ------------ | ------- | -------- | ---------------------------------------------- |
+| `artifactId` | string  | yes      | 1–100 characters                               |
+| `baseSeq`    | integer | no       | ≥ 0, the sequence the proposal was drafted on  |
+| `ops`        | array   | yes      | 1–50 block operations, each with its `ifHash`  |
+
+A suggestion is data, not an edit: the four block operations above are stored as an ordered proposal and
+the draft keeps its text and its sequence until someone accepts it. Every operation must be a block
+operation and every one must carry a non-empty `ifHash` — a text operation is `invalid_operation` /
+`suggestion_op_is_not_a_block_operation`, and a block operation without its guard is `validation` /
+`suggestion_op_needs_if_hash`, because a proposal that cannot be checked against the block it was drafted
+on is not a proposal. A guard that no longer matches refuses with `stale_block` and stores nothing.
+
+```json
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "ops": [
+    { "op": "replace_block", "blockId": "b_88adc324", "ifHash": "a1b2c3d4e5f60718", "markdown": "Ship it on Friday." }
+  ]
+}
+```
+
+```json
+{
+  "suggestionId": "sg_mrmylr4q4wyx",
+  "status": "open",
+  "members": ["b_88adc324"],
+  "asOf": "da1c87514a8affa941fd9f640493f44b5122917c5295f7ef090a9ea4ebf946af"
+}
+```
+
+`asOf` is the digest of the guarded blocks this proposal was drafted against: send it back to
+`document_decide` and a document that moved in the meantime refuses with `concurrent_edit` /
+`stale_suggestion` before anything is applied. `members` names the blocks the proposal was drafted on.
+
+### `document_suggestions` — list what was proposed
+
+Input `{ artifactId, status? }`, where `status` filters to `open`, `accepted`, `rejected` or
+`withdrawn`. Requires `artifacts:read` and returns the proposals oldest first:
+
+```json
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "suggestions": [
+    {
+      "id": "sg_mrmylr4q4wyx",
+      "status": "open",
+      "author": { "kind": "agent", "id": "user-1" },
+      "createdAt": "2026-02-14T09:31:07.412Z",
+      "asOf": "da1c87514a8affa941fd9f640493f44b5122917c5295f7ef090a9ea4ebf946af",
+      "blocks": [
+        {
+          "blockId": "b_88adc324",
+          "op": { "op": "replace_block", "blockId": "b_88adc324", "ifHash": "a1b2c3d4e5f60718", "markdown": "Ship it on Friday." }
+        }
+      ]
+    }
+  ]
+}
+```
+
+`blocks` carries the stored operations in the order they were proposed, guard included, so a client can
+render them exactly as `document_read` does with `includeSuggestions`.
+
+### `document_decide` — accept, reject or withdraw
+
+| Field          | Type   | Required | Rules                                        |
+| -------------- | ------ | -------- | -------------------------------------------- |
+| `suggestionId` | string | yes      | 1–100 characters                             |
+| `verdict`      | enum   | yes      | `accept`, `reject` or `withdraw`             |
+| `asOf`         | string | no       | the digest `document_suggest` reported       |
+
+`reject` and `withdraw` only change the status: the draft text, its sequence and the operation log stay as
+they were. `accept` applies the stored operations through the same guarded batch `document_apply` runs, so
+the answer carries `seq`, `blocks`, `deletedBlocks` and `notices` exactly as an edit does — accepting a
+proposal that fills a pending skeleton section reports `pending_ended`:
+
+```json
+{
+  "suggestionId": "sg_mrmylr4q4wyx",
+  "status": "accepted",
+  "applied": {
+    "seq": 8,
+    "blocks": [{ "id": "b_88adc324", "line": 3, "endLine": 3, "hash": "0f1e2d3c4b5a6978", "rev": 0 }],
+    "deletedBlocks": [],
+    "notices": []
+  }
+}
+```
+
+A `reject` or `withdraw` answers `applied: null`. Because every operation carries its `ifHash`, a block
+that changed after the proposal refuses the accept with `invalid_operation` / `stale_block`, its
+`blockId`, `currentHash` and `currentRev`, and leaves both the draft and the suggestion untouched and
+open. A suggestion that is no longer open refuses with `validation` / `suggestion_is_not_open`, an
+unknown id with `not_found` / `suggestion_not_found`, and an `asOf` that is not the stored digest with
+`concurrent_edit` / `stale_suggestion`.
 
 ### `document_publish` — freeze the draft now
 
@@ -1214,6 +1340,7 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | One `document_query` reply                | 50 matches                                                                 |
 | Changes per `document_diff` reply         | 200                                                                        |
 | Operations per `document_apply` call      | 50                                                                         |
+| Operations per `document_suggest` call    | 50                                                                         |
 | Document snapshot                         | every 100 pending operations or ten minutes; `document_publish` forces one |
 | One `scene_read` window                   | 200 nodes or 65,536 bytes of frame or canvas JSON                          |
 | Operations per `scene_apply` call         | 50                                                                         |

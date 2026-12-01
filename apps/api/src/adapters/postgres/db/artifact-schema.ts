@@ -26,6 +26,7 @@ export const STAGING_TTL_MINUTES = 60;
 export const DOCUMENT_FORMAT_VERSION = 1;
 export const DOCUMENT_AUTHOR_KINDS = ["person", "agent"] as const;
 export const DOCUMENT_OPERATION_RESULTS = ["applied", "rejected"] as const;
+export const DOCUMENT_SUGGESTION_STATUSES = ["open", "accepted", "rejected", "withdrawn"] as const;
 
 export { ARTIFACT_KINDS, DEFAULT_ARTIFACT_KIND };
 export const SHARE_ROLES = ["reader", "editor", "commenter"] as const;
@@ -340,6 +341,59 @@ export const documentBlocks = pgTable(
   ],
 );
 
+export const documentSuggestions = pgTable(
+  "documentSuggestions",
+  {
+    id: text("id").primaryKey(),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    baseSeq: integer("baseSeq").notNull(),
+    baseRev: integer("baseRev").notNull(),
+    authorKind: text("authorKind").notNull(),
+    authorId: text("authorId").notNull(),
+    status: text("status").notNull(),
+    asOf: text("asOf").notNull(),
+    createdAt: date("createdAt").notNull().defaultNow(),
+    decidedAt: date("decidedAt"),
+    decidedBy: text("decidedBy"),
+  },
+  (table) => [
+    index("documentSuggestions_artifactId_status_idx").on(table.artifactId, table.status),
+    check("documentSuggestions_id_check", sql`${sql.identifier("id")} ~ '^sg_[0-9a-z]{12}$'`),
+    check("documentSuggestions_baseSeq_check", sql`${sql.identifier("baseSeq")} >= 0`),
+    check("documentSuggestions_baseRev_check", sql`${sql.identifier("baseRev")} >= 0`),
+    check(
+      "documentSuggestions_authorKind_check",
+      sql`${sql.identifier("authorKind")} in ('person', 'agent')`,
+    ),
+    check(
+      "documentSuggestions_status_check",
+      sql`${sql.identifier("status")} in ('open', 'accepted', 'rejected', 'withdrawn')`,
+    ),
+    check("documentSuggestions_asOf_check", hexSha256("asOf")),
+  ],
+);
+
+export const documentSuggestionOps = pgTable(
+  "documentSuggestionOps",
+  {
+    suggestionId: text("suggestionId")
+      .notNull()
+      .references(() => documentSuggestions.id, { onDelete: "cascade" }),
+    opIndex: integer("opIndex").notNull(),
+    blockId: text("blockId").notNull(),
+    ifHash: text("ifHash").notNull(),
+    op: jsonb("op").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.suggestionId, table.opIndex] }),
+    check("documentSuggestionOps_opIndex_check", sql`${sql.identifier("opIndex")} >= 0`),
+    check("documentSuggestionOps_blockId_check", sql`${sql.identifier("blockId")} ~ '^b_[0-9a-f]{8}$'`),
+    check("documentSuggestionOps_ifHash_check", sql`${sql.identifier("ifHash")} ~ '^[0-9a-f]{16}$'`),
+  ],
+);
+
 export const artifactSchema = {
   artifacts,
   artifactRevisions,
@@ -353,4 +407,6 @@ export const artifactSchema = {
   documentOperations,
   documentDrafts,
   documentBlocks,
+  documentSuggestions,
+  documentSuggestionOps,
 };

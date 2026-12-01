@@ -36,6 +36,8 @@ const PRODUCT_TABLES = [
   "documentDrafts",
   "documentOperations",
   "documentBlocks",
+  "documentSuggestions",
+  "documentSuggestionOps",
 ];
 
 test("the runtime aggregate exposes every auth, oauth and product table", () => {

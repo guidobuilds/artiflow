@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { eq, and, desc, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 
@@ -6,11 +6,14 @@ import type { AppDb, Database } from "../../adapters/postgres/db/client.ts";
 import {
   DOCUMENT_AUTHOR_KINDS,
   DOCUMENT_FORMAT_VERSION,
+  DOCUMENT_SUGGESTION_STATUSES,
   artifacts,
   artifactRevisions,
   documentBlocks as documentBlockRows,
   documentDrafts,
   documentOperations,
+  documentSuggestionOps as documentSuggestionRows,
+  documentSuggestions,
 } from "../../adapters/postgres/db/artifact-schema.ts";
 import type { Storage } from "../../adapters/storage/client.ts";
 import {
@@ -185,6 +188,18 @@ export type DocumentStore = {
     operation?: OperationRecord;
     draft?: DraftRecord;
   }): Promise<CommitSnapshotOutcome>;
+  readSuggestions?(artifactId: string, status?: SuggestionStatus): Promise<ListedSuggestion[]>;
+  readSuggestion?(suggestionId: string): Promise<ListedSuggestion | null>;
+  insertSuggestion?(input: {
+    suggestion: SuggestionRecord;
+    ops: readonly SuggestionOpRecord[];
+  }): Promise<{ inserted: boolean }>;
+  decideSuggestion?(input: {
+    suggestionId: string;
+    status: SuggestionStatus;
+    decidedBy: string;
+    decidedAt: Date;
+  }): Promise<boolean>;
 };
 
 export type OpenedDraft = {
@@ -221,6 +236,48 @@ export type AppliedOperations = {
   notices: DocumentNotice[];
 };
 export type PublishState = "published" | "pending" | "failed";
+
+export type SuggestionStatus = (typeof DOCUMENT_SUGGESTION_STATUSES)[number];
+
+export type SuggestionRecord = {
+  id: string;
+  artifactId: string;
+  baseSeq: number;
+  baseRev: number;
+  authorKind: DocumentAuthorKind;
+  authorId: string;
+  status: SuggestionStatus;
+  asOf: string;
+  createdAt: Date;
+  decidedAt: Date | null;
+  decidedBy: string | null;
+};
+
+export type SuggestionOpRecord = {
+  suggestionId: string;
+  opIndex: number;
+  blockId: string;
+  ifHash: string;
+  op: SuggestionOperation;
+};
+
+export type ListedSuggestion = SuggestionRecord & { ops: SuggestionOpRecord[] };
+
+export type Suggested = {
+  suggestionId: string;
+  status: SuggestionStatus;
+  members: string[];
+  asOf: string;
+  createdAt: Date;
+};
+
+export type SuggestionVerdict = "accept" | "reject" | "withdraw";
+
+export type DecidedSuggestion = {
+  suggestionId: string;
+  status: SuggestionStatus;
+  applied: AppliedOperations | null;
+};
 
 const stableJson = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
@@ -1182,6 +1239,177 @@ export async function applyOperationsAndFreeze(input: ApplyOperationsInput): Pro
   });
 }
 
+const SUGGESTION_ID_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
+const SUGGESTION_OPS = ["replace_block", "insert_blocks", "delete_block", "move_block"] as const;
+
+export type SuggestionOperation = DocumentOperation & { ifHash?: string };
+
+const suggestionIdOf = (): string => {
+  let id = "sg_";
+  for (const byte of randomBytes(12)) id += SUGGESTION_ID_ALPHABET[byte % 36] as string;
+  return id;
+};
+
+export const suggestionBasis = (blocks: readonly { blockId: string; hash: string }[]): string =>
+  operationDigest(
+    [...blocks]
+      .sort((left, right) => (left.blockId < right.blockId ? -1 : left.blockId > right.blockId ? 1 : 0))
+      .map((block) => [block.blockId, block.hash]),
+  );
+
+export type SuggestOperationsInput = OpenDraftInput & {
+  authorKind: DocumentAuthorKind;
+  authorId: string;
+  baseSeq?: number;
+  ops: readonly SuggestionOperation[];
+};
+
+export async function suggestOperations(input: SuggestOperationsInput): Promise<DocumentResult<Suggested>> {
+  const { store, artifactId, authorKind, authorId, baseSeq, ops } = input;
+  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
+  if (!isIdentifier(authorId)) return fail("validation", "author_id_required");
+  if (!(DOCUMENT_AUTHOR_KINDS as readonly string[]).includes(authorKind))
+    return fail("validation", "unknown_author_kind");
+  if (baseSeq !== undefined && (!Number.isSafeInteger(baseSeq) || baseSeq < 0))
+    return fail("validation", "base_sequence_out_of_range");
+  if (!Array.isArray(ops) || ops.length === 0) return fail("validation", "operations_required");
+  if (store.insertSuggestion === undefined) return fail("error", "suggestion_store_unavailable");
+  const proposed: { opIndex: number; blockId: string; ifHash: string; op: SuggestionOperation }[] = [];
+  for (const [opIndex, operation] of ops.entries()) {
+    const raw = operation as unknown as Record<string, unknown>;
+    const named = raw.op;
+    if (typeof named !== "string" || !(SUGGESTION_OPS as readonly string[]).includes(named))
+      return fail("validation", "suggestion_op_is_not_a_block_operation", { opIndex });
+    if (typeof raw.ifHash !== "string" || raw.ifHash.length === 0)
+      return fail("validation", "suggestion_op_needs_if_hash", { opIndex });
+    const anchor =
+      named === "insert_blocks"
+        ? typeof raw.afterBlockId === "string"
+          ? raw.afterBlockId
+          : raw.beforeBlockId
+        : raw.blockId;
+    if (typeof anchor !== "string" || anchor.length === 0)
+      return fail(
+        "validation",
+        named === "insert_blocks" ? "suggestion_insert_needs_an_anchor" : "suggestion_op_needs_block_id",
+        { opIndex },
+      );
+    proposed.push({ opIndex, blockId: anchor, ifHash: raw.ifHash, op: operation });
+  }
+  const opened = await openDraft({ store, storage: input.storage, artifactId, now: input.now });
+  if (!opened.ok) return opened;
+  if (opened.value.scene !== null) return fail("validation", "suggestions_need_a_markdown_document");
+  const ledger = await liveBlockLedger({ store, artifactId });
+  if (!ledger.ok) return ledger;
+  const live = new Map(liveBlocks(ledger.value).map((row) => [row.blockId, row]));
+  const targets: { blockId: string; hash: string }[] = [];
+  for (const entry of proposed) {
+    const row = live.get(entry.blockId);
+    if (row === undefined)
+      return fail("operation_rejected", "unknown_block", { opIndex: entry.opIndex, blockId: entry.blockId });
+    if (row.hash !== entry.ifHash)
+      return fail("operation_rejected", "stale_block", {
+        opIndex: entry.opIndex,
+        blockId: entry.blockId,
+        currentHash: row.hash,
+        currentRev: row.rev,
+      });
+    targets.push({ blockId: row.blockId, hash: row.hash });
+  }
+  const suggestion: SuggestionRecord = {
+    id: suggestionIdOf(),
+    artifactId,
+    baseSeq: opened.value.seq,
+    baseRev: opened.value.publishedSeq,
+    authorKind,
+    authorId,
+    status: "open",
+    asOf: suggestionBasis(targets),
+    createdAt: input.now ?? new Date(),
+    decidedAt: null,
+    decidedBy: null,
+  };
+  const stored = await store.insertSuggestion({
+    suggestion,
+    ops: proposed.map((entry) => ({ suggestionId: suggestion.id, ...entry })),
+  });
+  if (!stored.inserted) return fail("concurrent_edit", "suggestion_not_stored");
+  return ok({
+    suggestionId: suggestion.id,
+    status: suggestion.status,
+    members: [...new Set(proposed.map((entry) => entry.blockId))],
+    asOf: suggestion.asOf,
+    createdAt: suggestion.createdAt,
+  });
+}
+
+export type ListSuggestionsInput = { store: DocumentStore; artifactId: string; status?: SuggestionStatus };
+
+export async function listSuggestions(input: ListSuggestionsInput): Promise<DocumentResult<ListedSuggestion[]>> {
+  if (!isIdentifier(input.artifactId)) return fail("validation", "artifact_id_required");
+  if (input.store.readSuggestions === undefined) return fail("error", "suggestion_store_unavailable");
+  if (
+    input.status !== undefined &&
+    !(DOCUMENT_SUGGESTION_STATUSES as readonly string[]).includes(input.status)
+  )
+    return fail("validation", "unknown_suggestion_status");
+  return ok(await input.store.readSuggestions(input.artifactId, input.status));
+}
+
+export type DecideSuggestionInput = {
+  store: DocumentStore;
+  storage: Storage;
+  suggestionId: string;
+  verdict: SuggestionVerdict;
+  asOf?: string;
+  authorKind: DocumentAuthorKind;
+  authorId: string;
+  now?: Date;
+};
+
+const SUGGESTION_VERDICTS = ["accept", "reject", "withdraw"] as const;
+
+const statusOfVerdict = (verdict: SuggestionVerdict): SuggestionStatus =>
+  verdict === "accept" ? "accepted" : verdict === "reject" ? "rejected" : "withdrawn";
+
+export async function decideSuggestion(input: DecideSuggestionInput): Promise<DocumentResult<DecidedSuggestion>> {
+  const { store, suggestionId, verdict, authorKind, authorId } = input;
+  if (!isIdentifier(suggestionId)) return fail("validation", "suggestion_id_required");
+  if (!(SUGGESTION_VERDICTS as readonly string[]).includes(verdict)) return fail("validation", "unknown_verdict");
+  if (!isIdentifier(authorId)) return fail("validation", "author_id_required");
+  if (!(DOCUMENT_AUTHOR_KINDS as readonly string[]).includes(authorKind))
+    return fail("validation", "unknown_author_kind");
+  if (store.readSuggestion === undefined || store.decideSuggestion === undefined)
+    return fail("error", "suggestion_store_unavailable");
+  const found = await store.readSuggestion(suggestionId);
+  if (found === null) return fail("not_found", "suggestion_not_found");
+  if (found.status !== "open") return fail("validation", "suggestion_is_not_open");
+  if (input.asOf !== undefined && input.asOf !== found.asOf) return fail("concurrent_edit", "stale_suggestion");
+  const status = statusOfVerdict(verdict);
+  const decision = () =>
+    store.decideSuggestion === undefined
+      ? Promise.resolve(false)
+      : store.decideSuggestion({ suggestionId: found.id, status, decidedBy: authorId, decidedAt: input.now ?? new Date() });
+  if (verdict !== "accept") {
+    if (!(await decision())) return fail("concurrent_edit", "suggestion_already_decided");
+    return ok({ suggestionId: found.id, status, applied: null });
+  }
+  const applied = await applyOperations({
+    store,
+    storage: input.storage,
+    artifactId: found.artifactId,
+    authorKind,
+    authorId,
+    baseSeq: found.baseSeq,
+    idempotencyKey: `suggestion-accept-${found.id}-${randomUUID()}`,
+    ops: [...found.ops].sort((left, right) => left.opIndex - right.opIndex).map((entry) => entry.op),
+    now: input.now,
+  });
+  if (!applied.ok) return applied;
+  if (!(await decision())) return fail("concurrent_edit", "suggestion_already_decided");
+  return ok({ suggestionId: found.id, status, applied: applied.value });
+}
+
 const unfrozen = (artifactId: string, artifact: ArtifactDocumentState, seq: number): DocumentResult<FreezeOutcome> =>
   ok({
     artifactId,
@@ -1493,6 +1721,49 @@ export async function publish(input: FreezeInput): Promise<DocumentResult<Freeze
 
 export function drizzleDocumentStore(database: Database): DocumentStore {
   const db: AppDb = database.db;
+  const withSuggestionOps = async (rows: readonly SuggestionRecord[]): Promise<ListedSuggestion[]> => {
+    if (rows.length === 0) return [];
+    const ops = await db
+      .select({
+        suggestionId: documentSuggestionRows.suggestionId,
+        opIndex: documentSuggestionRows.opIndex,
+        blockId: documentSuggestionRows.blockId,
+        ifHash: documentSuggestionRows.ifHash,
+        op: documentSuggestionRows.op,
+      })
+      .from(documentSuggestionRows)
+      .where(
+        inArray(
+          documentSuggestionRows.suggestionId,
+          rows.map((row) => row.id),
+        ),
+      )
+      .orderBy(documentSuggestionRows.suggestionId, documentSuggestionRows.opIndex);
+    const grouped = new Map<string, SuggestionOpRecord[]>();
+    for (const row of ops) {
+      const list = grouped.get(row.suggestionId) ?? [];
+      list.push({ ...row, op: row.op as DocumentOperation });
+      grouped.set(row.suggestionId, list);
+    }
+    return rows.map((row) => ({ ...row, ops: grouped.get(row.id) ?? [] }));
+  };
+  const suggestionRowOf = (row: {
+    id: string;
+    artifactId: string;
+    baseSeq: number;
+    baseRev: number;
+    authorKind: string;
+    authorId: string;
+    status: string;
+    asOf: string;
+    createdAt: Date;
+    decidedAt: Date | null;
+    decidedBy: string | null;
+  }): SuggestionRecord => ({
+    ...row,
+    authorKind: row.authorKind as DocumentAuthorKind,
+    status: row.status as SuggestionStatus,
+  });
   return {
     async readArtifact(artifactId) {
       const rows = await db
@@ -1719,6 +1990,92 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         result: row.result as "applied" | "rejected",
         ops: Array.isArray(row.ops) ? (row.ops as DocumentOperation[]) : [],
       }));
+    },
+    async readSuggestion(suggestionId) {
+      const rows = await db
+        .select({
+          id: documentSuggestions.id,
+          artifactId: documentSuggestions.artifactId,
+          baseSeq: documentSuggestions.baseSeq,
+          baseRev: documentSuggestions.baseRev,
+          authorKind: documentSuggestions.authorKind,
+          authorId: documentSuggestions.authorId,
+          status: documentSuggestions.status,
+          asOf: documentSuggestions.asOf,
+          createdAt: documentSuggestions.createdAt,
+          decidedAt: documentSuggestions.decidedAt,
+          decidedBy: documentSuggestions.decidedBy,
+        })
+        .from(documentSuggestions)
+        .where(eq(documentSuggestions.id, suggestionId))
+        .limit(1);
+      const row = rows[0];
+      if (row === undefined) return null;
+      const listed = await withSuggestionOps([suggestionRowOf(row)]);
+      return listed[0] ?? null;
+    },
+    async readSuggestions(artifactId, status) {
+      const rows = await db
+        .select({
+          id: documentSuggestions.id,
+          artifactId: documentSuggestions.artifactId,
+          baseSeq: documentSuggestions.baseSeq,
+          baseRev: documentSuggestions.baseRev,
+          authorKind: documentSuggestions.authorKind,
+          authorId: documentSuggestions.authorId,
+          status: documentSuggestions.status,
+          asOf: documentSuggestions.asOf,
+          createdAt: documentSuggestions.createdAt,
+          decidedAt: documentSuggestions.decidedAt,
+          decidedBy: documentSuggestions.decidedBy,
+        })
+        .from(documentSuggestions)
+        .where(
+          status === undefined
+            ? eq(documentSuggestions.artifactId, artifactId)
+            : and(eq(documentSuggestions.artifactId, artifactId), eq(documentSuggestions.status, status)),
+        )
+        .orderBy(documentSuggestions.createdAt, documentSuggestions.id);
+      return withSuggestionOps(rows.map(suggestionRowOf));
+    },
+    insertSuggestion: ({ suggestion, ops }) =>
+      db.transaction(async (tx) => {
+        const inserted = await tx
+          .insert(documentSuggestions)
+          .values({
+            id: suggestion.id,
+            artifactId: suggestion.artifactId,
+            baseSeq: suggestion.baseSeq,
+            baseRev: suggestion.baseRev,
+            authorKind: suggestion.authorKind,
+            authorId: suggestion.authorId,
+            status: suggestion.status,
+            asOf: suggestion.asOf,
+            createdAt: suggestion.createdAt,
+            decidedAt: suggestion.decidedAt,
+            decidedBy: suggestion.decidedBy,
+          })
+          .onConflictDoNothing()
+          .returning({ id: documentSuggestions.id });
+        if (inserted.length === 0) return { inserted: false };
+        await tx.insert(documentSuggestionRows).values(
+          ops.map((entry) => ({
+            suggestionId: entry.suggestionId,
+            opIndex: entry.opIndex,
+            blockId: entry.blockId,
+            ifHash: entry.ifHash,
+            op: entry.op,
+          })),
+        );
+        return { inserted: true };
+      }),
+    decideSuggestion: async ({ suggestionId, status, decidedBy, decidedAt }) => {
+      const updated = await db
+        .update(documentSuggestions)
+        .set({ status, decidedBy, decidedAt })
+        .where(and(eq(documentSuggestions.id, suggestionId), eq(documentSuggestions.status, "open")))
+        .returning({ id: documentSuggestions.id });
+      return updated.length > 0;
     },
     commitOperation: ({ operation, draft, blocks }) =>
       db.transaction(async (tx) => {

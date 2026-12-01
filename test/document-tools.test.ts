@@ -10,6 +10,9 @@ import { acceptsTextOperations } from "@artiflow/domain/kinds";
 import { PENDING_MARKER } from "@artiflow/domain/document-blocks";
 import type {
   McpBackend,
+  McpDocumentSuggestInput,
+  McpSuggestionStatus,
+  McpDocumentDecideInput,
   McpDocumentApplied,
   McpDocumentApplyInput,
   McpDocumentCreateInput,
@@ -32,8 +35,14 @@ import {
   type BlockRecord,
   type DocumentStore,
   type DraftRecord,
+  type ListedSuggestion,
   type OperationRecord,
   type SnapshotRecord,
+  type SuggestionOpRecord,
+  type SuggestionRecord,
+  decideSuggestion,
+  listSuggestions,
+  suggestOperations,
 } from "../apps/api/src/domain/documents/service.ts";
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");
@@ -108,6 +117,7 @@ function fakeWorkspace() {
     return created;
   };
   const operations: FakeOperation[] = [];
+  const suggestions: ListedSuggestion[] = [];
   const revisions: FakeRevision[] = [];
   let tail: Promise<unknown> = Promise.resolve();
   const serial = <T>(run: () => Promise<T>): Promise<T> => {
@@ -159,6 +169,30 @@ function fakeWorkspace() {
         if (drafts.get(input.artifactId)?.seq !== input.expectedSeq) return { inserted: false };
         for (const block of input.blocks) rows.set(block.blockId, block);
         return { inserted: true };
+      }),
+    async readSuggestions(artifactId: string, status?: McpSuggestionStatus): Promise<ListedSuggestion[]> {
+      return suggestions
+        .filter((row) => row.artifactId === artifactId && (status === undefined || row.status === status))
+        .map((row) => ({ ...row, ops: [...row.ops] }));
+    },
+    async readSuggestion(suggestionId: string): Promise<ListedSuggestion | null> {
+      const row = suggestions.find((candidate) => candidate.id === suggestionId);
+      return row === undefined ? null : { ...row, ops: [...row.ops].sort((left, right) => left.opIndex - right.opIndex) };
+    },
+    insertSuggestion: (input: { suggestion: SuggestionRecord; ops: readonly SuggestionOpRecord[] }) =>
+      serial(async () => {
+        if (suggestions.some((row) => row.id === input.suggestion.id)) return { inserted: false };
+        suggestions.push({ ...input.suggestion, ops: input.ops.map((entry) => ({ ...entry })) });
+        return { inserted: true };
+      }),
+    decideSuggestion: (input: { suggestionId: string; status: McpSuggestionStatus; decidedBy: string; decidedAt: Date }) =>
+      serial(async () => {
+        const row = suggestions.find((candidate) => candidate.id === input.suggestionId);
+        if (row === undefined || row.status !== "open") return false;
+        row.status = input.status;
+        row.decidedBy = input.decidedBy;
+        row.decidedAt = input.decidedAt;
+        return true;
       }),
     async readSnapshotAtOrBefore(artifactId: string, seq: number) {
       const candidates = revisions
@@ -359,6 +393,97 @@ function fakeWorkspace() {
         },
       };
     },
+    documentSuggest: async (input: McpDocumentSuggestInput) => {
+      const gated = await gate(input.ownerId, input.artifactId);
+      if (!gated.ok) return gated;
+      const suggested = await suggestOperations({
+        store,
+        storage,
+        artifactId: input.artifactId,
+        authorKind: input.authorKind,
+        authorId: input.authorId,
+        baseSeq: input.baseSeq,
+        ops: input.ops,
+        now: NOW,
+      });
+      if (!suggested.ok)
+        return {
+          ok: false,
+          kind: suggested.kind,
+          reason: suggested.reason,
+          opIndex: suggested.opIndex,
+          blockId: suggested.blockId,
+          currentHash: suggested.currentHash,
+          currentRev: suggested.currentRev,
+        };
+      return { ok: true, value: suggested.value };
+    },
+    documentSuggestions: async (ownerId: string, artifactId: string, status?: McpSuggestionStatus) => {
+      const gated = await gate(ownerId, artifactId);
+      if (!gated.ok) return gated;
+      const listed = await listSuggestions({ store, artifactId, status });
+      if (!listed.ok) return { ok: false, kind: listed.kind, reason: listed.reason };
+      return {
+        ok: true,
+        value: {
+          artifactId,
+          suggestions: listed.value.map((row) => ({
+            id: row.id,
+            status: row.status,
+            author: { kind: row.authorKind, id: row.authorId },
+            createdAt: row.createdAt,
+            asOf: row.asOf,
+            blocks: [...row.ops]
+              .sort((left, right) => left.opIndex - right.opIndex)
+              .map((entry) => ({ suggestionId: row.id, blockId: entry.blockId, op: entry.op })),
+          })),
+        },
+      };
+    },
+    documentDecide: async (input: McpDocumentDecideInput) => {
+      const found = suggestions.find((row) => row.id === input.suggestionId);
+      if (found === undefined) return { ok: false, kind: "not_found", reason: "suggestion_not_found" };
+      const gated = await gate(input.ownerId, found.artifactId);
+      if (!gated.ok) return gated;
+      const decided = await decideSuggestion({
+        store,
+        storage,
+        suggestionId: input.suggestionId,
+        verdict: input.verdict,
+        asOf: input.asOf,
+        authorKind: input.authorKind,
+        authorId: input.authorId,
+        now: NOW,
+      });
+      if (!decided.ok)
+        return {
+          ok: false,
+          kind: decided.kind,
+          reason: decided.reason,
+          currentSeq: decided.currentSeq,
+          opIndex: decided.opIndex,
+          blockId: decided.blockId,
+          currentHash: decided.currentHash,
+          currentRev: decided.currentRev,
+          nearest: decided.nearest,
+        };
+      return {
+        ok: true,
+        value: {
+          suggestionId: decided.value.suggestionId,
+          status: decided.value.status,
+          applied:
+            decided.value.applied === null
+              ? null
+              : {
+                  seq: decided.value.applied.seq,
+                  blocks: decided.value.applied.blocks,
+                  deletedBlocks: decided.value.applied.deletedBlocks,
+                  notices: decided.value.applied.notices,
+                },
+        },
+      };
+    },
     documentPublish: async (ownerId: string, artifactId: string) => {
       const gated = await gate(ownerId, artifactId);
       if (!gated.ok) return gated;
@@ -379,7 +504,7 @@ function fakeWorkspace() {
       };
     },
   } as unknown as McpBackend;
-  return { backend, store, storage, artifacts, drafts, operations, revisions, blockRows, seed };
+  return { backend, store, storage, artifacts, drafts, operations, revisions, blockRows, suggestions, seed };
 }
 
 type ToolPayload = Record<string, unknown>;
@@ -1272,6 +1397,11 @@ test("every document_* tool refuses a kind whose write mode is not text operatio
       { artifactId: html.artifactId, baseSeq: 0, idempotencyKey: "html", ops: [{ op: "append_blocks", text: "x" }] },
     ],
     ["document_publish", { artifactId: html.artifactId }],
+    [
+      "document_suggest",
+      { artifactId: html.artifactId, ops: [{ op: "delete_block", blockId: "b_00000000", ifHash: "0".repeat(16) }] },
+    ],
+    ["document_suggestions", { artifactId: html.artifactId }],
     ["document_create", { title: "Page", kind: "html" }],
   ];
   for (const [name, args] of refusals) {
@@ -1297,6 +1427,12 @@ test("every document_* tool checks the scope of its own call", async () => {
       { artifactId: "artifact-1", baseSeq: 0, idempotencyKey: "k", ops: [{ op: "append_blocks", text: "x" }] },
     ],
     ["document_publish", { artifactId: "artifact-1" }],
+    [
+      "document_suggest",
+      { artifactId: "artifact-1", ops: [{ op: "delete_block", blockId: "b_00000000", ifHash: "0".repeat(16) }] },
+    ],
+    ["document_suggestions", { artifactId: "artifact-1" }],
+    ["document_decide", { suggestionId: "sg_000000000000", verdict: "accept" }],
   ];
   for (const [name, args] of calls) refused(await callTool(name, args), "insufficient_scope");
   assert.equal(workspace.revisions.length, 0, "no scope means no write");
@@ -1493,4 +1629,298 @@ test("an invalid outline refuses with validation and creates nothing", async () 
   assert.equal(both.message, "outline_and_text_are_exclusive", "text and outline never fight over the first draft");
   assert.equal(workspace.artifacts.size, 0, "a refused outline creates no artifact");
   assert.equal(workspace.drafts.size, 0, "and no draft");
+});
+
+const PROPOSAL_DOCUMENT = "# Notes\n\nfirst paragraph\n\nsecond paragraph\n\nthird paragraph\n";
+
+const proposedOn = async (
+  callTool: (name: string, args: ToolPayload) => Promise<ToolResult>,
+  artifactId: string,
+): Promise<{ blocks: ToolPayload[]; suggestionId: string; asOf: string }> => {
+  const blocks = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  const first = blocks[1] as ToolPayload;
+  const second = blocks[2] as ToolPayload;
+  const third = blocks[3] as ToolPayload;
+  const suggested = ok(
+    await callTool("document_suggest", {
+      artifactId,
+      ops: [
+        { op: "replace_block", blockId: second.id, ifHash: second.hash, markdown: "second paragraph, revised" },
+        { op: "delete_block", blockId: third.id, ifHash: third.hash },
+        { op: "insert_blocks", afterBlockId: first.id, ifHash: first.hash, markdown: "inserted paragraph" },
+      ],
+    }),
+  );
+  return { blocks, suggestionId: String(suggested.suggestionId), asOf: String(suggested.asOf) };
+};
+
+test("a suggestion stores a proposal and never touches the draft or its sequence", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Notes", text: PROPOSAL_DOCUMENT }));
+  const artifactId = String(created.artifactId);
+  const before = { text: textOf(workspace, artifactId), seq: seqOf(workspace, artifactId) };
+  const blocks = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  const second = blocks[2] as ToolPayload;
+  const third = blocks[3] as ToolPayload;
+  const suggested = ok(
+    await callTool("document_suggest", {
+      artifactId,
+      ops: [
+        { op: "replace_block", blockId: second.id, ifHash: second.hash, markdown: "second paragraph, revised" },
+        { op: "delete_block", blockId: third.id, ifHash: third.hash },
+      ],
+    }),
+  );
+  assert.deepEqual(Object.keys(suggested).sort(), ["asOf", "members", "status", "suggestionId"]);
+  assert.equal(suggested.status, "open");
+  assert.deepEqual(suggested.members, [second.id, third.id], "the reply names the blocks it was drafted on");
+  assert.match(String(suggested.suggestionId), /^sg_[0-9a-z]{12}$/);
+  assert.match(String(suggested.asOf), /^[0-9a-f]{64}$/, "the proposal carries the digest of its basis");
+  assert.deepEqual(
+    { text: textOf(workspace, artifactId), seq: seqOf(workspace, artifactId) },
+    before,
+    "the draft text and its sequence are untouched",
+  );
+  assert.equal(workspace.operations.length, 0, "a proposal writes no operation row");
+  const read = ok(await callTool("document_read", { artifactId, blockIds: [second.id] }));
+  assert.equal((read.blocks as ToolPayload[])[0]?.text, "second paragraph", "the plain read hides the proposal");
+  const listed = ok(await callTool("document_suggestions", { artifactId }));
+  const [entry] = listed.suggestions as ToolPayload[];
+  assert.deepEqual(
+    {
+      id: entry?.id,
+      status: entry?.status,
+      author: entry?.author,
+      asOf: entry?.asOf,
+      blocks: entry?.blocks,
+    },
+    {
+      id: suggested.suggestionId,
+      status: "open",
+      author: { kind: "agent", id: OWNER },
+      asOf: suggested.asOf,
+      blocks: [
+        {
+          blockId: second.id,
+          op: { op: "replace_block", blockId: second.id, ifHash: second.hash, markdown: "second paragraph, revised" },
+        },
+        { blockId: third.id, op: { op: "delete_block", blockId: third.id, ifHash: third.hash } },
+      ],
+    },
+    "the listing carries the ordered operations, the guard included, so a client can render them",
+  );
+  assert.equal((listed.suggestions as ToolPayload[]).length, 1, "one call stores one suggestion");
+});
+
+test("document_read with includeSuggestions marks the proposal as ins and del and leaves the draft alone", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Notes", text: PROPOSAL_DOCUMENT }));
+  const artifactId = String(created.artifactId);
+  const { blocks, suggestionId } = await proposedOn(callTool, artifactId);
+  const ids = [blocks[1], blocks[2], blocks[3]].map((block) => (block as ToolPayload).id);
+  const marked = ok(await callTool("document_read", { artifactId, blockIds: ids, includeSuggestions: true }));
+  const [first, second, third] = (marked.blocks as ToolPayload[]).map((block) => block.text);
+  assert.equal(
+    first,
+    `first paragraph<ins s="${suggestionId}">inserted paragraph</ins>`,
+    "an insert after a block appends its mark to that block",
+  );
+  assert.equal(
+    second,
+    `<ins s="${suggestionId}">second paragraph, revised</ins><del s="${suggestionId}">second paragraph</del>`,
+    "a replace shows the proposal and the text it would replace",
+  );
+  assert.equal(third, `<del s="${suggestionId}">third paragraph</del>`, "a delete shows only the text it retires");
+  const plain = ok(await callTool("document_read", { artifactId, blockIds: ids }));
+  assert.deepEqual(
+    (plain.blocks as ToolPayload[]).map((block) => block.text),
+    ["first paragraph", "second paragraph", "third paragraph"],
+    "without the flag the read is the draft, byte for byte",
+  );
+  assert.equal(textOf(workspace, artifactId), PROPOSAL_DOCUMENT, "rendering never writes the proposal into the draft");
+  const outline = ok(await callTool("document_read", { artifactId }));
+  assert.deepEqual(
+    (outline.blocks as ToolPayload[]).map((block) => [block.kind, block.line]),
+    [
+      ["heading", 1],
+      ["paragraph", 3],
+      ["paragraph", 5],
+      ["paragraph", 7],
+    ],
+    "the outline projection is untouched by a proposal",
+  );
+});
+
+test("includeSuggestions leaves the outline and the line reads untouched", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Notes", text: PROPOSAL_DOCUMENT }));
+  const artifactId = String(created.artifactId);
+  await proposedOn(callTool, artifactId);
+  const plain = ok(await callTool("document_read", { artifactId }));
+  const flagged = ok(await callTool("document_read", { artifactId, includeSuggestions: true }));
+  assert.deepEqual(flagged, plain, "the outline projection has no mark to fold in");
+  const lines = ok(await callTool("document_read", { artifactId, from: 3, to: 3, includeSuggestions: true }));
+  assert.deepEqual(
+    [lines.from, lines.to, lines.lines],
+    [3, 3, ["first paragraph"]],
+    "a line read answers the draft, never the proposal",
+  );
+});
+
+test("accepting a suggestion applies its operations and ends the pending block it filled", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Spec", outline: [{ intent: "Scope" }] }));
+  const artifactId = String(created.artifactId);
+  const [scope] = created.pending as ToolPayload[];
+  const blocks = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  const offered = ok(
+    await callTool("document_suggest", {
+      artifactId,
+      ops: [
+        {
+          op: "replace_block",
+          blockId: scope?.id,
+          ifHash: blocks.find((block) => block.id === scope?.id)?.hash,
+          markdown: "## Scope\n\nWhat this covers.",
+        },
+      ],
+    }),
+  );
+  assert.equal(textOf(workspace, artifactId), `# Spec\n\n${PENDING_MARKER} Scope\n`, "the skeleton still waits");
+  const decided = ok(
+    await callTool("document_decide", {
+      suggestionId: offered.suggestionId,
+      verdict: "accept",
+      asOf: offered.asOf,
+    }),
+  );
+  assert.equal(decided.status, "accepted");
+  const applied = decided.applied as ToolPayload;
+  assert.equal(applied.seq, 1, "the accepted batch is one operation sequence");
+  assert.deepEqual(applied.notices, [{ code: "pending_ended", ids: [scope?.id] }], "the filled section ends");
+  assert.equal(
+    textOf(workspace, artifactId),
+    "# Spec\n\n## Scope\n\nWhat this covers.\n",
+    "the draft now carries the proposed text",
+  );
+  assert.equal(workspace.operations.length, 1, "accept goes through the same operation log as an edit");
+  const listed = ok(await callTool("document_suggestions", { artifactId, status: "open" }));
+  assert.deepEqual(listed.suggestions, [], "an accepted suggestion is no longer open");
+  assert.equal(
+    (ok(await callTool("document_suggestions", { artifactId })).suggestions as ToolPayload[])[0]?.status,
+    "accepted",
+    "and it keeps its row with the new status",
+  );
+});
+
+test("a guard that moved refuses the accepted proposal and leaves the draft and the suggestion untouched", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Notes", text: PROPOSAL_DOCUMENT }));
+  const artifactId = String(created.artifactId);
+  const blocks = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  const second = blocks[2] as ToolPayload;
+  const offered = ok(
+    await callTool("document_suggest", {
+      artifactId,
+      ops: [{ op: "replace_block", blockId: second.id, ifHash: second.hash, markdown: "a proposal nobody wants" }],
+    }),
+  );
+  const wrong = refused(
+    await callTool("document_decide", { suggestionId: offered.suggestionId, verdict: "accept", asOf: "0".repeat(64) }),
+    "concurrent_edit",
+  );
+  assert.equal(wrong.message, "stale_suggestion", "a digest that is not the basis decides nothing");
+  assert.equal(workspace.suggestions[0]?.status, "open", "a wrong digest decides nothing");
+  ok(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "someone-else-edited",
+      ops: [{ op: "replace_block", blockId: second.id, ifHash: second.hash, markdown: "the owners own words" }],
+    }),
+  );
+  const textAfterEdit = textOf(workspace, artifactId);
+  const stale = refused(
+    await callTool("document_decide", {
+      suggestionId: offered.suggestionId,
+      verdict: "accept",
+      asOf: offered.asOf,
+    }),
+    "invalid_operation",
+  );
+  assert.equal(stale.message, "stale_block");
+  assert.equal(stale.blockId, second.id, "the refusal names the block that moved");
+  assert.equal(typeof stale.currentHash, "string", "and the guard the draft holds now");
+  assert.equal(textOf(workspace, artifactId), textAfterEdit, "the refused accept wrote nothing");
+  assert.equal(workspace.suggestions[0]?.status, "open", "and the suggestion stays decidable");
+  assert.deepEqual(
+    workspace.operations.map((row) => row.result),
+    ["applied", "rejected"],
+    "the stale accept left a refused row, never an applied one",
+  );
+});
+
+test("rejecting or withdrawing a suggestion changes only its status", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Notes", text: PROPOSAL_DOCUMENT }));
+  const artifactId = String(created.artifactId);
+  const blocks = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  const second = blocks[2] as ToolPayload;
+  const propose = async (markdown: string): Promise<string> => {
+    const suggested = ok(
+      await callTool("document_suggest", {
+        artifactId,
+        ops: [{ op: "replace_block", blockId: second.id, ifHash: second.hash, markdown }],
+      }),
+    );
+    return String(suggested.suggestionId);
+  };
+  const rejected = await propose("one proposal");
+  const withdrawn = await propose("another proposal");
+  const first = ok(await callTool("document_decide", { suggestionId: rejected, verdict: "reject" }));
+  assert.deepEqual([first.suggestionId, first.status, first.applied], [rejected, "rejected", null]);
+  const second2 = ok(await callTool("document_decide", { suggestionId: withdrawn, verdict: "withdraw" }));
+  assert.deepEqual([second2.status, second2.applied], ["withdrawn", null]);
+  assert.equal(textOf(workspace, artifactId), PROPOSAL_DOCUMENT, "the draft keeps its own text");
+  assert.equal(seqOf(workspace, artifactId), 0, "and its sequence");
+  assert.equal(workspace.operations.length, 0, "a decision without accept writes no operation");
+  assert.deepEqual(
+    workspace.suggestions.map((row) => row.status),
+    ["rejected", "withdrawn"],
+  );
+  const decidedAgain = refused(
+    await callTool("document_decide", { suggestionId: rejected, verdict: "accept" }),
+    "validation",
+  );
+  assert.equal(decidedAgain.message, "suggestion_is_not_open");
+  assert.equal(textOf(workspace, artifactId), PROPOSAL_DOCUMENT, "a second decision changes nothing");
+});
+
+test("a proposal that is not block operations, or carries no guard, is refused and stores nothing", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Notes", text: PROPOSAL_DOCUMENT }));
+  const artifactId = String(created.artifactId);
+  const blocks = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  const second = blocks[2] as ToolPayload;
+  const unguarded = await callTool("document_suggest", {
+    artifactId,
+    ops: [{ op: "replace_block", blockId: second.id, markdown: "no guard" }],
+  });
+  assert.equal(unguarded.isError, true, "a proposal without its guard is refused");
+  assert.match(((unguarded.content ?? []) as { text?: string }[])[0]?.text ?? "", /ifHash/);
+  const loose = await callTool("document_suggest", {
+    artifactId,
+    ops: [{ op: "replace_text", find: "second", replace: "second revision", ifHash: second.hash }],
+  });
+  assert.equal(loose.isError, true, "a text operation is not a block operation");
+  assert.equal(workspace.suggestions.length, 0, "neither refusal stores a suggestion");
+  assert.equal(textOf(workspace, artifactId), PROPOSAL_DOCUMENT, "and neither touches the draft");
+  assert.equal(seqOf(workspace, artifactId), 0, "or its sequence");
 });

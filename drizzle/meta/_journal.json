@@ -176,6 +176,13 @@
       "when": 1796163957941,
       "tag": "0024_friendly_vector",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796168317937,
+      "tag": "0025_open_dracula",
+      "breakpoints": true
     }
   ]
 }

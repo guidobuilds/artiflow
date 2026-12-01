@@ -26,6 +26,7 @@ import {
   type McpDocumentBlockRow,
   type McpExecutor,
   type McpRevisionInput,
+  type McpSuggestionBlock,
 } from "@artiflow/mcp-server/ports";
 import {
   loadScene,
@@ -862,6 +863,65 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         afterBlockId: z.string().min(1).optional(),
       }),
     ]);
+    const suggestionOp = z.discriminatedUnion("op", [
+      z.object({
+        op: z.literal("replace_block"),
+        blockId: z.string().min(1),
+        markdown: z.string().min(1),
+        ifHash: z.string().min(1),
+      }),
+      z.object({
+        op: z.literal("insert_blocks"),
+        markdown: z.string().min(1),
+        beforeBlockId: z.string().min(1).optional(),
+        afterBlockId: z.string().min(1).optional(),
+        ifHash: z.string().min(1),
+      }),
+      z.object({ op: z.literal("delete_block"), blockId: z.string().min(1), ifHash: z.string().min(1) }),
+      z.object({
+        op: z.literal("move_block"),
+        blockId: z.string().min(1),
+        beforeBlockId: z.string().min(1).optional(),
+        afterBlockId: z.string().min(1).optional(),
+        ifHash: z.string().min(1),
+      }),
+    ]);
+    const suggestionStatus = z.enum(["open", "accepted", "rejected", "withdrawn"]);
+    const suggestionVerdict = z.enum(["accept", "reject", "withdraw"]);
+    const trimBlockMarkdown = (markdown: string): string => markdown.replace(/^\n+/, "").replace(/\n+$/, "");
+    const proposalText = (text: string, proposals: readonly McpSuggestionBlock[]): string => {
+      let head = "";
+      let body = text;
+      let tail = "";
+      for (const proposal of proposals) {
+        const operation = proposal.op as unknown as Record<string, unknown>;
+        const mark = proposal.suggestionId;
+        if (operation.op === "replace_block" && typeof operation.markdown === "string")
+          body = `<ins s="${mark}">${trimBlockMarkdown(operation.markdown)}</ins><del s="${mark}">${body}</del>`;
+        else if (operation.op === "delete_block") body = `<del s="${mark}">${body}</del>`;
+        else if (operation.op === "insert_blocks" && typeof operation.markdown === "string") {
+          const inserted = `<ins s="${mark}">${trimBlockMarkdown(operation.markdown)}</ins>`;
+          if (typeof operation.afterBlockId === "string") tail += inserted;
+          else head += inserted;
+        }
+      }
+      return head + body + tail;
+    };
+    const openProposals = async (
+      ownerId: string,
+      artifactId: string,
+    ): Promise<Map<string, McpSuggestionBlock[]> | ToolReply> => {
+      const listed = await backend.documentSuggestions(ownerId, artifactId, "open");
+      if (!listed.ok) return documentFailure(listed, artifactId);
+      const targets = new Map<string, McpSuggestionBlock[]>();
+      for (const suggestion of listed.value.suggestions)
+        for (const entry of suggestion.blocks) {
+          const list = targets.get(entry.blockId) ?? [];
+          list.push({ suggestionId: suggestion.id, blockId: entry.blockId, op: entry.op });
+          targets.set(entry.blockId, list);
+        }
+      return targets;
+    };
     server.registerTool(
       "document_create",
       {
@@ -978,15 +1038,16 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read a window of a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Read a bounded window of one owned markdown document. With no arguments it answers the outline projection (one entry per block, never the text), which carries intent for a pending skeleton block. blockIds reads at most ${MAX_DOCUMENT_READ_BLOCKS} complete blocks by stable id; from/to reads at most ${MAX_DOCUMENT_READ_LINES} numbered lines, clamped to the document. Both are capped at ${MAX_DOCUMENT_READ_BYTES} bytes, and neither may be combined with the other. Requires ${readScope}; ids come from document_outline or document_query and an id the draft no longer holds answers unknown_block with the nearest live blocks.`,
+        description: `Read a bounded window of one owned markdown document. With no arguments it answers the outline projection (one entry per block, never the text), which carries intent for a pending skeleton block. blockIds reads at most ${MAX_DOCUMENT_READ_BLOCKS} complete blocks by stable id; from/to reads at most ${MAX_DOCUMENT_READ_LINES} numbered lines, clamped to the document. Both are capped at ${MAX_DOCUMENT_READ_BYTES} bytes, and neither may be combined with the other. Requires ${readScope}; ids come from document_outline or document_query and an id the draft no longer holds answers unknown_block with the nearest live blocks. includeSuggestions folds every open suggestion into the text of the blocks it targets, as an ins mark around the proposed text and a del mark around the current one, both carrying the suggestionId in their s attribute; it applies to blockIds reads only and leaves every other projection untouched, so the plain read is byte-identical to the draft.`,
         inputSchema: {
           artifactId: documentIdSchema,
           blockIds: z.array(z.string().min(1)).min(1).max(MAX_DOCUMENT_READ_BLOCKS).optional(),
           from: z.number().int().min(1).optional(),
           to: z.number().int().min(1).optional(),
+          includeSuggestions: z.boolean().optional(),
         },
       },
-      async ({ artifactId, blockIds, from, to }) => {
+      async ({ artifactId, blockIds, from, to, includeSuggestions }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
         const opened = await openDocument(access.userId, artifactId);
@@ -1032,7 +1093,12 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             blockCount: aligned.pairs.length,
             blocks: aligned.pairs.map(projectionEntry),
           });
-        const window: Record<string, unknown>[] = [];
+        let proposals: Map<string, McpSuggestionBlock[]> = new Map();
+        if (blockIds !== undefined && includeSuggestions === true) {
+          const loaded = await openProposals(access.userId, artifactId);
+          if (!(loaded instanceof Map)) return loaded;
+          proposals = loaded;
+        }        const window: Record<string, unknown>[] = [];
         for (const id of blockIds) {
           const pair = aligned.pairs.find((candidate) => candidate.row.blockId === id);
           if (pair === undefined) {
@@ -1044,7 +1110,12 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
               nearest: nearestBlocks(aligned.pairs, gone?.line ?? 1, id),
             });
           }
-          window.push({ ...projectionEntry(pair), text: pair.block.content });
+          const text = pair.block.content;
+          const targets = proposals.get(id);
+          window.push({
+            ...projectionEntry(pair),
+            text: targets === undefined ? text : proposalText(text, targets),
+          });
         }
         const observedBytes = window.reduce((sum, entry) => sum + String(entry.text).length, 0);
         if (observedBytes > MAX_DOCUMENT_READ_BYTES)
@@ -1196,6 +1267,135 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           blocks: applied.value.blocks,
           deletedBlocks: applied.value.deletedBlocks,
           notices: applied.value.notices,
+        };
+        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+      },
+    );
+    server.registerTool(
+      "document_suggest",
+      {
+        title: "Propose operations on a markdown document",
+        description: `Store a proposal against one owned markdown document without touching its text or its sequence. Requires ${scope}. ops is ordered and takes the four block operations document_apply accepts, each with its ifHash: replace_block (blockId, markdown), insert_blocks (beforeBlockId or afterBlockId, markdown) where ifHash guards the anchor block, delete_block (blockId) and move_block (blockId plus beforeBlockId or afterBlockId). Every op must carry a non-empty ifHash; an op that is not a block operation refuses with invalid_operation and suggestion_op_is_not_a_block_operation, a missing guard refuses with suggestion_op_needs_if_hash, and a guard that no longer matches the live block refuses with stale_block and writes nothing. The reply carries suggestionId, status open, asOf, the digest of the guarded blocks this proposal was drafted against, and members, the block ids it was drafted on. document_read with includeSuggestions projects the proposal as an ins and a del mark carrying that suggestionId, and the draft keeps its own text until document_decide accepts it.`,
+        inputSchema: {
+          artifactId: documentIdSchema,
+          baseSeq: z.number().int().min(0).optional(),
+          ops: z.array(suggestionOp).min(1).max(MAX_DOCUMENT_APPLY_OPS),
+        },
+        outputSchema: {
+          suggestionId: z.string(),
+          status: suggestionStatus,
+          members: z.array(z.string()),
+          asOf: z.string(),
+        },
+      },
+      async ({ artifactId, baseSeq, ops }) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        const suggested = await backend.documentSuggest({
+          artifactId,
+          ownerId: access.userId,
+          authorKind: "agent",
+          authorId: access.userId,
+          baseSeq,
+          ops: ops as DocumentOperation[],
+        });
+        if (!suggested.ok) return documentFailure(suggested, artifactId);
+        const value = {
+          suggestionId: suggested.value.suggestionId,
+          status: suggested.value.status,
+          members: suggested.value.members,
+          asOf: suggested.value.asOf,
+        };
+        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+      },
+    );
+    server.registerTool(
+      "document_suggestions",
+      {
+        title: "List suggestions on a markdown document",
+        annotations: { readOnlyHint: true },
+        description: `List the proposals stored against one owned markdown document, oldest first, without touching its text. Requires ${readScope}. status filters to open, accepted, rejected or withdrawn and is omitted for every suggestion. Each entry carries its id, status, author, createdAt and the asOf digest document_suggest reported, plus blocks: the guarded block operations it proposes, in the order it proposed them, so a client can render them exactly as document_read does with includeSuggestions.`,
+        inputSchema: { artifactId: documentIdSchema, status: suggestionStatus.optional() },
+        outputSchema: {
+          artifactId: z.string(),
+          suggestions: z.array(
+            z.object({
+              id: z.string(),
+              status: suggestionStatus,
+              author: z.object({ kind: z.string(), id: z.string() }),
+              createdAt: z.string(),
+              asOf: z.string(),
+              blocks: z.array(z.object({ blockId: z.string(), op: z.record(z.string(), z.unknown()) })),
+            }),
+          ),
+        },
+      },
+      async ({ artifactId, status }) => {
+        const access = allow(readScope);
+        if (!access.ok) return access.reply;
+        const listed = await backend.documentSuggestions(access.userId, artifactId, status);
+        if (!listed.ok) return documentFailure(listed, artifactId);
+        const value = {
+          artifactId: listed.value.artifactId,
+          suggestions: listed.value.suggestions.map((entry) => ({
+            id: entry.id,
+            status: entry.status,
+            author: entry.author,
+            createdAt: entry.createdAt.toISOString(),
+            asOf: entry.asOf,
+            blocks: entry.blocks.map((block) => ({ blockId: block.blockId, op: block.op })),
+          })),
+        };
+        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+      },
+    );
+    server.registerTool(
+      "document_decide",
+      {
+        title: "Decide a suggestion on a markdown document",
+        description: `Accept, reject or withdraw one stored suggestion. Requires ${scope}. Reject and withdraw only change its status and never touch the draft. Accept applies the proposed operations through the same guarded batch document_apply uses: because every op carries its ifHash, a block that changed since the proposal refuses with stale_block, its blockId, currentHash and currentRev, and leaves both the draft and the suggestion untouched and open. A suggestion that is no longer open refuses with suggestion_is_not_open; asOf, when sent, must equal the digest document_suggest reported or the call refuses with stale_suggestion. An accepted suggestion answers status accepted and applied with the sequence, the changed blocks, the deleted block ids and the notices, so a block that ended a pending skeleton still reports pending_ended.`,
+        inputSchema: {
+          suggestionId: z.string().min(1).max(100),
+          verdict: suggestionVerdict,
+          asOf: z.string().min(1).max(100).optional(),
+        },
+        outputSchema: {
+          suggestionId: z.string(),
+          status: suggestionStatus,
+          applied: z
+            .object({
+              seq: z.number().int(),
+              blocks: z.array(
+                z.object({
+                  id: z.string(),
+                  line: z.number().int(),
+                  endLine: z.number().int(),
+                  hash: z.string(),
+                  rev: z.number().int(),
+                }),
+              ),
+              deletedBlocks: z.array(z.string()),
+              notices: z.array(z.object({ code: z.string(), ids: z.array(z.string()).optional() })),
+            })
+            .nullable(),
+        },
+      },
+      async ({ suggestionId, verdict, asOf }) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        const decided = await backend.documentDecide({
+          ownerId: access.userId,
+          authorKind: "agent",
+          authorId: access.userId,
+          suggestionId,
+          verdict,
+          asOf,
+        });
+        if (!decided.ok) return documentFailure(decided);
+        const value = {
+          suggestionId: decided.value.suggestionId,
+          status: decided.value.status,
+          applied: decided.value.applied,
         };
         return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
       },

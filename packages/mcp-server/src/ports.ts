@@ -174,6 +174,53 @@ export type McpDocumentApplyInput = {
 };
 export type McpPublishState = "published" | "pending" | "failed";
 
+export type McpSuggestionStatus = "open" | "accepted" | "rejected" | "withdrawn";
+export type McpSuggestionVerdict = "accept" | "reject" | "withdraw";
+export type McpSuggestionBlock = { suggestionId: string; blockId: string; op: DocumentOperation };
+export type McpSuggestionRow = {
+  id: string;
+  status: McpSuggestionStatus;
+  author: { kind: McpDocumentAuthorKind; id: string };
+  createdAt: Date;
+  asOf: string;
+  blocks: McpSuggestionBlock[];
+};
+export type McpDocumentSuggestInput = {
+  artifactId: string;
+  ownerId: string;
+  authorKind: McpDocumentAuthorKind;
+  authorId: string;
+  baseSeq?: number;
+  ops: DocumentOperation[];
+};
+export type McpDocumentSuggested = {
+  suggestionId: string;
+  status: McpSuggestionStatus;
+  members: string[];
+  asOf: string;
+  createdAt: Date;
+};
+export type McpDocumentSuggestions = { artifactId: string; suggestions: McpSuggestionRow[] };
+export type McpDocumentDecideInput = {
+  ownerId: string;
+  authorKind: McpDocumentAuthorKind;
+  authorId: string;
+  suggestionId: string;
+  verdict: McpSuggestionVerdict;
+  asOf?: string;
+};
+export type McpSuggestionApplied = {
+  seq: number;
+  blocks: McpChangedBlock[];
+  deletedBlocks: string[];
+  notices: McpNotice[];
+};
+export type McpSuggestionDecided = {
+  suggestionId: string;
+  status: McpSuggestionStatus;
+  applied: McpSuggestionApplied | null;
+};
+
 export type McpNotice = { code: string; ids?: string[] };
 
 export type McpChangedBlock = { id: string; line: number; endLine: number; hash: string; rev: number };
@@ -301,6 +348,13 @@ export type McpBackend = {
   documentTextAt(ownerId: string, artifactId: string, seq: number): Promise<McpResult<McpDocumentText>>;
   documentBlocks(ownerId: string, artifactId: string): Promise<McpResult<McpDocumentBlockRow[]>>;
   documentApply(input: McpDocumentApplyInput): Promise<McpResult<McpDocumentApplied>>;
+  documentSuggest(input: McpDocumentSuggestInput): Promise<McpResult<McpDocumentSuggested>>;
+  documentSuggestions(
+    ownerId: string,
+    artifactId: string,
+    status?: McpSuggestionStatus,
+  ): Promise<McpResult<McpDocumentSuggestions>>;
+  documentDecide(input: McpDocumentDecideInput): Promise<McpResult<McpSuggestionDecided>>;
   documentPublish(ownerId: string, artifactId: string): Promise<McpResult<McpDocumentPublished>>;
   sceneApply(input: McpSceneApplyInput): Promise<McpResult<McpSceneApplied>>;
   artboardStates(requesterId: string, refs: readonly McpArtboardRef[]): Promise<McpArtboardState[]>;
