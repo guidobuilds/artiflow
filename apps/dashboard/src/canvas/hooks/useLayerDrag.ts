@@ -1,7 +1,6 @@
-import type { SceneCanvasNode, Scene } from "@artiflow/domain/scene";
+import { frameNodesOf, type SceneCanvasNode, type Scene } from "@artiflow/domain/scene";
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { LAYER_THRESHOLD, type LayerDrag } from "../stage/canvas-model.ts";
-import { frameNodesOf } from "@artiflow/domain/scene";
 import { layerRows, locateNode, reorderNodeTo } from "../scene-api.ts";
 import { SceneAutosave } from "../scene-autosave.ts";
 
@@ -31,7 +30,9 @@ export function useLayerDrag({
     if (readOnly || event.button !== 0) return;
     const container = locateNode(scene, id)?.frame;
     if (container === undefined) return;
-    const rows = layerRows({ nodes: container === null || container === undefined ? visibleNotes : frameNodesOf(container) });
+    const rows = layerRows({
+      nodes: container === null || container === undefined ? visibleNotes : frameNodesOf(container),
+    });
     const index = rows.findIndex((row) => row.id === id);
     if (index < 0) return;
     event.stopPropagation();

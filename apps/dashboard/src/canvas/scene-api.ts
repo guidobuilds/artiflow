@@ -258,7 +258,8 @@ export function resizeNode(scene: Scene, nodeId: string, w: number, h: number): 
 export function addNode(scene: Scene, frameId: string, node: SceneNode): Scene {
   const frame = scene.frames.find((candidate) => candidate.id === frameId);
   if (frame === undefined || frameCarriesInlineArtboard(frame)) return scene;
-  if (scene.frames.some((candidate) => frameNodesOf(candidate).some((existing) => existing.id === node.id))) return scene;
+  if (scene.frames.some((candidate) => frameNodesOf(candidate).some((existing) => existing.id === node.id)))
+    return scene;
   return {
     ...scene,
     frames: scene.frames.map((candidate) =>

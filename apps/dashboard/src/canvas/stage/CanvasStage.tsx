@@ -2,15 +2,15 @@ import type { InteriorEdits } from "../hooks/useInteriorEdits.ts";
 import type { StageGestures } from "../hooks/useStageGestures.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
 import { interiorElementHasTextOf, interiorSnapshotNodeAt } from "../interior-selection.ts";
-import { frameNodesOf } from "@artiflow/domain/scene";
-import type {
-  SceneCanvasNode,
-  ScenePage,
-  SurfaceLayout,
-  SurfacePlacement,
-  Scene,
-  SceneFrame,
-  SceneNode,
+import {
+  frameNodesOf,
+  type Scene,
+  type SceneCanvasNode,
+  type SceneFrame,
+  type SceneNode,
+  type ScenePage,
+  type SurfaceLayout,
+  type SurfacePlacement,
 } from "@artiflow/domain/scene";
 import type { Point } from "../hooks/useViewport.ts";
 import { ArtboardCard } from "../artboard-frame.tsx";
