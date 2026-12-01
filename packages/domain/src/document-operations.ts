@@ -109,7 +109,7 @@ function fnv1a(text: string, basis: number): number {
   return hash >>> 0;
 }
 
-const contentHash = (text: string): string =>
+export const contentHash = (text: string): string =>
   `${fnv1a(text, 0x811c9dc5).toString(16).padStart(8, "0")}${fnv1a(text, 0x9e3779b9).toString(16).padStart(8, "0")}`;
 
 function fenceOf(line: string): { marker: string; length: number } | null {

@@ -16,6 +16,7 @@ import {
   restoreDocument,
   textAt,
   type ArtifactDocumentState,
+  type BlockRecord,
   type DocumentStore,
   type DraftRecord,
   type OperationRecord,
@@ -91,6 +92,7 @@ function fakeStore(
   const drafts = new Map<string, DraftRecord>();
   const operations: FakeOperation[] = [];
   const revisions: FakeRevision[] = [];
+  const blocks = new Map<string, BlockRecord>();
   let tail: Promise<unknown> = Promise.resolve();
   const serial = <T>(run: () => Promise<T>): Promise<T> => {
     const next = tail.then(run, run);
@@ -129,6 +131,9 @@ function fakeStore(
       if (!drafts.has(record.artifactId)) drafts.set(record.artifactId, record);
       return drafts.get(record.artifactId) as DraftRecord;
     },
+    async readBlocks(artifactId: string): Promise<BlockRecord[]> {
+      return [...blocks.values()].filter((row) => row.artifactId === artifactId);
+    },
     async readOperation(artifactId: string, idempotencyKey: string): Promise<OperationRecord | null> {
       return operations.find((row) => row.artifactId === artifactId && row.idempotencyKey === idempotencyKey) ?? null;
     },
@@ -163,6 +168,7 @@ function fakeStore(
           return { committed: false };
         operations.push({ ...input.operation, id: `op-${operations.length + 1}` });
         if (input.draft) drafts.set(input.draft.artifactId, input.draft);
+        for (const block of input.blocks ?? []) blocks.set(`${block.artifactId}\u0000${block.blockId}`, block);
         return { committed: true };
       }),
     commitSnapshot: (input) =>
@@ -197,6 +203,7 @@ function fakeStore(
     store,
     artifacts,
     drafts,
+    blocks,
     operations,
     revisions,
     seedSnapshot: (storage: Storage & { objects: Map<string, Uint8Array> }, text: string, createdAt = NOW): void => {
@@ -248,6 +255,7 @@ test("openDraft materialises a draft from the current snapshot at the published 
   assert.deepEqual(opened.value, {
     artifactId: "a1",
     seq: 3,
+    publishedSeq: 3,
     formatVersion: 1,
     kind: "markdown",
     text: PUBLISHED,
@@ -265,7 +273,7 @@ test("openDraft on a document with no snapshot starts empty at sequence zero and
   const opened = await openDraft({ store: seeded.store, storage, artifactId: "a1" });
   assert.deepEqual(opened, {
     ok: true,
-    value: { artifactId: "a1", seq: 0, formatVersion: 1, kind: "markdown", text: "", scene: null },
+    value: { artifactId: "a1", seq: 0, publishedSeq: 0, formatVersion: 1, kind: "markdown", text: "", scene: null },
   });
   const missing = await openDraft({ store: seeded.store, storage, artifactId: "nope" });
   assert.equal(missing.ok, false);
@@ -325,6 +333,177 @@ test("applyOperations with a stale baseSeq refuses and reports the current seque
   assert.equal(stale.currentSeq, 1, "the refusal carries the current sequence");
   assert.equal(seeded.operations.length, 1, "a refused write appends no row");
   assert.equal(textOf(seeded), "one");
+});
+
+test("the block index persists across applies, survives a reopen and soft-deletes what it loses", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  const base = {
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent" as const,
+    authorId: "agent-1",
+    now: NOW,
+  };
+  const opened = await openDraft({ store: seeded.store, storage, artifactId: "a1" });
+  assert.equal(opened.ok && opened.value.publishedSeq, 0, "no revision exists yet");
+  const first = await applyOperations({
+    ...base,
+    baseSeq: 0,
+    idempotencyKey: "blocks-1",
+    ops: [{ op: "append_blocks", text: "# Title\n\nalpha beta gamma delta\n\nsecond paragraph stays" }],
+  });
+  assert.equal(first.ok, true, first.ok ? "" : first.reason);
+  const initial = [...seeded.blocks.values()].sort((left, right) => left.ordinal - right.ordinal);
+  assert.deepEqual(
+    initial.map((row) => row.kind),
+    ["heading", "paragraph", "paragraph"],
+  );
+  for (const row of initial) assert.match(row.blockId, /^b_[0-9a-f]{8}$/);
+  assert.deepEqual(
+    initial.map((row) => row.seq),
+    [1, 1, 1],
+  );
+  assert.deepEqual(
+    initial.map((row) => row.rev),
+    [1, 1, 1],
+    "with no published revision a block records its own sequence",
+  );
+  assert.deepEqual(
+    initial.map((row) => row.line),
+    [1, 3, 5],
+  );
+  const [heading, edited, dropped] = initial as [BlockRecord, BlockRecord, BlockRecord];
+
+  const second = await applyOperations({
+    ...base,
+    baseSeq: 1,
+    idempotencyKey: "blocks-2",
+    ops: [{ op: "replace_text", find: "alpha beta gamma delta", replace: "alpha beta gamma delta epsilon" }],
+  });
+  assert.equal(second.ok, true, second.ok ? "" : second.reason);
+  const across = [...seeded.blocks.values()].sort((left, right) => left.ordinal - right.ordinal);
+  assert.deepEqual(
+    across.map((row) => row.blockId),
+    initial.map((row) => row.blockId),
+    "the second apply keeps every id it already had",
+  );
+  assert.deepEqual(
+    across.map((row) => row.seq),
+    [1, 2, 1],
+    "only the changed block records the new batch",
+  );
+  assert.notEqual(across[1]?.hash, edited.hash, "the edited block carries the new hash");
+
+  const reopened = await openDraft({ store: seeded.store, storage, artifactId: "a1" });
+  assert.equal(reopened.ok && reopened.value.seq, 2, "the draft reopens where the applies left it");
+  const third = await applyOperations({
+    ...base,
+    baseSeq: 2,
+    idempotencyKey: "blocks-3",
+    ops: [{ op: "replace_text", find: "second paragraph stays", replace: "" }],
+  });
+  assert.equal(third.ok, true, third.ok ? "" : third.reason);
+  const persisted = await seeded.store.readBlocks?.("a1");
+  assert.equal(persisted?.length, 3, "a lost block stays in the index");
+  const soft = persisted?.find((row) => row.blockId === dropped.blockId);
+  assert.ok(soft?.deletedAt instanceof Date, "the deleted block is marked, not forgotten");
+  assert.deepEqual(
+    persisted?.filter((row) => row.deletedAt === null).map((row) => row.blockId),
+    [heading.blockId, edited.blockId],
+    "the survivors are the ones the reopened index already held",
+  );
+
+  const fourth = await applyOperations({
+    ...base,
+    baseSeq: 3,
+    idempotencyKey: "blocks-4",
+    ops: [{ op: "append_blocks", text: "brand new paragraph" }],
+  });
+  assert.equal(fourth.ok, true, fourth.ok ? "" : fourth.reason);
+  const final = [...seeded.blocks.values()].sort((left, right) => left.ordinal - right.ordinal);
+  assert.deepEqual(
+    final.filter((row) => row.deletedAt === null).map((row) => row.ordinal),
+    [0, 1, 2],
+    "the live index is renumbered after the deletion",
+  );
+  assert.deepEqual(
+    final
+      .filter((row) => row.deletedAt === null)
+      .map((row) => row.blockId)
+      .slice(0, 2),
+    [heading.blockId, edited.blockId],
+  );
+});
+
+test("an artifact whose draft predates the index is backfilled on its next apply", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seeded.store.insertDraftIfAbsent({
+    artifactId: "a1",
+    seq: 0,
+    formatVersion: 1,
+    state: { text: "# Legacy\n\nold body paragraph" },
+    updatedByUserId: null,
+    updatedAt: NOW,
+  });
+  const applied = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 0,
+    idempotencyKey: "backfill-1",
+    ops: [{ op: "append_blocks", text: "appended paragraph" }],
+    now: NOW,
+  });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  const rows = [...seeded.blocks.values()].sort((left, right) => left.ordinal - right.ordinal);
+  assert.deepEqual(
+    rows.map((row) => row.ordinal),
+    [0, 1, 2],
+    "every block of the resulting text is indexed",
+  );
+  assert.deepEqual(
+    rows.map((row) => row.kind),
+    ["heading", "paragraph", "paragraph"],
+  );
+  for (const row of rows) {
+    assert.match(row.blockId, /^b_[0-9a-f]{8}$/);
+    assert.match(row.hash, /^[0-9a-f]{16}$/);
+    assert.equal(row.deletedAt, null);
+  }
+});
+
+test("a block written after a publish records the revision it changed under", async () => {
+  const seeded = fakeStore({ artifactId: "a1", publishedSeq: 3 });
+  const storage = fakeStorage();
+  seeded.seedSnapshot(storage, PUBLISHED);
+  const applied = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 3,
+    idempotencyKey: "rev-1",
+    ops: [{ op: "append_blocks", text: "a paragraph after the publish" }],
+    now: NOW,
+  });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  const rows = [...seeded.blocks.values()].sort((left, right) => left.ordinal - right.ordinal);
+  assert.equal(rows.length, 3, "the published blocks and the new one are all indexed");
+  assert.deepEqual(
+    rows.map((row) => row.seq),
+    [4, 4, 4],
+  );
+  assert.deepEqual(
+    rows.map((row) => row.rev),
+    [3, 3, 3],
+    "the published revision the batch changed under",
+  );
 });
 
 test("replaying the same idempotencyKey applies once and appends one row", async () => {
@@ -753,7 +932,15 @@ test("textAt resolves the published sequence, an intermediate one and the live d
   const atPublished = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 3 });
   assert.deepEqual(atPublished, {
     ok: true,
-    value: { artifactId: "a1", seq: 3, formatVersion: 1, kind: "markdown", text: PUBLISHED, scene: null },
+    value: {
+      artifactId: "a1",
+      seq: 3,
+      publishedSeq: 3,
+      formatVersion: 1,
+      kind: "markdown",
+      text: PUBLISHED,
+      scene: null,
+    },
   });
   const atFour = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 4 });
   assert.equal(atFour.ok, true);

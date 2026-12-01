@@ -19,6 +19,7 @@
     "./design-request": "./src/design-request.ts",
     "./design-system": "./src/design-system.ts",
     "./design-values": "./src/design-values.ts",
+    "./document-blocks": "./src/document-blocks.ts",
     "./document-operations": "./src/document-operations.ts",
     "./examples": "./src/examples.ts",
     "./freshness": "./src/freshness.ts",

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { eq, and, desc, gt, lte, sql } from "drizzle-orm";
+import { eq, and, desc, gt, inArray, lte, sql } from "drizzle-orm";
 
 import type { AppDb, Database } from "../../adapters/postgres/db/client.ts";
 import {
@@ -8,6 +8,7 @@ import {
   DOCUMENT_FORMAT_VERSION,
   artifacts,
   artifactRevisions,
+  documentBlocks as documentBlockRows,
   documentDrafts,
   documentOperations,
 } from "../../adapters/postgres/db/artifact-schema.ts";
@@ -22,9 +23,12 @@ import {
 import {
   applyDocumentOperations,
   canonicalBytes,
+  documentBlocks as documentBlocksFromText,
   indexBlocks,
+  type BlockKind,
   type DocumentOperation,
 } from "@artiflow/domain/document-operations";
+import { reconcileBlocks, type StableBlock } from "@artiflow/domain/document-blocks";
 import {
   canonicalScene,
   readScene,
@@ -129,14 +133,32 @@ export type CommitSnapshotOutcome = {
   revisionNumber: number | null;
 };
 
+export type BlockRecord = {
+  artifactId: string;
+  blockId: string;
+  kind: BlockKind;
+  ordinal: number;
+  line: number;
+  endLine: number;
+  hash: string;
+  seq: number;
+  rev: number;
+  deletedAt: Date | null;
+};
+
 export type DocumentStore = {
   readArtifact(artifactId: string): Promise<ArtifactDocumentState | null>;
   readDraft(artifactId: string): Promise<DraftRecord | null>;
   insertDraftIfAbsent(record: DraftRecord): Promise<DraftRecord>;
   readOperation(artifactId: string, idempotencyKey: string): Promise<OperationRecord | null>;
+  readBlocks?(artifactId: string): Promise<BlockRecord[]>;
   readSnapshotAtOrBefore(artifactId: string, seq: number): Promise<SnapshotAtSeq | null>;
   readAppliedOperations(artifactId: string, afterSeq: number, toSeq: number): Promise<OperationRecord[]>;
-  commitOperation(input: { operation: OperationRecord; draft: DraftRecord | null }): Promise<{ committed: boolean }>;
+  commitOperation(input: {
+    operation: OperationRecord;
+    draft: DraftRecord | null;
+    blocks?: readonly BlockRecord[];
+  }): Promise<{ committed: boolean }>;
   commitSnapshot(input: {
     revision: SnapshotRecord;
     expectedPublishedSeq: number;
@@ -149,6 +171,7 @@ export type DocumentStore = {
 export type OpenedDraft = {
   artifactId: string;
   seq: number;
+  publishedSeq: number;
   formatVersion: number;
   kind: string;
   text: string;
@@ -297,17 +320,24 @@ const kindOf = (artifact: ArtifactDocumentState): string => artifact.kind ?? "ma
 const contentMatchesKind = (kind: string, content: DocumentDraftContent): boolean =>
   rendersScene(kind) === isSceneContent(content);
 
-const openedOf = (artifactId: string, seq: number, kind: string, content: DocumentDraftContent): OpenedDraft =>
+const openedOf = (
+  artifactId: string,
+  seq: number,
+  publishedSeq: number,
+  kind: string,
+  content: DocumentDraftContent,
+): OpenedDraft =>
   isSceneContent(content)
     ? {
         artifactId,
         seq,
+        publishedSeq,
         formatVersion: content.formatVersion,
         kind,
         text: canonicalScene(content.scene),
         scene: content.scene,
       }
-    : { artifactId, seq, formatVersion: content.formatVersion, kind, text: content.text, scene: null };
+    : { artifactId, seq, publishedSeq, formatVersion: content.formatVersion, kind, text: content.text, scene: null };
 
 const sceneContentOf = (value: unknown): DocumentResult<Scene | SceneV2> => {
   const checked = isRecord(value) && value.formatVersion === 2 ? validateSceneV2(value) : validateScene(value);
@@ -369,7 +399,7 @@ async function materialise(input: {
   const stored = await store.insertDraftIfAbsent(record);
   const draft = draftContentOf(stored);
   if (!draft.ok) return draft;
-  return ok(openedOf(stored.artifactId, stored.seq, kind, draft.value));
+  return ok(openedOf(stored.artifactId, stored.seq, artifact.publishedSeq, kind, draft.value));
 }
 
 async function upgradeSceneDraft(input: {
@@ -383,7 +413,7 @@ async function upgradeSceneDraft(input: {
 }): Promise<DocumentResult<OpenedDraft>> {
   const { store, artifact, seq, kind, content, upgrade, now } = input;
   if (!rendersScene(kind) || upgrade === undefined || !isSceneContent(content) || content.formatVersion !== 1)
-    return ok(openedOf(artifact.artifactId, seq, kind, content));
+    return ok(openedOf(artifact.artifactId, seq, artifact.publishedSeq, kind, content));
   const migrated = await upgrade.migrate(content.scene as Scene);
   if (!migrated.ok)
     return fail("migration", migrated.reason, {
@@ -416,10 +446,10 @@ async function upgradeSceneDraft(input: {
     const current = await store.readDraft(artifact.artifactId);
     const stored = current === null ? null : draftContentOf(current);
     if (current !== null && stored !== null && stored.ok)
-      return ok(openedOf(artifact.artifactId, current.seq, kind, stored.value));
+      return ok(openedOf(artifact.artifactId, current.seq, artifact.publishedSeq, kind, stored.value));
     return fail("concurrent_edit", "scene_upgrade_raced", { currentSeq: current?.seq ?? seq });
   }
-  return ok(openedOf(artifact.artifactId, nextSeq, kind, state));
+  return ok(openedOf(artifact.artifactId, nextSeq, artifact.publishedSeq, kind, state));
 }
 
 const contentOfOpened = (opened: OpenedDraft): DocumentDraftContent =>
@@ -473,7 +503,7 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
   if (draft && draft.seq === seq) {
     const content = draftContentOf(draft);
     if (!content.ok) return content;
-    return ok(openedOf(artifactId, seq, kind, content.value));
+    return ok(openedOf(artifactId, seq, artifact.publishedSeq, kind, content.value));
   }
   const snapshot = await store.readSnapshotAtOrBefore(artifactId, seq);
   let text = "";
@@ -487,7 +517,7 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
     formatVersion = snapshot.formatVersion;
   }
   let cursor = snapshot?.seqTo ?? 0;
-  if (cursor === seq) return ok(openedOf(artifactId, seq, kind, { formatVersion, text }));
+  if (cursor === seq) return ok(openedOf(artifactId, seq, artifact.publishedSeq, kind, { formatVersion, text }));
   for (const row of await store.readAppliedOperations(artifactId, cursor, seq)) {
     if (row.seq !== cursor + 1) return fail("validation", "sequence_not_recorded", { currentSeq: current });
     const applied = applyDocumentOperations({ formatVersion, text }, row.ops as DocumentOperation[]);
@@ -496,7 +526,7 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
     cursor = row.seq;
   }
   if (cursor !== seq) return fail("validation", "sequence_not_recorded", { currentSeq: current });
-  return ok(openedOf(artifactId, seq, kind, { formatVersion, text }));
+  return ok(openedOf(artifactId, seq, artifact.publishedSeq, kind, { formatVersion, text }));
 }
 
 const replayOf = (record: OperationRecord): AppliedOperations => ({
@@ -542,6 +572,71 @@ function attemptBatch(draft: OpenedDraft, ops: DocumentOperationsBatch): Attempt
     boxes: applied.value.boxes,
     violations: applied.value.violations,
   };
+}
+
+function previousIndex(ledger: readonly BlockRecord[], text: string): StableBlock[] {
+  const scanned = documentBlocksFromText(text);
+  const live = ledger.filter((row) => row.deletedAt === null).sort((left, right) => left.ordinal - right.ordinal);
+  const aligned = live.length === scanned.length && live.every((row, index) => row.ordinal === index);
+  return live.map((row, index) => ({
+    id: row.blockId,
+    kind: row.kind,
+    ordinal: index,
+    line: row.line,
+    endLine: row.endLine,
+    hash: row.hash,
+    content: aligned ? (scanned[index]?.content ?? "") : "",
+  }));
+}
+
+async function blockIndexFor(input: {
+  store: DocumentStore;
+  artifactId: string;
+  previousText: string;
+  nextText: string;
+  seq: number;
+  rev: number;
+  now: Date;
+}): Promise<BlockRecord[]> {
+  const ledger = (await input.store.readBlocks?.(input.artifactId)) ?? [];
+  const previous = previousIndex(ledger, input.previousText);
+  const reconciled = reconcileBlocks(previous, documentBlocksFromText(input.nextText));
+  const known = new Map(ledger.filter((row) => row.deletedAt === null).map((row) => [row.blockId, row] as const));
+  const preserved = new Map(previous.map((block) => [block.id, block] as const));
+  const live: BlockRecord[] = reconciled.blocks.map((block) => {
+    const row = known.get(block.id);
+    const unchanged = row !== undefined && row.hash === block.hash;
+    return {
+      artifactId: input.artifactId,
+      blockId: block.id,
+      kind: block.kind,
+      ordinal: block.ordinal,
+      line: block.line,
+      endLine: block.endLine,
+      hash: block.hash,
+      seq: unchanged ? row.seq : input.seq,
+      rev: unchanged ? row.rev : input.rev,
+      deletedAt: null,
+    };
+  });
+  const gone: BlockRecord[] = [];
+  for (const id of reconciled.deleted) {
+    const block = preserved.get(id);
+    if (block === undefined) continue;
+    gone.push({
+      artifactId: input.artifactId,
+      blockId: block.id,
+      kind: block.kind,
+      ordinal: block.ordinal,
+      line: block.line,
+      endLine: block.endLine,
+      hash: block.hash,
+      seq: input.seq,
+      rev: input.rev,
+      deletedAt: input.now,
+    });
+  }
+  return [...live, ...gone];
 }
 
 export async function applyOperations(input: ApplyOperationsInput): Promise<DocumentResult<AppliedOperations>> {
@@ -595,7 +690,20 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
         updatedAt: now,
       }
     : null;
-  const committed = await store.commitOperation({ operation, draft: nextDraft });
+  const nextText = applied.ok && !isSceneContent(applied.content) && draft.scene === null ? applied.content.text : null;
+  const blocks =
+    nextText === null
+      ? []
+      : await blockIndexFor({
+          store,
+          artifactId,
+          previousText: draft.text,
+          nextText,
+          seq,
+          rev: draft.publishedSeq > 0 ? draft.publishedSeq : seq,
+          now,
+        });
+  const committed = await store.commitOperation({ operation, draft: nextDraft, blocks });
   if (!committed.committed) {
     const raced = await store.readOperation(artifactId, idempotencyKey);
     if (raced)
@@ -1049,6 +1157,24 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         .limit(1);
       return existing[0] ?? record;
     },
+    async readBlocks(artifactId) {
+      const rows = await db
+        .select({
+          blockId: documentBlockRows.blockId,
+          kind: documentBlockRows.kind,
+          ordinal: documentBlockRows.ordinal,
+          line: documentBlockRows.line,
+          endLine: documentBlockRows.endLine,
+          hash: documentBlockRows.hash,
+          seq: documentBlockRows.seq,
+          rev: documentBlockRows.rev,
+          deletedAt: documentBlockRows.deletedAt,
+        })
+        .from(documentBlockRows)
+        .where(eq(documentBlockRows.artifactId, artifactId))
+        .orderBy(documentBlockRows.ordinal, documentBlockRows.blockId);
+      return rows.map((row) => ({ artifactId, ...row, kind: row.kind as BlockKind }));
+    },
     async readOperation(artifactId, idempotencyKey) {
       const rows = await db
         .select({
@@ -1122,7 +1248,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         ops: Array.isArray(row.ops) ? (row.ops as DocumentOperation[]) : [],
       }));
     },
-    commitOperation: ({ operation, draft }) =>
+    commitOperation: ({ operation, draft, blocks }) =>
       db.transaction(async (tx) => {
         const inserted = await tx
           .insert(documentOperations)
@@ -1152,6 +1278,28 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
               updatedAt: draft.updatedAt,
             })
             .where(eq(documentDrafts.artifactId, draft.artifactId));
+        }
+        if (blocks !== undefined && blocks.length > 0) {
+          const touched = blocks.map((block) => block.blockId);
+          await tx
+            .delete(documentBlockRows)
+            .where(
+              and(eq(documentBlockRows.artifactId, operation.artifactId), inArray(documentBlockRows.blockId, touched)),
+            );
+          await tx.insert(documentBlockRows).values(
+            blocks.map((block) => ({
+              artifactId: block.artifactId,
+              blockId: block.blockId,
+              kind: block.kind,
+              ordinal: block.ordinal,
+              line: block.line,
+              endLine: block.endLine,
+              hash: block.hash,
+              seq: block.seq,
+              rev: block.rev,
+              deletedAt: block.deletedAt,
+            })),
+          );
         }
         return { committed: true };
       }),
