@@ -37,6 +37,7 @@ const TABLES = [
   "artifactComments",
   "documentOperations",
   "documentDrafts",
+  "documentBlocks",
 ];
 const tables = artifactSchema as unknown as Record<string, PgTable>;
 const drizzleDir = new URL("../drizzle/", import.meta.url);
@@ -168,11 +169,25 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["updatedByUserId", false],
       ["updatedAt", true],
     ],
+    documentBlocks: [
+      ["artifactId", true],
+      ["blockId", true],
+      ["kind", true],
+      ["ordinal", true],
+      ["line", true],
+      ["endLine", true],
+      ["hash", true],
+      ["seq", true],
+      ["rev", true],
+      ["meta", false],
+      ["deletedAt", false],
+    ],
   };
   const primaryKeys: Record<string, string | null> = {
     documentDrafts: "artifactId",
     assets: "sha256",
     artifactAssets: null,
+    documentBlocks: null,
   };
   for (const [name, wanted] of Object.entries(expected)) {
     assert.equal(getTableConfig(tables[name] as PgTable).name, name);
@@ -216,6 +231,7 @@ test("owner, artifact and upload references cascade to their parents", () => {
     artifactAssets: ["artifactId", "artifacts", "id"],
     documentOperations: ["artifactId", "artifacts", "id"],
     documentDrafts: ["artifactId", "artifacts", "id"],
+    documentBlocks: ["artifactId", "artifacts", "id"],
   };
   for (const [name, [column, target, targetColumn]] of Object.entries(expected)) {
     const foreign = getTableConfig(tables[name] as PgTable).foreignKeys.find((key) =>
@@ -642,7 +658,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 24, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 25, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -650,7 +666,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [23, "0023_operation_payload_digest"],
+    [24, "0024_friendly_vector"],
     "the new migration is the last entry",
   );
   assert.deepEqual(
@@ -726,6 +742,74 @@ test("the 0020 migration widens the stored kind to the four rows in one statemen
     ),
   ].map((match) => match[1]);
   assert.deepEqual(stored, [...ARTIFACT_KINDS], "the snapshot check and the registry agree on the four stored kinds");
+});
+
+test("the document-block migration only adds the block index table", () => {
+  const migration = readFileSync(new URL("0024_friendly_vector.sql", drizzleDir), "utf8");
+  assert.deepEqual(statementsOf(migration), [
+    `CREATE TABLE "documentBlocks" (
+	"artifactId" text NOT NULL,
+	"blockId" text NOT NULL,
+	"kind" text NOT NULL,
+	"ordinal" integer NOT NULL,
+	"line" integer NOT NULL,
+	"endLine" integer NOT NULL,
+	"hash" text NOT NULL,
+	"seq" integer NOT NULL,
+	"rev" integer NOT NULL,
+	"meta" jsonb,
+	"deletedAt" timestamp with time zone,
+	CONSTRAINT "documentBlocks_artifactId_blockId_pk" PRIMARY KEY("artifactId","blockId"),
+	CONSTRAINT "documentBlocks_blockId_check" CHECK ("blockId" ~ '^b_[0-9a-f]{8}$'),
+	CONSTRAINT "documentBlocks_hash_check" CHECK ("hash" ~ '^[0-9a-f]{16}$'),
+	CONSTRAINT "documentBlocks_line_check" CHECK ("line" >= 1),
+	CONSTRAINT "documentBlocks_endLine_check" CHECK ("endLine" >= "line"),
+	CONSTRAINT "documentBlocks_ordinal_check" CHECK ("ordinal" >= 0),
+	CONSTRAINT "documentBlocks_seq_check" CHECK ("seq" >= 0),
+	CONSTRAINT "documentBlocks_rev_check" CHECK ("rev" >= 0)
+);`,
+    `ALTER TABLE "documentBlocks" ADD CONSTRAINT "documentBlocks_artifactId_artifacts_id_fk" FOREIGN KEY ("artifactId") REFERENCES "public"."artifacts"("id") ON DELETE cascade ON UPDATE no action;`,
+    `CREATE INDEX "documentBlocks_artifactId_line_idx" ON "documentBlocks" USING btree ("artifactId","line");`,
+  ]);
+  assert.equal(
+    /^(DROP|DELETE|UPDATE|INSERT|TRUNCATE)\b/i.test(migration),
+    false,
+    "additive table and index only, no stored row is rewritten or lost",
+  );
+  const blocks = columnsOf("documentBlocks");
+  assert.equal(blocks.get("meta")?.notNull, false, "only pending and table blocks carry meta");
+  assert.equal(
+    blocks.get("deletedAt")?.notNull,
+    false,
+    "a deleted block keeps its row so a comment or a guard can still cite it",
+  );
+  assert.deepEqual(
+    getTableConfig(tables.documentBlocks as PgTable).primaryKeys.map((key) => ({
+      name: key.getName(),
+      columns: key.columns.map((column) => column.name),
+    })),
+    [{ name: "documentBlocks_artifactId_blockId_pk", columns: ["artifactId", "blockId"] }],
+    "one minted block id per artifact, never reused across artifacts",
+  );
+  assert.deepEqual(indexNames("documentBlocks"), [
+    { name: "documentBlocks_artifactId_line_idx", unique: false, columns: ["artifactId", "line"] },
+  ]);
+  assert.deepEqual(checkNames("documentBlocks"), [
+    "documentBlocks_blockId_check",
+    "documentBlocks_hash_check",
+    "documentBlocks_line_check",
+    "documentBlocks_endLine_check",
+    "documentBlocks_ordinal_check",
+    "documentBlocks_seq_check",
+    "documentBlocks_rev_check",
+  ]);
+  const checks = [
+    `CONSTRAINT "documentBlocks_blockId_check" CHECK ("blockId" ~ '^b_[0-9a-f]{8}$')`,
+    `CONSTRAINT "documentBlocks_hash_check" CHECK ("hash" ~ '^[0-9a-f]{16}$')`,
+    `CONSTRAINT "documentBlocks_line_check" CHECK ("line" >= 1)`,
+    `CONSTRAINT "documentBlocks_endLine_check" CHECK ("endLine" >= "line")`,
+  ];
+  for (const clause of checks) assert.ok(migration.includes(clause), clause);
 });
 
 test("the payload-digest migration only adds one nullable column", () => {

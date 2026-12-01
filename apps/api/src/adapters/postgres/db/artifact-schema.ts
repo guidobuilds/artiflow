@@ -310,6 +310,36 @@ export const documentOperations = pgTable(
   ],
 );
 
+export const documentBlocks = pgTable(
+  "documentBlocks",
+  {
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    blockId: text("blockId").notNull(),
+    kind: text("kind").notNull(),
+    ordinal: integer("ordinal").notNull(),
+    line: integer("line").notNull(),
+    endLine: integer("endLine").notNull(),
+    hash: text("hash").notNull(),
+    seq: integer("seq").notNull(),
+    rev: integer("rev").notNull(),
+    meta: jsonb("meta"),
+    deletedAt: date("deletedAt"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.artifactId, table.blockId] }),
+    index("documentBlocks_artifactId_line_idx").on(table.artifactId, table.line),
+    check("documentBlocks_blockId_check", sql`${sql.identifier("blockId")} ~ '^b_[0-9a-f]{8}$'`),
+    check("documentBlocks_hash_check", sql`${sql.identifier("hash")} ~ '^[0-9a-f]{16}$'`),
+    check("documentBlocks_line_check", sql`${sql.identifier("line")} >= 1`),
+    check("documentBlocks_endLine_check", sql`${sql.identifier("endLine")} >= ${sql.identifier("line")}`),
+    check("documentBlocks_ordinal_check", sql`${sql.identifier("ordinal")} >= 0`),
+    check("documentBlocks_seq_check", sql`${sql.identifier("seq")} >= 0`),
+    check("documentBlocks_rev_check", sql`${sql.identifier("rev")} >= 0`),
+  ],
+);
+
 export const artifactSchema = {
   artifacts,
   artifactRevisions,
@@ -322,4 +352,5 @@ export const artifactSchema = {
   artifactComments,
   documentOperations,
   documentDrafts,
+  documentBlocks,
 };

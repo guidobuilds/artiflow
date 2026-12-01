@@ -35,6 +35,7 @@ const PRODUCT_TABLES = [
   "artifactComments",
   "documentDrafts",
   "documentOperations",
+  "documentBlocks",
 ];
 
 test("the runtime aggregate exposes every auth, oauth and product table", () => {

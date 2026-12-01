@@ -169,6 +169,13 @@
       "when": 1796045358115,
       "tag": "0023_operation_payload_digest",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796163957941,
+      "tag": "0024_friendly_vector",
+      "breakpoints": true
     }
   ]
 }
