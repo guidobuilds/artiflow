@@ -41,7 +41,8 @@ import {
   operationDigest,
   type DocumentErrorKind,
 } from "../domain/documents/service.ts";
-import { applyArtboardOps, artboardOpsFailureOf } from "@artiflow/domain/artboard-ops";
+import { artboardOpsFailureOf } from "@artiflow/domain/artboard-ops";
+import { editArtboardHtml } from "@artiflow/domain/artboard-frame-edit";
 import { artboardDepsOf } from "./artboard-sources.ts";
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
 import { originOf } from "../viewer/artifact.ts";
@@ -463,28 +464,37 @@ export function createSceneApp(options: EditingOptions) {
     }
     if (expectedSeq !== current.seq)
       return c.json({ error: "concurrent_edit", currentSeq: current.seq, currentHtmlDigest: artboard.sha256 }, 409);
-    if (body.htmlDigest !== artboard.sha256)
-      return c.json({ error: "stale_artboard", currentSeq: current.seq, currentHtmlDigest: artboard.sha256 }, 409);
-    const written = applyArtboardOps(artboard.html, body.ops as never, {
+    const edited = editArtboardHtml({
+      html: artboard.html,
+      expectedHtmlDigest: body.htmlDigest,
+      ops: body.ops,
       maxBytes: SCENE_MAX_ARTBOARD_HTML_BYTES,
     });
-    if (written.rejection !== null) {
-      if (written.rejection.reason === "too-large")
+    if (!edited.ok) {
+      const refusal = edited.refusal;
+      if (refusal.error === "invalid_html_digest") return c.json({ error: "html_digest_invalid" }, 400);
+      if (refusal.error === "stale_artboard")
+        return c.json(
+          { error: "stale_artboard", currentSeq: current.seq, currentHtmlDigest: refusal.currentHtmlDigest },
+          409,
+        );
+      if (refusal.error === "too_large") return c.json({ error: "too_large", maxBytes: refusal.maxBytes }, 413);
+      if (refusal.rejection.reason === "too-large")
         return c.json({ error: "too_large", maxBytes: SCENE_MAX_ARTBOARD_HTML_BYTES }, 413);
       return c.json(
         {
           error: "edit_rejected",
-          reason: written.rejection.reason,
-          kind: written.rejection.kind,
-          index: written.rejection.index,
-          nodeId: written.rejection.nodeId,
+          reason: refusal.rejection.reason,
+          kind: refusal.rejection.kind,
+          index: refusal.rejection.index,
+          nodeId: refusal.rejection.nodeId,
           currentSeq: current.seq,
           currentHtmlDigest: artboard.sha256,
         },
         409,
       );
     }
-    if (written.applied === 0)
+    if (!edited.changed)
       return c.json({
         artifactId: row.id,
         frameId,
@@ -504,7 +514,7 @@ export function createSceneApp(options: EditingOptions) {
       authorId: gate.userId,
       baseSeq: current.seq,
       idempotencyKey: opId,
-      ops: [{ op: "update_frame", id: frameId, props: { html: written.html } }],
+      ops: [{ op: "update_frame", id: frameId, props: { html: edited.html } }],
     });
     if (!applied.ok) {
       if (applied.kind === "concurrent_edit")
@@ -534,14 +544,14 @@ export function createSceneApp(options: EditingOptions) {
       : null;
     const storedDigest =
       settled !== null && settled.ok && settled.value.scene !== null
-        ? (sceneArtboardOf(settled.value.scene, frameId)?.sha256 ?? written.digest)
-        : written.digest;
+        ? (sceneArtboardOf(settled.value.scene, frameId)?.sha256 ?? edited.htmlDigest)
+        : edited.htmlDigest;
     return c.json({
       artifactId: row.id,
       frameId,
       seq: applied.value.seq,
       htmlDigest: storedDigest,
-      applied: replayed ? 0 : written.applied,
+      applied: replayed ? 0 : edited.applied,
       opId,
       publishedSeq: applied.value.publishedSeq,
       publish: applied.value.publish,

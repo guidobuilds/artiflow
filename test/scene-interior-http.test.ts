@@ -4,15 +4,17 @@ import test from "node:test";
 
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { canonicalScene, type SceneV2 } from "@artiflow/domain/scene";
+import { applySceneOperations } from "@artiflow/domain/scene-operations";
 
 import { createSceneApp } from "../apps/api/src/routes/scene.ts";
 import type { EditingOptions } from "../apps/api/src/routes/editing.ts";
-import type {
-  ArtifactDocumentState,
-  DocumentStore,
-  DraftRecord,
-  OperationRecord,
-  SnapshotRecord,
+import {
+  applyOperations,
+  type ArtifactDocumentState,
+  type DocumentStore,
+  type DraftRecord,
+  type OperationRecord,
+  type SnapshotRecord,
 } from "../apps/api/src/domain/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
@@ -470,4 +472,117 @@ test("a write to a frame that holds no artboard is refused", async () => {
   );
   assert.equal(response.status, 409);
   assert.equal((await json(response)).error, "not_an_artboard");
+});
+
+test("the editor route and the scene operation store the same bytes for the same element batch", async () => {
+  const target = world();
+  const batch = [
+    { kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "inline-style", name: "color", value: "#0000ff" }] },
+  ];
+  const response = await write(target, { ops: batch, htmlDigest: base(target), expectedSeq: 0 });
+  assert.equal(response.status, 200);
+  const viaScene = applySceneOperations(sceneOf(), [
+    {
+      op: "edit_artboard",
+      frameId: "f1",
+      htmlDigest: sceneArtboardDigest(HTML),
+      ops: batch as never,
+    },
+  ]);
+  assert.equal(viaScene.ok, true);
+  if (!viaScene.ok) throw new Error("unreachable");
+  const frame = (viaScene.value.scene as SceneV2).frames.find((entry) => entry.id === "f1");
+  assert.equal(target.draftHtml(), (frame as { html: string }).html, "one implementation, one result");
+  assert.equal(target.operations.length, 1);
+});
+
+test("a locked artboard refuses the interior edit and writes nothing", async () => {
+  const locked = sceneOf();
+  (locked.frames[0] as Record<string, unknown>).locked = true;
+  const target = world({ scene: locked });
+  const response = await write(target, {
+    ops: [{ kind: "remove", nodeId: PARAGRAPH }],
+    htmlDigest: base(target),
+    expectedSeq: 0,
+  });
+  assert.equal(response.status, 409);
+  const body = await json(response);
+  assert.deepEqual([body.error, body.reason], ["edit_rejected", "frame_locked"]);
+  assert.equal(target.draftHtml(), HTML, "the locked artboard keeps its bytes");
+  assert.equal(target.drafts.get(DESIGN_ID)?.seq, 0, "a refused batch never advances the sequence");
+  assert.deepEqual(
+    target.operations.map((operation) => operation.result),
+    ["rejected"],
+    "the refusal is recorded as a rejection, never as an applied write",
+  );
+});
+
+const EDIT_OPS = [
+  { kind: "patch", nodeId: PARAGRAPH, ops: [{ kind: "inline-style", name: "color", value: "#101010" }] },
+];
+
+const editInput = (target: World, overrides: Record<string, unknown> = {}) => ({
+  store: target.documents,
+  storage: target.storage,
+  artifactId: DESIGN_ID,
+  authorKind: "person" as const,
+  authorId: OWNER_ID,
+  baseSeq: 0,
+  idempotencyKey: "edit-batch-0001",
+  ops: [{ op: "edit_artboard", frameId: "f1", htmlDigest: sceneArtboardDigest(HTML), ops: EDIT_OPS }] as never,
+  ...overrides,
+});
+
+test("an element batch replayed by identity and payload never applies twice", async () => {
+  const target = world();
+  const first = await applyOperations(editInput(target));
+  assert.equal(first.ok, true);
+  if (!first.ok) throw new Error("unreachable");
+  assert.equal(first.value.applied, 1);
+  const replay = await applyOperations(editInput(target, { baseSeq: first.value.seq }));
+  assert.equal(replay.ok, true);
+  if (!replay.ok) throw new Error("unreachable");
+  assert.deepEqual([replay.value.replayed, replay.value.applied], [true, first.value.applied]);
+  assert.equal(target.operations.length, 1, "the batch is stored once");
+  const mismatch = await applyOperations(
+    editInput(target, {
+      ops: [
+        {
+          op: "edit_artboard",
+          frameId: "f1",
+          htmlDigest: sceneArtboardDigest(HTML),
+          ops: [{ kind: "tag", nodeId: PARAGRAPH, tag: "h2" }],
+        },
+      ] as never,
+    }),
+  );
+  assert.equal(mismatch.ok, false);
+  if (mismatch.ok) throw new Error("unreachable");
+  assert.deepEqual([mismatch.kind, mismatch.reason], ["operation_rejected", "request_payload_mismatch"]);
+});
+
+test("a refused element batch stores a rejection, keeps the draft and replays as a rejection", async () => {
+  const target = world();
+  const stale = editInput(target, { htmlDigest: "0".repeat(64) } as never);
+  const refused = await applyOperations({
+    ...stale,
+    ops: [{ op: "edit_artboard", frameId: "f1", htmlDigest: "0".repeat(64), ops: EDIT_OPS }] as never,
+  });
+  assert.equal(refused.ok, false);
+  if (refused.ok) throw new Error("unreachable");
+  assert.deepEqual([refused.kind, refused.reason], ["operation_rejected", "stale_artboard"]);
+  assert.equal(refused.currentHtmlDigest, sceneArtboardDigest(HTML), "the refusal names the digest to reconcile with");
+  assert.equal(target.draftHtml(), HTML);
+  assert.equal(target.drafts.get(DESIGN_ID)?.seq, 0, "no sequence advance without a write");
+  assert.deepEqual(
+    target.operations.map((operation) => operation.result),
+    ["rejected"],
+  );
+  const replayed = await applyOperations({
+    ...stale,
+    ops: [{ op: "edit_artboard", frameId: "f1", htmlDigest: "0".repeat(64), ops: EDIT_OPS }] as never,
+  });
+  assert.equal(replayed.ok, false);
+  if (replayed.ok) throw new Error("unreachable");
+  assert.equal(replayed.reason, "replayed_rejection");
 });

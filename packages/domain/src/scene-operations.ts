@@ -24,6 +24,7 @@ import {
   type SceneRefusalDetail,
   type SceneRefusalReason,
   type SceneV2,
+  SCENE_MAX_ARTBOARD_HTML_BYTES,
 } from "./scene.ts";
 import {
   designComponentsOf,
@@ -31,6 +32,8 @@ import {
   removeDesignComponentFromFrame,
   type DesignSystem,
 } from "./design-system.ts";
+import { editArtboardHtml } from "./artboard-frame-edit.ts";
+import type { ArtboardOp } from "./artboard-edits.ts";
 import {
   SCENE_MAX_FRAME_COMPONENTS,
   artboardOverridesRefusal,
@@ -48,6 +51,8 @@ export type SceneOperationRefusalReason =
   | "page_not_empty"
   | "last_page"
   | "frame_locked"
+  | "stale_artboard"
+  | "invalid_artboard_operation"
   | "unknown_component"
   | "non_positive_size"
   | SceneRefusalReason;
@@ -116,6 +121,7 @@ export type SceneNodePatch = {
 export type SceneOperation =
   | { op: "add_frame"; frame: SceneFrame | SceneArtboardFrame }
   | { op: "update_frame"; id: string; props: SceneFramePatch }
+  | { op: "edit_artboard"; frameId: string; htmlDigest: string; ops: readonly ArtboardOp[] }
   | { op: "remove_frame"; id: string }
   | { op: "add_node"; frameId: string; node: SceneNode }
   | { op: "update_node"; id: string; props: SceneNodePatch }
@@ -385,6 +391,48 @@ function updateFrame(draft: SceneAnyDocument, raw: Record<string, unknown>): Ste
     if (props.mode === null) delete mutable.mode;
     else mutable.mode = props.mode;
   }
+  return { ok: true, touched: nodeIdsOf(frame) };
+}
+
+function editArtboard(draft: SceneAnyDocument, raw: Record<string, unknown>, options: SceneOperationOptions): Step {
+  const frame = frameOf(draft, raw.frameId);
+  if (!frame) return stepRefusal("unknown_frame", { id: identifier(raw.frameId) });
+  const html = frameHtmlOf(frame);
+  if (html === null)
+    return frameSourceOf(frame) === null
+      ? stepRefusal("artboard_html_conflict", { property: "nodes", id: frame.id })
+      : stepRefusal("unsupported_artboard_source", { property: "html", id: frame.id });
+  const edited = editArtboardHtml({
+    html,
+    expectedHtmlDigest: typeof raw.htmlDigest === "string" ? raw.htmlDigest : "",
+    ops: raw.ops,
+    maxBytes: SCENE_MAX_ARTBOARD_HTML_BYTES,
+    ...(options.htmlDigest === undefined ? {} : { digest: options.htmlDigest }),
+  });
+  if (!edited.ok) {
+    const refusal = edited.refusal;
+    switch (refusal.error) {
+      case "invalid_html_digest":
+        return stepRefusal("invalid_html_digest", { property: "htmlDigest", id: frame.id });
+      case "stale_artboard":
+        return stepRefusal("stale_artboard", { id: frame.id, currentHtmlDigest: refusal.currentHtmlDigest });
+      case "too_large":
+        return stepRefusal("artboard_html_too_large", { property: "html", id: frame.id, limit: refusal.maxBytes });
+      case "edit_rejected":
+        return stepRefusal("invalid_artboard_operation", {
+          id: frame.id,
+          type: refusal.rejection.kind,
+          artboard: {
+            reason: refusal.rejection.reason,
+            index: refusal.rejection.index,
+            kind: refusal.rejection.kind,
+            nodeId: refusal.rejection.nodeId,
+          },
+        });
+    }
+  }
+  if (!edited.changed) return { ok: true, touched: [] };
+  (frame as Record<string, unknown>).html = edited.html;
   return { ok: true, touched: nodeIdsOf(frame) };
 }
 
@@ -706,6 +754,8 @@ function applyStep(draft: SceneAnyDocument, operation: unknown, options: SceneOp
       return addFrame(draft, operation);
     case "update_frame":
       return updateFrame(draft, operation);
+    case "edit_artboard":
+      return editArtboard(draft, operation, options);
     case "remove_frame":
       return removeFrame(draft, operation);
     case "add_node":

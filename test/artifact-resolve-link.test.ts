@@ -6,6 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { McpBackend } from "@artiflow/mcp-server/ports";
 import { ARTIFACT_TOOL_NAMES } from "@artiflow/contracts/artifacts";
+import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 
@@ -55,7 +56,11 @@ const rowOf = (kind: string, overrides: Partial<Row> = {}): Row => ({
   ...overrides,
 });
 
-const backendOf = (rows: { canvas?: Row | null; page?: Row | null }, seen: { revisionId?: string } = {}) =>
+const backendOf = (
+  rows: { canvas?: Row | null; page?: Row | null },
+  seen: { revisionId?: string } = {},
+  text = sceneText,
+) =>
   ({
     caps: { maxArtifactBytes: 1024, maxChunkBytes: 512, maxCommentBody: 100, maxCommentQuote: 100 },
     selectReadRevision: async (_executor: unknown, ownerId: string, artifactId: string, revisionId?: string) => {
@@ -68,7 +73,7 @@ const backendOf = (rows: { canvas?: Row | null; page?: Row | null }, seen: { rev
     },
     getRevisionBytes: async () => ({
       ok: true,
-      value: { bytes: new TextEncoder().encode(sceneText), sizeBytes: sceneText.length },
+      value: { bytes: new TextEncoder().encode(text), sizeBytes: text.length },
     }),
   }) as unknown as McpBackend;
 
@@ -76,10 +81,14 @@ type ToolResult = { isError?: boolean; content?: { text?: string }[] };
 const payload = (result: ToolResult): Record<string, unknown> =>
   JSON.parse(result.content?.[0]?.text ?? "{}") as Record<string, unknown>;
 
-const toolset = async (rows: { canvas?: Row | null; page?: Row | null }, scopes = ["artifacts:read"]) => {
+const toolset = async (
+  rows: { canvas?: Row | null; page?: Row | null },
+  scopes = ["artifacts:read"],
+  text = sceneText,
+) => {
   const seen: { revisionId?: string } = {};
   const server = createArtifactTools({
-    backend: backendOf(rows, seen),
+    backend: backendOf(rows, seen, text),
     publicOrigin: "https://artiflow.example",
     readScope: "artifacts:read",
   })({ userId: OWNER, scopes });
@@ -208,4 +217,35 @@ test("a link this build cannot read is refused with its reason, and the tool nee
   const denied = await scoped.resolve(`/artifact/${DESIGN}`);
   assert.equal(denied.isError, true);
   assert.equal(payload(denied).error, "insufficient_scope");
+});
+
+const V2_SCENE: Scene = {
+  formatVersion: 2,
+  pages: [{ id: "review", name: "Review" }],
+  frames: [
+    {
+      id: "variant-v2",
+      name: "V2 · checkout",
+      x: 0,
+      y: 0,
+      w: 390,
+      h: 844,
+      page: "review",
+      nodes: [],
+    },
+  ],
+  nodes: [],
+};
+
+test("a stored v2 Design resolves its artboard and page instead of refusing the format", async () => {
+  const { resolve } = await toolset({ canvas: rowOf("canvas") }, ["artifacts:read"], canonicalScene(V2_SCENE));
+  const body = payload(await resolve(`/artifact/${DESIGN}?frame=variant-v2&page=review`));
+  assert.equal(body.error, undefined);
+  assert.deepEqual(body.target, {
+    view: "canvas",
+    width: null,
+    frame: { id: "variant-v2", name: "V2 · checkout" },
+    page: { id: "review", name: "Review" },
+  });
+  assert.equal(body.missing, null);
 });
