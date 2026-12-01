@@ -351,6 +351,8 @@ function fakeWorkspace() {
           publishedSeq: applied.value.publishedSeq,
           publish: applied.value.publish,
           publishFailure: applied.value.publishFailure,
+          blocks: applied.value.blocks,
+          deletedBlocks: applied.value.deletedBlocks,
         },
       };
     },
@@ -464,6 +466,8 @@ test("one replace_text on a twenty-thousand-word document appends one operation 
   const text = BIG_DOCUMENT();
   assert.equal(text.split(" ").length > 20_000, true, "the fixture is over twenty thousand words");
   const created = ok(await callTool("document_create", { title: "Big", text }));
+  const indexed = ok(await callTool("document_outline", { artifactId: created.artifactId })).blocks as ToolPayload[];
+  assert.equal(indexed.length > 1, true, "the fixture indexes its blocks before the edit");
   const revisionsBefore = workspace.revisions.length;
   const objectsBefore = workspace.storage.objects.size;
   const applied = ok(
@@ -474,7 +478,8 @@ test("one replace_text on a twenty-thousand-word document appends one operation 
       ops: [{ op: "replace_text", find: "w1-1 ", replace: "w1-1 edited " }],
     }),
   );
-  assert.deepEqual(applied, {
+  const { blocks, deletedBlocks, ...fixed } = applied;
+  assert.deepEqual(fixed, {
     artifactId: created.artifactId,
     baseSeq: 0,
     seq: 1,
@@ -486,6 +491,13 @@ test("one replace_text on a twenty-thousand-word document appends one operation 
     publish: "pending",
     publishFailure: null,
   });
+  assert.equal((blocks as ToolPayload[]).length, 1, "the rewritten paragraph is the one changed block");
+  const retired = deletedBlocks as string[];
+  assert.equal(
+    retired.includes(String((blocks as ToolPayload[])[0]?.id)),
+    false,
+    "a block the batch changed is never also reported as retired",
+  );
   assert.equal(workspace.operations.length, 1, "exactly one operation row");
   assert.equal(workspace.operations[0]?.seq, 1);
   assert.equal(workspace.revisions.length, revisionsBefore, "no new snapshot object");
@@ -655,6 +667,8 @@ test("the six previously registered document tools keep the answers they already
       "applied",
       "artifactId",
       "baseSeq",
+      "blocks",
+      "deletedBlocks",
       "publish",
       "publishFailure",
       "published",
@@ -663,7 +677,7 @@ test("the six previously registered document tools keep the answers they already
       "revisionId",
       "seq",
     ],
-    "document_apply keeps its fields and reports the publication state",
+    "document_apply keeps its fields and reports the publication state and the block delta",
   );
 });
 
@@ -970,6 +984,188 @@ test("a stale block guard refuses the whole batch and names the live block", asy
   assert.notEqual(rows[1]?.rev, target.rev, "the rewritten block records the batch that changed it");
   assert.notEqual(rows[1]?.hash, target.hash, "and the hash of its new text");
   assert.equal(textOf(workspace, artifactId), "# Title\n\nnew first\n\nsecond paragraph\n");
+});
+
+const GUARDED_DOC = "# Title\n\nfirst paragraph\n\nsecond paragraph\n";
+
+test("two fully guarded batches on different blocks both apply, the second with a stale baseSeq", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Notes", text: GUARDED_DOC }));
+  const artifactId = String(created.artifactId);
+  const before = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  const first = ok(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "agent-a",
+      ops: [{ op: "replace_block", blockId: before[1]?.id, markdown: "first paragraph, edited by A", ifHash: before[1]?.hash }],
+    }),
+  );
+  assert.equal(first.seq, 1);
+  const second = ok(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "agent-b",
+      ops: [
+        { op: "replace_block", blockId: before[2]?.id, markdown: "second paragraph, edited by B", ifHash: before[2]?.hash },
+      ],
+    }),
+  );
+  assert.equal(second.seq, 2, "a fully guarded batch applies at the current sequence");
+  assert.equal(
+    textOf(workspace, artifactId),
+    "# Title\n\nfirst paragraph, edited by A\n\nsecond paragraph, edited by B\n",
+    "both guarded edits landed on their own block",
+  );
+  assert.equal(workspace.operations.length, 2, "each guarded batch appended one row");
+});
+
+test("the same stale baseSeq still refuses an unguarded batch and writes nothing", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Notes", text: GUARDED_DOC }));
+  const artifactId = String(created.artifactId);
+  const before = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  ok(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "agent-a",
+      ops: [{ op: "replace_block", blockId: before[1]?.id, markdown: "edited by A", ifHash: before[1]?.hash }],
+    }),
+  );
+  const text = textOf(workspace, artifactId);
+  const unguarded = refused(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "agent-b-text-op",
+      ops: [
+        { op: "replace_block", blockId: before[2]?.id, markdown: "edited by B", ifHash: before[2]?.hash },
+        { op: "append_blocks", text: "appended by B" },
+      ],
+    }),
+    "concurrent_edit",
+  );
+  assert.equal(unguarded.currentSeq, 1, "the caller learns the live sequence");
+  assert.equal(textOf(workspace, artifactId), text, "the unguarded batch wrote nothing");
+  assert.equal(seqOf(workspace, artifactId), 1, "and advanced no sequence");
+  const unguardedWithoutGuard = refused(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "agent-b-no-guard",
+      ops: [{ op: "replace_block", blockId: before[2]?.id, markdown: "edited by B again" }],
+    }),
+    "concurrent_edit",
+  );
+  assert.equal(unguardedWithoutGuard.currentSeq, 1, "a block op without ifHash leaves the batch unguarded");
+  assert.equal(textOf(workspace, artifactId), text, "still nothing written");
+});
+
+test("a fully guarded batch with a stale guard refuses and leaves the text and sequence untouched", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Notes", text: GUARDED_DOC }));
+  const artifactId = String(created.artifactId);
+  const before = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  ok(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "agent-a",
+      ops: [{ op: "replace_block", blockId: before[1]?.id, markdown: "edited by A", ifHash: before[1]?.hash }],
+    }),
+  );
+  const text = textOf(workspace, artifactId);
+  const stale = refused(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "agent-b-stale-guard",
+      ops: [
+        { op: "replace_block", blockId: before[1]?.id, markdown: "edited by B", ifHash: before[1]?.hash },
+        { op: "replace_block", blockId: before[2]?.id, markdown: "also edited by B", ifHash: before[2]?.hash },
+      ],
+    }),
+    "invalid_operation",
+  );
+  assert.equal(stale.message, "stale_block", "the guard that no longer matches names its reason");
+  assert.equal(stale.opIndex, 0);
+  assert.equal(stale.blockId, before[1]?.id);
+  assert.equal(textOf(workspace, artifactId), text, "one stale guard refuses the whole guarded batch");
+  assert.equal(seqOf(workspace, artifactId), 1, "and writes no sequence");
+});
+
+test("the reply names exactly the blocks it changed or minted and the ids it retired", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Guide", text: GUIDE }));
+  const artifactId = String(created.artifactId);
+  const before = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  const edited = before[1] as ToolPayload;
+  const retired = before[3] as ToolPayload;
+  const applied = ok(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "delta-batch",
+      ops: [
+        { op: "replace_block", blockId: edited.id, markdown: "intro paragraph extended", ifHash: edited.hash },
+        { op: "insert_blocks", afterBlockId: before[0]?.id, markdown: "a brand new note" },
+        { op: "delete_block", blockId: retired.id, ifHash: retired.hash },
+      ],
+    }),
+  );
+  const changed = applied.blocks as ToolPayload[];
+  assert.deepEqual(
+    changed.map((block) => Object.keys(block).sort()),
+    [
+      ["endLine", "hash", "id", "line", "rev"],
+      ["endLine", "hash", "id", "line", "rev"],
+    ],
+    "every changed block answers id, line, endLine, hash and rev",
+  );
+  const after = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  const afterById = new Map(after.map((block) => [String(block.id), block] as const));
+  const changedIds = changed.map((block) => String(block.id)).sort();
+  const minted = after.filter((block) => !before.some((row) => row.id === block.id));
+  assert.equal(minted.length, 1, "the inserted block is the only minted one");
+  assert.deepEqual(
+    changedIds,
+    [String(edited.id), String(minted[0]?.id)].sort(),
+    "the reply lists the rewritten block and the minted one, and nothing else",
+  );
+  for (const block of changed) {
+    const live = afterById.get(String(block.id));
+    assert.ok(live, "a listed block is live after the batch");
+    assert.deepEqual([block.line, block.endLine, block.hash, block.rev], [live.line, live.endLine, live.hash, live.rev]);
+  }
+  assert.deepEqual(applied.deletedBlocks, [retired.id], "the retired block id is reported");
+  assert.equal(
+    after.some((block) => block.id === retired.id),
+    false,
+    "a retired id is no longer live",
+  );
+  const nothing = ok(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: applied.seq,
+      idempotencyKey: "no-op",
+      ops: [
+        {
+          op: "replace_block",
+          blockId: edited.id,
+          markdown: "intro paragraph extended",
+          ifHash: afterById.get(String(edited.id))?.hash,
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(nothing.blocks, [], "a batch that changes no block answers an empty blocks array");
+  assert.deepEqual(nothing.deletedBlocks, [], "and no retired ids");
 });
 
 test("a batch with a failing operation reports its index and leaves the text and sequence unchanged", async () => {

@@ -212,6 +212,8 @@ export type AppliedOperations = {
   replayed: boolean;
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
+  blocks: ChangedBlock[];
+  deletedBlocks: string[];
 };
 export type PublishState = "published" | "pending" | "failed";
 
@@ -558,9 +560,13 @@ const replayOf = (record: OperationRecord): AppliedOperations => ({
   replayed: true,
   boxes: [],
   violations: [],
+  blocks: [],
+  deletedBlocks: [],
 });
 
 type BlockAnchor = { blockId: string; start: number; end: number; hash: string; rev: number };
+export type ChangedBlock = { id: string; line: number; endLine: number; hash: string; rev: number };
+type BlockIndexResult = { rows: BlockRecord[]; changed: ChangedBlock[]; deleted: string[] };
 type ResolvedDocumentBatch = { ops: DocumentOperation[]; hints: BlockHints };
 
 const BLOCK_OPERATIONS = ["replace_block", "insert_blocks", "delete_block", "move_block"] as const;
@@ -570,6 +576,15 @@ const isBlockOperation = (value: unknown): boolean =>
 
 const documentNeedsBlockLedger = (ops: readonly unknown[]): boolean =>
   Array.isArray(ops) && ops.some(isBlockOperation);
+
+const isGuardedBlockOperation = (value: unknown): boolean => {
+  if (!isBlockOperation(value)) return false;
+  const ifHash = (value as Record<string, unknown>).ifHash;
+  return typeof ifHash === "string" && ifHash.length > 0;
+};
+
+const fullyGuardedBatch = (ops: readonly unknown[]): boolean =>
+  Array.isArray(ops) && ops.length > 0 && ops.every(isGuardedBlockOperation);
 
 const lineOffsetsOf = (text: string): number[] => {
   const offsets = [0];
@@ -910,7 +925,7 @@ async function blockIndexFor(input: {
   rev: number;
   now: Date;
   hints?: BlockHints;
-}): Promise<BlockRecord[]> {
+}): Promise<BlockIndexResult> {
   const ledger = (await input.store.readBlocks?.(input.artifactId)) ?? [];
   const previous = previousIndex(ledger, input.previousText);
   const reconciled = reconcileBlocks(previous, documentBlocksFromText(input.nextText), input.hints);
@@ -932,6 +947,9 @@ async function blockIndexFor(input: {
       deletedAt: null,
     };
   });
+  const changed: ChangedBlock[] = live
+    .filter((row) => known.get(row.blockId)?.hash !== row.hash)
+    .map((row) => ({ id: row.blockId, line: row.line, endLine: row.endLine, hash: row.hash, rev: row.rev }));
   const gone: BlockRecord[] = [];
   for (const id of reconciled.deleted) {
     const block = preserved.get(id);
@@ -949,7 +967,7 @@ async function blockIndexFor(input: {
       deletedAt: input.now,
     });
   }
-  return [...live, ...gone];
+  return { rows: [...live, ...gone], changed, deleted: gone.map((row) => row.blockId) };
 }
 
 export type EnsureBlocksInput = { store: DocumentStore; artifactId: string };
@@ -1037,7 +1055,9 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
   if (!opened.ok) return opened;
   const draft = opened.value;
   if (rendersScene(draft.kind) !== (draft.scene !== null)) return fail("error", "draft_state_invalid");
-  if (baseSeq !== draft.seq) return fail("concurrent_edit", "base_sequence_is_stale", { currentSeq: draft.seq });
+  const guarded = draft.scene === null && fullyGuardedBatch(ops);
+  if (!guarded && baseSeq !== draft.seq)
+    return fail("concurrent_edit", "base_sequence_is_stale", { currentSeq: draft.seq });
   let anchors: BlockRecord[] = [];
   if (documentNeedsBlockLedger(ops) && draft.scene === null) {
     const ledger = await liveBlockLedger({ store, artifactId });
@@ -1070,9 +1090,9 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
       }
     : null;
   const nextText = applied.ok && !isSceneContent(applied.content) && draft.scene === null ? applied.content.text : null;
-  const blocks =
+  const index: BlockIndexResult =
     nextText === null
-      ? []
+      ? { rows: [], changed: [], deleted: [] }
       : await blockIndexFor({
           store,
           artifactId,
@@ -1083,7 +1103,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
           now,
           hints: applied.ok ? applied.hints : undefined,
         });
-  const committed = await store.commitOperation({ operation, draft: nextDraft, blocks });
+  const committed = await store.commitOperation({ operation, draft: nextDraft, blocks: index.rows });
   if (!committed.committed) {
     const raced = await store.readOperation(artifactId, idempotencyKey);
     if (raced)
@@ -1110,6 +1130,8 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     replayed: false,
     boxes: applied.boxes,
     violations: applied.violations,
+    blocks: index.changed,
+    deletedBlocks: index.deleted,
   });
 }
 

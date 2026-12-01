@@ -615,7 +615,7 @@ again. At most **200 changes** are returned and `truncated` reports the rest. `f
 | Field            | Type    | Required | Rules                                       |
 | ---------------- | ------- | -------- | ------------------------------------------- |
 | `artifactId`     | string  | yes      | 1–100 characters                            |
-| `baseSeq`        | integer | yes      | ≥ 0, must equal the sequence you read       |
+| `baseSeq`        | integer | yes      | ≥ 0, the sequence you read; a stale one refuses unless the batch is fully guarded |
 | `idempotencyKey` | string  | yes      | 1–100 characters; the same key applies once |
 | `ops`            | array   | yes      | 1–50 operations, applied in order           |
 
@@ -653,6 +653,19 @@ A `blockId` that is not one live block refuses with `unknown_block`, the `opInde
 the batch and resolve against it in order: an id minted by an earlier operation of the same batch is not
 addressable, and `replace_document` discards the ids of the text it replaces.
 
+A batch is **fully guarded** when every operation is one of the four block operations and carries a
+non-empty `ifHash`, with any `ifRev` checked the same way. One text operation, or one block operation
+without `ifHash`, makes the batch unguarded.
+
+- **Fully guarded:** the guards are the authority, so `baseSeq` no longer has to equal the draft
+  sequence. Every guard is resolved against the live block index and the batch applies on the current
+  text, which lets two agents edit different blocks of the same document without colliding. A guard that
+  no longer matches still refuses the whole batch with `stale_block` (or `unknown_block`) and writes
+  nothing.
+- **Unguarded:** `baseSeq` must still equal the draft sequence, and a stale one refuses with
+  `concurrent_edit` and `currentSeq`. The editor and the collaboration flush always send text
+  operations, so they keep that guarantee.
+
 ```json
 {
   "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
@@ -673,9 +686,19 @@ addressable, and `replace_document` discards the ids of the text it replaces.
   "applied": 2,
   "replayed": false,
   "published": false,
-  "revisionId": null
+  "revisionId": null,
+  "blocks": [
+    { "id": "b_1a2b3c4d", "line": 3, "endLine": 4, "hash": "a1b2c3d4e5f60718", "rev": 0 },
+    { "id": "b_9f8e7d6c", "line": 8, "endLine": 8, "hash": "0f1e2d3c4b5a6978", "rev": 0 }
+  ],
+  "deletedBlocks": ["b_5a6b7c8d"]
 }
 ```
+
+`blocks` lists the blocks this batch changed or minted, with their new `line`, `endLine`, `hash` and
+`rev`, so a viewer refreshes block anchors without rereading the document; a block that survived with
+its hash is not listed. `deletedBlocks` lists the ids this batch retired. A batch that changes no block,
+and a replayed `idempotencyKey`, answer two empty arrays.
 
 The batch is all-or-nothing against one sequence: operations apply in order to the evolving document and
 the first failure writes nothing.

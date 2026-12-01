@@ -173,6 +173,8 @@ export type McpDocumentApplyInput = {
 };
 export type McpPublishState = "published" | "pending" | "failed";
 
+export type McpChangedBlock = { id: string; line: number; endLine: number; hash: string; rev: number };
+
 export type McpDocumentApplied = {
   artifactId: string;
   seq: number;
@@ -183,6 +185,8 @@ export type McpDocumentApplied = {
   publishedSeq: number;
   publish: McpPublishState;
   publishFailure: string | null;
+  blocks: McpChangedBlock[];
+  deletedBlocks: string[];
 };
 export type McpDocumentPublished = {
   artifactId: string;

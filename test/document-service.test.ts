@@ -298,7 +298,21 @@ test("applyOperations appends exactly one operation row and advances the draft w
   });
   assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
   if (!applied.ok) return;
-  assert.deepEqual(applied.value, { artifactId: "a1", seq: 1, applied: 1, replayed: false, boxes: [], violations: [] });
+  const { blocks, deletedBlocks, ...fixed } = applied.value;
+  assert.deepEqual(fixed, {
+    artifactId: "a1",
+    seq: 1,
+    applied: 1,
+    replayed: false,
+    boxes: [],
+    violations: [],
+  });
+  assert.equal(blocks.length >= 1, true, "the appended block is reported as minted");
+  for (const block of blocks) {
+    assert.match(block.id, /^b_[0-9a-f]{8}$/, "every reported block carries a minted id");
+    assert.match(block.hash, /^[0-9a-f]{16}$/);
+  }
+  assert.deepEqual(deletedBlocks, [], "a pure append retires no block");
   assert.equal(seeded.operations.length, 1, "one row per accepted write");
   const row = seeded.operations[0] as FakeOperation;
   assert.deepEqual(
@@ -526,7 +540,16 @@ test("replaying the same idempotencyKey applies once and appends one row", async
   assert.equal(first.ok && first.value.replayed, false);
   assert.equal(replay.ok, true, replay.ok ? "" : replay.reason);
   if (!replay.ok || !first.ok) return;
-  assert.deepEqual(replay.value, { artifactId: "a1", seq: 1, applied: 1, replayed: true, boxes: [], violations: [] });
+  assert.deepEqual(replay.value, {
+    artifactId: "a1",
+    seq: 1,
+    applied: 1,
+    replayed: true,
+    boxes: [],
+    violations: [],
+    blocks: [],
+    deletedBlocks: [],
+  });
   assert.equal(seeded.operations.length, 1, "the replay adds no row");
   assert.equal(textOf(seeded), "# Once", "the text is applied exactly once");
 });
@@ -1189,6 +1212,8 @@ test("one canvas batch appends one operation row and returns the touched boxes a
     replayed: false,
     boxes: [{ id: "n2", frameId: "f1", x: 105, y: 56, w: 7, h: 8 }],
     violations: [],
+    blocks: [],
+    deletedBlocks: [],
   });
   assert.equal(seeded.operations.length, 1, "one row per accepted write");
   assert.deepEqual(seeded.operations[0]?.ops, [...ops], "the typed operations are stored as sent");
@@ -1262,6 +1287,8 @@ test("a canvas idempotency replay applies once and appends one row", async () =>
     replayed: true,
     boxes: [],
     violations: [],
+    blocks: [],
+    deletedBlocks: [],
   });
   assert.equal(seeded.operations.length, 1, "the replay adds no row");
   assert.deepEqual(

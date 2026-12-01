@@ -273,6 +273,8 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
           publishedSeq: applied.value.publishedSeq,
           publish: applied.value.publish,
           publishFailure: applied.value.publishFailure,
+          blocks: applied.value.blocks,
+          deletedBlocks: applied.value.deletedBlocks,
         },
       };
     },
