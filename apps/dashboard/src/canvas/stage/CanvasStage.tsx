@@ -2,6 +2,7 @@ import type { InteriorEdits } from "../hooks/useInteriorEdits.ts";
 import type { StageGestures } from "../hooks/useStageGestures.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
 import { interiorElementHasTextOf, interiorSnapshotNodeAt } from "../interior-selection.ts";
+import { frameNodesOf } from "@artiflow/domain/scene";
 import type {
   SceneCanvasNode,
   ScenePage,
@@ -18,7 +19,14 @@ import { sceneViewHref } from "@artiflow/domain/scene-link";
 import { SelectionOverlay, TextEditOverlay } from "./SelectionOverlay.tsx";
 import { ArtboardHeader } from "./ArtboardHeader.tsx";
 import { ElementBar } from "./ElementBar.tsx";
-import { assignFramePage, frameIsLocked, guideLines, setFrameLocked, type SceneDraft } from "../scene-api.ts";
+import {
+  assignFramePage,
+  frameCarriesInlineArtboard,
+  frameIsLocked,
+  guideLines,
+  setFrameLocked,
+  type SceneDraft,
+} from "../scene-api.ts";
 import type { SceneSaveState } from "../scene-autosave.ts";
 
 export function CanvasStage({
@@ -157,11 +165,7 @@ export function CanvasStage({
                   if (entry.id === artboardFrame?.id) clearInteriorHover();
                 }}
               >
-                {entry.source === undefined ? (
-                  frameIsLocked(entry) ? (
-                    <span className="canvas-frame-lock">Locked</span>
-                  ) : null
-                ) : (
+                {frameCarriesInlineArtboard(entry) ? (
                   <ArtboardHeader
                     name={entry.name}
                     width={entry.w}
@@ -170,7 +174,7 @@ export function CanvasStage({
                     selected={artboardSelected === entry.id}
                     locked={frameIsLocked(entry)}
                     live={frameIsInteractive(interaction, entry.id)}
-                    ready={entry.source !== undefined}
+                    ready
                     readOnly={readOnly}
                     pageId={entry.page ?? page?.id ?? ""}
                     pages={pages}
@@ -195,9 +199,11 @@ export function CanvasStage({
                       setInspectorClosedFor(null);
                     }}
                   />
-                )}
-                {entry.source === undefined ? (
-                  entry.nodes.map((node) => nodeMarkup(node, active))
+                ) : frameIsLocked(entry) ? (
+                  <span className="canvas-frame-lock">Locked</span>
+                ) : null}
+                {!frameCarriesInlineArtboard(entry) ? (
+                  frameNodesOf(entry).map((node) => nodeMarkup(node, active))
                 ) : (
                   <ArtboardCard
                     designId={initial.artifactId}

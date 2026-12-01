@@ -1,4 +1,6 @@
 import {
+  frameHtmlOf,
+  frameNodesOf,
   validateScene,
   type RectNode,
   type Scene,
@@ -113,20 +115,27 @@ export const lockedArtboardHolds = (scene: Scene, nodeId: string): boolean => {
   return located !== null && frameIsLocked(located.frame);
 };
 
+export const frameCarriesInlineArtboard = (frame: SceneFrame): boolean => frameHtmlOf(frame) !== null;
+
 export function locateNode(scene: Scene, nodeId: string): LocatedNode | null {
   for (const frame of scene.frames) {
-    const node = frame.nodes.find((candidate) => candidate.id === nodeId);
+    const node = frameNodesOf(frame).find((candidate) => candidate.id === nodeId);
     if (node !== undefined) return { frame, node };
   }
   const loose = scene.nodes?.find((candidate) => candidate.id === nodeId);
   return loose === undefined ? null : { frame: null, node: loose };
 }
 
-const containerNodes = (scene: Scene, frame: SceneFrame | null): SceneNode[] =>
-  frame === null ? (scene.nodes ?? []) : (scene.frames.find((candidate) => candidate.id === frame.id)?.nodes ?? []);
+const containerNodes = (scene: Scene, frame: SceneFrame | null): SceneNode[] => {
+  if (frame === null) return scene.nodes ?? [];
+  const found = scene.frames.find((candidate) => candidate.id === frame.id);
+  return found === undefined ? [] : frameNodesOf(found);
+};
 
 function withContainerNodes(scene: Scene, frame: SceneFrame | null, nodes: SceneNode[]): Scene {
   if (frame === null) return { ...scene, nodes };
+  const target = scene.frames.find((candidate) => candidate.id === frame.id);
+  if (target === undefined || frameCarriesInlineArtboard(target)) return scene;
   return {
     ...scene,
     frames: scene.frames.map((candidate) => (candidate.id === frame.id ? { ...candidate, nodes } : candidate)),
@@ -162,7 +171,7 @@ const finite = (value: number): boolean => Number.isFinite(value);
 const isFrame = (source: SceneFrame | readonly SceneNode[]): source is SceneFrame => !Array.isArray(source);
 
 const nodesOf = (source: SceneFrame | readonly SceneNode[]): readonly SceneNode[] =>
-  isFrame(source) ? source.nodes : source;
+  isFrame(source) ? frameNodesOf(source) : source;
 
 export function selectionBounds(source: SceneFrame | readonly SceneNode[], ids: readonly string[]): SceneRect | null {
   const chosen = nodesOf(source).filter((node) => ids.includes(node.id));
@@ -248,12 +257,14 @@ export function resizeNode(scene: Scene, nodeId: string, w: number, h: number): 
 
 export function addNode(scene: Scene, frameId: string, node: SceneNode): Scene {
   const frame = scene.frames.find((candidate) => candidate.id === frameId);
-  if (frame === undefined) return scene;
-  if (scene.frames.some((candidate) => candidate.nodes.some((existing) => existing.id === node.id))) return scene;
+  if (frame === undefined || frameCarriesInlineArtboard(frame)) return scene;
+  if (scene.frames.some((candidate) => frameNodesOf(candidate).some((existing) => existing.id === node.id))) return scene;
   return {
     ...scene,
     frames: scene.frames.map((candidate) =>
-      candidate.id === frameId ? { ...candidate, nodes: [...candidate.nodes, insideFrame(frame, node)] } : candidate,
+      candidate.id === frameId
+        ? { ...candidate, nodes: [...frameNodesOf(candidate), insideFrame(frame, node)] }
+        : candidate,
     ),
   };
 }
@@ -281,8 +292,9 @@ function reorderNodes(scene: Scene, ids: string[], front: boolean): Scene {
   const wanted = new Set(ids);
   let changed = false;
   const frames = scene.frames.map((frame) => {
-    const nodes = reordered(frame.nodes, wanted, front);
-    if (nodes === frame.nodes) return frame;
+    const current = frameNodesOf(frame);
+    const nodes = reordered(current, wanted, front);
+    if (nodes === current || frameCarriesInlineArtboard(frame)) return frame;
     changed = true;
     return { ...frame, nodes };
   });
@@ -374,7 +386,7 @@ export function updateTextNode(
 
 const placedWithin = (scene: Scene, frameId: string, offset: number): { x: number; y: number } => {
   const frame = scene.frames.find((candidate) => candidate.id === frameId);
-  const room = (frame?.nodes.length ?? 0) % 5;
+  const room = (frame === undefined ? 0 : frameNodesOf(frame).length) % 5;
   return { x: 24 + offset + room * 16, y: 24 + offset + room * 16 };
 };
 
