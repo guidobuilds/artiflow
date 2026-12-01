@@ -8,7 +8,6 @@ import {
   isDeliveryStatus,
   readArtboardSource,
   validateScene,
-  validateSceneV2,
   type ArtboardMode,
   type ArtboardSource,
   type DeliveryStatus,
@@ -39,9 +38,7 @@ import {
   SCENE_MAX_FRAME_COMPONENTS,
   artboardOverridesRefusal,
   baseOverridesOf,
-  overridesRefusal,
   setFrameOverrides,
-  type SceneFrameOverrides,
 } from "./scene-overrides.ts";
 
 export type SceneOperationRefusalReason =
@@ -53,7 +50,6 @@ export type SceneOperationRefusalReason =
   | "unknown_page"
   | "page_not_empty"
   | "last_page"
-  | "legacy_format"
   | "frame_locked"
   | "stale_artboard"
   | "invalid_artboard_operation"
@@ -95,7 +91,7 @@ export type SceneFramePatch = {
   source?: ArtboardSource | null;
   page?: string | null;
   locked?: boolean;
-  overrides?: SceneFrameOverrides | SceneArtboardOverrides | null;
+  overrides?: SceneArtboardOverrides | null;
   delivery?: DeliveryStatus | null;
   isInteractive?: boolean;
 } & { readonly [property: string]: unknown };
@@ -167,8 +163,7 @@ function clone<T>(value: T): T {
   return copy as T;
 }
 
-const validateAny = (input: unknown) =>
-  isRecord(input) && input.formatVersion === 2 ? validateSceneV2(input) : validateScene(input);
+const validateAny = (input: unknown) => validateScene(input);
 
 const refusal = (reason: SceneOperationRefusalReason, opIndex: number, detail: SceneOperationDetail = {}) => ({
   ok: false as const,
@@ -301,7 +296,6 @@ const frameOperationIndex = (
 
 const inlinePropsRefusal = (draft: SceneAnyDocument, props: Record<string, unknown>, id: string): Step | null => {
   if (!("html" in props) && !("mode" in props)) return null;
-  if (draft.formatVersion !== 2) return stepRefusal("legacy_format", { property: "html", id });
   if ("nodes" in props) return stepRefusal("artboard_html_conflict", { property: "nodes", id });
   if ("source" in props && props.source !== null)
     return stepRefusal("unsupported_artboard_source", { property: "source", id });
@@ -359,7 +353,7 @@ function updateFrame(draft: SceneAnyDocument, raw: Record<string, unknown>): Ste
     const overrides =
       artboard !== null
         ? artboardOverridesRefusal(props.overrides, "props.overrides")
-        : overridesRefusal(props.overrides, "props.overrides");
+        : artboardOverridesRefusal(props.overrides, "props.overrides");
     if (overrides !== null) return stepRefusal(overrides.reason, { ...overrides.detail, path: overrides.path });
   }
   if ("delivery" in props && props.delivery !== null && !isDeliveryStatus(props.delivery))
@@ -376,7 +370,7 @@ function updateFrame(draft: SceneAnyDocument, raw: Record<string, unknown>): Ste
   }
   if ("overrides" in props) {
     if (props.overrides === null) delete frame.overrides;
-    else frame.overrides = props.overrides as SceneFrameOverrides;
+    else frame.overrides = props.overrides as SceneArtboardOverrides;
   }
   if ("page" in props) {
     if (props.page === null) delete frame.page;
@@ -403,7 +397,6 @@ function updateFrame(draft: SceneAnyDocument, raw: Record<string, unknown>): Ste
 function editArtboard(draft: SceneAnyDocument, raw: Record<string, unknown>, options: SceneOperationOptions): Step {
   const frame = frameOf(draft, raw.frameId);
   if (!frame) return stepRefusal("unknown_frame", { id: identifier(raw.frameId) });
-  if (draft.formatVersion !== 2) return stepRefusal("legacy_format", { property: "html", id: frame.id });
   const html = frameHtmlOf(frame);
   if (html === null)
     return frameSourceOf(frame) === null
@@ -699,7 +692,7 @@ function applyComponent(draft: SceneAnyDocument, raw: Record<string, unknown>, o
     return { ok: true, touched: [] };
   }
   if (frameSourceOf(frame) === null) return stepRefusal("invalid_source", { property: "source", id: frame.id });
-  const base = baseOverridesOf(frame as SceneFrame);
+  const base = options.htmlDigest === undefined ? null : baseOverridesOf(frame as SceneFrame, options.htmlDigest);
   if (base === null) return stepRefusal("invalid_source", { property: "source", id: frame.id });
   if ((base.componentIds ?? []).includes(componentId)) return { ok: true, touched: [] };
   if ((base.componentIds ?? []).length >= SCENE_MAX_FRAME_COMPONENTS)
@@ -745,8 +738,7 @@ function removeComponent(draft: SceneAnyDocument, raw: Record<string, unknown>):
 function replaceScene(draft: SceneAnyDocument, raw: Record<string, unknown>): Step {
   const scene = raw.scene;
   if (!isRecord(scene)) return stepRefusal("invalid_arguments", { property: "scene" });
-  const checked = scene.formatVersion === draft.formatVersion ? validateAny(scene) : null;
-  if (checked === null) return stepRefusal("legacy_format", { property: "scene" });
+  const checked = validateAny(scene);
   if (!checked.ok) return stepRefusal(checked.reason, { ...checked.detail, path: checked.path });
   for (const key of Object.keys(draft)) delete (draft as unknown as Record<string, unknown>)[key];
   Object.assign(draft, checked.value);

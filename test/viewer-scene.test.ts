@@ -12,6 +12,7 @@ import {
   type SceneFrame,
   type SceneV2,
 } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
@@ -111,6 +112,7 @@ const frame = (id: string, name: string, nodes: readonly RectNode[] = []): Scene
 
 const scene: Scene = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [frame("home", "Home", [rect("home-card", 10)]), frame("checkout", "Checkout", [rect("pay-button", 30)])],
 };
 const SCENE_TEXT = canonicalScene(scene);
@@ -122,6 +124,7 @@ const SCENE_PAGE_POLICY =
 
 const imageScene = (assetId: string, id = "shot"): Scene => ({
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       ...frame("home", "Home"),

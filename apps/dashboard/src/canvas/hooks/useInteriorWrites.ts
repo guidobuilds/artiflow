@@ -17,10 +17,11 @@ import {
 import type { SceneAutosave } from "../scene-autosave.ts";
 
 import {
-  artboardHtmlDigestOf,
   interiorChunksOf,
   interiorPinnedOf,
+  interiorFrameWritable,
   interiorSuppressedOf,
+  interiorWriteDigestOf,
   type InteriorWrittenFrame,
 } from "../interior-queue.ts";
 
@@ -102,6 +103,8 @@ export function useInteriorWrites({
   const failed = useRef<Batch | null>(null);
   const running = useRef(false);
   const transport = useRef<InteriorWriteTransport | null>(null);
+  const boundDigests = useRef(new Map<string, string>());
+  const picking = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     frameRef.current = frame;
@@ -141,13 +144,11 @@ export function useInteriorWrites({
   const baseOf = useCallback(
     (batch: Batch): Batch => {
       const known = writtenRef.current.get(batch.frameId);
-      const source = frameRef.current;
-      const fromScene = source !== null && source.id === batch.frameId ? artboardHtmlDigestOf(source) : undefined;
       return {
         ...batch,
         baseSeq: session.current?.state.seq ?? batch.baseSeq,
-        baseDigest: known?.to ?? fromScene ?? batch.baseDigest,
-        from: batch.from || known?.from || fromScene || batch.baseDigest,
+        baseDigest: known?.to ?? batch.baseDigest,
+        from: batch.from || known?.from || batch.baseDigest,
       };
     },
     [session],
@@ -217,30 +218,50 @@ export function useInteriorWrites({
     }
   }, [attempt, baseOf]);
 
+  const bindPick = useCallback((frameId: string, htmlSha256: string | null) => {
+    if (htmlSha256 === null) return;
+    boundDigests.current.set(frameId, htmlSha256);
+  }, []);
+
+  const resolveDigest = useCallback(
+    async (frameId: string): Promise<string | null> =>
+      writtenRef.current.get(frameId)?.to ?? boundDigests.current.get(frameId) ?? null,
+    [],
+  );
+
   const enqueue = useCallback(
     (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null = null) => {
       const target = frameRef.current;
-      if (target === null || target.source === undefined || ops.length === 0) return;
+      if (!interiorFrameWritable(target) || ops.length === 0) return;
       if (failed.current === null) setStatus("saving");
-      const known = writtenRef.current.get(target.id);
-      const sceneDigest = artboardHtmlDigestOf(target);
-      if (sceneDigest === undefined) return;
-      const baseDigest = known?.to ?? sceneDigest;
-      const from = known?.from ?? sceneDigest;
-      for (const chunk of interiorChunksOf(ops)) {
-        queue.current.push({
-          frameId: target.id,
-          ops: chunk,
-          fallback,
-          opId: newOpId(),
-          baseSeq: session.current?.state.seq ?? 0,
-          baseDigest,
-          from,
-        });
-      }
-      void drain();
+      picking.current = picking.current.then(async () => {
+        const opened = frameRef.current;
+        if (!interiorFrameWritable(opened) || opened.id !== target.id) return;
+        const resolved = await resolveDigest(opened.id);
+        const digest = interiorWriteDigestOf(writtenRef.current.get(opened.id)?.to ?? null, resolved);
+        if (digest === null) {
+          setStatus("error");
+          setCode("unconfirmed");
+          return;
+        }
+        const known = writtenRef.current.get(opened.id);
+        const baseDigest = known?.to ?? digest;
+        const from = known?.from ?? digest;
+        for (const chunk of interiorChunksOf(ops)) {
+          queue.current.push({
+            frameId: opened.id,
+            ops: chunk,
+            fallback,
+            opId: newOpId(),
+            baseSeq: session.current?.state.seq ?? 0,
+            baseDigest,
+            from,
+          });
+        }
+        void drain();
+      });
     },
-    [drain, session],
+    [drain, resolveDigest, session],
   );
 
   const retry = useCallback(async () => {
@@ -284,11 +305,11 @@ export function useInteriorWrites({
   }, []);
 
   const suppressed = useCallback(
-    (target: SceneFrame): boolean => interiorSuppressedOf(written.get(target.id), artboardHtmlDigestOf(target)),
+    (target: SceneFrame): boolean => interiorSuppressedOf(written.get(target.id), boundDigests.current.get(target.id)),
     [written],
   );
 
-  return { status, code, notice, written, suppressed, enqueue, retry, reset };
+  return { status, code, notice, written, suppressed, enqueue, retry, reset, bindPick };
 }
 
 export type InteriorWrites = ReturnType<typeof useInteriorWrites>;

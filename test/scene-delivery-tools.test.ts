@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { sceneOp, sceneOutlineOf, sceneReadOf, type SceneToolPorts } from "@artiflow/mcp-server/scene-tools";
 
 const ARTIFACT_ID = "artifact-delivery";
@@ -11,6 +12,7 @@ const OWNER = "user-1";
 const sceneOf = (extra: Record<string, unknown> = {}): Scene =>
   ({
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [
       { id: "home", name: "Home", x: 0, y: 0, w: 100, h: 100, nodes: [], delivery: "approved" },
       { id: "promo", name: "Promo", x: 120, y: 0, w: 100, h: 100, nodes: [], delivery: "exploratory" },

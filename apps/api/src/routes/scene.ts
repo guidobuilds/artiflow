@@ -8,7 +8,6 @@ import {
   frameSourceOf,
   SCENE_MAX_ARTBOARD_HTML_BYTES,
   validateScene,
-  validateSceneV2,
   type Scene,
   type SceneArtboardOverrides,
   type SceneV2,
@@ -20,11 +19,7 @@ import {
   type DeliverySummary,
 } from "@artiflow/domain/scene-delivery";
 import { designLookupOf } from "@artiflow/domain/design-system";
-import {
-  appliedArtboardOverridesOf,
-  appliedOverridesOf,
-  SCENE_HTML_DIGEST_PATTERN,
-} from "@artiflow/domain/scene-overrides";
+import { appliedArtboardOverridesOf, SCENE_HTML_DIGEST_PATTERN } from "@artiflow/domain/scene-overrides";
 import { sceneArtboardDigest, sceneArtboardOf } from "@artiflow/domain/scene-artboard";
 import type { SceneDraftResponse, SavedScene } from "@artiflow/contracts/scene";
 import type { PublishState } from "@artiflow/contracts/document";
@@ -51,8 +46,6 @@ import { editArtboardHtml } from "@artiflow/domain/artboard-frame-edit";
 import { artboardDepsOf } from "./artboard-sources.ts";
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
 import { originOf } from "../viewer/artifact.ts";
-import { editorSceneOf, editorTargetOf } from "../viewer/editor-scene.ts";
-import { sceneUpgradeOf } from "../domain/design-migration.ts";
 import { artboardPickPage } from "../viewer/artboard-pick.ts";
 import { designSystemStyleTag } from "../viewer/overrides-bridge-script.ts";
 import {
@@ -105,6 +98,16 @@ const requireScene = (c: Context, row: DocRow): Response | null =>
 const unavailable = (c: Context, kind: DocumentErrorKind): Response =>
   kind === "not_found" ? c.json({ error: "not_found" }, 404) : c.json({ error: "artifact_unavailable" }, 500);
 
+const RETIRED_SCENE_REASONS: readonly string[] = ["snapshot_is_not_valid_scene", "unsupported_scene_format"];
+
+const unavailableDraft = (
+  c: Context,
+  opened: { readonly kind: DocumentErrorKind; readonly reason?: string },
+): Response =>
+  opened.reason !== undefined && RETIRED_SCENE_REASONS.includes(opened.reason)
+    ? c.json({ error: "unsupported_scene_format", reason: opened.reason }, 409)
+    : unavailable(c, opened.kind);
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -132,7 +135,7 @@ export function createSceneApp(options: EditingOptions) {
       storage,
       artifactId: row.id,
     });
-    if (!opened.ok) return unavailable(c, opened.kind);
+    if (!opened.ok) return unavailableDraft(c, opened);
     if (opened.value.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     return c.json({
       kind: "canvas",
@@ -140,50 +143,8 @@ export function createSceneApp(options: EditingOptions) {
       seq: opened.value.seq,
       publishedSeq: row.publishedSeq,
       revisionId: row.revisionId as string,
-      scene: editorSceneOf(opened.value.scene, row.id, row.revisionId as string),
+      scene: opened.value.scene as SceneV2,
     } satisfies SceneDraftResponse);
-  });
-
-  app.post("/api/artifacts/:id/scene/migrate", async (c) => {
-    const rejected = guard(c);
-    if (rejected) return rejected;
-    const gate = await docGate(c);
-    if (gate instanceof Response) return gate;
-    const row = gate.row;
-    const wrongKind = requireScene(c, row);
-    if (wrongKind) return wrongKind;
-    const noCurrent = requireCurrent(c, row);
-    if (noCurrent) return noCurrent;
-    const notEditor = requireEditor(c, row);
-    if (notEditor) return notEditor;
-    const before = await store.readDraft(row.id);
-    const opened = await openDraft({
-      store,
-      storage,
-      artifactId: row.id,
-      migrate: sceneUpgradeOf({ db, storage, userId: gate.userId }),
-    });
-    if (!opened.ok) {
-      if (opened.kind === "migration")
-        return c.json(
-          {
-            error: "migration_refused",
-            reason: opened.reason,
-            ...(opened.frameId === undefined ? {} : { frameId: opened.frameId }),
-          },
-          409,
-        );
-      return unavailable(c, opened.kind);
-    }
-    if (opened.value.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
-    return c.json({
-      artifactId: row.id,
-      seq: opened.value.seq,
-      publishedSeq: row.publishedSeq,
-      revisionId: row.revisionId as string,
-      migrated: (before?.formatVersion ?? 1) === 1 && opened.value.formatVersion === 2,
-      scene: editorSceneOf(opened.value.scene, row.id, row.revisionId as string),
-    });
   });
 
   app.put("/api/artifacts/:id/scene", async (c) => {
@@ -223,7 +184,7 @@ export function createSceneApp(options: EditingOptions) {
       storage,
       artifactId: row.id,
     });
-    if (!opened.ok) return unavailable(c, opened.kind);
+    if (!opened.ok) return unavailableDraft(c, opened);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     const payloadFingerprint = operationDigest(wanted);
@@ -268,8 +229,7 @@ export function createSceneApp(options: EditingOptions) {
       }
     }
     if (!Array.isArray(wanted.frames)) return c.json({ error: "scene_required" }, 400);
-    const target = editorTargetOf(wanted as unknown as Scene, current.scene);
-    const checked = isRecord(target) && target.formatVersion === 2 ? validateSceneV2(target) : validateScene(target);
+    const checked = validateScene(wanted);
     if (!checked.ok)
       return c.json(
         { error: "operation_rejected", kind: "validation", reason: checked.reason, path: checked.path },
@@ -342,7 +302,7 @@ export function createSceneApp(options: EditingOptions) {
       storage,
       artifactId: row.id,
     });
-    if (!opened.ok) return unavailable(c, opened.kind);
+    if (!opened.ok) return unavailableDraft(c, opened);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     const frameId = c.req.param("frameId") ?? "";
@@ -387,7 +347,7 @@ export function createSceneApp(options: EditingOptions) {
       nonce,
       html: artboardPickPage(
         content,
-        artboard === null ? appliedOverridesOf(frame as never, lookup) : inlineOverrides,
+        artboard === null ? [] : inlineOverrides,
         nonce,
         designSystemStyleTag(current.scene.system),
       ),
@@ -409,7 +369,7 @@ export function createSceneApp(options: EditingOptions) {
       storage,
       artifactId: row.id,
     });
-    if (!opened.ok) return unavailable(c, opened.kind);
+    if (!opened.ok) return unavailableDraft(c, opened);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     const frameId = c.req.param("frameId") ?? "";
@@ -470,7 +430,7 @@ export function createSceneApp(options: EditingOptions) {
       storage,
       artifactId: row.id,
     });
-    if (!opened.ok) return unavailable(c, opened.kind);
+    if (!opened.ok) return unavailableDraft(c, opened);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     const frameId = c.req.param("frameId") ?? "";
@@ -604,6 +564,7 @@ export function createSceneApp(options: EditingOptions) {
     row: DocRow,
   ): Promise<
     | { readonly kind: "ok"; readonly document: DeliveryDocumentInput; readonly summary: DeliverySummary }
+    | { readonly kind: "retired_format"; readonly reason: string }
     | { readonly kind: "unavailable" }
     | { readonly kind: "scene_invalid"; readonly reason: string }
     | { readonly kind: "not_an_artboard"; readonly frameId: string }
@@ -616,11 +577,13 @@ export function createSceneApp(options: EditingOptions) {
       artifactId: row.id,
     });
     if (!opened.ok) {
+      const retired = opened.kind === "error" && RETIRED_SCENE_REASONS.includes(opened.reason);
+      if (retired) return { kind: "retired_format", reason: opened.reason };
       if (opened.kind !== "error" || opened.reason !== "draft_state_invalid") return { kind: "unavailable" };
       const stored = await store.readDraft(row.id);
       const state = stored?.state;
       const raw = isRecord(state) && "scene" in state ? state.scene : null;
-      const checked = isRecord(raw) && raw.formatVersion === 2 ? validateSceneV2(raw) : validateScene(raw);
+      const checked = validateScene(raw);
       return { kind: "scene_invalid", reason: checked.ok ? opened.reason : checked.reason };
     }
     const current = opened.value;
@@ -682,6 +645,8 @@ export function createSceneApp(options: EditingOptions) {
     const notEditor = requireEditor(c, row);
     if (notEditor) return notEditor;
     const delivery = await deliveryOf(gate.userId, row);
+    if (delivery.kind === "retired_format")
+      return c.json({ error: "unsupported_scene_format", reason: delivery.reason }, 409);
     if (delivery.kind === "unavailable") return c.json({ error: "artifact_unavailable" }, 500);
     if (delivery.kind === "scene_invalid")
       return c.json({ error: "delivery_scene_invalid", reason: delivery.reason }, 409);

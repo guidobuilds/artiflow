@@ -89,15 +89,19 @@ Because the HTML is inline, the bytes a person sees are the bytes that were publ
 artifact to consult, and no permission that has to be re-checked against a source page: the Design's own
 access rules cover everything it holds.
 
-## Designs created before format 2
+## One format only
 
-An older Design points its artboards at a page with a `source` (an artifact id and a pinned revision). The
-first time such a Design is opened, it is migrated: the HTML of the pinned revision is copied into the
-Design, the artboard is unlinked, and a default page is created for frames that had none. The copy runs
-with the permissions of the person who opens it, so a source that cannot be read refuses the migration
-instead of writing a partial Design. The original page is not deleted: it stays as its own artifact.
+A scene has exactly one format, the one described above: artboards carry their own HTML and every frame
+belongs to a page. Reading, writing, saving from the editor and applying operations all speak that format.
 
-Historical revisions keep reading as they were published. Nothing is rewritten in place.
+A scene saved in the retired first format, where an artboard pointed at another artifact with a `source`,
+is refused instead of converted: the read answers `unsupported_format_version` and nothing is written, so a
+refusal never moves a sequence, never rewrites a draft and never reads a foreign artifact. Historical
+revisions keep reading as they were published.
+
+That format is gone from the product, not kept beside the current one: there is no read-time conversion, no
+migration endpoint and no compatibility flag. A Design still stored in it is handled by the operator once,
+outside the product, and the decision about that data happens before the retirement is deployed.
 
 ## What a person can do on the canvas
 
@@ -204,25 +208,11 @@ writer's revision already covers the draft.
 
 ## What the editor document calls an artboard
 
-The document the editor reads and sends back names each inline artboard by its content: `htmlDigest` is the
-SHA-256 of the HTML the draft holds. `source.revisionId` names a real revision — the one the viewer shows —
-and never a content digest, so two revisions with the same HTML stay different revisions and a digest
-change is not mistaken for a new one. Interior edits compare and rebind against `htmlDigest`, which is why
-saving the HTML of an artboard refreshes the artboard without reusing a digest as an identity.
-
-## How a design saved in the first format becomes the current one
-
-A Design saved before artboards carried their own HTML stays readable exactly as it was: opening it,
-reading it from MCP or saving it back never converts it, never moves its sequence and never reads the
-artifacts its old frames point at. Reading is not a migration.
-
-The conversion is an explicit step of its own: `POST /api/artifacts/<id>/scene/migrate` copies the pinned
-HTML of every old frame into the scene, adds the default page and answers the new sequence and
-`migrated: true`. It records one `replace_scene`, takes a single sequence step and is safe to repeat: a
-second call answers `migrated: false` with the same sequence and writes nothing. When a frame's source
-cannot be read it refuses with `migration_refused` and a typed `reason` (`source_not_readable`,
-`source_wrong_kind`, `source_revision_missing`, ...) plus the `frameId`, and leaves the draft exactly as
-it was.
+The editor reads and sends back the same scene the API and MCP read: an artboard frame carries its own
+`html` and its `mode`, and never a pointer to another artifact. Its `overrides.htmlDigest` is the SHA-256 of
+the HTML the draft holds, so two revisions with the same HTML stay different revisions and a digest change
+is not mistaken for a new one. Interior edits compare and rebind against `htmlDigest`, which is why saving
+the HTML of an artboard refreshes the artboard without reusing a digest as an identity.
 
 ## How a page connects to another screen
 

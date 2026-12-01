@@ -26,6 +26,7 @@ import {
   type DocumentOperation,
 } from "@artiflow/domain/document-operations";
 import {
+  SCENE_FORMAT_VERSION,
   canonicalScene,
   readScene,
   sceneBlockIndex,
@@ -158,12 +159,6 @@ export type OpenedDraft = {
   scene: Scene | SceneV2 | null;
 };
 
-export type SceneUpgrade = {
-  migrate: (scene: Scene) => Promise<{ ok: true; scene: SceneV2 } | { ok: false; reason: string; frameId?: string }>;
-  authorKind: DocumentAuthorKind;
-  authorId: string;
-};
-
 export type SnapshotAtSeq = {
   seqTo: number;
   storageKey: string;
@@ -218,7 +213,6 @@ export type OpenDraftInput = {
   storage: Storage;
   artifactId: string;
   now?: Date;
-  migrate?: SceneUpgrade;
 };
 
 export type ApplyOperationsInput = OpenDraftInput & {
@@ -312,9 +306,12 @@ const openedOf = (artifactId: string, seq: number, kind: string, content: Docume
       }
     : { artifactId, seq, formatVersion: content.formatVersion, kind, text: content.text, scene: null };
 
-const sceneContentOf = (value: unknown): DocumentResult<Scene | SceneV2> => {
-  const checked = isRecord(value) && value.formatVersion === 2 ? validateSceneV2(value) : validateScene(value);
-  return checked.ok ? ok(checked.value) : fail("error", "draft_state_invalid");
+const RETIRED_SCENE_REASONS = new Set(["unsupported_format_version", "unsupported_artboard_source"]);
+
+const sceneContentOf = (value: unknown): DocumentResult<Scene> => {
+  const checked = validateScene(value);
+  if (checked.ok) return ok(checked.value);
+  return fail("error", RETIRED_SCENE_REASONS.has(checked.reason) ? "unsupported_scene_format" : "draft_state_invalid");
 };
 
 const draftContentOf = (record: DraftRecord): DocumentResult<DocumentDraftContent> => {
@@ -349,16 +346,16 @@ async function materialise(input: {
     if (!decoded.ok) return fail("error", "snapshot_is_not_valid_utf8");
     const formatVersion = artifact.latestSnapshot.formatVersion;
     if (rendersScene(kind)) {
-      const parsed = readScene(decoded.text, { acceptV2: true });
+      const parsed = readScene(decoded.text);
       if (!parsed.ok) return fail("error", "snapshot_is_not_valid_scene");
-      content = { formatVersion, scene: parsed.value.scene };
+      content = { formatVersion, scene: parsed.value };
     } else {
       content = { formatVersion, text: decoded.text };
     }
   } else if (rendersScene(kind)) {
     content = {
-      formatVersion: 2,
-      scene: { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [] } as SceneV2,
+      formatVersion: SCENE_FORMAT_VERSION,
+      scene: { formatVersion: SCENE_FORMAT_VERSION, pages: [{ id: "page-1", name: "Page 1" }], frames: [] } as SceneV2,
     };
   }
   const record: DraftRecord = {
@@ -375,63 +372,13 @@ async function materialise(input: {
   return ok(openedOf(stored.artifactId, stored.seq, kind, draft.value));
 }
 
-async function upgradeSceneDraft(input: {
-  store: DocumentStore;
-  artifact: ArtifactDocumentState;
-  seq: number;
-  kind: string;
-  content: DocumentDraftContent;
-  upgrade: SceneUpgrade | undefined;
-  now: Date;
-}): Promise<DocumentResult<OpenedDraft>> {
-  const { store, artifact, seq, kind, content, upgrade, now } = input;
-  if (!rendersScene(kind) || upgrade === undefined || !isSceneContent(content) || content.formatVersion !== 1)
-    return ok(openedOf(artifact.artifactId, seq, kind, content));
-  const migrated = await upgrade.migrate(content.scene as Scene);
-  if (!migrated.ok)
-    return fail("migration", migrated.reason, {
-      currentSeq: seq,
-      ...(migrated.frameId === undefined ? {} : { frameId: migrated.frameId }),
-    });
-  const nextSeq = seq + 1;
-  const state: DraftSceneContent = { formatVersion: 2, scene: migrated.scene };
-  const operation: OperationRecord = {
-    artifactId: artifact.artifactId,
-    seq: nextSeq,
-    baseSeq: seq,
-    authorKind: upgrade.authorKind,
-    authorId: upgrade.authorId,
-    ops: [{ op: "replace_scene", scene: migrated.scene }],
-    result: "applied",
-    idempotencyKey: `scene-upgrade:${artifact.artifactId}:${nextSeq}`,
-    createdAt: now,
-  };
-  const draft: DraftRecord = {
-    artifactId: artifact.artifactId,
-    seq: nextSeq,
-    formatVersion: 2,
-    state,
-    updatedByUserId: upgrade.authorKind === "person" ? upgrade.authorId : null,
-    updatedAt: now,
-  };
-  const committed = await store.commitOperation({ operation, draft });
-  if (!committed.committed) {
-    const current = await store.readDraft(artifact.artifactId);
-    const stored = current === null ? null : draftContentOf(current);
-    if (current !== null && stored !== null && stored.ok)
-      return ok(openedOf(artifact.artifactId, current.seq, kind, stored.value));
-    return fail("concurrent_edit", "scene_upgrade_raced", { currentSeq: current?.seq ?? seq });
-  }
-  return ok(openedOf(artifact.artifactId, nextSeq, kind, state));
-}
-
 const contentOfOpened = (opened: OpenedDraft): DocumentDraftContent =>
   opened.scene === null
     ? { formatVersion: opened.formatVersion, text: opened.text }
     : { formatVersion: opened.formatVersion, scene: opened.scene };
 
 export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<OpenedDraft>> {
-  const { store, storage, artifactId, migrate } = input;
+  const { store, storage, artifactId } = input;
   if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
   const artifact = await store.readArtifact(artifactId);
   if (!artifact) return fail("not_found", "artifact_not_found");
@@ -440,27 +387,13 @@ export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<O
   if (!draft) {
     const materialised = await materialise({ store, storage, artifact, now });
     if (!materialised.ok) return materialised;
-    return upgradeSceneDraft({
-      store,
-      artifact,
-      seq: materialised.value.seq,
-      kind: materialised.value.kind,
-      content: contentOfOpened(materialised.value),
-      upgrade: migrate,
-      now,
-    });
+    return ok(
+      openedOf(artifactId, materialised.value.seq, materialised.value.kind, contentOfOpened(materialised.value)),
+    );
   }
   const content = draftContentOf(draft);
   if (!content.ok) return content;
-  return upgradeSceneDraft({
-    store,
-    artifact,
-    seq: draft.seq,
-    kind: kindOf(artifact),
-    content: content.value,
-    upgrade: migrate,
-    now,
-  });
+  return ok(openedOf(artifactId, draft.seq, kindOf(artifact), content.value));
 }
 
 export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedDraft>> {

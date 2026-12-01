@@ -5,6 +5,8 @@ import { test } from "node:test";
 import { Hono } from "hono";
 
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
@@ -13,12 +15,12 @@ import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 
 const DESIGN_ID = "design-one";
 const VIEWER = "viewer-one";
-const SOURCE_ID = "22222222-2222-4222-8222-222222222222";
-const SOURCE_REVISION = "33333333-3333-4333-8333-333333333333";
-const OTHER_REVISION = "66666666-6666-4666-8666-666666666666";
+const HOME_HTML = '<!doctype html><html><body><button data-testid="cta">Start free</button></body></html>';
+const HOME_DIGEST = sceneArtboardDigest(HOME_HTML);
 
-const SCENE: Scene = {
+const SCENE = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: "frame-a",
@@ -27,16 +29,17 @@ const SCENE: Scene = {
       y: 0,
       w: 400,
       h: 300,
-      nodes: [],
-      source: { artifactId: SOURCE_ID, revisionId: SOURCE_REVISION, mode: "fixed" },
+      html: HOME_HTML,
+      mode: "fixed",
+      page: FIXTURE_PAGE.id,
     },
   ],
-};
+} as unknown as Scene;
 
 const ANCHOR = {
   kind: "artboard-point",
   boardId: "frame-a",
-  revisionId: SOURCE_REVISION,
+  htmlDigest: HOME_DIGEST,
   selector: 'button[data-testid="cta"]',
   textHint: "Start free",
   x: 0.4,
@@ -106,7 +109,7 @@ async function afterListing(
     revisionNumber: 1,
   };
   const source = sourceAccessible
-    ? [{ id: SOURCE_ID, ownerId: "owner", kind: "html", access: "reader", deletedAt: null }]
+    ? [{ id: DESIGN_ID, ownerId: "owner", kind: "canvas", access: "reader", deletedAt: null }]
     : [];
   const database = {
     db: queryBuilder([[artifact], [{ access: "commenter" }], [ROW], source]),
@@ -140,48 +143,36 @@ async function afterListing(
   return (await response.json()) as { canComment: boolean; threads: unknown[] };
 }
 
-test("a viewer without source access reads the thread but never the locator captured from the source", async () => {
-  const { canComment, threads } = await afterListing(false);
+test("a reader of the design reads the artboard locator raw", async () => {
+  const { canComment, threads } = await afterListing(true);
   assert.equal(canComment, true, "the design permission still allows commenting");
-  const thread = threads[0] as { anchor: { selector: string; textHint: string; x: number; y: number }; body: string };
-  assert.deepEqual(
-    { selector: thread.anchor.selector, textHint: thread.anchor.textHint },
-    { selector: "", textHint: "(hidden)" },
-    "the locator keeps its geometry but loses what the source said",
+  assert.deepEqual((threads[0] as { anchor: unknown }).anchor, ANCHOR);
+  assert.equal(
+    (threads[0] as { body: string }).body,
+    "Change the label",
+    "the person's own words travel with the thread",
   );
-  assert.equal(thread.anchor.x, ANCHOR.x, "the point still places the request on the artboard");
-  assert.equal(JSON.stringify(threads).includes("Start free"), false, "no artifact text travels with the listing");
-  assert.equal(JSON.stringify(threads).includes("data-testid"), false, "no selector travels either");
-  assert.equal(thread.body, "Change the label", "the person's own words are not source content");
 });
 
-test("a viewer with source access reads the artboard anchor unchanged", async () => {
+test("the locator keeps the geometry that places the request on the artboard", async () => {
   const { threads } = await afterListing(true);
-  assert.deepEqual((threads[0] as { anchor: unknown }).anchor, ANCHOR);
+  const anchor = (threads[0] as { anchor: { x: number; y: number; viewportWidth: number } }).anchor;
+  assert.deepEqual([anchor.x, anchor.y, anchor.viewportWidth], [ANCHOR.x, ANCHOR.y, ANCHOR.viewportWidth]);
 });
 
 const repinned: Scene = {
   ...SCENE,
-  frames: [{ ...SCENE.frames[0]!, source: { ...SCENE.frames[0]!.source!, revisionId: OTHER_REVISION } }],
+  frames: [{ ...SCENE.frames[0]!, html: `${HOME_HTML}<!-- second take -->` } as Scene["frames"][number]],
 };
 
 const withoutFrame: Scene = { ...SCENE, frames: [] };
 
-test("a repinned frame without source access still redacts the locator", async () => {
-  const { threads } = await afterListing(false, repinned);
-  assert.deepEqual((threads[0] as { anchor: { selector: string; textHint: string } }).anchor, {
-    ...ANCHOR,
-    selector: "",
-    textHint: "(hidden)",
-  });
-});
-
-test("a repinned frame with source access may show the anchor raw", async () => {
+test("a frame whose html changed still shows the locator it captured", async () => {
   const { threads } = await afterListing(true, repinned);
   assert.deepEqual((threads[0] as { anchor: unknown }).anchor, ANCHOR);
 });
 
-test("a frame that no longer exists redacts the locator even for a reader with source access", async () => {
+test("a frame that no longer exists redacts the locator even for a reader with access", async () => {
   const { threads } = await afterListing(true, withoutFrame);
   assert.deepEqual((threads[0] as { anchor: { selector: string } }).anchor, {
     ...ANCHOR,

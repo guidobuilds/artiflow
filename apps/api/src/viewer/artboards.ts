@@ -27,53 +27,19 @@ const unavailable = (
   reason: Extract<SceneArtboardContent, { kind: "unavailable" }>["reason"],
 ): SceneArtboardContent => ({ kind: "unavailable", reason });
 
-const statusOf = async (
-  source: { readonly artifactId: string; readonly revisionId: string },
-  deps: ArtboardReadDeps,
-): Promise<SceneArtboardContent> => {
-  const row = await deps.sourceOf(source.artifactId, source.revisionId);
-  if (row === null) return unavailable("forbidden");
-  if (row.deletedAt !== null) return unavailable("missing");
-  if (row.kind !== "html") return unavailable("not_html");
-  if (row.revisionId !== source.revisionId || row.sizeBytes === null || row.storageKey === null)
-    return unavailable("missing");
-  if (row.sizeBytes > (deps.maxBytes ?? ARTBOARD_MAX_INLINE_BYTES)) return unavailable("too_large");
-  const bytes = await deps.bytesOf(row);
-  if (bytes === null) return unavailable("missing");
-  return {
-    kind: "ready",
-    html: new TextDecoder().decode(bytes),
-    revisionNumber: row.revisionNumber,
-    origin: deps.origin,
-  };
-};
-
 export async function resolveSceneArtboards(
   scene: Scene | SceneV2,
-  viewerId: string | null,
+  _viewerId: string | null,
   deps: ArtboardReadDeps,
 ): Promise<SceneArtboards> {
   const resolved: Record<string, SceneArtboardContent> = {};
-  const cache = new Map<string, Promise<SceneArtboardContent>>();
-  for (const frame of renderSceneOf(scene).frames) {
+  for (const frame of renderSceneOf(scene as SceneV2).frames) {
     const inline = frame.artboard;
-    if (inline !== undefined) {
-      resolved[frame.id] =
-        inline.html === ""
-          ? unavailable("invalid")
-          : { kind: "ready", html: inline.html, revisionNumber: null, origin: deps.origin };
-      continue;
-    }
-    const source = frame.source;
-    if (source === undefined) continue;
-    if (viewerId === null) {
-      resolved[frame.id] = unavailable("forbidden");
-      continue;
-    }
-    const key = `${source.artifactId}:${source.revisionId}`;
-    const pending = cache.get(key) ?? statusOf(source, deps);
-    cache.set(key, pending);
-    resolved[frame.id] = await pending;
+    if (inline === undefined) continue;
+    resolved[frame.id] =
+      inline.html === ""
+        ? unavailable("invalid")
+        : { kind: "ready", html: inline.html, revisionNumber: null, origin: deps.origin };
   }
   return resolved;
 }

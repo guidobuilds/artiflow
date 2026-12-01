@@ -11,11 +11,10 @@ import {
   sceneOutline,
   validateScene,
   type Scene,
-  type SceneFrame,
 } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
-const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
-const SOURCE_REVISION = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
+const HTML = "<!doctype html><html><body><h1>Home</h1></body></html>";
 
 const rect = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   id: "n1",
@@ -41,6 +40,7 @@ const frame = (overrides: Record<string, unknown> = {}): Record<string, unknown>
 
 const scene = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [frame()],
   ...overrides,
 });
@@ -59,86 +59,77 @@ const refusalOf = (input: unknown): { reason: string; path: string; detail?: Rec
   return { reason: result.reason, path: result.path, detail: result.detail };
 };
 
-const source = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
-  artifactId: SOURCE_ARTIFACT,
-  revisionId: SOURCE_REVISION,
+const artboard = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: "a",
+  name: "Artboard A",
+  x: 0,
+  y: 0,
+  w: 390,
+  h: 640,
+  html: HTML,
   mode: "fixed",
   ...overrides,
 });
 
-test("a frame source is accepted and preserved as an artboard reference", () => {
-  const parsed = accepted(scene({ frames: [frame({ source: source() })] }));
-  assert.deepEqual(parsed.frames[0]?.source, {
-    artifactId: SOURCE_ARTIFACT,
-    revisionId: SOURCE_REVISION,
-    mode: "fixed",
-  });
+test("an artboard frame is accepted and preserved with its own html and mode", () => {
+  const parsed = accepted(scene({ frames: [artboard()] }));
+  const stored = parsed.frames[0] as unknown as { html?: unknown; mode?: unknown };
+  assert.equal(stored.html, HTML);
+  assert.equal(stored.mode, "fixed");
+  assert.equal("source" in (parsed.frames[0] as unknown as Record<string, unknown>), false);
 });
 
 test("fluid and fixed are the only artboard presentation modes", () => {
   assert.deepEqual([...ARTBOARD_MODES], ["fixed", "fluid"]);
   for (const mode of ARTBOARD_MODES) {
-    const parsed = accepted(scene({ frames: [frame({ source: source({ mode }) })] }));
-    assert.equal(parsed.frames[0]?.source?.mode, mode);
+    const parsed = accepted(scene({ frames: [artboard({ mode })] }));
+    assert.equal((parsed.frames[0] as unknown as { mode?: unknown }).mode, mode);
   }
-  const refused = refusalOf(scene({ frames: [frame({ source: source({ mode: "auto" }) })] }));
-  assert.equal(refused.reason, "invalid_source");
-  assert.equal(refused.path, "frames[0].source.mode");
+  const refused = refusalOf(scene({ frames: [artboard({ mode: "auto" })] }));
+  assert.equal(refused.reason, "invalid_artboard_mode");
+  assert.equal(refused.path, "frames[0].mode");
 });
 
-test("an artboard source needs a canonical artifact and revision id", () => {
-  for (const property of ["artifactId", "revisionId"] as const) {
-    const without = { ...source() };
-    delete without[property];
-    const missing = refusalOf(scene({ frames: [frame({ source: without })] }));
-    assert.equal(missing.reason, "invalid_source");
-    assert.equal(missing.path, `frames[0].source.${property}`);
-
-    const uppercase = refusalOf(
-      scene({ frames: [frame({ source: source({ [property]: SOURCE_ARTIFACT.toUpperCase() }) })] }),
-    );
-    assert.equal(uppercase.reason, "invalid_source");
-
-    const notUuid = refusalOf(scene({ frames: [frame({ source: source({ [property]: "latest" }) })] }));
-    assert.equal(notUuid.reason, "invalid_source");
-  }
-});
-
-test("an artboard frame carries the reference instead of loose nodes", () => {
-  const refused = refusalOf(scene({ frames: [frame({ source: source(), nodes: [rect()] })] }));
-  assert.equal(refused.reason, "invalid_source");
-  assert.equal(refused.path, "frames[0].nodes");
-});
-
-test("an unknown source property is refused instead of silently kept", () => {
-  const refused = refusalOf(scene({ frames: [frame({ source: source({ url: "https://example.test/a" }) })] }));
-  assert.equal(refused.reason, "invalid_source");
-  assert.equal(refused.path, "frames[0].source.url");
-});
-
-test("source is refused when it is not an object", () => {
-  for (const value of [null, "artifact", [], 7]) {
-    const refused = refusalOf(scene({ frames: [frame({ source: value })] }));
-    assert.equal(refused.reason, "invalid_source");
+test("an artboard pointing at another artifact is refused instead of read", () => {
+  for (const source of [null, "artifact", [], 7, { artifactId: "a", revisionId: "b", mode: "fixed" }]) {
+    const refused = refusalOf(scene({ frames: [frame({ source })] }));
+    assert.equal(refused.reason, "unsupported_artboard_source");
     assert.equal(refused.path, "frames[0].source");
   }
 });
 
-test("a frame without source keeps validating and canonicalizing as before", () => {
+test("an artboard frame carries html instead of loose nodes", () => {
+  const refused = refusalOf(scene({ frames: [artboard({ nodes: [rect()] })] }));
+  assert.equal(refused.reason, "artboard_html_conflict");
+  assert.equal(refused.path, "frames[0].nodes");
+});
+
+test("artboard html that is empty or not text is refused", () => {
+  for (const html of ["", 7, null]) {
+    const refused = refusalOf(scene({ frames: [artboard({ html })] }));
+    assert.equal(refused.reason, "invalid_artboard_html");
+    assert.equal(refused.path, "frames[0].html");
+  }
+});
+
+test("an unknown artboard property is refused instead of silently kept", () => {
+  const refused = refusalOf(scene({ frames: [artboard({ layout: "grid" })] }));
+  assert.equal(refused.reason, "unsupported_property");
+  assert.equal(refused.path, "frames[0].layout");
+});
+
+test("a frame without html keeps validating and canonicalizing as before", () => {
   const parsed = accepted(scene({ frames: [frame({ nodes: [rect()] })] }));
-  assert.equal(parsed.frames[0]?.source, undefined);
+  assert.equal((parsed.frames[0] as unknown as { html?: unknown }).html, undefined);
   const canonical = canonicalScene(parsed);
-  assert.equal(canonical.includes("source"), false);
+  assert.equal(canonical.includes('"html"'), false);
   assert.deepEqual(readScene(canonical), { ok: true, value: parsed });
 });
 
-test("canonical scene keeps the artboard reference stable across a JSON round trip", () => {
+test("canonical scene keeps the artboard html stable across a JSON round trip", () => {
   const parsed = accepted(
     scene({
-      frames: [
-        frame({ id: "a", name: "A", source: source({ mode: "fluid" }) }),
-        frame({ id: "b", name: "B", x: 430, nodes: [rect()] }),
-      ],
+      frames: [artboard({ id: "a", name: "A", mode: "fluid" }), frame({ id: "b", name: "B", x: 430, nodes: [rect()] })],
     }),
   );
   const roundTripped = readScene(canonicalScene(parsed));
@@ -146,23 +137,23 @@ test("canonical scene keeps the artboard reference stable across a JSON round tr
   if (!roundTripped.ok) throw new Error("unreachable");
   assert.deepEqual(roundTripped.value, parsed);
   assert.deepEqual(
-    roundTripped.value.frames.map((entry) => entry.source?.mode ?? null),
+    roundTripped.value.frames.map((entry) => (entry as unknown as { mode?: string }).mode ?? null),
     ["fluid", null],
   );
 });
 
 test("the frame box stays the canvas geometry for an artboard without nodes", () => {
-  const parsed = accepted(scene({ frames: [frame({ x: 12, y: 34, w: 1280, h: 800, source: source() })] }));
+  const parsed = accepted(scene({ frames: [artboard({ x: 12, y: 34, w: 1280, h: 800 })] }));
   assert.deepEqual(sceneOutline(parsed), [
-    { id: "f1", name: "Proposal A", nodeCount: 0, bbox: { x: 12, y: 34, w: 1280, h: 800 } },
+    { id: "a", name: "Artboard A", nodeCount: 0, bbox: { x: 12, y: 34, w: 1280, h: 800 } },
   ]);
 });
 
 test("a fluid artboard renders at the selected viewport width, a fixed one at its frame width", () => {
   assert.deepEqual([...ARTBOARD_VIEWPORT_WIDTHS], [390, 1280]);
-  const fixed = { artifactId: SOURCE_ARTIFACT, revisionId: SOURCE_REVISION, mode: "fixed" } as SceneFrame["source"];
-  const fluid = { artifactId: SOURCE_ARTIFACT, revisionId: SOURCE_REVISION, mode: "fluid" } as SceneFrame["source"];
-  assert.equal(artboardViewportWidth(fixed!, 1280, 640), 640);
-  assert.equal(artboardViewportWidth(fluid!, 390, 640), 390);
-  assert.equal(artboardViewportWidth(fluid!, 1280, 640), 1280);
+  const fixed = { mode: "fixed" } as unknown as Parameters<typeof artboardViewportWidth>[0];
+  const fluid = { mode: "fluid" } as unknown as Parameters<typeof artboardViewportWidth>[0];
+  assert.equal(artboardViewportWidth(fixed, 1280, 640), 640);
+  assert.equal(artboardViewportWidth(fluid, 390, 640), 390);
+  assert.equal(artboardViewportWidth(fluid, 1280, 640), 1280);
 });

@@ -80,9 +80,9 @@ export async function resolveViewerLink(
     maxBytes: ports.caps.maxArtifactBytes,
   });
   if (!read.ok) return { ok: false, refusal: refused(read.kind, read.reason) };
-  const document = readScene(new TextDecoder().decode(read.value.bytes), { acceptV2: true });
+  const document = readScene(new TextDecoder().decode(read.value.bytes));
   if (!document.ok) return { ok: false, refusal: refused("unreadable_scene", document.reason) };
-  const scene = document.value.scene;
+  const scene = document.value;
   const link = parsed.link.scene;
   const frame = link.frameId === null ? null : (scene.frames.find((entry) => entry.id === link.frameId) ?? null);
   const pages = Array.isArray(scene.pages) ? scene.pages : [];
