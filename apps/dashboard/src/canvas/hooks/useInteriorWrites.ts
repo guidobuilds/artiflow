@@ -20,9 +20,12 @@ import {
   artboardHtmlDigestOf,
   interiorChunksOf,
   interiorPinnedOf,
+  interiorFrameWritable,
   interiorSuppressedOf,
+  interiorWriteDigestOf,
   type InteriorWrittenFrame,
 } from "../interior-queue.ts";
+import { fetchArtboardPick } from "../artboard-source.ts";
 
 export type { InteriorWriteStatus } from "../interior-write.ts";
 
@@ -102,6 +105,8 @@ export function useInteriorWrites({
   const failed = useRef<Batch | null>(null);
   const running = useRef(false);
   const transport = useRef<InteriorWriteTransport | null>(null);
+  const pickedDigests = useRef(new Map<string, string>());
+  const picking = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     frameRef.current = frame;
@@ -217,30 +222,52 @@ export function useInteriorWrites({
     }
   }, [attempt, baseOf]);
 
+  const resolveDigest = useCallback(
+    async (frameId: string): Promise<string | null> => {
+      const pinned = writtenRef.current.get(frameId)?.to;
+      if (pinned !== undefined) return pinned;
+      const picked = pickedDigests.current.get(frameId);
+      if (picked !== undefined) return picked;
+      const pick = await fetchArtboardPick(artifactId, frameId);
+      const digest = pick?.htmlSha256 ?? null;
+      if (digest !== null) pickedDigests.current.set(frameId, digest);
+      return digest;
+    },
+    [artifactId],
+  );
+
   const enqueue = useCallback(
     (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null = null) => {
       const target = frameRef.current;
-      if (target === null || target.source === undefined || ops.length === 0) return;
+      if (!interiorFrameWritable(target) || ops.length === 0) return;
       if (failed.current === null) setStatus("saving");
-      const known = writtenRef.current.get(target.id);
-      const sceneDigest = artboardHtmlDigestOf(target);
-      if (sceneDigest === undefined) return;
-      const baseDigest = known?.to ?? sceneDigest;
-      const from = known?.from ?? sceneDigest;
-      for (const chunk of interiorChunksOf(ops)) {
-        queue.current.push({
-          frameId: target.id,
-          ops: chunk,
-          fallback,
-          opId: newOpId(),
-          baseSeq: session.current?.state.seq ?? 0,
-          baseDigest,
-          from,
-        });
-      }
-      void drain();
+      picking.current = picking.current.then(async () => {
+        const opened = frameRef.current;
+        if (!interiorFrameWritable(opened) || opened.id !== target.id) return;
+        const digest = interiorWriteDigestOf(opened, await resolveDigest(opened.id));
+        if (digest === null) {
+          setStatus("error");
+          setCode("unconfirmed");
+          return;
+        }
+        const known = writtenRef.current.get(opened.id);
+        const baseDigest = known?.to ?? digest;
+        const from = known?.from ?? digest;
+        for (const chunk of interiorChunksOf(ops)) {
+          queue.current.push({
+            frameId: opened.id,
+            ops: chunk,
+            fallback,
+            opId: newOpId(),
+            baseSeq: session.current?.state.seq ?? 0,
+            baseDigest,
+            from,
+          });
+        }
+        void drain();
+      });
     },
-    [drain, session],
+    [drain, resolveDigest, session],
   );
 
   const retry = useCallback(async () => {
