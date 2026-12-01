@@ -56,7 +56,7 @@ jobs:
 
       - name: API image metadata
         id: api-meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/artiflow-api
           tags: |
@@ -84,7 +84,7 @@ jobs:
 
       - name: Web image metadata
         id: web-meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/artiflow-web
           tags: |
