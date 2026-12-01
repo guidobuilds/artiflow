@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { eq, and, desc, gt, inArray, lte, sql } from "drizzle-orm";
+import { eq, and, desc, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 
 import type { AppDb, Database } from "../../adapters/postgres/db/client.ts";
 import {
@@ -146,12 +146,19 @@ export type BlockRecord = {
   deletedAt: Date | null;
 };
 
+export type InsertBlocksInput = {
+  artifactId: string;
+  blocks: readonly BlockRecord[];
+  expectedSeq: number;
+};
+
 export type DocumentStore = {
   readArtifact(artifactId: string): Promise<ArtifactDocumentState | null>;
   readDraft(artifactId: string): Promise<DraftRecord | null>;
   insertDraftIfAbsent(record: DraftRecord): Promise<DraftRecord>;
   readOperation(artifactId: string, idempotencyKey: string): Promise<OperationRecord | null>;
   readBlocks?(artifactId: string): Promise<BlockRecord[]>;
+  insertBlocks?(input: InsertBlocksInput): Promise<{ inserted: boolean }>;
   readSnapshotAtOrBefore(artifactId: string, seq: number): Promise<SnapshotAtSeq | null>;
   readAppliedOperations(artifactId: string, afterSeq: number, toSeq: number): Promise<OperationRecord[]>;
   commitOperation(input: {
@@ -637,6 +644,59 @@ async function blockIndexFor(input: {
     });
   }
   return [...live, ...gone];
+}
+
+export type EnsureBlocksInput = { store: DocumentStore; artifactId: string };
+
+const liveBlocks = (rows: readonly BlockRecord[]): BlockRecord[] =>
+  rows.filter((row) => row.deletedAt === null).sort((left, right) => left.ordinal - right.ordinal);
+
+function freshBlockRows(input: { artifactId: string; text: string; seq: number; rev: number }): BlockRecord[] {
+  return reconcileBlocks([], documentBlocksFromText(input.text)).blocks.map((block) => ({
+    artifactId: input.artifactId,
+    blockId: block.id,
+    kind: block.kind,
+    ordinal: block.ordinal,
+    line: block.line,
+    endLine: block.endLine,
+    hash: block.hash,
+    seq: input.seq,
+    rev: input.rev,
+    deletedAt: null,
+  }));
+}
+
+export async function ensureBlocks(input: EnsureBlocksInput): Promise<DocumentResult<BlockRecord[]>> {
+  const { store, artifactId } = input;
+  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
+  const artifact = await store.readArtifact(artifactId);
+  if (!artifact) return fail("not_found", "artifact_not_found");
+  const readLedger = async (): Promise<BlockRecord[]> => (await store.readBlocks?.(artifactId)) ?? [];
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const ledger = await readLedger();
+    if (liveBlocks(ledger).length > 0) return ok(ledger);
+    const draft = await store.readDraft(artifactId);
+    if (!draft) return fail("not_found", "draft_not_found");
+    const content = draftContentOf(draft);
+    if (!content.ok) return content;
+    if (isSceneContent(content.value)) return ok(ledger);
+    if (store.insertBlocks === undefined) return fail("error", "block_index_unavailable");
+    const seq = draft.seq;
+    const rows = freshBlockRows({
+      artifactId,
+      text: content.value.text,
+      seq,
+      rev: artifact.publishedSeq > 0 ? artifact.publishedSeq : seq,
+    });
+    if (rows.length === 0) return ok(ledger);
+    const { inserted } = await store.insertBlocks({ artifactId, blocks: rows, expectedSeq: seq });
+    if (!inserted) continue;
+    const stored = await readLedger();
+    if (liveBlocks(stored).length > 0) return ok(stored);
+  }
+  const current = await readLedger();
+  if (liveBlocks(current).length > 0) return ok(current);
+  return fail("concurrent_edit", "block_index_insert_raced");
 }
 
 export async function applyOperations(input: ApplyOperationsInput): Promise<DocumentResult<AppliedOperations>> {
@@ -1175,6 +1235,45 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         .orderBy(documentBlockRows.ordinal, documentBlockRows.blockId);
       return rows.map((row) => ({ artifactId, ...row, kind: row.kind as BlockKind }));
     },
+    insertBlocks: ({ artifactId, blocks, expectedSeq }) =>
+      db.transaction(async (tx) => {
+        const locked = await tx
+          .select({ id: artifacts.id })
+          .from(artifacts)
+          .where(eq(artifacts.id, artifactId))
+          .for("update");
+        if (locked.length === 0) return { inserted: false };
+        const draftRows = await tx
+          .select({ seq: documentDrafts.seq })
+          .from(documentDrafts)
+          .where(eq(documentDrafts.artifactId, artifactId))
+          .limit(1);
+        if (draftRows[0]?.seq !== expectedSeq) return { inserted: false };
+        const live = await tx
+          .select({ blockId: documentBlockRows.blockId })
+          .from(documentBlockRows)
+          .where(and(eq(documentBlockRows.artifactId, artifactId), isNull(documentBlockRows.deletedAt)))
+          .limit(1);
+        if (live.length > 0) return { inserted: false };
+        await tx
+          .insert(documentBlockRows)
+          .values(
+            blocks.map((block) => ({
+              artifactId: block.artifactId,
+              blockId: block.blockId,
+              kind: block.kind,
+              ordinal: block.ordinal,
+              line: block.line,
+              endLine: block.endLine,
+              hash: block.hash,
+              seq: block.seq,
+              rev: block.rev,
+              deletedAt: block.deletedAt,
+            })),
+          )
+          .onConflictDoNothing();
+        return { inserted: true };
+      }),
     async readOperation(artifactId, idempotencyKey) {
       const rows = await db
         .select({

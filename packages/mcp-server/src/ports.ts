@@ -145,6 +145,17 @@ export type McpDocumentCreated = {
   seq: number;
 };
 export type McpDocumentState = { artifactId: string; kind: string; seq: number; text: string };
+export type McpDocumentBlockRow = {
+  blockId: string;
+  kind: string;
+  ordinal: number;
+  line: number;
+  endLine: number;
+  hash: string;
+  seq: number;
+  rev: number;
+  deleted: boolean;
+};
 export type McpDocumentDraft = McpDocumentState;
 export type McpDocumentText = { artifactId: string; seq: number; text: string };
 export type McpDocumentApplyInput = {
@@ -276,6 +287,7 @@ export type McpBackend = {
   documentOpen(ownerId: string, artifactId: string): Promise<McpResult<McpDocumentState>>;
   documentDraft(ownerId: string, artifactId: string): Promise<McpResult<McpDocumentDraft>>;
   documentTextAt(ownerId: string, artifactId: string, seq: number): Promise<McpResult<McpDocumentText>>;
+  documentBlocks(ownerId: string, artifactId: string): Promise<McpResult<McpDocumentBlockRow[]>>;
   documentApply(input: McpDocumentApplyInput): Promise<McpResult<McpDocumentApplied>>;
   documentPublish(ownerId: string, artifactId: string): Promise<McpResult<McpDocumentPublished>>;
   sceneApply(input: McpSceneApplyInput): Promise<McpResult<McpSceneApplied>>;

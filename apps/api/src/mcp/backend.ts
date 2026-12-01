@@ -9,6 +9,7 @@ import {
   type McpCommentRow,
   type McpDocumentApplyInput,
   type McpDocumentCreateInput,
+  type McpDocumentBlockRow,
   type McpDocumentDraft,
   type McpDocumentState,
   type McpExecutor,
@@ -49,6 +50,7 @@ import { getCurrentState, renameArtifact, setRevisionCas } from "../domain/commi
 import {
   applyOperationsAndFreeze,
   drizzleDocumentStore,
+  ensureBlocks,
   openDraft,
   publish,
   textAt,
@@ -213,6 +215,26 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
       const resolved = await textAt({ store: documents, storage, artifactId, seq });
       if (!resolved.ok) return { ok: false, kind: resolved.kind, reason: resolved.reason };
       return { ok: true, value: { artifactId, seq: resolved.value.seq, text: resolved.value.text } };
+    },
+    documentBlocks: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentBlockRow[]>> => {
+      const gated = await documentOf(ownerId, artifactId);
+      if (!gated.ok) return gated;
+      const rows = await ensureBlocks({ store: documents, artifactId });
+      if (!rows.ok) return { ok: false, kind: rows.kind, reason: rows.reason };
+      return {
+        ok: true,
+        value: rows.value.map((row) => ({
+          blockId: row.blockId,
+          kind: row.kind,
+          ordinal: row.ordinal,
+          line: row.line,
+          endLine: row.endLine,
+          hash: row.hash,
+          seq: row.seq,
+          rev: row.rev,
+          deleted: row.deletedAt !== null,
+        })),
+      };
     },
     documentApply: async (input: McpDocumentApplyInput) => {
       const described = await documentOf(input.ownerId, input.artifactId);

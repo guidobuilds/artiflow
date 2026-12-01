@@ -22,6 +22,7 @@ import {
   type McpBackend,
   type McpCommentDocument,
   type McpCommentRow,
+  type McpDocumentBlockRow,
   type McpExecutor,
   type McpRevisionInput,
 } from "@artiflow/mcp-server/ports";
@@ -745,13 +746,60 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       const opened = await backend.documentOpen(userId, artifactId);
       return opened.ok ? opened.value : documentFailure(opened, artifactId);
     };
-    const outlineEntry = (block: DocumentBlock): Record<string, unknown> => ({
-      id: block.id,
+    type IndexedBlock = { block: DocumentBlock; row: McpDocumentBlockRow };
+    const alignedBlocks = async (
+      userId: string,
+      artifactId: string,
+      text: string,
+    ): Promise<{ pairs: IndexedBlock[]; rows: McpDocumentBlockRow[] } | ToolReply> => {
+      const indexed = await backend.documentBlocks(userId, artifactId);
+      if (!indexed.ok) return documentFailure(indexed, artifactId);
+      const scanned = documentBlocks(text);
+      const live = indexed.value
+        .filter((row) => !row.deleted)
+        .sort((left, right) => left.ordinal - right.ordinal);
+      const aligned =
+        scanned.length === live.length && live.every((row, position) => row.ordinal === position);
+      if (!aligned)
+        return refusal("block_index_out_of_sync", "the block index and the draft text disagree", {
+          artifactId,
+          scannedBlocks: scanned.length,
+          indexedBlocks: live.length,
+        });
+      return {
+        pairs: scanned.map((block, position) => ({ block, row: live[position] as McpDocumentBlockRow })),
+        rows: indexed.value,
+      };
+    };
+    const stableEntry = ({ block, row }: IndexedBlock): Record<string, unknown> => ({
+      id: row.blockId,
       kind: block.kind,
       line: block.line,
+    });
+    const projectionEntry = ({ block, row }: IndexedBlock): Record<string, unknown> => ({
+      ...stableEntry({ block, row }),
       endLine: block.endLine,
       ...(block.level === undefined ? {} : { level: block.level }),
     });
+    const indexedEntry = (pair: IndexedBlock): Record<string, unknown> => ({
+      ...projectionEntry(pair),
+      hash: pair.row.hash,
+      rev: pair.row.rev,
+    });
+    const nearestBlocks = (
+      pairs: readonly IndexedBlock[],
+      anchorLine: number,
+      excluded: string,
+    ): Record<string, unknown>[] =>
+      [...pairs]
+        .filter((pair) => pair.row.blockId !== excluded)
+        .sort(
+          (left, right) =>
+            Math.abs(left.block.line - anchorLine) - Math.abs(right.block.line - anchorLine) ||
+            left.block.line - right.block.line,
+        )
+        .slice(0, 3)
+        .map(stableEntry);
     const documentOp = z.discriminatedUnion("op", [
       z.object({
         op: z.literal("replace_text"),
@@ -833,7 +881,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Outline a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Return the block index of one owned markdown document's current draft: one entry per heading, paragraph, list item, code fence or table with its id, kind, line and endLine, plus level for headings. Never the text, so a large document costs one line per block. Requires ${readScope}. The ids are what document_read, document_query and document_diff accept; seq is the draft sequence document_apply accepts as baseSeq.`,
+        description: `Return the block index of one owned markdown document's current draft: one entry per heading, paragraph, list item, code fence or table with its stable id, kind, line, endLine, hash and rev, plus level for headings. Never the text, so a large document costs one line per block. Requires ${readScope}. The ids are what document_read and document_query accept, and they survive an edit to another block; document_diff answers its own computed ids for each sequence. seq is the draft sequence document_apply accepts as baseSeq. A draft that has no block index yet gets one on this call; an index that disagrees with the text refuses with block_index_out_of_sync and both counts instead of answering ids nobody can resolve.`,
         inputSchema: { artifactId: documentIdSchema },
       },
       async ({ artifactId }) => {
@@ -841,14 +889,15 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const opened = await openDocument(access.userId, artifactId);
         if ("content" in opened) return opened;
-        const blocks = documentBlocks(opened.text);
+        const aligned = await alignedBlocks(access.userId, artifactId, opened.text);
+        if ("content" in aligned) return aligned;
         return reply({
           artifactId,
           kind: opened.kind,
           seq: opened.seq,
           lineCount: toLines(opened.text).length,
-          blockCount: blocks.length,
-          blocks: blocks.map(outlineEntry),
+          blockCount: aligned.pairs.length,
+          blocks: aligned.pairs.map(indexedEntry),
         });
       },
     );
@@ -857,7 +906,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read a window of a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Read a bounded window of one owned markdown document. With no arguments it answers the outline projection (one entry per block, never the text). blockIds reads at most ${MAX_DOCUMENT_READ_BLOCKS} complete blocks by id; from/to reads at most ${MAX_DOCUMENT_READ_LINES} numbered lines, clamped to the document. Both are capped at ${MAX_DOCUMENT_READ_BYTES} bytes, and neither may be combined with the other. Requires ${readScope}; ids come from document_outline or document_query.`,
+        description: `Read a bounded window of one owned markdown document. With no arguments it answers the outline projection (one entry per block, never the text). blockIds reads at most ${MAX_DOCUMENT_READ_BLOCKS} complete blocks by stable id; from/to reads at most ${MAX_DOCUMENT_READ_LINES} numbered lines, clamped to the document. Both are capped at ${MAX_DOCUMENT_READ_BYTES} bytes, and neither may be combined with the other. Requires ${readScope}; ids come from document_outline or document_query and an id the draft no longer holds answers unknown_block with the nearest live blocks.`,
         inputSchema: {
           artifactId: documentIdSchema,
           blockIds: z.array(z.string().min(1)).min(1).max(MAX_DOCUMENT_READ_BLOCKS).optional(),
@@ -870,60 +919,69 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const opened = await openDocument(access.userId, artifactId);
         if ("content" in opened) return opened;
-        const blocks = documentBlocks(opened.text);
         if (blockIds !== undefined && (from !== undefined || to !== undefined))
           return refusal("validation", "read_is_either_block_ids_or_a_line_range", { artifactId });
-        if (blockIds === undefined && from === undefined && to === undefined)
+        if (blockIds === undefined && (from !== undefined || to !== undefined)) {
+          const lines = toLines(opened.text);
+          const start = Math.max(1, from ?? 1);
+          const end = Math.min(lines.length, to ?? lines.length);
+          if (start > end)
+            return refusal("validation", "empty_line_window", { lineCount: lines.length, from: start, to: end });
+          if (end - start + 1 > MAX_DOCUMENT_READ_LINES)
+            return refusal("too_large", "read_window_exceeds_the_line_cap", {
+              maxLines: MAX_DOCUMENT_READ_LINES,
+              requestedLines: end - start + 1,
+            });
+          const window = lines.slice(start - 1, end);
+          const observedBytes = new TextEncoder().encode(window.join("\n")).length;
+          if (observedBytes > MAX_DOCUMENT_READ_BYTES)
+            return refusal("too_large", "read_window_exceeds_the_byte_cap", {
+              maxBytes: MAX_DOCUMENT_READ_BYTES,
+              observedBytes,
+            });
+          return reply({
+            artifactId,
+            kind: opened.kind,
+            seq: opened.seq,
+            lineCount: lines.length,
+            from: start,
+            to: end,
+            lines: window,
+          });
+        }
+        const aligned = await alignedBlocks(access.userId, artifactId, opened.text);
+        if ("content" in aligned) return aligned;
+        if (blockIds === undefined)
           return reply({
             artifactId,
             kind: opened.kind,
             seq: opened.seq,
             lineCount: toLines(opened.text).length,
-            blockCount: blocks.length,
-            blocks: blocks.map(outlineEntry),
+            blockCount: aligned.pairs.length,
+            blocks: aligned.pairs.map(projectionEntry),
           });
-        if (blockIds !== undefined) {
-          const window: Record<string, unknown>[] = [];
-          for (const id of blockIds) {
-            const block = blocks.find((candidate) => candidate.id === id);
-            if (!block) return refusal("unknown_block", "block_not_in_outline", { artifactId, blockId: id });
-            window.push({ ...outlineEntry(block), text: block.content });
-          }
-          const observedBytes = window.reduce((sum, entry) => sum + String(entry.text).length, 0);
-          if (observedBytes > MAX_DOCUMENT_READ_BYTES)
-            return refusal("too_large", "read_window_exceeds_the_byte_cap", {
+        const window: Record<string, unknown>[] = [];
+        for (const id of blockIds) {
+          const pair = aligned.pairs.find((candidate) => candidate.row.blockId === id);
+          if (pair === undefined) {
+            const gone = aligned.rows.find((row) => row.blockId === id);
+            return refusal("unknown_block", "block_not_in_outline", {
               artifactId,
-              maxBytes: MAX_DOCUMENT_READ_BYTES,
-              observedBytes,
+              blockId: id,
+              deleted: gone !== undefined,
+              nearest: nearestBlocks(aligned.pairs, gone?.line ?? 1, id),
             });
-          return reply({ artifactId, kind: opened.kind, seq: opened.seq, blocks: window, sizeBytes: observedBytes });
+          }
+          window.push({ ...projectionEntry(pair), text: pair.block.content });
         }
-        const lines = toLines(opened.text);
-        const start = Math.max(1, from ?? 1);
-        const end = Math.min(lines.length, to ?? lines.length);
-        if (start > end)
-          return refusal("validation", "empty_line_window", { lineCount: lines.length, from: start, to: end });
-        if (end - start + 1 > MAX_DOCUMENT_READ_LINES)
-          return refusal("too_large", "read_window_exceeds_the_line_cap", {
-            maxLines: MAX_DOCUMENT_READ_LINES,
-            requestedLines: end - start + 1,
-          });
-        const window = lines.slice(start - 1, end);
-        const observedBytes = new TextEncoder().encode(window.join("\n")).length;
+        const observedBytes = window.reduce((sum, entry) => sum + String(entry.text).length, 0);
         if (observedBytes > MAX_DOCUMENT_READ_BYTES)
           return refusal("too_large", "read_window_exceeds_the_byte_cap", {
+            artifactId,
             maxBytes: MAX_DOCUMENT_READ_BYTES,
             observedBytes,
           });
-        return reply({
-          artifactId,
-          kind: opened.kind,
-          seq: opened.seq,
-          lineCount: lines.length,
-          from: start,
-          to: end,
-          lines: window,
-        });
+        return reply({ artifactId, kind: opened.kind, seq: opened.seq, blocks: window, sizeBytes: observedBytes });
       },
     );
     server.registerTool(
@@ -931,7 +989,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Find blocks in a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Find blocks in one owned markdown document by case-insensitive text substring, by kind, or both, answering ids and line numbers only. Requires ${readScope}. At most ${MAX_DOCUMENT_QUERY_RESULTS} matches are returned and truncated reports the rest; every id is accepted by document_read.`,
+        description: `Find blocks in one owned markdown document by case-insensitive text substring, by kind, or both, answering stable ids and line numbers only. Requires ${readScope}. At most ${MAX_DOCUMENT_QUERY_RESULTS} matches are returned and truncated reports the rest; every id is accepted by document_read.`,
         inputSchema: {
           artifactId: documentIdSchema,
           text: z.string().min(1).optional(),
@@ -946,11 +1004,13 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if ("content" in opened) return opened;
         if (text === undefined && kind === undefined)
           return refusal("validation", "query_needs_text_or_kind", { artifactId });
+        const aligned = await alignedBlocks(access.userId, artifactId, opened.text);
+        if ("content" in aligned) return aligned;
         const needle = text?.toLowerCase();
-        const matches = documentBlocks(opened.text)
-          .filter((block) => kind === undefined || block.kind === kind)
-          .filter((block) => needle === undefined || block.content.toLowerCase().includes(needle))
-          .map((block) => ({ id: block.id, kind: block.kind, line: block.line }));
+        const matches = aligned.pairs
+          .filter(({ block }) => kind === undefined || block.kind === kind)
+          .filter(({ block }) => needle === undefined || block.content.toLowerCase().includes(needle))
+          .map(stableEntry);
         const bounded = matches.slice(0, limit ?? MAX_DOCUMENT_QUERY_RESULTS);
         return reply({
           artifactId,

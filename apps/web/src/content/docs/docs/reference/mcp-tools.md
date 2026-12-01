@@ -401,8 +401,10 @@ that paragraph.
 
 Three values tie the family together:
 
-- a **block id** from `document_outline` or `document_query`, which `document_read` accepts and
-  `append_blocks` can insert after;
+- a **block id** from `document_outline` or `document_query`, which `document_read` accepts and which
+  survives an edit to another block; `document_diff` reports its own computed ids for each sequence and
+  `append_blocks` takes those, so moving the operations onto the same stable ids is the next step, not
+  part of this one;
 - a **sequence** (`seq`), the draft version a read returned, which `document_apply` takes as `baseSeq`;
 - the **published pointer**, the revision the viewer and an existing public link serve. `document_apply`
   writes the draft only, and a snapshot freezes it — automatically once 100 operations or ten minutes
@@ -452,17 +454,32 @@ Input `{ artifactId }`. Returns one entry per block of the current draft and nev
   "lineCount": 12,
   "blockCount": 3,
   "blocks": [
-    { "id": "heading-1-4b1f0c9d2a7e5f63", "kind": "heading", "line": 1, "endLine": 1, "level": 1 },
-    { "id": "paragraph-1-9c2e5a70418bd3f2", "kind": "paragraph", "line": 3, "endLine": 3 },
-    { "id": "list-item-1-2f7a4c81d05e9b36", "kind": "list-item", "line": 5, "endLine": 6 }
+    {
+      "id": "b_4b1f0c9d",
+      "kind": "heading",
+      "line": 1,
+      "endLine": 1,
+      "level": 1,
+      "hash": "2a7e5f6314b1f0c9",
+      "rev": 6
+    },
+    { "id": "b_9c2e5a70", "kind": "paragraph", "line": 3, "endLine": 3, "hash": "418bd3f29c2e5a70", "rev": 7 },
+    { "id": "b_2f7a4c81", "kind": "list-item", "line": 5, "endLine": 6, "hash": "d05e9b362f7a4c81", "rev": 6 }
   ]
 }
 ```
 
 `kind` is one of `heading`, `paragraph`, `list-item`, `code-fence`, `table`, and `level` appears on
-headings only. An id is derived from the block's kind and its text, so editing a block's text gives it a
-new id; `document_diff` pairs the new id with the previous one. The whole index costs one line per
+headings only. `id` is a **stable block id** — `b_` plus eight hex digits — minted the first time the
+block appears and kept while the block survives, so editing one block never renames another one.
+`hash` is the 16-hex digest of the block's normalised content and `rev` is the sequence that last
+changed it, so an agent can skip a block whose `hash` it already saw. The whole index costs one line per
 block, so a large document is cheap to outline.
+
+The index is stored per document and filled lazily: the first `document_outline`, `document_read` or
+`document_query` on a draft that has none writes it. If the stored index and the draft text ever
+disagree on how many blocks the document has, the tool refuses with `block_index_out_of_sync` and both
+counts (`scannedBlocks`, `indexedBlocks`) instead of answering ids that resolve to the wrong text.
 
 ### `document_read` — blocks by id, or lines
 
@@ -484,7 +501,7 @@ text; `from`/`to` returns numbered lines. Asking for both is `validation` /
   "seq": 7,
   "blocks": [
     {
-      "id": "heading-1-4b1f0c9d2a7e5f63",
+      "id": "b_4b1f0c9d",
       "kind": "heading",
       "line": 1,
       "endLine": 1,
@@ -500,9 +517,28 @@ A line window answers `{ artifactId, kind, seq, lineCount, from, to, lines }`, 1
 the same way as `artifact_get_markdown`. Both windows are bounded: at most **20 blocks**, **200 lines**
 and **65,536 bytes**, and a wider request is refused rather than truncated — `too_large`
 `read_window_exceeds_the_line_cap` with `{ maxLines, requestedLines }`, or
-`read_window_exceeds_the_byte_cap` with `{ maxBytes, observedBytes }`. An id the document does not hold
-is `unknown_block` / `block_not_in_outline` with its `blockId`; a range that is empty after clamping is
-`validation` / `empty_line_window`.
+`read_window_exceeds_the_byte_cap` with `{ maxBytes, observedBytes }`. A range that is empty after
+clamping is `validation` / `empty_line_window`.
+
+An id resolves through the stored block index, so it names the block even after another block was
+edited. An id the draft no longer holds — because the block was deleted, or because it never existed —
+is `unknown_block` / `block_not_in_outline` with its `blockId`, `deleted` telling the two cases apart and
+`nearest` naming up to three live blocks by line distance, closest first:
+
+```json
+{
+  "error": "unknown_block",
+  "message": "block_not_in_outline",
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "blockId": "b_2f7a4c81",
+  "deleted": true,
+  "nearest": [
+    { "id": "b_9c2e5a70", "kind": "paragraph", "line": 3 },
+    { "id": "b_7d1c4e02", "kind": "paragraph", "line": 8 },
+    { "id": "b_4b1f0c9d", "kind": "heading", "line": 1 }
+  ]
+}
+```
 
 ### `document_query` — find blocks
 
@@ -523,8 +559,8 @@ something. The reply carries ids and line numbers only, and `truncated` reports 
   "matchCount": 2,
   "truncated": false,
   "matches": [
-    { "id": "heading-1-4b1f0c9d2a7e5f63", "kind": "heading", "line": 1 },
-    { "id": "paragraph-2-5d3a7b10e94c2f68", "kind": "paragraph", "line": 9 }
+    { "id": "b_4b1f0c9d", "kind": "heading", "line": 1 },
+    { "id": "b_7d1c4e02", "kind": "paragraph", "line": 9 }
   ]
 }
 ```
@@ -543,6 +579,11 @@ fetch.
 Answers per block, never the text: `added`, `removed`, `changed` (a new id within one line of a removed
 block of the same kind, carrying `fromId` and `fromLine`) or `moved` (same id, new line, carrying
 `fromLine`).
+
+A diff compares two sequences and only the newest one has a stored block index, so the ids it reports are
+computed from each sequence's own text instead of read from the index. They are stable for an unchanged
+block, and they are the ids `append_blocks` takes, but an edited block appears under a new computed id —
+use the ids from `document_outline` or `document_query` when you mean to read a block.
 
 ```json
 {
@@ -585,7 +626,7 @@ Each operation is one of:
 | `replace_text`     | `find` (non-empty), `replace`, optional `all` and `expectedOccurrences`                   |
 | `insert_text`      | `text` (non-empty), optional `at: { line, column }` 1-indexed; omitted appends at the end |
 | `delete_range`     | `start` and `end` as `{ line, column }`, 1-indexed, end exclusive                         |
-| `append_blocks`    | `text` (non-empty), optional `blockId` to insert after that block instead of at the end   |
+| `append_blocks`    | `text` (non-empty), optional `blockId` from `document_diff` to insert after that block           |
 | `replace_document` | `text` (non-empty): the escape hatch that replaces the whole document                     |
 
 `replace_text` replaces the first occurrence unless `all` is true. `expectedOccurrences` (≥ 1) refuses
@@ -1034,7 +1075,7 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | `expectation_mismatch`     | an `expect` guard did not match the live lines                                                        |
 | `invalid_operation`        | a document or scene operation was refused; `opIndex` names it                                         |
 | `invalid_scene`            | the stored canvas bytes are not a valid scene; `path` names the failure                               |
-| `unknown_block`            | a `blockId` the document does not hold                                                                |
+| `unknown_block`            | a `blockId` the document does not hold, with `deleted` and `nearest`                |
 | `unknown_frame`            | a frame id the scene does not hold                                                                    |
 | `unknown_node`             | a node id the scene does not hold                                                                     |
 | `nothing_to_publish`       | `document_publish` with no operations pending                                                         |

@@ -23,10 +23,12 @@ import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import {
   applyOperations,
   applyOperationsAndFreeze,
+  ensureBlocks,
   openDraft,
   publish,
   textAt,
   type ArtifactDocumentState,
+  type BlockRecord,
   type DocumentStore,
   type DraftRecord,
   type OperationRecord,
@@ -96,6 +98,14 @@ function fakeWorkspace() {
   const storage = fakeStorage();
   const artifacts = new Map<string, FakeArtifact>();
   const drafts = new Map<string, DraftRecord>();
+  const blockRows = new Map<string, Map<string, BlockRecord>>();
+  const rowsOf = (artifactId: string): Map<string, BlockRecord> => {
+    const existing = blockRows.get(artifactId);
+    if (existing) return existing;
+    const created = new Map<string, BlockRecord>();
+    blockRows.set(artifactId, created);
+    return created;
+  };
   const operations: FakeOperation[] = [];
   const revisions: FakeRevision[] = [];
   let tail: Promise<unknown> = Promise.resolve();
@@ -138,6 +148,17 @@ function fakeWorkspace() {
     async readOperation(artifactId: string, idempotencyKey: string): Promise<OperationRecord | null> {
       return operations.find((row) => row.artifactId === artifactId && row.idempotencyKey === idempotencyKey) ?? null;
     },
+    async readBlocks(artifactId: string): Promise<BlockRecord[]> {
+      return [...rowsOf(artifactId).values()];
+    },
+    insertBlocks: (input) =>
+      serial(async () => {
+        const rows = rowsOf(input.artifactId);
+        if ([...rows.values()].some((row) => row.deletedAt === null)) return { inserted: false };
+        if (drafts.get(input.artifactId)?.seq !== input.expectedSeq) return { inserted: false };
+        for (const block of input.blocks) rows.set(block.blockId, block);
+        return { inserted: true };
+      }),
     async readSnapshotAtOrBefore(artifactId: string, seq: number) {
       const candidates = revisions
         .filter((row) => row.artifactId === artifactId && row.seqTo <= seq)
@@ -169,6 +190,10 @@ function fakeWorkspace() {
           return { committed: false };
         operations.push({ ...input.operation, id: `op-${operations.length + 1}` });
         if (input.draft) drafts.set(input.draft.artifactId, input.draft);
+        if (input.blocks !== undefined && input.blocks.length > 0) {
+          const rows = rowsOf(input.operation.artifactId);
+          for (const block of input.blocks) rows.set(block.blockId, block);
+        }
         return { committed: true };
       }),
     commitSnapshot: (input) =>
@@ -268,6 +293,26 @@ function fakeWorkspace() {
       if (!resolved.ok) return { ok: false, kind: resolved.kind, reason: resolved.reason };
       return { ok: true, value: { artifactId, seq: resolved.value.seq, text: resolved.value.text } };
     },
+    documentBlocks: async (ownerId: string, artifactId: string) => {
+      const gated = await gate(ownerId, artifactId);
+      if (!gated.ok) return gated;
+      const rows = await ensureBlocks({ store, artifactId });
+      if (!rows.ok) return { ok: false, kind: rows.kind, reason: rows.reason };
+      return {
+        ok: true,
+        value: rows.value.map((row) => ({
+          blockId: row.blockId,
+          kind: row.kind,
+          ordinal: row.ordinal,
+          line: row.line,
+          endLine: row.endLine,
+          hash: row.hash,
+          seq: row.seq,
+          rev: row.rev,
+          deleted: row.deletedAt !== null,
+        })),
+      };
+    },
     documentApply: async (input: McpDocumentApplyInput): Promise<McpResult<McpDocumentApplied>> => {
       const gated = await gate(input.ownerId, input.artifactId);
       if (!gated.ok) return gated;
@@ -325,7 +370,7 @@ function fakeWorkspace() {
       };
     },
   } as unknown as McpBackend;
-  return { backend, store, storage, artifacts, drafts, operations, revisions, seed };
+  return { backend, store, storage, artifacts, drafts, operations, revisions, blockRows, seed };
 }
 
 type ToolPayload = Record<string, unknown>;
@@ -677,6 +722,159 @@ test("document_outline and document_query return ids that document_read accepts"
     const read = ok(await callTool("document_read", { artifactId: created.artifactId, blockIds: [id] }));
     assert.equal((read.blocks as ToolPayload[])[0]?.id, id, `document_read accepts ${String(id)}`);
   }
+});
+
+const BLOCK_ID_RE = /^b_[0-9a-f]{8}$/;
+const BLOCK_HASH_RE = /^[0-9a-f]{16}$/;
+const GUIDE = "# Guide\n\nintro paragraph\n\n- first\n- second\n\nclosing paragraph\n";
+
+test("document_outline answers a minted id, hash and rev per block, and two calls agree", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Guide", text: GUIDE }));
+  const first = ok(await callTool("document_outline", { artifactId: created.artifactId }));
+  const blocks = first.blocks as ToolPayload[];
+  assert.deepEqual(
+    blocks.map((block) => block.kind),
+    ["heading", "paragraph", "list-item", "list-item", "paragraph"],
+  );
+  for (const block of blocks) {
+    assert.match(String(block.id), BLOCK_ID_RE, "every id is a minted block id, never derived from the text");
+    assert.match(String(block.hash), BLOCK_HASH_RE);
+    assert.equal(block.rev, 0, "an unpublished draft answers the sequence that last touched it");
+  }
+  const second = ok(await callTool("document_outline", { artifactId: created.artifactId }));
+  assert.deepEqual(second.blocks, first.blocks, "a second outline answers the same ids, hashes and revs");
+});
+
+test("editing one block keeps every other block id and changes only that block's hash", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Guide", text: GUIDE }));
+  const before = (ok(await callTool("document_outline", { artifactId: created.artifactId })).blocks as ToolPayload[]);
+  const edited = ok(
+    await callTool("document_apply", {
+      artifactId: created.artifactId,
+      baseSeq: 0,
+      idempotencyKey: "edit-one-paragraph",
+      ops: [{ op: "replace_text", find: "intro paragraph", replace: "intro paragraph extended" }],
+    }),
+  );
+  assert.equal(edited.applied, 1);
+  const after = (ok(await callTool("document_outline", { artifactId: created.artifactId })).blocks as ToolPayload[]);
+  assert.equal(after.length, before.length, "a text replacement inside a block adds no block");
+  assert.equal(after[1]?.id, before[1]?.id, "the edited block survives the edit with its id");
+  assert.notEqual(after[1]?.hash, before[1]?.hash, "its content hash is the new one");
+  assert.equal(after[1]?.rev, 1, "the edit sequence is the revision that touched it");
+  for (const index of [0, 2, 3, 4]) {
+    assert.equal(after[index]?.id, before[index]?.id, `block ${index} keeps its id`);
+    assert.equal(after[index]?.hash, before[index]?.hash, `block ${index} keeps its hash`);
+    assert.equal(after[index]?.rev, 0, `block ${index} was not touched by the edit`);
+  }
+});
+
+test("document_read answers the text of the block its stable id names", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Guide", text: GUIDE }));
+  const blocks = ok(await callTool("document_outline", { artifactId: created.artifactId })).blocks as ToolPayload[];
+  const target = blocks[4] as ToolPayload;
+  assert.equal(target.kind, "paragraph");
+  const window = ok(await callTool("document_read", { artifactId: created.artifactId, blockIds: [target.id] }));
+  const read = (window.blocks as ToolPayload[])[0] as ToolPayload;
+  assert.equal(read.id, target.id, "the answer names the id that was asked for");
+  assert.deepEqual([read.line, read.endLine], [target.line, target.endLine]);
+  assert.equal(read.text, "closing paragraph");
+});
+
+test("reading the id of a deleted block answers unknown_block with the nearest live blocks", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Guide", text: GUIDE }));
+  const before = ok(await callTool("document_outline", { artifactId: created.artifactId })).blocks as ToolPayload[];
+  const target = before[3] as ToolPayload;
+  assert.equal(target.line, 6, "the fixture puts the second list item on line six");
+  ok(
+    await callTool("document_apply", {
+      artifactId: created.artifactId,
+      baseSeq: 0,
+      idempotencyKey: "delete-one-list-item",
+      ops: [
+        {
+          op: "delete_range",
+          start: { line: 6, column: 1 },
+          end: { line: 7, column: 1 },
+        },
+      ],
+    }),
+  );
+  const after = ok(await callTool("document_outline", { artifactId: created.artifactId })).blocks as ToolPayload[];
+  assert.equal(
+    after.some((block) => block.id === target.id),
+    false,
+    "a deleted block leaves the live index",
+  );
+  const gone = refused(
+    await callTool("document_read", { artifactId: created.artifactId, blockIds: [target.id] }),
+    "unknown_block",
+  );
+  assert.equal(gone.blockId, target.id);
+  assert.equal(gone.deleted, true, "the index still knows the id and reports it as deleted");
+  const nearest = gone.nearest as ToolPayload[];
+  assert.equal(nearest.length, 3, "three live neighbours at most");
+  assert.equal(
+    nearest.some((block) => block.id === target.id),
+    false,
+    "the deleted id is never offered as its own neighbour",
+  );
+  for (const block of nearest) {
+    assert.equal(after.some((live) => live.id === block.id), true, "every neighbour is a live block");
+    assert.deepEqual(Object.keys(block).sort(), ["id", "kind", "line"]);
+  }
+  const distances = nearest.map((block) => Math.abs(Number(block.line) - Number(target.line)));
+  assert.deepEqual(distances, [...distances].sort((left, right) => left - right), "nearest is ordered by line distance");
+});
+
+test("an artifact with no block index gets one on its first document_outline", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Guide", text: GUIDE }));
+  assert.equal(workspace.blockRows.size, 0, "neither creation nor openDraft writes the index");
+  const outline = ok(await callTool("document_outline", { artifactId: created.artifactId }));
+  const rows = workspace.blockRows.get(String(created.artifactId));
+  assert.ok(rows, "the first outline mints the index");
+  assert.equal(rows.size, (outline.blocks as ToolPayload[]).length, "one row per scanned block");
+  for (const row of rows.values()) {
+    assert.equal(row.seq, 0, "the rows carry the draft sequence that minted them");
+    assert.equal(row.rev, 0);
+    assert.equal(row.deletedAt, null);
+  }
+  const again = ok(await callTool("document_outline", { artifactId: created.artifactId }));
+  assert.deepEqual(again.blocks, outline.blocks, "the backfilled index is the one the second outline reads");
+  assert.equal(workspace.blockRows.get(String(created.artifactId))?.size, rows.size, "a second outline mints nothing");
+});
+
+test("an index that disagrees with the draft text refuses with both counts instead of wrong ids", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Guide", text: GUIDE }));
+  const outline = ok(await callTool("document_outline", { artifactId: created.artifactId }));
+  const rows = workspace.blockRows.get(String(created.artifactId));
+  assert.ok(rows);
+  rows.delete((rows.values().next().value as BlockRecord).blockId);
+  const drifted = refused(
+    await callTool("document_outline", { artifactId: created.artifactId }),
+    "block_index_out_of_sync",
+  );
+  assert.equal(drifted.scannedBlocks, (outline.blocks as ToolPayload[]).length);
+  assert.equal(drifted.indexedBlocks, rows.size);
+  const read = refused(
+    await callTool("document_read", { artifactId: created.artifactId, blockIds: ["b_00000000"] }),
+    "block_index_out_of_sync",
+  );
+  assert.equal(read.scannedBlocks, drifted.scannedBlocks, "a read by id refuses on the same drift");
+  const lines = ok(await callTool("document_read", { artifactId: created.artifactId, from: 1, to: 1 }));
+  assert.deepEqual(lines.lines, ["# Guide"], "a line window needs no index and still answers");
 });
 
 test("a stale baseSeq is refused with the current sequence", async () => {
