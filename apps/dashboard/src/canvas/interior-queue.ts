@@ -11,8 +11,7 @@ export const artboardHtmlDigestOf = (frame: SceneFrame | null): string | undefin
 export const interiorFrameWritable = (frame: SceneFrame | null): frame is SceneFrame =>
   frame !== null && frameHtmlOf(frame) !== null;
 
-export const interiorWriteDigestOf = (frame: SceneFrame, resolved: string | null): string | null =>
-  artboardHtmlDigestOf(frame) ?? resolved;
+export const interiorWriteDigestOf = (written: string | null, bound: string | null): string | null => written ?? bound;
 
 export const INTERIOR_STRUCTURAL_OPS: readonly string[] = ["insert", "duplicate", "remove", "move"];
 

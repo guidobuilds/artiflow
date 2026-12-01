@@ -46,12 +46,12 @@ test("an inline artboard is a writable interior target while a frame with nodes 
   assert.equal(interiorFrameWritable(inlineArtboard()), true);
   assert.equal(interiorFrameWritable(drawnFrame()), false);
   assert.equal(interiorFrameWritable(null), false);
-  assert.equal(interiorWriteDigestOf(inlineArtboard(), sceneArtboardDigest(HTML)), sceneArtboardDigest(HTML));
+  assert.equal(interiorWriteDigestOf(null, sceneArtboardDigest(HTML)), sceneArtboardDigest(HTML));
 });
 
 test("typing in Element text sends a PUT and the text survives the reload", async () => {
   const frame = inlineArtboard();
-  const digest = interiorWriteDigestOf(frame, sceneArtboardDigest(HTML));
+  const digest = interiorWriteDigestOf(null, sceneArtboardDigest(HTML));
   assert.ok(digest !== null);
 
   const writes: Array<{ path: string; digest: string; seq: number; text: string }> = [];
@@ -114,4 +114,42 @@ test("typing in Element text sends a PUT and the text survives the reload", asyn
   });
   assert.equal(next.status, "written");
   assert.equal(writes.length, 2, "the queue keeps writing with the digest the last write returned");
+  assert.equal(
+    writes[1]?.digest,
+    outcome.htmlDigest,
+    "the second batch carries the digest the first write confirmed, not the pick it started from",
+  );
+  assert.notEqual(writes[1]?.digest, digest);
+});
+
+const STALE = "f".repeat(64);
+
+const staleOverridesFrame = (): SceneFrame =>
+  ({
+    id: "board",
+    name: "Board",
+    x: 0,
+    y: 0,
+    w: 390,
+    h: 320,
+    html: HTML,
+    mode: "fixed",
+    page: "page-1",
+    overrides: { htmlDigest: STALE, entries: [] },
+  }) as unknown as SceneFrame;
+
+test("stale overrides never win the precondition over the pick of the session", () => {
+  const frame = staleOverridesFrame();
+  assert.equal((frame as { overrides?: { htmlDigest?: string } }).overrides?.htmlDigest, STALE);
+  const pick = sceneArtboardDigest(HTML);
+  assert.equal(interiorWriteDigestOf(null, pick), pick, "the pick of the html on screen wins, not the override");
+  assert.notEqual(interiorWriteDigestOf(null, pick), STALE);
+  assert.equal(interiorWriteDigestOf(null, null), null, "with no pick and no own write there is nothing to send");
+});
+
+test("the second batch carries the digest the first write confirmed", () => {
+  const pick = sceneArtboardDigest(HTML);
+  const confirmed = "a".repeat(64);
+  assert.equal(interiorWriteDigestOf(confirmed, pick), confirmed, "the own confirmation outranks the pick");
+  assert.equal(interiorWriteDigestOf(confirmed, "b".repeat(64)), confirmed, "a different remote digest is not adopted");
 });

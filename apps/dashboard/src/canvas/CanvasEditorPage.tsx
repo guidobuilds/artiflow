@@ -11,6 +11,7 @@ import ShareModal from "../ShareModal.tsx";
 import { invalidateLibrary, libraryOwnedQuery } from "../query/library.ts";
 import { frameHtmlOf, frameNodesOf, type Scene, type SceneFrame, type SceneNode } from "@artiflow/domain/scene";
 import { artboardHtmlDigestOf } from "./interior-queue.ts";
+import { fetchArtboardPick } from "./artboard-source.ts";
 import { LayersPanel } from "./chrome/LayersPanel.tsx";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
 import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
@@ -117,6 +118,18 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
       ? null
       : `${frame.id}:${artboardHtmlDigestOf(frame) ?? artboardHtml.length}`;
   const writes = useInteriorWrites({ artifactId: initial.artifactId, frame, session });
+  const bindPick = writes.bindPick;
+  useEffect(() => {
+    if (frame === null || frameHtmlOf(frame) === null) return;
+    const frameId = frame.id;
+    let active = true;
+    void fetchArtboardPick(initial.artifactId, frameId).then((pick) => {
+      if (active) bindPick(frameId, pick?.htmlSha256 ?? null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [bindPick, frame, initial.artifactId, state.seq]);
   const interior = useInteriorSession({
     interiorKey,
     frame,
