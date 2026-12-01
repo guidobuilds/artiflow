@@ -24,11 +24,15 @@ import {
   applyDocumentOperations,
   canonicalBytes,
   documentBlocks as documentBlocksFromText,
+  documentOperationEdits,
   indexBlocks,
   type BlockKind,
   type DocumentOperation,
+  type NearestBlock,
+  type OperationRefusal,
+  type ResolvedBlockEdit,
 } from "@artiflow/domain/document-operations";
-import { reconcileBlocks, type StableBlock } from "@artiflow/domain/document-blocks";
+import { reconcileBlocks, type BlockHints, type StableBlock } from "@artiflow/domain/document-blocks";
 import {
   canonicalScene,
   readScene,
@@ -71,6 +75,10 @@ export type DocumentFailure = {
   currentSeq?: number;
   opIndex?: number;
   frameId?: string;
+  blockId?: string;
+  currentHash?: string;
+  currentRev?: number;
+  nearest?: NearestBlock[];
 };
 export type DocumentResult<T> = { ok: true; value: T } | DocumentFailure;
 
@@ -314,7 +322,14 @@ const ok = <T>(value: T): DocumentResult<T> => ({ ok: true, value });
 const fail = (
   kind: DocumentErrorKind,
   reason: string,
-  extra: { currentSeq?: number; opIndex?: number } = {},
+  extra: {
+    currentSeq?: number;
+    opIndex?: number;
+    blockId?: string;
+    currentHash?: string;
+    currentRev?: number;
+    nearest?: NearestBlock[];
+  } = {},
 ): DocumentFailure => ({ ok: false, kind, reason, ...extra });
 const isIdentifier = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -545,6 +560,283 @@ const replayOf = (record: OperationRecord): AppliedOperations => ({
   violations: [],
 });
 
+type BlockAnchor = { blockId: string; start: number; end: number; hash: string; rev: number };
+type ResolvedDocumentBatch = { ops: DocumentOperation[]; hints: BlockHints };
+
+const BLOCK_OPERATIONS = ["replace_block", "insert_blocks", "delete_block", "move_block"] as const;
+
+const isBlockOperation = (value: unknown): boolean =>
+  isRecord(value) && typeof value.op === "string" && (BLOCK_OPERATIONS as readonly string[]).includes(value.op);
+
+const documentNeedsBlockLedger = (ops: readonly unknown[]): boolean =>
+  Array.isArray(ops) && ops.some(isBlockOperation);
+
+const lineOffsetsOf = (text: string): number[] => {
+  const offsets = [0];
+  for (let index = 0; index < text.length; index += 1) if (text.charCodeAt(index) === 10) offsets.push(index + 1);
+  return offsets;
+};
+
+const lineOfOffset = (text: string, offset: number): number => {
+  const limit = Math.min(Math.max(offset, 0), text.length);
+  let line = 1;
+  for (let index = 0; index < limit; index += 1) if (text.charCodeAt(index) === 10) line += 1;
+  return line;
+};
+
+const blockMarkdown = (markdown: string): string => markdown.replace(/^\n+/, "").replace(/\n+$/, "");
+
+function nextBlockStart(text: string, end: number): number {
+  let at = end;
+  while (at < text.length) {
+    const newline = text.indexOf("\n", at);
+    if (newline < 0) return text.length;
+    if (text.slice(at, newline).trim() !== "") return at;
+    at = newline + 1;
+  }
+  return text.length;
+}
+
+const endSeparator = (text: string): string => {
+  if (text.length === 0 || text.endsWith("\n\n")) return "";
+  return text.endsWith("\n") ? "\n" : "\n\n";
+};
+
+const blockChunk = (text: string, anchor: BlockAnchor): string => {
+  const body = text.slice(anchor.start, anchor.end);
+  return body.endsWith("\n") ? body : `${body}\n`;
+};
+
+function blockRemoval(text: string, anchor: BlockAnchor): { start: number; remove: number } {
+  let start = anchor.start;
+  let end = anchor.end;
+  if (end < text.length && text[end] === "\n") end += 1;
+  else if (
+    end >= text.length &&
+    start >= 1 &&
+    text[start - 1] === "\n" &&
+    (start === 1 || text[start - 2] === "\n")
+  )
+    start -= 1;
+  return { start, remove: end - start };
+}
+
+const shiftedOffset = (offset: number, edit: ResolvedBlockEdit): number => {
+  const tail = edit.at + edit.remove;
+  if (offset >= tail) return offset + edit.text.length - edit.remove;
+  return edit.at;
+};
+
+const shiftedStart = (start: number, edit: ResolvedBlockEdit): number =>
+  start < edit.at ? start : shiftedOffset(start, edit);
+
+const shiftedEnd = (end: number, edit: ResolvedBlockEdit): number =>
+  end <= edit.at ? end : shiftedOffset(end, edit);
+
+function reshapeAnchors(anchors: Map<string, BlockAnchor>, edit: ResolvedBlockEdit): void {
+  for (const anchor of anchors.values()) {
+    const start = shiftedStart(anchor.start, edit);
+    anchor.start = start;
+    anchor.end = Math.max(start, shiftedEnd(anchor.end, edit));
+  }
+}
+
+function resolveDocumentBatch(input: {
+  text: string;
+  blocks: readonly BlockRecord[];
+  ops: readonly DocumentOperation[];
+}): { ok: true; value: ResolvedDocumentBatch } | OperationRefusal {
+  let text = input.text;
+  const anchors = new Map<string, BlockAnchor>();
+  for (const row of liveBlocks(input.blocks)) {
+    const offsets = lineOffsetsOf(text);
+    const start = offsets[row.line - 1] ?? text.length;
+    anchors.set(row.blockId, {
+      blockId: row.blockId,
+      start,
+      end: Math.max(start, offsets[row.endLine] ?? text.length),
+      hash: row.hash,
+      rev: row.rev,
+    });
+  }
+  const keep = new Set<string>();
+  const removed = new Set<string>();
+  const resolved: DocumentOperation[] = [];
+  let referenceLine = 1;
+
+  const invalidAt = (index: number): OperationRefusal => ({
+    ok: false,
+    reason: "invalid_arguments",
+    opIndex: index,
+    detail: {},
+  });
+
+  const nearestFor = (line: number): NearestBlock[] =>
+    [...anchors.values()]
+      .map((anchor) => ({ anchor, line: lineOfOffset(text, anchor.start) }))
+      .sort((left, right) => Math.abs(left.line - line) - Math.abs(right.line - line) || left.line - right.line)
+      .slice(0, 3)
+      .map((entry) => ({
+        blockId: entry.anchor.blockId,
+        line: entry.line,
+        hash: entry.anchor.hash,
+        rev: entry.anchor.rev,
+      }));
+
+  const anchorOf = (
+    index: number,
+    blockId: unknown,
+    line: number,
+  ): { ok: true; anchor: BlockAnchor } | { ok: false; refusal: OperationRefusal } => {
+    if (typeof blockId !== "string" || blockId.length === 0)
+      return { ok: false, refusal: invalidAt(index) };
+    const anchor = anchors.get(blockId);
+    if (anchor === undefined)
+      return {
+        ok: false,
+        refusal: { ok: false, reason: "unknown_block", opIndex: index, detail: { blockId, nearest: nearestFor(line) } },
+      };
+    return { ok: true, anchor };
+  };
+
+  const guardOf = (index: number, anchor: BlockAnchor, raw: Record<string, unknown>): OperationRefusal | null => {
+    const ifHash = raw.ifHash;
+    if (ifHash !== undefined) {
+      if (typeof ifHash !== "string" || ifHash.length === 0) return invalidAt(index);
+      if (ifHash !== anchor.hash)
+        return {
+          ok: false,
+          reason: "stale_block",
+          opIndex: index,
+          detail: { blockId: anchor.blockId, currentHash: anchor.hash, currentRev: anchor.rev },
+        };
+    }
+    const ifRev = raw.ifRev;
+    if (ifRev !== undefined) {
+      if (!Number.isSafeInteger(ifRev) || (ifRev as number) < 0) return invalidAt(index);
+      if (ifRev !== anchor.rev)
+        return {
+          ok: false,
+          reason: "stale_block",
+          opIndex: index,
+          detail: { blockId: anchor.blockId, currentHash: anchor.hash, currentRev: anchor.rev },
+        };
+    }
+    return null;
+  };
+
+  const apply = (edit: ResolvedBlockEdit): void => {
+    reshapeAnchors(anchors, edit);
+    text = text.slice(0, edit.at) + edit.text + text.slice(edit.at + edit.remove);
+  };
+
+  for (const [index, operation] of input.ops.entries()) {
+    if (!isBlockOperation(operation)) {
+      const applied = documentOperationEdits(text, operation, index);
+      if (!applied.ok) return applied;
+      for (const edit of applied.value.edits) apply(edit);
+      if (operation.op === "replace_document") anchors.clear();
+      resolved.push(operation);
+      continue;
+    }
+    const raw = operation as unknown as Record<string, unknown>;
+    switch (raw.op) {
+      case "replace_block": {
+        if (typeof raw.markdown !== "string") return invalidAt(index);
+        const markdown = blockMarkdown(raw.markdown);
+        if (markdown.length === 0) return invalidAt(index);
+        const found = anchorOf(index, raw.blockId, referenceLine);
+        if (!found.ok) return found.refusal;
+        const anchor = found.anchor;
+        referenceLine = lineOfOffset(text, anchor.start);
+        const stale = guardOf(index, anchor, raw);
+        if (stale !== null) return stale;
+        const removedRange = text.slice(anchor.start, anchor.end);
+        const trailing = removedRange.endsWith("\n") ? "\n" : "";
+        const edit = { at: anchor.start, remove: anchor.end - anchor.start, text: `${markdown}${trailing}` };
+        apply(edit);
+        anchor.start = edit.at;
+        anchor.end = edit.at + edit.text.length;
+        keep.add(anchor.blockId);
+        resolved.push({ ...operation, resolved: [edit] } as DocumentOperation);
+        continue;
+      }
+      case "insert_blocks": {
+        if (typeof raw.markdown !== "string") return invalidAt(index);
+        const markdown = blockMarkdown(raw.markdown);
+        if (markdown.length === 0) return invalidAt(index);
+        const hasBefore = raw.beforeBlockId !== undefined;
+        const hasAfter = raw.afterBlockId !== undefined;
+        if (hasBefore === hasAfter) return invalidAt(index);
+        const found = anchorOf(index, hasBefore ? raw.beforeBlockId : raw.afterBlockId, referenceLine);
+        if (!found.ok) return found.refusal;
+        const anchor = found.anchor;
+        referenceLine = lineOfOffset(text, anchor.start);
+        const at = hasBefore ? anchor.start : nextBlockStart(text, anchor.end);
+        const insert = at >= text.length ? `${endSeparator(text)}${markdown}\n` : `${markdown}\n\n`;
+        const edit = { at, remove: 0, text: insert };
+        apply(edit);
+        resolved.push({ ...operation, resolved: [edit] } as DocumentOperation);
+        continue;
+      }
+      case "delete_block": {
+        const found = anchorOf(index, raw.blockId, referenceLine);
+        if (!found.ok) return found.refusal;
+        const anchor = found.anchor;
+        referenceLine = lineOfOffset(text, anchor.start);
+        const stale = guardOf(index, anchor, raw);
+        if (stale !== null) return stale;
+        const range = blockRemoval(text, anchor);
+        const edit = { at: range.start, remove: range.remove, text: "" };
+        apply(edit);
+        anchors.delete(anchor.blockId);
+        removed.add(anchor.blockId);
+        resolved.push({ ...operation, resolved: [edit] } as DocumentOperation);
+        continue;
+      }
+      case "move_block": {
+        const hasBefore = raw.beforeBlockId !== undefined;
+        const hasAfter = raw.afterBlockId !== undefined;
+        if (hasBefore === hasAfter) return invalidAt(index);
+        const found = anchorOf(index, raw.blockId, referenceLine);
+        if (!found.ok) return found.refusal;
+        const moving = found.anchor;
+        const destination = anchorOf(index, hasBefore ? raw.beforeBlockId : raw.afterBlockId, referenceLine);
+        if (!destination.ok) return destination.refusal;
+        if (destination.anchor.blockId === moving.blockId) return invalidAt(index);
+        referenceLine = lineOfOffset(text, moving.start);
+        const chunk = blockChunk(text, moving);
+        const range = blockRemoval(text, moving);
+        const removal = { at: range.start, remove: range.remove, text: "" };
+        const destinationOffset = hasBefore ? destination.anchor.start : nextBlockStart(text, destination.anchor.end);
+        const afterRemoval =
+          destinationOffset >= removal.at + removal.remove
+            ? destinationOffset - removal.remove
+            : destinationOffset;
+        apply(removal);
+        const insert = afterRemoval >= text.length ? `${endSeparator(text)}${chunk}` : `${chunk}\n`;
+        const placement = { at: afterRemoval, remove: 0, text: insert };
+        apply(placement);
+        moving.start = placement.at;
+        moving.end = placement.at + chunk.length;
+        keep.add(moving.blockId);
+        resolved.push({ ...operation, resolved: [removal, placement] } as DocumentOperation);
+        continue;
+      }
+      default:
+        return invalidAt(index);
+    }
+  }
+
+  const keepAtLine = new Map<string, number>();
+  for (const blockId of keep) {
+    const anchor = anchors.get(blockId);
+    if (anchor === undefined) continue;
+    keepAtLine.set(blockId, lineOfOffset(text, anchor.start));
+  }
+  return { ok: true, value: { ops: resolved, hints: { keepAtLine, removed } } };
+}
+
 type AttemptedBatch =
   | {
       ok: true;
@@ -552,22 +844,35 @@ type AttemptedBatch =
       applied: number;
       boxes: SceneNodeBox[];
       violations: SceneViolation[];
+      hints?: BlockHints;
+      ops?: DocumentOperation[];
     }
-  | { ok: false; reason: string; opIndex: number };
+  | { ok: false; reason: string; opIndex: number; detail?: OperationRefusal["detail"] };
 
-function attemptBatch(draft: OpenedDraft, ops: DocumentOperationsBatch): AttemptedBatch {
+function attemptBatch(
+  draft: OpenedDraft,
+  ops: DocumentOperationsBatch,
+  anchors: readonly BlockRecord[],
+): AttemptedBatch {
   if (draft.scene === null) {
+    const batch = ops as DocumentOperation[];
+    const resolved = documentNeedsBlockLedger(batch)
+      ? resolveDocumentBatch({ text: draft.text, blocks: anchors, ops: batch })
+      : null;
+    if (resolved !== null && !resolved.ok)
+      return { ok: false, reason: resolved.reason, opIndex: resolved.opIndex, detail: resolved.detail };
     const applied = applyDocumentOperations(
       { formatVersion: draft.formatVersion, text: draft.text },
-      ops as DocumentOperation[],
+      resolved === null ? batch : resolved.value.ops,
     );
-    if (!applied.ok) return { ok: false, reason: applied.reason, opIndex: applied.opIndex };
+    if (!applied.ok) return { ok: false, reason: applied.reason, opIndex: applied.opIndex, detail: applied.detail };
     return {
       ok: true,
       content: { formatVersion: applied.value.formatVersion, text: applied.value.text },
       applied: applied.value.applied,
       boxes: [],
       violations: [],
+      ...(resolved === null ? {} : { hints: resolved.value.hints, ops: resolved.value.ops }),
     };
   }
   const applied = applySceneOperations(draft.scene, ops as SceneOperation[], { htmlDigest: sceneArtboardDigest });
@@ -604,10 +909,11 @@ async function blockIndexFor(input: {
   seq: number;
   rev: number;
   now: Date;
+  hints?: BlockHints;
 }): Promise<BlockRecord[]> {
   const ledger = (await input.store.readBlocks?.(input.artifactId)) ?? [];
   const previous = previousIndex(ledger, input.previousText);
-  const reconciled = reconcileBlocks(previous, documentBlocksFromText(input.nextText));
+  const reconciled = reconcileBlocks(previous, documentBlocksFromText(input.nextText), input.hints);
   const known = new Map(ledger.filter((row) => row.deletedAt === null).map((row) => [row.blockId, row] as const));
   const preserved = new Map(previous.map((block) => [block.id, block] as const));
   const live: BlockRecord[] = reconciled.blocks.map((block) => {
@@ -647,6 +953,13 @@ async function blockIndexFor(input: {
 }
 
 export type EnsureBlocksInput = { store: DocumentStore; artifactId: string };
+
+async function liveBlockLedger(input: EnsureBlocksInput): Promise<DocumentResult<BlockRecord[]>> {
+  if (input.store.readBlocks === undefined) return fail("error", "block_index_unavailable");
+  const ensured = await ensureBlocks(input);
+  if (!ensured.ok) return ensured;
+  return ok(liveBlocks(ensured.value));
+}
 
 const liveBlocks = (rows: readonly BlockRecord[]): BlockRecord[] =>
   rows.filter((row) => row.deletedAt === null).sort((left, right) => left.ordinal - right.ordinal);
@@ -725,7 +1038,13 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
   const draft = opened.value;
   if (rendersScene(draft.kind) !== (draft.scene !== null)) return fail("error", "draft_state_invalid");
   if (baseSeq !== draft.seq) return fail("concurrent_edit", "base_sequence_is_stale", { currentSeq: draft.seq });
-  const applied = attemptBatch(draft, ops);
+  let anchors: BlockRecord[] = [];
+  if (documentNeedsBlockLedger(ops) && draft.scene === null) {
+    const ledger = await liveBlockLedger({ store, artifactId });
+    if (!ledger.ok) return ledger;
+    anchors = ledger.value;
+  }
+  const applied = attemptBatch(draft, ops, anchors);
   const now = input.now ?? new Date();
   const seq = draft.seq + 1;
   const operation: OperationRecord = {
@@ -734,7 +1053,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     baseSeq,
     authorKind,
     authorId,
-    ops,
+    ops: applied.ok && applied.ops !== undefined ? applied.ops : ops,
     result: applied.ok ? "applied" : "rejected",
     idempotencyKey,
     payloadDigest: fingerprint,
@@ -762,6 +1081,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
           seq,
           rev: draft.publishedSeq > 0 ? draft.publishedSeq : seq,
           now,
+          hints: applied.ok ? applied.hints : undefined,
         });
   const committed = await store.commitOperation({ operation, draft: nextDraft, blocks });
   if (!committed.committed) {
@@ -774,7 +1094,14 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     return fail("concurrent_edit", "sequence_taken", { currentSeq: current?.seq ?? draft.seq });
   }
   if (!applied.ok)
-    return fail("operation_rejected", applied.reason, { currentSeq: draft.seq, opIndex: applied.opIndex });
+    return fail("operation_rejected", applied.reason, {
+      currentSeq: draft.seq,
+      opIndex: applied.opIndex,
+      blockId: applied.detail?.blockId,
+      currentHash: applied.detail?.currentHash,
+      currentRev: applied.detail?.currentRev,
+      nearest: applied.detail?.nearest,
+    });
   if (input.notify !== false) announceApplied({ artifactId, seq, baseSeq, authorKind, authorId });
   return ok({
     artifactId,

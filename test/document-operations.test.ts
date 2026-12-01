@@ -164,6 +164,18 @@ test("append_blocks adds at the end or after a known block and refuses an unknow
   assert.equal(unknown.opIndex, 0);
 });
 
+test("a block operation reaches the domain with its edits already resolved", () => {
+  const document = documentOf("# Title\n\nbody\n");
+  const unresolved = refused(document, [{ op: "delete_block", blockId: "b_1" }]);
+  assert.equal(unresolved.reason, "unresolved_block", "block ids are resolved against the ledger, not here");
+  assert.equal(unresolved.opIndex, 0);
+  const resolved = applied(document, [
+    { op: "delete_block", blockId: "b_1", resolved: [{ at: 9, remove: 5, text: "body two\n" }] },
+  ]);
+  assert.equal(resolved.text, "# Title\n\nbody two\n", "the resolved edit is spliced as given");
+  assert.equal(resolved.applied, 1);
+});
+
 test("replace_document is the whole-text escape hatch", () => {
   const document = documentOf(DOC);
   assert.equal(applied(document, [{ op: "replace_document", text: "# Fresh" }]).text, "# Fresh");

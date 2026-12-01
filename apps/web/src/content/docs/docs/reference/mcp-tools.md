@@ -403,8 +403,8 @@ Three values tie the family together:
 
 - a **block id** from `document_outline` or `document_query`, which `document_read` accepts and which
   survives an edit to another block; `document_diff` reports its own computed ids for each sequence and
-  `append_blocks` takes those, so moving the operations onto the same stable ids is the next step, not
-  part of this one;
+  `append_blocks` takes those. The four block operations below address one live block by that id;
+  `document_diff` still computes its own ids for each sequence;
 - a **sequence** (`seq`), the draft version a read returned, which `document_apply` takes as `baseSeq`;
 - the **published pointer**, the revision the viewer and an existing public link serve. `document_apply`
   writes the draft only, and a snapshot freezes it — automatically once 100 operations or ten minutes
@@ -626,11 +626,32 @@ Each operation is one of:
 | `replace_text`     | `find` (non-empty), `replace`, optional `all` and `expectedOccurrences`                   |
 | `insert_text`      | `text` (non-empty), optional `at: { line, column }` 1-indexed; omitted appends at the end |
 | `delete_range`     | `start` and `end` as `{ line, column }`, 1-indexed, end exclusive                         |
-| `append_blocks`    | `text` (non-empty), optional `blockId` from `document_diff` to insert after that block           |
+| `append_blocks`    | `text` (non-empty), optional `blockId` from `document_diff` to insert after that block     |
 | `replace_document` | `text` (non-empty): the escape hatch that replaces the whole document                     |
+| `replace_block`    | `blockId`, `markdown` (non-empty), optional `ifHash` and `ifRev` guards                    |
+| `insert_blocks`    | `markdown` (non-empty) plus exactly one of `beforeBlockId` or `afterBlockId`                |
+| `delete_block`     | `blockId`, optional `ifHash` and `ifRev` guards                                            |
+| `move_block`       | `blockId` plus exactly one of `beforeBlockId` or `afterBlockId`                            |
 
 `replace_text` replaces the first occurrence unless `all` is true. `expectedOccurrences` (≥ 1) refuses
-with `occurrence_mismatch` when the live count differs; without `all` it must be `1`.
+with `occurrence_mismatch` when the live count differs; without `all` it must be `1`. `append_blocks`
+still takes the computed `blockId` `document_diff` reports: this change leaves it unchanged.
+
+The four block operations address a **live block** by the stable id `document_read`, `document_outline`
+and `document_query` report, never by line:
+
+- `replace_block` replaces the whole text of the block and keeps its id, so a read that named it still
+  resolves after the edit;
+- `insert_blocks` writes new blocks immediately before or immediately after the anchor block, never both;
+- `delete_block` removes the block and its id;
+- `move_block` moves the whole block to the new position and keeps its id there.
+
+`ifHash` and `ifRev` guard one block: a value that no longer matches the live block refuses the whole
+batch with `stale_block`, the `opIndex`, `blockId`, `currentHash` and `currentRev`, and writes nothing.
+A `blockId` that is not one live block refuses with `unknown_block`, the `opIndex` and up to three
+`nearest` live blocks with their `line`, `hash` and `rev`. Block ids name the blocks that existed before
+the batch and resolve against it in order: an id minted by an earlier operation of the same batch is not
+addressable, and `replace_document` discards the ids of the text it replaces.
 
 ```json
 {
@@ -663,14 +684,16 @@ the first failure writes nothing.
 | -------------------- | ------------------------------------------- | ----------------------- |
 | `concurrent_edit`    | `base_sequence_is_stale`, `sequence_taken`  | `currentSeq`            |
 | `invalid_operation`  | the named reason of the failing operation   | `opIndex`, `currentSeq` |
+| `invalid_operation`  | `stale_block`                               | `opIndex`, `blockId`, `currentHash`, `currentRev` |
+| `invalid_operation`  | `unknown_block`                             | `opIndex`, `blockId`, `nearest` |
 | `validation`         | an argument the operation cannot use        | `artifactId`            |
 | `not_found` / `gone` | the document is missing, foreign or deleted | `artifactId`            |
 | `wrong_kind`         | `artifact_is_not_a_markdown_document`       | `kind`                  |
 
 The named operation reasons are `text_not_found`, `occurrence_mismatch`, `position_out_of_bounds`,
-`empty_range`, `unknown_block`, `invalid_arguments` and `empty_document`. A replayed key whose first
-attempt was refused answers `invalid_operation` / `replayed_rejection` with the sequence it was refused
-at, so a retry never applies a batch twice. `published` reports whether this call also froze a snapshot;
+`empty_range`, `unknown_block`, `stale_block`, `invalid_arguments` and `empty_document`. A replayed key
+whose first attempt was refused answers `invalid_operation` / `replayed_rejection` with the sequence it
+was refused at, so a retry never applies a batch twice. `published` reports whether this call also froze a snapshot;
 `revisionId` names it, and is `null` when the document stayed below the threshold and nothing was
 written to storage.
 

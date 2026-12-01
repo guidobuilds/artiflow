@@ -3,12 +3,43 @@ export const DOCUMENT_FORMAT_VERSION = 1;
 export type MarkdownDocument = { formatVersion: number; text: string };
 export type DocumentPosition = { line: number; column: number };
 
+export type ResolvedBlockEdit = { at: number; remove: number; text: string };
+
 export type DocumentOperation =
   | { op: "replace_text"; find: string; replace: string; all?: boolean; expectedOccurrences?: number }
   | { op: "insert_text"; text: string; at?: DocumentPosition }
   | { op: "delete_range"; start: DocumentPosition; end: DocumentPosition }
   | { op: "append_blocks"; text: string; blockId?: string }
-  | { op: "replace_document"; text: string };
+  | { op: "replace_document"; text: string }
+  | {
+      op: "replace_block";
+      blockId: string;
+      markdown: string;
+      ifHash?: string;
+      ifRev?: number;
+      resolved?: readonly ResolvedBlockEdit[];
+    }
+  | {
+      op: "insert_blocks";
+      beforeBlockId?: string;
+      afterBlockId?: string;
+      markdown: string;
+      resolved?: readonly ResolvedBlockEdit[];
+    }
+  | {
+      op: "delete_block";
+      blockId: string;
+      ifHash?: string;
+      ifRev?: number;
+      resolved?: readonly ResolvedBlockEdit[];
+    }
+  | {
+      op: "move_block";
+      blockId: string;
+      beforeBlockId?: string;
+      afterBlockId?: string;
+      resolved?: readonly ResolvedBlockEdit[];
+    };
 
 export type BlockKind = "heading" | "paragraph" | "list-item" | "code-fence" | "table";
 export const BLOCK_KINDS = ["heading", "paragraph", "list-item", "code-fence", "table"] as const;
@@ -41,7 +72,11 @@ export type OperationRefusalReason =
   | "position_out_of_bounds"
   | "empty_range"
   | "empty_document"
-  | "unknown_block";
+  | "unknown_block"
+  | "stale_block"
+  | "unresolved_block";
+
+export type NearestBlock = { blockId: string; line: number; hash: string; rev: number };
 
 export type OperationDetail = {
   found?: number;
@@ -49,6 +84,9 @@ export type OperationDetail = {
   line?: number;
   column?: number;
   blockId?: string;
+  currentHash?: string;
+  currentRev?: number;
+  nearest?: NearestBlock[];
 };
 
 export type OperationRefusal = {
@@ -69,7 +107,9 @@ export type OperationOutcome = {
 export type OperationsResult = { ok: true; value: OperationOutcome } | OperationRefusal;
 
 type BlockSpan = DocumentBlock;
-type SingleOutcome = { ok: true; value: { text: string; occurrences: number } } | OperationRefusal;
+type SingleOutcome =
+  | { ok: true; value: { text: string; occurrences: number; edits: ResolvedBlockEdit[] } }
+  | OperationRefusal;
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const HEADING = /^ {0,3}(#{1,6})(\s|$)/;
@@ -307,6 +347,21 @@ function appendedText(text: string, addition: string): string {
   return `${text}\n\n${addition}`;
 }
 
+export type DocumentEditOutcome =
+  | { ok: true; value: { text: string; edits: ResolvedBlockEdit[] } }
+  | OperationRefusal;
+
+function applyEdits(text: string, edits: readonly ResolvedBlockEdit[]): string {
+  let current = text;
+  for (const edit of edits) current = current.slice(0, edit.at) + edit.text + current.slice(edit.at + edit.remove);
+  return current;
+}
+
+const edited = (text: string, edits: ResolvedBlockEdit[], occurrences: number): SingleOutcome => ({
+  ok: true,
+  value: { text: applyEdits(text, edits), occurrences, edits },
+});
+
 function applyReplaceText(
   text: string,
   operation: Extract<DocumentOperation, { op: "replace_text" }>,
@@ -324,13 +379,10 @@ function applyReplaceText(
   if (expected !== undefined && positions.length !== expected)
     return refusal("occurrence_mismatch", index, { found: positions.length, expected });
   const selected = all ? positions : positions.slice(0, 1);
-  let result = "";
-  let cursor = 0;
-  for (const at of selected) {
-    result += text.slice(cursor, at) + operation.replace;
-    cursor = at + operation.find.length;
-  }
-  return { ok: true, value: { text: result + text.slice(cursor), occurrences: selected.length } };
+  const edits = [...selected]
+    .reverse()
+    .map((at) => ({ at, remove: operation.find.length, text: operation.replace }));
+  return edited(text, edits, selected.length);
 }
 
 function applyInsertText(
@@ -339,11 +391,11 @@ function applyInsertText(
   index: number,
 ): SingleOutcome {
   if (typeof operation.text !== "string" || operation.text.length === 0) return invalid(index);
-  if (operation.at === undefined) return { ok: true, value: { text: text + operation.text, occurrences: 0 } };
+  if (operation.at === undefined) return edited(text, [{ at: text.length, remove: 0, text: operation.text }], 0);
   const offset = offsetOf(text, operation.at);
   if (offset === null)
     return refusal("position_out_of_bounds", index, { line: operation.at.line, column: operation.at.column });
-  return { ok: true, value: { text: text.slice(0, offset) + operation.text + text.slice(offset), occurrences: 0 } };
+  return edited(text, [{ at: offset, remove: 0, text: operation.text }], 0);
 }
 
 function applyDeleteRange(
@@ -361,7 +413,7 @@ function applyDeleteRange(
   if (end === null)
     return refusal("position_out_of_bounds", index, { line: operation.end?.line, column: operation.end?.column });
   if (end <= start) return refusal("empty_range", index, { line: operation.end.line, column: operation.end.column });
-  return { ok: true, value: { text: text.slice(0, start) + text.slice(end), occurrences: 0 } };
+  return edited(text, [{ at: start, remove: end - start, text: "" }], 0);
 }
 
 function applyAppendBlocks(
@@ -370,20 +422,38 @@ function applyAppendBlocks(
   index: number,
 ): SingleOutcome {
   if (typeof operation.text !== "string" || operation.text.length === 0) return invalid(index);
-  if (operation.blockId === undefined)
-    return { ok: true, value: { text: appendedText(text, operation.text), occurrences: 0 } };
+  if (operation.blockId === undefined) {
+    const insertion = appendedText(text, operation.text).slice(text.length);
+    return edited(text, [{ at: text.length, remove: 0, text: insertion }], 0);
+  }
   if (typeof operation.blockId !== "string" || operation.blockId.length === 0) return invalid(index);
   const block = scanBlocks(text).find((candidate) => candidate.id === operation.blockId);
   if (!block) return refusal("unknown_block", index, { blockId: operation.blockId });
   const endOffset = lineOffsets(text)[block.endLine] ?? text.length;
   if (endOffset >= text.length) {
     const separator = text.length === 0 || text.endsWith("\n") ? "" : "\n";
-    return { ok: true, value: { text: `${text}${separator}${operation.text}`, occurrences: 0 } };
+    return edited(text, [{ at: text.length, remove: 0, text: `${separator}${operation.text}` }], 0);
   }
-  return {
-    ok: true,
-    value: { text: `${text.slice(0, endOffset)}${operation.text}\n${text.slice(endOffset)}`, occurrences: 0 },
-  };
+  return edited(text, [{ at: endOffset, remove: 0, text: `${operation.text}\n` }], 0);
+}
+
+function applyResolvedEdits(
+  text: string,
+  edits: readonly ResolvedBlockEdit[] | undefined,
+  index: number,
+): SingleOutcome {
+  if (!Array.isArray(edits) || edits.length === 0) return refusal("unresolved_block", index);
+  const accepted: ResolvedBlockEdit[] = [];
+  let width = text.length;
+  for (const edit of edits) {
+    if (typeof edit !== "object" || edit === null || typeof edit.text !== "string") return invalid(index);
+    const { at, remove } = edit;
+    if (!Number.isSafeInteger(at) || !Number.isSafeInteger(remove)) return invalid(index);
+    if (at < 0 || remove < 0 || at + remove > width) return invalid(index);
+    width += edit.text.length - remove;
+    accepted.push({ at, remove, text: edit.text });
+  }
+  return edited(text, accepted, 0);
 }
 
 function applySingle(text: string, operation: DocumentOperation, index: number): SingleOutcome {
@@ -399,10 +469,24 @@ function applySingle(text: string, operation: DocumentOperation, index: number):
       return applyAppendBlocks(text, operation, index);
     case "replace_document":
       if (typeof operation.text !== "string") return invalid(index);
-      return { ok: true, value: { text: operation.text, occurrences: 0 } };
+      return edited(text, [{ at: 0, remove: text.length, text: operation.text }], 0);
+    case "replace_block":
+    case "insert_blocks":
+    case "delete_block":
+    case "move_block":
+      return applyResolvedEdits(text, operation.resolved, index);
     default:
       return refusal("unknown_operation", index);
   }
+}
+
+export function documentOperationEdits(
+  text: string,
+  operation: DocumentOperation,
+  index = 0,
+): DocumentEditOutcome {
+  const outcome = applySingle(text, operation, index);
+  return outcome.ok ? { ok: true, value: { text: outcome.value.text, edits: outcome.value.edits } } : outcome;
 }
 
 function positionOf(text: string, offset: number): DocumentPosition {

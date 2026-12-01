@@ -256,6 +256,10 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
           reason: applied.reason,
           currentSeq: applied.currentSeq,
           opIndex: applied.opIndex,
+          blockId: applied.blockId,
+          currentHash: applied.currentHash,
+          currentRev: applied.currentRev,
+          nearest: applied.nearest,
         };
       return {
         ok: true,

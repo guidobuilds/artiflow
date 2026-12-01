@@ -10,6 +10,7 @@ import {
   FREEZE_OPERATION_THRESHOLD,
   applyOperations,
   applyOperationsAndFreeze,
+  ensureBlocks,
   freezeIfDue,
   openDraft,
   publish,
@@ -1675,4 +1676,427 @@ test("the same identity with a different batch refuses with a typed error and wr
   assert.deepEqual([replay.kind, replay.reason], ["operation_rejected", "request_payload_mismatch"]);
   assert.equal(seeded.operations.length, 1, "the refused batch appends no operation");
   assert.equal(draftOf(seeded, "a1").seq, 1, "the draft stays where the accepted batch left it");
+});
+
+const at = (rows: readonly BlockRecord[], index: number): BlockRecord => {
+  const row = rows[index];
+  assert.ok(row, `block ${index} exists`);
+  return row;
+};
+
+const BLOCK_SEED = "# Title\n\nfirst paragraph\n\nsecond paragraph\n";
+
+const liveRows = async (
+  seeded: ReturnType<typeof fakeStore>,
+  artifactId = "a1",
+): Promise<BlockRecord[]> => {
+  const ensured = await ensureBlocks({ store: seeded.store, artifactId });
+  assert.equal(ensured.ok, true, ensured.ok ? "" : ensured.reason);
+  if (!ensured.ok) return [];
+  return ensured.value
+    .filter((row) => row.deletedAt === null)
+    .sort((left, right) => left.ordinal - right.ordinal);
+};
+
+const seedDocument = async (
+  seeded: ReturnType<typeof fakeStore>,
+  storage: ReturnType<typeof fakeStorage>,
+  text = BLOCK_SEED,
+): Promise<void> => {
+  const seededOnce = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 0,
+    idempotencyKey: "block-seed",
+    ops: [{ op: "replace_document", text }],
+    now: NOW,
+  });
+  assert.equal(seededOnce.ok, true, seededOnce.ok ? "" : seededOnce.reason);
+};
+
+test("replace_block rewrites one block in place, keeps its id and reports the batch as applied", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const target = at(before, 1);
+  assert.equal(target?.kind, "paragraph");
+
+  const replaced = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "replace-block",
+    ops: [{ op: "replace_block", blockId: target.blockId, markdown: "First paragraph, rewritten." }],
+    now: NOW,
+  });
+  assert.equal(replaced.ok, true, replaced.ok ? "" : replaced.reason);
+  assert.equal(textOf(seeded), "# Title\n\nFirst paragraph, rewritten.\n\nsecond paragraph\n");
+  const after = await liveRows(seeded);
+  assert.deepEqual(
+    after.map((row) => row.blockId),
+    before.map((row) => row.blockId),
+    "a forced replacement mints nothing and drops nothing",
+  );
+  assert.notEqual(at(after, 1).hash, target.hash, "the block carries the hash of its new text");
+  assert.equal(at(after, 1).rev, 2, "the touched block records the batch it changed at");
+  assert.equal(at(after, 0).rev, 1, "an untouched block keeps the revision it already had");
+});
+
+test("insert_blocks writes new blocks before or after the anchor and leaves the anchor alone", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const anchor = at(before, 2);
+  const base = {
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent" as const,
+    authorId: "agent-1",
+    now: NOW,
+  };
+
+  const after = await applyOperations({
+    ...base,
+    baseSeq: 1,
+    idempotencyKey: "insert-after",
+    ops: [{ op: "insert_blocks", afterBlockId: anchor.blockId, markdown: "inserted after" }],
+  });
+  assert.equal(after.ok, true, after.ok ? "" : after.reason);
+  assert.equal(textOf(seeded), "# Title\n\nfirst paragraph\n\nsecond paragraph\n\ninserted after\n");
+
+  const insertedAfter = await liveRows(seeded);
+  assert.equal(insertedAfter.length, 4, "the anchor gained one sibling");
+  assert.equal(at(insertedAfter, 2).blockId, anchor.blockId, "the anchor keeps its position and id");
+
+  const beforeBatch = await applyOperations({
+    ...base,
+    baseSeq: 2,
+    idempotencyKey: "insert-before",
+    ops: [{ op: "insert_blocks", beforeBlockId: anchor.blockId, markdown: "inserted before" }],
+  });
+  assert.equal(beforeBatch.ok, true, beforeBatch.ok ? "" : beforeBatch.reason);
+  assert.equal(
+    textOf(seeded),
+    "# Title\n\nfirst paragraph\n\ninserted before\n\nsecond paragraph\n\ninserted after\n",
+  );
+  const insertedBefore = await liveRows(seeded);
+  assert.equal(at(insertedBefore, 3).blockId, anchor.blockId, "inserting before the anchor moves it, not replaces it");
+  assert.equal(at(insertedBefore, 2).kind, "paragraph", "the inserted block is a paragraph of its own");
+  assert.equal(insertedBefore.length, 5);
+});
+
+test("delete_block removes the block, retires its id and refuses anything else", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const target = at(before, 1);
+  const deleted = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "delete-block",
+    ops: [{ op: "delete_block", blockId: target.blockId }],
+  });
+  assert.equal(deleted.ok, true, deleted.ok ? "" : deleted.reason);
+  assert.equal(textOf(seeded), "# Title\n\nsecond paragraph\n");
+  const after = await liveRows(seeded);
+  assert.deepEqual(
+    after.map((row) => row.blockId),
+    [at(before, 0).blockId, at(before, 2).blockId],
+    "the deleted block is gone from the live index and nothing is renumbered",
+  );
+
+  const reused = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 2,
+    idempotencyKey: "delete-again",
+    ops: [{ op: "delete_block", blockId: target.blockId }],
+  });
+  assert.equal(reused.ok, false);
+  if (reused.ok) return;
+  assert.equal(reused.reason, "unknown_block", "a retired id is not addressable again");
+  assert.equal(reused.opIndex, 0);
+  assert.deepEqual(
+    reused.nearest?.map((row) => row.blockId).slice(0, 1),
+    [at(before, 0).blockId],
+    "the nearest live block is the one the batch would have started from",
+  );
+});
+
+test("move_block moves one block to the start, to the end and between two blocks, keeping its id", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const heading = at(before, 0);
+  const first = at(before, 1);
+  const second = at(before, 2);
+  const base = {
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent" as const,
+    authorId: "agent-1",
+    now: NOW,
+  };
+
+  const toStart = await applyOperations({
+    ...base,
+    baseSeq: 1,
+    idempotencyKey: "move-start",
+    ops: [{ op: "move_block", blockId: second.blockId, beforeBlockId: heading.blockId }],
+  });
+  assert.equal(toStart.ok, true, toStart.ok ? "" : toStart.reason);
+  assert.equal(textOf(seeded), "second paragraph\n\n# Title\n\nfirst paragraph\n");
+  const moved = await liveRows(seeded);
+  assert.equal(at(moved, 0).blockId, second.blockId, "the moved block keeps its id at the new position");
+  assert.equal(at(moved, 0).kind, "paragraph");
+
+  const toEnd = await applyOperations({
+    ...base,
+    baseSeq: 2,
+    idempotencyKey: "move-end",
+    ops: [{ op: "move_block", blockId: second.blockId, afterBlockId: first.blockId }],
+  });
+  assert.equal(toEnd.ok, true, toEnd.ok ? "" : toEnd.reason);
+  assert.equal(textOf(seeded), "# Title\n\nfirst paragraph\n\nsecond paragraph\n");
+
+  const between = await applyOperations({
+    ...base,
+    baseSeq: 3,
+    idempotencyKey: "move-between",
+    ops: [{ op: "move_block", blockId: heading.blockId, afterBlockId: first.blockId }],
+  });
+  assert.equal(between.ok, true, between.ok ? "" : between.reason);
+  assert.equal(textOf(seeded), "first paragraph\n\n# Title\n\nsecond paragraph\n");
+  const reordered = await liveRows(seeded);
+  assert.deepEqual(
+    reordered.map((row) => row.blockId),
+    [first.blockId, heading.blockId, second.blockId],
+    "the id travels with the block and the others stay put",
+  );
+});
+
+test("a stale ifHash or ifRev refuses the whole batch, names the live block and writes nothing", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const original = at(await liveRows(seeded), 1);
+  const base = {
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent" as const,
+    authorId: "agent-1",
+    now: NOW,
+  };
+  const edited = await applyOperations({
+    ...base,
+    baseSeq: 1,
+    idempotencyKey: "drift",
+    ops: [{ op: "replace_block", blockId: original.blockId, markdown: "the first paragraph" }],
+  });
+  assert.equal(edited.ok, true, edited.ok ? "" : edited.reason);
+  const drifted = textOf(seeded);
+
+  const staleHash = await applyOperations({
+    ...base,
+    baseSeq: 2,
+    idempotencyKey: "stale-hash",
+    ops: [
+      { op: "append_blocks", text: "never written" },
+      { op: "replace_block", blockId: original.blockId, markdown: "rewritten", ifHash: original.hash },
+    ],
+  });
+  assert.equal(staleHash.ok, false);
+  if (staleHash.ok) return;
+  assert.deepEqual(
+    [staleHash.kind, staleHash.reason, staleHash.opIndex],
+    ["operation_rejected", "stale_block", 1],
+    "the guard refuses the batch at the stale operation",
+  );
+  assert.equal(staleHash.blockId, original.blockId);
+  assert.notEqual(staleHash.currentHash, original.hash, "the reply carries the live hash");
+  assert.equal(staleHash.currentRev, 2, "the reply carries the live revision");
+  assert.equal(textOf(seeded), drifted, "a refused batch writes nothing at all");
+
+  const live = at(await liveRows(seeded), 1);
+  const staleRev = await applyOperations({
+    ...base,
+    baseSeq: 2,
+    idempotencyKey: "stale-rev",
+    ops: [{ op: "delete_block", blockId: live.blockId, ifRev: original.rev }],
+  });
+  assert.equal(staleRev.ok, false);
+  if (staleRev.ok) return;
+  assert.deepEqual([staleRev.reason, staleRev.currentRev], ["stale_block", 2]);
+  assert.equal(textOf(seeded), drifted, "a stale revision never deletes");
+
+  const guarded = await applyOperations({
+    ...base,
+    baseSeq: 2,
+    idempotencyKey: "fresh-guards",
+    ops: [{ op: "replace_block", blockId: live.blockId, markdown: "guarded", ifHash: live.hash, ifRev: live.rev }],
+  });
+  assert.equal(guarded.ok, true, guarded.ok ? "" : guarded.reason);
+  assert.equal(textOf(seeded), "# Title\n\nguarded\n\nsecond paragraph\n");
+});
+
+test("an unknown blockId refuses the batch and reports up to three nearest live blocks", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const unknown = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "unknown-block",
+    ops: [{ op: "delete_block", blockId: "b_ffffffff" }],
+  });
+  assert.equal(unknown.ok, false);
+  if (unknown.ok) return;
+  assert.deepEqual([unknown.kind, unknown.reason, unknown.opIndex], ["operation_rejected", "unknown_block", 0]);
+  assert.equal(unknown.blockId, "b_ffffffff");
+  assert.equal(unknown.nearest?.length, 3, "every live block is nearer than nothing");
+  assert.deepEqual(
+    unknown.nearest?.map((row) => row.blockId),
+    before.map((row) => row.blockId),
+    "the nearest blocks are reported in line order",
+  );
+  assert.deepEqual(Object.keys(unknown.nearest?.[0] ?? {}).sort(), ["blockId", "hash", "line", "rev"]);
+  assert.equal(textOf(seeded), BLOCK_SEED, "nothing was written");
+});
+
+test("a batch mixing text operations and block operations applies both in order", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const mixed = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "mixed",
+    ops: [
+      { op: "replace_text", find: "Title", replace: "Titles" },
+      { op: "insert_blocks", afterBlockId: at(before, 2).blockId, markdown: "tail" },
+      { op: "insert_blocks", beforeBlockId: at(before, 1).blockId, markdown: "inserted" },
+      { op: "replace_block", blockId: at(before, 1).blockId, markdown: "rewritten first" },
+    ],
+    now: NOW,
+  });
+  assert.equal(mixed.ok, true, mixed.ok ? "" : mixed.reason);
+  assert.equal(
+    textOf(seeded),
+    "# Titles\n\ninserted\n\nrewritten first\n\nsecond paragraph\n\ntail\n",
+    "both insertions land beside their anchor and the rewrite lands on the block it names",
+  );
+  const after = await liveRows(seeded);
+  assert.deepEqual(
+    after.map((row) => row.blockId),
+    [at(before, 0).blockId, at(after, 1).blockId, at(before, 1).blockId, at(before, 2).blockId, at(after, 4).blockId],
+    "the shifted text never moves an anchor onto another block",
+  );
+  assert.equal(at(after, 2).kind, "paragraph", "the rewritten block is still the paragraph the batch named");
+  assert.equal(at(after, 0).kind, "heading");
+});
+
+test("block operations refuse a malformed anchor instead of guessing one", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const base = {
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent" as const,
+    authorId: "agent-1",
+    baseSeq: 1,
+    now: NOW,
+  };
+  const both = await applyOperations({
+    ...base,
+    idempotencyKey: "both-anchors",
+    ops: [
+      {
+        op: "insert_blocks",
+        beforeBlockId: at(before, 1).blockId,
+        afterBlockId: at(before, 2).blockId,
+        markdown: "ambiguous",
+      },
+    ],
+  });
+  assert.equal(both.ok, false);
+  if (both.ok) return;
+  assert.deepEqual([both.reason, both.opIndex], ["invalid_arguments", 0]);
+
+  const neither = await applyOperations({
+    ...base,
+    idempotencyKey: "no-anchor",
+    ops: [{ op: "move_block", blockId: at(before, 1).blockId }],
+  });
+  assert.equal(neither.ok, false);
+  if (neither.ok) return;
+  assert.equal(neither.reason, "invalid_arguments");
+
+  const itself = await applyOperations({
+    ...base,
+    idempotencyKey: "self-move",
+    ops: [{ op: "move_block", blockId: at(before, 1).blockId, afterBlockId: at(before, 1).blockId }],
+  });
+  assert.equal(itself.ok, false);
+  if (itself.ok) return;
+  assert.equal(itself.reason, "invalid_arguments");
+  assert.equal(textOf(seeded), BLOCK_SEED, "no rejected batch touched the draft");
+});
+
+test("the five text operations keep their semantics inside one batch", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  const applied = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 0,
+    idempotencyKey: "text-only",
+    ops: [
+      { op: "replace_document", text: "# Title\n\nbody text\n" },
+      { op: "replace_text", find: "body", replace: "live" },
+      { op: "insert_text", text: "!\n", at: { line: 3, column: 5 } },
+      { op: "delete_range", start: { line: 1, column: 1 }, end: { line: 1, column: 3 } },
+      { op: "append_blocks", text: "- last" },
+    ],
+    now: NOW,
+  });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  if (!applied.ok) return;
+  assert.equal(applied.value.applied, 5);
+  assert.equal(textOf(seeded), "Title\n\nlive!\n text\n\n- last");
 });

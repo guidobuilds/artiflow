@@ -334,6 +334,10 @@ function fakeWorkspace() {
           reason: applied.reason,
           currentSeq: applied.currentSeq,
           opIndex: applied.opIndex,
+          blockId: applied.blockId,
+          currentHash: applied.currentHash,
+          currentRev: applied.currentRev,
+          nearest: applied.nearest,
         };
       return {
         ok: true,
@@ -920,6 +924,52 @@ test("replaying the same idempotencyKey applies exactly once", async () => {
   assert.equal(replay.seq, 1);
   assert.equal(workspace.operations.length, 1, "the replay appends no row");
   assert.equal(textOf(workspace, String(created.artifactId)).match(/## Once/g)?.length, 1, "applied exactly once");
+});
+
+test("a stale block guard refuses the whole batch and names the live block", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(
+    await callTool("document_create", { title: "Notes", text: "# Title\n\nfirst paragraph\n\nsecond paragraph\n" }),
+  );
+  const artifactId = String(created.artifactId);
+  const outline = ok(await callTool("document_outline", { artifactId }));
+  const blocks = outline.blocks as ToolPayload[];
+  const target = blocks[1] as ToolPayload;
+  const before = textOf(workspace, artifactId);
+  const failure = refused(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "stale-guard",
+      ops: [
+        { op: "replace_block", blockId: target.id, markdown: "new first", ifHash: "0".repeat(64) },
+        { op: "append_blocks", text: "## Extra" },
+      ],
+    }),
+    "invalid_operation",
+  );
+  assert.equal(failure.message, "stale_block", "the named reason travels");
+  assert.equal(failure.opIndex, 0, "the blocked operation index is reported");
+  assert.equal(failure.blockId, target.id);
+  assert.equal(failure.currentHash, target.hash, "the caller learns the live hash");
+  assert.equal(failure.currentRev, target.rev, "and the live revision");
+  assert.equal(textOf(workspace, artifactId), before, "nothing was written, not even the later operation");
+  assert.equal(seqOf(workspace, artifactId), 0, "the sequence is unchanged");
+
+  const fresh = await callTool("document_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "fresh-guard",
+    ops: [{ op: "replace_block", blockId: target.id, markdown: "new first", ifHash: target.hash }],
+  });
+  assert.equal(fresh.isError ?? false, false, JSON.stringify(fresh));
+  const after = ok(await callTool("document_outline", { artifactId }));
+  const rows = after.blocks as ToolPayload[];
+  assert.equal(rows[1]?.id, target.id, "replace_block keeps the id it rewrote");
+  assert.notEqual(rows[1]?.rev, target.rev, "the rewritten block records the batch that changed it");
+  assert.notEqual(rows[1]?.hash, target.hash, "and the hash of its new text");
+  assert.equal(textOf(workspace, artifactId), "# Title\n\nnew first\n\nsecond paragraph\n");
 });
 
 test("a batch with a failing operation reports its index and leaves the text and sequence unchanged", async () => {

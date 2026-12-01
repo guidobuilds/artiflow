@@ -18,6 +18,11 @@ export type BlockReconciliation = {
   deleted: string[];
 };
 
+export type BlockHints = {
+  keepAtLine: ReadonlyMap<string, number>;
+  removed: ReadonlySet<string>;
+};
+
 const NEAR_LINE_DISTANCE = 2;
 const MINIMUM_SIMILARITY = 0.5;
 const MINTED_PREFIX = "b_";
@@ -55,15 +60,34 @@ const stableOf = (id: string, block: DocumentBlock, ordinal: number, hash: strin
   content: block.content,
 });
 
-export function reconcileBlocks(previous: readonly StableBlock[], next: readonly DocumentBlock[]): BlockReconciliation {
+export function reconcileBlocks(
+  previous: readonly StableBlock[],
+  next: readonly DocumentBlock[],
+  hints?: BlockHints,
+): BlockReconciliation {
   const hashes = next.map((block) => blockHash(block.content));
   const claimed = new Set<number>();
   const carried = new Map<number, string>();
+  const excluded = new Set<number>();
+  for (const [probe, candidate] of previous.entries()) if (hints?.removed.has(candidate.id)) excluded.add(probe);
+
+  if (hints) {
+    const byId = new Map(previous.map((block, probe) => [block.id, probe] as const));
+    for (const [id, line] of hints.keepAtLine) {
+      const probe = byId.get(id);
+      if (probe === undefined || excluded.has(probe) || claimed.has(probe)) continue;
+      const target = next.findIndex((block, index) => !carried.has(index) && block.line === line);
+      if (target === -1) continue;
+      claimed.add(probe);
+      carried.set(target, id);
+    }
+  }
 
   for (const index of next.keys()) {
+    if (carried.has(index)) continue;
     const hash = hashes[index];
     for (const [probe, candidate] of previous.entries()) {
-      if (claimed.has(probe) || candidate.hash !== hash) continue;
+      if (claimed.has(probe) || excluded.has(probe) || candidate.hash !== hash) continue;
       claimed.add(probe);
       carried.set(index, candidate.id);
       break;
@@ -76,7 +100,7 @@ export function reconcileBlocks(previous: readonly StableBlock[], next: readonly
     let matchedScore = 0;
     let matchedDistance = Number.POSITIVE_INFINITY;
     for (const [probe, candidate] of previous.entries()) {
-      if (claimed.has(probe) || candidate.kind !== block.kind) continue;
+      if (claimed.has(probe) || excluded.has(probe) || candidate.kind !== block.kind) continue;
       const distance = Math.abs(candidate.line - block.line);
       if (distance > NEAR_LINE_DISTANCE) continue;
       const score = similarity(candidate.content, block.content);

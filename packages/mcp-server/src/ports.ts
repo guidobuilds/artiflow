@@ -21,6 +21,10 @@ export type McpResult<T> =
       currentRevisionId?: string | null;
       currentSeq?: number;
       opIndex?: number;
+      blockId?: string;
+      currentHash?: string;
+      currentRev?: number;
+      nearest?: readonly { blockId: string; line: number; hash: string; rev: number }[];
       artifactKind?: string;
       maxBytes?: number;
     };
