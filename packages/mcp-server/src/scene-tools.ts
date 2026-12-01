@@ -40,6 +40,10 @@ import {
   type SceneV2,
 } from "@artiflow/domain/scene";
 import { sceneArtboardOf } from "@artiflow/domain/scene-artboard";
+import { artboardTreeOf, type ArtboardTreeValue } from "@artiflow/domain/artboard-tree";
+import { ARTBOARD_OP_CONTENT_MAX_BYTES, ARTBOARD_OP_MAX_OPS } from "@artiflow/domain/artboard-edits";
+import { INTERIOR_EDIT_MAX_OPS } from "@artiflow/domain/interior-edit";
+import { INTERIOR_INSERT_KINDS, INTERIOR_INSERT_POSITIONS } from "@artiflow/domain/interior-insert";
 import {
   deliverySummary,
   deliverySummaryText,
@@ -168,9 +172,40 @@ const designSystemInput = z.looseObject({
   components: z.array(designComponent).max(DESIGN_MAX_COMPONENTS),
 });
 
+const artboardPatchOp = z.looseObject({
+  kind: z.enum(["inline-style", "text"]),
+  name: z.string().min(1).max(64).optional(),
+  value: z.string().max(512).nullable().optional(),
+});
+
+const artboardOp = z.discriminatedUnion("kind", [
+  z.looseObject({
+    kind: z.literal("patch"),
+    nodeId: sceneId,
+    ops: z.array(artboardPatchOp).min(1).max(INTERIOR_EDIT_MAX_OPS),
+  }),
+  z.looseObject({ kind: z.literal("content"), nodeId: sceneId, html: z.string().max(ARTBOARD_OP_CONTENT_MAX_BYTES) }),
+  z.looseObject({ kind: z.literal("tag"), nodeId: sceneId, tag: z.string().min(1).max(32) }),
+  z.looseObject({
+    kind: z.literal("insert"),
+    anchorId: sceneId,
+    position: z.enum(INTERIOR_INSERT_POSITIONS),
+    piece: z.enum(INTERIOR_INSERT_KINDS),
+  }),
+  z.looseObject({ kind: z.literal("duplicate"), nodeId: sceneId }),
+  z.looseObject({ kind: z.literal("remove"), nodeId: sceneId }),
+  z.looseObject({ kind: z.literal("move"), nodeId: sceneId, parentId: sceneId, index: z.number().int().min(0) }),
+]);
+
 export const sceneOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("add_frame"), frame: sceneFrame }),
   z.object({ op: z.literal("update_frame"), id: sceneId, props: sceneFramePatch }),
+  z.object({
+    op: z.literal("edit_artboard"),
+    frameId: sceneId,
+    htmlDigest: z.string().regex(/^[0-9a-f]{64}$/),
+    ops: z.array(artboardOp).min(1).max(ARTBOARD_OP_MAX_OPS),
+  }),
   z.object({ op: z.literal("remove_frame"), id: sceneId }),
   z.object({ op: z.literal("add_node"), frameId: sceneId, node: sceneNode }),
   z.object({ op: z.literal("update_node"), id: sceneId, props: sceneNodePatch }),
@@ -216,6 +251,8 @@ export const sceneReadInput = z.object({
   frameId: z.string().min(1).max(200).optional(),
   nodeIds: z.array(z.string().min(1).max(200)).min(1).max(MAX_SCENE_READ_NODES).optional(),
   includeHtml: z.boolean().optional(),
+  includeElements: z.boolean().optional(),
+  elementId: z.string().min(1).max(200).optional(),
 });
 
 export const sceneSystemInput = z.object({ artifactId: sceneArtifactId });
@@ -260,6 +297,8 @@ type SceneFailure = {
   artifactKind?: string;
   currentSeq?: number;
   opIndex?: number;
+  currentHtmlDigest?: string;
+  artboard?: { reason: string; index: number; kind: string; nodeId: string | null };
 };
 
 const failureRefusal = (failure: SceneFailure, artifactId?: string): SceneRefusalBody => {
@@ -267,6 +306,8 @@ const failureRefusal = (failure: SceneFailure, artifactId?: string): SceneRefusa
   if (failure.artifactKind !== undefined) detail.kind = failure.artifactKind;
   if (failure.currentSeq !== undefined) detail.currentSeq = failure.currentSeq;
   if (failure.opIndex !== undefined) detail.opIndex = failure.opIndex;
+  if (failure.currentHtmlDigest !== undefined) detail.currentHtmlDigest = failure.currentHtmlDigest;
+  if (failure.artboard !== undefined) detail.artboard = failure.artboard;
   return {
     error: failure.kind === "operation_rejected" ? "invalid_operation" : failure.kind,
     message: failure.reason,
@@ -299,7 +340,7 @@ export async function loadScene(
   if (!row.id) return { ok: false, refusal: { error: "not_found", message: "revision_not_found", artifactId } };
   const draft = await ports.documentDraft(ownerId, artifactId);
   if (!draft.ok) return { ok: false, refusal: sceneFailureRefusal(draft, artifactId) };
-  const parsed = readScene(draft.value.text, { acceptV2: true });
+  const parsed = readScene(draft.value.text);
   if (!parsed.ok)
     return {
       ok: false,
@@ -307,7 +348,7 @@ export async function loadScene(
     };
   return {
     ok: true,
-    value: { revisionId: row.id, kind: row.kind, seq: draft.value.seq, scene: parsed.value.scene },
+    value: { revisionId: row.id, kind: row.kind, seq: draft.value.seq, scene: parsed.value },
   };
 }
 
@@ -439,6 +480,7 @@ export type SceneFrameRead = {
   page?: string;
   locked?: boolean;
   delivery?: DeliveryStatus;
+  elements?: ArtboardTreeValue;
 };
 
 export type SceneReadValue =
@@ -451,6 +493,8 @@ export type SceneReadRequest = {
   frameId?: string;
   nodeIds?: string[];
   includeHtml?: boolean;
+  includeElements?: boolean;
+  elementId?: string;
 };
 
 export async function sceneReadOf(
@@ -463,6 +507,11 @@ export async function sceneReadOf(
   const { revisionId, seq, scene } = loaded.value;
   const wanted = input.nodeIds === undefined ? undefined : new Set(input.nodeIds);
   if (input.frameId === undefined) {
+    if (input.includeElements === true || input.elementId !== undefined)
+      return {
+        ok: false,
+        refusal: { error: "invalid_request", message: "element_read_needs_a_frame", artifactId },
+      };
     const loose = Array.isArray(scene.nodes) ? scene.nodes : [];
     for (const id of wanted ?? [])
       if (!loose.some((node) => node.id === id))
@@ -521,6 +570,32 @@ export async function sceneReadOf(
     artboard !== null &&
     input.includeHtml !== false &&
     (input.includeHtml === true || (htmlBytes ?? 0) <= MAX_SCENE_READ_BYTES);
+  const wantsElements = input.includeElements === true || input.elementId !== undefined;
+  if (wantsElements && artboard === null)
+    return {
+      ok: false,
+      refusal: {
+        error: "not_an_artboard",
+        message: source === null ? "frame_has_no_inline_html" : "frame_html_travels_in_a_revision",
+        artifactId,
+        frameId: frame.id,
+      },
+    };
+  const tree =
+    artboard === null || !wantsElements
+      ? null
+      : artboardTreeOf(artboard.html, input.elementId === undefined ? {} : { rootId: input.elementId });
+  if (tree !== null && !tree.ok)
+    return {
+      ok: false,
+      refusal: {
+        error: tree.refusal,
+        message: tree.refusal === "invalid_element_id" ? "element_id_is_not_a_path" : "element_not_in_artboard",
+        artifactId,
+        frameId: frame.id,
+        elementId: input.elementId,
+      },
+    };
   const projected = {
     id: frame.id,
     name: frame.name,
@@ -537,6 +612,7 @@ export async function sceneReadOf(
     ...(frame.page === undefined ? {} : { page: frame.page }),
     ...(frame.locked === undefined ? {} : { locked: frame.locked }),
     ...(frame.delivery === undefined ? {} : { delivery: frame.delivery }),
+    ...(tree === null || !tree.ok ? {} : { elements: tree.tree }),
   };
   const observedBytes = new TextEncoder().encode(JSON.stringify(projected)).length;
   if (observedBytes > MAX_SCENE_READ_BYTES)

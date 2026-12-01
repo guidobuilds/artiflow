@@ -18,13 +18,15 @@ import {
   type SceneOverrideStyle,
   type SceneOverrideTarget,
 } from "./design-values.ts";
-import type {
-  Scene,
-  SceneArtboardFrame,
-  SceneArtboardOverrides,
-  SceneFrame,
-  SceneRefusal,
-  SceneRefusalDetail,
+import {
+  frameArtboardModeOf,
+  frameHtmlOf,
+  type Scene,
+  type SceneArtboardFrame,
+  type SceneArtboardOverrides,
+  type SceneFrame,
+  type SceneRefusal,
+  type SceneRefusalDetail,
 } from "./scene.ts";
 
 export {
@@ -58,7 +60,6 @@ export {
 export const SCENE_MAX_OVERRIDES = 40;
 export const SCENE_MAX_FRAME_COMPONENTS = 8;
 
-export const SCENE_OVERRIDE_FRAME_KEYS = ["sourceRevisionId", "entries", "variant", "componentIds"] as const;
 export const SCENE_ARTBOARD_OVERRIDE_KEYS = ["htmlDigest", "entries", "variant", "componentIds"] as const;
 export const SCENE_HTML_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
 export const SCENE_OVERRIDE_KEYS = ["key", "selector", "textHint", "text", "style"] as const;
@@ -73,14 +74,7 @@ export type SceneOverride = SceneOverrideTarget & {
   style?: SceneOverrideStyle;
 };
 
-export type SceneFrameOverrides = {
-  sourceRevisionId: string;
-  entries: SceneOverride[];
-  variant?: SceneVariantId;
-  componentIds?: string[];
-};
-
-export type SceneOverridesRecord = SceneFrameOverrides | SceneArtboardOverrides;
+export type SceneOverridesRecord = SceneArtboardOverrides;
 
 export type SceneOverrideStatus = "absent" | "current" | "stale";
 
@@ -104,11 +98,10 @@ export const resolvedStyleOf = (
   lookup?: DesignSystemLookup,
 ): ConcreteOverrideStyle => concreteStyleOf({ ...variantStyleOf(variant), ...entry.style }, lookup);
 
-export const overridesStatusOf = (frame: Pick<SceneFrame, "source" | "overrides">): SceneOverrideStatus => {
-  if (frame.overrides === undefined) return "absent";
-  if (frame.source === undefined) return "stale";
-  return frame.source.revisionId === frame.overrides.sourceRevisionId ? "current" : "stale";
-};
+export const overridesStatusOf = (
+  frame: Pick<SceneArtboardFrame, "html" | "overrides">,
+  htmlDigest: SceneHtmlDigest,
+): SceneOverrideStatus => artboardOverridesStatusOf(frame, htmlDigest);
 
 export type SceneHtmlDigest = (html: string) => string;
 
@@ -161,14 +154,6 @@ const appliedEntriesOf = (overrides: SceneOverridesRecord, lookup?: DesignSystem
     text: entry.text,
     style: resolvedStyleOf(entry, overrides.variant, lookup),
   }));
-};
-
-export const appliedOverridesOf = (
-  frame: Pick<SceneFrame, "source" | "overrides">,
-  lookup?: DesignSystemLookup,
-): AppliedOverride[] => {
-  if (frame.overrides === undefined || overridesStatusOf(frame) !== "current") return [];
-  return appliedEntriesOf(frame.overrides, lookup);
 };
 
 export const appliedArtboardOverridesOf = (
@@ -273,15 +258,6 @@ function overridesBodyRefusal(value: Record<string, unknown>, where: string): Sc
   return null;
 }
 
-export function overridesRefusal(value: unknown, where: string): SceneRefusal | null {
-  if (!isRecord(value)) return refusal("invalid_override", where);
-  const unknown = unknownKeyOf(value, SCENE_OVERRIDE_FRAME_KEYS);
-  if (unknown !== null) return refusal("unsupported_property", `${where}.${unknown}`, { property: unknown });
-  if (typeof value.sourceRevisionId !== "string" || value.sourceRevisionId === "")
-    return refusal("invalid_override", `${where}.sourceRevisionId`, { property: "sourceRevisionId" });
-  return overridesBodyRefusal(value, where);
-}
-
 export function artboardOverridesRefusal(value: unknown, where: string): SceneRefusal | null {
   if (!isRecord(value)) return refusal("invalid_override", where);
   const unknown = unknownKeyOf(value, SCENE_ARTBOARD_OVERRIDE_KEYS);
@@ -302,7 +278,7 @@ const withFrame = (scene: Scene, frameId: string, change: (frame: SceneFrame) =>
   return { ...scene, frames };
 };
 
-export const setFrameOverrides = (scene: Scene, frameId: string, overrides: SceneFrameOverrides | null): Scene =>
+export const setFrameOverrides = (scene: Scene, frameId: string, overrides: SceneArtboardOverrides | null): Scene =>
   withFrame(scene, frameId, (frame) => {
     if (overrides === null) {
       if (frame.overrides === undefined) return frame;
@@ -318,7 +294,7 @@ export const setFrameVariant = (scene: Scene, frameId: string, variant: SceneVar
   withFrame(scene, frameId, (frame) => {
     if (frame.overrides === undefined) return frame;
     if ((frame.overrides.variant ?? null) === variant) return frame;
-    const overrides: SceneFrameOverrides = { ...frame.overrides };
+    const overrides: SceneArtboardOverrides = { ...frame.overrides };
     if (variant === null) delete overrides.variant;
     else overrides.variant = variant;
     return { ...frame, overrides };
@@ -337,9 +313,9 @@ const sameEntry = (left: SceneOverride, right: SceneOverride): boolean =>
   (left.text ?? null) === (right.text ?? null) &&
   sameStyle(left.style ?? {}, right.style ?? {});
 
-const sameOverrides = (left: SceneFrameOverrides | undefined, right: SceneFrameOverrides): boolean =>
+const sameOverrides = (left: SceneArtboardOverrides | undefined, right: SceneArtboardOverrides): boolean =>
   left !== undefined &&
-  left.sourceRevisionId === right.sourceRevisionId &&
+  left.htmlDigest === right.htmlDigest &&
   (left.variant ?? null) === (right.variant ?? null) &&
   sameIds(left.componentIds, right.componentIds) &&
   left.entries.length === right.entries.length &&
@@ -348,12 +324,15 @@ const sameOverrides = (left: SceneFrameOverrides | undefined, right: SceneFrameO
     return other !== undefined && sameEntry(entry, other);
   });
 
-export const baseOverridesOf = (frame: SceneFrame): SceneFrameOverrides | null => {
-  if (frame.source === undefined) return null;
-  if (frame.overrides === undefined) return { sourceRevisionId: frame.source.revisionId, entries: [] };
-  if (overridesStatusOf(frame) === "stale")
+export const baseOverridesOf = (frame: SceneFrame, htmlDigest?: SceneHtmlDigest): SceneArtboardOverrides | null => {
+  const html = frameHtmlOf(frame);
+  if (html === null || frameArtboardModeOf(frame) === null) return null;
+  const digest = htmlDigest === undefined ? frame.overrides?.htmlDigest : htmlDigest(html);
+  if (digest === undefined || digest === "") return null;
+  if (frame.overrides === undefined) return { htmlDigest: digest, entries: [] };
+  if (htmlDigest !== undefined && overridesStatusOf({ html, overrides: frame.overrides }, htmlDigest) === "stale")
     return {
-      sourceRevisionId: frame.source.revisionId,
+      htmlDigest: digest,
       entries: frame.overrides.entries,
       ...(frame.overrides.variant === undefined ? {} : { variant: frame.overrides.variant }),
       ...(frame.overrides.componentIds === undefined ? {} : { componentIds: frame.overrides.componentIds }),
@@ -361,9 +340,14 @@ export const baseOverridesOf = (frame: SceneFrame): SceneFrameOverrides | null =
   return frame.overrides;
 };
 
-export const addFrameOverride = (scene: Scene, frameId: string, target: SceneOverrideTarget): Scene =>
+export const addFrameOverride = (
+  scene: Scene,
+  frameId: string,
+  target: SceneOverrideTarget,
+  htmlDigest?: SceneHtmlDigest,
+): Scene =>
   withFrame(scene, frameId, (frame) => {
-    const base = baseOverridesOf(frame);
+    const base = baseOverridesOf(frame, htmlDigest);
     if (base === null) return frame;
     if (!isResolvableLocator(target) || !targetFits(target)) return frame;
     const key = elementKeyOf(target);
@@ -392,6 +376,7 @@ export const patchFrameOverride = (
   frameId: string,
   key: string,
   patch: { text?: string; style?: SceneOverrideStyle },
+  htmlDigest?: SceneHtmlDigest,
 ): Scene =>
   withFrame(scene, frameId, (frame) => {
     if (frame.overrides === undefined) return frame;
@@ -399,7 +384,7 @@ export const patchFrameOverride = (
     if (entry === undefined) return frame;
     const next = patchedEntry(entry, patch);
     if (sameEntry(entry, next)) return frame;
-    const base = baseOverridesOf(frame);
+    const base = baseOverridesOf(frame, htmlDigest);
     if (base === null) return frame;
     return {
       ...frame,

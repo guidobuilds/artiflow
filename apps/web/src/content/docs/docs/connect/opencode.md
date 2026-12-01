@@ -25,11 +25,11 @@ no environment variables.
 
 ## What you get
 
-| Capability        | How it works                                                                                                                                                                                   |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Native tools      | `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_write`, `artiflow_write_file`, `artiflow_list_comments` and `artiflow_viewer_url` call your instance's API directly. |
-| Skills            | `creating-artifacts`, `using-artiflow` and `opencode-large-artifacts` register automatically, adapted to the native tools — no manual skill installation.                                      |
-| `/artiflow` panel | In OpenCode Desktop: an artifact library and a viewer panel with OAuth sign-in.                                                                                                                |
+| Capability        | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Native tools      | `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_write`, `artiflow_write_file`, `artiflow_list_comments`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_resolve_link` and `artiflow_viewer_url` call your instance's API directly, alongside the canvas tools `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read` and `artiflow_scene_apply`. |
+| Skills            | `creating-artifacts`, `using-artiflow` and `opencode-large-artifacts` register automatically, adapted to the native tools — no manual skill installation.                                                                                                                                                                                                                                                                                                           |
+| `/artiflow` panel | In OpenCode Desktop: an artifact library and a viewer panel with OAuth sign-in.                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ## Alternatives and precedence
 
@@ -61,3 +61,8 @@ restart OpenWork so the engine reloads the plugin with your instance URL.
 
 `opencode plugin update artiflow-opencode-plugin` keeps the installed package current; the URL
 you configured persists across updates.
+
+Comment-writing tools need the `comments:write` scope. A connection created before that scope
+existed keeps working for reads and writes, and the first comment it tries to write opens one
+browser consent instead of reusing the older token: approve it and the plugin stores the new
+grant. Running `/artiflow-setup` again does the same thing if the consent window was closed.

@@ -570,9 +570,9 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       });
     }
     if (viewerFor(row.kind) === "scene") {
-      const scene = readScene(new TextDecoder().decode(read.value.bytes), { acceptV2: true });
+      const scene = readScene(new TextDecoder().decode(read.value.bytes));
       if (!scene.ok) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
-      const sceneValue = scene.value.scene;
+      const sceneValue = scene.value;
       const origin = originOf(c.req.url);
       const images =
         origin === null

@@ -15,6 +15,7 @@ import {
   type SceneFrame,
   type TextNode,
 } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import { canvasControllerScript } from "../apps/api/src/viewer/views/canvas-controller.ts";
 import { deckControllerScript } from "../apps/api/src/viewer/views/deck-controller.ts";
@@ -1001,7 +1002,7 @@ test("a frame and a canvas-level node at the same scene coordinates paint at the
 });
 
 test("an empty Design says so with its own name, not the canvas wording", () => {
-  const html = renderSceneDocument({ formatVersion: SCENE_FORMAT_VERSION, frames: [] });
+  const html = renderSceneDocument({ formatVersion: SCENE_FORMAT_VERSION, pages: [FIXTURE_PAGE], frames: [] });
   assert.equal(html.includes("This design has no frames yet."), true, "the empty state names the Design");
   assert.equal(html.includes("This canvas has no frames yet."), false, "the old canvas wording is gone");
 });
@@ -1009,6 +1010,7 @@ test("an empty Design says so with its own name, not the canvas wording", () => 
 test("a canvas whose only content is canvas-level draws it instead of the empty message", () => {
   const looseOnly: Scene = {
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [],
     nodes: [rect({ id: "loose-1", x: 100, y: 40 })],
   };
