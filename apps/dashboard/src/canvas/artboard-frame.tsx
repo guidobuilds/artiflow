@@ -116,7 +116,13 @@ export function ArtboardCard({
       editText: (requestId, command) => {
         post(
           command.on
-            ? { type: "artboard:edit-text:start", requestId, id: command.id }
+            ? {
+                type: "artboard:edit-text:start",
+                requestId,
+                id: command.id,
+                x: command.x,
+                y: command.y,
+              }
             : { type: "artboard:edit-text:stop", requestId },
         );
       },

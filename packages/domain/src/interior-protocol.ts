@@ -175,7 +175,13 @@ export type InteriorCommand =
       readonly parentId: string;
       readonly index: number;
     }
-  | { readonly type: "artboard:edit-text:start"; readonly requestId: string; readonly id: string }
+  | {
+      readonly type: "artboard:edit-text:start";
+      readonly requestId: string;
+      readonly id: string;
+      readonly x?: number;
+      readonly y?: number;
+    }
   | { readonly type: "artboard:edit-text:stop"; readonly requestId: string }
   | { readonly type: "artboard:format"; readonly requestId: string; readonly format: InteriorTextFormat };
 
@@ -531,7 +537,13 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
         interiorMoveFailureOf({ nodeId: raw.nodeId, parentId: raw.parentId, index: raw.index }) === null
       );
     case "artboard:edit-text:start":
-      return idle && raw.format === undefined && validNodeId(raw.id);
+      return (
+        idle &&
+        raw.format === undefined &&
+        validNodeId(raw.id) &&
+        (raw.x === undefined || typeof raw.x === "number") &&
+        (raw.y === undefined || typeof raw.y === "number")
+      );
     case "artboard:edit-text:stop":
       return idle && raw.format === undefined && raw.id === undefined;
     case "artboard:format":

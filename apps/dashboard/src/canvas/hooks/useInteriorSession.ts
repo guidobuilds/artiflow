@@ -93,6 +93,7 @@ export function useInteriorSession({
   const interiorHoverAt = useRef<number | null>(null);
   const interiorPressPoint = useRef<InteriorPoint | null>(null);
   const interiorEditHit = useRef<string | null>(null);
+  const interiorEditPoint = useRef<{ readonly x: number; readonly y: number } | null>(null);
   const interiorTextRef = useRef<InteriorTextEdit | null>(null);
   const interiorMoveDrag = useRef<{
     pointerId: number;
@@ -261,7 +262,13 @@ export function useInteriorSession({
     };
     interiorTextRef.current = next;
     setInteriorText(next);
-    channel.editText(requestId, { on: true, id: hit.id });
+    const point = interiorEditPoint.current;
+    interiorEditPoint.current = null;
+    channel.editText(requestId, {
+      on: true,
+      id: hit.id,
+      ...(point === null ? {} : { x: point.x, y: point.y }),
+    });
     channel.focus();
   }, []);
   const onInteriorReply = useCallback(
@@ -366,6 +373,12 @@ export function useInteriorSession({
       }
       if (reply.kind === "error") {
         take(reply.requestId);
+        const pendingText = interiorTextRef.current;
+        if (pendingText !== null && pendingText.requestId === reply.requestId) {
+          interiorTextRef.current = null;
+          setInteriorText(null);
+          setInteriorEditNotice("That element cannot be edited as text.");
+        }
         const wasInsert = interiorInsertIdRef.current === reply.requestId;
         if (wasInsert) {
           interiorInsertIdRef.current = null;
@@ -476,6 +489,7 @@ export function useInteriorSession({
     interiorHoverAt,
     interiorPressPoint,
     interiorEditHit,
+    interiorEditPoint,
     interiorTextRef,
     interiorMoveDrag,
     interiorMoveDragged,
