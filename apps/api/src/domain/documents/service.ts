@@ -26,13 +26,12 @@ import {
   documentBlocks as documentBlocksFromText,
   documentOperationEdits,
   indexBlocks,
-  type BlockKind,
   type DocumentOperation,
   type NearestBlock,
   type OperationRefusal,
   type ResolvedBlockEdit,
 } from "@artiflow/domain/document-operations";
-import { reconcileBlocks, type BlockHints, type StableBlock } from "@artiflow/domain/document-blocks";
+import { PENDING_KIND, reconcileBlocks, type BlockHints, type IndexedBlockKind, type StableBlock } from "@artiflow/domain/document-blocks";
 import {
   canonicalScene,
   readScene,
@@ -144,15 +143,20 @@ export type CommitSnapshotOutcome = {
 export type BlockRecord = {
   artifactId: string;
   blockId: string;
-  kind: BlockKind;
+  kind: IndexedBlockKind;
   ordinal: number;
   line: number;
   endLine: number;
   hash: string;
   seq: number;
   rev: number;
+  meta?: BlockMeta | null;
   deletedAt: Date | null;
 };
+
+export type BlockMeta = { intent: string };
+
+export type DocumentNotice = { code: string; ids?: string[] };
 
 export type InsertBlocksInput = {
   artifactId: string;
@@ -214,6 +218,7 @@ export type AppliedOperations = {
   violations: SceneViolation[];
   blocks: ChangedBlock[];
   deletedBlocks: string[];
+  notices: DocumentNotice[];
 };
 export type PublishState = "published" | "pending" | "failed";
 
@@ -562,11 +567,12 @@ const replayOf = (record: OperationRecord): AppliedOperations => ({
   violations: [],
   blocks: [],
   deletedBlocks: [],
+  notices: [],
 });
 
 type BlockAnchor = { blockId: string; start: number; end: number; hash: string; rev: number };
 export type ChangedBlock = { id: string; line: number; endLine: number; hash: string; rev: number };
-type BlockIndexResult = { rows: BlockRecord[]; changed: ChangedBlock[]; deleted: string[] };
+type BlockIndexResult = { rows: BlockRecord[]; changed: ChangedBlock[]; deleted: string[]; notices: DocumentNotice[] };
 type ResolvedDocumentBatch = { ops: DocumentOperation[]; hints: BlockHints };
 
 const BLOCK_OPERATIONS = ["replace_block", "insert_blocks", "delete_block", "move_block"] as const;
@@ -928,6 +934,7 @@ async function blockIndexFor(input: {
 }): Promise<BlockIndexResult> {
   const ledger = (await input.store.readBlocks?.(input.artifactId)) ?? [];
   const previous = previousIndex(ledger, input.previousText);
+  const pendingBefore = ledger.filter((row) => row.deletedAt === null && row.kind === PENDING_KIND).map((row) => row.blockId);
   const reconciled = reconcileBlocks(previous, documentBlocksFromText(input.nextText), input.hints);
   const known = new Map(ledger.filter((row) => row.deletedAt === null).map((row) => [row.blockId, row] as const));
   const preserved = new Map(previous.map((block) => [block.id, block] as const));
@@ -944,6 +951,7 @@ async function blockIndexFor(input: {
       hash: block.hash,
       seq: unchanged ? row.seq : input.seq,
       rev: unchanged ? row.rev : input.rev,
+      meta: block.intent === undefined ? null : { intent: block.intent },
       deletedAt: null,
     };
   });
@@ -964,10 +972,17 @@ async function blockIndexFor(input: {
       hash: block.hash,
       seq: input.seq,
       rev: input.rev,
+      meta: block.intent === undefined ? null : { intent: block.intent },
       deletedAt: input.now,
     });
   }
-  return { rows: [...live, ...gone], changed, deleted: gone.map((row) => row.blockId) };
+  const ended = pendingBefore.filter((id) => live.find((row) => row.blockId === id)?.kind !== PENDING_KIND);
+  return {
+    rows: [...live, ...gone],
+    changed,
+    deleted: gone.map((row) => row.blockId),
+    notices: ended.length === 0 ? [] : [{ code: "pending_ended", ids: ended }],
+  };
 }
 
 export type EnsureBlocksInput = { store: DocumentStore; artifactId: string };
@@ -993,6 +1008,7 @@ function freshBlockRows(input: { artifactId: string; text: string; seq: number; 
     hash: block.hash,
     seq: input.seq,
     rev: input.rev,
+    meta: block.intent === undefined ? null : { intent: block.intent },
     deletedAt: null,
   }));
 }
@@ -1092,7 +1108,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
   const nextText = applied.ok && !isSceneContent(applied.content) && draft.scene === null ? applied.content.text : null;
   const index: BlockIndexResult =
     nextText === null
-      ? { rows: [], changed: [], deleted: [] }
+      ? { rows: [], changed: [], deleted: [], notices: [] }
       : await blockIndexFor({
           store,
           artifactId,
@@ -1132,6 +1148,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     violations: applied.violations,
     blocks: index.changed,
     deletedBlocks: index.deleted,
+    notices: index.notices,
   });
 }
 
@@ -1577,12 +1594,18 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           hash: documentBlockRows.hash,
           seq: documentBlockRows.seq,
           rev: documentBlockRows.rev,
+          meta: documentBlockRows.meta,
           deletedAt: documentBlockRows.deletedAt,
         })
         .from(documentBlockRows)
         .where(eq(documentBlockRows.artifactId, artifactId))
         .orderBy(documentBlockRows.ordinal, documentBlockRows.blockId);
-      return rows.map((row) => ({ artifactId, ...row, kind: row.kind as BlockKind }));
+      return rows.map((row) => ({
+        artifactId,
+        ...row,
+        kind: row.kind as IndexedBlockKind,
+        meta: (row.meta ?? null) as BlockMeta | null,
+      }));
     },
     insertBlocks: ({ artifactId, blocks, expectedSeq }) =>
       db.transaction(async (tx) => {
@@ -1617,6 +1640,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
               hash: block.hash,
               seq: block.seq,
               rev: block.rev,
+              meta: block.meta ?? null,
               deletedAt: block.deletedAt,
             })),
           )
@@ -1745,6 +1769,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
               hash: block.hash,
               seq: block.seq,
               rev: block.rev,
+              meta: block.meta ?? null,
               deletedAt: block.deletedAt,
             })),
           );

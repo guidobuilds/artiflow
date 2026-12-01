@@ -298,7 +298,7 @@ test("applyOperations appends exactly one operation row and advances the draft w
   });
   assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
   if (!applied.ok) return;
-  const { blocks, deletedBlocks, ...fixed } = applied.value;
+  const { blocks, deletedBlocks, notices, ...fixed } = applied.value;
   assert.deepEqual(fixed, {
     artifactId: "a1",
     seq: 1,
@@ -307,6 +307,7 @@ test("applyOperations appends exactly one operation row and advances the draft w
     boxes: [],
     violations: [],
   });
+  assert.deepEqual(notices, [], "appending a block ends no pending block");
   assert.equal(blocks.length >= 1, true, "the appended block is reported as minted");
   for (const block of blocks) {
     assert.match(block.id, /^b_[0-9a-f]{8}$/, "every reported block carries a minted id");
@@ -549,6 +550,7 @@ test("replaying the same idempotencyKey applies once and appends one row", async
     violations: [],
     blocks: [],
     deletedBlocks: [],
+    notices: [],
   });
   assert.equal(seeded.operations.length, 1, "the replay adds no row");
   assert.equal(textOf(seeded), "# Once", "the text is applied exactly once");
@@ -1214,6 +1216,7 @@ test("one canvas batch appends one operation row and returns the touched boxes a
     violations: [],
     blocks: [],
     deletedBlocks: [],
+    notices: [],
   });
   assert.equal(seeded.operations.length, 1, "one row per accepted write");
   assert.deepEqual(seeded.operations[0]?.ops, [...ops], "the typed operations are stored as sent");
@@ -1289,6 +1292,7 @@ test("a canvas idempotency replay applies once and appends one row", async () =>
     violations: [],
     blocks: [],
     deletedBlocks: [],
+    notices: [],
   });
   assert.equal(seeded.operations.length, 1, "the replay adds no row");
   assert.deepEqual(

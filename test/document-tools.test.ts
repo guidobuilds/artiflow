@@ -7,6 +7,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { ARTIFACT_TOOL_NAMES, DOCUMENT_TOOL_NAMES } from "@artiflow/contracts/artifacts";
 import { acceptsTextOperations } from "@artiflow/domain/kinds";
+import { PENDING_MARKER } from "@artiflow/domain/document-blocks";
 import type {
   McpBackend,
   McpDocumentApplied,
@@ -309,6 +310,7 @@ function fakeWorkspace() {
           hash: row.hash,
           seq: row.seq,
           rev: row.rev,
+          intent: row.meta?.intent ?? null,
           deleted: row.deletedAt !== null,
         })),
       };
@@ -353,6 +355,7 @@ function fakeWorkspace() {
           publishFailure: applied.value.publishFailure,
           blocks: applied.value.blocks,
           deletedBlocks: applied.value.deletedBlocks,
+          notices: applied.value.notices,
         },
       };
     },
@@ -438,13 +441,17 @@ test("document_create creates a document inside the product with no upload step"
   const created = ok(await callTool("document_create", { title: "Notes" }));
   assert.deepEqual(Object.keys(created).sort(), [
     "artifactId",
+    "notices",
     "observedSizeBytes",
+    "pending",
     "revisionId",
     "revisionNumber",
     "seq",
     "sha256",
     "sizeBytes",
   ]);
+  assert.deepEqual(created.pending, [], "a create without an outline has no pending block");
+  assert.deepEqual(created.notices, [], "and nothing to notice");
   assert.equal(created.seq, 0);
   assert.equal(created.revisionNumber, 1);
   assert.equal("createUpload" in workspace.backend, false, "the created document needs no staging upload");
@@ -478,7 +485,8 @@ test("one replace_text on a twenty-thousand-word document appends one operation 
       ops: [{ op: "replace_text", find: "w1-1 ", replace: "w1-1 edited " }],
     }),
   );
-  const { blocks, deletedBlocks, ...fixed } = applied;
+  const { blocks, deletedBlocks, notices, ...fixed } = applied;
+  assert.deepEqual(notices, [], "a text edit ends no pending block");
   assert.deepEqual(fixed, {
     artifactId: created.artifactId,
     baseSeq: 0,
@@ -627,13 +635,20 @@ test("the six previously registered document tools keep the answers they already
   const created = ok(await callTool("document_create", { title: "Notes", text: "# Title\n\nparagraph\n" }));
   assert.deepEqual(shape(created), [
     "artifactId",
+    "notices",
     "observedSizeBytes",
+    "pending",
     "revisionId",
     "revisionNumber",
     "seq",
     "sha256",
     "sizeBytes",
   ]);
+  assert.deepEqual(
+    [created.pending, created.notices],
+    [[], []],
+    "a create with text and no outline reports no skeleton and nothing to notice",
+  );
   const projection = ["artifactId", "blockCount", "blocks", "kind", "lineCount", "seq"];
   assert.deepEqual(shape(ok(await callTool("document_outline", { artifactId: created.artifactId }))), projection);
   assert.deepEqual(shape(ok(await callTool("document_read", { artifactId: created.artifactId }))), projection);
@@ -669,6 +684,7 @@ test("the six previously registered document tools keep the answers they already
       "baseSeq",
       "blocks",
       "deletedBlocks",
+      "notices",
       "publish",
       "publishFailure",
       "published",
@@ -1330,4 +1346,151 @@ test("the document tools answer in JSON only: no UI binding, no HTML and no URLs
     assert.equal(serialized.includes("<"), false, "no HTML reaches the wire");
     assert.equal(/https?:\/\//.test(serialized), false, "no URL reaches the wire");
   }
+});
+
+const skeletonOf = (title: string, intents: readonly string[]): string =>
+  [`# ${title}`, ...intents.map((intent) => `${PENDING_MARKER} ${intent}`)].join("\n\n") + "\n";
+
+test("a document is born as a skeleton of pending sections that later become content", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const intents = ["Context", "Decision", "Follow-up"];
+  const created = ok(
+    await callTool("document_create", { title: "RFC", outline: intents.map((intent) => ({ intent })) }),
+  );
+  const artifactId = String(created.artifactId);
+  assert.equal(textOf(workspace, artifactId), skeletonOf("RFC", intents), "the title plus one pending block per intent");
+  const pending = created.pending as ToolPayload[];
+  assert.deepEqual(
+    pending.map((entry) => entry.intent),
+    intents,
+    "the creation reports each section with its intent",
+  );
+  for (const entry of pending) assert.match(String(entry.id), /^b_[0-9a-f]{8}$/);
+  assert.equal(new Set(pending.map((entry) => entry.id)).size, 3, "every section has its own id");
+  assert.deepEqual(created.notices, [], "a creation has nothing to notice");
+
+  const outlined = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  assert.deepEqual(
+    outlined.map((block) => [block.kind, block.intent]),
+    [
+      ["heading", undefined],
+      ["pending", "Context"],
+      ["pending", "Decision"],
+      ["pending", "Follow-up"],
+    ],
+    "the index holds the skeleton blocks with their kind and intent",
+  );
+  assert.deepEqual(
+    outlined.slice(1).map((block) => block.id),
+    pending.map((entry) => entry.id),
+    "the ids the creation reported are the indexed ids",
+  );
+
+  const read = ok(
+    await callTool("document_read", { artifactId, blockIds: pending.map((entry) => entry.id) }),
+  );
+  assert.deepEqual(
+    (read.blocks as ToolPayload[]).map((block) => block.intent),
+    intents,
+    "reading a pending block by id answers its intent",
+  );
+  const queried = ok(await callTool("document_query", { artifactId, kind: "pending" }));
+  assert.equal(queried.matchCount, 3, "pending is queryable by kind");
+
+  const heading = outlined[0] as ToolPayload;
+  const edited = ok(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "retitle",
+      ops: [{ op: "replace_block", blockId: heading.id, markdown: "# RFC v2" }],
+    }),
+  );
+  assert.deepEqual(edited.notices, [], "editing a filled block ends no pending block");
+  const after = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  assert.deepEqual(
+    after.slice(1).map((block) => [block.id, block.intent]),
+    pending.map((entry) => [entry.id, entry.intent]),
+    "editing another block keeps every pending id stable",
+  );
+});
+
+test("replacing or deleting a pending block ends it and says so in the notices", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(
+    await callTool("document_create", { title: "Spec", outline: [{ intent: "Scope" }, { intent: "Plan" }] }),
+  );
+  const artifactId = String(created.artifactId);
+  const pending = created.pending as ToolPayload[];
+  const scope = pending[0] as ToolPayload;
+  const plan = pending[1] as ToolPayload;
+  const filled = ok(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "fill-scope",
+      ops: [{ op: "replace_block", blockId: scope.id, markdown: "## Scope\n\nWhat this covers." }],
+    }),
+  );
+  assert.deepEqual(filled.notices, [{ code: "pending_ended", ids: [scope.id] }], "the ended block is named");
+  const rewritten = filled.blocks as ToolPayload[];
+  assert.deepEqual(
+    [rewritten.length, rewritten[0]?.id, rewritten[1]?.line],
+    [2, scope.id, 5],
+    "replace_block keeps the id it rewrote and mints the block its new content adds",
+  );
+  assert.equal(
+    textOf(workspace, artifactId),
+    `# Spec\n\n## Scope\n\nWhat this covers.\n\n${PENDING_MARKER} Plan\n`,
+    "the skeleton block became its content in place",
+  );
+  const outlined = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  const filledBlock = outlined.find((block) => block.id === scope.id) as ToolPayload;
+  assert.equal(filledBlock.kind, "heading", "the filled block is no longer pending");
+  assert.equal("intent" in filledBlock, false, "and carries no intent");
+  const stillPending = outlined.find((block) => block.id === plan.id) as ToolPayload;
+  assert.deepEqual([stillPending.kind, stillPending.intent], ["pending", "Plan"], "the other section still waits");
+
+  const dropped = ok(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: 1,
+      idempotencyKey: "drop-plan",
+      ops: [{ op: "delete_block", blockId: plan.id }],
+    }),
+  );
+  assert.deepEqual(dropped.notices, [{ code: "pending_ended", ids: [plan.id] }], "a deleted pending block also ends");
+  assert.equal(textOf(workspace, artifactId), "# Spec\n\n## Scope\n\nWhat this covers.\n");
+});
+
+test("an invalid outline refuses with validation and creates nothing", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const blank = refused(
+    await callTool("document_create", { title: "Spec", outline: [{ intent: "   " }] }),
+    "validation",
+  );
+  assert.equal(blank.message, "outline_intent_out_of_range", "an empty intent names its range");
+  const crowded = refused(
+    await callTool("document_create", {
+      title: "Spec",
+      outline: Array.from({ length: 21 }, (_, index) => ({ intent: `Section ${index + 1}` })),
+    }),
+    "validation",
+  );
+  assert.equal(crowded.message, "outline_exceeds_the_section_cap", "more than twenty sections is refused");
+  const split = refused(
+    await callTool("document_create", { title: "Spec", outline: [{ intent: "two\nlines" }] }),
+    "validation",
+  );
+  assert.equal(split.message, "outline_intent_is_one_line", "a section intent is a single line");
+  const both = refused(
+    await callTool("document_create", { title: "Spec", text: "# Spec\n", outline: [{ intent: "Scope" }] }),
+    "validation",
+  );
+  assert.equal(both.message, "outline_and_text_are_exclusive", "text and outline never fight over the first draft");
+  assert.equal(workspace.artifacts.size, 0, "a refused outline creates no artifact");
+  assert.equal(workspace.drafts.size, 0, "and no draft");
 });

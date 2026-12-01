@@ -232,6 +232,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
           hash: row.hash,
           seq: row.seq,
           rev: row.rev,
+          intent: row.meta?.intent ?? null,
           deleted: row.deletedAt !== null,
         })),
       };
@@ -275,6 +276,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
           publishFailure: applied.value.publishFailure,
           blocks: applied.value.blocks,
           deletedBlocks: applied.value.deletedBlocks,
+          notices: applied.value.notices,
         },
       };
     },

@@ -12,6 +12,7 @@ import {
   type DocumentBlock,
   type DocumentOperation,
 } from "@artiflow/domain/document-operations";
+import { PENDING_KIND, PENDING_MARKER } from "@artiflow/domain/document-blocks";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { ARTIFACT_LINK_MAX_LENGTH, artifactLinkHref, parseArtifactLink } from "@artiflow/domain/artifact-link";
 import { sceneLinkGap } from "@artiflow/domain/scene-link";
@@ -74,6 +75,8 @@ import {
   MAX_DOCUMENT_READ_LINES,
   MAX_MCP_ASSET_BASE64_CHARS,
   MAX_MCP_ASSET_BYTES,
+  MAX_OUTLINE_INTENT_CHARS,
+  MAX_OUTLINE_ITEMS,
   MAX_SCENE_READ_BYTES,
   MAX_SCENE_READ_NODES,
   digestOf,
@@ -781,8 +784,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     };
     const stableEntry = ({ block, row }: IndexedBlock): Record<string, unknown> => ({
       id: row.blockId,
-      kind: block.kind,
+      kind: row.kind,
       line: block.line,
+      ...(row.intent === null ? {} : { intent: row.intent }),
     });
     const projectionEntry = ({ block, row }: IndexedBlock): Record<string, unknown> => ({
       ...stableEntry({ block, row }),
@@ -862,11 +866,12 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_create",
       {
         title: "Create a markdown document",
-        description: `Create a markdown document inside the product in one call: no upload, no chunking, no file on disk. kind defaults to "markdown" and must name a kind whose agent write mode is text operations, so a kind edited as a whole document refuses with wrong_kind and belongs on artifact_write. When text is omitted the document starts as "# <title>" so the published title keeps matching the request. Returns the artifact identity shape artifact_write returns plus seq, the sequence document_apply accepts as baseSeq.`,
+        description: `Create a markdown document inside the product in one call: no upload, no chunking, no file on disk. kind defaults to "markdown" and must name a kind whose agent write mode is text operations, so a kind edited as a whole document refuses with wrong_kind and belongs on artifact_write. When text is omitted the document starts as "# <title>" so the published title keeps matching the request. outline is the alternative to text for a document that is born as a skeleton: up to ${MAX_OUTLINE_ITEMS} sections of 1-${MAX_OUTLINE_INTENT_CHARS} characters, one line each, written as a "# <title>" heading plus one "${PENDING_MARKER} <intent>" block per section, separated by blank lines. Those blocks are indexed with kind pending and meta intent, so document_outline and document_read report their intent and a replace_block on that id turns the skeleton into content, answering a pending_ended notice. text and outline are exclusive. Returns the artifact identity shape artifact_write returns plus seq, the sequence document_apply accepts as baseSeq, pending: the created skeleton blocks with their stable id and intent, and notices, always empty for a creation.`,
         inputSchema: {
           title: z.string().min(1).max(200),
           kind: z.enum(ARTIFACT_KINDS).optional(),
           text: z.string().optional(),
+          outline: z.array(z.object({ intent: z.string() })).optional(),
         },
         outputSchema: {
           artifactId: z.string(),
@@ -876,6 +881,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           observedSizeBytes: z.number().int(),
           sha256: z.string().regex(HEX_SHA256),
           seq: z.number().int(),
+          pending: z.array(z.object({ id: z.string(), intent: z.string() })),
+          notices: z.array(z.object({ code: z.string(), ids: z.array(z.string()).optional() })),
         },
       },
       async (input) => {
@@ -887,8 +894,34 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             kind,
             acceptedKinds: ARTIFACT_KINDS.filter((candidate) => acceptsTextOperations(candidate)),
           });
-        if (input.text !== undefined) {
-          const bytes = new TextEncoder().encode(input.text);
+        if (input.text !== undefined && input.outline !== undefined)
+          return refusal("validation", "outline_and_text_are_exclusive", { outlineItems: input.outline.length });
+        const intents: string[] = [];
+        for (const [index, entry] of (input.outline ?? []).entries()) {
+          const intent = entry.intent.trim();
+          if (intent.length === 0 || intent.length > MAX_OUTLINE_INTENT_CHARS)
+            return refusal("validation", "outline_intent_out_of_range", {
+              index,
+              minChars: 1,
+              maxChars: MAX_OUTLINE_INTENT_CHARS,
+              observedChars: intent.length,
+            });
+          if (/[\r\n]/.test(entry.intent)) return refusal("validation", "outline_intent_is_one_line", { index });
+          intents.push(intent);
+        }
+        if (input.outline !== undefined && intents.length === 0)
+          return refusal("validation", "outline_is_empty", { minItems: 1, maxItems: MAX_OUTLINE_ITEMS });
+        if (intents.length > MAX_OUTLINE_ITEMS)
+          return refusal("validation", "outline_exceeds_the_section_cap", {
+            maxItems: MAX_OUTLINE_ITEMS,
+            requestedItems: intents.length,
+          });
+        const initialText =
+          input.outline === undefined
+            ? input.text
+            : [`# ${input.title}`, ...intents.map((intent) => `${PENDING_MARKER} ${intent}`)].join("\n\n") + "\n";
+        if (initialText !== undefined) {
+          const bytes = new TextEncoder().encode(initialText);
           if (bytes.length > MAX_CHUNK_BYTES)
             return refusal(
               "too_large",
@@ -900,13 +933,19 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           ownerId: access.userId,
           title: input.title,
           kind,
-          text: input.text,
+          text: initialText,
         });
         if (!created.ok) return documentFailure(created);
-        return {
-          content: [{ type: "text", text: JSON.stringify(created.value) }],
-          structuredContent: created.value,
-        };
+        const value: Record<string, unknown> = { ...created.value, pending: [], notices: [] };
+        if (input.outline !== undefined) {
+          const indexed = await backend.documentBlocks(access.userId, created.value.artifactId);
+          if (!indexed.ok) return documentFailure(indexed, created.value.artifactId);
+          value.pending = [...indexed.value]
+            .filter((row) => !row.deleted && row.kind === PENDING_KIND)
+            .sort((left, right) => left.ordinal - right.ordinal)
+            .map((row) => ({ id: row.blockId, intent: row.intent ?? "" }));
+        }
+        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
       },
     );
     server.registerTool(
@@ -914,7 +953,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Outline a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Return the block index of one owned markdown document's current draft: one entry per heading, paragraph, list item, code fence or table with its stable id, kind, line, endLine, hash and rev, plus level for headings. Never the text, so a large document costs one line per block. Requires ${readScope}. The ids are what document_read and document_query accept, and they survive an edit to another block; document_diff answers its own computed ids for each sequence. seq is the draft sequence document_apply accepts as baseSeq. A draft that has no block index yet gets one on this call; an index that disagrees with the text refuses with block_index_out_of_sync and both counts instead of answering ids nobody can resolve.`,
+        description: `Return the block index of one owned markdown document's current draft: one entry per heading, paragraph, list item, code fence, table or pending skeleton with its stable id, kind, line, endLine, hash and rev, plus level for headings and intent for a pending block. Never the text, so a large document costs one line per block. Requires ${readScope}. The ids are what document_read and document_query accept, and they survive an edit to another block; document_diff answers its own computed ids for each sequence. seq is the draft sequence document_apply accepts as baseSeq. A draft that has no block index yet gets one on this call; an index that disagrees with the text refuses with block_index_out_of_sync and both counts instead of answering ids nobody can resolve.`,
         inputSchema: { artifactId: documentIdSchema },
       },
       async ({ artifactId }) => {
@@ -939,7 +978,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read a window of a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Read a bounded window of one owned markdown document. With no arguments it answers the outline projection (one entry per block, never the text). blockIds reads at most ${MAX_DOCUMENT_READ_BLOCKS} complete blocks by stable id; from/to reads at most ${MAX_DOCUMENT_READ_LINES} numbered lines, clamped to the document. Both are capped at ${MAX_DOCUMENT_READ_BYTES} bytes, and neither may be combined with the other. Requires ${readScope}; ids come from document_outline or document_query and an id the draft no longer holds answers unknown_block with the nearest live blocks.`,
+        description: `Read a bounded window of one owned markdown document. With no arguments it answers the outline projection (one entry per block, never the text), which carries intent for a pending skeleton block. blockIds reads at most ${MAX_DOCUMENT_READ_BLOCKS} complete blocks by stable id; from/to reads at most ${MAX_DOCUMENT_READ_LINES} numbered lines, clamped to the document. Both are capped at ${MAX_DOCUMENT_READ_BYTES} bytes, and neither may be combined with the other. Requires ${readScope}; ids come from document_outline or document_query and an id the draft no longer holds answers unknown_block with the nearest live blocks.`,
         inputSchema: {
           artifactId: documentIdSchema,
           blockIds: z.array(z.string().min(1)).min(1).max(MAX_DOCUMENT_READ_BLOCKS).optional(),
@@ -1026,7 +1065,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         inputSchema: {
           artifactId: documentIdSchema,
           text: z.string().min(1).optional(),
-          kind: z.enum(BLOCK_KINDS).optional(),
+          kind: z.enum([...BLOCK_KINDS, PENDING_KIND]).optional(),
           limit: z.number().int().min(1).max(MAX_DOCUMENT_QUERY_RESULTS).optional(),
         },
       },
@@ -1041,7 +1080,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if ("content" in aligned) return aligned;
         const needle = text?.toLowerCase();
         const matches = aligned.pairs
-          .filter(({ block }) => kind === undefined || block.kind === kind)
+          .filter(({ row }) => kind === undefined || row.kind === kind)
           .filter(({ block }) => needle === undefined || block.content.toLowerCase().includes(needle))
           .map(stableEntry);
         const bounded = matches.slice(0, limit ?? MAX_DOCUMENT_QUERY_RESULTS);
@@ -1099,7 +1138,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_apply",
       {
         title: "Apply operations to a markdown document",
-        description: `Apply a batch of typed operations to one owned markdown document in one atomic call, instead of resending the document. Requires ${scope}. baseSeq is the sequence you read; a stale one refuses with concurrent_edit and the current sequence, and nothing is written, except for a fully guarded batch: when every operation is a block operation carrying ifHash, the guards alone decide and the batch applies on the current text even though baseSeq advanced, so two agents editing different blocks of one document never collide. idempotencyKey names the operation: the same key with the same batch replays the stored outcome without applying it twice, and reusing it with a different batch refuses with request_payload_mismatch and writes nothing. Operations: replace_text (find/replace, optional all and expectedOccurrences), insert_text (at an optional 1-indexed line/column), delete_range (start/end, end exclusive), append_blocks (with an optional blockId to insert after that block) and replace_document. Four more address one block by the stable id document_read, document_outline and document_diff report and never by line: replace_block (blockId, markdown, optional ifHash and ifRev) keeps the block id and replaces its whole text, insert_blocks (exactly one of beforeBlockId or afterBlockId, markdown) inserts new blocks beside it, delete_block (blockId, optional ifHash and ifRev) removes it, and move_block (blockId plus exactly one of beforeBlockId or afterBlockId) moves it and keeps its id. ifHash and ifRev guard one block: a guard that no longer matches the live block refuses the whole batch with stale_block, the opIndex, blockId, currentHash and currentRev and writes nothing. A blockId that is not one live block refuses with unknown_block, the opIndex and up to three nearest live blocks with their line, hash and rev. Block ids name blocks that exist before the batch, resolved against it in order: an id minted by an earlier operation of the same batch is not addressable, and replace_document discards the block ids of the text it replaces. Inserted blocks are written as given; markdown of the inserted text is trimmed of surrounding blank lines and ends with a newline. A batch is all-or-nothing: a failing operation refuses with invalid_operation, its opIndex, the named reason and the unchanged document. The reply carries the new sequence and how many operations this call applied, plus blocks: one entry per block whose hash this batch changed or minted, with its id, line, endLine, hash and rev, and deletedBlocks: the ids this batch retired. A batch that changes no block answers two empty arrays. The accepted batch also snapshots the document when 100 operations or ten minutes are due. The reply separates the two steps: seq is the sequence this batch was stored at, publishedSeq is the last published one, and publish is "published" when this call froze a snapshot, "pending" while one is not due yet, and "failed" when the draft was stored but the snapshot could not be written, with publishFailure naming the cause; revisionId names the revision the viewer shows.`,
+        description: `Apply a batch of typed operations to one owned markdown document in one atomic call, instead of resending the document. Requires ${scope}. baseSeq is the sequence you read; a stale one refuses with concurrent_edit and the current sequence, and nothing is written, except for a fully guarded batch: when every operation is a block operation carrying ifHash, the guards alone decide and the batch applies on the current text even though baseSeq advanced, so two agents editing different blocks of one document never collide. idempotencyKey names the operation: the same key with the same batch replays the stored outcome without applying it twice, and reusing it with a different batch refuses with request_payload_mismatch and writes nothing. Operations: replace_text (find/replace, optional all and expectedOccurrences), insert_text (at an optional 1-indexed line/column), delete_range (start/end, end exclusive), append_blocks (with an optional blockId to insert after that block) and replace_document. Four more address one block by the stable id document_read, document_outline and document_diff report and never by line: replace_block (blockId, markdown, optional ifHash and ifRev) keeps the block id and replaces its whole text, insert_blocks (exactly one of beforeBlockId or afterBlockId, markdown) inserts new blocks beside it, delete_block (blockId, optional ifHash and ifRev) removes it, and move_block (blockId plus exactly one of beforeBlockId or afterBlockId) moves it and keeps its id. ifHash and ifRev guard one block: a guard that no longer matches the live block refuses the whole batch with stale_block, the opIndex, blockId, currentHash and currentRev and writes nothing. A blockId that is not one live block refuses with unknown_block, the opIndex and up to three nearest live blocks with their line, hash and rev. Block ids name blocks that exist before the batch, resolved against it in order: an id minted by an earlier operation of the same batch is not addressable, and replace_document discards the block ids of the text it replaces. Inserted blocks are written as given; markdown of the inserted text is trimmed of surrounding blank lines and ends with a newline. A batch is all-or-nothing: a failing operation refuses with invalid_operation, its opIndex, the named reason and the unchanged document. The reply carries the new sequence and how many operations this call applied, plus blocks: one entry per block whose hash this batch changed or minted, with its id, line, endLine, hash and rev, and deletedBlocks: the ids this batch retired. A batch that changes no block answers two empty arrays. notices carries pending_ended with the ids of the skeleton blocks this batch replaced or deleted, and stays empty when the batch touched no pending block. The accepted batch also snapshots the document when 100 operations or ten minutes are due. The reply separates the two steps: seq is the sequence this batch was stored at, publishedSeq is the last published one, and publish is "published" when this call froze a snapshot, "pending" while one is not due yet, and "failed" when the draft was stored but the snapshot could not be written, with publishFailure naming the cause; revisionId names the revision the viewer shows.`,
         inputSchema: {
           artifactId: documentIdSchema,
           baseSeq: z.number().int().min(0),
@@ -1127,6 +1166,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             }),
           ),
           deletedBlocks: z.array(z.string()),
+          notices: z.array(z.object({ code: z.string(), ids: z.array(z.string()).optional() })),
         },
       },
       async (input) => {
@@ -1155,6 +1195,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           publishFailure: applied.value.publishFailure,
           blocks: applied.value.blocks,
           deletedBlocks: applied.value.deletedBlocks,
+          notices: applied.value.notices,
         };
         return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
       },

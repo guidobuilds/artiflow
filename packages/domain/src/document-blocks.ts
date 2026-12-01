@@ -2,14 +2,17 @@ import { randomBytes } from "node:crypto";
 
 import { contentHash, type BlockKind, type DocumentBlock } from "./document-operations.ts";
 
+export type IndexedBlockKind = BlockKind | typeof PENDING_KIND;
+
 export type StableBlock = {
   id: string;
-  kind: BlockKind;
+  kind: IndexedBlockKind;
   ordinal: number;
   line: number;
   endLine: number;
   hash: string;
   content: string;
+  intent?: string;
 };
 
 export type BlockReconciliation = {
@@ -22,6 +25,9 @@ export type BlockHints = {
   keepAtLine: ReadonlyMap<string, number>;
   removed: ReadonlySet<string>;
 };
+
+export const PENDING_KIND = "pending";
+export const PENDING_MARKER = "> [!pending]";
 
 const NEAR_LINE_DISTANCE = 2;
 const MINIMUM_SIMILARITY = 0.5;
@@ -50,15 +56,33 @@ const mint = (taken: ReadonlySet<string>): string => {
   return candidate;
 };
 
-const stableOf = (id: string, block: DocumentBlock, ordinal: number, hash: string): StableBlock => ({
-  id,
-  kind: block.kind,
-  ordinal,
-  line: block.line,
-  endLine: block.endLine,
-  hash,
-  content: block.content,
-});
+const QUOTE_LINE = /^\s*>\s?/;
+
+export function pendingIntent(content: string): string | undefined {
+  const [head = "", ...rest] = content.split("\n");
+  const opening = head.trimStart();
+  if (!opening.startsWith(PENDING_MARKER)) return undefined;
+  const parts = [opening.slice(PENDING_MARKER.length).trim()];
+  for (const line of rest) {
+    if (!QUOTE_LINE.test(line)) break;
+    parts.push(line.replace(QUOTE_LINE, "").trim());
+  }
+  return parts.filter((part) => part.length > 0).join(" ");
+}
+
+const stableOf = (id: string, block: DocumentBlock, ordinal: number, hash: string): StableBlock => {
+  const intent = pendingIntent(block.content);
+  return {
+    id,
+    kind: intent === undefined ? block.kind : PENDING_KIND,
+    ordinal,
+    line: block.line,
+    endLine: block.endLine,
+    hash,
+    content: block.content,
+    ...(intent === undefined ? {} : { intent }),
+  };
+};
 
 export function reconcileBlocks(
   previous: readonly StableBlock[],

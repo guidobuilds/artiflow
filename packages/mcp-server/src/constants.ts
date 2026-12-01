@@ -24,6 +24,8 @@ export const MAX_DOCUMENT_READ_BYTES = 65_536;
 export const MAX_DOCUMENT_QUERY_RESULTS = 50;
 export const MAX_DOCUMENT_APPLY_OPS = 50;
 export const MAX_DOCUMENT_DIFF_ENTRIES = 200;
+export const MAX_OUTLINE_ITEMS = 20;
+export const MAX_OUTLINE_INTENT_CHARS = 200;
 
 export { MAX_SCENE_APPLY_OPS, MAX_SCENE_READ_BYTES, MAX_SCENE_READ_NODES } from "./scene-tools.ts";
 

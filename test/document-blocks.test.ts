@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { blockHash, reconcileBlocks } from "@artiflow/domain/document-blocks";
+import { PENDING_KIND, PENDING_MARKER, blockHash, pendingIntent, reconcileBlocks } from "@artiflow/domain/document-blocks";
 import { documentBlocks } from "@artiflow/domain/document-operations";
 
 const index = (text: string) => reconcileBlocks([], documentBlocks(text)).blocks;
@@ -115,4 +115,34 @@ test("minted ids are unique within one call and never collide with a kept id", (
   assert.equal(new Set(after.minted).size, 2, "the two minted ids differ");
   for (const id of after.minted) assert.match(id, MINTED);
   assert.equal(after.minted.includes(before[0]?.id as string), false);
+});
+
+test("pendingIntent reads the intent of a pending skeleton block and nothing else", () => {
+  assert.equal(pendingIntent(`${PENDING_MARKER} Alcance: qué cubre`), "Alcance: qué cubre");
+  assert.equal(pendingIntent(`  ${PENDING_MARKER}   indented marker  `), "indented marker", "leading blanks are tolerated");
+  assert.equal(
+    pendingIntent(`${PENDING_MARKER} first line\n> continued here\n> and here`),
+    "first line continued here and here",
+    "the blockquote continuation belongs to the intent",
+  );
+  assert.equal(pendingIntent(`${PENDING_MARKER} intent\nplain tail`), "intent", "an unquoted line ends the quote");
+  assert.equal(pendingIntent(`${PENDING_MARKER} `), "", "the marker alone is a pending block with an empty intent");
+  assert.equal(pendingIntent("> a plain quote"), undefined, "another blockquote is not pending");
+  assert.equal(pendingIntent("paragraph with > [!pending] inside"), undefined, "the marker must open the block");
+  assert.equal(pendingIntent("`> [!pending] x`"), undefined, "a code fence does not open a pending block");
+});
+
+test("a pending skeleton block is indexed with the pending kind and its intent", () => {
+  const blocks = index(`# Guide\n\n${PENDING_MARKER} purpose\n\nbody`);
+  assert.deepEqual(
+    blocks.map((block) => [block.kind, block.intent]),
+    [
+      ["heading", undefined],
+      [PENDING_KIND, "purpose"],
+      ["paragraph", undefined],
+    ],
+    "only the marker block turns pending",
+  );
+  const pending = blocks[1];
+  assert.equal(pending?.hash, blockHash(pending?.content as string), "its hash covers its content like any other block");
 });

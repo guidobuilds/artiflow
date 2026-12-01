@@ -417,14 +417,15 @@ agent writes as a whole document with `kind_does_not_accept_text_operations`.
 
 ### `document_create` — a document, no upload
 
-| Field   | Type   | Required | Rules                                                   |
-| ------- | ------ | -------- | ------------------------------------------------------- |
-| `title` | string | yes      | 1–200 characters                                        |
-| `kind`  | string | no       | default `"markdown"`; every other kind is refused       |
-| `text`  | string | no       | the initial source; omitted or blank starts `# <title>` |
+| Field     | Type   | Required | Rules                                                       |
+| --------- | ------ | -------- | ----------------------------------------------------------- |
+| `title`   | string | yes      | 1–200 characters                                            |
+| `kind`    | string | no       | default `"markdown"`; every other kind is refused           |
+| `text`    | string | no       | the initial source; omitted or blank starts `# <title>`     |
+| `outline` | array  | no       | 1–20 `{ intent }` sections, 1–200 characters each, one line |
 
 Returns the identity shape `artifact_write` returns plus `seq`, the sequence `document_apply` accepts as
-`baseSeq`:
+`baseSeq`, `pending` and `notices`:
 
 ```json
 {
@@ -434,13 +435,60 @@ Returns the identity shape `artifact_write` returns plus `seq`, the sequence `do
   "sizeBytes": 16,
   "observedSizeBytes": 16,
   "sha256": "af9fb8489b7dd4143a6fa6c831fa868a9244ddfac54274137b455db6a7d4f873",
-  "seq": 1
+  "seq": 1,
+  "pending": [],
+  "notices": []
 }
 ```
 
 `text` over **1,048,576 bytes** is `too_large` with `{ maxBytes, observedBytes }`: create the document and
 append blocks with `document_apply` instead. A refused `kind` answers `wrong_kind` /
 `kind_does_not_accept_text_operations` with the `acceptedKinds` list, which is `["markdown"]`.
+
+`outline` gives the document a shape before it has content: one section per intent, written as the title
+heading plus one pending block per section, separated by blank lines.
+
+```json
+{
+  "title": "Release notes",
+  "outline": [{ "intent": "What shipped" }, { "intent": "Upgrade steps" }, { "intent": "Open issues" }]
+}
+```
+
+```markdown
+# Release notes
+
+> [!pending] What shipped
+
+> [!pending] Upgrade steps
+
+> [!pending] Open issues
+```
+
+Those blocks are indexed with `kind: "pending"` and their `intent`, so `document_outline`,
+`document_query` and `document_read` report each one before it has any prose, and `pending` repeats the
+created sections with the stable id each one already has:
+
+```json
+{
+  "pending": [
+    { "id": "b_4b1f0c9d", "intent": "What shipped" },
+    { "id": "b_9c2e5a70", "intent": "Upgrade steps" },
+    { "id": "b_2f7a4c81", "intent": "Open issues" }
+  ]
+}
+```
+
+Fill a section by replacing that id with its content, which is what `replace_block` is for; the block
+keeps its id and stops being pending, and the batch answers a `pending_ended` notice for it. Until then
+the marker stays in the document text, so an unfinished section is visible to every reader.
+
+An outline is refused rather than trimmed: an empty intent or one over **200 characters** is
+`validation` / `outline_intent_out_of_range` with `{ index, minChars, maxChars, observedChars }`, an
+intent holding a line break is `outline_intent_is_one_line` with `{ index }`, more than **20** sections
+is `outline_exceeds_the_section_cap` with `{ maxItems, requestedItems }`, an empty array is
+`outline_is_empty`, and combining `outline` with `text` is `outline_and_text_are_exclusive`. A refused
+outline creates no document at all.
 
 ### `document_outline` — the block index
 
@@ -469,8 +517,9 @@ Input `{ artifactId }`. Returns one entry per block of the current draft and nev
 }
 ```
 
-`kind` is one of `heading`, `paragraph`, `list-item`, `code-fence`, `table`, and `level` appears on
-headings only. `id` is a **stable block id** — `b_` plus eight hex digits — minted the first time the
+`kind` is one of `heading`, `paragraph`, `list-item`, `code-fence`, `table`, or `pending` for a section
+that still waits for its content; `level` appears on headings only and `intent` only on a pending block,
+which carries the text of its `> [!pending] <intent>` marker. `id` is a **stable block id** — `b_` plus eight hex digits — minted the first time the
 block appears and kept while the block survives, so editing one block never renames another one.
 `hash` is the 16-hex digest of the block's normalised content and `rev` is the sequence that last
 changed it, so an agent can skip a block whose `hash` it already saw. The whole index costs one line per
@@ -513,6 +562,9 @@ text; `from`/`to` returns numbered lines. Asking for both is `validation` /
 }
 ```
 
+A block projection carries `intent` instead of `level` when the block is a pending skeleton, because the
+`> [!pending] <intent>` marker is the block's whole content until someone replaces it.
+
 A line window answers `{ artifactId, kind, seq, lineCount, from, to, lines }`, 1-indexed and clamped
 the same way as `artifact_get_markdown`. Both windows are bounded: at most **20 blocks**, **200 lines**
 and **65,536 bytes**, and a wider request is refused rather than truncated — `too_large`
@@ -546,7 +598,7 @@ is `unknown_block` / `block_not_in_outline` with its `blockId`, `deleted` tellin
 | ------------ | ------- | -------- | ---------------------------------------------- |
 | `artifactId` | string  | yes      | 1–100 characters                               |
 | `text`       | string  | no       | case-insensitive substring of the block's text |
-| `kind`       | string  | no       | one of the five block kinds                    |
+| `kind`       | string  | no       | one of the five block kinds, or `pending`      |
 | `limit`      | integer | no       | 1–50, default 50                               |
 
 With neither `text` nor `kind` it answers `validation` / `query_needs_text_or_kind`: a query has to ask
@@ -566,7 +618,8 @@ something. The reply carries ids and line numbers only, and `truncated` reports 
 ```
 
 Every id it returns is accepted by `document_read`, which is the whole point: query to locate, read to
-fetch.
+fetch. `kind: "pending"` finds the sections of a skeleton that still wait for their content, and their
+matches carry `intent` like the outline does.
 
 ### `document_diff` — what changed between two sequences
 
@@ -691,7 +744,8 @@ without `ifHash`, makes the batch unguarded.
     { "id": "b_1a2b3c4d", "line": 3, "endLine": 4, "hash": "a1b2c3d4e5f60718", "rev": 0 },
     { "id": "b_9f8e7d6c", "line": 8, "endLine": 8, "hash": "0f1e2d3c4b5a6978", "rev": 0 }
   ],
-  "deletedBlocks": ["b_5a6b7c8d"]
+  "deletedBlocks": ["b_5a6b7c8d"],
+  "notices": []
 }
 ```
 
@@ -699,6 +753,17 @@ without `ifHash`, makes the batch unguarded.
 `rev`, so a viewer refreshes block anchors without rereading the document; a block that survived with
 its hash is not listed. `deletedBlocks` lists the ids this batch retired. A batch that changes no block,
 and a replayed `idempotencyKey`, answer two empty arrays.
+
+`notices` reports what the batch ended beyond the block delta. `pending_ended` names, in `ids`, every
+block that was pending before the batch and is not pending after it — a `replace_block` that gave a
+section its content, or a `delete_block` that dropped it:
+
+```json
+{ "notices": [{ "code": "pending_ended", "ids": ["b_9c2e5a70"] }] }
+```
+
+A batch that leaves every pending block pending answers `notices: []`, which is what a text operation and
+a block created by `insert_blocks` always do.
 
 The batch is all-or-nothing against one sequence: operations apply in order to the evolving document and
 the first failure writes nothing.
@@ -1144,6 +1209,7 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | Staging TTL                               | 60 minutes from upload creation                                            |
 | Operations per `artifact_edit_lines` call | 50                                                                         |
 | One `document_create` call                | 1,048,576 decoded bytes                                                    |
+| One `document_create` outline             | 20 sections, each intent 1–200 characters on one line                      |
 | One `document_read` window                | 20 blocks or 200 lines, and 65,536 bytes                                   |
 | One `document_query` reply                | 50 matches                                                                 |
 | Changes per `document_diff` reply         | 200                                                                        |
