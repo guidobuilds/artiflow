@@ -84,6 +84,18 @@ export const interiorCommentPinAtOf = (
   return node === undefined ? null : { x: node.left, y: node.top };
 };
 
+export const interiorSnapshotTrustedOf = ({
+  bridgeReady,
+  writesSettled,
+  pendingOperations,
+  snapshot,
+}: {
+  bridgeReady: boolean;
+  writesSettled: boolean;
+  pendingOperations: number;
+  snapshot: InteriorSnapshot;
+}): boolean => bridgeReady && writesSettled && pendingOperations === 0 && snapshot.root.children.length > 0;
+
 export const interiorCommentResolveOf = ({
   snapshot,
   frameId,
@@ -95,7 +107,8 @@ export const interiorCommentResolveOf = ({
   threads: readonly { id: string; anchor?: unknown; resolvedAt?: string | null }[];
   savedDigest: string | null;
 }): string[] => {
-  const confirmed = snapshot !== null && savedDigest !== null && snapshot.digest === savedDigest;
+  const confirmed =
+    snapshot !== null && savedDigest !== null && snapshot.digest === savedDigest && snapshot.root.children.length > 0;
   return interiorThreadsToResolve({
     snapshot,
     frameId,

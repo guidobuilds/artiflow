@@ -191,7 +191,7 @@ export function interiorThreadsToResolve({
   threads: readonly { id: string; anchor?: unknown }[];
   confirmed: boolean;
 }): string[] {
-  if (!confirmed || snapshot === null || snapshot.truncated) return [];
+  if (!confirmed || snapshot === null || snapshot.truncated || snapshot.root.children.length === 0) return [];
   const resolve: string[] = [];
   for (const thread of threads) {
     const anchor = isInteriorAnchor(thread.anchor) ? thread.anchor : null;

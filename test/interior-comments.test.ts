@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { InteriorPointAnchor } from "@artiflow/domain/comment-anchors";
 import { interiorNodeDigestOf, interiorNodesOf } from "@artiflow/domain/interior-anchors";
 import type { InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
-import { interiorCommentResolveOf } from "../apps/dashboard/src/canvas/interior-comments.ts";
+import { interiorCommentResolveOf, interiorSnapshotTrustedOf } from "../apps/dashboard/src/canvas/interior-comments.ts";
 
 const frameId = "frame-home";
 
@@ -46,7 +46,8 @@ const anchorOn = (target: InteriorNode): InteriorPointAnchor => ({
 });
 
 const thread = (target: InteriorNode) => ({ id: "thread-1", anchor: anchorOn(target) });
-const goneSnapshot = (digest: string, truncated = false): InteriorSnapshot => snapshotOf(node("0"), digest, truncated);
+const goneSnapshot = (digest: string, truncated = false): InteriorSnapshot =>
+  snapshotOf(node("0", {}, [node("0/5", {}, [heading("0/6", "Other copy")])]), digest, truncated);
 
 test("a screen with no saved interior digest yet resolves nothing", () => {
   assert.deepEqual(
@@ -63,16 +64,26 @@ test("a screen with no saved interior digest yet resolves nothing", () => {
 
 test("a pre-load or partial snapshot whose digest does not match the saved one resolves nothing", () => {
   const target = heading("0/1", "Start free");
-  const empty = goneSnapshot("aaaaaaaaaaaaaaaa");
+  const partial = goneSnapshot("aaaaaaaaaaaaaaaa");
   assert.deepEqual(
-    interiorCommentResolveOf({ snapshot: empty, frameId, threads: [thread(target)], savedDigest: "bbbbbbbbbbbbbbbb" }),
+    interiorCommentResolveOf({
+      snapshot: partial,
+      frameId,
+      threads: [thread(target)],
+      savedDigest: "bbbbbbbbbbbbbbbb",
+    }),
     [],
     "a digest that does not belong to the saved artboard never resolves",
   );
   assert.deepEqual(
-    interiorCommentResolveOf({ snapshot: empty, frameId, threads: [thread(target)], savedDigest: "cccccccccccccccc" }),
+    interiorCommentResolveOf({
+      snapshot: partial,
+      frameId,
+      threads: [thread(target)],
+      savedDigest: "cccccccccccccccc",
+    }),
     [],
-    "an empty pre-load tree never borrows another saved digest",
+    "a partial read never borrows another saved digest",
   );
 });
 
@@ -145,5 +156,57 @@ test("only the thread of the element that is gone resolves, and a resolved threa
     }),
     ["thread-gone"],
     "the missing element resolves once and history is not touched",
+  );
+});
+
+test("a ready message that arrives before the view is set still registers the saved digest", () => {
+  const snapshot = snapshotOf(node("0", {}, [heading("0/1", "Start free")]), "aaaaaaaaaaaaaaaa");
+  assert.equal(
+    interiorSnapshotTrustedOf({ bridgeReady: true, writesSettled: true, pendingOperations: 0, snapshot }),
+    true,
+    "the trust decision takes the ready signal, not the view state at the moment of the message",
+  );
+  assert.equal(
+    interiorSnapshotTrustedOf({ bridgeReady: false, writesSettled: true, pendingOperations: 0, snapshot }),
+    false,
+    "without the ready signal the snapshot is not trusted",
+  );
+});
+
+test("an empty tree never registers nor resolves", () => {
+  const empty = snapshotOf(node("0"), "bbbbbbbbbbbbbbbb");
+  assert.equal(
+    interiorSnapshotTrustedOf({ bridgeReady: true, writesSettled: true, pendingOperations: 0, snapshot: empty }),
+    false,
+    "a tree without child elements cannot confirm the saved interior",
+  );
+  assert.deepEqual(
+    interiorCommentResolveOf({
+      snapshot: empty,
+      frameId,
+      threads: [thread(heading("0/1", "Start free"))],
+      savedDigest: empty.digest,
+    }),
+    [],
+    "even with a matching digest, an empty tree resolves nothing",
+  );
+});
+
+test("the normal case resolves the missing thread once and leaves it out once resolved", () => {
+  const target = heading("0/1", "Start free");
+  const gone = goneSnapshot("cccccccccccccccc");
+  const open = [thread(target)];
+  assert.deepEqual(interiorCommentResolveOf({ snapshot: gone, frameId, threads: open, savedDigest: gone.digest }), [
+    "thread-1",
+  ]);
+  assert.deepEqual(
+    interiorCommentResolveOf({
+      snapshot: gone,
+      frameId,
+      threads: [{ ...open[0]!, resolvedAt: "2026-01-01T00:00:00.000Z" }],
+      savedDigest: gone.digest,
+    }),
+    [],
+    "a thread that is already resolved is never resolved again",
   );
 });

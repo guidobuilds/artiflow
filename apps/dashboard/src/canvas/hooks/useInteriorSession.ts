@@ -19,6 +19,7 @@ import {
   type InteriorView,
 } from "../interior-selection.ts";
 import { ARTBOARD_OP_CONTENT_MAX_BYTES, type ArtboardOp } from "@artiflow/domain/artboard-edits";
+import { interiorSnapshotTrustedOf } from "../interior-comments.ts";
 import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
 import type { InteriorFailure, InteriorHitTest, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import type { InteriorTextState } from "@artiflow/domain/interior-text";
@@ -93,7 +94,14 @@ export function useInteriorSession({
   const interiorView = useRef<InteriorView>({ frameId: null, pageId: null });
   const interiorSeq = useRef(0);
   const pendingSnapshotFrameRef = useRef(new Map<string, string>());
-  const snapshotReadyFramesRef = useRef(new Set<string>());
+  const bridgeReadyRef = useRef(false);
+  const readyKeyRef = useRef<string | null | undefined>(undefined);
+  const frameIdRef = useRef<string | null>(null);
+  frameIdRef.current = artboardView.frameId;
+  if (readyKeyRef.current !== interiorKey) {
+    readyKeyRef.current = interiorKey;
+    bridgeReadyRef.current = false;
+  }
   const writesSettledRef = useRef(writesSettled);
   writesSettledRef.current = writesSettled;
   const interiorStructureRef = useRef<(op: InteriorStructureOp) => void>(() => undefined);
@@ -124,7 +132,6 @@ export function useInteriorSession({
     setInteriorSnapshotFrame(null);
     setInteriorSavedDigest(null);
     pendingSnapshotFrameRef.current.clear();
-    snapshotReadyFramesRef.current.clear();
     setInteriorSelection(null);
     setInteriorPatchRefusal(null);
   }, [interiorKey, holdInteriorSnapshot]);
@@ -173,7 +180,7 @@ export function useInteriorSession({
   };
   const requestInteriorSnapshot = useCallback(() => {
     const channel = interiorChannel.current;
-    const frameId = interiorView.current.frameId;
+    const frameId = frameIdRef.current;
     if (channel === null || frameId === null) return;
     interiorSeq.current += 1;
     const requestId = interiorRequestIdOf("snapshot", interiorSeq.current);
@@ -294,9 +301,7 @@ export function useInteriorSession({
   const onInteriorReply = useCallback(
     (reply: InteriorBridgeReply) => {
       if (reply.kind === "ready") {
-        const view = interiorView.current;
-        if (view.frameId === null) return;
-        snapshotReadyFramesRef.current.add(view.frameId);
+        bridgeReadyRef.current = true;
         requestInteriorSnapshot();
         return;
       }
@@ -361,7 +366,14 @@ export function useInteriorSession({
         if (frameId === null) return;
         holdInteriorSnapshot(reply.snapshot);
         setInteriorSnapshotFrame(frameId);
-        if (snapshotReadyFramesRef.current.has(frameId) && writesSettledRef.current && pendingOpRef.current.size === 0)
+        if (
+          interiorSnapshotTrustedOf({
+            bridgeReady: bridgeReadyRef.current,
+            writesSettled: writesSettledRef.current,
+            pendingOperations: pendingOpRef.current.size,
+            snapshot: reply.snapshot,
+          })
+        )
           setInteriorSavedDigest(reply.snapshot.digest);
         const pending = interiorInsertNodeRef.current;
         if (pending === null) return;

@@ -326,3 +326,17 @@ test("the element under a point is the deepest one and the anchor keeps a ratio 
     "a point outside the box is clamped into it",
   );
 });
+
+test("an empty tree never resolves a disappearance", () => {
+  const empty = snapshotOf(node("0"), "aaaaaaaaaaaaaaaa");
+  assert.deepEqual(
+    interiorThreadsToResolve({
+      snapshot: empty,
+      frameId,
+      threads: [{ id: "thread-empty", anchor: anchorOn(heading("0/1", "Start free")) }],
+      confirmed: true,
+    }),
+    [],
+    "a tree without children cannot confirm that an element disappeared",
+  );
+});
