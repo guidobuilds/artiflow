@@ -5,6 +5,7 @@ import type { SceneFrame } from "@artiflow/domain/scene";
 import {
   artboardPreviewKeyOf,
   createArtboardPreviewCache,
+  designSystemSignatureOf,
   previewScheduleOf,
   type ArtboardPreviewState,
 } from "../apps/dashboard/src/canvas/artboard-preview.ts";
@@ -44,8 +45,8 @@ const system = (primary = "#ff6a2b"): DesignSystem => ({
   tokens: STARTER_DESIGN_SYSTEM.tokens.map((token) => (token.id === "primary" ? { ...token, value: primary } : token)),
 });
 
-const keyOf = (policy: Policy, frame: SceneFrame, designSystem: DesignSystem, sequence: number): string | null => {
-  const content = artboardPreviewKeyOf(DESIGN_ID, frame, designSystem);
+const keyOf = (policy: Policy, frame: SceneFrame, systemSignature: string, sequence: number): string | null => {
+  const content = artboardPreviewKeyOf(DESIGN_ID, frame, systemSignature);
   if (content === null) return null;
   return policy.sequence ? JSON.stringify([content, sequence]) : content;
 };
@@ -82,9 +83,10 @@ const openScene = async (policy: Policy): Promise<Scene> => {
   let frames = page();
   let designSystem = system();
   let sequence = 1;
+  let systemSignature = designSystemSignatureOf(designSystem);
   const cards: Card[] = frames.map((frame) => ({
     frameId: frame.id,
-    applied: keyOf(policy, frame, designSystem, sequence),
+    applied: keyOf(policy, frame, systemSignature, sequence),
     restarts: 1,
   }));
   for (const card of cards) {
@@ -98,12 +100,13 @@ const openScene = async (policy: Policy): Promise<Scene> => {
   ): Promise<void> => {
     frames = [...next];
     designSystem = nextSystem;
+    systemSignature = designSystemSignatureOf(designSystem);
     if (save) sequence += 1;
     for (const card of cards) {
       const frame = frames.find((entry) => entry.id === card.frameId);
       if (frame === undefined) continue;
       const deferred = held && policy.deferHeld;
-      const schedule = previewScheduleOf(card.applied, keyOf(policy, frame, designSystem, sequence), deferred);
+      const schedule = previewScheduleOf(card.applied, keyOf(policy, frame, systemSignature, sequence), deferred);
       if (schedule.applied === card.applied) continue;
       card.applied = schedule.applied;
       if (schedule.restart) card.restarts += 1;

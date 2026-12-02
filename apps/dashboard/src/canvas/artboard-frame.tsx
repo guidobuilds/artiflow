@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
-import type { DesignSystem } from "@artiflow/domain/design-system";
 import { encodeInteriorAppearanceCommand, type InteriorStylePatch } from "@artiflow/domain/interior-appearance";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
 import { encodeInteriorInsertCommand, encodeInteriorStructureCommand } from "@artiflow/domain/interior-insert";
@@ -25,7 +24,7 @@ import {
 export function ArtboardCard({
   designId,
   frame,
-  system,
+  systemSignature,
   interactive,
   textEditing,
   held = false,
@@ -35,7 +34,7 @@ export function ArtboardCard({
 }: {
   designId: string;
   frame: SceneFrame;
-  system?: DesignSystem;
+  systemSignature: string;
   interactive: boolean;
   textEditing: boolean;
   held?: boolean;
@@ -43,7 +42,7 @@ export function ArtboardCard({
   onInteriorReply?: (reply: InteriorBridgeReply) => void;
   suppressed?: boolean;
 }) {
-  const key = artboardPreviewKeyOf(designId, frame, system);
+  const key = artboardPreviewKeyOf(designId, frame, systemSignature);
   const incomingKey = suppressed ? null : key;
   const [appliedKey, setAppliedKey] = useState<string | null>(incomingKey);
   const [preview, setPreview] = useState<ArtboardPreviewState>(ARTBOARD_PREVIEW_LOADING);

@@ -6,7 +6,11 @@ import type { SceneFrame } from "@artiflow/domain/scene";
 import { STARTER_DESIGN_SYSTEM } from "@artiflow/domain/design-system";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
-import { artboardPreviewKeyOf, loadArtboardPreview } from "../apps/dashboard/src/canvas/artboard-preview.ts";
+import {
+  artboardPreviewKeyOf,
+  designSystemSignatureOf,
+  loadArtboardPreview,
+} from "../apps/dashboard/src/canvas/artboard-preview.ts";
 
 const DESIGN = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
@@ -27,12 +31,14 @@ const HOME_HTML = '<!doctype html><html><body><h1 id="hero">Home</h1></body></ht
 const NEXT_HTML = '<!doctype html><html><body><h1 id="hero">Home, second take</h1></body></html>';
 const HOME_DIGEST = sceneArtboardDigest(HOME_HTML);
 
-const DESIGN_SYSTEM_WITH_OTHER_PRIMARY = {
+const SYSTEM_SIGNATURE = designSystemSignatureOf(STARTER_DESIGN_SYSTEM);
+
+const DESIGN_SYSTEM_WITH_OTHER_PRIMARY = designSystemSignatureOf({
   ...STARTER_DESIGN_SYSTEM,
   tokens: STARTER_DESIGN_SYSTEM.tokens.map((token) =>
     token.id === "primary" ? { ...token, value: "#0f766e" } : token,
   ),
-};
+});
 
 const artboard = (html: string = HOME_HTML): SceneFrame =>
   ({
@@ -71,19 +77,19 @@ const cardSource = (): string => {
 };
 
 test("a scene saved again keeps the key of an artboard whose content did not change", () => {
-  const before = artboardPreviewKeyOf(DESIGN, artboard(), STARTER_DESIGN_SYSTEM);
-  assert.equal(artboardPreviewKeyOf(DESIGN, artboard(), STARTER_DESIGN_SYSTEM), before);
+  const before = artboardPreviewKeyOf(DESIGN, artboard(), SYSTEM_SIGNATURE);
+  assert.equal(artboardPreviewKeyOf(DESIGN, artboard(), SYSTEM_SIGNATURE), before);
   assert.equal(
-    artboardPreviewKeyOf(DESIGN, { ...artboard(), x: 240, y: 180 }, STARTER_DESIGN_SYSTEM),
+    artboardPreviewKeyOf(DESIGN, { ...artboard(), x: 240, y: 180 }, SYSTEM_SIGNATURE),
     before,
     "moving the artboard is not a change of its content",
   );
 });
 
 test("the preview rebuilds when the HTML, the overrides or the shared design system change", () => {
-  const before = artboardPreviewKeyOf(DESIGN, artboard(), STARTER_DESIGN_SYSTEM);
-  assert.notEqual(artboardPreviewKeyOf(DESIGN, artboard(NEXT_HTML), STARTER_DESIGN_SYSTEM), before);
-  assert.notEqual(artboardPreviewKeyOf(DESIGN, restyled(), STARTER_DESIGN_SYSTEM), before);
+  const before = artboardPreviewKeyOf(DESIGN, artboard(), SYSTEM_SIGNATURE);
+  assert.notEqual(artboardPreviewKeyOf(DESIGN, artboard(NEXT_HTML), SYSTEM_SIGNATURE), before);
+  assert.notEqual(artboardPreviewKeyOf(DESIGN, restyled(), SYSTEM_SIGNATURE), before);
   assert.notEqual(artboardPreviewKeyOf(DESIGN, artboard(), DESIGN_SYSTEM_WITH_OTHER_PRIMARY), before);
 });
 
@@ -109,8 +115,19 @@ test("the card asks the cache for its applied content key and never for a sequen
   assert.match(card, /previewScheduleOf\(appliedKey, incomingKey, held\)/);
   assert.doesNotMatch(card, /\bseq\b/, "the preview never sees the scene sequence");
   const stage = source("../apps/dashboard/src/canvas/stage/CanvasStage.tsx");
-  assert.match(stage, /system=\{scene\.system\}/);
+  assert.match(stage, /systemSignature=\{systemSignature\}/);
   assert.doesNotMatch(stage, /seq=\{state\.seq\}/);
+});
+
+test("the design system is signed once per scene, not once per artboard", () => {
+  const page = source("../apps/dashboard/src/canvas/CanvasEditorPage.tsx");
+  assert.match(
+    page,
+    /const systemSignature = useMemo\(\(\) => designSystemSignatureOf\(scene\.system\), \[scene\.system\]\)/,
+  );
+  const card = cardSource();
+  assert.doesNotMatch(card, /designSystemSignatureOf/, "a card never serializes the shared system");
+  assert.match(card, /artboardPreviewKeyOf\(designId, frame, systemSignature\)/);
 });
 
 test("the preview is the sealed page of the pick endpoint", async () => {

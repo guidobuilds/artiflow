@@ -59,6 +59,7 @@ export function CanvasStage({
   interior,
   gestures,
   edits,
+  systemSignature,
   suppressedReload,
 }: {
   hasSurface: boolean;
@@ -88,6 +89,7 @@ export function CanvasStage({
   interior: InteriorSession;
   gestures: StageGestures;
   edits: InteriorEdits;
+  systemSignature: string;
   suppressedReload?: (frame: SceneFrame) => boolean;
 }) {
   const {
@@ -211,7 +213,7 @@ export function CanvasStage({
                   <ArtboardCard
                     designId={initial.artifactId}
                     frame={entry}
-                    system={scene.system}
+                    systemSignature={systemSignature}
                     interactive={frameIsInteractive(interaction, entry.id)}
                     textEditing={interiorText !== null && interiorText.frameId === entry.id}
                     held={held}

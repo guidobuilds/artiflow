@@ -8,6 +8,7 @@ import type { SceneFrame } from "@artiflow/domain/scene";
 import {
   ARTBOARD_PREVIEW_UNAVAILABLE,
   artboardPreviewKeyOf,
+  designSystemSignatureOf,
   createArtboardPreviewCache,
   previewScheduleOf,
   type ArtboardPreviewState,
@@ -75,7 +76,7 @@ const mount = async (
 ): Promise<Card[]> => {
   const cards: Card[] = frames.map((frame) => ({
     frameId: frame.id,
-    applied: artboardPreviewKeyOf(DESIGN, frame, designSystem),
+    applied: artboardPreviewKeyOf(DESIGN, frame, designSystemSignatureOf(designSystem)),
     restarts: 0,
   }));
   for (const card of cards) {
@@ -94,7 +95,7 @@ const settle = async (
   for (const card of cards) {
     const frame = frames.find((entry) => entry.id === card.frameId);
     assert.ok(frame !== undefined);
-    const incoming = artboardPreviewKeyOf(DESIGN, frame, designSystem);
+    const incoming = artboardPreviewKeyOf(DESIGN, frame, designSystemSignatureOf(designSystem));
     const next = previewScheduleOf(card.applied, incoming, held);
     if (next.applied === card.applied) continue;
     card.applied = next.applied;
@@ -163,7 +164,7 @@ test("two consumers of the same content share one request, and a settled preview
   const recording = recorder();
   const cache = createArtboardPreviewCache(recording.requester);
   const frames = page();
-  const key = artboardPreviewKeyOf(DESIGN, frames[0] as SceneFrame, system());
+  const key = artboardPreviewKeyOf(DESIGN, frames[0] as SceneFrame, designSystemSignatureOf(system()));
   assert.notEqual(key, null);
 
   const [first, second] = await Promise.all([

@@ -30,11 +30,11 @@ export const designSystemSignatureOf = (system: DesignSystem | undefined): strin
     designComponentsOf(system).map((component) => [component.id, component.name, component.entries]),
   ]);
 
-export const artboardPreviewKeyOf = (designId: string, frame: SceneFrame, system?: DesignSystem): string | null => {
+export const artboardPreviewKeyOf = (designId: string, frame: SceneFrame, systemSignature = ""): string | null => {
   const html = frameHtmlOf(frame);
   if (html === null) return null;
   const content = artboardHtmlDigestOf(frame) ?? contentHash(html);
-  return JSON.stringify([designId, frame.id, content, overridesSignatureOf(frame), designSystemSignatureOf(system)]);
+  return JSON.stringify([designId, frame.id, content, overridesSignatureOf(frame), systemSignature]);
 };
 
 export type PreviewSchedule = { readonly applied: string | null; readonly restart: boolean };
