@@ -99,6 +99,7 @@ export const interiorPointAnchorSchema = z.object({
   kind: z.literal("interior-point"),
   frameId: z.string().min(1).max(MAX_ANCHOR_TARGET),
   nodeId: z.string().min(1).max(MAX_ANCHOR_TARGET),
+  tag: z.string().min(1).max(64),
   digest: z.string().regex(INTERIOR_ANCHOR_DIGEST),
   point: at,
 });

@@ -52,6 +52,7 @@ const anchorOn = (target: InteriorNode, point = { x: 0.5, y: 0.5 }): InteriorPoi
   kind: "interior-point",
   frameId,
   nodeId: target.id,
+  tag: target.tag,
   digest: interiorNodeDigestOf(target),
   point,
 });
@@ -317,6 +318,7 @@ test("the element under a point is the deepest one and the anchor keeps a ratio 
     kind: "interior-point",
     frameId,
     nodeId: "0/1/0",
+    tag: inner.tag,
     digest: interiorNodeDigestOf(inner),
     point: { x: 0.5, y: 0.5 },
   });
@@ -338,5 +340,45 @@ test("an empty tree never resolves a disappearance", () => {
     }),
     [],
     "a tree without children cannot confirm that an element disappeared",
+  );
+});
+
+test("deleting the title while a sibling reindexes onto its route resolves the thread, never pins the sibling", () => {
+  const title = heading("0/1/0", "Start free");
+  const paragraph = node("0/1/1", {
+    tag: "p",
+    role: "text",
+    text: "Other copy",
+    box: { x: 40, y: 80, width: 200, height: 40 },
+  });
+  const before = snapshotOf(node("0", {}, [node("0/1", {}, [title, paragraph])]));
+  const anchor = anchorOn(interiorNodesOf(before).find((entry) => entry.id === "0/1/0") as InteriorNode);
+  assert.equal(interiorAnchorStatusOf(frameId, before, anchor), "anchored");
+  const after = snapshotOf(node("0", {}, [node("0/1", {}, [paragraph])]));
+  assert.equal(
+    interiorAnchorStatusOf(frameId, after, anchor),
+    "detached",
+    "another tag on the route is not the element",
+  );
+  assert.equal(interiorAnchorNodeOf(frameId, after, anchor), null);
+  assert.deepEqual(interiorThreadPlacement(after, frameId, [{ id: "thread-1", anchor }]).pins, []);
+  assert.deepEqual(
+    interiorThreadsToResolve({ snapshot: after, frameId, threads: [{ id: "thread-1", anchor }], confirmed: true }),
+    ["thread-1"],
+    "the disappeared title resolves once",
+  );
+});
+
+test("a unique digest elsewhere is a move even when the route holds another element of the same tag", () => {
+  const title = heading("0/1/0", "Start free");
+  const anchor = anchorOn(title);
+  const other = heading("0/1/0", "Other heading");
+  const moved = heading("0/1/2", "Start free");
+  const after = snapshotOf(node("0", {}, [node("0/1", {}, [other, node("0/1/1"), moved])]));
+  assert.equal(interiorAnchorStatusOf(frameId, after, anchor), "moved", "the content identity wins over the route");
+  assert.equal(interiorAnchorNodeOf(frameId, after, anchor)?.id, "0/1/2");
+  assert.deepEqual(
+    interiorThreadPlacement(after, frameId, [{ id: "thread-2", anchor }]).pins.map((pin) => [pin.nodeId, pin.changed]),
+    [["0/1/2", false]],
   );
 });

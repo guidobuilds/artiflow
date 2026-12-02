@@ -548,15 +548,15 @@ hold is `400 unknown_node`; a thread whose node is gone is listed with `orphaned
 anchor, a reply never does: a root without one is `400 root_requires_anchor` and a reply that sends
 one is `400 reply_has_no_anchor`.
 
-| Kind             | Shape                                                                                                                                                                          | Document |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
-| `text-range`     | `{startLine, startCol, endLine, endCol, quotedText}` — 1-indexed, end-exclusive, over the Markdown source                                                                      | Markdown |
-| `element`        | `{selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`                                                                                                         | HTML     |
-| `page-point`     | `{x in 0–1, y in pixels, viewportWidth}`                                                                                                                                       | HTML     |
-| `board-point`    | `{boardId (frame), nodeId, x, y}` — x and y are fractions of the node's own box                                                                                                | Canvas   |
-| `slide-point`    | `{slideId, nodeId, x, y}` — same rules as `board-point`                                                                                                                        | Deck     |
-| `artboard-point` | `{boardId (frame), revisionId, selector, textHint, x, y in 0–1, viewportWidth}` — a change request inside a live artboard, resolved against the frame's pinned source revision | Canvas   |
-| `interior-point` | `{frameId, nodeId, digest, point:{x,y} in 0–1}` — a thread on an element inside a live artboard; `digest` is the element content and `point` a ratio of its box                | Canvas   |
+| Kind             | Shape                                                                                                                                                                               | Document |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `text-range`     | `{startLine, startCol, endLine, endCol, quotedText}` — 1-indexed, end-exclusive, over the Markdown source                                                                           | Markdown |
+| `element`        | `{selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`                                                                                                              | HTML     |
+| `page-point`     | `{x in 0–1, y in pixels, viewportWidth}`                                                                                                                                            | HTML     |
+| `board-point`    | `{boardId (frame), nodeId, x, y}` — x and y are fractions of the node's own box                                                                                                     | Canvas   |
+| `slide-point`    | `{slideId, nodeId, x, y}` — same rules as `board-point`                                                                                                                             | Deck     |
+| `artboard-point` | `{boardId (frame), revisionId, selector, textHint, x, y in 0–1, viewportWidth}` — a change request inside a live artboard, resolved against the frame's pinned source revision      | Canvas   |
+| `interior-point` | `{frameId, nodeId, tag, digest, point:{x,y} in 0–1}` — a thread on an element inside a live artboard; `tag` is the element tag, `digest` its content and `point` a ratio of its box | Canvas   |
 
 An `artboard-point` is how the Design viewer turns a selection inside a live artboard into a request
 for the agent. It is accepted only when the frame holds that artboard at exactly that source

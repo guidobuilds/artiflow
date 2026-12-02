@@ -675,6 +675,7 @@ const INTERIOR_ANCHOR = {
   kind: "interior-point",
   frameId: INTERIOR_FRAME,
   nodeId: "0/1/0",
+  tag: "h1",
   digest: "0123456789abcdef",
   point: { x: 0.4, y: 0.6 },
 };

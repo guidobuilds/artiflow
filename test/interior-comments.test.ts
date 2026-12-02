@@ -41,6 +41,7 @@ const anchorOn = (target: InteriorNode): InteriorPointAnchor => ({
   kind: "interior-point",
   frameId,
   nodeId: target.id,
+  tag: target.tag,
   digest: interiorNodeDigestOf(target),
   point: { x: 0.4, y: 0.6 },
 });
@@ -226,5 +227,24 @@ test("a ready message that lands before the view is set still resolves the threa
     interiorCommentResolveOf({ snapshot: gone, frameId, threads: [thread(target)], savedDigest }),
     ["thread-1"],
     "the thread resolves once the element is gone",
+  );
+});
+
+test("a saved external change registers the first settled snapshot and resolves on that reload", () => {
+  const target = heading("0/1", "Start free");
+  const gone = goneSnapshot("ffffffffffffffff");
+  const savedDigest = interiorSnapshotTrustedOf({
+    bridgeReady: true,
+    writesSettled: true,
+    pendingOperations: 0,
+    snapshot: gone,
+  })
+    ? gone.digest
+    : null;
+  assert.equal(savedDigest, gone.digest, "the first settled and complete snapshot is the saved digest");
+  assert.deepEqual(
+    interiorCommentResolveOf({ snapshot: gone, frameId, threads: [thread(target)], savedDigest }),
+    ["thread-1"],
+    "the reload resolves the disappeared element in the same load",
   );
 });

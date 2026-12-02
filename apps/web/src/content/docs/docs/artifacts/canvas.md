@@ -293,8 +293,11 @@ The document itself never reaches the network, keeps no storage and loads no ext
 ## Comments on elements
 
 A thread can sit on an element inside a live artboard, not only on the artboard frame. The anchor names
-the frame, the element path, the content digest the thread saw and a point inside the element's box, and
-several threads can share one element at different points. The digest covers the element's tag, role,
+the frame, the element path, the element tag, the content digest the thread saw and a point inside the
+element's box, and several threads can share one element at different points. The tag and digest are the
+identity: a unique digest elsewhere is a move, the same tag on the path with another digest is a content
+change, and a different tag on the path with no matching digest is a disappearance. The digest covers the
+element's tag, role,
 text and visual styles (color, background, border, radius, typography, opacity and the other declared
 styles) and ignores geometry: the box, size (width, height and their minimums and maximums) and margins.
 Moving, resizing or a reflow that only changes those values keeps the pin on the element with no notice;

@@ -70,6 +70,7 @@ const interiorPoint: InteriorPointAnchor = {
   kind: "interior-point",
   frameId: "frame-home",
   nodeId: "0/1/2",
+  tag: "h1",
   digest: "0123456789abcdef",
   point: { x: 0.4, y: 0.6 },
 };
@@ -274,6 +275,8 @@ test("an interior anchor names its frame, the element path, the content digest a
   assert.deepEqual(anchorIssues({ ...interiorPoint, point: { x: 1.4, y: 0.5 } }), ["rejected"]);
   assert.deepEqual(anchorIssues({ ...interiorPoint, digest: "not-a-digest" }), ["rejected"]);
   assert.deepEqual(anchorIssues({ ...interiorPoint, nodeId: "" }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...interiorPoint, tag: "" }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...interiorPoint, tag: undefined }), ["rejected"]);
   assert.equal(anchorShapeIsValid(interiorPoint), true);
   assert.equal(anchorShapeIsValid({ ...interiorPoint, digest: "0123456789ABCDEF" }), false);
 });

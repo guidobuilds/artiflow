@@ -96,6 +96,7 @@ export function interiorAnchorAtPointOf({
     kind: "interior-point",
     frameId,
     nodeId: node.id,
+    tag: node.tag,
     digest: interiorNodeDigestOf(node),
     point:
       point === null
@@ -109,6 +110,9 @@ export function interiorAnchorAtPointOf({
 
 export type InteriorAnchorStatus = "anchored" | "moved" | "target_changed" | "detached";
 
+const tagMatches = (anchor: InteriorPointAnchor, node: InteriorNode): boolean =>
+  typeof anchor.tag !== "string" || anchor.tag === "" || anchor.tag.toLowerCase() === node.tag.toLowerCase();
+
 export function interiorAnchorStatusOf(
   frameId: string,
   snapshot: InteriorSnapshot | null,
@@ -118,7 +122,8 @@ export function interiorAnchorStatusOf(
   const direct = interiorNodeOf(snapshot, anchor.nodeId);
   if (direct !== null && interiorNodeDigestOf(direct) === anchor.digest) return "anchored";
   if (interiorNodesWithDigestOf(snapshot, anchor.digest).length === 1) return "moved";
-  return direct === null ? "detached" : "target_changed";
+  if (direct === null || !tagMatches(anchor, direct)) return "detached";
+  return "target_changed";
 }
 
 export function interiorAnchorNodeOf(
@@ -131,6 +136,7 @@ export function interiorAnchorNodeOf(
   if (direct !== null && interiorNodeDigestOf(direct) === anchor.digest) return direct;
   const moved = interiorNodesWithDigestOf(snapshot, anchor.digest);
   if (moved.length === 1) return moved[0]!;
+  if (direct === null || !tagMatches(anchor, direct)) return null;
   return direct;
 }
 
@@ -196,7 +202,8 @@ export function interiorThreadsToResolve({
   for (const thread of threads) {
     const anchor = isInteriorAnchor(thread.anchor) ? thread.anchor : null;
     if (anchor === null || anchor.frameId !== frameId || anchor.nodeId === HIDDEN_INTERIOR_LOCATOR) continue;
-    if (interiorNodeOf(snapshot, anchor.nodeId) !== null) continue;
+    const direct = interiorNodeOf(snapshot, anchor.nodeId);
+    if (direct !== null && tagMatches(anchor, direct)) continue;
     if (interiorNodesWithDigestOf(snapshot, anchor.digest).length > 0) continue;
     resolve.push(thread.id);
   }

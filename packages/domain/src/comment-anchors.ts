@@ -33,6 +33,7 @@ export type InteriorPointAnchor = {
   kind: "interior-point";
   frameId: string;
   nodeId: string;
+  tag: string;
   digest: string;
   point: { x: number; y: number };
 };
@@ -254,6 +255,8 @@ export function anchorShapeIsValid(anchor: unknown): boolean {
     return (
       nonEmptyString(candidate.frameId) &&
       nonEmptyString(candidate.nodeId) &&
+      nonEmptyString(candidate.tag) &&
+      candidate.tag.length <= 64 &&
       typeof candidate.digest === "string" &&
       INTERIOR_ANCHOR_DIGEST_PATTERN.test(candidate.digest) &&
       ratio(candidate.point?.x) &&
