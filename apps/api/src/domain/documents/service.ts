@@ -14,6 +14,7 @@ import {
   documentOperations,
   documentSuggestionOps as documentSuggestionRows,
   documentSuggestions,
+  documentTabs,
 } from "../../adapters/postgres/db/artifact-schema.ts";
 import type { Storage } from "../../adapters/storage/client.ts";
 import {
@@ -34,7 +35,13 @@ import {
   type OperationRefusal,
   type ResolvedBlockEdit,
 } from "@artiflow/domain/document-operations";
-import { PENDING_KIND, reconcileBlocks, type BlockHints, type IndexedBlockKind, type StableBlock } from "@artiflow/domain/document-blocks";
+import {
+  PENDING_KIND,
+  reconcileBlocks,
+  type BlockHints,
+  type IndexedBlockKind,
+  type StableBlock,
+} from "@artiflow/domain/document-blocks";
 import {
   canonicalScene,
   readScene,
@@ -57,6 +64,10 @@ import { rendersScene } from "@artiflow/domain/kinds";
 
 export const FREEZE_OPERATION_THRESHOLD = 100;
 export const FREEZE_INTERVAL_MS = 600_000;
+export const MAIN_TAB_ID = "main";
+const TAB_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+export const isTabId = (value: unknown): value is string => typeof value === "string" && TAB_ID.test(value);
 
 export type DocumentAuthorKind = (typeof DOCUMENT_AUTHOR_KINDS)[number];
 
@@ -105,6 +116,7 @@ export type ArtifactDocumentState = {
 
 export type DraftRecord = {
   artifactId: string;
+  tabId?: string;
   seq: number;
   formatVersion: number;
   state: unknown;
@@ -114,6 +126,7 @@ export type DraftRecord = {
 
 export type OperationRecord = {
   artifactId: string;
+  tabId?: string;
   seq: number;
   baseSeq: number;
   authorKind: DocumentAuthorKind;
@@ -127,6 +140,7 @@ export type OperationRecord = {
 
 export type SnapshotRecord = {
   artifactId: string;
+  tabId?: string;
   formatVersion: number;
   seqFrom: number;
   seqTo: number;
@@ -143,8 +157,20 @@ export type CommitSnapshotOutcome = {
   revisionNumber: number | null;
 };
 
+export type TabRecord = {
+  artifactId: string;
+  tabId: string;
+  name: string;
+  position: number;
+  publishedSeq: number;
+  currentRevisionId: string | null;
+};
+
+export type InsertTabInput = { tab: TabRecord };
+
 export type BlockRecord = {
   artifactId: string;
+  tabId?: string;
   blockId: string;
   kind: IndexedBlockKind;
   ordinal: number;
@@ -163,19 +189,27 @@ export type DocumentNotice = { code: string; ids?: string[] };
 
 export type InsertBlocksInput = {
   artifactId: string;
+  tabId?: string;
   blocks: readonly BlockRecord[];
   expectedSeq: number;
 };
 
 export type DocumentStore = {
   readArtifact(artifactId: string): Promise<ArtifactDocumentState | null>;
-  readDraft(artifactId: string): Promise<DraftRecord | null>;
+  readTabs?(artifactId: string): Promise<TabRecord[]>;
+  insertTab?(input: InsertTabInput): Promise<{ inserted: boolean }>;
+  readDraft(artifactId: string, tabId?: string): Promise<DraftRecord | null>;
   insertDraftIfAbsent(record: DraftRecord): Promise<DraftRecord>;
   readOperation(artifactId: string, idempotencyKey: string): Promise<OperationRecord | null>;
-  readBlocks?(artifactId: string): Promise<BlockRecord[]>;
+  readBlocks?(artifactId: string, tabId?: string): Promise<BlockRecord[]>;
   insertBlocks?(input: InsertBlocksInput): Promise<{ inserted: boolean }>;
-  readSnapshotAtOrBefore(artifactId: string, seq: number): Promise<SnapshotAtSeq | null>;
-  readAppliedOperations(artifactId: string, afterSeq: number, toSeq: number): Promise<OperationRecord[]>;
+  readSnapshotAtOrBefore(artifactId: string, seq: number, tabId?: string): Promise<SnapshotAtSeq | null>;
+  readAppliedOperations(
+    artifactId: string,
+    afterSeq: number,
+    toSeq: number,
+    tabId?: string,
+  ): Promise<OperationRecord[]>;
   commitOperation(input: {
     operation: OperationRecord;
     draft: DraftRecord | null;
@@ -223,6 +257,7 @@ export type SnapshotAtSeq = {
   storageKey: string;
   sha256: string;
   formatVersion: number;
+  createdAt?: Date;
 };
 export type AppliedOperations = {
   artifactId: string;
@@ -316,6 +351,7 @@ export type OpenDraftInput = {
   store: DocumentStore;
   storage: Storage;
   artifactId: string;
+  tabId?: string;
   now?: Date;
   migrate?: SceneUpgrade;
 };
@@ -403,6 +439,88 @@ const storageKind = (kind: StorageErrorKind): DocumentErrorKind =>
 
 const isSceneContent = (content: DocumentDraftContent): content is DraftSceneContent => "scene" in content;
 const kindOf = (artifact: ArtifactDocumentState): string => artifact.kind ?? "markdown";
+
+const tabIdOf = (input: { tabId?: string }): string => input.tabId ?? MAIN_TAB_ID;
+
+type TabDocumentState = {
+  tabId: string;
+  publishedSeq: number;
+  currentRevisionId: string | null;
+  latestSnapshot: ArtifactDocumentState["latestSnapshot"];
+};
+
+const UNKNOWN_REVISION_CREATED_AT = new Date(0);
+
+const artifactTabState = (artifact: ArtifactDocumentState, tabId: string): TabDocumentState => ({
+  tabId,
+  publishedSeq: artifact.publishedSeq,
+  currentRevisionId: artifact.currentRevisionId,
+  latestSnapshot: artifact.latestSnapshot,
+});
+
+async function tabStateFrom(input: {
+  store: DocumentStore;
+  artifact: ArtifactDocumentState;
+  tab: TabRecord;
+}): Promise<TabDocumentState> {
+  const { store, artifact, tab } = input;
+  if (tab.tabId === MAIN_TAB_ID) return artifactTabState(artifact, tab.tabId);
+  const snapshot =
+    tab.publishedSeq > 0 ? await store.readSnapshotAtOrBefore(artifact.artifactId, tab.publishedSeq, tab.tabId) : null;
+  return {
+    tabId: tab.tabId,
+    publishedSeq: tab.publishedSeq,
+    currentRevisionId: tab.currentRevisionId,
+    latestSnapshot:
+      snapshot === null
+        ? null
+        : {
+            storageKey: snapshot.storageKey,
+            sha256: snapshot.sha256,
+            formatVersion: snapshot.formatVersion,
+            createdAt: snapshot.createdAt ?? artifact.latestSnapshot?.createdAt ?? UNKNOWN_REVISION_CREATED_AT,
+          },
+  };
+}
+
+async function ensureTab(input: {
+  store: DocumentStore;
+  artifact: ArtifactDocumentState;
+  tabId: string;
+}): Promise<DocumentResult<TabDocumentState>> {
+  const { store, artifact, tabId } = input;
+  if (!isTabId(tabId)) return fail("validation", "tab_id_invalid");
+  const known = ((await store.readTabs?.(artifact.artifactId)) ?? []).find((tab) => tab.tabId === tabId);
+  if (known !== undefined) return ok(await tabStateFrom({ store, artifact, tab: known }));
+  if (tabId !== MAIN_TAB_ID) return fail("validation", "unknown_tab");
+  if (store.insertTab === undefined) return ok(artifactTabState(artifact, tabId));
+  const inserted = await store.insertTab({
+    tab: {
+      artifactId: artifact.artifactId,
+      tabId: MAIN_TAB_ID,
+      name: "Main",
+      position: 0,
+      publishedSeq: artifact.publishedSeq,
+      currentRevisionId: artifact.currentRevisionId,
+    },
+  });
+  if (inserted.inserted) return ok(artifactTabState(artifact, tabId));
+  const raced = ((await store.readTabs?.(artifact.artifactId)) ?? []).find((tab) => tab.tabId === tabId);
+  return raced === undefined
+    ? fail("concurrent_edit", "tab_insert_raced")
+    : ok(await tabStateFrom({ store, artifact, tab: raced }));
+}
+
+async function publishedSeqOf(input: { store: DocumentStore; artifactId: string; tabId: string }): Promise<number> {
+  const { store, artifactId, tabId } = input;
+  if (tabId !== MAIN_TAB_ID) {
+    const tab = ((await store.readTabs?.(artifactId)) ?? []).find((row) => row.tabId === tabId);
+    if (tab !== undefined) return tab.publishedSeq;
+  }
+  const artifact = await store.readArtifact(artifactId);
+  return artifact?.publishedSeq ?? 0;
+}
+
 const contentMatchesKind = (kind: string, content: DocumentDraftContent): boolean =>
   rendersScene(kind) === isSceneContent(content);
 
@@ -446,21 +564,22 @@ async function materialise(input: {
   store: DocumentStore;
   storage: Storage;
   artifact: ArtifactDocumentState;
+  tab: TabDocumentState;
   now: Date;
 }): Promise<DocumentResult<OpenedDraft>> {
-  const { store, storage, artifact, now } = input;
+  const { store, storage, artifact, tab, now } = input;
   const kind = kindOf(artifact);
   let content: DocumentDraftContent = { formatVersion: DOCUMENT_FORMAT_VERSION, text: "" };
-  if (artifact.latestSnapshot) {
+  if (tab.latestSnapshot) {
     const read = await getRevisionBytes({
       storage,
-      storageKey: artifact.latestSnapshot.storageKey,
-      sha256: artifact.latestSnapshot.sha256,
+      storageKey: tab.latestSnapshot.storageKey,
+      sha256: tab.latestSnapshot.sha256,
     });
     if (!read.ok) return fail(storageKind(read.kind), read.reason);
     const decoded = decodeMarkdownText(read.value.bytes);
     if (!decoded.ok) return fail("error", "snapshot_is_not_valid_utf8");
-    const formatVersion = artifact.latestSnapshot.formatVersion;
+    const formatVersion = tab.latestSnapshot.formatVersion;
     if (rendersScene(kind)) {
       const parsed = readScene(decoded.text, { acceptV2: true });
       if (!parsed.ok) return fail("error", "snapshot_is_not_valid_scene");
@@ -476,7 +595,8 @@ async function materialise(input: {
   }
   const record: DraftRecord = {
     artifactId: artifact.artifactId,
-    seq: artifact.publishedSeq,
+    tabId: tab.tabId,
+    seq: tab.publishedSeq,
     formatVersion: content.formatVersion,
     state: content,
     updatedByUserId: null,
@@ -485,21 +605,22 @@ async function materialise(input: {
   const stored = await store.insertDraftIfAbsent(record);
   const draft = draftContentOf(stored);
   if (!draft.ok) return draft;
-  return ok(openedOf(stored.artifactId, stored.seq, artifact.publishedSeq, kind, draft.value));
+  return ok(openedOf(stored.artifactId, stored.seq, tab.publishedSeq, kind, draft.value));
 }
 
 async function upgradeSceneDraft(input: {
   store: DocumentStore;
   artifact: ArtifactDocumentState;
+  tab: TabDocumentState;
   seq: number;
   kind: string;
   content: DocumentDraftContent;
   upgrade: SceneUpgrade | undefined;
   now: Date;
 }): Promise<DocumentResult<OpenedDraft>> {
-  const { store, artifact, seq, kind, content, upgrade, now } = input;
+  const { store, artifact, tab, seq, kind, content, upgrade, now } = input;
   if (!rendersScene(kind) || upgrade === undefined || !isSceneContent(content) || content.formatVersion !== 1)
-    return ok(openedOf(artifact.artifactId, seq, artifact.publishedSeq, kind, content));
+    return ok(openedOf(artifact.artifactId, seq, tab.publishedSeq, kind, content));
   const migrated = await upgrade.migrate(content.scene as Scene);
   if (!migrated.ok)
     return fail("migration", migrated.reason, {
@@ -510,6 +631,7 @@ async function upgradeSceneDraft(input: {
   const state: DraftSceneContent = { formatVersion: 2, scene: migrated.scene };
   const operation: OperationRecord = {
     artifactId: artifact.artifactId,
+    tabId: tab.tabId,
     seq: nextSeq,
     baseSeq: seq,
     authorKind: upgrade.authorKind,
@@ -521,6 +643,7 @@ async function upgradeSceneDraft(input: {
   };
   const draft: DraftRecord = {
     artifactId: artifact.artifactId,
+    tabId: tab.tabId,
     seq: nextSeq,
     formatVersion: 2,
     state,
@@ -529,13 +652,13 @@ async function upgradeSceneDraft(input: {
   };
   const committed = await store.commitOperation({ operation, draft });
   if (!committed.committed) {
-    const current = await store.readDraft(artifact.artifactId);
+    const current = await store.readDraft(artifact.artifactId, tab.tabId);
     const stored = current === null ? null : draftContentOf(current);
     if (current !== null && stored !== null && stored.ok)
-      return ok(openedOf(artifact.artifactId, current.seq, artifact.publishedSeq, kind, stored.value));
+      return ok(openedOf(artifact.artifactId, current.seq, tab.publishedSeq, kind, stored.value));
     return fail("concurrent_edit", "scene_upgrade_raced", { currentSeq: current?.seq ?? seq });
   }
-  return ok(openedOf(artifact.artifactId, nextSeq, artifact.publishedSeq, kind, state));
+  return ok(openedOf(artifact.artifactId, nextSeq, tab.publishedSeq, kind, state));
 }
 
 const contentOfOpened = (opened: OpenedDraft): DocumentDraftContent =>
@@ -549,13 +672,16 @@ export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<O
   const artifact = await store.readArtifact(artifactId);
   if (!artifact) return fail("not_found", "artifact_not_found");
   const now = input.now ?? new Date();
-  const draft = await store.readDraft(artifactId);
+  const tab = await ensureTab({ store, artifact, tabId: tabIdOf(input) });
+  if (!tab.ok) return tab;
+  const draft = await store.readDraft(artifactId, tab.value.tabId);
   if (!draft) {
-    const materialised = await materialise({ store, storage, artifact, now });
+    const materialised = await materialise({ store, storage, artifact, tab: tab.value, now });
     if (!materialised.ok) return materialised;
     return upgradeSceneDraft({
       store,
       artifact,
+      tab: tab.value,
       seq: materialised.value.seq,
       kind: materialised.value.kind,
       content: contentOfOpened(materialised.value),
@@ -568,6 +694,7 @@ export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<O
   return upgradeSceneDraft({
     store,
     artifact,
+    tab: tab.value,
     seq: draft.seq,
     kind: kindOf(artifact),
     content: content.value,
@@ -582,16 +709,19 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
   if (!Number.isSafeInteger(seq) || seq < 0) return fail("validation", "sequence_out_of_range");
   const artifact = await store.readArtifact(artifactId);
   if (!artifact) return fail("not_found", "artifact_not_found");
+  const tab = await ensureTab({ store, artifact, tabId: tabIdOf(input) });
+  if (!tab.ok) return tab;
   const kind = kindOf(artifact);
-  const draft = await store.readDraft(artifactId);
-  const current = draft?.seq ?? artifact.publishedSeq;
+  const publishedSeq = tab.value.publishedSeq;
+  const draft = await store.readDraft(artifactId, tab.value.tabId);
+  const current = draft?.seq ?? publishedSeq;
   if (seq > current) return fail("validation", "sequence_ahead_of_the_draft", { currentSeq: current });
   if (draft && draft.seq === seq) {
     const content = draftContentOf(draft);
     if (!content.ok) return content;
-    return ok(openedOf(artifactId, seq, artifact.publishedSeq, kind, content.value));
+    return ok(openedOf(artifactId, seq, publishedSeq, kind, content.value));
   }
-  const snapshot = await store.readSnapshotAtOrBefore(artifactId, seq);
+  const snapshot = await store.readSnapshotAtOrBefore(artifactId, seq, tab.value.tabId);
   let text = "";
   let formatVersion = DOCUMENT_FORMAT_VERSION;
   if (snapshot) {
@@ -603,8 +733,8 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
     formatVersion = snapshot.formatVersion;
   }
   let cursor = snapshot?.seqTo ?? 0;
-  if (cursor === seq) return ok(openedOf(artifactId, seq, artifact.publishedSeq, kind, { formatVersion, text }));
-  for (const row of await store.readAppliedOperations(artifactId, cursor, seq)) {
+  if (cursor === seq) return ok(openedOf(artifactId, seq, publishedSeq, kind, { formatVersion, text }));
+  for (const row of await store.readAppliedOperations(artifactId, cursor, seq, tab.value.tabId)) {
     if (row.seq !== cursor + 1) return fail("validation", "sequence_not_recorded", { currentSeq: current });
     const applied = applyDocumentOperations({ formatVersion, text }, row.ops as DocumentOperation[]);
     if (!applied.ok) return fail("error", "recorded_operation_no_longer_applies");
@@ -612,7 +742,7 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
     cursor = row.seq;
   }
   if (cursor !== seq) return fail("validation", "sequence_not_recorded", { currentSeq: current });
-  return ok(openedOf(artifactId, seq, artifact.publishedSeq, kind, { formatVersion, text }));
+  return ok(openedOf(artifactId, seq, publishedSeq, kind, { formatVersion, text }));
 }
 
 const replayOf = (record: OperationRecord): AppliedOperations => ({
@@ -637,8 +767,7 @@ const BLOCK_OPERATIONS = ["replace_block", "insert_blocks", "delete_block", "mov
 const isBlockOperation = (value: unknown): boolean =>
   isRecord(value) && typeof value.op === "string" && (BLOCK_OPERATIONS as readonly string[]).includes(value.op);
 
-const documentNeedsBlockLedger = (ops: readonly unknown[]): boolean =>
-  Array.isArray(ops) && ops.some(isBlockOperation);
+const documentNeedsBlockLedger = (ops: readonly unknown[]): boolean => Array.isArray(ops) && ops.some(isBlockOperation);
 
 const isGuardedBlockOperation = (value: unknown): boolean => {
   if (!isBlockOperation(value)) return false;
@@ -689,12 +818,7 @@ function blockRemoval(text: string, anchor: BlockAnchor): { start: number; remov
   let start = anchor.start;
   let end = anchor.end;
   if (end < text.length && text[end] === "\n") end += 1;
-  else if (
-    end >= text.length &&
-    start >= 1 &&
-    text[start - 1] === "\n" &&
-    (start === 1 || text[start - 2] === "\n")
-  )
+  else if (end >= text.length && start >= 1 && text[start - 1] === "\n" && (start === 1 || text[start - 2] === "\n"))
     start -= 1;
   return { start, remove: end - start };
 }
@@ -708,8 +832,7 @@ const shiftedOffset = (offset: number, edit: ResolvedBlockEdit): number => {
 const shiftedStart = (start: number, edit: ResolvedBlockEdit): number =>
   start < edit.at ? start : shiftedOffset(start, edit);
 
-const shiftedEnd = (end: number, edit: ResolvedBlockEdit): number =>
-  end <= edit.at ? end : shiftedOffset(end, edit);
+const shiftedEnd = (end: number, edit: ResolvedBlockEdit): number => (end <= edit.at ? end : shiftedOffset(end, edit));
 
 function reshapeAnchors(anchors: Map<string, BlockAnchor>, edit: ResolvedBlockEdit): void {
   for (const anchor of anchors.values()) {
@@ -766,8 +889,7 @@ function resolveDocumentBatch(input: {
     blockId: unknown,
     line: number,
   ): { ok: true; anchor: BlockAnchor } | { ok: false; refusal: OperationRefusal } => {
-    if (typeof blockId !== "string" || blockId.length === 0)
-      return { ok: false, refusal: invalidAt(index) };
+    if (typeof blockId !== "string" || blockId.length === 0) return { ok: false, refusal: invalidAt(index) };
     const anchor = anchors.get(blockId);
     if (anchor === undefined)
       return {
@@ -890,9 +1012,7 @@ function resolveDocumentBatch(input: {
         const removal = { at: range.start, remove: range.remove, text: "" };
         const destinationOffset = hasBefore ? destination.anchor.start : nextBlockStart(text, destination.anchor.end);
         const afterRemoval =
-          destinationOffset >= removal.at + removal.remove
-            ? destinationOffset - removal.remove
-            : destinationOffset;
+          destinationOffset >= removal.at + removal.remove ? destinationOffset - removal.remove : destinationOffset;
         apply(removal);
         const atEnd = afterRemoval >= text.length;
         const lead = atEnd ? endSeparator(text) : "";
@@ -985,6 +1105,7 @@ function previousIndex(ledger: readonly BlockRecord[], text: string): StableBloc
 async function blockIndexFor(input: {
   store: DocumentStore;
   artifactId: string;
+  tabId: string;
   previousText: string;
   nextText: string;
   seq: number;
@@ -992,9 +1113,11 @@ async function blockIndexFor(input: {
   now: Date;
   hints?: BlockHints;
 }): Promise<BlockIndexResult> {
-  const ledger = (await input.store.readBlocks?.(input.artifactId)) ?? [];
+  const ledger = (await input.store.readBlocks?.(input.artifactId, input.tabId)) ?? [];
   const previous = previousIndex(ledger, input.previousText);
-  const pendingBefore = ledger.filter((row) => row.deletedAt === null && row.kind === PENDING_KIND).map((row) => row.blockId);
+  const pendingBefore = ledger
+    .filter((row) => row.deletedAt === null && row.kind === PENDING_KIND)
+    .map((row) => row.blockId);
   const reconciled = reconcileBlocks(previous, documentBlocksFromText(input.nextText), input.hints);
   const known = new Map(ledger.filter((row) => row.deletedAt === null).map((row) => [row.blockId, row] as const));
   const preserved = new Map(previous.map((block) => [block.id, block] as const));
@@ -1003,6 +1126,7 @@ async function blockIndexFor(input: {
     const unchanged = row !== undefined && row.hash === block.hash;
     return {
       artifactId: input.artifactId,
+      tabId: input.tabId,
       blockId: block.id,
       kind: block.kind,
       ordinal: block.ordinal,
@@ -1024,6 +1148,7 @@ async function blockIndexFor(input: {
     if (block === undefined) continue;
     gone.push({
       artifactId: input.artifactId,
+      tabId: input.tabId,
       blockId: block.id,
       kind: block.kind,
       ordinal: block.ordinal,
@@ -1045,7 +1170,7 @@ async function blockIndexFor(input: {
   };
 }
 
-export type EnsureBlocksInput = { store: DocumentStore; artifactId: string };
+export type EnsureBlocksInput = { store: DocumentStore; artifactId: string; tabId?: string };
 
 async function liveBlockLedger(input: EnsureBlocksInput): Promise<DocumentResult<BlockRecord[]>> {
   if (input.store.readBlocks === undefined) return fail("error", "block_index_unavailable");
@@ -1057,9 +1182,16 @@ async function liveBlockLedger(input: EnsureBlocksInput): Promise<DocumentResult
 const liveBlocks = (rows: readonly BlockRecord[]): BlockRecord[] =>
   rows.filter((row) => row.deletedAt === null).sort((left, right) => left.ordinal - right.ordinal);
 
-function freshBlockRows(input: { artifactId: string; text: string; seq: number; rev: number }): BlockRecord[] {
+function freshBlockRows(input: {
+  artifactId: string;
+  tabId: string;
+  text: string;
+  seq: number;
+  rev: number;
+}): BlockRecord[] {
   return reconcileBlocks([], documentBlocksFromText(input.text)).blocks.map((block) => ({
     artifactId: input.artifactId,
+    tabId: input.tabId,
     blockId: block.id,
     kind: block.kind,
     ordinal: block.ordinal,
@@ -1078,11 +1210,13 @@ export async function ensureBlocks(input: EnsureBlocksInput): Promise<DocumentRe
   if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
   const artifact = await store.readArtifact(artifactId);
   if (!artifact) return fail("not_found", "artifact_not_found");
-  const readLedger = async (): Promise<BlockRecord[]> => (await store.readBlocks?.(artifactId)) ?? [];
+  const tab = await ensureTab({ store, artifact, tabId: tabIdOf(input) });
+  if (!tab.ok) return tab;
+  const readLedger = async (): Promise<BlockRecord[]> => (await store.readBlocks?.(artifactId, tab.value.tabId)) ?? [];
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const ledger = await readLedger();
     if (liveBlocks(ledger).length > 0) return ok(ledger);
-    const draft = await store.readDraft(artifactId);
+    const draft = await store.readDraft(artifactId, tab.value.tabId);
     if (!draft) return fail("not_found", "draft_not_found");
     const content = draftContentOf(draft);
     if (!content.ok) return content;
@@ -1091,12 +1225,18 @@ export async function ensureBlocks(input: EnsureBlocksInput): Promise<DocumentRe
     const seq = draft.seq;
     const rows = freshBlockRows({
       artifactId,
+      tabId: tab.value.tabId,
       text: content.value.text,
       seq,
-      rev: artifact.publishedSeq > 0 ? artifact.publishedSeq : seq,
+      rev: tab.value.publishedSeq > 0 ? tab.value.publishedSeq : seq,
     });
     if (rows.length === 0) return ok(ledger);
-    const { inserted } = await store.insertBlocks({ artifactId, blocks: rows, expectedSeq: seq });
+    const { inserted } = await store.insertBlocks({
+      artifactId,
+      tabId: tab.value.tabId,
+      blocks: rows,
+      expectedSeq: seq,
+    });
     if (!inserted) continue;
     const stored = await readLedger();
     if (liveBlocks(stored).length > 0) return ok(stored);
@@ -1115,6 +1255,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
   if (!Number.isSafeInteger(baseSeq) || baseSeq < 0) return fail("validation", "base_sequence_out_of_range");
   if (!isIdentifier(idempotencyKey)) return fail("validation", "idempotency_key_required");
   if (!Array.isArray(ops) || ops.length === 0) return fail("validation", "operations_required");
+  const tabId = tabIdOf(input);
   const fingerprint = input.payloadFingerprint ?? operationDigest(ops);
   const existing = await store.readOperation(artifactId, idempotencyKey);
   if (existing) {
@@ -1127,7 +1268,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
       ? ok(replayOf(existing))
       : fail("operation_rejected", "request_payload_mismatch", { currentSeq: existing.baseSeq });
   }
-  const opened = await openDraft({ store, storage, artifactId, now: input.now });
+  const opened = await openDraft({ store, storage, artifactId, tabId, now: input.now });
   if (!opened.ok) return opened;
   const draft = opened.value;
   if (rendersScene(draft.kind) !== (draft.scene !== null)) return fail("error", "draft_state_invalid");
@@ -1136,7 +1277,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     return fail("concurrent_edit", "base_sequence_is_stale", { currentSeq: draft.seq });
   let anchors: BlockRecord[] = [];
   if (documentNeedsBlockLedger(ops) && draft.scene === null) {
-    const ledger = await liveBlockLedger({ store, artifactId });
+    const ledger = await liveBlockLedger({ store, artifactId, tabId });
     if (!ledger.ok) return ledger;
     anchors = ledger.value;
   }
@@ -1145,6 +1286,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
   const seq = draft.seq + 1;
   const operation: OperationRecord = {
     artifactId,
+    tabId,
     seq,
     baseSeq,
     authorKind,
@@ -1158,6 +1300,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
   const nextDraft: DraftRecord | null = applied.ok
     ? {
         artifactId,
+        tabId,
         seq,
         formatVersion: applied.content.formatVersion,
         state: applied.content,
@@ -1172,6 +1315,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
       : await blockIndexFor({
           store,
           artifactId,
+          tabId,
           previousText: draft.text,
           nextText,
           seq,
@@ -1186,7 +1330,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
       return raced.result === "applied"
         ? ok(replayOf(raced))
         : fail("operation_rejected", "replayed_rejection", { currentSeq: raced.baseSeq });
-    const current = await store.readDraft(artifactId);
+    const current = await store.readDraft(artifactId, tabId);
     return fail("concurrent_edit", "sequence_taken", { currentSeq: current?.seq ?? draft.seq });
   }
   if (!applied.ok) {
@@ -1220,21 +1364,22 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
 }
 
 export async function applyOperationsAndFreeze(input: ApplyOperationsInput): Promise<DocumentResult<AppliedAndFrozen>> {
+  const tabId = tabIdOf(input);
   const applied = await applyOperations(input);
   if (!applied.ok) return applied;
   const frozen = await freezeIfDue({
     store: input.store,
     storage: input.storage,
     artifactId: input.artifactId,
+    tabId,
     now: input.now,
   });
   if (!frozen.ok) {
-    const artifact = await input.store.readArtifact(input.artifactId);
     return ok({
       ...applied.value,
       published: false,
       revisionId: null,
-      publishedSeq: artifact?.publishedSeq ?? 0,
+      publishedSeq: await publishedSeqOf({ store: input.store, artifactId: input.artifactId, tabId }),
       publish: "failed",
       publishFailure: frozen.reason,
     });
@@ -1306,10 +1451,10 @@ export async function suggestOperations(input: SuggestOperationsInput): Promise<
       );
     proposed.push({ opIndex, blockId: anchor, ifHash: raw.ifHash, op: operation });
   }
-  const opened = await openDraft({ store, storage: input.storage, artifactId, now: input.now });
+  const opened = await openDraft({ store, storage: input.storage, artifactId, tabId: tabIdOf(input), now: input.now });
   if (!opened.ok) return opened;
   if (opened.value.scene !== null) return fail("validation", "suggestions_need_a_markdown_document");
-  const ledger = await liveBlockLedger({ store, artifactId });
+  const ledger = await liveBlockLedger({ store, artifactId, tabId: tabIdOf(input) });
   if (!ledger.ok) return ledger;
   const live = new Map(liveBlocks(ledger.value).map((row) => [row.blockId, row]));
   const targets: { blockId: string; hash: string }[] = [];
@@ -1358,10 +1503,7 @@ export type ListSuggestionsInput = { store: DocumentStore; artifactId: string; s
 export async function listSuggestions(input: ListSuggestionsInput): Promise<DocumentResult<ListedSuggestion[]>> {
   if (!isIdentifier(input.artifactId)) return fail("validation", "artifact_id_required");
   if (input.store.readSuggestions === undefined) return fail("error", "suggestion_store_unavailable");
-  if (
-    input.status !== undefined &&
-    !(DOCUMENT_SUGGESTION_STATUSES as readonly string[]).includes(input.status)
-  )
+  if (input.status !== undefined && !(DOCUMENT_SUGGESTION_STATUSES as readonly string[]).includes(input.status))
     return fail("validation", "unknown_suggestion_status");
   return ok(await input.store.readSuggestions(input.artifactId, input.status));
 }
@@ -1399,7 +1541,12 @@ export async function decideSuggestion(input: DecideSuggestionInput): Promise<Do
   const decision = () =>
     store.decideSuggestion === undefined
       ? Promise.resolve(false)
-      : store.decideSuggestion({ suggestionId: found.id, status, decidedBy: authorId, decidedAt: input.now ?? new Date() });
+      : store.decideSuggestion({
+          suggestionId: found.id,
+          status,
+          decidedBy: authorId,
+          decidedAt: input.now ?? new Date(),
+        });
   if (verdict !== "accept") {
     if (!(await decision())) return fail("concurrent_edit", "suggestion_already_decided");
     return ok({ suggestionId: found.id, status, applied: null });
@@ -1420,11 +1567,11 @@ export async function decideSuggestion(input: DecideSuggestionInput): Promise<Do
   return ok({ suggestionId: found.id, status, applied: applied.value });
 }
 
-const unfrozen = (artifactId: string, artifact: ArtifactDocumentState, seq: number): DocumentResult<FreezeOutcome> =>
+const unfrozen = (artifactId: string, publishedSeq: number, seq: number): DocumentResult<FreezeOutcome> =>
   ok({
     artifactId,
     frozen: false,
-    publishedSeq: artifact.publishedSeq,
+    publishedSeq,
     seq,
     seqFrom: null,
     revisionId: null,
@@ -1450,18 +1597,23 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
   const { store, storage, artifactId } = input;
   if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
   const now = input.now ?? new Date();
+  const tabId = tabIdOf(input);
   const artifact = await store.readArtifact(artifactId);
   if (!artifact) return fail("not_found", "artifact_not_found");
-  const draft = await store.readDraft(artifactId);
-  const draftSeq = draft?.seq ?? artifact.publishedSeq;
-  if (!draft || draftSeq <= artifact.publishedSeq) {
+  const resolved = await ensureTab({ store, artifact, tabId });
+  if (!resolved.ok) return resolved;
+  const tab = resolved.value;
+  const publishedSeq = tab.publishedSeq;
+  const draft = await store.readDraft(artifactId, tabId);
+  const draftSeq = draft?.seq ?? publishedSeq;
+  if (!draft || draftSeq <= publishedSeq) {
     if (input.force === true) return fail("nothing_to_publish", "no_pending_operations");
-    return unfrozen(artifactId, artifact, draftSeq);
+    return unfrozen(artifactId, publishedSeq, draftSeq);
   }
-  const elapsed = artifact.latestSnapshot ? now.getTime() - artifact.latestSnapshot.createdAt.getTime() : 0;
-  const pending = draftSeq - artifact.publishedSeq;
+  const elapsed = tab.latestSnapshot ? now.getTime() - tab.latestSnapshot.createdAt.getTime() : 0;
+  const pending = draftSeq - publishedSeq;
   if (input.force !== true && pending < FREEZE_OPERATION_THRESHOLD && elapsed < FREEZE_INTERVAL_MS)
-    return unfrozen(artifactId, artifact, draftSeq);
+    return unfrozen(artifactId, publishedSeq, draftSeq);
   const state = draftContentOf(draft);
   if (!state.ok) return state;
   if (!contentMatchesKind(kindOf(artifact), state.value)) return fail("error", "draft_state_invalid");
@@ -1477,8 +1629,9 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
   }
   const revision: SnapshotRecord = {
     artifactId,
+    tabId,
     formatVersion: state.value.formatVersion,
-    seqFrom: artifact.publishedSeq + 1,
+    seqFrom: publishedSeq + 1,
     seqTo: draftSeq,
     sizeBytes: stored.value.sizeBytes,
     sha256,
@@ -1488,20 +1641,21 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
   };
   const committed = await store.commitSnapshot({
     revision,
-    expectedPublishedSeq: artifact.publishedSeq,
+    expectedPublishedSeq: publishedSeq,
     expectedDraftSeq: draftSeq,
   });
   if (!committed.committed) {
-    const after = await store.readArtifact(artifactId);
+    const latest = await store.readArtifact(artifactId);
+    const after = latest === null ? null : await ensureTab({ store, artifact: latest, tabId });
     await dropUnreferencedBytes({ store, storage, artifactId, storageKey });
-    if (after !== null && after.publishedSeq >= draftSeq)
+    if (after !== null && after.ok && after.value.publishedSeq >= draftSeq)
       return ok({
         artifactId,
         frozen: true,
-        publishedSeq: after.publishedSeq,
+        publishedSeq: after.value.publishedSeq,
         seq: draftSeq,
         seqFrom: null,
-        revisionId: after.currentRevisionId,
+        revisionId: after.value.currentRevisionId,
         revisionNumber: null,
         storageKey: null,
         sha256: null,
@@ -1552,21 +1706,22 @@ const restored = (input: {
   sizeBytes: input.revision.sizeBytes,
 });
 
-const pendingChanges = (baseSeq: number, artifact: ArtifactDocumentState): DocumentFailure | null =>
-  baseSeq > artifact.publishedSeq ? fail("concurrent_edit", "pending_changes", { currentSeq: baseSeq }) : null;
+const pendingChanges = (baseSeq: number, publishedSeq: number): DocumentFailure | null =>
+  baseSeq > publishedSeq ? fail("concurrent_edit", "pending_changes", { currentSeq: baseSeq }) : null;
 
 async function restoreText(
   input: RestoreDocumentInput,
-  artifact: ArtifactDocumentState,
+  tab: TabDocumentState,
 ): Promise<DocumentResult<RestoredDocument>> {
   const { store, storage, artifactId, authorKind, authorId, idempotencyKey, text } = input;
   if (typeof text !== "string") return fail("validation", "text_required");
-  const draft = await store.readDraft(artifactId);
-  const pending = pendingChanges(draft?.seq ?? artifact.publishedSeq, artifact);
+  const draft = await store.readDraft(artifactId, tab.tabId);
+  const publishedSeq = tab.publishedSeq;
+  const pending = pendingChanges(draft?.seq ?? publishedSeq, publishedSeq);
   if (pending) return pending;
-  const baseSeq = draft?.seq ?? artifact.publishedSeq;
+  const baseSeq = draft?.seq ?? publishedSeq;
   const seq = baseSeq + 1;
-  const formatVersion = draft?.formatVersion ?? artifact.latestSnapshot?.formatVersion ?? DOCUMENT_FORMAT_VERSION;
+  const formatVersion = draft?.formatVersion ?? tab.latestSnapshot?.formatVersion ?? DOCUMENT_FORMAT_VERSION;
   const applied = replaceWholeDocument(formatVersion, text);
   if (!applied.ok) return fail("operation_rejected", applied.reason, { currentSeq: baseSeq, opIndex: applied.opIndex });
   const document = { formatVersion: applied.value.formatVersion, text: applied.value.text };
@@ -1578,6 +1733,7 @@ async function restoreText(
   const now = input.now ?? new Date();
   const revision: SnapshotRecord = {
     artifactId,
+    tabId: tab.tabId,
     formatVersion: document.formatVersion,
     seqFrom: seq,
     seqTo: seq,
@@ -1589,6 +1745,7 @@ async function restoreText(
   };
   const operation: OperationRecord = {
     artifactId,
+    tabId: tab.tabId,
     seq,
     baseSeq,
     authorKind,
@@ -1600,6 +1757,7 @@ async function restoreText(
   };
   const nextDraft: DraftRecord = {
     artifactId,
+    tabId: tab.tabId,
     seq,
     formatVersion: document.formatVersion,
     state: { formatVersion: document.formatVersion, text: document.text },
@@ -1608,13 +1766,13 @@ async function restoreText(
   };
   const committed = await store.commitSnapshot({
     revision,
-    expectedPublishedSeq: artifact.publishedSeq,
+    expectedPublishedSeq: publishedSeq,
     expectedDraftSeq: baseSeq,
     operation,
     draft: nextDraft,
   });
   if (!committed.committed || committed.revisionId === null || committed.revisionNumber === null) {
-    const current = await store.readDraft(artifactId);
+    const current = await store.readDraft(artifactId, tab.tabId);
     return fail("concurrent_edit", "snapshot_raced", { currentSeq: current?.seq ?? baseSeq });
   }
   return ok(
@@ -1631,7 +1789,7 @@ async function restoreText(
 
 async function restoreScene(
   input: RestoreDocumentInput,
-  artifact: ArtifactDocumentState,
+  tab: TabDocumentState,
 ): Promise<DocumentResult<RestoredDocument>> {
   const { store, storage, artifactId, authorKind, authorId, idempotencyKey } = input;
   const pinned = input.scene;
@@ -1639,11 +1797,12 @@ async function restoreScene(
   const checked = isRecord(pinned) && pinned.formatVersion === 2 ? validateSceneV2(pinned) : validateScene(pinned);
   if (!checked.ok) return fail("validation", "scene_invalid");
   const now = input.now ?? new Date();
-  const opened = await openDraft({ store, storage, artifactId, now });
+  const opened = await openDraft({ store, storage, artifactId, tabId: tab.tabId, now });
   if (!opened.ok) return opened;
   const current = opened.value;
   if (current.scene === null) return fail("error", "draft_state_invalid");
-  const pending = pendingChanges(current.seq, artifact);
+  const publishedSeq = tab.publishedSeq;
+  const pending = pendingChanges(current.seq, publishedSeq);
   if (pending) return pending;
   const baseSeq = current.seq;
   const seq = baseSeq + 1;
@@ -1657,6 +1816,7 @@ async function restoreScene(
   if (!stored.ok) return fail(storageKind(stored.kind), stored.reason);
   const revision: SnapshotRecord = {
     artifactId,
+    tabId: tab.tabId,
     formatVersion: scene.formatVersion,
     seqFrom: seq,
     seqTo: seq,
@@ -1669,6 +1829,7 @@ async function restoreScene(
   const operations: SceneOperation[] = [{ op: "replace_scene", scene: checked.value }];
   const operation: OperationRecord = {
     artifactId,
+    tabId: tab.tabId,
     seq,
     baseSeq,
     authorKind,
@@ -1680,6 +1841,7 @@ async function restoreScene(
   };
   const nextDraft: DraftRecord = {
     artifactId,
+    tabId: tab.tabId,
     seq,
     formatVersion: scene.formatVersion,
     state: { formatVersion: scene.formatVersion, scene: scene.scene },
@@ -1688,13 +1850,13 @@ async function restoreScene(
   };
   const committed = await store.commitSnapshot({
     revision,
-    expectedPublishedSeq: artifact.publishedSeq,
+    expectedPublishedSeq: publishedSeq,
     expectedDraftSeq: baseSeq,
     operation,
     draft: nextDraft,
   });
   if (!committed.committed || committed.revisionId === null || committed.revisionNumber === null) {
-    const latest = await store.readDraft(artifactId);
+    const latest = await store.readDraft(artifactId, tab.tabId);
     return fail("concurrent_edit", "snapshot_raced", { currentSeq: latest?.seq ?? baseSeq });
   }
   return ok(
@@ -1718,7 +1880,9 @@ export async function restoreDocument(input: RestoreDocumentInput): Promise<Docu
   if (!isIdentifier(idempotencyKey)) return fail("validation", "idempotency_key_required");
   const artifact = await store.readArtifact(artifactId);
   if (!artifact) return fail("not_found", "artifact_not_found");
-  return rendersScene(kindOf(artifact)) ? restoreScene(input, artifact) : restoreText(input, artifact);
+  const resolved = await ensureTab({ store, artifact, tabId: tabIdOf(input) });
+  if (!resolved.ok) return resolved;
+  return rendersScene(kindOf(artifact)) ? restoreScene(input, resolved.value) : restoreText(input, resolved.value);
 }
 
 export async function freezeIfDue(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>> {
@@ -1814,10 +1978,41 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         latestSnapshot: snapshot,
       };
     },
-    async readDraft(artifactId) {
+    async readTabs(artifactId) {
+      const rows = await db
+        .select({
+          artifactId: documentTabs.artifactId,
+          tabId: documentTabs.tabId,
+          name: documentTabs.name,
+          position: documentTabs.position,
+          publishedSeq: documentTabs.publishedSeq,
+          currentRevisionId: documentTabs.currentRevisionId,
+        })
+        .from(documentTabs)
+        .where(eq(documentTabs.artifactId, artifactId))
+        .orderBy(documentTabs.position, documentTabs.tabId);
+      return rows;
+    },
+    insertTab: async ({ tab }) => {
+      const inserted = await db
+        .insert(documentTabs)
+        .values({
+          artifactId: tab.artifactId,
+          tabId: tab.tabId,
+          name: tab.name,
+          position: tab.position,
+          publishedSeq: tab.publishedSeq,
+          currentRevisionId: tab.currentRevisionId,
+        })
+        .onConflictDoNothing({ target: [documentTabs.artifactId, documentTabs.tabId] })
+        .returning({ tabId: documentTabs.tabId });
+      return { inserted: inserted.length > 0 };
+    },
+    async readDraft(artifactId, tabId) {
       const rows = await db
         .select({
           artifactId: documentDrafts.artifactId,
+          tabId: documentDrafts.tabId,
           seq: documentDrafts.seq,
           formatVersion: documentDrafts.formatVersion,
           state: documentDrafts.state,
@@ -1825,15 +2020,17 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           updatedAt: documentDrafts.updatedAt,
         })
         .from(documentDrafts)
-        .where(eq(documentDrafts.artifactId, artifactId))
+        .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, tabId ?? MAIN_TAB_ID)))
         .limit(1);
       return rows[0] ?? null;
     },
     async insertDraftIfAbsent(record) {
+      const tabId = record.tabId ?? MAIN_TAB_ID;
       const inserted = await db
         .insert(documentDrafts)
         .values({
           artifactId: record.artifactId,
+          tabId,
           seq: record.seq,
           formatVersion: record.formatVersion,
           state: record.state,
@@ -1843,6 +2040,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         .onConflictDoNothing({ target: [documentDrafts.artifactId, documentDrafts.tabId] })
         .returning({
           artifactId: documentDrafts.artifactId,
+          tabId: documentDrafts.tabId,
           seq: documentDrafts.seq,
           formatVersion: documentDrafts.formatVersion,
           state: documentDrafts.state,
@@ -1853,6 +2051,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
       const existing = await db
         .select({
           artifactId: documentDrafts.artifactId,
+          tabId: documentDrafts.tabId,
           seq: documentDrafts.seq,
           formatVersion: documentDrafts.formatVersion,
           state: documentDrafts.state,
@@ -1860,13 +2059,14 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           updatedAt: documentDrafts.updatedAt,
         })
         .from(documentDrafts)
-        .where(eq(documentDrafts.artifactId, record.artifactId))
+        .where(and(eq(documentDrafts.artifactId, record.artifactId), eq(documentDrafts.tabId, tabId)))
         .limit(1);
       return existing[0] ?? record;
     },
-    async readBlocks(artifactId) {
+    async readBlocks(artifactId, tabId) {
       const rows = await db
         .select({
+          tabId: documentBlockRows.tabId,
           blockId: documentBlockRows.blockId,
           kind: documentBlockRows.kind,
           ordinal: documentBlockRows.ordinal,
@@ -1879,7 +2079,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           deletedAt: documentBlockRows.deletedAt,
         })
         .from(documentBlockRows)
-        .where(eq(documentBlockRows.artifactId, artifactId))
+        .where(and(eq(documentBlockRows.artifactId, artifactId), eq(documentBlockRows.tabId, tabId ?? MAIN_TAB_ID)))
         .orderBy(documentBlockRows.ordinal, documentBlockRows.blockId);
       return rows.map((row) => ({
         artifactId,
@@ -1888,7 +2088,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         meta: (row.meta ?? null) as BlockMeta | null,
       }));
     },
-    insertBlocks: ({ artifactId, blocks, expectedSeq }) =>
+    insertBlocks: ({ artifactId, tabId = MAIN_TAB_ID, blocks, expectedSeq }) =>
       db.transaction(async (tx) => {
         const locked = await tx
           .select({ id: artifacts.id })
@@ -1899,13 +2099,19 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         const draftRows = await tx
           .select({ seq: documentDrafts.seq })
           .from(documentDrafts)
-          .where(eq(documentDrafts.artifactId, artifactId))
+          .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, tabId)))
           .limit(1);
         if (draftRows[0]?.seq !== expectedSeq) return { inserted: false };
         const live = await tx
           .select({ blockId: documentBlockRows.blockId })
           .from(documentBlockRows)
-          .where(and(eq(documentBlockRows.artifactId, artifactId), isNull(documentBlockRows.deletedAt)))
+          .where(
+            and(
+              eq(documentBlockRows.artifactId, artifactId),
+              eq(documentBlockRows.tabId, tabId),
+              isNull(documentBlockRows.deletedAt),
+            ),
+          )
           .limit(1);
         if (live.length > 0) return { inserted: false };
         await tx
@@ -1913,6 +2119,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           .values(
             blocks.map((block) => ({
               artifactId: block.artifactId,
+              tabId: block.tabId ?? tabId,
               blockId: block.blockId,
               kind: block.kind,
               ordinal: block.ordinal,
@@ -1932,6 +2139,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
       const rows = await db
         .select({
           artifactId: documentOperations.artifactId,
+          tabId: documentOperations.tabId,
           seq: documentOperations.seq,
           baseSeq: documentOperations.baseSeq,
           authorKind: documentOperations.authorKind,
@@ -1956,24 +2164,32 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         ops: Array.isArray(row.ops) ? (row.ops as DocumentOperation[]) : [],
       };
     },
-    async readSnapshotAtOrBefore(artifactId, seq) {
+    async readSnapshotAtOrBefore(artifactId, seq, tabId) {
       const rows = await db
         .select({
           seqTo: artifactRevisions.seqTo,
           storageKey: artifactRevisions.storageKey,
           sha256: artifactRevisions.sha256,
           formatVersion: artifactRevisions.formatVersion,
+          createdAt: artifactRevisions.createdAt,
         })
         .from(artifactRevisions)
-        .where(and(eq(artifactRevisions.artifactId, artifactId), lte(artifactRevisions.seqTo, seq)))
+        .where(
+          and(
+            eq(artifactRevisions.artifactId, artifactId),
+            eq(artifactRevisions.tabId, tabId ?? MAIN_TAB_ID),
+            lte(artifactRevisions.seqTo, seq),
+          ),
+        )
         .orderBy(desc(artifactRevisions.seqTo), desc(artifactRevisions.revision))
         .limit(1);
       return rows[0] ?? null;
     },
-    async readAppliedOperations(artifactId, afterSeq, toSeq) {
+    async readAppliedOperations(artifactId, afterSeq, toSeq, tabId) {
       const rows = await db
         .select({
           artifactId: documentOperations.artifactId,
+          tabId: documentOperations.tabId,
           seq: documentOperations.seq,
           baseSeq: documentOperations.baseSeq,
           authorKind: documentOperations.authorKind,
@@ -1988,6 +2204,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         .where(
           and(
             eq(documentOperations.artifactId, artifactId),
+            eq(documentOperations.tabId, tabId ?? MAIN_TAB_ID),
             eq(documentOperations.result, "applied"),
             gt(documentOperations.seq, afterSeq),
             lte(documentOperations.seq, toSeq),
@@ -2089,10 +2306,12 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
     },
     commitOperation: ({ operation, draft, blocks }) =>
       db.transaction(async (tx) => {
+        const tabId = operation.tabId ?? MAIN_TAB_ID;
         const inserted = await tx
           .insert(documentOperations)
           .values({
             artifactId: operation.artifactId,
+            tabId,
             seq: operation.seq,
             baseSeq: operation.baseSeq,
             authorKind: operation.authorKind,
@@ -2116,18 +2335,23 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
               updatedByUserId: draft.updatedByUserId,
               updatedAt: draft.updatedAt,
             })
-            .where(eq(documentDrafts.artifactId, draft.artifactId));
+            .where(and(eq(documentDrafts.artifactId, draft.artifactId), eq(documentDrafts.tabId, tabId)));
         }
         if (blocks !== undefined && blocks.length > 0) {
           const touched = blocks.map((block) => block.blockId);
           await tx
             .delete(documentBlockRows)
             .where(
-              and(eq(documentBlockRows.artifactId, operation.artifactId), inArray(documentBlockRows.blockId, touched)),
+              and(
+                eq(documentBlockRows.artifactId, operation.artifactId),
+                eq(documentBlockRows.tabId, tabId),
+                inArray(documentBlockRows.blockId, touched),
+              ),
             );
           await tx.insert(documentBlockRows).values(
             blocks.map((block) => ({
               artifactId: block.artifactId,
+              tabId: block.tabId ?? tabId,
               blockId: block.blockId,
               kind: block.kind,
               ordinal: block.ordinal,
@@ -2145,6 +2369,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
       }),
     commitSnapshot: ({ revision, expectedPublishedSeq, expectedDraftSeq, operation, draft }) =>
       db.transaction(async (tx) => {
+        const tabId = revision.tabId ?? MAIN_TAB_ID;
         const locked = await tx
           .select({ publishedSeq: artifacts.publishedSeq })
           .from(artifacts)
@@ -2152,21 +2377,26 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           .for("update");
         const artifact = locked[0];
         if (!artifact) return { committed: false, revisionId: null, revisionNumber: null };
+        const tabRows = await tx
+          .select({ publishedSeq: documentTabs.publishedSeq })
+          .from(documentTabs)
+          .where(and(eq(documentTabs.artifactId, revision.artifactId), eq(documentTabs.tabId, tabId)))
+          .for("update");
+        const tab = tabRows[0];
+        const publishedSeq = tabId === MAIN_TAB_ID ? artifact.publishedSeq : (tab?.publishedSeq ?? 0);
         const draftRows = await tx
           .select({ seq: documentDrafts.seq })
           .from(documentDrafts)
-          .where(eq(documentDrafts.artifactId, revision.artifactId))
+          .where(and(eq(documentDrafts.artifactId, revision.artifactId), eq(documentDrafts.tabId, tabId)))
           .for("update");
-        if (
-          artifact.publishedSeq !== expectedPublishedSeq ||
-          (draftRows[0]?.seq ?? artifact.publishedSeq) !== expectedDraftSeq
-        )
+        if (publishedSeq !== expectedPublishedSeq || (draftRows[0]?.seq ?? publishedSeq) !== expectedDraftSeq)
           return { committed: false, revisionId: null, revisionNumber: null };
         if (operation) {
           const logged = await tx
             .insert(documentOperations)
             .values({
               artifactId: operation.artifactId,
+              tabId,
               seq: operation.seq,
               baseSeq: operation.baseSeq,
               authorKind: operation.authorKind,
@@ -2183,12 +2413,13 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         const counts = await tx
           .select({ count: sql<number>`count(*)::int` })
           .from(artifactRevisions)
-          .where(eq(artifactRevisions.artifactId, revision.artifactId));
+          .where(and(eq(artifactRevisions.artifactId, revision.artifactId), eq(artifactRevisions.tabId, tabId)));
         const revisionNumber = (counts[0]?.count ?? 0) + 1;
         const revisionId = randomUUID();
         await tx.insert(artifactRevisions).values({
           id: revisionId,
           artifactId: revision.artifactId,
+          tabId,
           revision: revisionNumber,
           formatVersion: revision.formatVersion,
           seqFrom: revision.seqFrom,
@@ -2199,10 +2430,16 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           blockIndex: revision.blockIndex,
           createdAt: revision.createdAt,
         });
-        await tx
-          .update(artifacts)
-          .set({ currentRevisionId: revisionId, publishedSeq: revision.seqTo, updatedAt: sql`now()` })
-          .where(eq(artifacts.id, revision.artifactId));
+        if (tab !== undefined)
+          await tx
+            .update(documentTabs)
+            .set({ publishedSeq: revision.seqTo, currentRevisionId: revisionId })
+            .where(and(eq(documentTabs.artifactId, revision.artifactId), eq(documentTabs.tabId, tabId)));
+        if (tabId === MAIN_TAB_ID)
+          await tx
+            .update(artifacts)
+            .set({ currentRevisionId: revisionId, publishedSeq: revision.seqTo, updatedAt: sql`now()` })
+            .where(eq(artifacts.id, revision.artifactId));
         if (draft) {
           const moved = {
             seq: draft.seq,
@@ -2213,8 +2450,8 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           };
           await tx
             .insert(documentDrafts)
-            .values({ artifactId: draft.artifactId, ...moved })
-            .onConflictDoUpdate({ target: documentDrafts.artifactId, set: moved });
+            .values({ artifactId: draft.artifactId, tabId, ...moved })
+            .onConflictDoUpdate({ target: [documentDrafts.artifactId, documentDrafts.tabId], set: moved });
         }
         return { committed: true, revisionId, revisionNumber };
       }),

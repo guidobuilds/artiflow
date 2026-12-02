@@ -11,6 +11,7 @@ import {
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
+  type TabRecord,
 } from "../apps/api/src/domain/documents/service.ts";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
@@ -160,6 +161,8 @@ type RouteArtifact = {
 };
 type RouteRevision = SnapshotRecord & { id: string; revision: number };
 type RouteOperation = OperationRecord & { id: string };
+const MAIN_TAB = "main";
+const draftKey = (artifactId: string, tabId: string): string => `${artifactId}\u0000${tabId}`;
 
 type Query = Promise<unknown[]> & Record<string, unknown>;
 
@@ -224,6 +227,16 @@ function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: num
       createdAt: new Date(Date.now() - (options.snapshotAgeMs ?? 0)),
     },
   ];
+  const tabs: TabRecord[] = [
+    {
+      artifactId: DOCUMENT_ID,
+      tabId: "main",
+      name: "Main",
+      position: 0,
+      publishedSeq: 0,
+      currentRevisionId: revisionId,
+    },
+  ];
   const drafts = new Map<string, DraftRecord>();
   const operations: RouteOperation[] = [];
   let tail: Promise<unknown> = Promise.resolve();
@@ -255,24 +268,29 @@ function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: num
           : null,
       };
     },
-    readDraft: async (artifactId: string) => drafts.get(artifactId) ?? null,
+    readTabs: async (artifactId: string) => tabs.filter((row) => row.artifactId === artifactId),
+    readDraft: async (artifactId: string, tabId = MAIN_TAB) => drafts.get(draftKey(artifactId, tabId)) ?? null,
     insertDraftIfAbsent: async (record: DraftRecord) => {
-      if (!drafts.has(record.artifactId)) drafts.set(record.artifactId, record);
-      return drafts.get(record.artifactId) as DraftRecord;
+      const key = draftKey(record.artifactId, record.tabId ?? MAIN_TAB);
+      if (!drafts.has(key)) drafts.set(key, record);
+      return drafts.get(key) as DraftRecord;
     },
     readOperation: async (artifactId: string, idempotencyKey: string) =>
       operations.find((row) => row.artifactId === artifactId && row.idempotencyKey === idempotencyKey) ?? null,
-    readSnapshotAtOrBefore: async (artifactId: string, seq: number) => {
+    readSnapshotAtOrBefore: async (artifactId: string, seq: number, tabId = MAIN_TAB) => {
       const row = revisions
-        .filter((revision) => revision.artifactId === artifactId && revision.seqTo <= seq)
+        .filter(
+          (revision) =>
+            revision.artifactId === artifactId && (revision.tabId ?? MAIN_TAB) === tabId && revision.seqTo <= seq,
+        )
         .sort((left, right) => right.seqTo - left.seqTo || right.revision - left.revision)[0];
       return row
         ? { seqTo: row.seqTo, storageKey: row.storageKey, sha256: row.sha256, formatVersion: row.formatVersion }
         : null;
     },
-    readAppliedOperations: async (artifactId: string, afterSeq: number, toSeq: number) =>
+    readAppliedOperations: async (artifactId: string, afterSeq: number, toSeq: number, tabId = MAIN_TAB) =>
       operations
-        .filter((row) => row.artifactId === artifactId && row.result === "applied")
+        .filter((row) => row.artifactId === artifactId && (row.tabId ?? MAIN_TAB) === tabId && row.result === "applied")
         .filter((row) => row.seq > afterSeq && row.seq <= toSeq)
         .sort((left, right) => left.seq - right.seq),
     commitOperation: (input) =>
@@ -290,28 +308,40 @@ function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: num
         )
           return { committed: false };
         operations.push({ ...input.operation, id: `op-${operations.length + 1}` });
-        if (input.draft) drafts.set(input.draft.artifactId, input.draft);
+        if (input.draft) drafts.set(draftKey(input.draft.artifactId, input.draft.tabId ?? MAIN_TAB), input.draft);
         return { committed: true };
       }),
     commitSnapshot: (input) =>
       serial(async () => {
-        if (artifact.publishedSeq !== input.expectedPublishedSeq) {
+        const tabId = input.revision.tabId ?? MAIN_TAB;
+        const tab = tabs.find((row) => row.tabId === tabId);
+        const publishedSeq = tabId === MAIN_TAB ? artifact.publishedSeq : (tab?.publishedSeq ?? 0);
+        if (publishedSeq !== input.expectedPublishedSeq) {
           return { committed: false, revisionId: null, revisionNumber: null };
         }
-        if ((drafts.get(input.revision.artifactId)?.seq ?? artifact.publishedSeq) !== input.expectedDraftSeq)
+        const draft = drafts.get(draftKey(input.revision.artifactId, tabId));
+        if ((draft?.seq ?? publishedSeq) !== input.expectedDraftSeq)
           return { committed: false, revisionId: null, revisionNumber: null };
         if (input.operation) {
           if (operations.some((row) => row.idempotencyKey === input.operation?.idempotencyKey))
             return { committed: false, revisionId: null, revisionNumber: null };
           operations.push({ ...input.operation, id: `op-${operations.length + 1}` });
         }
-        const revisionNumber = revisions.filter((row) => row.artifactId === input.revision.artifactId).length + 1;
+        const revisionNumber =
+          revisions.filter((row) => row.artifactId === input.revision.artifactId && (row.tabId ?? MAIN_TAB) === tabId)
+            .length + 1;
         const id = randomUUID();
-        revisions.push({ ...input.revision, id, revision: revisionNumber });
-        artifact.publishedSeq = input.revision.seqTo;
-        artifact.revisionId = id;
-        artifact.revisionNumber = revisionNumber;
-        if (input.draft) drafts.set(input.draft.artifactId, input.draft);
+        revisions.push({ ...input.revision, tabId, id, revision: revisionNumber });
+        if (tab) {
+          tab.publishedSeq = input.revision.seqTo;
+          tab.currentRevisionId = id;
+        }
+        if (tabId === MAIN_TAB) {
+          artifact.publishedSeq = input.revision.seqTo;
+          artifact.revisionId = id;
+          artifact.revisionNumber = revisionNumber;
+        }
+        if (input.draft) drafts.set(draftKey(input.draft.artifactId, tabId), { ...input.draft, tabId });
         return { committed: true, revisionId: id, revisionNumber };
       }),
   };
@@ -325,11 +355,11 @@ function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: num
       run(queued([[{ currentRevisionId: artifact.revisionId, deletedAt: null }], [], [{ id: artifact.id }]]));
     return { db } as unknown as Database;
   };
-  const draftText = (): string | null => {
-    const draft = drafts.get(DOCUMENT_ID);
+  const draftText = (tabId = MAIN_TAB): string | null => {
+    const draft = drafts.get(draftKey(DOCUMENT_ID, tabId));
     return draft ? (draft.state as { text: string }).text : null;
   };
-  return { artifact, revisions, drafts, operations, documents, database, storage, control, draftText };
+  return { artifact, revisions, drafts, operations, tabs, documents, database, storage, control, draftText };
 }
 
 type World = ReturnType<typeof routeWorld>;
@@ -751,4 +781,84 @@ test("a markdown replay after another writer changed the same text is still answ
   assert.equal(((await altered.json()) as Record<string, unknown>).reason, "request_payload_mismatch");
   assert.equal(world.draftText(), theirs);
   assert.equal(world.operations.length, 2);
+});
+
+const saveOnTab = (world: World, body: Record<string, unknown>, results: unknown[][]) =>
+  appOf(world, { database: world.database(results) }).request(`/api/artifacts/${DOCUMENT_ID}/document`, {
+    method: "PUT",
+    headers,
+    body: JSON.stringify(body),
+  });
+
+const revisionRowOf = (world: World): unknown[] => {
+  const row = world.revisions[0] as { id: string; storageKey: string; sha256: string; sizeBytes: number };
+  return [
+    {
+      id: row.id,
+      revisionNumber: 1,
+      sizeBytes: row.sizeBytes,
+      storageKey: row.storageKey,
+      sha256: row.sha256,
+      createdAt: new Date(0),
+    },
+  ];
+};
+
+test("a malformed or unknown tab id is refused before any document write", async () => {
+  const world = routeWorld();
+  const malformed = await appOf(world).request(`/api/artifacts/${DOCUMENT_ID}/document?tabId=Notes`, {
+    method: "GET",
+    headers,
+  });
+  assert.equal(malformed.status, 400);
+  assert.deepEqual(await malformed.json(), { error: "tab_id_invalid" });
+  const unknown = await appOf(world).request(`/api/artifacts/${DOCUMENT_ID}/document?tabId=notes`, {
+    method: "GET",
+    headers,
+  });
+  assert.equal(unknown.status, 404);
+  assert.deepEqual(await unknown.json(), { error: "unknown_tab" });
+  const refusedSave = await saveOnTab(world, { text: SEEDED, expectedSeq: 0, tabId: "notes" }, [[world.artifact]]);
+  assert.equal(refusedSave.status, 404);
+  assert.deepEqual(await refusedSave.json(), { error: "unknown_tab" });
+  assert.equal(world.operations.length, 0, "a refused tab name writes no operation");
+  assert.equal(world.drafts.size, 0, "a refused tab name writes no draft");
+});
+
+test("a save that names another tab keeps its draft, its sequence and the response shape apart", async () => {
+  const world = routeWorld();
+  world.tabs.push({
+    artifactId: DOCUMENT_ID,
+    tabId: "notes",
+    name: "Notes",
+    position: 1,
+    publishedSeq: 0,
+    currentRevisionId: world.artifact.revisionId,
+  });
+  const edited = SEEDED.replace("target text", "target words");
+  const response = await saveOnTab(world, { text: edited, expectedSeq: 0, tabId: "notes" }, [
+    [world.artifact],
+    revisionRowOf(world),
+  ]);
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(body).sort(), [
+    "artifactId",
+    "publish",
+    "publishFailure",
+    "publishedSeq",
+    "revisionId",
+    "revisionNumber",
+    "seq",
+  ]);
+  assert.deepEqual(
+    [body.revisionId, body.revisionNumber, body.seq, body.publishedSeq],
+    [world.artifact.revisionId, 1, 1, 0],
+    "the save reports the named tab's head revision and sequence",
+  );
+  assert.equal(world.operations[0]?.tabId, "notes", "the operation row names the tab it landed on");
+  assert.equal(world.draftText("notes"), edited, "the named tab carries the edit");
+  assert.equal(world.draftText(), null, "the main tab keeps no draft");
+  const mainRead = await read(world);
+  assert.deepEqual([mainRead.text, mainRead.seq], [SEEDED, 0], "the main tab still reads its published text");
 });
