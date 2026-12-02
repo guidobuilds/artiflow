@@ -294,9 +294,12 @@ The document itself never reaches the network, keeps no storage and loads no ext
 
 A thread can sit on an element inside a live artboard, not only on the artboard frame. The anchor names
 the frame, the element path, the content digest the thread saw and a point inside the element's box, and
-several threads can share one element at different points. Moving or resizing the element keeps the pin
-on it with no notice; editing its content keeps the pin where it is and marks the thread **Element
-changed** while it stays open. When the element disappears, the thread resolves itself only from a
+several threads can share one element at different points. The digest covers the element's tag, role,
+text and visual styles (color, background, border, radius, typography, opacity and the other declared
+styles) and ignores geometry: the box, size (width, height and their minimums and maximums) and margins.
+Moving, resizing or a reflow that only changes those values keeps the pin on the element with no notice;
+editing its text or a visual style keeps the pin where it is and marks the thread **Element changed**
+while it stays open. When the element disappears, the thread resolves itself only from a
 complete reading whose digest matches the saved interior of the artboard: a read taken while the frame
 is still loading, a partial read, a failed read or an unsaved local edit resolves nothing, two clients
 that notice the same disappearance do not collide, and the thread stays in the history as resolved. The

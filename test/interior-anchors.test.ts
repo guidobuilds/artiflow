@@ -56,16 +56,40 @@ const anchorOn = (target: InteriorNode, point = { x: 0.5, y: 0.5 }): InteriorPoi
   point,
 });
 
-const heading = (id: string, text: string, box: Partial<InteriorNode["box"]> = {}): InteriorNode =>
-  node(id, { tag: "h1", role: "text", text, box: { x: 40, y: 24, width: 200, height: 40, ...box } });
+const heading = (
+  id: string,
+  text: string,
+  box: Partial<InteriorNode["box"]> = {},
+  overrides: Partial<Omit<InteriorNode, "children">> = {},
+): InteriorNode =>
+  node(id, { tag: "h1", role: "text", text, box: { x: 40, y: 24, width: 200, height: 40, ...box }, ...overrides });
 
 const flat = (children: readonly InteriorNode[]): InteriorSnapshot =>
   snapshotOf(node("0", { box: { x: 0, y: 0, width: 400, height: 300 } }, children));
 
 test("moving or resizing an element keeps the thread anchored, because geometry is not content", () => {
-  const target = heading("0/1", "Start free");
+  const target = heading(
+    "0/1",
+    "Start free",
+    { x: 40, y: 24, width: 200, height: 40 },
+    {
+      styles: { width: "200px", height: "40px", "margin-top": "0px", color: "#111111" },
+      inline: "width:200px;height:40px;margin:0;color:#111111",
+    },
+  );
   const anchor = anchorOn(target);
-  const resized = flat([node("0/0"), heading("0/1", "Start free", { x: 90, y: 200, width: 320, height: 64 })]);
+  const resized = flat([
+    node("0/0"),
+    heading(
+      "0/1",
+      "Start free",
+      { x: 90, y: 200, width: 320, height: 64 },
+      {
+        styles: { width: "320px", height: "64px", "margin-top": "24px", color: "#111111" },
+        inline: "width:320px;height:64px;margin:24px 0;color:#111111",
+      },
+    ),
+  ]);
   assert.equal(interiorAnchorStatusOf(frameId, resized, anchor), "anchored");
   assert.equal(interiorNodeDigestOf(target), interiorNodeDigestOf(interiorNodesOf(resized)[2] as InteriorNode));
   const placement = interiorThreadPlacement(resized, frameId, [{ id: "thread-1", anchor }]);
@@ -75,6 +99,63 @@ test("moving or resizing an element keeps the thread anchored, because geometry 
     "the pin follows the element to its new box with no notice",
   );
   assert.deepEqual(placement.changed, []);
+});
+
+test("changing a visual style still marks the thread changed, while geometry does not", () => {
+  const target = heading(
+    "0/1",
+    "Start free",
+    {},
+    {
+      styles: { width: "200px", "background-color": "#ffffff", "border-radius": "0px", opacity: "1" },
+      inline: "width:200px;background-color:#ffffff;border-radius:0px;opacity:1",
+    },
+  );
+  const anchor = anchorOn(target);
+  const resized = flat([
+    node("0/0"),
+    heading(
+      "0/1",
+      "Start free",
+      {},
+      {
+        styles: {
+          width: "320px",
+          height: "64px",
+          "margin-top": "24px",
+          "background-color": "#ffffff",
+          "border-radius": "0px",
+          opacity: "1",
+        },
+        inline: "width:320px;height:64px;margin-top:24px;background-color:#ffffff;border-radius:0px;opacity:1",
+      },
+    ),
+  ]);
+  assert.equal(interiorAnchorStatusOf(frameId, resized, anchor), "anchored", "size and margins are not content");
+  assert.equal(interiorNodeDigestOf(target), interiorNodeDigestOf(interiorNodesOf(resized)[2] as InteriorNode));
+  for (const [label, styles] of [
+    ["background", { "background-color": "#ff0000" }],
+    ["radius", { "border-radius": "12px" }],
+    ["opacity", { opacity: "0.5" }],
+  ] as const) {
+    const changed = flat([
+      node("0/0"),
+      heading(
+        "0/1",
+        "Start free",
+        {},
+        {
+          styles: { ...target.styles, ...styles },
+          inline: target.inline,
+        },
+      ),
+    ]);
+    assert.notEqual(
+      interiorNodeDigestOf(target),
+      interiorNodeDigestOf(interiorNodesOf(changed)[1] as InteriorNode),
+      `${label} changed the digest`,
+    );
+  }
 });
 
 test("the same content at a new path is a move, so the thread follows it without a notice", () => {

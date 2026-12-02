@@ -7,11 +7,23 @@ import {
 import { interiorDigestOf } from "./interior-edit.ts";
 import type { InteriorNode, InteriorSnapshot } from "./interior-protocol.ts";
 
+export const INTERIOR_ANCHOR_GEOMETRY_STYLE =
+  /^(?:width|height|min-width|max-width|min-height|max-height|margin|margin-top|margin-right|margin-bottom|margin-left)$/i;
+
+const contentInlineOf = (inline: string): string =>
+  inline
+    .split(";")
+    .map((declaration) => declaration.trim())
+    .filter((declaration) => declaration !== "")
+    .filter((declaration) => !INTERIOR_ANCHOR_GEOMETRY_STYLE.test(declaration.split(":")[0]?.trim() ?? ""))
+    .join(";");
+
 export function interiorNodeDigestOf(node: InteriorNode): string {
   const styles = Object.entries(node.styles ?? {})
+    .filter(([name]) => !INTERIOR_ANCHOR_GEOMETRY_STYLE.test(name))
     .map(([name, value]) => [name, String(value)])
     .sort((left, right) => left[0]!.localeCompare(right[0]!));
-  return interiorDigestOf(JSON.stringify([node.tag, node.role, node.text, node.inline, styles]));
+  return interiorDigestOf(JSON.stringify([node.tag, node.role, node.text, contentInlineOf(node.inline), styles]));
 }
 
 export const interiorNodesOf = (snapshot: InteriorSnapshot): InteriorNode[] => {
