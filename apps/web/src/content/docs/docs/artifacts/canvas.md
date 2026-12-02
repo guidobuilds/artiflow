@@ -218,7 +218,10 @@ A read that fails with a network error or a 503 leaves the editor open with its 
 **Retry**; the top bar names both channels, the scene and the artboard edits. Reconnecting to the same base
 resumes what was pending: a save that never got an answer is sent again with the same `requestId` and the
 same body, so the server answers from the stored operation, and an artboard edit asks for the receipt of its
-`opId` before any later edit is sent. Neither path adopts a head it did not write.
+`opId` before any later edit is sent. The attempt that may have landed is kept apart from what was typed
+after it: the replay goes first, and only once it is confirmed does the later edit leave with an identity of
+its own. A head that the replay itself advances is not mistaken for another writer's; a head someone else
+advanced is still a conflict. Neither path adopts a head it did not write.
 
 When the server has moved ahead, the editor adopts the newer scene by itself only while both channels are
 clean. If there is local work, saving pauses and the top bar offers **Keep in this tab**, which leaves the

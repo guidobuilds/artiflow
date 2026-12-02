@@ -428,8 +428,7 @@ function CanvasEditor({
       answer: next,
     });
     if (decision.kind === "resume") {
-      if (remoteRef.current === null) return;
-      controller.release();
+      controller.resumeWriting();
       writes.resume();
       notice(null);
       return;
@@ -438,7 +437,7 @@ function CanvasEditor({
       adoptRemote(decision.draft);
       return;
     }
-    controller.hold();
+    controller.suspend();
     writes.pause();
     if (decision.kind === "decide") notice({ kind: "decide", draft: decision.draft });
     else if (decision.kind === "offline") notice({ kind: "offline", code: decision.code });

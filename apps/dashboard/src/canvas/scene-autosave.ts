@@ -27,6 +27,16 @@ export type SceneAutosaveDocument = {
   scene: Scene;
 };
 
+type UncertainAttempt = {
+  readonly requestId: string;
+  readonly scene: Scene;
+  readonly payload: string;
+  readonly seq: number;
+};
+
+const MAY_HAVE_LANDED = (code: string): boolean =>
+  code === "network" || code === "timeout" || code === "unreadable_answer" || /^http_5\d\d$/.test(code);
+
 const IN_FLIGHT: readonly SceneSaveStatus[] = ["saving", "restoring"];
 const FLUSHABLE: readonly SceneSaveStatus[] = ["unsaved", "saved"];
 const IGNORED_EDITS: readonly SceneSaveStatus[] = ["readonly", "restoring"];
@@ -44,9 +54,11 @@ export class SceneAutosave {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
   private forbidden = false;
-  private held = false;
+  private holds = 0;
+  private suspended = false;
+  private uncertain: UncertainAttempt | null = null;
   private pending: Promise<void> | null = null;
-  private requestId = crypto.randomUUID();
+  private requestId: string = crypto.randomUUID();
   private identityPayload: string | null = null;
   private save: (scene: Scene, expectedSeq: number, requestId: string) => Promise<ManageResult<SavedScene>>;
   private changed: (state: SceneSaveState) => void;
@@ -79,10 +91,13 @@ export class SceneAutosave {
     this.state = { ...this.state, ...patch };
     this.changed(this.state);
   }
+  private paused(): boolean {
+    return this.holds > 0 || this.suspended;
+  }
   private schedule() {
     clearTimeout(this.timer);
-    if (this.held) return;
-    if (this.state.dirty)
+    if (this.paused()) return;
+    if (this.state.dirty || this.uncertain !== null)
       this.timer = setTimeout(() => {
         void this.flush();
       }, AUTOSAVE_MS);
@@ -108,34 +123,44 @@ export class SceneAutosave {
     return run;
   }
   hold() {
-    this.held = true;
+    this.holds += 1;
     clearTimeout(this.timer);
   }
   private async runFlush(force = false) {
     if (this.pending !== null) await this.pending;
-    if (this.disposed || this.held) return;
-    if (force ? !inStates(FLUSHABLE, this.state.status) : !this.state.dirty || !inStates(FLUSHABLE, this.state.status))
+    if (this.disposed || this.forbidden || this.paused()) return;
+    const replay = this.uncertain;
+    if (
+      replay === null &&
+      (force ? !inStates(FLUSHABLE, this.state.status) : !this.state.dirty || !inStates(FLUSHABLE, this.state.status))
+    )
       return;
     clearTimeout(this.timer);
-    const scene = force ? this.savedScene : this.state.scene;
+    const scene = replay === null ? (force ? this.savedScene : this.state.scene) : replay.scene;
     const serialized = canonicalScene(scene);
-    if (this.identityPayload !== serialized) {
+    if (replay === null && this.identityPayload !== serialized) {
       this.requestId = crypto.randomUUID();
       this.identityPayload = serialized;
     }
-    const requestId = this.requestId;
+    const requestId = replay?.requestId ?? this.requestId;
+    const expectedSeq = replay?.seq ?? this.state.seq;
     this.publish({ status: "saving", code: undefined });
     let result: ManageResult<SavedScene>;
     try {
-      result = await this.save(scene, this.state.seq, requestId);
+      result = await this.save(scene, expectedSeq, requestId);
     } catch {
       result = { ok: false, code: "network", error: "Save failed", signInRequired: false };
     }
     if (this.disposed) return;
     if (!result.ok) {
+      if (replay === null && MAY_HAVE_LANDED(result.code))
+        this.uncertain = { requestId, scene, payload: serialized, seq: expectedSeq };
       this.reject(result.code);
       return;
     }
+    this.requestId = requestId;
+    this.identityPayload = serialized;
+    this.uncertain = null;
     this.baseline = serialized;
     this.savedScene = scene;
     const dirty = canonicalScene(this.state.scene) !== serialized;
@@ -160,7 +185,7 @@ export class SceneAutosave {
     this.changed = changed;
     this.committed = committed;
     this.changed(this.state);
-    if (this.state.dirty || this.state.status === "error") this.schedule();
+    if (this.state.dirty || this.uncertain !== null) this.schedule();
   }
   park() {
     clearTimeout(this.timer);
@@ -168,12 +193,21 @@ export class SceneAutosave {
     this.committed = () => {};
   }
   release() {
-    this.held = false;
+    if (this.holds > 0) this.holds -= 1;
+    if (!this.paused()) this.schedule();
+  }
+  suspend() {
+    this.suspended = true;
+    clearTimeout(this.timer);
+  }
+  resumeWriting() {
+    this.suspended = false;
     this.schedule();
   }
   withdraw(code: string) {
     clearTimeout(this.timer);
-    this.held = true;
+    this.suspended = true;
+    this.uncertain = null;
     this.publish({ status: "readonly", code });
   }
   retry() {
@@ -197,6 +231,7 @@ export class SceneAutosave {
   }
   reject(code: string) {
     clearTimeout(this.timer);
+    if (!MAY_HAVE_LANDED(code)) this.uncertain = null;
     if (code === "forbidden") this.forbidden = true;
     this.publish({
       code,
@@ -215,6 +250,7 @@ export class SceneAutosave {
     this.savedScene = document.scene;
     this.requestId = crypto.randomUUID();
     this.identityPayload = null;
+    this.uncertain = null;
     this.publish({
       scene: document.scene,
       seq: document.seq,

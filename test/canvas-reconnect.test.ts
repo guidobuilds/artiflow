@@ -156,5 +156,7 @@ test("the canvas screen reuses the retained writer and reconciles a query answer
   assert.match(page, /Keep in this tab/, "a newer remote head offers keeping the local work");
   assert.match(page, /Load from server/, "a newer remote head offers loading the server version");
   assert.match(page, /retryRemote/, "a failed refetch offers a retry");
+  assert.match(page, /resumeWriting\(/, "the same base resumes both channels without another click");
+  assert.match(page, /suspend\(/, "a decision pauses the writer instead of dropping it");
   assert.doesNotMatch(page, /localStorage|sessionStorage|indexedDB/, "the tab keeps nothing on disk");
 });
