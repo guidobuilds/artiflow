@@ -140,6 +140,7 @@ export const ARTIFACT_TOOL_NAMES = [
   "document_suggestions",
   "document_decide",
   "document_publish",
+  "document_export",
   "scene_outline",
   "scene_system",
   "scene_read",
@@ -159,6 +160,7 @@ export const DOCUMENT_TOOL_NAMES = [
   "document_suggestions",
   "document_decide",
   "document_publish",
+  "document_export",
 ] as const;
 export type DocumentToolName = (typeof DOCUMENT_TOOL_NAMES)[number];
 

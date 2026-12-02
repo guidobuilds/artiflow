@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { inflateSync } from "node:zlib";
 import { test } from "node:test";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { ARTIFACT_TOOL_NAMES, DOCUMENT_TOOL_NAMES } from "@artiflow/contracts/artifacts";
+import { documentExportResponseSchema } from "@artiflow/contracts/document";
 import { acceptsTextOperations } from "@artiflow/domain/kinds";
 import { PENDING_MARKER } from "@artiflow/domain/document-blocks";
+import { PDFDocument } from "pdf-lib";
 import type {
   McpBackend,
   McpDocumentSuggestInput,
@@ -17,6 +20,7 @@ import type {
   McpDocumentApplyInput,
   McpDocumentCreateInput,
   McpDocumentCreated,
+  McpDocumentSource,
   McpDocumentState,
   McpDocumentText,
   McpResult,
@@ -177,7 +181,9 @@ function fakeWorkspace() {
     },
     async readSuggestion(suggestionId: string): Promise<ListedSuggestion | null> {
       const row = suggestions.find((candidate) => candidate.id === suggestionId);
-      return row === undefined ? null : { ...row, ops: [...row.ops].sort((left, right) => left.opIndex - right.opIndex) };
+      return row === undefined
+        ? null
+        : { ...row, ops: [...row.ops].sort((left, right) => left.opIndex - right.opIndex) };
     },
     insertSuggestion: (input: { suggestion: SuggestionRecord; ops: readonly SuggestionOpRecord[] }) =>
       serial(async () => {
@@ -185,7 +191,12 @@ function fakeWorkspace() {
         suggestions.push({ ...input.suggestion, ops: input.ops.map((entry) => ({ ...entry })) });
         return { inserted: true };
       }),
-    decideSuggestion: (input: { suggestionId: string; status: McpSuggestionStatus; decidedBy: string; decidedAt: Date }) =>
+    decideSuggestion: (input: {
+      suggestionId: string;
+      status: McpSuggestionStatus;
+      decidedBy: string;
+      decidedAt: Date;
+    }) =>
       serial(async () => {
         const row = suggestions.find((candidate) => candidate.id === input.suggestionId);
         if (row === undefined || row.status !== "open") return false;
@@ -347,6 +358,24 @@ function fakeWorkspace() {
           intent: row.meta?.intent ?? null,
           deleted: row.deletedAt !== null,
         })),
+      };
+    },
+    documentSource: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentSource>> => {
+      const gated = await gate(ownerId, artifactId);
+      if (!gated.ok) return gated;
+      const artifact = artifacts.get(artifactId);
+      if (artifact === undefined) return { ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" };
+      const opened = await openDraft({ store, storage, artifactId });
+      if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
+      return {
+        ok: true,
+        value: {
+          artifactId,
+          title: artifact.title,
+          kind: gated.value.kind,
+          seq: opened.value.seq,
+          text: opened.value.text,
+        },
       };
     },
     documentApply: async (input: McpDocumentApplyInput): Promise<McpResult<McpDocumentApplied>> => {
@@ -910,7 +939,7 @@ test("editing one block keeps every other block id and changes only that block's
   const workspace = fakeWorkspace();
   const { callTool } = await connect(workspace);
   const created = ok(await callTool("document_create", { title: "Guide", text: GUIDE }));
-  const before = (ok(await callTool("document_outline", { artifactId: created.artifactId })).blocks as ToolPayload[]);
+  const before = ok(await callTool("document_outline", { artifactId: created.artifactId })).blocks as ToolPayload[];
   const edited = ok(
     await callTool("document_apply", {
       artifactId: created.artifactId,
@@ -920,7 +949,7 @@ test("editing one block keeps every other block id and changes only that block's
     }),
   );
   assert.equal(edited.applied, 1);
-  const after = (ok(await callTool("document_outline", { artifactId: created.artifactId })).blocks as ToolPayload[]);
+  const after = ok(await callTool("document_outline", { artifactId: created.artifactId })).blocks as ToolPayload[];
   assert.equal(after.length, before.length, "a text replacement inside a block adds no block");
   assert.equal(after[1]?.id, before[1]?.id, "the edited block survives the edit with its id");
   assert.notEqual(after[1]?.hash, before[1]?.hash, "its content hash is the new one");
@@ -987,11 +1016,19 @@ test("reading the id of a deleted block answers unknown_block with the nearest l
     "the deleted id is never offered as its own neighbour",
   );
   for (const block of nearest) {
-    assert.equal(after.some((live) => live.id === block.id), true, "every neighbour is a live block");
+    assert.equal(
+      after.some((live) => live.id === block.id),
+      true,
+      "every neighbour is a live block",
+    );
     assert.deepEqual(Object.keys(block).sort(), ["id", "kind", "line"]);
   }
   const distances = nearest.map((block) => Math.abs(Number(block.line) - Number(target.line)));
-  assert.deepEqual(distances, [...distances].sort((left, right) => left - right), "nearest is ordered by line distance");
+  assert.deepEqual(
+    distances,
+    [...distances].sort((left, right) => left - right),
+    "nearest is ordered by line distance",
+  );
 });
 
 test("an artifact with no block index gets one on its first document_outline", async () => {
@@ -1113,9 +1150,9 @@ test("a stale block guard refuses the whole batch and names the live block", asy
   assert.equal(seqOf(workspace, artifactId), 0, "the sequence is unchanged");
 
   const fresh = await callTool("document_apply", {
-      artifactId,
-      baseSeq: 0,
-      idempotencyKey: "fresh-guard",
+    artifactId,
+    baseSeq: 0,
+    idempotencyKey: "fresh-guard",
     ops: [{ op: "replace_block", blockId: target.id, markdown: "new first", ifHash: target.hash }],
   });
   assert.equal(fresh.isError ?? false, false, JSON.stringify(fresh));
@@ -1140,7 +1177,14 @@ test("two fully guarded batches on different blocks both apply, the second with 
       artifactId,
       baseSeq: 0,
       idempotencyKey: "agent-a",
-      ops: [{ op: "replace_block", blockId: before[1]?.id, markdown: "first paragraph, edited by A", ifHash: before[1]?.hash }],
+      ops: [
+        {
+          op: "replace_block",
+          blockId: before[1]?.id,
+          markdown: "first paragraph, edited by A",
+          ifHash: before[1]?.hash,
+        },
+      ],
     }),
   );
   assert.equal(first.seq, 1);
@@ -1150,7 +1194,12 @@ test("two fully guarded batches on different blocks both apply, the second with 
       baseSeq: 0,
       idempotencyKey: "agent-b",
       ops: [
-        { op: "replace_block", blockId: before[2]?.id, markdown: "second paragraph, edited by B", ifHash: before[2]?.hash },
+        {
+          op: "replace_block",
+          blockId: before[2]?.id,
+          markdown: "second paragraph, edited by B",
+          ifHash: before[2]?.hash,
+        },
       ],
     }),
   );
@@ -1282,7 +1331,10 @@ test("the reply names exactly the blocks it changed or minted and the ids it ret
   for (const block of changed) {
     const live = afterById.get(String(block.id));
     assert.ok(live, "a listed block is live after the batch");
-    assert.deepEqual([block.line, block.endLine, block.hash, block.rev], [live.line, live.endLine, live.hash, live.rev]);
+    assert.deepEqual(
+      [block.line, block.endLine, block.hash, block.rev],
+      [live.line, live.endLine, live.hash, live.rev],
+    );
   }
   assert.deepEqual(applied.deletedBlocks, [retired.id], "the retired block id is reported");
   assert.equal(
@@ -1403,6 +1455,7 @@ test("every document_* tool refuses a kind whose write mode is not text operatio
     ],
     ["document_suggestions", { artifactId: html.artifactId }],
     ["document_create", { title: "Page", kind: "html" }],
+    ["document_export", { artifactId: html.artifactId, format: "markdown" }],
   ];
   for (const [name, args] of refusals) {
     const payload = refused(await callTool(name, args), "wrong_kind");
@@ -1433,6 +1486,7 @@ test("every document_* tool checks the scope of its own call", async () => {
     ],
     ["document_suggestions", { artifactId: "artifact-1" }],
     ["document_decide", { suggestionId: "sg_000000000000", verdict: "accept" }],
+    ["document_export", { artifactId: "artifact-1", format: "markdown" }],
   ];
   for (const [name, args] of calls) refused(await callTool(name, args), "insufficient_scope");
   assert.equal(workspace.revisions.length, 0, "no scope means no write");
@@ -1495,7 +1549,11 @@ test("a document is born as a skeleton of pending sections that later become con
     await callTool("document_create", { title: "RFC", outline: intents.map((intent) => ({ intent })) }),
   );
   const artifactId = String(created.artifactId);
-  assert.equal(textOf(workspace, artifactId), skeletonOf("RFC", intents), "the title plus one pending block per intent");
+  assert.equal(
+    textOf(workspace, artifactId),
+    skeletonOf("RFC", intents),
+    "the title plus one pending block per intent",
+  );
   const pending = created.pending as ToolPayload[];
   assert.deepEqual(
     pending.map((entry) => entry.intent),
@@ -1523,9 +1581,7 @@ test("a document is born as a skeleton of pending sections that later become con
     "the ids the creation reported are the indexed ids",
   );
 
-  const read = ok(
-    await callTool("document_read", { artifactId, blockIds: pending.map((entry) => entry.id) }),
-  );
+  const read = ok(await callTool("document_read", { artifactId, blockIds: pending.map((entry) => entry.id) }));
   assert.deepEqual(
     (read.blocks as ToolPayload[]).map((block) => block.intent),
     intents,
@@ -1923,4 +1979,189 @@ test("a proposal that is not block operations, or carries no guard, is refused a
   assert.equal(workspace.suggestions.length, 0, "neither refusal stores a suggestion");
   assert.equal(textOf(workspace, artifactId), PROPOSAL_DOCUMENT, "and neither touches the draft");
   assert.equal(seqOf(workspace, artifactId), 0, "or its sequence");
+});
+
+const EXPORT_DOCUMENT = [
+  "# Guide",
+  "",
+  "Intro paragraph.",
+  "",
+  `${PENDING_MARKER} Fill the gaps`,
+  "",
+  "## Steps",
+  "",
+  "- one",
+  "- two",
+  "",
+  "1. first",
+  "2. second",
+  "",
+  "```",
+  "const value = 1;",
+  "```",
+  "",
+  "> quoted line",
+  "",
+  "| name | value |",
+  "| --- | --- |",
+  "| one | 1 |",
+  "",
+].join("\n");
+
+const inflatedPdf = (bytes: Uint8Array): string => {
+  const raw = Buffer.from(bytes);
+  const text = raw.toString("latin1");
+  const parts: string[] = [text];
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf("stream", cursor);
+    if (start === -1) break;
+    const bodyStart = text[start + "stream".length] === "\r" ? start + 8 : start + 7;
+    const end = text.indexOf("endstream", bodyStart);
+    if (end === -1) break;
+    let inflated = "";
+    try {
+      inflated = inflateSync(raw.subarray(bodyStart, end)).toString("latin1");
+    } catch {
+      inflated = "";
+    }
+    parts.push(
+      inflated.replace(/<([0-9A-Fa-f]{2,})>/g, (_, hex: string) => Buffer.from(hex, "hex").toString("latin1")),
+    );
+    cursor = end + "endstream".length;
+  }
+  return parts.join("\n");
+};
+
+const bytesOf = (payload: ToolPayload): Uint8Array =>
+  new Uint8Array(Buffer.from(String(payload.bytesBase64), "base64"));
+
+const sameBytes = (payload: ToolPayload, expected: Uint8Array): void => {
+  assert.equal(payload.bytes, expected.length, "bytes counts the delivered bytes");
+  assert.equal(payload.sha256, digestOf(expected), "sha256 digests the delivered bytes");
+  assert.deepEqual(bytesOf(payload), expected, "bytesBase64 is exactly those bytes");
+};
+
+test("document_export answers the stored markdown with an unresolved pending block omitted", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Guide", text: EXPORT_DOCUMENT }));
+  const artifactId = String(created.artifactId);
+  const answer = ok(await callTool("document_export", { artifactId, format: "markdown" }));
+  documentExportResponseSchema.parse(answer);
+  const expected = EXPORT_DOCUMENT.replace(`${PENDING_MARKER} Fill the gaps\n\n`, "");
+  sameBytes(answer, new TextEncoder().encode(expected));
+  assert.deepEqual(
+    [answer.artifactId, answer.name, answer.mime, answer.format, answer.notes],
+    [artifactId, "guide.md", "text/markdown; charset=utf-8", "markdown", []],
+  );
+  assert.equal(new TextDecoder().decode(bytesOf(answer)), expected, "the draft text minus the skeleton block");
+  const blocks = ok(await callTool("document_outline", { artifactId })).blocks as ToolPayload[];
+  const pending = blocks.find((block) => block.kind === "pending") as ToolPayload;
+  ok(
+    await callTool("document_apply", {
+      artifactId,
+      baseSeq: seqOf(workspace, artifactId),
+      idempotencyKey: "fill-the-gap",
+      ops: [{ op: "replace_block", blockId: pending.id, ifHash: pending.hash, markdown: "Filled in." }],
+    }),
+  );
+  const resolved = ok(await callTool("document_export", { artifactId, format: "markdown" }));
+  assert.equal(
+    new TextDecoder().decode(bytesOf(resolved)),
+    textOf(workspace, artifactId),
+    "a document with no pending block exports its draft exactly as stored",
+  );
+});
+
+test("document_export renders plain text and one self-contained HTML document", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Guide", text: EXPORT_DOCUMENT }));
+  const artifactId = String(created.artifactId);
+  const plainAnswer = ok(await callTool("document_export", { artifactId, format: "text" }));
+  const plain = new TextDecoder().decode(bytesOf(plainAnswer));
+  assert.deepEqual([plainAnswer.name, plainAnswer.mime], ["guide.txt", "text/plain; charset=utf-8"]);
+  for (const kept of [
+    "Guide",
+    "Intro paragraph.",
+    "- one\n- two",
+    "1. first\n2. second",
+    "const value = 1;",
+    "quoted line",
+    "name | value",
+  ])
+    assert.equal(plain.includes(kept), true, `plain text keeps ${JSON.stringify(kept)}`);
+  for (const dropped of [PENDING_MARKER, "[!pending]", "Fill the gaps", "#", "```", "| --- |"])
+    assert.equal(plain.includes(dropped), false, `plain text drops ${JSON.stringify(dropped)}`);
+  const htmlAnswer = ok(await callTool("document_export", { artifactId, format: "html" }));
+  const html = new TextDecoder().decode(bytesOf(htmlAnswer));
+  assert.deepEqual([htmlAnswer.name, htmlAnswer.mime], ["guide.html", "text/html; charset=utf-8"]);
+  assert.equal(html.startsWith("<!doctype html>"), true, "the document opens with its doctype");
+  for (const kept of [
+    "<title>Guide</title>",
+    "<h1>Guide</h1>",
+    "<p>Intro paragraph.</p>",
+    "<li>one</li>",
+    "<table>",
+    "<style>",
+  ])
+    assert.equal(html.includes(kept), true, `HTML keeps ${JSON.stringify(kept)}`);
+  for (const dropped of ["[!pending]", "Fill the gaps", "<link", "<script", " src=", "http://", "https://"])
+    assert.equal(html.includes(dropped), false, `HTML carries no ${JSON.stringify(dropped)}`);
+});
+
+test("document_export renders a Word file and a PDF with their own mime types", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Guide", text: EXPORT_DOCUMENT }));
+  const artifactId = String(created.artifactId);
+  for (const [format, mime, magic, extension] of [
+    ["docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "PK", "docx"],
+    ["pdf", "application/pdf", "%PDF", "pdf"],
+  ] as const) {
+    const answer = ok(await callTool("document_export", { artifactId, format }));
+    documentExportResponseSchema.parse(answer);
+    assert.equal(answer.bytes, bytesOf(answer).length, "bytes counts the delivered bytes");
+    assert.equal(answer.sha256, digestOf(bytesOf(answer)), "sha256 digests the delivered bytes");
+    assert.deepEqual([answer.format, answer.mime, answer.name], [format, mime, `guide.${extension}`]);
+    const bytes = bytesOf(answer);
+    assert.equal(
+      Buffer.from(bytes.slice(0, magic.length)).toString("latin1"),
+      magic,
+      `${format} carries its signature`,
+    );
+    const rendered = Buffer.from(bytes).toString("latin1");
+    if (format === "pdf") {
+      const drawn = inflatedPdf(bytes);
+      assert.equal(drawn.includes("Intro paragraph."), true, "the PDF draws the paragraph");
+      assert.equal(drawn.includes("- one"), true, "the PDF draws the bullet list");
+      assert.equal(drawn.includes("Fill the gaps"), false, "the PDF draws no pending skeleton");
+      assert.equal((await PDFDocument.load(bytes)).getPageCount(), 1, "the PDF is one parseable page");
+    } else {
+      for (const entry of ["[Content_Types].xml", "word/document.xml"])
+        assert.equal(rendered.includes(entry), true, `the Word file carries ${entry}`);
+      assert.equal(rendered.startsWith("PK"), true, "the Word file is a zip container");
+    }
+  }
+});
+
+test("document_export refuses a format it does not render and a document above the artifact cap", async () => {
+  const workspace = fakeWorkspace();
+  const first = await connect(workspace);
+  const created = ok(await first.callTool("document_create", { title: "Guide", text: EXPORT_DOCUMENT }));
+  const artifactId = String(created.artifactId);
+  const unknown = await first.callTool("document_export", { artifactId, format: "rtf" });
+  assert.equal(unknown.isError, true, "a format outside the schema is refused");
+  const refusalText = ((unknown.content ?? []) as { text?: string }[])[0]?.text ?? "";
+  for (const format of ["markdown", "text", "html", "docx", "pdf"])
+    assert.equal(refusalText.includes(format), true, `the refusal names ${format}`);
+  (workspace.backend as unknown as { caps: typeof CAPS }).caps = { ...CAPS, maxArtifactBytes: 32 };
+  const { callTool } = await connect(workspace);
+  const tooLarge = refused(await callTool("document_export", { artifactId, format: "html" }), "too_large");
+  assert.equal(tooLarge.message, "exported_document_exceeds_the_artifact_cap");
+  assert.deepEqual([tooLarge.artifactId, tooLarge.maxBytes], [artifactId, 32]);
+  assert.equal(Number(tooLarge.observedBytes) > 32, true, "the refusal names the size it observed");
+  assert.equal(textOf(workspace, artifactId), EXPORT_DOCUMENT, "a refused export touches no draft");
+  assert.equal(seqOf(workspace, artifactId), 0, "and writes no operation");
 });

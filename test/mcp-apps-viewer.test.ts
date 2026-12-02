@@ -92,7 +92,7 @@ test("resources/read serves the viewer as an mcp-app HTML document", async () =>
   assert.ok((meta?.csp?.frameDomains ?? []).length > 0, "nested artifact iframes need an explicit frame domain");
 });
 
-test("only the thirteen read tools declare readOnlyHint", async () => {
+test("only the fourteen read tools declare readOnlyHint", async () => {
   const { tools } = await connect();
   const readOnly = tools
     .filter((tool) => (tool as { annotations?: { readOnlyHint?: boolean } }).annotations?.readOnlyHint === true)
@@ -105,6 +105,7 @@ test("only the thirteen read tools declare readOnlyHint", async () => {
     "artifact_list_comments",
     "artifact_resolve_link",
     "document_diff",
+    "document_export",
     "document_outline",
     "document_query",
     "document_read",

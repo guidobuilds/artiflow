@@ -12,6 +12,7 @@ import {
   type McpDocumentBlockRow,
   type McpDocumentDecideInput,
   type McpDocumentDraft,
+  type McpDocumentSource,
   type McpDocumentState,
   type McpDocumentSuggestInput,
   type McpDocumentSuggestions,
@@ -38,6 +39,7 @@ import {
   setCommentResolved,
 } from "../adapters/postgres/comments-repo.ts";
 import {
+  artifacts,
   artifactRevisions,
   MAX_ARTIFACT_BYTES,
   MAX_CHUNK_BYTES,
@@ -218,6 +220,26 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         value: { artifactId, kind: state.value.kind, seq: opened.value.seq, text: opened.value.text },
       };
     },
+    documentSource: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentSource>> => {
+      const described = await documentOf(ownerId, artifactId);
+      if (!described.ok) return described;
+      const titled = (
+        await db.select({ title: artifacts.title }).from(artifacts).where(eq(artifacts.id, artifactId)).limit(1)
+      )[0];
+      if (!titled) return { ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" };
+      const opened = await openDraft({ store: documents, storage, artifactId });
+      if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
+      return {
+        ok: true,
+        value: {
+          artifactId,
+          title: titled.title ?? null,
+          kind: described.value.kind,
+          seq: opened.value.seq,
+          text: opened.value.text,
+        },
+      };
+    },
     documentTextAt: async (ownerId: string, artifactId: string, seq: number) => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
@@ -327,19 +349,17 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         ok: true,
         value: {
           artifactId,
-          suggestions: listed.value.map(
-            (row): McpSuggestionRow => ({
-              id: row.id,
-              status: row.status,
-              author: { kind: row.authorKind, id: row.authorId },
-              createdAt: row.createdAt,
-              asOf: row.asOf,
-              blocks: row.ops
-                .slice()
-                .sort((left, right) => left.opIndex - right.opIndex)
-                .map((entry) => ({ suggestionId: row.id, blockId: entry.blockId, op: entry.op })),
-            }),
-          ),
+          suggestions: listed.value.map((row): McpSuggestionRow => ({
+            id: row.id,
+            status: row.status,
+            author: { kind: row.authorKind, id: row.authorId },
+            createdAt: row.createdAt,
+            asOf: row.asOf,
+            blocks: row.ops
+              .slice()
+              .sort((left, right) => left.opIndex - right.opIndex)
+              .map((entry) => ({ suggestionId: row.id, blockId: entry.blockId, op: entry.op })),
+          })),
         },
       };
     },
@@ -379,7 +399,12 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
           applied:
             applied === null
               ? null
-              : { seq: applied.seq, blocks: applied.blocks, deletedBlocks: applied.deletedBlocks, notices: applied.notices },
+              : {
+                  seq: applied.seq,
+                  blocks: applied.blocks,
+                  deletedBlocks: applied.deletedBlocks,
+                  notices: applied.notices,
+                },
         },
       };
     },

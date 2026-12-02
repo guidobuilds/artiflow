@@ -1,16 +1,16 @@
 ---
 title: MCP tool reference
-description: All thirty Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All 31 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 sidebar:
   order: 8
 ---
 
-Artiflow registers **thirty** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **31** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
-Fourteen tools move artifact bytes, resolve or label an artifact, ten work on a Markdown document in
-place — seven edit the draft and three handle stored edit proposals — three on a canvas scene, one draws a
+Fourteen tools move artifact bytes, resolve or label an artifact, eleven work on a Markdown document in
+place — the draft, its stored edit proposals and its download — four on a canvas scene, one draws a
 canvas or deck for a host viewer, and one stores an image by its digest.
 
 Configuration, consent and per-client setup are in [Connect an agent](/docs/connect/mcp/).
@@ -32,10 +32,10 @@ Every call is re-authorized inside the tool, so a transport that accepted the to
 word: a token without a subject is refused with `invalid_token`, and a token missing the scope the
 tool needs is refused with `insufficient_scope` naming that scope.
 
-| Scope             | Tools                                                                                                                                                                                                          |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `artifacts:write` | the fifteen mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, scene and asset write                                                                             |
-| `artifacts:read`  | `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_suggestions`, `scene_outline`, `scene_system`, `scene_read` |
+| Scope             | Tools                                                                                                                                                                                                                                                     |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `artifacts:write` | the fifteen mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, scene and asset write                                                                                                                        |
+| `artifacts:read`  | `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `scene_outline`, `scene_system`, `scene_read` |
 
 The token's subject **is** the owner. No tool accepts an owner or user id, and every artifact,
 upload and comment is resolved inside that owner's scope; a foreign row reads as `not_found`
@@ -69,7 +69,7 @@ A refusal is still a tool result, with `isError: true` and a JSON body of the fo
 never reach the handler: the protocol layer answers a JSON-RPC error instead, so a typed error is
 always about an argument the schema accepts but the operation rejects.
 
-## The thirty tools
+## The 31 tools
 
 | Tool                         | Scope             | What it does                                                           |
 | ---------------------------- | ----------------- | ---------------------------------------------------------------------- |
@@ -98,6 +98,7 @@ always about an argument the schema accepts but the operation rejects.
 | `document_suggestions`       | `artifacts:read`  | List the edit proposals stored against one document                    |
 | `document_decide`            | `artifacts:write` | Accept, reject or withdraw one stored edit proposal                    |
 | `document_publish`           | `artifacts:write` | Freeze the draft as the published revision                             |
+| `document_export`            | `artifacts:read`  | Render the document as markdown, text, HTML, Word or PDF               |
 | `scene_outline`              | `artifacts:read`  | Outline a canvas scene as one entry per frame and the loose-node count |
 | `scene_system`               | `artifacts:read`  | Read the design system: tokens, components and where each is used      |
 | `scene_read`                 | `artifacts:read`  | Read one frame, or the loose canvas nodes when `frameId` is omitted    |
@@ -535,13 +536,13 @@ counts (`scannedBlocks`, `indexedBlocks`) instead of answering ids that resolve 
 
 ### `document_read` — blocks by id, or lines
 
-| Field        | Type    | Required | Rules                                |
-| ------------ | ------- | -------- | ------------------------------------ |
-| `artifactId` | string  | yes      | 1–100 characters                     |
-| `blockIds`   | array   | no       | 1–20 block ids; complete blocks only |
-| `from`       | integer | no       | ≥ 1, clamped to the document         |
-| `to`         | integer | no       | ≥ 1, clamped to the document         |
-| `includeSuggestions` | boolean | no | `blockIds` reads only; folds open proposals in |
+| Field                | Type    | Required | Rules                                          |
+| -------------------- | ------- | -------- | ---------------------------------------------- |
+| `artifactId`         | string  | yes      | 1–100 characters                               |
+| `blockIds`           | array   | no       | 1–20 block ids; complete blocks only           |
+| `from`               | integer | no       | ≥ 1, clamped to the document                   |
+| `to`                 | integer | no       | ≥ 1, clamped to the document                   |
+| `includeSuggestions` | boolean | no       | `blockIds` reads only; folds open proposals in |
 
 With no arguments it answers the outline projection above. `blockIds` returns those blocks with their
 text; `from`/`to` returns numbered lines. Asking for both is `validation` /
@@ -692,12 +693,12 @@ again. At most **200 changes** are returned and `truncated` reports the rest. `f
 
 ### `document_apply` — one atomic batch
 
-| Field            | Type    | Required | Rules                                       |
-| ---------------- | ------- | -------- | ------------------------------------------- |
-| `artifactId`     | string  | yes      | 1–100 characters                            |
+| Field            | Type    | Required | Rules                                                                             |
+| ---------------- | ------- | -------- | --------------------------------------------------------------------------------- |
+| `artifactId`     | string  | yes      | 1–100 characters                                                                  |
 | `baseSeq`        | integer | yes      | ≥ 0, the sequence you read; a stale one refuses unless the batch is fully guarded |
-| `idempotencyKey` | string  | yes      | 1–100 characters; the same key applies once |
-| `ops`            | array   | yes      | 1–50 operations, applied in order           |
+| `idempotencyKey` | string  | yes      | 1–100 characters; the same key applies once                                       |
+| `ops`            | array   | yes      | 1–50 operations, applied in order                                                 |
 
 Each operation is one of:
 
@@ -706,12 +707,12 @@ Each operation is one of:
 | `replace_text`     | `find` (non-empty), `replace`, optional `all` and `expectedOccurrences`                   |
 | `insert_text`      | `text` (non-empty), optional `at: { line, column }` 1-indexed; omitted appends at the end |
 | `delete_range`     | `start` and `end` as `{ line, column }`, 1-indexed, end exclusive                         |
-| `append_blocks`    | `text` (non-empty), optional `blockId` from `document_diff` to insert after that block     |
+| `append_blocks`    | `text` (non-empty), optional `blockId` from `document_diff` to insert after that block    |
 | `replace_document` | `text` (non-empty): the escape hatch that replaces the whole document                     |
-| `replace_block`    | `blockId`, `markdown` (non-empty), optional `ifHash` and `ifRev` guards                    |
-| `insert_blocks`    | `markdown` (non-empty) plus exactly one of `beforeBlockId` or `afterBlockId`                |
-| `delete_block`     | `blockId`, optional `ifHash` and `ifRev` guards                                            |
-| `move_block`       | `blockId` plus exactly one of `beforeBlockId` or `afterBlockId`                            |
+| `replace_block`    | `blockId`, `markdown` (non-empty), optional `ifHash` and `ifRev` guards                   |
+| `insert_blocks`    | `markdown` (non-empty) plus exactly one of `beforeBlockId` or `afterBlockId`              |
+| `delete_block`     | `blockId`, optional `ifHash` and `ifRev` guards                                           |
+| `move_block`       | `blockId` plus exactly one of `beforeBlockId` or `afterBlockId`                           |
 
 `replace_text` replaces the first occurrence unless `all` is true. `expectedOccurrences` (≥ 1) refuses
 with `occurrence_mismatch` when the live count differs; without `all` it must be `1`. `append_blocks`
@@ -795,15 +796,15 @@ a block created by `insert_blocks` always do.
 The batch is all-or-nothing against one sequence: operations apply in order to the evolving document and
 the first failure writes nothing.
 
-| `error`              | `message`                                   | Extra                   |
-| -------------------- | ------------------------------------------- | ----------------------- |
-| `concurrent_edit`    | `base_sequence_is_stale`, `sequence_taken`  | `currentSeq`            |
-| `invalid_operation`  | the named reason of the failing operation   | `opIndex`, `currentSeq` |
+| `error`              | `message`                                   | Extra                                             |
+| -------------------- | ------------------------------------------- | ------------------------------------------------- |
+| `concurrent_edit`    | `base_sequence_is_stale`, `sequence_taken`  | `currentSeq`                                      |
+| `invalid_operation`  | the named reason of the failing operation   | `opIndex`, `currentSeq`                           |
 | `invalid_operation`  | `stale_block`                               | `opIndex`, `blockId`, `currentHash`, `currentRev` |
-| `invalid_operation`  | `unknown_block`                             | `opIndex`, `blockId`, `nearest` |
-| `validation`         | an argument the operation cannot use        | `artifactId`            |
-| `not_found` / `gone` | the document is missing, foreign or deleted | `artifactId`            |
-| `wrong_kind`         | `artifact_is_not_a_markdown_document`       | `kind`                  |
+| `invalid_operation`  | `unknown_block`                             | `opIndex`, `blockId`, `nearest`                   |
+| `validation`         | an argument the operation cannot use        | `artifactId`                                      |
+| `not_found` / `gone` | the document is missing, foreign or deleted | `artifactId`                                      |
+| `wrong_kind`         | `artifact_is_not_a_markdown_document`       | `kind`                                            |
 
 The named operation reasons are `text_not_found`, `occurrence_mismatch`, `position_out_of_bounds`,
 `empty_range`, `unknown_block`, `stale_block`, `invalid_arguments` and `empty_document`. A replayed key
@@ -814,11 +815,11 @@ written to storage.
 
 ### `document_suggest` — store a proposal without touching the draft
 
-| Field        | Type    | Required | Rules                                          |
-| ------------ | ------- | -------- | ---------------------------------------------- |
-| `artifactId` | string  | yes      | 1–100 characters                               |
-| `baseSeq`    | integer | no       | ≥ 0, the sequence the proposal was drafted on  |
-| `ops`        | array   | yes      | 1–50 block operations, each with its `ifHash`  |
+| Field        | Type    | Required | Rules                                         |
+| ------------ | ------- | -------- | --------------------------------------------- |
+| `artifactId` | string  | yes      | 1–100 characters                              |
+| `baseSeq`    | integer | no       | ≥ 0, the sequence the proposal was drafted on |
+| `ops`        | array   | yes      | 1–50 block operations, each with its `ifHash` |
 
 A suggestion is data, not an edit: the four block operations above are stored as an ordered proposal and
 the draft keeps its text and its sequence until someone accepts it. Every operation must be a block
@@ -867,7 +868,12 @@ Input `{ artifactId, status? }`, where `status` filters to `open`, `accepted`, `
       "blocks": [
         {
           "blockId": "b_88adc324",
-          "op": { "op": "replace_block", "blockId": "b_88adc324", "ifHash": "a1b2c3d4e5f60718", "markdown": "Ship it on Friday." }
+          "op": {
+            "op": "replace_block",
+            "blockId": "b_88adc324",
+            "ifHash": "a1b2c3d4e5f60718",
+            "markdown": "Ship it on Friday."
+          }
         }
       ]
     }
@@ -880,11 +886,11 @@ render them exactly as `document_read` does with `includeSuggestions`.
 
 ### `document_decide` — accept, reject or withdraw
 
-| Field          | Type   | Required | Rules                                        |
-| -------------- | ------ | -------- | -------------------------------------------- |
-| `suggestionId` | string | yes      | 1–100 characters                             |
-| `verdict`      | enum   | yes      | `accept`, `reject` or `withdraw`             |
-| `asOf`         | string | no       | the digest `document_suggest` reported       |
+| Field          | Type   | Required | Rules                                  |
+| -------------- | ------ | -------- | -------------------------------------- |
+| `suggestionId` | string | yes      | 1–100 characters                       |
+| `verdict`      | enum   | yes      | `accept`, `reject` or `withdraw`       |
+| `asOf`         | string | no       | the digest `document_suggest` reported |
 
 `reject` and `withdraw` only change the status: the draft text, its sequence and the operation log stay as
 they were. `accept` applies the stored operations through the same guarded batch `document_apply` runs, so
@@ -928,6 +934,46 @@ Input `{ artifactId }`, returns the revision that now holds the draft:
 Publishing always freezes, whatever the operation count and however little time passed since the last
 snapshot, so the viewer and a public link serve the edits immediately. A draft with nothing pending is
 `nothing_to_publish` / `no_pending_operations`: publishing nothing is not a publish.
+
+### `document_export` — download the document as a file
+
+Input `{ artifactId, format }`, where `format` is `markdown`, `text`, `html`, `docx` or `pdf`. The reply
+carries the file itself, base64 encoded, with the name, the mime type and the digest of those exact bytes:
+
+```json
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "name": "release-checklist.md",
+  "mime": "text/markdown; charset=utf-8",
+  "format": "markdown",
+  "bytes": 1843,
+  "sha256": "3c2f…",
+  "bytesBase64": "IyBSZWxlYXNlIGNoZWNrbGlzdAo…",
+  "notes": []
+}
+```
+
+| `format`   | `mime`                                                                    | `name` extension |
+| ---------- | ------------------------------------------------------------------------- | ---------------- |
+| `markdown` | `text/markdown; charset=utf-8`                                            | `.md`            |
+| `text`     | `text/plain; charset=utf-8`                                               | `.txt`           |
+| `html`     | `text/html; charset=utf-8`                                                | `.html`          |
+| `docx`     | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` | `.docx`          |
+| `pdf`      | `application/pdf`                                                         | `.pdf`           |
+
+The draft is exported as it stands, so the reply always reflects the current sequence and needs no
+`baseSeq`. The one thing left out is an **unresolved pending block**: a section `document_create` opened
+from an intent is a placeholder, not content, so `> [!pending] …` and the blank line after it are dropped
+from every format. `markdown` is therefore the stored text minus those blocks, and the other four render
+that same markdown — `text` as plain text, `html` as one self-contained document whose styles are
+embedded and which references no external asset, `docx` and `pdf` drawing headings, paragraphs, bullet
+and ordered lists, code blocks, blockquotes and tables. A document whose pending blocks are all resolved
+exports byte-for-byte the draft text in `markdown`.
+
+`notes` is reserved and always empty today. The rendered file is capped at the artifact cap, **16 MiB**;
+anything bigger is `too_large` with `maxBytes` and `observedBytes`, because a tool reply is not a place
+for an unbounded file. Any artifact kind that is not a Markdown document refuses with `wrong_kind`, and an
+unknown `format` never reaches the handler: the declared schema answers the JSON-RPC error.
 
 ## Scene tools
 
@@ -1312,7 +1358,7 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | `expectation_mismatch`     | an `expect` guard did not match the live lines                                                        |
 | `invalid_operation`        | a document or scene operation was refused; `opIndex` names it                                         |
 | `invalid_scene`            | the stored canvas bytes are not a valid scene; `path` names the failure                               |
-| `unknown_block`            | a `blockId` the document does not hold, with `deleted` and `nearest`                |
+| `unknown_block`            | a `blockId` the document does not hold, with `deleted` and `nearest`                                  |
 | `unknown_frame`            | a frame id the scene does not hold                                                                    |
 | `unknown_node`             | a node id the scene does not hold                                                                     |
 | `nothing_to_publish`       | `document_publish` with no operations pending                                                         |
@@ -1342,6 +1388,7 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | Operations per `document_apply` call      | 50                                                                         |
 | Operations per `document_suggest` call    | 50                                                                         |
 | Document snapshot                         | every 100 pending operations or ten minutes; `document_publish` forces one |
+| One `document_export` reply               | 16,777,216 rendered bytes (16 MiB)                                         |
 | One `scene_read` window                   | 200 nodes or 65,536 bytes of frame or canvas JSON                          |
 | Operations per `scene_apply` call         | 50                                                                         |
 | Tokens per design system                  | 60                                                                         |
@@ -1373,6 +1420,9 @@ carry no image data: `asset_upload` stores the picture once, by digest, and an `
 digest as its `assetId`.
 
 Uploads also expose no abort or cleanup tool: an abandoned upload expires after the TTL.
+
+`document_export` only renders outwards: no tool imports a Markdown, Word, PDF or HTML file back into a
+document, so a file a client produces is not evidence of what the draft holds.
 
 ## Next
 

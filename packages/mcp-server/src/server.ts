@@ -18,6 +18,8 @@ import { ARTIFACT_LINK_MAX_LENGTH, artifactLinkHref, parseArtifactLink } from "@
 import { sceneLinkGap } from "@artiflow/domain/scene-link";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 import { artifactMetadataSchema, type ArtifactMetadata } from "@artiflow/contracts/artifacts";
+import { documentExportExtension, documentExportFormatSchema, documentExportMime } from "@artiflow/contracts/document";
+import { renderDocumentExport } from "./document-export.ts";
 import {
   McpRollback,
   type McpBackend,
@@ -739,6 +741,15 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     );
 
     const documentIdSchema = z.string().min(1).max(100);
+    const fileStemOf = (title: string): string => {
+      const stem = title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+/g, "")
+        .slice(0, 60)
+        .replace(/-+$/g, "");
+      return stem.length === 0 ? "document" : stem;
+    };
     const documentFailure = (failure: DocumentRefusal, artifactId?: string): ToolReply => {
       const detail: Record<string, unknown> = artifactId === undefined ? {} : { artifactId };
       if (failure.artifactKind !== undefined) detail.kind = failure.artifactKind;
@@ -767,11 +778,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       const indexed = await backend.documentBlocks(userId, artifactId);
       if (!indexed.ok) return documentFailure(indexed, artifactId);
       const scanned = documentBlocks(text);
-      const live = indexed.value
-        .filter((row) => !row.deleted)
-        .sort((left, right) => left.ordinal - right.ordinal);
-      const aligned =
-        scanned.length === live.length && live.every((row, position) => row.ordinal === position);
+      const live = indexed.value.filter((row) => !row.deleted).sort((left, right) => left.ordinal - right.ordinal);
+      const aligned = scanned.length === live.length && live.every((row, position) => row.ordinal === position);
       if (!aligned)
         return refusal("block_index_out_of_sync", "the block index and the draft text disagree", {
           artifactId,
@@ -1098,7 +1106,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           const loaded = await openProposals(access.userId, artifactId);
           if (!(loaded instanceof Map)) return loaded;
           proposals = loaded;
-        }        const window: Record<string, unknown>[] = [];
+        }
+        const window: Record<string, unknown>[] = [];
         for (const id of blockIds) {
           const pair = aligned.pairs.find((candidate) => candidate.row.blockId === id);
           if (pair === undefined) {
@@ -1421,6 +1430,39 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!published.ok) return documentFailure(published, artifactId);
         const value = published.value;
         return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+      },
+    );
+    server.registerTool(
+      "document_export",
+      {
+        title: "Export a markdown document as a file",
+        annotations: { readOnlyHint: true },
+        description: `Hand back one owned markdown document's current draft as a file in the format you name: markdown, text, html, docx or pdf. Requires ${readScope}. The reply carries the file name, the format's mime type, the byte count, the sha256 of the exact bytes and those bytes base64 encoded, so a host writes the file without a second read. Every format omits the pending skeleton blocks that document_read reports, because an unresolved skeleton is a placeholder and not document content: markdown answers the draft text as stored with those blocks removed, text renders that markdown as plain text, html is one self-contained document with its styles embedded and no external asset, and docx and pdf draw headings, paragraphs, bullet and ordered lists, code blocks, blockquotes and tables. notes is reserved and always empty. A render above the artifact cap refuses with too_large and both the cap and the observed size.`,
+        inputSchema: { artifactId: documentIdSchema, format: documentExportFormatSchema },
+      },
+      async ({ artifactId, format }) => {
+        const access = allow(readScope);
+        if (!access.ok) return access.reply;
+        const source = await backend.documentSource(access.userId, artifactId);
+        if (!source.ok) return documentFailure(source, artifactId);
+        const title = source.value.title ?? "document";
+        const bytes = await renderDocumentExport({ text: source.value.text, format, title });
+        if (bytes.length > MAX_ARTIFACT_BYTES)
+          return refusal("too_large", "exported_document_exceeds_the_artifact_cap", {
+            artifactId,
+            maxBytes: MAX_ARTIFACT_BYTES,
+            observedBytes: bytes.length,
+          });
+        return reply({
+          artifactId,
+          name: `${fileStemOf(title)}.${documentExportExtension[format]}`,
+          mime: documentExportMime[format],
+          format,
+          bytes: bytes.length,
+          sha256: digestOf(bytes),
+          bytesBase64: Buffer.from(bytes).toString("base64"),
+          notes: [],
+        });
       },
     );
 
