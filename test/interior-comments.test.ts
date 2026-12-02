@@ -210,3 +210,21 @@ test("the normal case resolves the missing thread once and leaves it out once re
     "a thread that is already resolved is never resolved again",
   );
 });
+
+test("a ready message that lands before the view is set still resolves the thread when the element disappears", () => {
+  const target = heading("0/1", "Start free");
+  const trusted = (snapshot: InteriorSnapshot): string | null =>
+    interiorSnapshotTrustedOf({ bridgeReady: true, writesSettled: true, pendingOperations: 0, snapshot })
+      ? snapshot.digest
+      : null;
+  const present = snapshotOf(node("0", {}, [target]), "dddddddddddddddd");
+  assert.equal(trusted(present), present.digest, "the ready signal records the saved digest without the view");
+  const gone = goneSnapshot("eeeeeeeeeeeeeeee");
+  const savedDigest = trusted(gone);
+  assert.equal(savedDigest, gone.digest, "the saved digest advances after the disappearance is saved");
+  assert.deepEqual(
+    interiorCommentResolveOf({ snapshot: gone, frameId, threads: [thread(target)], savedDigest }),
+    ["thread-1"],
+    "the thread resolves once the element is gone",
+  );
+});

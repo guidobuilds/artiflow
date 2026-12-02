@@ -328,7 +328,7 @@ test("the element under a point is the deepest one and the anchor keeps a ratio 
 });
 
 test("an empty tree never resolves a disappearance", () => {
-  const empty = snapshotOf(node("0"), "aaaaaaaaaaaaaaaa");
+  const empty = snapshotOf(node("0"));
   assert.deepEqual(
     interiorThreadsToResolve({
       snapshot: empty,
