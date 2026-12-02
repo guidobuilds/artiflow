@@ -8,7 +8,7 @@ import {
   type DesignComponentEntry,
   type DesignToken,
 } from "@artiflow/domain/design-system";
-import type { Scene, SceneFrame } from "@artiflow/domain/scene";
+import { frameHtmlOf, type Scene, type SceneFrame } from "@artiflow/domain/scene";
 import {
   SCENE_OVERRIDE_FONT_SIZE_MAX,
   SCENE_OVERRIDE_FONT_SIZE_MIN,
@@ -236,7 +236,7 @@ export function ComponentBlock({
 }) {
   const usedBy = componentUsageOf(scene).components.find((entry) => entry.id === component.id)?.usedBy ?? [];
   const bound = frame?.overrides?.componentIds?.includes(component.id) ?? false;
-  const canBind = frame !== null && frame.source !== undefined;
+  const canBind = frame !== null && frameHtmlOf(frame) !== null;
   return (
     <article className="canvas-system-component" aria-label={`Component ${component.name}`}>
       <header className="canvas-system-component-head">

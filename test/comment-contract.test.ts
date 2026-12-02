@@ -28,6 +28,7 @@ import {
   type SlidePointAnchor,
 } from "@artiflow/domain/comment-anchors";
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { anchorKindsFor } from "@artiflow/domain/kinds";
 
 const textRange = { kind: "text-range", startLine: 1, startCol: 4, endLine: 1, endCol: 9, quotedText: "Hello" };
@@ -65,6 +66,7 @@ const artboardPoint: ArtboardPointAnchor = {
 };
 const artboardScene: Scene = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: "frame-home",
@@ -90,6 +92,7 @@ const artboardScene: Scene = {
 };
 const scene: Scene = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: "frame-home",

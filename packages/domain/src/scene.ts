@@ -1,15 +1,13 @@
 import { designSystemRefusal, type DesignSystem } from "./design-system.ts";
+import type { ArtboardOpRejection } from "./artboard-edits.ts";
 import {
   artboardOverridesRefusal,
-  overridesRefusal,
   SCENE_HTML_DIGEST_PATTERN,
-  type SceneFrameOverrides,
   type SceneOverride,
   type SceneVariantId,
 } from "./scene-overrides.ts";
 
-export const SCENE_FORMAT_VERSION = 1;
-export const SCENE_V2_FORMAT_VERSION = 2;
+export const SCENE_FORMAT_VERSION = 2;
 export const SCENE_MAX_FRAMES = 200;
 export const SCENE_MAX_NODES = 2000;
 export const SCENE_MAX_DEPTH = 2;
@@ -113,7 +111,7 @@ export type SceneFrame = {
   source?: ArtboardSource;
   page?: string;
   locked?: boolean;
-  overrides?: SceneFrameOverrides;
+  overrides?: SceneArtboardOverrides;
   delivery?: DeliveryStatus;
 } & SceneUnknowns;
 
@@ -177,8 +175,6 @@ export type SceneV2 = {
   delivery?: SceneDelivery;
 } & SceneUnknowns;
 
-export type SceneDocument = { version: 1; scene: Scene } | { version: 2; scene: SceneV2 };
-
 export type SceneAnyFrame = SceneFrame | SceneArtboardFrame;
 export type SceneAnyDocument = Scene | SceneV2;
 export type SceneFrames = { readonly frames: readonly SceneAnyFrame[] };
@@ -193,7 +189,8 @@ export const frameHtmlOf = (frame: SceneAnyFrame): string | null => {
   return typeof html === "string" ? html : null;
 };
 
-export const frameSourceOf = (frame: SceneAnyFrame): ArtboardSource | null => (frame as SceneFrame).source ?? null;
+export const frameSourceOf = (frame: SceneAnyFrame): ArtboardSource | null =>
+  (frame as { source?: ArtboardSource }).source ?? null;
 
 export const frameArtboardModeOf = (frame: SceneAnyFrame): ArtboardMode | null => {
   if (typeof (frame as SceneArtboardFrame).html === "string") return (frame as SceneArtboardFrame).mode;
@@ -244,6 +241,8 @@ export type SceneRefusalDetail = {
   property?: string;
   limit?: number;
   depth?: number;
+  currentHtmlDigest?: string;
+  artboard?: ArtboardOpRejection;
 };
 
 export type SceneRefusal = { ok: false; reason: SceneRefusalReason; path: string; detail: SceneRefusalDetail };
@@ -466,120 +465,9 @@ export function deliveryRefusal(
   return null;
 }
 
-export type SceneArtboardReference = "revision" | "revisionOrDigest";
-export type SceneValidationOptions = { readonly artboardReference?: SceneArtboardReference };
-
-export function validateScene(input: unknown, options: SceneValidationOptions = {}): SceneResult<Scene> {
-  const digests = options.artboardReference === "revisionOrDigest";
-  if (!isRecord(input)) return refusal("malformed_scene", "$");
-  const version = input.formatVersion;
-  if (version === undefined) return refusal("missing_format_version", "formatVersion");
-  if (!Number.isSafeInteger(version) || (version as number) < 1) return refusal("malformed_scene", "formatVersion");
-  if ((version as number) > SCENE_FORMAT_VERSION)
-    return refusal("unsupported_format_version", "formatVersion", { version: version as number });
-  if (!Array.isArray(input.frames)) return refusal("malformed_scene", "frames");
-  if (input.frames.length > SCENE_MAX_FRAMES) return refusal("frame_limit", "frames", { limit: SCENE_MAX_FRAMES });
-
-  const ids = new Set<string>();
-  const pageIds = new Set<string>();
-  const frameIds = new Set<string>();
-  const frameMarks = new Map<string, DeliveryStatus | undefined>();
-  let nodeCount = 0;
-  if (input.pages !== undefined) {
-    const pages = pagesRefusal(input.pages, ids);
-    if (pages !== null) return pages;
-    for (const page of input.pages as ScenePage[]) pageIds.add(page.id);
-  }
-  if (input.guides !== undefined) {
-    const guides = guidesRefusal(input.guides);
-    if (guides !== null) return guides;
-  }
-  if (input.system !== undefined) {
-    const system = designSystemRefusal(input.system, "system");
-    if (system !== null) return system;
-  }
-  for (let index = 0; index < input.frames.length; index += 1) {
-    const at = `frames[${index}]`;
-    const frame = input.frames[index];
-    if (!isRecord(frame)) return refusal("malformed_scene", at);
-    const frameProperty = unsupportedPropertyOf(frame);
-    if (frameProperty !== null)
-      return refusal("unsupported_property", `${at}.${frameProperty}`, { property: frameProperty });
-    if (!isId(frame.id)) return refusal("malformed_scene", `${at}.id`);
-    if (ids.has(frame.id)) return refusal("duplicate_id", `${at}.id`, { id: frame.id });
-    ids.add(frame.id);
-    if (!isId(frame.name)) return refusal("malformed_scene", `${at}.name`);
-    frameIds.add(frame.id);
-    const page = pageRefusal(frame.page, `${at}.page`, pageIds);
-    if (page !== null) return page;
-    if (frame.locked !== undefined && typeof frame.locked !== "boolean")
-      return refusal("malformed_scene", `${at}.locked`);
-    if (frame.delivery !== undefined && !isDeliveryStatus(frame.delivery))
-      return refusal("invalid_delivery", `${at}.delivery`, { property: "delivery", frameId: frame.id });
-    frameMarks.set(frame.id, isDeliveryStatus(frame.delivery) ? frame.delivery : undefined);
-    for (const key of GEOMETRY_KEYS) if (!finite(frame[key])) return refusal("non_finite_number", `${at}.${key}`);
-    if ((frame.w as number) <= 0 || (frame.h as number) <= 0)
-      return refusal("malformed_scene", (frame.w as number) <= 0 ? `${at}.w` : `${at}.h`);
-    if (!Array.isArray(frame.nodes)) return refusal("malformed_scene", `${at}.nodes`);
-    if (frame.source !== undefined) {
-      const sourceElement = sourceRefusal(frame.source, `${at}.source`, digests);
-      if (sourceElement !== null) return sourceElement;
-      if (frame.nodes.length > 0)
-        return refusal("invalid_source", `${at}.nodes`, { property: "nodes", frameId: frame.id as string });
-    }
-    if (frame.overrides !== undefined) {
-      if (frame.source === undefined)
-        return refusal("invalid_override", `${at}.overrides`, {
-          property: "overrides",
-          frameId: frame.id as string,
-        });
-      const overrides = overridesRefusal(frame.overrides, `${at}.overrides`);
-      if (overrides !== null) return overrides;
-    }
-
-    for (let position = 0; position < frame.nodes.length; position += 1) {
-      const where = `${at}.nodes[${position}]`;
-      nodeCount += 1;
-      if (nodeCount > SCENE_MAX_NODES)
-        return refusal("node_limit", where, { limit: SCENE_MAX_NODES, frameId: frame.id });
-      const shared = sharedNodeRefusal(frame.nodes[position], where, ids);
-      if (shared !== null) return shared;
-      const node = frame.nodes[position] as Record<string, unknown>;
-      if (node.annotation !== undefined) return refusal("invalid_annotation", `${where}.annotation`);
-      const shape = nodeShapeRefusal(node, where);
-      if (shape !== null) return shape;
-    }
-  }
-
-  if (input.delivery !== undefined) {
-    const delivery = deliveryRefusal(input.delivery, "delivery", frameMarks);
-    if (delivery !== null) return delivery;
-  }
-
-  if (input.nodes !== undefined) {
-    if (!Array.isArray(input.nodes)) return refusal("malformed_scene", "nodes");
-    for (let index = 0; index < input.nodes.length; index += 1) {
-      const where = `nodes[${index}]`;
-      nodeCount += 1;
-      if (nodeCount > SCENE_MAX_NODES) return refusal("node_limit", where, { limit: SCENE_MAX_NODES });
-      const shared = sharedNodeRefusal(input.nodes[index], where, ids);
-      if (shared !== null) return shared;
-      const node = input.nodes[index] as Record<string, unknown>;
-      const shape = nodeShapeRefusal(node, where);
-      if (shape !== null) return shape;
-      const page = pageRefusal(node.page, `${where}.page`, pageIds);
-      if (page !== null) return page;
-      if (node.annotation !== undefined) {
-        const annotation = annotationRefusal(node.annotation, `${where}.annotation`, frameIds);
-        if (annotation !== null) return annotation;
-      }
-    }
-  }
-  return { ok: true, value: copyValue(input) as Scene };
+export function validateScene(input: unknown): SceneResult<Scene> {
+  return validateSceneV2(input) as SceneResult<Scene>;
 }
-
-export const readEditorScene = (input: unknown): SceneResult<Scene> =>
-  validateScene(input, { artboardReference: "revisionOrDigest" });
 
 function artboardHtmlRefusal(
   frame: Record<string, unknown>,
@@ -619,7 +507,7 @@ export function validateSceneV2(input: unknown): SceneResult<SceneV2> {
   if (!isRecord(input)) return refusal("malformed_scene", "$");
   const version = input.formatVersion;
   if (version === undefined) return refusal("missing_format_version", "formatVersion");
-  if (version !== SCENE_V2_FORMAT_VERSION)
+  if (version !== SCENE_FORMAT_VERSION)
     return refusal("unsupported_format_version", "formatVersion", {
       version: Number.isSafeInteger(version) ? (version as number) : undefined,
     });
@@ -736,22 +624,14 @@ export function validateSceneV2(input: unknown): SceneResult<SceneV2> {
   return { ok: true, value: copyValue(input) as SceneV2 };
 }
 
-export function readScene(text: string): SceneResult<Scene>;
-export function readScene(text: string, options: SceneReadOptions): SceneResult<SceneDocument>;
-export function readScene(text: string, options?: SceneReadOptions): SceneResult<Scene> | SceneResult<SceneDocument> {
+export function readScene(text: string): SceneResult<Scene> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
   } catch {
     return refusal("malformed_scene", "$");
   }
-  if (options?.acceptV2 !== true) return validateScene(parsed);
-  if (!isRecord(parsed) || parsed.formatVersion !== SCENE_V2_FORMAT_VERSION) {
-    const legacy = validateScene(parsed);
-    return legacy.ok ? { ok: true, value: { version: 1, scene: legacy.value } } : legacy;
-  }
-  const document = validateSceneV2(parsed);
-  return document.ok ? { ok: true, value: { version: 2, scene: document.value } } : document;
+  return validateScene(parsed);
 }
 
 const canonicalValue = (value: unknown): unknown => {

@@ -261,6 +261,39 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       truncation: Array.from(reasons),
     };
   };
+  const textTargetIs = (element) =>
+    element !== null && element !== undefined && TEXT_EDITABLE_TAGS.indexOf(String(element.tagName || "").toLowerCase()) !== -1;
+  const holdsPoint = (element, x, y) => {
+    const box = element && element.getBoundingClientRect ? element.getBoundingClientRect() : null;
+    if (!box) return false;
+    const right = typeof box.right === "number" ? box.right : box.left + (box.width || 0);
+    const bottom = typeof box.bottom === "number" ? box.bottom : box.top + (box.height || 0);
+    return x >= box.left && x <= right && y >= box.top && y <= bottom;
+  };
+  const textTargetAt = (element, x, y) => {
+    let up = element.parentElement;
+    let steps = 0;
+    while (up && steps < 4) {
+      if (textTargetIs(up)) return up;
+      up = up.parentElement;
+      steps += 1;
+    }
+    let found = null;
+    const walk = (node) => {
+      if (found) return;
+      const children = node && node.children ? Array.prototype.slice.call(node.children) : [];
+      for (const child of children) {
+        if (found) return;
+        if (textTargetIs(child) && holdsPoint(child, x, y)) {
+          found = child;
+          return;
+        }
+        walk(child);
+      }
+    };
+    walk(element);
+    return found;
+  };
   const hitTest = (x, y) => {
     const target = typeof document.elementFromPoint === "function" ? document.elementFromPoint(x, y) : null;
     if (!target) return null;
@@ -722,11 +755,18 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     } catch (error) {}
     return previous;
   };
-  const startEdit = (id, requestId) => {
+  const startEdit = (id, requestId, x, y) => {
     if (edit) stopEdit();
     const path = pathOfId(id);
-    const element = path === null ? null : elementOfPath(path);
+    let element = path === null ? null : elementOfPath(path);
     if (!element) return null;
+    if (!textTargetIs(element) && typeof x === "number" && typeof y === "number") {
+      const resolved = textTargetAt(element, x, y);
+      if (resolved) {
+        element = resolved;
+        id = idOf(pathOfElement(element));
+      }
+    }
     const tag = String(element.tagName || "").toLowerCase();
     if (TEXT_EDITABLE_TAGS.indexOf(tag) === -1) return null;
     remembered = { color: null, href: null };
@@ -915,7 +955,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     }
     if (data.type === "artboard:edit-text:start") {
       try {
-        if (typeof data.id !== "string" || !startEdit(data.id, data.requestId)) {
+        if (typeof data.id !== "string" || !startEdit(data.id, data.requestId, data.x, data.y)) {
           post({ type: "artboard:error", requestId: data.requestId, reason: "unsupported" });
           return;
         }

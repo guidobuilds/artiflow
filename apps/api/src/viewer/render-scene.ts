@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 
 import type {
   ArtboardMode,
-  ArtboardSource,
   Scene,
   SceneArtboardFrame,
   SceneArtboardOverrides,
@@ -54,11 +53,10 @@ const inlineFrameOf = (frame: SceneArtboardFrame): SceneRenderFrame => {
 };
 
 export function renderSceneOf(scene: Scene | SceneV2): SceneRenderScene {
-  if (scene.formatVersion !== 2) return scene as SceneRenderScene;
   const frames = (scene as SceneV2).frames.map((frame) =>
-    "html" in frame ? inlineFrameOf(frame as SceneArtboardFrame) : (frame as unknown as SceneRenderFrame),
+    "html" in frame ? inlineFrameOf(frame as unknown as SceneArtboardFrame) : (frame as unknown as SceneRenderFrame),
   );
-  return { ...(scene as SceneV2), frames } as unknown as SceneRenderScene;
+  return { ...scene, frames } as unknown as SceneRenderScene;
 }
 
 export type SceneArtboardIdentity =
@@ -74,10 +72,8 @@ export type SceneArtboardIdentities = Readonly<Record<string, SceneArtboardIdent
 
 export const artboardIdentityOf = (frame: SceneRenderFrame): SceneArtboardIdentity | null => {
   const inline = frame.artboard;
-  if (inline !== undefined) return { kind: "inline", mode: inline.mode, htmlDigest: inline.digest };
-  const source: ArtboardSource | undefined = frame.source;
-  if (source === undefined) return null;
-  return { kind: "source", mode: source.mode, artifactId: source.artifactId, revisionId: source.revisionId };
+  if (inline === undefined) return null;
+  return { kind: "inline", mode: inline.mode, htmlDigest: inline.digest };
 };
 
 export const artboardIdentitiesOf = (scene: Scene | SceneV2): SceneArtboardIdentities => {

@@ -2,16 +2,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { designLookupOf, type DesignSystem } from "@artiflow/domain/design-system";
-import { SCENE_FORMAT_VERSION, type Scene, type SceneFrame } from "@artiflow/domain/scene";
-import { appliedOverridesOf, type SceneFrameOverrides } from "@artiflow/domain/scene-overrides";
+import {
+  SCENE_FORMAT_VERSION,
+  type Scene,
+  type SceneArtboardFrame,
+  type SceneArtboardOverrides,
+  type SceneV2,
+} from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
+import { appliedArtboardOverridesOf } from "@artiflow/domain/scene-overrides";
 
 import { artboardPickPage } from "../apps/api/src/viewer/artboard-pick.ts";
 import { withDocumentPolicy } from "../apps/api/src/viewer/artifact.ts";
 import { renderSceneDocument, type SceneArtboards } from "../apps/api/src/viewer/scene.ts";
 
-const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
-const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
 const SOURCE_HTML = '<!doctype html><html><body><h1 id="hero">Share this version</h1></body></html>';
+const SOURCE_DIGEST = sceneArtboardDigest(SOURCE_HTML);
 
 const system: DesignSystem = {
   tokens: [
@@ -30,26 +37,26 @@ const system: DesignSystem = {
 const TOKENS_TAG =
   '<style data-artiflow-design-system="">:root{--af-color-primary:#ff6a2b;--af-spacing-gap:4px}</style>';
 
-const overrides = (style: Record<string, unknown>): SceneFrameOverrides =>
-  ({
-    sourceRevisionId: REVISION_ONE,
-    entries: [{ key: "node:#hero", selector: "#hero", textHint: "", style }],
-  }) as unknown as SceneFrameOverrides;
+const overrides = (style: Record<string, unknown>): SceneArtboardOverrides => ({
+  htmlDigest: SOURCE_DIGEST,
+  entries: [{ key: "node:#hero", selector: "#hero", textHint: "", style }],
+});
 
-const frame = (id: string, style: Record<string, unknown>, mode: "fixed" | "fluid" = "fixed"): SceneFrame => ({
+const frame = (id: string, style: Record<string, unknown>, mode: "fixed" | "fluid" = "fixed"): SceneArtboardFrame => ({
   id,
   name: `Proposal ${id.toUpperCase()}`,
   x: 0,
   y: 0,
   w: 640,
   h: 480,
-  nodes: [],
-  source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_ONE, mode },
+  html: SOURCE_HTML,
+  mode,
   overrides: overrides(style),
 });
 
-const sceneWith = (design: DesignSystem | undefined): Scene => ({
+const sceneWith = (design: DesignSystem | undefined): SceneV2 => ({
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     frame("a", { color: { token: "primary" }, spacing: { token: "gap" } }, "fluid"),
     frame("b", { color: { token: "primary" } }),
@@ -81,7 +88,7 @@ const documentOf = (html: string, id: string): string => {
 const withoutTokens = (document: string): string =>
   document.replace(/<style data-artiflow-design-system="">[^<]*<\/style>/, "");
 
-const render = (scene: Scene, view?: Parameters<typeof renderSceneDocument>[6]): string =>
+const render = (scene: Scene | SceneV2, view?: Parameters<typeof renderSceneDocument>[6]): string =>
   renderSceneDocument(scene, undefined, undefined, [], "canvas", artboards, view);
 
 test("the sealed bridge declares the system tokens inside every artboard", () => {
@@ -140,15 +147,15 @@ test("focus and play keep the system applied at both widths", () => {
 });
 
 test("a component preset is applied to every frame that names it, and the source html stays untouched", () => {
-  const instance = (id: string): SceneFrame => ({
+  const instance = (id: string): SceneArtboardFrame => ({
     ...frame(id, { color: "#111111" }),
     overrides: {
-      sourceRevisionId: REVISION_ONE,
+      htmlDigest: SOURCE_DIGEST,
       entries: [],
       componentIds: ["hero"],
-    } as unknown as SceneFrameOverrides,
+    },
   });
-  const scene: Scene = {
+  const scene: SceneV2 = {
     ...sceneWith(system),
     frames: [instance("a"), instance("b"), frame("c", { color: "#111111" })],
   };
@@ -165,10 +172,14 @@ test("a component preset is applied to every frame that names it, and the source
 
 test("the pick page the editor opens carries the same tokens and concrete overrides", () => {
   const scene = sceneWith(system);
-  const target = scene.frames[0] as SceneFrame;
+  const target = scene.frames[0] as SceneArtboardFrame;
   const page = artboardPickPage(
     { kind: "ready", html: SOURCE_HTML, revisionNumber: 1, origin: "https://artiflow.test" },
-    appliedOverridesOf(target, designLookupOf(scene.system)),
+    appliedArtboardOverridesOf(
+      { html: target.html, overrides: target.overrides },
+      sceneArtboardDigest,
+      designLookupOf(scene.system),
+    ),
     "nonce-1",
     TOKENS_TAG,
   );

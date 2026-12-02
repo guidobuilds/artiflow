@@ -3,9 +3,13 @@ import { resolve } from "node:path";
 import type { Associations } from "./associations.ts";
 import {
   ArtifactRefusal,
+  type AddCommentInput,
   type ArtifactApi,
+  type CommentReferenceInput,
   type EditLinesInput,
   type MarkdownInput,
+  type ReplyCommentInput,
+  type ResolveLinkInput,
   type SceneApplyInput,
   type SceneOutlineInput,
   type SceneReadInput,
@@ -18,8 +22,15 @@ interface ToolContext {
   signal: AbortSignal;
 }
 interface Caller {
-  api<T>(operation: (api: ArtifactApi) => Promise<T>, signal?: AbortSignal): Promise<T>;
+  api<T>(operation: (api: ArtifactApi) => Promise<T>, signal?: AbortSignal, requiredScope?: string): Promise<T>;
 }
+
+const REQUIRED_SCOPE: Record<string, string> = {
+  add_comment: "comments:write",
+  reply_comment: "comments:write",
+  resolve_comment: "comments:write",
+  unresolve_comment: "comments:write",
+};
 
 export async function executeArtifactTool(
   name: string,
@@ -48,7 +59,7 @@ export async function executeArtifactTool(
   }
   let result: unknown;
   try {
-    result = await auth.api((api) => dispatch(name, input, api), context.signal);
+    result = await auth.api((api) => dispatch(name, input, api), context.signal, REQUIRED_SCOPE[name]);
   } catch (error) {
     if (error instanceof ArtifactRefusal) return { content: JSON.stringify(error.body) };
     throw error;
@@ -71,8 +82,20 @@ function dispatch(name: string, input: unknown, api: ArtifactApi): Promise<unkno
       return api.sceneOutline(input as SceneOutlineInput);
     case "scene_read":
       return api.sceneRead(input as SceneReadInput);
+    case "scene_system":
+      return api.sceneSystem(input as { artifactId: string });
     case "scene_apply":
       return api.sceneApply(input as SceneApplyInput);
+    case "add_comment":
+      return api.addComment(input as AddCommentInput);
+    case "reply_comment":
+      return api.replyComment(input as ReplyCommentInput);
+    case "resolve_comment":
+      return api.setCommentResolved({ ...(input as CommentReferenceInput), resolved: true });
+    case "unresolve_comment":
+      return api.setCommentResolved({ ...(input as CommentReferenceInput), resolved: false });
+    case "resolve_link":
+      return api.resolveLink(input as ResolveLinkInput);
     case "write":
       return api.write(input as WriteInput);
     default:
@@ -82,3 +105,5 @@ function dispatch(name: string, input: unknown, api: ArtifactApi): Promise<unkno
 
 export { ARTIFACT_TOOL_NAMES } from "@artiflow/contracts/artifacts";
 export { sceneApplyInputSchema, sceneOutlineInputSchema, sceneReadInputSchema } from "@artiflow/mcp-server/scene-tools";
+export { commentAnchorJsonSchema } from "@artiflow/mcp-server/comment-tools";
+export { COMMENT_ANCHOR_KINDS } from "@artiflow/contracts/comments";

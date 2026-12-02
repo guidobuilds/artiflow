@@ -7,11 +7,13 @@ import {
   removeDesignToken,
   type DesignSystem,
 } from "@artiflow/domain/design-system";
-import { SCENE_FORMAT_VERSION, type Scene, type SceneFrame } from "@artiflow/domain/scene";
-import { appliedOverridesOf, type SceneFrameOverrides } from "@artiflow/domain/scene-overrides";
+import type { Scene, SceneArtboardFrame, SceneArtboardOverrides } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
+import { appliedArtboardOverridesOf } from "@artiflow/domain/scene-overrides";
+import { artboardFrame, v2Scene } from "./scene-fixtures.ts";
 
-const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
-const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
+const HTML = '<!doctype html><html><body><h1 id="hero">Home</h1></body></html>';
+const DIGEST = sceneArtboardDigest(HTML);
 
 const designSystem = (): DesignSystem => ({
   tokens: [
@@ -34,30 +36,23 @@ const designSystem = (): DesignSystem => ({
   ],
 });
 
-const frame = (id: string, style: Record<string, unknown> | undefined): SceneFrame => ({
-  id,
-  name: `Proposal ${id.toUpperCase()}`,
-  x: 0,
-  y: 0,
-  w: 640,
-  h: 480,
-  nodes: [],
-  source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_ONE, mode: "fixed" },
-  ...(style === undefined
-    ? {}
-    : {
-        overrides: {
-          sourceRevisionId: REVISION_ONE,
-          entries: [{ key: "node:#hero", selector: "#hero", textHint: "", style }],
-        } as unknown as SceneFrameOverrides,
-      }),
+const overridesOf = (style: Record<string, unknown>): SceneArtboardOverrides => ({
+  htmlDigest: DIGEST,
+  entries: [{ key: "node:#hero", selector: "#hero", textHint: "", style }],
 });
 
-const sceneWith = (system: DesignSystem | undefined, frames: SceneFrame[]): Scene => ({
-  formatVersion: SCENE_FORMAT_VERSION,
-  frames,
-  ...(system === undefined ? {} : { system }),
-});
+const frame = (id: string, style: Record<string, unknown> | undefined): SceneArtboardFrame =>
+  artboardFrame({
+    id,
+    name: `Proposal ${id.toUpperCase()}`,
+    w: 640,
+    h: 480,
+    html: HTML,
+    ...(style === undefined ? {} : { overrides: overridesOf(style) }),
+  }) as unknown as SceneArtboardFrame;
+
+const sceneWith = (system: DesignSystem | undefined, frames: Record<string, unknown>[]): Scene =>
+  v2Scene(frames, system === undefined ? {} : { system }) as unknown as Scene;
 
 const storedStyleOf = (scene: Scene, frameId: string) =>
   scene.frames.find((candidate) => candidate.id === frameId)?.overrides?.entries[0]?.style;
@@ -81,8 +76,13 @@ test("removing a token strips the references it leaves behind, like a removed co
   const withoutGap = removeDesignToken(withoutPrimary, "gap");
   assert.equal(storedStyleOf(withoutGap, "a"), undefined);
   assert.equal(withoutGap.system?.components[0]?.entries[0]?.style, undefined);
+  const first = withoutGap.frames[0] as unknown as SceneArtboardFrame;
   assert.equal(
-    appliedOverridesOf(withoutGap.frames[0] as SceneFrame, designLookupOf(withoutGap.system))[0]?.style.color,
+    appliedArtboardOverridesOf(
+      { html: first.html, overrides: first.overrides },
+      sceneArtboardDigest,
+      designLookupOf(withoutGap.system),
+    )[0]?.style.color,
     undefined,
   );
 });

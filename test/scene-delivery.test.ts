@@ -8,6 +8,7 @@ import {
   validateScene,
   type Scene,
 } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { applySceneOperations, diffSceneOperations, type SceneOperation } from "@artiflow/domain/scene-operations";
 import {
   approvedFrames,
@@ -34,6 +35,7 @@ const frameOf = (id: string, extra: Record<string, unknown> = {}): Record<string
 
 const sceneOf = (extra: Record<string, unknown> = {}): Scene => ({
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [frameOf("one"), frameOf("two")] as Scene["frames"],
   ...extra,
 });

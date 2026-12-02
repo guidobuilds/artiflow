@@ -1,10 +1,17 @@
 import type { ArtboardOp } from "@artiflow/domain/artboard-edits";
-import type { SceneFrame } from "@artiflow/domain/scene";
+import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
 
 export const artboardHtmlDigestOf = (frame: SceneFrame | null): string | undefined => {
-  const value = (frame as { htmlDigest?: unknown } | null)?.htmlDigest;
+  const value =
+    (frame as { htmlDigest?: unknown } | null)?.htmlDigest ??
+    (frame as { overrides?: { htmlDigest?: unknown } } | null)?.overrides?.htmlDigest;
   return typeof value === "string" && value !== "" ? value : undefined;
 };
+
+export const interiorFrameWritable = (frame: SceneFrame | null): frame is SceneFrame =>
+  frame !== null && frameHtmlOf(frame) !== null;
+
+export const interiorWriteDigestOf = (written: string | null, bound: string | null): string | null => written ?? bound;
 
 export const INTERIOR_STRUCTURAL_OPS: readonly string[] = ["insert", "duplicate", "remove", "move"];
 

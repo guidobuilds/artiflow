@@ -264,7 +264,8 @@ test("every kind carries its own icon and its own plural, not the html ones", ()
 
 test("a canvas write derives its title from the first frame name", () => {
   const scene = JSON.stringify({
-    formatVersion: 1,
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page 1" }],
     frames: [
       { id: "f1", name: "  Onboarding\n flow ", x: 0, y: 0, w: 100, h: 100, nodes: [] },
       { id: "f2", name: "Second", x: 200, y: 0, w: 100, h: 100, nodes: [] },
@@ -274,9 +275,9 @@ test("a canvas write derives its title from the first frame name", () => {
   assert.equal(displayName({ kind: "canvas", text: scene }), "Onboarding flow");
   assert.equal(displayName({ title: "Chosen", kind: "canvas", text: scene }), "Chosen", "an explicit title wins");
   assert.equal(
-    displayName({ kind: "canvas", text: JSON.stringify({ formatVersion: 2, frames: [] }) }),
+    displayName({ kind: "canvas", text: JSON.stringify({ formatVersion: 1, frames: [] }) }),
     undefined,
-    "a newer scene is not half read for a title",
+    "a retired scene is not half read for a title",
   );
   assert.equal(displayName({ kind: "canvas", text: "not json" }), undefined);
 });

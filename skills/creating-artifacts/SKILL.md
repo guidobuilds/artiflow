@@ -156,7 +156,8 @@ with `artifact_write` and the scene as `text`:
 
 ```json
 {
-  "formatVersion": 1,
+  "formatVersion": 2,
+  "pages": [{ "id": "page-1", "name": "Page 1" }],
   "frames": [
     {
       "id": "home",
@@ -165,6 +166,7 @@ with `artifact_write` and the scene as `text`:
       "y": 0,
       "w": 375,
       "h": 812,
+      "page": "page-1",
       "nodes": [
         {
           "id": "title",

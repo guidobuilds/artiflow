@@ -1,9 +1,10 @@
 # Artiflow for OpenCode
 
 The server entry registers the native Artiflow tools — document reads and writes,
-line edits, comment reads, scene reads, scene batch apply — a viewer-link helper,
-three plugin-scoped skills adapted to those native tools, and the in-product
-setup command `/artiflow-setup`. See the user-facing guide at
+line edits, comment threads you can read, add to, reply to and resolve, scene and
+design-system reads, scene batch apply, viewer-link resolution — a viewer-link
+helper, three plugin-scoped skills adapted to those native tools, and the
+in-product setup command `/artiflow-setup`. See the user-facing guide at
 `apps/web/src/content/docs/docs/connect/opencode.md` for the end-user install
 flow; this README documents the package itself. The tools call the instance's
 bearer-only public API (`/api/v1`) with an OAuth token bound to that resource;
@@ -41,18 +42,24 @@ credentials, path prefixes, queries and fragments are rejected.
 
 ## Tools and authentication
 
-| Tool                     | Action                                                                                                  |
-| ------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `artiflow_get`           | `GET /api/v1/artifacts/:id/bytes` with artifactId and optional revisionId (current revision by default) |
-| `artiflow_get_markdown`  | `GET /api/v1/artifacts/:id/document`: numbered lines, optional from/to                                  |
-| `artiflow_edit_lines`    | Reads the document, applies bounded line ops and saves it with its `expectedRevisionId`                 |
-| `artiflow_list_comments` | `GET /api/v1/artifacts/:id/comments`: threads with anchors and quotes                                   |
-| `artiflow_write`         | Creates (`POST /api/v1/artifacts`) or updates one artifact (markdown: document save; HTML: byte CAS)    |
-| `artiflow_write_file`    | Reads a local UTF-8 file, then uses the same write path and association recording                       |
-| `artiflow_scene_outline` | `GET /api/v1/artifacts/:id/scene/outline`: frame ids, names, bounds and node counts, read-only          |
-| `artiflow_scene_read`    | `GET /api/v1/artifacts/:id/scene/read`: one frame by `frameId` or the canvas level, caps `too_large`    |
-| `artiflow_scene_apply`   | `POST /api/v1/artifacts/:id/scene/apply`: one batch against `baseSeq`; stale refuses `concurrent_edit`  |
-| `artiflow_viewer_url`    | Returns the configured instance's `/artifact/<id>` URL without network access                           |
+| Tool                         | Action                                                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `artiflow_get`               | `GET /api/v1/artifacts/:id/bytes` with artifactId and optional revisionId (current revision by default) |
+| `artiflow_get_markdown`      | `GET /api/v1/artifacts/:id/document`: numbered lines, optional from/to                                  |
+| `artiflow_edit_lines`        | Reads the document, applies bounded line ops and saves it with its `expectedRevisionId`                 |
+| `artiflow_list_comments`     | `GET /api/v1/artifacts/:id/comments`: threads with anchors and quotes                                   |
+| `artiflow_add_comment`       | `POST /api/v1/artifacts/:id/comments` with an anchor, body and the current `expectedRevisionId`         |
+| `artiflow_reply_comment`     | `POST /api/v1/artifacts/:id/comments` with a `parentId`: a reply inherits the root's anchor and quote   |
+| `artiflow_resolve_comment`   | `POST /api/v1/artifacts/:id/comments/:cid/resolve`: sets the root's `resolvedAt`                        |
+| `artiflow_unresolve_comment` | `POST /api/v1/artifacts/:id/comments/:cid/unresolve`: clears the root's `resolvedAt`                    |
+| `artiflow_scene_system`      | `GET /api/v1/artifacts/:id/scene/system`: tokens, css, components and where each is used, read-only     |
+| `artiflow_resolve_link`      | `GET /api/v1/links/resolve?link=`: artifact, pinned revision, artboard and page named by a viewer link  |
+| `artiflow_write`             | Creates (`POST /api/v1/artifacts`) or updates one artifact (markdown: document save; HTML: byte CAS)    |
+| `artiflow_write_file`        | Reads a local UTF-8 file, then uses the same write path and association recording                       |
+| `artiflow_scene_outline`     | `GET /api/v1/artifacts/:id/scene/outline`: frame ids, names, bounds and node counts, read-only          |
+| `artiflow_scene_read`        | `GET /api/v1/artifacts/:id/scene/read`: one frame by `frameId` or the canvas level, caps `too_large`    |
+| `artiflow_scene_apply`       | `POST /api/v1/artifacts/:id/scene/apply`: one batch against `baseSeq`; stale refuses `concurrent_edit`  |
+| `artiflow_viewer_url`        | Returns the configured instance's `/artifact/<id>` URL without network access                           |
 
 Replies are the instance's own JSON payloads as text; refusals are typed objects such as
 `{ "error": "concurrent_edit", "message": "document_changed_since_read", "currentRevisionId": "…" }`.
@@ -62,8 +69,22 @@ list/search/share/delete or staged-upload tools exist.
 replace/insert/delete ops in order as one new revision; a stale pointer returns
 `concurrent_edit` with the live revision, so re-read with `artiflow_get_markdown`
 instead of blind-retrying. `artiflow_list_comments` is read-only and creates no
-revision. This plugin exposes no comment-writing tool; another client against
-the instance API can add or reply to comments.
+revision. The four comment-writing tools work the same threads: a root needs an
+anchor whose `quotedText` matches the current source exactly, the plugin reads the
+current pointer and sends it as `expectedRevisionId`, and a concurrent edit
+refuses with `revision_conflict` and the fresh `currentRevisionId`. They need the
+`comments:write` scope: the OAuth request asks for it, and a connection stored
+before that scope existed is reauthorized explicitly (one browser consent)
+instead of reusing an older token, so nothing is escalated silently.
+
+`artiflow_scene_system` is the read half of `set_system` and `apply_component`:
+colour, font-size and spacing tokens with their resolved values, the CSS the
+sealed bridge declares in every artboard, each component with the artboards that
+apply it, and the artboards naming a component the system no longer declares. It
+creates no revision. `artiflow_resolve_link` is the inverse of
+`artiflow_viewer_url`: it turns a pasted link into the artifact, the revision it
+pins and the artboard and page it names, and answers `missing` instead of opening
+something else when the target is gone.
 
 The three scene tools cover `canvas` and `deck` artifacts, and they read and write
 the same scene the dashboard canvas editor does; a deck is authored from this

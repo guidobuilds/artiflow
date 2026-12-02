@@ -1,6 +1,6 @@
 ---
 name: using-artiflow
-description: What Artiflow is and what the OpenCode plugin can and cannot do with it. Load when the user asks about Artiflow's capabilities, how artifacts are managed or shared, auth, or before deciding how to fulfil a request that involves the platform — it maps the native artiflow_write, artiflow_write_file, artiflow_get, artiflow_get_markdown, artiflow_edit_lines, artiflow_scene_outline, artiflow_scene_read, artiflow_scene_apply, artiflow_list_comments and artiflow_viewer_url capabilities plus everything the plugin deliberately does not offer.
+description: What Artiflow is and what the OpenCode plugin can and cannot do with it. Load when the user asks about Artiflow's capabilities, how artifacts are managed or shared, auth, or before deciding how to fulfil a request that involves the platform — it maps the native artiflow_write, artiflow_write_file, artiflow_get, artiflow_get_markdown, artiflow_edit_lines, artiflow_scene_outline, artiflow_scene_system, artiflow_scene_read, artiflow_scene_apply, artiflow_list_comments, artiflow_add_comment, artiflow_reply_comment, artiflow_resolve_comment, artiflow_unresolve_comment, artiflow_resolve_link and artiflow_viewer_url capabilities plus everything the plugin deliberately does not offer.
 ---
 
 # Using Artiflow — the platform and its capabilities
@@ -46,10 +46,28 @@ formality; a loose canvas node is in no box, so read the canvas level to see it.
 Two limits: only a canvas is editable in the dashboard, so a deck is authored from
 this surface, and uploading an image is not available here.
 
-**Read comments.** `artiflow_list_comments` returns an owned document's comment
-threads read-only: roots with ordered nested replies, source anchors, quoted text
-and resolution timestamps. It creates no revision. The plugin cannot write
-comments; people comment from the dashboard.
+**Read the design system.** `artiflow_scene_system` returns a Design's shared
+system — colour, font-size and spacing tokens with the values they resolve to,
+the CSS variables declared inside every artboard, and each component with the
+artboards that apply it. It is the read half of `set_system` and
+`apply_component` on `artiflow_scene_apply`, creates no revision and moves no
+sequence.
+
+**Work comment threads.** `artiflow_list_comments` returns an owned artifact's
+threads: roots with ordered nested replies, anchors, quoted text and resolution
+timestamps. `artiflow_add_comment`, `artiflow_reply_comment`,
+`artiflow_resolve_comment` and `artiflow_unresolve_comment` add a root at an
+anchor, reply to a root, and set or clear a root's resolution. None of them
+creates a revision. A markdown quote must match the current source exactly, so a
+stale quote refuses with `anchor_mismatch`; a reply to a reply refuses with
+`nested_reply`, and a reply id given to resolve refuses with `root_required`.
+Comment writes need the `comments:write` scope, and a connection that never
+granted it is reauthorized explicitly instead of reusing an older token.
+
+**Resolve a pasted link.** `artiflow_resolve_link` turns a viewer link into the
+`artifactId`, the revision it pins and the artboard and page it names, or reports
+`missing` when the target is gone. It reads only; `artiflow_viewer_url` does the
+inverse without any network call.
 
 **Open what you wrote.** `artiflow_viewer_url` returns the instance's
 `/artifact/<id>` URL for an artifact without any network call, so you can hand
@@ -109,8 +127,6 @@ different tool — not attempt a call:
   replies — they are the only handle either of you has.
 - **No share, link or delete tools.** Sharing, links and deletion are
   dashboard-only; no tool exists.
-- **No comment-writing tools.** `artiflow_list_comments` is read-only; adding,
-  replying and resolving happen in the dashboard.
 - **No image upload.** No tool here stores an image. An `image` scene node carries
   an `assetId` and no bytes, so it can reference a picture only when a client that
   can store the picture put it there first; say so instead of writing bytes into a
