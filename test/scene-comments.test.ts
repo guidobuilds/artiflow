@@ -708,6 +708,21 @@ test("an interior anchor names its frame and element, reads back unchanged and g
   );
 });
 
+test("an interior anchor without the element tag is refused as malformed", async () => {
+  const world = canvasWorld(INTERIOR_SCENE);
+  const state = commentWorld("canvas", CANVAS_ID, world.store.revision);
+  const app = commentsApp(world, state);
+  const { tag: _tag, ...withoutTag } = INTERIOR_ANCHOR;
+  const response = await call(app, CANVAS_ID, "POST", {
+    anchor: withoutTag,
+    body: "Missing the tag",
+    expectedRevisionId: world.store.revision.id,
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_anchor" });
+  assert.deepEqual(state.comments, [], "a malformed anchor writes no row");
+});
+
 test("an interior anchor refuses an unknown frame or a frame without an artboard", async () => {
   const world = canvasWorld(INTERIOR_SCENE);
   const state = commentWorld("canvas", CANVAS_ID, world.store.revision);
