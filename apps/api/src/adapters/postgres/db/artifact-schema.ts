@@ -379,6 +379,7 @@ export const documentSuggestions = pgTable(
     artifactId: text("artifactId")
       .notNull()
       .references(() => artifacts.id, { onDelete: "cascade" }),
+    tabId: text("tabId").notNull().default("main"),
     baseSeq: integer("baseSeq").notNull(),
     baseRev: integer("baseRev").notNull(),
     authorKind: text("authorKind").notNull(),
@@ -390,7 +391,7 @@ export const documentSuggestions = pgTable(
     decidedBy: text("decidedBy"),
   },
   (table) => [
-    index("documentSuggestions_artifactId_status_idx").on(table.artifactId, table.status),
+    index("documentSuggestions_artifactId_tabId_status_idx").on(table.artifactId, table.tabId, table.status),
     check("documentSuggestions_id_check", sql`${sql.identifier("id")} ~ '^sg_[0-9a-z]{12}$'`),
     check("documentSuggestions_baseSeq_check", sql`${sql.identifier("baseSeq")} >= 0`),
     check("documentSuggestions_baseRev_check", sql`${sql.identifier("baseRev")} >= 0`),

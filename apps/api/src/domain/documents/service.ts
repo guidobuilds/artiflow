@@ -198,6 +198,9 @@ export type DocumentStore = {
   readArtifact(artifactId: string): Promise<ArtifactDocumentState | null>;
   readTabs?(artifactId: string): Promise<TabRecord[]>;
   insertTab?(input: InsertTabInput): Promise<{ inserted: boolean }>;
+  renameTab?(input: { artifactId: string; tabId: string; name: string }): Promise<boolean>;
+  reorderTabs?(input: { artifactId: string; tabs: readonly { tabId: string; position: number }[] }): Promise<boolean>;
+  deleteTab?(input: { artifactId: string; tabId: string }): Promise<{ deleted: boolean; storageKeys: string[] }>;
   readDraft(artifactId: string, tabId?: string): Promise<DraftRecord | null>;
   insertDraftIfAbsent(record: DraftRecord): Promise<DraftRecord>;
   readOperation(artifactId: string, idempotencyKey: string): Promise<OperationRecord | null>;
@@ -222,7 +225,7 @@ export type DocumentStore = {
     operation?: OperationRecord;
     draft?: DraftRecord;
   }): Promise<CommitSnapshotOutcome>;
-  readSuggestions?(artifactId: string, status?: SuggestionStatus): Promise<ListedSuggestion[]>;
+  readSuggestions?(artifactId: string, status?: SuggestionStatus, tabId?: string): Promise<ListedSuggestion[]>;
   readSuggestion?(suggestionId: string): Promise<ListedSuggestion | null>;
   insertSuggestion?(input: {
     suggestion: SuggestionRecord;
@@ -277,6 +280,7 @@ export type SuggestionStatus = (typeof DOCUMENT_SUGGESTION_STATUSES)[number];
 export type SuggestionRecord = {
   id: string;
   artifactId: string;
+  tabId?: string;
   baseSeq: number;
   baseRev: number;
   authorKind: DocumentAuthorKind;
@@ -519,6 +523,129 @@ async function publishedSeqOf(input: { store: DocumentStore; artifactId: string;
   }
   const artifact = await store.readArtifact(artifactId);
   return artifact?.publishedSeq ?? 0;
+}
+
+export const TAB_NAME_MAX = 120;
+
+export type CreateTabInput = {
+  store: DocumentStore;
+  artifactId: string;
+  tabId: string;
+  name: string;
+  position?: number;
+  now?: Date;
+};
+
+export type RenameTabInput = { store: DocumentStore; artifactId: string; tabId: string; name: string };
+
+export type ReorderTabsInput = { store: DocumentStore; artifactId: string; tabIds: readonly string[] };
+
+export type DeleteTabInput = {
+  store: DocumentStore;
+  storage: Storage;
+  artifactId: string;
+  tabId: string;
+};
+
+export type DeletedTab = { artifactId: string; tabId: string; droppedRevisions: string[] };
+
+const tabsOf = async (store: DocumentStore, artifactId: string): Promise<TabRecord[]> =>
+  [...((await store.readTabs?.(artifactId)) ?? [])].sort(
+    (left, right) => left.position - right.position || left.tabId.localeCompare(right.tabId),
+  );
+
+const tabNameOf = (value: unknown): DocumentResult<string> => {
+  const name = typeof value === "string" ? value.trim() : "";
+  return name.length === 0 || name.length > TAB_NAME_MAX ? fail("validation", "tab_name_invalid") : ok(name);
+};
+
+export async function createTab(input: CreateTabInput): Promise<DocumentResult<TabRecord>> {
+  const { store, artifactId } = input;
+  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
+  if (!isTabId(input.tabId)) return fail("validation", "tab_id_invalid");
+  const name = tabNameOf(input.name);
+  if (!name.ok) return name;
+  if (store.insertTab === undefined) return fail("error", "tab_store_unavailable");
+  const artifact = await store.readArtifact(artifactId);
+  if (artifact === null) return fail("not_found", "artifact_not_found");
+  if (kindOf(artifact) !== "markdown") return fail("validation", "wrong_kind");
+  const tabs = await tabsOf(store, artifactId);
+  if (tabs.some((tab) => tab.tabId === input.tabId)) return fail("validation", "tab_exists");
+  const position = input.position ?? (tabs.at(-1)?.position ?? -1) + 1;
+  if (!Number.isSafeInteger(position) || position < 0) return fail("validation", "tab_position_invalid");
+  const tab: TabRecord = {
+    artifactId,
+    tabId: input.tabId,
+    name: name.value,
+    position,
+    publishedSeq: 0,
+    currentRevisionId: null,
+  };
+  const inserted = await store.insertTab({ tab });
+  if (!inserted.inserted) return fail("concurrent_edit", "tab_insert_raced");
+  await store.insertDraftIfAbsent({
+    artifactId,
+    tabId: tab.tabId,
+    seq: 0,
+    formatVersion: DOCUMENT_FORMAT_VERSION,
+    state: { formatVersion: DOCUMENT_FORMAT_VERSION, text: "" },
+    updatedByUserId: null,
+    updatedAt: input.now ?? new Date(),
+  });
+  return ok(tab);
+}
+
+export async function renameTab(input: RenameTabInput): Promise<DocumentResult<TabRecord>> {
+  const { store, artifactId, tabId } = input;
+  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
+  if (!isTabId(tabId)) return fail("validation", "tab_id_invalid");
+  const name = tabNameOf(input.name);
+  if (!name.ok) return name;
+  if (store.renameTab === undefined) return fail("error", "tab_store_unavailable");
+  const artifact = await store.readArtifact(artifactId);
+  if (artifact === null) return fail("not_found", "artifact_not_found");
+  const tab = (await tabsOf(store, artifactId)).find((row) => row.tabId === tabId);
+  if (tab === undefined) return fail("validation", "unknown_tab");
+  if (!(await store.renameTab({ artifactId, tabId, name: name.value })))
+    return fail("concurrent_edit", "tab_update_raced");
+  return ok({ ...tab, name: name.value });
+}
+
+export async function reorderTabs(input: ReorderTabsInput): Promise<DocumentResult<TabRecord[]>> {
+  const { store, artifactId } = input;
+  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
+  if (store.reorderTabs === undefined) return fail("error", "tab_store_unavailable");
+  if (!Array.isArray(input.tabIds)) return fail("validation", "tab_list_mismatch");
+  const artifact = await store.readArtifact(artifactId);
+  if (artifact === null) return fail("not_found", "artifact_not_found");
+  const tabs = await tabsOf(store, artifactId);
+  const live = new Set(tabs.map((tab) => tab.tabId));
+  const named = new Set(input.tabIds);
+  if (input.tabIds.length !== tabs.length || named.size !== tabs.length || [...named].some((id) => !live.has(id)))
+    return fail("validation", "tab_list_mismatch");
+  const positions = input.tabIds.map((tabId, position) => ({ tabId, position }));
+  if (!(await store.reorderTabs({ artifactId, tabs: positions })))
+    return fail("concurrent_edit", "tab_update_raced");
+  return ok(
+    positions.map((entry) => ({ ...(tabs.find((row) => row.tabId === entry.tabId) as TabRecord), position: entry.position })),
+  );
+}
+
+export async function deleteTab(input: DeleteTabInput): Promise<DocumentResult<DeletedTab>> {
+  const { store, storage, artifactId, tabId } = input;
+  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
+  if (!isTabId(tabId)) return fail("validation", "tab_id_invalid");
+  if (tabId === MAIN_TAB_ID) return fail("validation", "main_tab_is_fixed");
+  if (store.deleteTab === undefined) return fail("error", "tab_store_unavailable");
+  const artifact = await store.readArtifact(artifactId);
+  if (artifact === null) return fail("not_found", "artifact_not_found");
+  const tabs = await tabsOf(store, artifactId);
+  if (!tabs.some((tab) => tab.tabId === tabId)) return fail("validation", "unknown_tab");
+  if (tabs.length <= 1) return fail("validation", "last_tab_is_fixed");
+  const removed = await store.deleteTab({ artifactId, tabId });
+  if (!removed.deleted) return fail("concurrent_edit", "tab_delete_raced");
+  for (const storageKey of removed.storageKeys) await deleteRevisionBytes({ storage, storageKey });
+  return ok({ artifactId, tabId, droppedRevisions: removed.storageKeys });
 }
 
 const contentMatchesKind = (kind: string, content: DocumentDraftContent): boolean =>
@@ -1429,6 +1556,7 @@ export async function suggestOperations(input: SuggestOperationsInput): Promise<
     return fail("validation", "base_sequence_out_of_range");
   if (!Array.isArray(ops) || ops.length === 0) return fail("validation", "operations_required");
   if (store.insertSuggestion === undefined) return fail("error", "suggestion_store_unavailable");
+  const tabId = tabIdOf(input);
   const proposed: { opIndex: number; blockId: string; ifHash: string; op: SuggestionOperation }[] = [];
   for (const [opIndex, operation] of ops.entries()) {
     const raw = operation as unknown as Record<string, unknown>;
@@ -1451,10 +1579,10 @@ export async function suggestOperations(input: SuggestOperationsInput): Promise<
       );
     proposed.push({ opIndex, blockId: anchor, ifHash: raw.ifHash, op: operation });
   }
-  const opened = await openDraft({ store, storage: input.storage, artifactId, tabId: tabIdOf(input), now: input.now });
+  const opened = await openDraft({ store, storage: input.storage, artifactId, tabId, now: input.now });
   if (!opened.ok) return opened;
   if (opened.value.scene !== null) return fail("validation", "suggestions_need_a_markdown_document");
-  const ledger = await liveBlockLedger({ store, artifactId, tabId: tabIdOf(input) });
+  const ledger = await liveBlockLedger({ store, artifactId, tabId });
   if (!ledger.ok) return ledger;
   const live = new Map(liveBlocks(ledger.value).map((row) => [row.blockId, row]));
   const targets: { blockId: string; hash: string }[] = [];
@@ -1474,6 +1602,7 @@ export async function suggestOperations(input: SuggestOperationsInput): Promise<
   const suggestion: SuggestionRecord = {
     id: suggestionIdOf(),
     artifactId,
+    tabId,
     baseSeq: opened.value.seq,
     baseRev: opened.value.publishedSeq,
     authorKind,
@@ -1498,14 +1627,20 @@ export async function suggestOperations(input: SuggestOperationsInput): Promise<
   });
 }
 
-export type ListSuggestionsInput = { store: DocumentStore; artifactId: string; status?: SuggestionStatus };
+export type ListSuggestionsInput = {
+  store: DocumentStore;
+  artifactId: string;
+  tabId?: string;
+  status?: SuggestionStatus;
+};
 
 export async function listSuggestions(input: ListSuggestionsInput): Promise<DocumentResult<ListedSuggestion[]>> {
   if (!isIdentifier(input.artifactId)) return fail("validation", "artifact_id_required");
   if (input.store.readSuggestions === undefined) return fail("error", "suggestion_store_unavailable");
+  if (input.tabId !== undefined && !isTabId(input.tabId)) return fail("validation", "tab_id_invalid");
   if (input.status !== undefined && !(DOCUMENT_SUGGESTION_STATUSES as readonly string[]).includes(input.status))
     return fail("validation", "unknown_suggestion_status");
-  return ok(await input.store.readSuggestions(input.artifactId, input.status));
+  return ok(await input.store.readSuggestions(input.artifactId, input.status, tabIdOf(input)));
 }
 
 export type DecideSuggestionInput = {
@@ -1520,6 +1655,15 @@ export type DecideSuggestionInput = {
 };
 
 const SUGGESTION_VERDICTS = ["accept", "reject", "withdraw"] as const;
+
+const blocksOfTab = async (
+  store: DocumentStore,
+  artifactId: string,
+  tabId: string,
+): Promise<ReadonlySet<string> | null> => {
+  const ledger = await liveBlockLedger({ store, artifactId, tabId });
+  return ledger.ok ? new Set(liveBlocks(ledger.value).map((row) => row.blockId)) : null;
+};
 
 const statusOfVerdict = (verdict: SuggestionVerdict): SuggestionStatus =>
   verdict === "accept" ? "accepted" : verdict === "reject" ? "rejected" : "withdrawn";
@@ -1551,10 +1695,21 @@ export async function decideSuggestion(input: DecideSuggestionInput): Promise<Do
     if (!(await decision())) return fail("concurrent_edit", "suggestion_already_decided");
     return ok({ suggestionId: found.id, status, applied: null });
   }
+  const tabId = found.tabId ?? MAIN_TAB_ID;
+  const inTab = await blocksOfTab(store, found.artifactId, tabId);
+  const stray = found.ops.find((entry) => inTab?.has(entry.blockId) !== true);
+  if (stray !== undefined)
+    for (const other of await tabsOf(store, found.artifactId))
+      if (
+        other.tabId !== tabId &&
+        (await blocksOfTab(store, found.artifactId, other.tabId))?.has(stray.blockId) === true
+      )
+        return fail("validation", "suggestion_block_is_in_another_tab", { blockId: stray.blockId });
   const applied = await applyOperations({
     store,
     storage: input.storage,
     artifactId: found.artifactId,
+    tabId,
     authorKind,
     authorId,
     baseSeq: found.baseSeq,
@@ -1924,6 +2079,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
   const suggestionRowOf = (row: {
     id: string;
     artifactId: string;
+    tabId?: string;
     baseSeq: number;
     baseRev: number;
     authorKind: string;
@@ -2008,6 +2164,62 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         .returning({ tabId: documentTabs.tabId });
       return { inserted: inserted.length > 0 };
     },
+    renameTab: async ({ artifactId, tabId, name }) => {
+      const renamed = await db
+        .update(documentTabs)
+        .set({ name })
+        .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tabId)))
+        .returning({ tabId: documentTabs.tabId });
+      return renamed.length > 0;
+    },
+    reorderTabs: ({ artifactId, tabs }) =>
+      db.transaction(async (tx) => {
+        const rows = await tx
+          .select({ tabId: documentTabs.tabId })
+          .from(documentTabs)
+          .where(eq(documentTabs.artifactId, artifactId))
+          .for("update");
+        const live = new Set(rows.map((row) => row.tabId));
+        if (live.size !== tabs.length || tabs.some((tab) => !live.has(tab.tabId))) return false;
+        for (const tab of tabs)
+          await tx
+            .update(documentTabs)
+            .set({ position: tab.position })
+            .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tab.tabId)));
+        return true;
+      }),
+    deleteTab: ({ artifactId, tabId }) =>
+      db.transaction(async (tx) => {
+        const tabRows = await tx
+          .select({ tabId: documentTabs.tabId })
+          .from(documentTabs)
+          .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tabId)))
+          .for("update");
+        if (tabRows.length === 0) return { deleted: false, storageKeys: [] };
+        const revisions = await tx
+          .select({ storageKey: artifactRevisions.storageKey })
+          .from(artifactRevisions)
+          .where(and(eq(artifactRevisions.artifactId, artifactId), eq(artifactRevisions.tabId, tabId)));
+        await tx
+          .delete(documentSuggestions)
+          .where(and(eq(documentSuggestions.artifactId, artifactId), eq(documentSuggestions.tabId, tabId)));
+        await tx
+          .delete(documentBlockRows)
+          .where(and(eq(documentBlockRows.artifactId, artifactId), eq(documentBlockRows.tabId, tabId)));
+        await tx
+          .delete(documentOperations)
+          .where(and(eq(documentOperations.artifactId, artifactId), eq(documentOperations.tabId, tabId)));
+        await tx
+          .delete(documentDrafts)
+          .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, tabId)));
+        await tx
+          .delete(artifactRevisions)
+          .where(and(eq(artifactRevisions.artifactId, artifactId), eq(artifactRevisions.tabId, tabId)));
+        await tx
+          .delete(documentTabs)
+          .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tabId)));
+        return { deleted: true, storageKeys: revisions.map((row) => row.storageKey) };
+      }),
     async readDraft(artifactId, tabId) {
       const rows = await db
         .select({
@@ -2223,6 +2435,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         .select({
           id: documentSuggestions.id,
           artifactId: documentSuggestions.artifactId,
+          tabId: documentSuggestions.tabId,
           baseSeq: documentSuggestions.baseSeq,
           baseRev: documentSuggestions.baseRev,
           authorKind: documentSuggestions.authorKind,
@@ -2241,11 +2454,12 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
       const listed = await withSuggestionOps([suggestionRowOf(row)]);
       return listed[0] ?? null;
     },
-    async readSuggestions(artifactId, status) {
+    async readSuggestions(artifactId, status, tabId) {
       const rows = await db
         .select({
           id: documentSuggestions.id,
           artifactId: documentSuggestions.artifactId,
+          tabId: documentSuggestions.tabId,
           baseSeq: documentSuggestions.baseSeq,
           baseRev: documentSuggestions.baseRev,
           authorKind: documentSuggestions.authorKind,
@@ -2258,9 +2472,11 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         })
         .from(documentSuggestions)
         .where(
-          status === undefined
-            ? eq(documentSuggestions.artifactId, artifactId)
-            : and(eq(documentSuggestions.artifactId, artifactId), eq(documentSuggestions.status, status)),
+          and(
+            eq(documentSuggestions.artifactId, artifactId),
+            eq(documentSuggestions.tabId, tabId ?? MAIN_TAB_ID),
+            status === undefined ? undefined : eq(documentSuggestions.status, status),
+          ),
         )
         .orderBy(documentSuggestions.createdAt, documentSuggestions.id);
       return withSuggestionOps(rows.map(suggestionRowOf));
@@ -2272,6 +2488,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           .values({
             id: suggestion.id,
             artifactId: suggestion.artifactId,
+            tabId: suggestion.tabId ?? MAIN_TAB_ID,
             baseSeq: suggestion.baseSeq,
             baseRev: suggestion.baseRev,
             authorKind: suggestion.authorKind,

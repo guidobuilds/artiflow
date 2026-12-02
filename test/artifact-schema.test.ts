@@ -202,6 +202,7 @@ test("the artifact tables expose exactly the approved columns", () => {
     documentSuggestions: [
       ["id", true],
       ["artifactId", true],
+      ["tabId", true],
       ["baseSeq", true],
       ["baseRev", true],
       ["authorKind", true],
@@ -258,6 +259,7 @@ test("the artifact tables expose exactly the approved columns", () => {
     ["documentDrafts", "seq", true, 0],
     ["documentDrafts", "formatVersion", true, 1],
     ["documentBlocks", "tabId", true, "main"],
+    ["documentSuggestions", "tabId", true, "main"],
   ];
   for (const [name, column, hasDefault, value] of defaulted) {
     const entry = columnsOf(name).get(column);
@@ -712,7 +714,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 27, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 28, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -720,7 +722,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [26, "0026_dashing_lila_cheney"],
+    [27, "0027_marvelous_ink"],
     "the new migration is the last entry",
   );
   assert.deepEqual(
@@ -931,9 +933,6 @@ test("the suggestion migration only adds two tables and their index", () => {
     "documentSuggestionOps_blockId_check",
     "documentSuggestionOps_ifHash_check",
   ]);
-  assert.deepEqual(indexNames("documentSuggestions"), [
-    { name: "documentSuggestions_artifactId_status_idx", unique: false, columns: ["artifactId", "status"] },
-  ]);
   assert.deepEqual(
     getTableConfig(tables.documentSuggestionOps as PgTable).primaryKeys.map((key) => ({
       name: key.getName(),
@@ -994,7 +993,11 @@ WHERE "artifacts"."kind" = 'markdown';`,
     1,
     "one backfill statement",
   );
-  assert.equal((backfill.match(/'main'/g) ?? []).length, 1, "the tab id is one constant, so it mints only the main tab");
+  assert.equal(
+    (backfill.match(/'main'/g) ?? []).length,
+    1,
+    "the tab id is one constant, so it mints only the main tab",
+  );
   assert.ok(backfill.includes(`INNER JOIN "documentDrafts"`), "only artifacts that already have a draft get a tab");
   assert.equal(backfill.includes(`'html'`), false, "an html artifact keeps no tab");
   assert.equal(backfill.includes(`'canvas'`), false, "a canvas artifact keeps no tab");
@@ -1039,4 +1042,44 @@ WHERE "artifacts"."kind" = 'markdown';`,
     [{ name: "documentBlocks_artifactId_tabId_blockId_pk", columns: ["artifactId", "tabId", "blockId"] }],
     "a block id stays unique inside its tab",
   );
+});
+
+test("the suggestion-tab migration only adds one tab column and replaces the suggestion index", () => {
+  const migration = readFileSync(new URL("0027_marvelous_ink.sql", drizzleDir), "utf8");
+  assert.deepEqual(statementsOf(migration), [
+    `DROP INDEX "documentSuggestions_artifactId_status_idx";`,
+    `ALTER TABLE "documentSuggestions" ADD COLUMN "tabId" text DEFAULT 'main' NOT NULL;`,
+    `CREATE INDEX "documentSuggestions_artifactId_tabId_status_idx" ON "documentSuggestions" USING btree ("artifactId","tabId","status");`,
+  ]);
+  assert.equal(
+    /^(DELETE|UPDATE|INSERT|TRUNCATE|DROP TABLE|ALTER TABLE "documentSuggestions" DROP)\b/im.test(migration),
+    false,
+    "an existing suggestion keeps its row, its author and its decision",
+  );
+  assert.equal(
+    (migration.match(/^DROP /gm) ?? []).length,
+    1,
+    "the only drop retires the superseded index, never a row or a column",
+  );
+  assert.equal(
+    (migration.match(/'main'/g) ?? []).length,
+    1,
+    "the tab id is one constant default, so every stored suggestion lands on the main tab",
+  );
+  assert.equal(columnsOf("documentSuggestions").get("tabId")?.default, "main", "a suggestion defaults to main");
+  assert.deepEqual(indexNames("documentSuggestions"), [
+    {
+      name: "documentSuggestions_artifactId_tabId_status_idx",
+      unique: false,
+      columns: ["artifactId", "tabId", "status"],
+    },
+  ]);
+  assert.deepEqual(checkNames("documentSuggestions"), [
+    "documentSuggestions_id_check",
+    "documentSuggestions_baseSeq_check",
+    "documentSuggestions_baseRev_check",
+    "documentSuggestions_authorKind_check",
+    "documentSuggestions_status_check",
+    "documentSuggestions_asOf_check",
+  ]);
 });
