@@ -339,10 +339,76 @@
   margin-left: auto;
   padding: 0 10px;
 }
+.editor-tabbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  position: relative;
+  z-index: 4;
+}
+.editor-tablist {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.editor-tablist::-webkit-scrollbar {
+  display: none;
+}
+.editor-tab {
+  flex: none;
+  max-width: 26ch;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.editor-tab:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.editor-tab[aria-current="page"] {
+  background: var(--selected);
+  color: var(--fg);
+  font-weight: 500;
+}
+.editor-tab-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 30px;
+  margin-left: auto;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.editor-tab-action:hover,
+.editor-tab-action[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--fg);
+}
+.editor-tab-action svg {
+  width: 14px;
+  height: 14px;
+}
 .editor-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  min-height: calc(100dvh - 49px);
+  min-height: calc(100dvh - 80px);
 }
 .editor-workspace.editor-panel-open {
   grid-template-columns: minmax(0, 1fr) 320px;
@@ -2364,4 +2430,100 @@ mark.viewer-comment-mark-resolved {
   font-size: 11px;
   line-height: 1.45;
   color: #b3261e;
+}
+
+.markdown-editor blockquote.af-pending {
+  position: relative;
+  margin: 1.4em 0;
+  padding: 16px 18px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+  border-radius: 10px;
+  background: var(--accent-wash);
+  color: var(--fg-muted);
+}
+
+.markdown-editor blockquote.af-pending::before {
+  content: "Pending";
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.markdown-editor blockquote.af-pending:not([data-intent])::after {
+  content: "Waiting for content";
+  display: block;
+  font-style: italic;
+}
+
+.markdown-editor .af-pending-marker {
+  display: none;
+}
+
+.editor-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.editor-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.suggestion-card {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.suggestion-meta {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-subtle);
+}
+
+.suggestion-ops {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.suggestion-op {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.suggestion-markdown {
+  margin-top: 6px;
+  max-height: 160px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  color: var(--fg-muted);
+}
+
+.suggestion-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.suggestion-error {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line));
+  font-size: 12px;
+  color: var(--danger-text);
 }

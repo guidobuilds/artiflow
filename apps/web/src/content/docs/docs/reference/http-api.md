@@ -492,6 +492,51 @@ every cookie mutation, need the exact `Origin` and a JSON content type.
 | `409`  | `wrong_kind`                 | The artifact is not `markdown`                                |
 | `415`  | `json_content_type_required` | The content type is not JSON                                  |
 
+### Export (dashboard route)
+
+`GET /api/artifacts/{artifactId}/export` hands the document back as a downloadable file. It renders
+with the same code the MCP `document_export` tool uses, so a download and an agent export of the same
+text produce the same bytes. `format` is required and accepts `markdown`, `text`, `html`, `docx` or
+`pdf`; `tabId` is optional and defaults to `main`. Read access is enough: the owner, an editor and a
+reader share can all export.
+
+| Format     | `Content-Type`                                                            | Extension |
+| ---------- | ------------------------------------------------------------------------- | --------- |
+| `markdown` | `text/markdown; charset=utf-8`                                            | `.md`     |
+| `text`     | `text/plain; charset=utf-8`                                               | `.txt`    |
+| `html`     | `text/html; charset=utf-8`                                                | `.html`   |
+| `docx`     | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` | `.docx`   |
+| `pdf`      | `application/pdf`                                                         | `.pdf`    |
+
+The response body is the file itself, not JSON. Three headers describe it:
+
+- `Content-Type` is the format's mime type from the table.
+- `Content-Disposition: attachment; filename="<stem>.<ext>"; filename*=UTF-8''<encoded>` names the
+  download after the artifact title, lowercased and reduced to letters, digits and single hyphens,
+  falling back to `document` when nothing survives; `filename*` carries the exact title.
+- `Cache-Control: no-store` keeps every download out of a shared cache, because the export follows the
+  document as it changes.
+
+The text is the addressed tab's current draft, or its published revision when the tab has no draft,
+which is what the document view shows. Pending skeleton blocks are omitted from every format, exactly as
+`document_export` omits them: an unresolved skeleton is a placeholder, not document content.
+
+```sh
+curl -sS -b cookies.txt -o notes.docx \
+  "$DASHBOARD_ORIGIN/api/artifacts/3f0f0b1e-2b6b-4a5e-9b7b-6a1c2d3e4f50/export?format=docx&tabId=main"
+```
+
+| Status | Code                   | Cause                                                        |
+| ------ | ---------------------- | ------------------------------------------------------------ |
+| `400`  | `unknown_format`       | `format` is missing or not one of the five listed formats    |
+| `400`  | `tab_id_invalid`       | The tab id is not 1–32 lowercase letters, digits, `-` or `_` |
+| `403`  | `forbidden`            | The caller can see the artifact but holds no read share      |
+| `404`  | `not_found`            | The artifact id is not a readable artifact                   |
+| `404`  | `unknown_tab`          | The tab id names a tab the document does not hold            |
+| `409`  | `wrong_kind`           | The artifact is not `markdown`                               |
+| `409`  | `no_current_revision`  | Neither the draft nor the tab revision could be resolved     |
+| `500`  | `artifact_unavailable` | The stored revision or the tab list could not be read        |
+
 ## Comments
 
 A comment is a generic entity whose anchor is discriminated by `kind`. Markdown accepts
