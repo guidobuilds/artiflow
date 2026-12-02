@@ -187,6 +187,21 @@ Saving an interior edit does not reload the artboard, so the selection, the care
 document stay where the person left them. A conflict or a reload from the server reads the HTML back from
 the draft and keeps the selected element when it still exists.
 
+## How an artboard preview is loaded
+
+Every artboard on a page runs: the editor asks the server for the sealed page of each one and mounts it in a
+sandboxed frame. What it asks for is identified by the content the artboard shows, not by the save sequence
+of the scene — the design, the frame, the digest of its HTML, its overrides and the shared design system. A
+save that changes none of these leaves every preview alone: moving an artboard, selecting it or zooming asks
+for nothing and restarts no frame, so the scroll, the caret and whatever a running page kept stay where they
+were.
+
+A change that does touch the content — the HTML of an artboard, its overrides or the shared design system —
+asks again, and only for the artboards whose identity changed. A change that arrives in the middle of a
+drag, a resize or a zoom waits for the gesture to end and is applied then, so it is not lost. Two frames
+that need the same content at the same moment share one request, and a page opened again reuses the preview
+it already loaded instead of asking twice.
+
 ## How a save is confirmed
 
 A save writes the draft first and publishes a snapshot afterwards, so the two can end differently. The
