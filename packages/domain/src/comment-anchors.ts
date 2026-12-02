@@ -29,8 +29,21 @@ export type ArtboardPointAnchor = {
   y: number;
   viewportWidth: number;
 };
+export type InteriorPointAnchor = {
+  kind: "interior-point";
+  frameId: string;
+  nodeId: string;
+  digest: string;
+  point: { x: number; y: number };
+};
 export type AnyCommentAnchor =
-  TextRangeAnchor | ElementAnchor | PagePointAnchor | BoardPointAnchor | SlidePointAnchor | ArtboardPointAnchor;
+  | TextRangeAnchor
+  | ElementAnchor
+  | PagePointAnchor
+  | BoardPointAnchor
+  | SlidePointAnchor
+  | ArtboardPointAnchor
+  | InteriorPointAnchor;
 export type CommentAnchorKind = AnyCommentAnchor["kind"];
 export type SceneAnchor = BoardPointAnchor | SlidePointAnchor;
 
@@ -59,6 +72,15 @@ export const isSceneAnchor = (anchor: unknown): anchor is SceneAnchor =>
   SCENE_ANCHOR_KINDS.includes((anchor as { kind: CommentAnchorKind }).kind);
 export const isArtboardAnchor = (anchor: unknown): anchor is ArtboardPointAnchor =>
   typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === "artboard-point";
+export const INTERIOR_ANCHOR_KINDS: readonly CommentAnchorKind[] = ["interior-point"];
+export const INTERIOR_ANCHOR_DIGEST_PATTERN = /^[0-9a-f]{16}$/;
+export const HIDDEN_INTERIOR_LOCATOR = "(hidden)";
+export const isInteriorAnchor = (anchor: unknown): anchor is InteriorPointAnchor =>
+  typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === "interior-point";
+export const redactInteriorAnchor = (anchor: InteriorPointAnchor): InteriorPointAnchor => ({
+  ...anchor,
+  nodeId: HIDDEN_INTERIOR_LOCATOR,
+});
 export type ArtboardAnchorRefusalReason = "unknown_frame" | "unknown_source" | "revision_mismatch";
 
 export type ArtboardIdentity =
@@ -227,6 +249,15 @@ export function anchorShapeIsValid(anchor: unknown): boolean {
       ratio(candidate.x) &&
       ratio(candidate.y) &&
       positiveInteger(candidate.viewportWidth)
+    );
+  if (candidate.kind === "interior-point")
+    return (
+      nonEmptyString(candidate.frameId) &&
+      nonEmptyString(candidate.nodeId) &&
+      typeof candidate.digest === "string" &&
+      INTERIOR_ANCHOR_DIGEST_PATTERN.test(candidate.digest) &&
+      ratio(candidate.point?.x) &&
+      ratio(candidate.point?.y)
     );
   return false;
 }
