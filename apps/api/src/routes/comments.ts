@@ -33,13 +33,15 @@ import {
   artboardAnchorSourceIdOf,
   artboardSourceIsReadable,
   isArtboardAnchor,
+  isBlockAnchor,
   isSceneAnchor,
   redactArtboardAnchor,
   sceneAnchorIsOrphaned,
   sceneAnchorRefusal,
 } from "@artiflow/domain/comment-anchors";
 import type { Scene, SceneV2 } from "@artiflow/domain/scene";
-import { drizzleDocumentStore, openDraft, type DocumentStore } from "../domain/documents/service.ts";
+import { ensureBlocks, drizzleDocumentStore, openDraft, type DocumentStore } from "../domain/documents/service.ts";
+import { blockAnchorRefusalOf, resolvedBlockAnchorOf, type BlockSpan } from "../domain/comments/block-anchors.ts";
 import { artboardIdentitiesOf } from "../viewer/render-scene.ts";
 
 type Options = {
@@ -63,6 +65,16 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
   const currentScene = async (artifactId: string): Promise<Scene | SceneV2 | null> => {
     const opened = await openDraft({ store: documents, storage, artifactId });
     return opened.ok ? opened.value.scene : null;
+  };
+  const currentMarkdown = async (artifactId: string): Promise<{ text: string; blocks: BlockSpan[] } | null> => {
+    const opened = await openDraft({ store: documents, storage, artifactId });
+    if (!opened.ok || opened.value.scene !== null) return null;
+    const ensured = await ensureBlocks({ store: documents, artifactId });
+    if (!ensured.ok) return null;
+    const blocks = ensured.value
+      .filter((row) => row.deletedAt === null)
+      .map((row) => ({ blockId: row.blockId, line: row.line, endLine: row.endLine }));
+    return { text: opened.value.text, blocks };
   };
   const guard = (c: Context): Response | null => {
     if (principal) return null;
@@ -114,11 +126,25 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
         ? redactArtboardAnchor(anchor)
         : anchor;
     };
+    const markdown =
+      anchorKindAllowed(doc.kind, "block") && rows.some((row) => isBlockAnchor(row.anchor))
+        ? await currentMarkdown(doc.id)
+        : null;
+    const blockStateOf = (anchor: unknown): { anchor: unknown; orphaned: boolean } | null => {
+      if (!isBlockAnchor(anchor)) return null;
+      const block = markdown?.blocks.find((candidate) => candidate.blockId === anchor.blockId);
+      const resolved =
+        markdown === null || block === undefined ? null : resolvedBlockAnchorOf(markdown.text, block, anchor);
+      return resolved === null ? { anchor, orphaned: true } : { anchor: { ...anchor, ...resolved }, orphaned: false };
+    };
+    const wireOf = (anchor: unknown): unknown => blockStateOf(anchor)?.anchor ?? anchorOf(anchor);
+    const orphanedOf = (anchor: unknown): boolean | undefined =>
+      blockStateOf(anchor)?.orphaned ?? (scene === null ? undefined : sceneAnchorIsOrphaned(scene, anchor));
     const serialize = (row: Row) => ({
       id: row.id,
       authorId: row.authorId,
       author: { id: row.authorId, name: row.authorName ?? "", image: row.authorImage ?? null },
-      anchor: (anchorOf(row.anchor) ?? null) as CommentAnchorWire | null,
+      anchor: (wireOf(row.anchor) ?? null) as CommentAnchorWire | null,
       body: row.body,
       resolvedAt: row.resolvedAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
@@ -128,11 +154,14 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
       canComment: canComment(doc),
       comments: rows
         .filter((row) => row.parentId === null)
-        .map((row) => ({
-          ...serialize(row),
-          ...(scene === null ? {} : { orphaned: sceneAnchorIsOrphaned(scene, row.anchor) }),
-          replies: rows.filter((reply) => reply.parentId === row.id).map(serialize),
-        })),
+        .map((row) => {
+          const orphaned = orphanedOf(row.anchor);
+          return {
+            ...serialize(row),
+            ...(orphaned === undefined ? {} : { orphaned }),
+            replies: rows.filter((reply) => reply.parentId === row.id).map(serialize),
+          };
+        }),
     } satisfies CommentListResponse);
   });
   type Gate = { doc: Doc; userId: string };
@@ -201,6 +230,12 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
         if (selected === null) return c.json({ error: "invalid_anchor" }, 400);
         if (Array.from(anchor.quotedText).length > MAX_COMMENT_QUOTE) return c.json({ error: "too_large" }, 413);
         if (selected !== anchor.quotedText) return c.json({ error: "anchor_mismatch" }, 400);
+      }
+      if (anchor?.kind === "block") {
+        const markdown = await currentMarkdown(doc.id);
+        if (markdown === null) return c.json({ error: "artifact_unavailable" }, 500);
+        if (blockAnchorRefusalOf(markdown.text, markdown.blocks, anchor) !== null)
+          return c.json({ error: "unknown_block" }, 400);
       }
       if (anchor !== null && isSceneAnchor(anchor)) {
         const scene = await currentScene(doc.id);

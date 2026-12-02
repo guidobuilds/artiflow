@@ -52,11 +52,29 @@ type Row = {
   canDelete?: boolean;
 };
 
-const textRange = (
-  anchor: unknown,
-): { startLine: number; startCol: number; endLine: number; endCol: number; quotedText: string } | null => {
+type TextRange = { startLine: number; startCol: number; endLine: number; endCol: number; quotedText: string };
+
+const lineOf = (source: string, offset: number): number => source.slice(0, offset).split("\n").length;
+const columnOf = (source: string, offset: number): number => offset - source.lastIndexOf("\n", offset - 1);
+
+const quotedRange = (source: string, quotedText: string): TextRange | null => {
+  const first = source.indexOf(quotedText);
+  if (quotedText === "" || first < 0 || source.indexOf(quotedText, first + 1) >= 0) return null;
+  const end = first + quotedText.length;
+  return {
+    startLine: lineOf(source, first),
+    startCol: columnOf(source, first),
+    endLine: lineOf(source, end),
+    endCol: columnOf(source, end),
+    quotedText,
+  };
+};
+
+const textRange = (source: string, anchor: unknown): TextRange | null => {
   if (typeof anchor !== "object" || anchor === null) return null;
   const candidate = anchor as Record<string, unknown>;
+  if (candidate.kind === "block")
+    return typeof candidate.quotedText === "string" ? quotedRange(source, candidate.quotedText) : null;
   if (candidate.kind !== "text-range") return null;
   const numbers = [candidate.startLine, candidate.startCol, candidate.endLine, candidate.endCol];
   if (!numbers.every((value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 1)) return null;
@@ -91,7 +109,7 @@ const mapRow = (
   mode: "text" | "element",
   scene?: Scene | SceneV2,
 ): ViewerComment => {
-  const anchor = textRange(row.anchor);
+  const anchor = textRange(source, row.anchor);
   const offset = anchor === null ? 0 : sourceOffset(source, anchor);
   if (mode === "element")
     return {

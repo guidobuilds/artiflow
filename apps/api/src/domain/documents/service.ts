@@ -63,6 +63,8 @@ import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 import { rendersScene } from "@artiflow/domain/kinds";
+import { anchoredComments, setCommentAnchor } from "../../adapters/postgres/comments-repo.ts";
+import { blockAnchorUpgradesOf } from "../comments/block-anchors.ts";
 
 export const FREEZE_OPERATION_THRESHOLD = 100;
 export const FREEZE_INTERVAL_MS = 600_000;
@@ -210,6 +212,12 @@ export type DocumentStore = {
   readOperation(artifactId: string, idempotencyKey: string): Promise<OperationRecord | null>;
   readBlocks?(artifactId: string, tabId?: string): Promise<BlockRecord[]>;
   insertBlocks?(input: InsertBlocksInput): Promise<{ inserted: boolean }>;
+  reanchorComments?(input: {
+    artifactId: string;
+    tabId: string;
+    text: string;
+    blocks: readonly BlockRecord[];
+  }): Promise<void>;
   readSnapshotAtOrBefore(artifactId: string, seq: number, tabId?: string): Promise<SnapshotAtSeq | null>;
   readAppliedOperations(
     artifactId: string,
@@ -1434,6 +1442,18 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
       ...(applied.artboard === undefined ? {} : { artboard: applied.artboard }),
     });
   }
+  if (nextText !== null && store.reanchorComments !== undefined) {
+    try {
+      await store.reanchorComments({
+        artifactId,
+        tabId,
+        text: nextText,
+        blocks: index.rows.filter((row) => row.deletedAt === null),
+      });
+    } catch (error) {
+      console.error(`comment reanchor failed for ${artifactId}`, error);
+    }
+  }
   if (input.notify !== false) announceApplied({ artifactId, tabId, seq, baseSeq, authorKind, authorId });
   return ok({
     artifactId,
@@ -2395,6 +2415,11 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         result: row.result as "applied" | "rejected",
         ops: Array.isArray(row.ops) ? (row.ops as DocumentOperation[]) : [],
       }));
+    },
+    async reanchorComments({ artifactId, text, blocks }) {
+      const rows = await anchoredComments(db, artifactId);
+      for (const upgrade of blockAnchorUpgradesOf(text, blocks, rows))
+        await setCommentAnchor(db, upgrade.id, upgrade.anchor);
     },
     async readSuggestion(suggestionId) {
       const rows = await db

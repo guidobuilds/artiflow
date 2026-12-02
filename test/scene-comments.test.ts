@@ -27,9 +27,11 @@ import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
 import {
   applyOperations,
+  ensureBlocks,
   openDraft,
   type ArtifactDocumentState,
   type DocumentStore,
+  type BlockRecord,
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
@@ -136,10 +138,11 @@ function workspace(input: { text: string; kind: string; formatVersion?: number }
     createdAt: NOW,
   };
   const drafts = new Map<string, DraftRecord>();
+  const blocks = new Map<string, BlockRecord>();
   const operations: OperationRecord[] = [];
   const store: DocumentStore = {
-    readArtifact: async (): Promise<ArtifactDocumentState> => ({
-      artifactId: "artifact-one",
+    readArtifact: async (artifactId: string): Promise<ArtifactDocumentState> => ({
+      artifactId,
       kind: input.kind,
       publishedSeq: 1,
       currentRevisionId: revision.id,
@@ -158,6 +161,13 @@ function workspace(input: { text: string; kind: string; formatVersion?: number }
     },
     readOperation: async (_artifactId: string, idempotencyKey: string): Promise<OperationRecord | null> =>
       operations.find((row) => row.idempotencyKey === idempotencyKey) ?? null,
+    readBlocks: async (artifactId: string): Promise<BlockRecord[]> =>
+      [...blocks.values()].filter((row) => row.artifactId === artifactId),
+    insertBlocks: async (input): Promise<{ inserted: boolean }> => {
+      if (drafts.get(input.artifactId)?.seq !== input.expectedSeq) return { inserted: false };
+      for (const block of input.blocks) blocks.set(block.blockId, block);
+      return { inserted: true };
+    },
     readSnapshotAtOrBefore: async () => null,
     readAppliedOperations: async (): Promise<OperationRecord[]> => [],
     commitOperation: async ({ operation, draft }): Promise<{ committed: boolean }> => {
@@ -516,17 +526,44 @@ test("html element anchors and markdown text ranges keep their existing payloads
   assert.deepEqual(thread?.anchor, range);
 });
 
-const mcpComments = (world: ReturnType<typeof workspace>) => {
+const mcpComments = (world: ReturnType<typeof workspace>, artifactId = CANVAS_ID, kind = "canvas") => {
   const comments: McpCommentRow[] = [];
   const backend = {
     caps: { maxArtifactBytes: 1_000_000, maxChunkBytes: 262_144, maxCommentBody: 4000, maxCommentQuote: 2000 },
     commentDocument: async (): Promise<McpCommentDocument> => ({
-      id: CANVAS_ID,
-      kind: "canvas",
+      id: artifactId,
+      kind,
       ownerId: OWNER,
       access: "owner",
       deletedAt: null,
     }),
+    documentOpen: async (): Promise<
+      | { ok: true; value: { artifactId: string; kind: string; seq: number; text: string } }
+      | { ok: false; kind: string; reason: string }
+    > => {
+      const opened = await openDraft({ store: world.store, storage: world.storage, artifactId });
+      if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
+      return { ok: true, value: { artifactId, kind, seq: opened.value.seq, text: opened.value.text } };
+    },
+    documentBlocks: async () => {
+      const rows = await ensureBlocks({ store: world.store, artifactId });
+      if (!rows.ok) return { ok: false as const, kind: rows.kind, reason: rows.reason };
+      return {
+        ok: true as const,
+        value: rows.value.map((row) => ({
+          blockId: row.blockId,
+          kind: row.kind,
+          ordinal: row.ordinal,
+          line: row.line,
+          endLine: row.endLine,
+          hash: row.hash,
+          seq: row.seq,
+          rev: row.rev,
+          intent: row.meta?.intent ?? null,
+          deleted: row.deletedAt !== null,
+        })),
+      };
+    },
     findComment: async () => null,
     insertComment: async (_executor: unknown, input: McpCommentInsert): Promise<{ id: string }> => {
       const id = `comment-${comments.length + 1}`;
@@ -569,11 +606,11 @@ const mcpComments = (world: ReturnType<typeof workspace>) => {
       title: null,
     }),
     documentDraft: async () => {
-      const opened = await openDraft({ store: world.store, storage: world.storage, artifactId: CANVAS_ID });
+      const opened = await openDraft({ store: world.store, storage: world.storage, artifactId });
       if (!opened.ok) return { ok: false as const, kind: opened.kind, reason: opened.reason };
       return {
         ok: true as const,
-        value: { artifactId: CANVAS_ID, kind: "canvas", seq: opened.value.seq, text: opened.value.text },
+        value: { artifactId, kind, seq: opened.value.seq, text: opened.value.text },
       };
     },
   } as unknown as McpBackend;
@@ -639,4 +676,37 @@ test("the agent surface accepts a live node and lists it un-orphaned", async () 
     ],
     "each thread says whether its node is still in the current scene",
   );
+});
+
+test("the agent surface validates a block anchor against the live block index", async () => {
+  const world = workspace({ kind: "markdown", text: MARKDOWN });
+  const { backend, comments } = mcpComments(world, MARKDOWN_ID, "markdown");
+  const callTool = await connect(backend);
+  const opened = await openDraft({ store: world.store, storage: world.storage, artifactId: MARKDOWN_ID });
+  assert.equal(opened.ok, true, "the seeded draft opens");
+  const rows = await ensureBlocks({ store: world.store, artifactId: MARKDOWN_ID });
+  assert.equal(rows.ok, true, JSON.stringify(rows));
+  const paragraph = rows.ok ? rows.value.find((row) => row.deletedAt === null && row.kind === "paragraph") : undefined;
+  assert.ok(paragraph !== undefined, "the seeded paragraph is one live block");
+  const anchor = { kind: "block", blockId: paragraph.blockId, offset: 4, quotedText: "anchored" };
+  const accepted = await callTool("artifact_add_comment", { artifactId: MARKDOWN_ID, anchor, body: "A note" });
+  assert.equal(accepted.isError ?? false, false, JSON.stringify(payloadOf(accepted)));
+  assert.deepEqual(
+    comments.map((row) => row.anchor),
+    [anchor],
+    "the anchor that names a live block is stored once",
+  );
+  for (const [label, stale] of [
+    ["a block the draft does not hold", { ...anchor, blockId: "b_deadbeef" }],
+    ["a quote that is not at that offset", { ...anchor, offset: 0 }],
+  ] as const) {
+    const refused = await callTool("artifact_add_comment", {
+      artifactId: MARKDOWN_ID,
+      anchor: stale,
+      body: "A note",
+    });
+    assert.equal(refused.isError, true, `${label} is a refusal`);
+    assert.equal(payloadOf(refused).error, "unknown_block", `${label} names the reason`);
+  }
+  assert.equal(comments.length, 1, "a refused anchor stores no row");
 });
