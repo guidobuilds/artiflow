@@ -89,15 +89,19 @@ Because the HTML is inline, the bytes a person sees are the bytes that were publ
 artifact to consult, and no permission that has to be re-checked against a source page: the Design's own
 access rules cover everything it holds.
 
-## Designs created before format 2
+## One format only
 
-An older Design points its artboards at a page with a `source` (an artifact id and a pinned revision). The
-first time such a Design is opened, it is migrated: the HTML of the pinned revision is copied into the
-Design, the artboard is unlinked, and a default page is created for frames that had none. The copy runs
-with the permissions of the person who opens it, so a source that cannot be read refuses the migration
-instead of writing a partial Design. The original page is not deleted: it stays as its own artifact.
+A scene has exactly one format, the one described above: artboards carry their own HTML and every frame
+belongs to a page. Reading, writing, saving from the editor and applying operations all speak that format.
 
-Historical revisions keep reading as they were published. Nothing is rewritten in place.
+A scene saved in the retired first format, where an artboard pointed at another artifact with a `source`,
+is refused instead of converted: the read answers `unsupported_format_version` and nothing is written, so a
+refusal never moves a sequence, never rewrites a draft and never reads a foreign artifact. Historical
+revisions keep reading as they were published.
+
+That format is gone from the product, not kept beside the current one: there is no read-time conversion, no
+migration endpoint and no compatibility flag. A Design still stored in it is handled by the operator once,
+outside the product, and the decision about that data happens before the retirement is deployed.
 
 ## What a person can do on the canvas
 
@@ -161,7 +165,15 @@ style, replace the text or its markup, rename a block, insert a piece (text, sta
 link), duplicate it, remove it, or move an element into a parent at an index. Each operation names the
 element by the path identity the editor reports, and one serializer in the domain applies the batch to the
 stored HTML, so the bytes in the draft are the bytes the editor would produce for those operations. The
-same vocabulary is what an agent uses to edit an element instead of rewriting the whole artboard.
+same vocabulary is what an agent uses to edit an element instead of rewriting the whole artboard:
+`scene_apply` takes one `edit_artboard` operation with the frame, the digest of the HTML the edit was
+computed from and the same batch of element operations, and the editor and the agent go through one
+implementation in the domain, so the bytes cannot drift between them. It is one operation inside the
+atomic envelope, so it shares the base sequence, the idempotency key and the publication step of every
+other scene write, and its refusals are typed: a different digest answers `stale_artboard` with the
+current one, an element operation that fails answers `invalid_artboard_operation` with the artboard
+reason, its index and the node it named, and a locked artboard answers `frame_locked`. A batch that
+changes no byte reports the same digest and leaves the stored HTML exactly as it was.
 
 The write goes to the artboard rather than the whole scene — `PUT /api/artifacts/<id>/frames/<frame>/html`
 with the operations, the draft **sequence** and the **digest of the HTML** the edit was computed from. The
@@ -196,25 +208,11 @@ writer's revision already covers the draft.
 
 ## What the editor document calls an artboard
 
-The document the editor reads and sends back names each inline artboard by its content: `htmlDigest` is the
-SHA-256 of the HTML the draft holds. `source.revisionId` names a real revision — the one the viewer shows —
-and never a content digest, so two revisions with the same HTML stay different revisions and a digest
-change is not mistaken for a new one. Interior edits compare and rebind against `htmlDigest`, which is why
-saving the HTML of an artboard refreshes the artboard without reusing a digest as an identity.
-
-## How a design saved in the first format becomes the current one
-
-A Design saved before artboards carried their own HTML stays readable exactly as it was: opening it,
-reading it from MCP or saving it back never converts it, never moves its sequence and never reads the
-artifacts its old frames point at. Reading is not a migration.
-
-The conversion is an explicit step of its own: `POST /api/artifacts/<id>/scene/migrate` copies the pinned
-HTML of every old frame into the scene, adds the default page and answers the new sequence and
-`migrated: true`. It records one `replace_scene`, takes a single sequence step and is safe to repeat: a
-second call answers `migrated: false` with the same sequence and writes nothing. When a frame's source
-cannot be read it refuses with `migration_refused` and a typed `reason` (`source_not_readable`,
-`source_wrong_kind`, `source_revision_missing`, ...) plus the `frameId`, and leaves the draft exactly as
-it was.
+The editor reads and sends back the same scene the API and MCP read: an artboard frame carries its own
+`html` and its `mode`, and never a pointer to another artifact. Its `overrides.htmlDigest` is the SHA-256 of
+the HTML the draft holds, so two revisions with the same HTML stay different revisions and a digest change
+is not mistaken for a new one. Interior edits compare and rebind against `htmlDigest`, which is why saving
+the HTML of an artboard refreshes the artboard without reusing a digest as an identity.
 
 ## How a page connects to another screen
 
@@ -287,9 +285,18 @@ The document itself never reaches the network, keeps no storage and loads no ext
 including the metadata of its inline HTML and, when asked, the HTML itself. Both read the current draft
 when there is one, so an agent sees what it just changed.
 
+An inline artboard is a document, so `scene_read` also answers its element tree when asked with
+`includeElements`: the node ids the element operations address, each with its tag, text, attributes and
+content digest, and `elementId` narrows the same read to one subtree. The tree carries no geometry,
+because a box belongs to the browser that laid the document out and not to the stored HTML; what a write
+needs is the identity of the element and the digest of the whole artboard, which the same read answers as
+`htmlSha256`.
+
 `scene_apply` is the write tool: a batch of id-addressed operations against a base sequence, atomic, and
 its answer carries the absolute box of every frame or node the batch touched plus any violation the final
-validation found. It also answers `url`, the link that opens the Design.
+validation found. It also answers `url`, the link that opens the Design. `edit_artboard` is how it edits
+what is inside an artboard instead of rewriting its HTML, with the same operations the editor performs on
+an element.
 
 An artboard is created by adding a frame with `html` and `mode` on a page that already exists.
 `add_frame`, `update_frame` and `replace_scene` all accept `isInteractive`. Reading a Design that was

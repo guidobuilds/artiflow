@@ -104,6 +104,7 @@ export function useInteriorPointer({
     interiorSeq.current += 1;
     const requestId = interiorRequestIdOf("edit", interiorSeq.current);
     interiorEditHit.current = requestId;
+    interior.interiorEditPoint.current = { x: point.x, y: point.y };
     channel.hitTest(requestId, point);
   };
   const applyTextFormat = (format: InteriorTextFormat) => {

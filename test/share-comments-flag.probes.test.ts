@@ -12,6 +12,7 @@ import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 const TOKEN = "a".repeat(43);
 const ARTIFACT = "artifact-one";
@@ -22,6 +23,7 @@ const HTML = "<!doctype html><p>body</p>";
 const KIND_SOURCE = new TextEncoder().encode(SOURCE);
 const SCENE: Scene = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: "home",

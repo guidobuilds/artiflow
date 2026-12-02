@@ -7,7 +7,9 @@ import { createArtifactApi, type ArtifactApi } from "./api.ts";
 export type { SavedAuth };
 export type AuthStorage = { get(key: string): Promise<unknown>; set(key: string, value: SavedAuth): Promise<void> };
 
-export const scope = "artifacts:read artifacts:write offline_access";
+export const commentScope = "comments:write";
+
+export const scope = `artifacts:read artifacts:write ${commentScope} offline_access`;
 
 export async function openBrowser(url: string): Promise<void> {
   const [command, args] =
@@ -139,7 +141,7 @@ function loopbackConsent(request: typeof fetch, browse: typeof openBrowser) {
         client_id: client.client_id,
         code_verifier: verifier,
       });
-      return { client, tokens };
+      return { client, tokens, scope: input.scope };
     } finally {
       timeout.removeEventListener("abort", onAbort);
       server.closeAllConnections();
@@ -182,13 +184,21 @@ export class ArtiflowAuth {
     });
   }
 
-  api<T>(operation: (api: ArtifactApi) => Promise<T>, signal?: AbortSignal): Promise<T> {
-    return this.enqueue(() =>
-      this.consenting.authorized(
+  api<T>(operation: (api: ArtifactApi) => Promise<T>, signal?: AbortSignal, requiredScope?: string): Promise<T> {
+    const run = (auth: SdkAuth) =>
+      auth.authorized(
         (token) => operation(createArtifactApi({ base: this.base, token, request: this.request, signal })),
         signal,
-      ),
-    );
+      );
+    return this.enqueue(async () => {
+      if (requiredScope === undefined) return run(this.consenting);
+      return (await this.granted()).includes(requiredScope) ? run(this.consenting) : run(this.reauthorize);
+    });
+  }
+
+  private async granted(): Promise<string[]> {
+    const saved = await this.consenting.saved();
+    return saved?.scope === undefined ? [] : saved.scope.split(/\s+/).filter((value) => value.length > 0);
   }
 
   viewerToken(): Promise<string | null> {

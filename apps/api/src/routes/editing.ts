@@ -197,8 +197,8 @@ export function createEditingApp(options: EditingOptions) {
   };
   const revisionContent = (kind: string, bytes: Uint8Array): { text: string } | { scene: Scene | SceneV2 } | null => {
     if (rendersScene(kind)) {
-      const parsed = readScene(new TextDecoder().decode(bytes), { acceptV2: true });
-      return parsed.ok ? { scene: parsed.value.scene } : null;
+      const parsed = readScene(new TextDecoder().decode(bytes));
+      return parsed.ok ? { scene: parsed.value } : null;
     }
     const decoded = decodeMarkdownText(bytes);
     return decoded.ok ? { text: decoded.text } : null;

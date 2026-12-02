@@ -68,6 +68,9 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
+      - name: Build plugin bundles
+        run: npm run build:plugin
+
       - name: Test
         run: bun run test
 
@@ -97,6 +100,8 @@ jobs:
           node-version-file: .nvmrc
       - name: Install
         run: bun install --frozen-lockfile
+      - name: Build plugin bundles
+        run: npm run build:plugin
       - name: Plugin tests
         run: node --test test/opencode-plugin*.test.ts
       - name: Pack smoke
@@ -168,7 +173,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build api image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/api.Dockerfile
@@ -178,7 +183,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=api
 
       - name: Build web image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/web.Dockerfile

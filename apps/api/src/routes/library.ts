@@ -214,8 +214,8 @@ export function createLibraryApp(options: LibraryOptions): Hono {
   const publishedSceneOf = (storageKey: string, sha256: string) => async (): Promise<Scene | SceneV2 | null> => {
     const read = await getRevisionBytes({ storage, storageKey, sha256, maxBytes });
     if (!read.ok) return null;
-    const parsed = readScene(new TextDecoder().decode(read.value.bytes), { acceptV2: true });
-    return parsed.ok ? parsed.value.scene : null;
+    const parsed = readScene(new TextDecoder().decode(read.value.bytes));
+    return parsed.ok ? parsed.value : null;
   };
 
   const viewerPage = async (
@@ -307,24 +307,24 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       return c.html(page.html, 200, page.headers);
     }
     if (viewerFor(row.kind) === "scene") {
-      const scene = readScene(new TextDecoder().decode(read.value.bytes), { acceptV2: true });
+      const scene = readScene(new TextDecoder().decode(read.value.bytes));
       if (!scene.ok) return c.json({ error: "artifact_unavailable" }, 500);
       const link = parseSceneLink(search);
-      const gap = sceneLinkGap(scene.value.scene, link);
+      const gap = sceneLinkGap(scene.value, link);
       if (gap !== null) return c.html(missingTargetPage(gap, artifactHref), 404, NOT_FOUND_HEADERS);
-      const plan = planSceneView(scene.value.scene, link);
+      const plan = planSceneView(scene.value, link);
       const origin = originOf(c.req.url);
       const images: SceneImages | undefined =
         origin === null
           ? undefined
-          : { origin, artifactId: row.id, digests: await sceneAssetDigests(db, row.id, scene.value.scene) };
+          : { origin, artifactId: row.id, digests: await sceneAssetDigests(db, row.id, scene.value) };
       const model = await prepareViewer({
         ...shared,
         source: null,
-        publishedScene: async () => scene.value.scene,
+        publishedScene: async () => scene.value,
       });
       const page = sceneView(model, {
-        scene: scene.value.scene,
+        scene: scene.value,
         frameId: plan.frameId ?? undefined,
         view: renderViewOf(plan),
         images,
@@ -332,7 +332,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
         kind: row.kind,
         pageId: plan.kind === "canvas" ? plan.page : null,
         artboards: await resolveSceneArtboards(
-          scene.value.scene,
+          scene.value,
           viewerId,
           artboardDepsOf({ db, storage, viewerId, origin, maxBytes }),
         ),
@@ -397,8 +397,8 @@ export function createLibraryApp(options: LibraryOptions): Hono {
         maxBytes,
       });
       if (!read.ok) return null;
-      const parsed = readScene(new TextDecoder().decode(read.value.bytes), { acceptV2: true });
-      return parsed.ok ? parsed.value.scene : null;
+      const parsed = readScene(new TextDecoder().decode(read.value.bytes));
+      return parsed.ok ? parsed.value : null;
     };
     const [beforeScene, afterScene] = await Promise.all([sceneOf(before), sceneOf(after)]);
     if (beforeScene === null || afterScene === null) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);

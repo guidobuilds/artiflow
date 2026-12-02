@@ -549,6 +549,8 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
           reason: applied.reason,
           currentSeq: applied.currentSeq,
           opIndex: applied.opIndex,
+          currentHtmlDigest: applied.currentHtmlDigest,
+          artboard: applied.artboard,
         };
       return {
         ok: true,

@@ -1,4 +1,5 @@
 import type { AnyCommentAnchor } from "@artiflow/domain/comment-anchors";
+import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 import type { DocumentOperation } from "@artiflow/domain/document-operations";
 import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/domain/scene-operations";
 import { UUID_RE, HEX_SHA256, BASE64 } from "./constants.ts";
@@ -27,6 +28,8 @@ export type McpResult<T> =
       nearest?: readonly { blockId: string; line: number; hash: string; rev: number }[];
       artifactKind?: string;
       maxBytes?: number;
+      currentHtmlDigest?: string;
+      artboard?: ArtboardOpRejection;
     };
 
 export type McpUploadRow = {

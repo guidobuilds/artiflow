@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import {
@@ -25,23 +26,21 @@ import {
 } from "@artiflow/domain/design-system";
 import {
   SCENE_FORMAT_VERSION,
+  type SceneArtboardOverrides,
   canonicalScene,
   validateScene,
   type Scene,
   type SceneFrame,
 } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { applySceneOperations, diffSceneOperations } from "@artiflow/domain/scene-operations";
 import {
   addFrameOverride,
-  appliedOverridesOf,
+  appliedArtboardOverridesOf,
   overridesStatusOf,
   patchFrameOverride,
-  type SceneFrameOverrides,
 } from "@artiflow/domain/scene-overrides";
-
-const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
-const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
-const REVISION_TWO = "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 
 const entry = (selector: string, style: Record<string, unknown>) =>
   ({ key: `node:${selector}`, selector, textHint: "", style }) as unknown as {
@@ -51,23 +50,27 @@ const entry = (selector: string, style: Record<string, unknown>) =>
     style: Record<string, unknown>;
   };
 
-const frame = (id: string, overrides?: SceneFrameOverrides): SceneFrame => ({
-  id,
-  name: `Proposal ${id.toUpperCase()}`,
-  x: 0,
-  y: 0,
-  w: 640,
-  h: 480,
-  nodes: [],
-  source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_ONE, mode: "fixed" },
-  ...(overrides === undefined ? {} : { overrides }),
-});
+const HTML = '<!doctype html><html><body><h1 id="hero">Home</h1><h2 id="card-title">Card</h2></body></html>';
+const DIGEST = createHash("sha256").update(HTML, "utf8").digest("hex");
+
+const frame = (id: string, overrides?: SceneArtboardOverrides): SceneFrame =>
+  ({
+    id,
+    name: `Proposal ${id.toUpperCase()}`,
+    x: 0,
+    y: 0,
+    w: 640,
+    h: 480,
+    html: HTML,
+    mode: "fixed",
+    ...(overrides === undefined ? {} : { overrides }),
+  }) as unknown as SceneFrame;
 
 const withEntry = (id: string, style: Record<string, unknown>): SceneFrame => {
   const entries = [entry("#hero", style)];
   return frame(id, {
-    sourceRevisionId: REVISION_ONE,
-    entries: entries as unknown as SceneFrameOverrides["entries"],
+    htmlDigest: DIGEST,
+    entries: entries as unknown as SceneArtboardOverrides["entries"],
   });
 };
 
@@ -92,16 +95,18 @@ const designSystem = (): DesignSystem => ({
   ],
 });
 
-const sceneWith = (system: DesignSystem | undefined, frames: SceneFrame[]): Scene => ({
-  formatVersion: SCENE_FORMAT_VERSION,
-  frames,
-  ...(system === undefined ? {} : { system }),
-});
+const sceneWith = (system: DesignSystem | undefined, frames: SceneFrame[]): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
+    frames,
+    ...(system === undefined ? {} : { system }),
+  }) as unknown as Scene;
 
 const colorOf = (scene: Scene, frameId: string): unknown => {
   const target = scene.frames.find((candidate) => candidate.id === frameId);
   assert.ok(target !== undefined);
-  const applied = appliedOverridesOf(target, designLookupOf(scene.system));
+  const applied = appliedArtboardOverridesOf(target as never, sceneArtboardDigest, designLookupOf(scene.system));
   return applied[0]?.style.color;
 };
 
@@ -123,9 +128,10 @@ test("a design without a system serialises to the bytes it always had", () => {
   assert.equal(
     canonicalScene({
       formatVersion: SCENE_FORMAT_VERSION,
+      pages: [FIXTURE_PAGE],
       frames: [{ id: "f", name: "F", x: 0, y: 0, w: 10, h: 10, nodes: [] }],
     }),
-    '{"formatVersion":1,"frames":[{"h":10,"id":"f","name":"F","nodes":[],"w":10,"x":0,"y":0}]}',
+    '{"formatVersion":2,"frames":[{"h":10,"id":"f","name":"F","nodes":[],"w":10,"x":0,"y":0}],"pages":[{"id":"page-1","name":"Page 1"}]}',
   );
 });
 
@@ -272,19 +278,29 @@ test("changing a spacing token reaches the proposals that reference it and drops
     withEntry("b", { spacing: { token: "gap" } }),
     withEntry("c", { spacing: { token: "missing" } }),
   ]);
-  const before = appliedOverridesOf(scene.frames[0] as SceneFrame, designLookupOf(scene.system));
+  const before = appliedArtboardOverridesOf(
+    scene.frames[0] as never,
+    sceneArtboardDigest,
+    designLookupOf(scene.system),
+  );
   assert.equal(before[0]?.style.spacing, 4);
 
   const changed = updateDesignToken(scene, "gap", { value: 12 });
   assert.equal(
-    appliedOverridesOf(changed.frames[0] as SceneFrame, designLookupOf(changed.system))[0]?.style.spacing,
+    appliedArtboardOverridesOf(changed.frames[0] as never, sceneArtboardDigest, designLookupOf(changed.system))[0]
+      ?.style.spacing,
     12,
   );
   assert.equal(
-    appliedOverridesOf(changed.frames[1] as SceneFrame, designLookupOf(changed.system))[0]?.style.spacing,
+    appliedArtboardOverridesOf(changed.frames[1] as never, sceneArtboardDigest, designLookupOf(changed.system))[0]
+      ?.style.spacing,
     12,
   );
-  const dangling = appliedOverridesOf(changed.frames[2] as SceneFrame, designLookupOf(changed.system));
+  const dangling = appliedArtboardOverridesOf(
+    changed.frames[2] as never,
+    sceneArtboardDigest,
+    designLookupOf(changed.system),
+  );
   assert.equal(dangling[0]?.style.spacing, undefined);
   assert.deepEqual(changed.frames[2]?.overrides?.entries[0]?.style, { spacing: { token: "missing" } });
 });
@@ -301,13 +317,19 @@ test("a local element edit overrides only the property it sets and keeps the res
     ],
   };
   let scene = sceneWith(system, [frame("a")]);
-  scene = applyDesignComponent(scene, "a", "cta");
-  scene = patchFrameOverride(addFrameOverride(scene, "a", { selector: "#cta", textHint: "" }), "a", "node:#cta", {
-    style: { color: "#00aa00" },
-  });
+  scene = applyDesignComponent(scene, "a", "cta", sceneArtboardDigest);
+  scene = patchFrameOverride(
+    addFrameOverride(scene, "a", { selector: "#cta", textHint: "" }, sceneArtboardDigest),
+    "a",
+    "node:#cta",
+    {
+      style: { color: "#00aa00" },
+    },
+    sceneArtboardDigest,
+  );
 
   const styleOf = (target: Scene) =>
-    appliedOverridesOf(target.frames[0] as SceneFrame, designLookupOf(target.system))[0]?.style;
+    appliedArtboardOverridesOf(target.frames[0] as never, sceneArtboardDigest, designLookupOf(target.system))[0]?.style;
   assert.deepEqual(styleOf(scene), { color: "#00aa00", fontSize: 18, spacing: 6 });
 
   const changed = updateDesignComponent(scene, "cta", {
@@ -315,7 +337,7 @@ test("a local element edit overrides only the property it sets and keeps the res
   });
   assert.deepEqual(styleOf(changed), { color: "#00aa00", fontSize: 22, spacing: 6 });
 
-  const literal = patchFrameOverride(changed, "a", "node:#cta", { style: { fontSize: 30 } });
+  const literal = patchFrameOverride(changed, "a", "node:#cta", { style: { fontSize: 30 } }, sceneArtboardDigest);
   assert.deepEqual(styleOf(literal), { color: "#00aa00", fontSize: 30, spacing: 6 });
 });
 
@@ -331,14 +353,20 @@ test("a component preset reaches its instances and a local adjustment survives t
     ],
   };
   let scene = sceneWith(system, [frame("a"), frame("b")]);
-  scene = applyDesignComponent(scene, "a", "cta");
-  scene = applyDesignComponent(scene, "b", "cta");
+  scene = applyDesignComponent(scene, "a", "cta", sceneArtboardDigest);
+  scene = applyDesignComponent(scene, "b", "cta", sceneArtboardDigest);
   assert.equal(colorOf(scene, "a"), "#111111");
   assert.equal(colorOf(scene, "b"), "#111111");
 
-  scene = patchFrameOverride(addFrameOverride(scene, "a", { selector: "#cta", textHint: "" }), "a", "node:#cta", {
-    style: { color: "#00aa00" },
-  });
+  scene = patchFrameOverride(
+    addFrameOverride(scene, "a", { selector: "#cta", textHint: "" }, sceneArtboardDigest),
+    "a",
+    "node:#cta",
+    {
+      style: { color: "#00aa00" },
+    },
+    sceneArtboardDigest,
+  );
   assert.equal(colorOf(scene, "a"), "#00aa00");
 
   scene = updateDesignComponent(scene, "cta", {
@@ -350,17 +378,24 @@ test("a component preset reaches its instances and a local adjustment survives t
 
 test("a component entry that names a token follows the token without a local adjustment", () => {
   const scene = sceneWith(designSystem(), [frame("a"), frame("b")]);
-  const applied = applyDesignComponent(applyDesignComponent(scene, "a", "card"), "b", "card");
+  const applied = applyDesignComponent(
+    applyDesignComponent(scene, "a", "card", sceneArtboardDigest),
+    "b",
+    "card",
+    sceneArtboardDigest,
+  );
   const colorFor = (frameId: string) =>
-    appliedOverridesOf(
-      applied.frames.find((candidate) => candidate.id === frameId) as SceneFrame,
+    appliedArtboardOverridesOf(
+      applied.frames.find((candidate) => candidate.id === frameId) as never,
+      sceneArtboardDigest,
       designLookupOf(applied.system),
     )[0]?.style.color;
   assert.equal(colorFor("a"), "#ff6a2b");
   const changed = updateDesignToken(applied, "primary", { value: "#2f6fed" });
   const colorAfter = (frameId: string) =>
-    appliedOverridesOf(
-      changed.frames.find((candidate) => candidate.id === frameId) as SceneFrame,
+    appliedArtboardOverridesOf(
+      changed.frames.find((candidate) => candidate.id === frameId) as never,
+      sceneArtboardDigest,
       designLookupOf(changed.system),
     )[0]?.style.color;
   assert.equal(colorAfter("a"), "#2f6fed");
@@ -369,9 +404,10 @@ test("a component entry that names a token follows the token without a local adj
 
 test("the usage registry names every proposal that applies a component before it is changed", () => {
   const scene = applyDesignComponent(
-    applyDesignComponent(sceneWith(designSystem(), [frame("a"), frame("b")]), "a", "card"),
+    applyDesignComponent(sceneWith(designSystem(), [frame("a"), frame("b")]), "a", "card", sceneArtboardDigest),
     "b",
     "card",
+    sceneArtboardDigest,
   );
   const report = componentUsageOf(scene);
   assert.deepEqual(report.components[0]?.usedBy, [
@@ -385,33 +421,34 @@ test("the usage registry names every proposal that applies a component before it
 });
 
 test("a component that left the system is reported as a dangling reference instead of vanishing", () => {
-  const applied = applyDesignComponent(sceneWith(designSystem(), [frame("a")]), "a", "card");
+  const applied = applyDesignComponent(sceneWith(designSystem(), [frame("a")]), "a", "card", sceneArtboardDigest);
   const orphaned = removeDesignComponent(applied, "card");
   assert.equal(designComponentsOf(orphaned.system).length, 0);
   assert.equal(orphaned.frames[0]?.overrides?.componentIds, undefined);
-  const legacy = sceneWith(undefined, [
-    frame("a", { sourceRevisionId: REVISION_ONE, entries: [], componentIds: ["card"] }),
-  ]);
+  const legacy = sceneWith(undefined, [frame("a", { htmlDigest: DIGEST, entries: [], componentIds: ["card"] })]);
   assert.deepEqual(componentUsageOf(legacy).dangling, [{ frameId: "a", frameName: "Proposal A", componentId: "card" }]);
 });
 
 test("applying a preset twice, or to a frame that is not an artboard, keeps the scene as it is", () => {
-  const once = applyDesignComponent(sceneWith(designSystem(), [frame("a")]), "a", "card");
-  assert.equal(applyDesignComponent(once, "a", "card"), once);
+  const once = applyDesignComponent(sceneWith(designSystem(), [frame("a")]), "a", "card", sceneArtboardDigest);
+  assert.equal(applyDesignComponent(once, "a", "card", sceneArtboardDigest), once);
   const plainFrame: SceneFrame = { id: "b", name: "Board", x: 0, y: 0, w: 100, h: 100, nodes: [] };
-  assert.equal(applyDesignComponent(sceneWith(designSystem(), [plainFrame]), "b", "card").frames[0], plainFrame);
+  assert.equal(
+    applyDesignComponent(sceneWith(designSystem(), [plainFrame]), "b", "card", sceneArtboardDigest).frames[0],
+    plainFrame,
+  );
 });
 
-test("applying a preset to a stale proposal rebinds it to the revision on screen", () => {
+test("applying a preset to a stale proposal rebinds it to the html on screen", () => {
   const stale = withEntry("a", { color: "#111111" });
   const rebound = {
     ...stale,
-    source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_TWO, mode: "fixed" as const },
-  };
+    html: `${HTML}<!-- moved -->`,
+  } as unknown as SceneFrame;
   const scene = sceneWith(designSystem(), [rebound]);
-  assert.equal(overridesStatusOf(rebound), "stale");
-  const applied = applyDesignComponent(scene, "a", "card");
-  assert.equal(overridesStatusOf(applied.frames[0] as SceneFrame), "current");
+  assert.equal(overridesStatusOf(rebound as never, sceneArtboardDigest), "stale");
+  const applied = applyDesignComponent(scene, "a", "card", sceneArtboardDigest);
+  assert.equal(overridesStatusOf(applied.frames[0] as never, sceneArtboardDigest), "current");
   assert.equal(applied.frames[0]?.overrides?.entries.length, 1);
 });
 
@@ -471,10 +508,14 @@ test("a system-only change travels as one replace_scene and replays to the same 
 
 test("the system operations validate by name and refuse an unknown component", () => {
   const scene = sceneWith(undefined, [frame("a")]);
-  const applied = applySceneOperations(scene, [
-    { op: "set_system", system: designSystem() },
-    { op: "apply_component", frameId: "a", componentId: "card" },
-  ]);
+  const applied = applySceneOperations(
+    scene,
+    [
+      { op: "set_system", system: designSystem() },
+      { op: "apply_component", frameId: "a", componentId: "card" },
+    ],
+    { htmlDigest: sceneArtboardDigest },
+  );
   assert.equal(applied.ok, true);
   assert.deepEqual(applied.ok ? applied.value.scene.frames[0]?.overrides?.componentIds : null, ["card"]);
 

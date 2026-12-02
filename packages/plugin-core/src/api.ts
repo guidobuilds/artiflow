@@ -14,7 +14,13 @@ import {
   type DocumentResponse,
   type SavedRevision,
 } from "@artiflow/contracts/document";
-import { commentListResponseSchema, type CommentListResponse } from "@artiflow/contracts/comments";
+import {
+  commentListResponseSchema,
+  commentMutationResponseSchema,
+  type CommentAnchorWire,
+  type CommentListResponse,
+  type CommentMutationResponse,
+} from "@artiflow/contracts/comments";
 import { acceptsTextOperations, capabilitiesFor } from "@artiflow/domain/kinds";
 import { applyLineOps, joinLines, toLines, type LineOp } from "@artiflow/domain/markdown";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
@@ -53,7 +59,14 @@ export type EditLinesInput = { artifactId: string; expectedRevisionId: string; o
 
 export type SceneOutlineInput = { artifactId: string };
 
-export type SceneReadInput = { artifactId: string; frameId?: string; nodeIds?: string[] };
+export type SceneReadInput = {
+  artifactId: string;
+  frameId?: string;
+  nodeIds?: string[];
+  includeHtml?: boolean;
+  includeElements?: boolean;
+  elementId?: string;
+};
 
 export type SceneApplyInput = {
   artifactId: string;
@@ -61,6 +74,16 @@ export type SceneApplyInput = {
   idempotencyKey: string;
   ops: SceneOperation[];
 };
+
+export type SceneSystemInput = { artifactId: string };
+
+export type AddCommentInput = { artifactId: string; anchor: CommentAnchorWire; body: string };
+
+export type ReplyCommentInput = { artifactId: string; commentId: string; body: string };
+
+export type CommentReferenceInput = { artifactId: string; commentId: string };
+
+export type ResolveLinkInput = { link: string };
 
 export type ArtifactApi = ReturnType<typeof createArtifactApi>;
 
@@ -83,6 +106,23 @@ const messages: Record<string, string> = {
   validation: "invalid_line_operation",
   unreadable_response: "the instance answered a body this plugin cannot read",
   http: "the instance answered with an unexpected status",
+  insufficient_scope: "the connection has not authorized a scope this tool needs",
+  revision_conflict: "document_changed_since_read",
+  anchor_mismatch: "anchor_quote_no_longer_matches_the_source",
+  invalid_anchor: "invalid_anchor",
+  body_required: "body_required",
+  root_requires_anchor: "a_root_comment_needs_an_anchor",
+  reply_has_no_anchor: "a_reply_carries_no_anchor",
+  nested_reply: "reply_target_is_not_a_root",
+  root_required: "reply_is_not_root",
+  comment_not_found: "comment_not_found",
+  unsupported_anchor_kind: "unsupported_anchor_kind_for_this_artifact",
+  unknown_node: "anchor_node_is_not_in_the_scene",
+  unknown_frame: "anchor_frame_is_not_in_the_scene",
+  unknown_source: "anchor_source_is_unknown",
+  source_unavailable: "anchor_source_is_not_readable",
+  invalid_link: "invalid_link",
+  unreadable_scene: "the_stored_scene_cannot_be_read",
 };
 
 const object = (value: unknown): Record<string, unknown> =>
@@ -146,6 +186,12 @@ export function createArtifactApi(options: ArtifactApiOptions) {
     const live = await send(`/artifacts/${encodeURIComponent(artifactId)}/document`);
     const revisionId = object(live.payload).revisionId;
     return live.ok && typeof revisionId === "string" ? { currentRevisionId: revisionId } : {};
+  };
+
+  const currentRevisionOf = async (artifactId: string): Promise<Record<string, string>> => {
+    const live = await send(`/artifacts/${encodeURIComponent(artifactId)}`);
+    const revision = object(object(live.payload).revision);
+    return live.ok && typeof revision.id === "string" ? { currentRevisionId: revision.id } : {};
   };
 
   const sceneReply = (response: { ok: boolean; status: number; payload: unknown }): Record<string, unknown> => {
@@ -274,6 +320,11 @@ export function createArtifactApi(options: ArtifactApiOptions) {
         input.nodeIds === undefined || input.nodeIds.length === 0
           ? ""
           : `nodeIds=${input.nodeIds.map((id) => encodeURIComponent(id)).join(",")}`,
+        input.includeHtml === true ? "includeHtml=true" : "",
+        input.includeElements === true ? "includeElements=true" : "",
+        input.elementId === undefined || input.elementId === ""
+          ? ""
+          : `elementId=${encodeURIComponent(input.elementId)}`,
       ].filter((part) => part.length > 0);
       const suffix = query.length === 0 ? "" : `?${query.join("&")}`;
       return sceneReply(await send(`/artifacts/${encodeURIComponent(input.artifactId)}/scene/read${suffix}`));
@@ -287,6 +338,57 @@ export function createArtifactApi(options: ArtifactApiOptions) {
           body: JSON.stringify(body),
         }),
       );
+    },
+
+    async sceneSystem(input: SceneSystemInput): Promise<Record<string, unknown>> {
+      return sceneReply(await send(`/artifacts/${encodeURIComponent(input.artifactId)}/scene/system`));
+    },
+
+    async addComment(input: AddCommentInput): Promise<CommentMutationResponse> {
+      const live = await currentRevisionOf(input.artifactId);
+      if (live.currentRevisionId === undefined) return refusal("no_current_revision", { artifactId: input.artifactId });
+      const response = await send(`/artifacts/${encodeURIComponent(input.artifactId)}/comments`, {
+        method: "POST",
+        body: JSON.stringify({ anchor: input.anchor, body: input.body, expectedRevisionId: live.currentRevisionId }),
+      });
+      if (!response.ok) {
+        if (object(response.payload).error === "revision_conflict")
+          return refusal("revision_conflict", {
+            artifactId: input.artifactId,
+            ...(await currentRevisionOf(input.artifactId)),
+          });
+        return failure(response.payload, response.status);
+      }
+      return parse<CommentMutationResponse>(commentMutationResponseSchema, response.payload, {
+        artifactId: input.artifactId,
+      });
+    },
+
+    async replyComment(input: ReplyCommentInput): Promise<CommentMutationResponse> {
+      const response = await send(`/artifacts/${encodeURIComponent(input.artifactId)}/comments`, {
+        method: "POST",
+        body: JSON.stringify({ parentId: input.commentId, body: input.body }),
+      });
+      if (!response.ok) return failure(response.payload, response.status);
+      return parse<CommentMutationResponse>(commentMutationResponseSchema, response.payload, {
+        artifactId: input.artifactId,
+      });
+    },
+
+    async setCommentResolved(input: CommentReferenceInput & { resolved: boolean }): Promise<CommentMutationResponse> {
+      const action = input.resolved ? "resolve" : "unresolve";
+      const response = await send(
+        `/artifacts/${encodeURIComponent(input.artifactId)}/comments/${encodeURIComponent(input.commentId)}/${action}`,
+        { method: "POST" },
+      );
+      if (!response.ok) return failure(response.payload, response.status);
+      return parse<CommentMutationResponse>(commentMutationResponseSchema, response.payload, {
+        artifactId: input.artifactId,
+      });
+    },
+
+    async resolveLink(input: ResolveLinkInput): Promise<Record<string, unknown>> {
+      return sceneReply(await send(`/links/resolve?link=${encodeURIComponent(input.link)}`));
     },
 
     async write(input: WriteInput): Promise<CreateArtifactResponse | Record<string, unknown>> {

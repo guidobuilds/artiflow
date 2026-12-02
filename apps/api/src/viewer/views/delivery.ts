@@ -7,7 +7,7 @@ import {
   type Scene,
   type SceneV2,
 } from "@artiflow/domain/scene";
-import { appliedArtboardOverridesOf, appliedOverridesOf } from "@artiflow/domain/scene-overrides";
+import { appliedArtboardOverridesOf } from "@artiflow/domain/scene-overrides";
 
 import { withDocumentPolicy } from "../artifact.ts";
 import { escapeAttribute } from "../chrome/theme.ts";
@@ -181,11 +181,9 @@ const sealedArtboard = (entry: DeliveryIncludedFrame, scene: Scene | SceneV2): s
   const inline = entry.frame.artboard;
   const lookup = designLookupOf(render.system);
   const overrides =
-    inline === undefined
-      ? appliedOverridesOf(entry.frame, lookup)
-      : inline.overrides === undefined
-        ? []
-        : appliedArtboardOverridesOf({ html: inline.html, overrides: inline.overrides }, htmlDigestOf, lookup);
+    inline === undefined || inline.overrides === undefined
+      ? []
+      : appliedArtboardOverridesOf({ html: inline.html, overrides: inline.overrides }, htmlDigestOf, lookup);
   const bridge = overrides.length === 0 ? "" : overridesBridgeScript({ overrides });
   const sealed = `${withDocumentPolicy(entry.content.html)}${designSystemStyleTag(render.system)}${bridge}`;
   const bytes = Buffer.from(sealed, "utf8").toString("base64");
