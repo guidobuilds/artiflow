@@ -1,6 +1,6 @@
 {
   "name": "artiflow-opencode-plugin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Artiflow for OpenCode: native tools, viewer links and skills for a self-hosted artifact library over the Artiflow HTTP API.",
   "license": "MIT",
   "author": "Guido Caffa",
