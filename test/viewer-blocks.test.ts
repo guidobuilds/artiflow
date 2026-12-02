@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  canWithdrawSuggestion,
   pendingIntentOf,
   suggestionAuthorLabel,
   suggestionDay,
@@ -54,6 +55,15 @@ const view = (blocks: DocumentView["blocks"]): DocumentView => ({
   blocks,
 });
 
+test("an open suggestion can be withdrawn by the person who wrote it", () => {
+  assert.equal(canWithdrawSuggestion(suggestion(), "u1"), true);
+  assert.equal(canWithdrawSuggestion(suggestion(), "u2"), false, "another author cannot withdraw it");
+  assert.equal(canWithdrawSuggestion(suggestion(), null), false, "without a session there is no author to match");
+  assert.equal(canWithdrawSuggestion(suggestion({ status: "withdrawn" }), "u1"), false, "it is already decided");
+  assert.equal(canWithdrawSuggestion(suggestion({ status: "accepted" }), "u1"), false);
+  assert.equal(canWithdrawSuggestion(suggestion({ status: "rejected" }), "u1"), false);
+});
+
 test("a suggestion row carries the proposal and the block line of the document view", () => {
   const rows = suggestionRows(
     [suggestion()],
@@ -65,8 +75,10 @@ test("a suggestion row carries the proposal and the block line of the document v
         endLine: 4,
         hash: "h",
         rev: 2,
+        text: "Step one",
+        truncated: false,
         intent: null,
-        suggestion: { id: "s1", op: "replace", markdown: "New words" },
+        suggestion: { id: "s1", op: "replace", markdown: "New words", placement: null },
       },
     ]),
   );
@@ -121,6 +133,8 @@ test("every block of a suggestion becomes its own review row", () => {
         endLine: 11,
         hash: "h",
         rev: 1,
+        text: "Step two",
+        truncated: false,
         intent: null,
         suggestion: null,
       },

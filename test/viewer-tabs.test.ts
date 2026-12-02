@@ -3,10 +3,14 @@ import { test } from "node:test";
 
 import { parseTabList } from "../apps/dashboard/src/tabs-api.ts";
 import {
+  canDeleteTab,
+  canRenameTab,
   DEFAULT_TAB_ID,
   EXPORT_OFFERINGS,
   exportUrl,
   isTabId,
+  newTabId,
+  orderAfterMove,
   tabFromSearch,
   tabLabel,
   withTab,
@@ -93,4 +97,44 @@ test("the tab list wire rejects a row it cannot trust instead of guessing", () =
   assert.equal(parseTabList({ artifactId: "art-1" }), null);
   assert.equal(parseTabList({ tabs: [] }), null);
   assert.equal(parseTabList(null), null);
+});
+
+test("a new tab id is slugged into the accepted grammar and never guesses an empty id", () => {
+  assert.equal(newTabId("Meeting notes"), "meeting-notes");
+  assert.equal(newTabId("  Specs & Plans  "), "specs-plans");
+  assert.equal(newTabId("Reunión"), "reunion");
+  assert.equal(newTabId("v2.1_draft"), "v2-1_draft");
+  assert.equal(newTabId("---lead"), "lead");
+  assert.equal(newTabId("_lead"), "lead");
+  assert.equal(newTabId("trail---"), "trail");
+  assert.equal(newTabId("Multiple   spaces"), "multiple-spaces");
+  assert.equal(newTabId("A".repeat(64)), "a".repeat(32));
+  for (const blank of ["", "   ", "!!!", "日本語", "-"]) {
+    assert.equal(newTabId(blank), "tab", blank);
+  }
+  for (const name of ["Meeting notes", "Reunión", "A".repeat(64), "", "!!!", "_lead"]) {
+    assert.equal(isTabId(newTabId(name)), true, name);
+  }
+});
+
+test("moving a tab swaps it with its neighbour and leaves an edge alone", () => {
+  const order = ["main", "notes", "plan"];
+  assert.deepEqual(orderAfterMove(order, "notes", "left"), ["notes", "main", "plan"]);
+  assert.deepEqual(orderAfterMove(order, "notes", "right"), ["main", "plan", "notes"]);
+  assert.deepEqual(orderAfterMove(order, "main", "left"), order);
+  assert.deepEqual(orderAfterMove(order, "plan", "right"), order);
+  assert.deepEqual(orderAfterMove(order, "missing", "left"), order);
+  assert.deepEqual(orderAfterMove(["main"], "main", "right"), ["main"]);
+  assert.deepEqual(orderAfterMove(order, "notes", "left"), ["notes", "main", "plan"]);
+});
+
+test("only a tab that is neither main nor the last one can be deleted", () => {
+  assert.equal(canDeleteTab({ tabId: "main" }, 3), false);
+  assert.equal(canDeleteTab({ tabId: "main" }, 1), false);
+  assert.equal(canDeleteTab({ tabId: "notes" }, 1), false);
+  assert.equal(canDeleteTab({ tabId: "notes" }, 2), true);
+  assert.equal(canDeleteTab({ tabId: "notes" }, 3), true);
+  assert.equal(canRenameTab({ tabId: "main" }), true);
+  assert.equal(canRenameTab({ tabId: "notes" }), true);
+  assert.equal(canRenameTab({ tabId: "" }), false);
 });

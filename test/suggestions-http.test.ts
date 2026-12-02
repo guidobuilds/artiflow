@@ -190,7 +190,13 @@ type SeededSuggestion = { row: ListedSuggestion; blockId: string };
 const seedSuggestion = (
   world: World,
   blocks: readonly BlockRecord[],
-  options: { op?: "replace_block" | "delete_block"; markdown?: string; artifactId?: string; id?: string } = {},
+  options: {
+    op?: "replace_block" | "delete_block" | "insert_blocks";
+    markdown?: string;
+    placement?: "before" | "after";
+    artifactId?: string;
+    id?: string;
+  } = {},
 ): SeededSuggestion => {
   const block = blocks.find((row) => row.kind === "paragraph" && row.meta?.intent === undefined);
   assert.ok(block, "the seeded document has a paragraph block");
@@ -209,7 +215,14 @@ const seedSuggestion = (
             markdown: options.markdown ?? "Rewritten.",
             ifHash: block.hash,
           }
-        : { op: "delete_block" as const, blockId: block.blockId, ifHash: block.hash },
+        : op === "delete_block"
+          ? { op: "delete_block" as const, blockId: block.blockId, ifHash: block.hash }
+          : {
+              op: "insert_blocks" as const,
+              ...(options.placement === "before" ? { beforeBlockId: block.blockId } : { afterBlockId: block.blockId }),
+              markdown: options.markdown ?? "Inserted.",
+              ifHash: block.hash,
+            },
   };
   const row: ListedSuggestion = {
     id,
@@ -328,7 +341,7 @@ test("a viewer with read access sees the suggestion list", async () => {
   assert.equal(body.suggestions.length, 1);
 });
 
-test("the document view projects blocks with their intent and open suggestion and no text", async () => {
+test("the document view projects blocks with their text, intent and open suggestion", async () => {
   const world = routeWorld();
   const blocks = await mintBlocks(world);
   seedSuggestion(world, blocks, { markdown: "Rewritten paragraph." });
@@ -340,18 +353,60 @@ test("the document view projects blocks with their intent and open suggestion an
   const projected = (body.blocks as Record<string, unknown>[]).map((block) => Object.keys(block).sort());
   const heading = body.blocks as Record<string, unknown>[];
   assert.equal(heading.length, 3, "heading, pending skeleton and paragraph");
-  assert.deepEqual(projected[0], ["endLine", "hash", "id", "kind", "line", "rev"]);
+  assert.deepEqual(projected[0], ["endLine", "hash", "id", "kind", "line", "rev", "text"]);
   assert.equal(heading[0]?.kind, "heading");
-  assert.deepEqual(projected[1], ["endLine", "hash", "id", "intent", "kind", "line", "rev"]);
+  assert.deepEqual(projected[1], ["endLine", "hash", "id", "intent", "kind", "line", "rev", "text"]);
   assert.deepEqual([heading[1]?.kind, heading[1]?.intent], ["pending", "Fill this in"]);
-  assert.deepEqual(projected[2], ["endLine", "hash", "id", "kind", "line", "rev", "suggestion"]);
+  assert.deepEqual(projected[2], ["endLine", "hash", "id", "kind", "line", "rev", "suggestion", "text"]);
   assert.deepEqual(heading[2]?.suggestion, {
     id: "sg_1abc",
     op: "replace_block",
     markdown: "Rewritten paragraph.",
   });
-  assert.equal(JSON.stringify(body).includes("target text"), false, "the view never carries the document text");
-  assert.equal(JSON.stringify(body).includes("[!pending]"), false, "not even the marker line");
+  assert.deepEqual(
+    heading.map((block) => block.text),
+    ["# Notes", "> [!pending] Fill this in", "The second paragraph target text."],
+    "each block carries the text of its own line range",
+  );
+});
+
+test("the document view says where an inserted proposal goes and nothing else about it", async () => {
+  for (const placement of ["after", "before"] as const) {
+    const world = routeWorld();
+    const blocks = await mintBlocks(world);
+    seedSuggestion(world, blocks, { op: "insert_blocks", markdown: `Inserted ${placement}.`, placement });
+    const body = (await (await view(world)).json()) as { blocks: Record<string, unknown>[] };
+    const projected = body.blocks.find((block) => block.suggestion !== undefined)?.suggestion;
+    assert.deepEqual(projected, {
+      id: "sg_1abc",
+      op: "insert_blocks",
+      markdown: `Inserted ${placement}.`,
+      placement,
+    });
+  }
+});
+
+test("a block longer than the cap reports its text truncated", async () => {
+  const long = "x".repeat(2_500);
+  const world = routeWorld({ text: `# Notes\n\n${long}\n` });
+  const body = (await (await view(world)).json()) as { blocks: Record<string, unknown>[] };
+  const paragraph = body.blocks.find((block) => block.kind === "paragraph");
+  assert.ok(paragraph);
+  assert.equal(paragraph.text, long.slice(0, 2_000));
+  assert.equal(paragraph.truncated, true);
+  const heading = body.blocks.find((block) => block.kind === "heading");
+  assert.equal(heading?.truncated, undefined, "a block under the cap is not marked truncated");
+});
+
+test("a document view whose draft cannot be read refuses instead of answering empty text", async () => {
+  const world = routeWorld();
+  await mintBlocks(world);
+  const draft = await world.documents.readDraft(ARTIFACT_ID);
+  assert.ok(draft);
+  world.documents.readDraft = async () => ({ ...draft, state: { formatVersion: 1 } });
+  const response = await view(world);
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: "artifact_unavailable" });
 });
 
 test("the document view skips deleted blocks and folds only open suggestions", async () => {

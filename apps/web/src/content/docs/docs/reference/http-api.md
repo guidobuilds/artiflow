@@ -395,10 +395,10 @@ the `notices` an ordinary write reports. `applied` is `null` for a reject or a w
 | `415`  | `json_content_type_required` | The content type is not JSON                                                                      |
 
 `GET /api/artifacts/{artifactId}/document-view` is the projection the editor decorates: one entry per
-live block with its stable id, kind, line range, hash, rev, `intent` for a pending skeleton, and the
-open `suggestion` that targets it. It is read access, it never carries the document text, and it mints
-the block index of a document that does not have one yet. `?tabId=` picks the tab it projects, `main`
-when it is omitted.
+live block with its stable id, kind, line range, hash, rev, the block `text` cut from the current draft,
+`intent` for a pending skeleton, and the open `suggestion` that targets it. It is read access, it
+carries the text of each block and never the whole document, and it mints the block index of a document
+that does not have one yet. `?tabId=` picks the tab it projects, `main` when it is omitted.
 
 ```json
 {
@@ -413,6 +413,7 @@ when it is omitted.
       "endLine": 3,
       "hash": "987bc8a4579b3738",
       "rev": 3,
+      "text": "> [!pending] Fill this in",
       "intent": "Fill this in"
     },
     {
@@ -422,6 +423,7 @@ when it is omitted.
       "endLine": 5,
       "hash": "2c7d…",
       "rev": 3,
+      "text": "Step two.",
       "suggestion": { "id": "sg_4kf9d2m1x0qp7v3c5b8n6tza", "op": "replace_block", "markdown": "Step two, rewritten." }
     }
   ]
@@ -429,9 +431,14 @@ when it is omitted.
 ```
 
 A block targeted by more than one open suggestion carries the first one; `op` is read off the
-suggestion's operation and `markdown` is present only when that operation proposes replacement text. A
-deleted block and a decided suggestion are never projected, so the view answers the decorated document
-only. `409 wrong_kind` says the artifact is not a text document.
+suggestion's operation, `markdown` is present only when that operation proposes text, and `placement`
+says whether an `insert_blocks` proposal goes before or after the block it names. `text` is the block
+content for its own `line`..`endLine` range, cut at 2,000 characters and marked `"truncated": true`
+when it was cut, so the editor can paint the proposal next to the current text without reading the
+document. A deleted block and a decided suggestion are never projected, so the view answers the
+decorated document only. `409 wrong_kind` says the artifact is not a text document, and
+`500 artifact_unavailable` says its text could not be read, which is refused rather than answered with
+empty blocks.
 
 ### Tabs (dashboard route)
 
@@ -540,8 +547,8 @@ curl -sS -b cookies.txt -o notes.docx \
 ## Comments
 
 A comment is a generic entity whose anchor is discriminated by `kind`. Markdown accepts
-`text-range` anchors, `html` accepts `element` and `page-point`, and `canvas` accepts `board-point` and
-`artboard-point`.
+`text-range` and `block` anchors, `html` accepts `element` and `page-point`, and `canvas` accepts
+`board-point` and `artboard-point`.
 An anchor that does not belong to the artifact's kind is refused with `400 unsupported_anchor_kind`.
 A scene anchor is resolved against the current scene before it is stored, so a node the scene does not
 hold is `400 unknown_node`; a thread whose node is gone is listed with `orphaned: true`. A root comment always carries an
@@ -551,6 +558,7 @@ one is `400 reply_has_no_anchor`.
 | Kind             | Shape                                                                                                                                                                          | Document |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
 | `text-range`     | `{startLine, startCol, endLine, endCol, quotedText}` — 1-indexed, end-exclusive, over the Markdown source                                                                      | Markdown |
+| `block`          | `{blockId, offset, quotedText}` — `offset` is 0-indexed UTF-16 inside that block's own content                                                                                 | Markdown |
 | `element`        | `{selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`                                                                                                         | HTML     |
 | `page-point`     | `{x in 0–1, y in pixels, viewportWidth}`                                                                                                                                       | HTML     |
 | `board-point`    | `{boardId (frame), nodeId, x, y}` — x and y are fractions of the node's own box                                                                                                | Canvas   |
@@ -563,6 +571,14 @@ revision (`400 unknown_frame`, `400 unknown_source`, `400 revision_mismatch`) an
 read the source artifact (`403 source_unavailable`); the route never reads the source bytes. The
 request reference is built by `packages/domain/src/design-request.ts` and separates the selection,
 the person's request and the artifact content.
+
+A `block` anchor names a stable document block by id, so it survives edits that move the block. It is
+resolved against the current draft before it is stored: a block the draft does not hold, or a quote
+that is not at `offset`, is `400 unknown_block`. Listing resolves a block anchor to `startLine`,
+`startCol`, `endLine` and `endCol` alongside its own fields, and reports `orphaned: true` when the
+block is gone or its quote moved. A `text-range` anchor whose quote falls inside exactly one live
+block is rewritten as a `block` anchor on the next save; an ambiguous or missing quote stays a
+`text-range`.
 
 `GET /artifacts/{artifactId}/comments` returns threads for anyone who can read the artifact. The
 author is an entity: `{ id, name, image }`, never an email of another participant.

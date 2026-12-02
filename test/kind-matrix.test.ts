@@ -74,7 +74,7 @@ const EXPECTED: Record<ArtifactKind, KindCapabilities> = {
     plural: "Docs",
     icon: "document",
     viewer: "inline-markdown",
-    anchors: ["text-range"],
+    anchors: ["text-range", "block"],
     comments: true,
     agentWrite: "text-operations",
     titleSource: "first-heading",

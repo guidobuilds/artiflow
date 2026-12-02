@@ -20,7 +20,7 @@ const record = (value: unknown): value is Record<string, unknown> => typeof valu
 const positive = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 const textRange = (value: unknown): TextRangeAnchor | null => {
-  if (!record(value) || value.kind !== "text-range") return null;
+  if (!record(value) || (value.kind !== "text-range" && value.kind !== "block")) return null;
   const { startLine, startCol, endLine, endCol } = value;
   if (!positive(startLine) || !positive(startCol) || !positive(endLine) || !positive(endCol) || endLine < startLine)
     return null;

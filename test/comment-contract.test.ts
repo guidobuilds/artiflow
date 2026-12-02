@@ -32,6 +32,7 @@ import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { anchorKindsFor } from "@artiflow/domain/kinds";
 
 const textRange = { kind: "text-range", startLine: 1, startCol: 4, endLine: 1, endCol: 9, quotedText: "Hello" };
+const blockAnchor = { kind: "block", blockId: "b_hello", offset: 0, quotedText: "Hello" };
 const element = {
   kind: "element",
   selector: "main > p:nth-child(2)",
@@ -121,10 +122,11 @@ const createIssues = (value: unknown): string[] =>
 const revisionId = "55555555-5555-4555-8555-555555555555";
 
 test("every anchor kind parses a well-formed instance", () => {
-  for (const anchor of [textRange, element, pagePoint, boardPoint, slidePoint, artboardPoint])
+  for (const anchor of [textRange, blockAnchor, element, pagePoint, boardPoint, slidePoint, artboardPoint])
     assert.deepEqual(anchorIssues(anchor), []);
   assert.deepEqual([...COMMENT_ANCHOR_KINDS].sort(), [
     "artboard-point",
+    "block",
     "board-point",
     "element",
     "page-point",
@@ -172,6 +174,18 @@ test("malformed positional anchors are rejected", () => {
   assert.deepEqual(anchorIssues({ kind: "unknown" }), ["rejected"]);
 });
 
+test("a block anchor needs a block id, a non-negative whole offset and a quote", () => {
+  assert.deepEqual(anchorIssues(blockAnchor), []);
+  assert.deepEqual(anchorIssues({ ...blockAnchor, offset: 0 }), []);
+  assert.deepEqual(anchorIssues({ ...blockAnchor, offset: -1 }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...blockAnchor, offset: 1.5 }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...blockAnchor, offset: undefined }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...blockAnchor, blockId: "" }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...blockAnchor, quotedText: "" }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...blockAnchor, quotedText: "x".repeat(MAX_COMMENT_QUOTE + 1) }), ["rejected"]);
+  assert.deepEqual(createIssues({ anchor: blockAnchor, body: "b", expectedRevisionId: revisionId }), []);
+});
+
 test("create requests require an anchor and the revision on roots and refuse anchors on replies", () => {
   assert.deepEqual(createIssues({ anchor: textRange, body: "b", expectedRevisionId: revisionId }), []);
   assert.deepEqual(createIssues({ anchor: element, body: "b", expectedRevisionId: revisionId }), []);
@@ -196,7 +210,8 @@ test("create requests require an anchor and the revision on roots and refuse anc
 });
 
 test("the registry maps document kinds to accepted anchor kinds", () => {
-  assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.markdown, ["text-range"]);
+  assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.markdown, ["text-range", "block"]);
+  assert.equal(anchorKindAllowed("markdown", "block"), true);
   assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.html, ["element", "page-point"]);
   assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.canvas, ["board-point", "artboard-point"]);
   assert.equal(anchorKindAllowed("markdown", "text-range"), true);
