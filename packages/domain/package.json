@@ -16,6 +16,7 @@
     "./artifact-link": "./src/artifact-link.ts",
     "./avatars": "./src/avatars.ts",
     "./comment-anchors": "./src/comment-anchors.ts",
+    "./interior-anchors": "./src/interior-anchors.ts",
     "./comment-permissions": "./src/comment-permissions.ts",
     "./design-bridge": "./src/design-bridge.ts",
     "./design-request": "./src/design-request.ts",

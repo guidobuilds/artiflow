@@ -202,6 +202,7 @@ export const COMMENT_ANCHOR_KINDS = [
   "board-point",
   "slide-point",
   "artboard-point",
+  "interior-point",
 ] as const;
 export const artifactComments = pgTable(
   "artifactComments",
@@ -229,7 +230,7 @@ export const artifactComments = pgTable(
     ),
     check(
       "artifactComments_anchor_kind_check",
-      sql`${sql.identifier("anchor")} is null or ${sql.identifier("anchor")} ->> 'kind' in ('text-range', 'block', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point')`,
+      sql`${sql.identifier("anchor")} is null or ${sql.identifier("anchor")} ->> 'kind' in ('text-range', 'block', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point')`,
     ),
     check(
       "artifactComments_body_cap_check",

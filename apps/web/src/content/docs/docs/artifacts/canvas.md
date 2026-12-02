@@ -290,13 +290,29 @@ draws them as missing inside a Design.
 
 The document itself never reaches the network, keeps no storage and loads no external font or script.
 
+## Comments on elements
+
+A thread can sit on an element inside a live artboard, not only on the artboard frame. The anchor names
+the frame, the element path, the element tag, the content digest the thread saw and a point inside the
+element's box, and several threads can share one element at different points. The tag and digest are the
+identity: a unique digest elsewhere is a move, the same tag on the path with another digest is a content
+change, and a different tag on the path with no matching digest is a disappearance. The digest covers the
+element's tag, role,
+text and visual styles (color, background, border, radius, typography, opacity and the other declared
+styles) and ignores geometry: the box, size (width, height and their minimums and maximums) and margins.
+Moving, resizing or a reflow that only changes those values keeps the pin on the element with no notice;
+editing its text or a visual style keeps the pin where it is and marks the thread **Element changed**
+while it stays open. When the element disappears, the thread resolves itself only from a
+complete reading whose digest matches the saved interior of the artboard: a read taken while the frame
+is still loading, a partial read, a failed read or an unsaved local edit resolves nothing, two clients
+that notice the same disappearance do not collide, and the thread stays in the history as resolved. The
+same comment permissions and the same redaction as the artboard anchors apply, and the pin is drawn in
+the editor and in the design viewer.
+
 ## What it does not do yet
 
 - **Elements do not move between artboards.** Inheritance and reuse across frames is designed for, not
   built. An artboard is still the unit that is added, moved or removed.
-- **Comments anchor to an artboard, not yet to an element inside it.** A thread carries the artboard and
-  a point, and follows it when it moves; a thread whose artboard is gone is listed as orphaned instead of
-  drawn at a stale position.
 - **Export is composed in the browser.** The PNG of a selection or an artboard is drawn from the HTML the
   artboard already holds. An artboard that pulls images or styles from a URL is refused with the
   offending address, because a remote image would make the canvas unusable; a web font that is not

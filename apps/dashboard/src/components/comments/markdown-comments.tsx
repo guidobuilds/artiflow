@@ -4,8 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   anchorIsStale,
   mapRenderedSelection,
-  renderedQuote,
   type CommentAnchor,
+  renderedQuote,
   type RenderedCandidate,
   type SourceSpan,
 } from "@artiflow/domain/comment-anchors";
@@ -20,6 +20,7 @@ import {
   type CommentEntry,
   type CommentList,
   type CommentThread,
+  textRangeAnchorOf,
 } from "@/comments-api.ts";
 import { CONFLICT_MESSAGE } from "@/viewer-thread-sync.ts";
 import CommentThreadMargin, {
@@ -88,7 +89,10 @@ const toMarginThread = (thread: CommentThread, source: string, staleLabel: strin
   resolvedAt: thread.resolvedAt,
   canDelete: thread.canDelete,
   replies: thread.replies.map(toReply),
-  stale: thread.anchor === null ? false : anchorIsStale(source, thread.anchor, thread.quotedText),
+  stale:
+    textRangeAnchorOf(thread.anchor) === null
+      ? false
+      : anchorIsStale(source, textRangeAnchorOf(thread.anchor)!, thread.quotedText),
   staleLabel,
 });
 
