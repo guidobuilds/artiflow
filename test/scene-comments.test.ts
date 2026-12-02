@@ -13,7 +13,7 @@ import {
   type McpCommentInsert,
   type McpCommentRow,
 } from "@artiflow/mcp-server/ports";
-import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { SCENE_FORMAT_VERSION, canonicalScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
@@ -38,7 +38,7 @@ import {
 } from "../apps/api/src/domain/documents/service.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createCommentsApp } from "../apps/api/src/routes/comments.ts";
-import { renderSceneDocument } from "../apps/api/src/viewer/scene.ts";
+import { CANVAS_RENDER_VIEW, renderSceneDocument } from "../apps/api/src/viewer/scene.ts";
 
 const CANVAS_ID = "11111111-1111-4111-8111-111111111111";
 const HTML_ID = "22222222-2222-4222-8222-222222222222";
@@ -182,8 +182,8 @@ function workspace(input: { text: string; kind: string; formatVersion?: number }
 
 type CanvasWorld = { store: ReturnType<typeof workspace>; id: string; kind: string };
 
-const canvasWorld = (): CanvasWorld => ({
-  store: workspace({ kind: "canvas", text: canonicalScene(SCENE) }),
+const canvasWorld = (scene: Scene | SceneV2 = SCENE): CanvasWorld => ({
+  store: workspace({ kind: "canvas", text: canonicalScene(scene) }),
   id: CANVAS_ID,
   kind: "canvas",
 });
@@ -249,7 +249,7 @@ function commentsDatabase(world: CommentWorld): Database {
   const insert = () => ({
     values: (values: McpCommentInsert & { revisionId: string | null }) => ({
       returning: (): Promise<unknown[]> => {
-        const id = `comment-${world.comments.length + 1}`;
+        const id = `00000000-0000-4000-8000-${String(world.comments.length + 1).padStart(12, "0")}`;
         world.comments.push({
           id,
           authorId: values.authorId,
@@ -266,9 +266,21 @@ function commentsDatabase(world: CommentWorld): Database {
       },
     }),
   });
+  const update = (table: unknown) => ({
+    set: (values: Record<string, unknown>) => ({
+      where: (): Promise<unknown[]> => {
+        if (table === artifactComments && world.comments.length > 0) {
+          const row = world.comments[world.comments.length - 1];
+          if (row !== undefined) row.resolvedAt = values.resolvedAt === null ? null : new Date();
+        }
+        return Promise.resolve([]);
+      },
+    }),
+  });
   const db = {
     select,
     insert,
+    update,
     transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db),
   };
   return db as unknown as Database;
@@ -304,6 +316,7 @@ type ThreadPayload = {
   anchor: unknown;
   body: string;
   orphaned?: boolean;
+  resolvedAt: string | null;
   replies: unknown[];
 };
 
@@ -709,4 +722,269 @@ test("the agent surface validates a block anchor against the live block index", 
     assert.equal(payloadOf(refused).error, "unknown_block", `${label} names the reason`);
   }
   assert.equal(comments.length, 1, "a refused anchor stores no row");
+});
+
+const INTERIOR_FRAME = "frame-live";
+const INTERIOR_SCENE: SceneV2 = {
+  formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
+  frames: [
+    {
+      id: INTERIOR_FRAME,
+      name: "Live",
+      x: 0,
+      y: 0,
+      w: 400,
+      h: 300,
+      mode: "fluid",
+      html: "<!doctype html><html><body><h1>Start free</h1></body></html>",
+    },
+  ],
+};
+const INTERIOR_ANCHOR = {
+  kind: "interior-point",
+  frameId: INTERIOR_FRAME,
+  nodeId: "0/1/0",
+  tag: "h1",
+  digest: "0123456789abcdef",
+  point: { x: 0.4, y: 0.6 },
+};
+
+const callAt = (app: Hono, path: string, method: "GET" | "POST", body?: unknown): Promise<Response> =>
+  Promise.resolve(
+    app.request(path, {
+      method,
+      headers: { "x-artiflow-principal": PRINCIPAL, "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }),
+  );
+
+test("an interior anchor names its frame and element, reads back unchanged and gains no orphan list", async () => {
+  const world = canvasWorld(INTERIOR_SCENE);
+  const app = commentsApp(world, commentWorld("canvas", CANVAS_ID, world.store.revision));
+  const created = await call(app, CANVAS_ID, "POST", {
+    anchor: INTERIOR_ANCHOR,
+    body: "A pin inside the element",
+    expectedRevisionId: world.store.revision.id,
+  });
+  assert.equal(created.status, 201, await created.text());
+  const body = await listed(app, CANVAS_ID);
+  assert.equal(body.canComment, true);
+  assert.deepEqual(body.comments[0]?.anchor, INTERIOR_ANCHOR, "the element path, digest and point survive");
+  assert.deepEqual(
+    Object.keys(body.comments[0] ?? {}).sort(),
+    ["anchor", "author", "authorId", "body", "canDelete", "createdAt", "id", "orphaned", "replies", "resolvedAt"],
+    "the interior thread is a normal thread",
+  );
+});
+
+test("an interior anchor without the element tag is refused as malformed", async () => {
+  const world = canvasWorld(INTERIOR_SCENE);
+  const state = commentWorld("canvas", CANVAS_ID, world.store.revision);
+  const app = commentsApp(world, state);
+  const { tag: _tag, ...withoutTag } = INTERIOR_ANCHOR;
+  const response = await call(app, CANVAS_ID, "POST", {
+    anchor: withoutTag,
+    body: "Missing the tag",
+    expectedRevisionId: world.store.revision.id,
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_anchor" });
+  assert.deepEqual(state.comments, [], "a malformed anchor writes no row");
+});
+
+test("an interior anchor refuses an unknown frame or a frame without an artboard", async () => {
+  const world = canvasWorld(INTERIOR_SCENE);
+  const state = commentWorld("canvas", CANVAS_ID, world.store.revision);
+  const app = commentsApp(world, state);
+  const unknownFrame = await call(app, CANVAS_ID, "POST", {
+    anchor: { ...INTERIOR_ANCHOR, frameId: "frame-gone" },
+    body: "Refused",
+  });
+  assert.equal(unknownFrame.status, 400);
+  assert.deepEqual(await unknownFrame.json(), { error: "unknown_frame" });
+  const withoutArtboard = canvasWorld();
+  const plain = commentWorld("canvas", CANVAS_ID, withoutArtboard.store.revision);
+  const plainApp = commentsApp(withoutArtboard, plain);
+  const noSource = await call(plainApp, CANVAS_ID, "POST", {
+    anchor: { ...INTERIOR_ANCHOR, frameId: FRAME },
+    body: "Refused",
+  });
+  assert.equal(noSource.status, 400);
+  assert.deepEqual(await noSource.json(), { error: "unknown_source" });
+  assert.deepEqual(state.comments, [], "a refused anchor writes no row");
+  assert.deepEqual(plain.comments, [], "a refused anchor writes no row");
+});
+
+test("two comments on the same element at different points coexist and replies stay in their thread", async () => {
+  const world = canvasWorld(INTERIOR_SCENE);
+  const app = commentsApp(world, commentWorld("canvas", CANVAS_ID, world.store.revision));
+  const first = await call(app, CANVAS_ID, "POST", {
+    anchor: { ...INTERIOR_ANCHOR, point: { x: 0.2, y: 0.3 } },
+    body: "Top left",
+    expectedRevisionId: world.store.revision.id,
+  });
+  const second = await call(app, CANVAS_ID, "POST", {
+    anchor: { ...INTERIOR_ANCHOR, point: { x: 0.8, y: 0.7 } },
+    body: "Bottom right",
+    expectedRevisionId: world.store.revision.id,
+  });
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  const rootId = ((await second.json()) as { id: string }).id;
+  const reply = await call(app, CANVAS_ID, "POST", { body: "A reply", parentId: rootId });
+  assert.equal(reply.status, 201, await reply.text());
+  const body = await listed(app, CANVAS_ID);
+  assert.equal(body.comments.length, 2, "both comments are kept");
+  assert.deepEqual(
+    body.comments.map((thread) => (thread.anchor as { point: unknown }).point),
+    [
+      { x: 0.2, y: 0.3 },
+      { x: 0.8, y: 0.7 },
+    ],
+    "each comment keeps its own point",
+  );
+  assert.deepEqual(
+    body.comments.map((thread) => thread.replies.length),
+    [0, 1],
+    "the reply lands in the thread it answered",
+  );
+});
+
+test("without comment permission the server refuses creation and hides interior threads", async () => {
+  const world = canvasWorld(INTERIOR_SCENE);
+  const state = commentWorld("canvas", CANVAS_ID, world.store.revision);
+  state.doc.access = "reader";
+  const app = commentsApp(world, state);
+  const refused = await call(app, CANVAS_ID, "POST", {
+    anchor: INTERIOR_ANCHOR,
+    body: "Not allowed",
+    expectedRevisionId: world.store.revision.id,
+  });
+  assert.equal(refused.status, 403, "the reader cannot create an interior comment");
+  assert.deepEqual(await refused.json(), { error: "forbidden" });
+  state.comments.push({
+    id: "comment-one",
+    authorId: OWNER,
+    authorName: "Ann",
+    authorImage: null,
+    anchor: INTERIOR_ANCHOR,
+    body: "Hidden from the reader",
+    parentId: null,
+    resolvedAt: null,
+    createdAt: NOW,
+    artifactId: CANVAS_ID,
+  });
+  const body = await listed(app, CANVAS_ID);
+  assert.equal(body.canComment, false);
+  assert.deepEqual(body.comments, [], "the reader sees no interior pins or threads");
+});
+
+test("an interior anchor whose frame is gone is redacted instead of exposed", async () => {
+  const world = canvasWorld(INTERIOR_SCENE);
+  const state = commentWorld("canvas", CANVAS_ID, world.store.revision);
+  state.comments.push({
+    id: "comment-one",
+    authorId: OWNER,
+    authorName: "Ann",
+    authorImage: null,
+    anchor: { ...INTERIOR_ANCHOR, frameId: "frame-gone" },
+    body: "The frame was removed",
+    parentId: null,
+    resolvedAt: null,
+    createdAt: NOW,
+    artifactId: CANVAS_ID,
+  });
+  const app = commentsApp(world, state);
+  const thread = (await listed(app, CANVAS_ID)).comments[0];
+  assert.equal(
+    (thread?.anchor as { nodeId?: string } | undefined)?.nodeId,
+    "(hidden)",
+    "the element locator is redacted",
+  );
+  assert.deepEqual(
+    Object.keys(thread ?? {}).sort(),
+    ["anchor", "author", "authorId", "body", "canDelete", "createdAt", "id", "orphaned", "replies", "resolvedAt"],
+    "a redacted interior thread is still a normal thread",
+  );
+});
+
+test("resolving an interior thread is idempotent, keeps the thread as history and touches no publication state", async () => {
+  const world = canvasWorld(INTERIOR_SCENE);
+  const app = commentsApp(world, commentWorld("canvas", CANVAS_ID, world.store.revision));
+  const created = await call(app, CANVAS_ID, "POST", {
+    anchor: INTERIOR_ANCHOR,
+    body: "Resolve me",
+    expectedRevisionId: world.store.revision.id,
+  });
+  const id = ((await created.json()) as { id: string }).id;
+  const path = `${pathOf(CANVAS_ID)}/${id}/resolve`;
+  const first = await callAt(app, path, "POST");
+  const second = await callAt(app, path, "POST");
+  assert.equal(first.status, 200, await first.text());
+  assert.equal(second.status, 200, "resolving an already resolved thread is not an error");
+  const body = await listed(app, CANVAS_ID);
+  assert.equal(body.comments.length, 1, "the thread is kept as history");
+  assert.notEqual(body.comments[0]?.resolvedAt, null, "and it reads as resolved");
+  assert.equal(world.store.operations.length, 0, "resolving writes no publication operation");
+});
+
+test("the published design draws an interior thread as a node pin and never draws a redacted one", async () => {
+  const world = canvasWorld(INTERIOR_SCENE);
+  const scene = await draftScene(world.store);
+  const request = {
+    nonce: "design-request-nonce",
+    canComment: true,
+    commentsEndpoint: `/api/artifacts/${CANVAS_ID}/comments`,
+    expectedRevisionId: world.store.revision.id,
+    designId: CANVAS_ID,
+    designTitle: "Design",
+  };
+  const embedded = (document: string): string =>
+    [...document.matchAll(/data:text\/html;base64,([A-Za-z0-9+/=]+)/g)]
+      .map((match) => Buffer.from(match[1] ?? "", "base64").toString("utf8"))
+      .join("\n");
+  const document = embedded(
+    renderSceneDocument(
+      scene,
+      INTERIOR_FRAME,
+      undefined,
+      [{ id: "comment-one", anchor: INTERIOR_ANCHOR }],
+      "canvas",
+      {},
+      CANVAS_RENDER_VIEW,
+      request,
+    ),
+  );
+  assert.ok(document.includes('"nodeId":"0/1/0"'), "the element pin reaches the artboard bridge");
+  assert.ok(document.includes('"x":0.4'), "the point inside the element reaches the bridge");
+  assert.ok(document.includes('title: "Comment " + pin.number'), "an interior pin is a comment, not a change request");
+
+  const redacted = embedded(
+    renderSceneDocument(
+      scene,
+      INTERIOR_FRAME,
+      undefined,
+      [{ id: "comment-two", anchor: { ...INTERIOR_ANCHOR, nodeId: "(hidden)" } }],
+      "canvas",
+      {},
+      CANVAS_RENDER_VIEW,
+      request,
+    ),
+  );
+  assert.equal(redacted.includes('"nodeId":"(hidden)"'), false, "a redacted anchor never names an element");
+
+  const reader = embedded(
+    renderSceneDocument(
+      scene,
+      INTERIOR_FRAME,
+      undefined,
+      [{ id: "comment-three", anchor: INTERIOR_ANCHOR }],
+      "canvas",
+      {},
+      CANVAS_RENDER_VIEW,
+      { ...request, canComment: false },
+    ),
+  );
+  assert.equal(reader.includes('"nodeId":"0/1/0"'), false, "a reader without comment permission sees no pin");
 });

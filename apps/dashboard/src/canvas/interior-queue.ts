@@ -43,3 +43,13 @@ export const interiorPinnedOf = (
   sceneRevisionId: string,
   to: string,
 ): InteriorWrittenFrame => ({ from: previous?.from ?? sceneRevisionId, to });
+
+export type InteriorBatch = {
+  readonly frameId: string;
+  ops: readonly ArtboardOp[];
+  fallback: readonly ArtboardOp[] | null;
+  opId: string;
+  baseSeq: number;
+  baseDigest: string;
+  from: string;
+};

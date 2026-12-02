@@ -17,6 +17,7 @@ import { ArtboardCard } from "../artboard-frame.tsx";
 import { frameIsInteractive, type ArtboardInteraction } from "../artboard-interaction.ts";
 import { sceneViewHref } from "@artiflow/domain/scene-link";
 import { SelectionOverlay, TextEditOverlay } from "./SelectionOverlay.tsx";
+import { InteriorCommentLayer } from "../interior-comments.tsx";
 import { ArtboardHeader } from "./ArtboardHeader.tsx";
 import { ElementBar } from "./ElementBar.tsx";
 import {
@@ -230,6 +231,21 @@ export function CanvasStage({
             />
           )}
           {visibleNotes.map((node) => nodeMarkup(node, true, layout.origin))}
+          {artboardFrame === null ? null : (
+            <InteriorCommentLayer
+              artifactId={initial.artifactId}
+              revisionId={state.revisionId}
+              frameId={artboardFrame.id}
+              frameW={artboardFrame.w}
+              frameH={artboardFrame.h}
+              placement={placementOf(artboardFrame.id)}
+              scale={scale}
+              snapshot={interior.interiorSnapshotFrame === artboardFrame.id ? interiorSnapshot : null}
+              savedDigest={interior.interiorSavedDigest}
+              readOnly={readOnly}
+              onRequestSnapshot={interior.requestInteriorSnapshot}
+            />
+          )}
           {interiorGeometry === null ? null : (
             <SelectionOverlay
               frameId={artboardFrame?.id}

@@ -548,22 +548,23 @@ curl -sS -b cookies.txt -o notes.docx \
 
 A comment is a generic entity whose anchor is discriminated by `kind`. Markdown accepts
 `text-range` and `block` anchors, `html` accepts `element` and `page-point`, and `canvas` accepts
-`board-point` and `artboard-point`.
+`board-point`, `artboard-point` and `interior-point`.
 An anchor that does not belong to the artifact's kind is refused with `400 unsupported_anchor_kind`.
 A scene anchor is resolved against the current scene before it is stored, so a node the scene does not
 hold is `400 unknown_node`; a thread whose node is gone is listed with `orphaned: true`. A root comment always carries an
 anchor, a reply never does: a root without one is `400 root_requires_anchor` and a reply that sends
 one is `400 reply_has_no_anchor`.
 
-| Kind             | Shape                                                                                                                                                                          | Document |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
-| `text-range`     | `{startLine, startCol, endLine, endCol, quotedText}` — 1-indexed, end-exclusive, over the Markdown source                                                                      | Markdown |
-| `block`          | `{blockId, offset, quotedText}` — `offset` is 0-indexed UTF-16 inside that block's own content                                                                                 | Markdown |
-| `element`        | `{selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`                                                                                                         | HTML     |
-| `page-point`     | `{x in 0–1, y in pixels, viewportWidth}`                                                                                                                                       | HTML     |
-| `board-point`    | `{boardId (frame), nodeId, x, y}` — x and y are fractions of the node's own box                                                                                                | Canvas   |
-| `slide-point`    | `{slideId, nodeId, x, y}` — same rules as `board-point`                                                                                                                        | Deck     |
-| `artboard-point` | `{boardId (frame), revisionId, selector, textHint, x, y in 0–1, viewportWidth}` — a change request inside a live artboard, resolved against the frame's pinned source revision | Canvas   |
+| Kind             | Shape                                                                                                                                                                               | Document |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `text-range`     | `{startLine, startCol, endLine, endCol, quotedText}` — 1-indexed, end-exclusive, over the Markdown source                                                                           | Markdown |
+| `block`          | `{blockId, offset, quotedText}` — `offset` is 0-indexed UTF-16 inside that block's own content                                                                                      | Markdown |
+| `element`        | `{selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`                                                                                                              | HTML     |
+| `page-point`     | `{x in 0–1, y in pixels, viewportWidth}`                                                                                                                                            | HTML     |
+| `board-point`    | `{boardId (frame), nodeId, x, y}` — x and y are fractions of the node's own box                                                                                                     | Canvas   |
+| `slide-point`    | `{slideId, nodeId, x, y}` — same rules as `board-point`                                                                                                                             | Deck     |
+| `artboard-point` | `{boardId (frame), revisionId, selector, textHint, x, y in 0–1, viewportWidth}` — a change request inside a live artboard, resolved against the frame's pinned source revision      | Canvas   |
+| `interior-point` | `{frameId, nodeId, tag, digest, point:{x,y} in 0–1}` — a thread on an element inside a live artboard; `tag` is the element tag, `digest` its content and `point` a ratio of its box | Canvas   |
 
 An `artboard-point` is how the Design viewer turns a selection inside a live artboard into a request
 for the agent. It is accepted only when the frame holds that artboard at exactly that source
@@ -579,6 +580,14 @@ that is not at `offset`, is `400 unknown_block`. Listing resolves a block anchor
 block is gone or its quote moved. A `text-range` anchor whose quote falls inside exactly one live
 block is rewritten as a `block` anchor on the next save; an ambiguous or missing quote stays a
 `text-range`.
+
+An `interior-point` names the frame, the element path, its tag, its content digest and a point inside
+its box. Several threads can sit on the same element at different points. The tag is the minimum
+identity next to the digest: a unique digest elsewhere is a move; the same tag on the route with another
+digest is a content change that keeps the pin with the "element changed" notice; a different tag on the
+route, or no node, with the digest nowhere is a disappearance that resolves the thread automatically
+once a confirmed, complete snapshot of the artboard is read. Moving or resizing the element keeps the
+thread with no notice.
 
 `GET /artifacts/{artifactId}/comments` returns threads for anyone who can read the artifact. The
 author is an entity: `{ id, name, image }`, never an email of another participant.

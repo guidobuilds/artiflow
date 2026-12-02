@@ -14,6 +14,7 @@ export const COMMENT_ANCHOR_KINDS = [
   "board-point",
   "slide-point",
   "artboard-point",
+  "interior-point",
 ] as const;
 export type CommentAnchorKind = (typeof COMMENT_ANCHOR_KINDS)[number];
 
@@ -107,6 +108,18 @@ export const artboardPointAnchorSchema = z
   });
 export type ArtboardPointAnchorWire = z.infer<typeof artboardPointAnchorSchema>;
 
+export const INTERIOR_ANCHOR_DIGEST = /^[0-9a-f]{16}$/;
+
+export const interiorPointAnchorSchema = z.object({
+  kind: z.literal("interior-point"),
+  frameId: z.string().min(1).max(MAX_ANCHOR_TARGET),
+  nodeId: z.string().min(1).max(MAX_ANCHOR_TARGET),
+  tag: z.string().min(1).max(64),
+  digest: z.string().regex(INTERIOR_ANCHOR_DIGEST),
+  point: at,
+});
+export type InteriorPointAnchorWire = z.infer<typeof interiorPointAnchorSchema>;
+
 export const commentAnchorSchema = z.discriminatedUnion("kind", [
   textRangeAnchorSchema,
   blockAnchorSchema,
@@ -115,6 +128,7 @@ export const commentAnchorSchema = z.discriminatedUnion("kind", [
   boardPointAnchorSchema,
   slidePointAnchorSchema,
   artboardPointAnchorSchema,
+  interiorPointAnchorSchema,
 ]);
 export type CommentAnchorWire = z.infer<typeof commentAnchorSchema>;
 

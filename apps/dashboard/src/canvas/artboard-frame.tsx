@@ -77,7 +77,7 @@ export function ArtboardCard({
         source: event.source,
         frame: frameRef.current?.contentWindow ?? null,
       });
-      if (reply === null || reply.kind === "ready") return;
+      if (reply === null) return;
       if (reply.kind === "escape") {
         dismissTopLayer();
         return;

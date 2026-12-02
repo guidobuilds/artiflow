@@ -20,11 +20,13 @@ import {
   artboardAnchorSourceId,
   pinnedArtboardAnchorSource,
   isArtboardAnchor,
+  isInteriorAnchor,
   isSceneAnchor,
   sceneAnchorIsOrphaned,
   sceneAnchorRefusal,
   type ArtboardPointAnchor,
   type BoardPointAnchor,
+  type InteriorPointAnchor,
   type SlidePointAnchor,
 } from "@artiflow/domain/comment-anchors";
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
@@ -64,6 +66,14 @@ const artboardPoint: ArtboardPointAnchor = {
   x: 0.4,
   y: 0.6,
   viewportWidth: 1280,
+};
+const interiorPoint: InteriorPointAnchor = {
+  kind: "interior-point",
+  frameId: "frame-home",
+  nodeId: "0/1/2",
+  tag: "h1",
+  digest: "0123456789abcdef",
+  point: { x: 0.4, y: 0.6 },
 };
 const artboardScene: Scene = {
   formatVersion: SCENE_FORMAT_VERSION,
@@ -122,13 +132,23 @@ const createIssues = (value: unknown): string[] =>
 const revisionId = "55555555-5555-4555-8555-555555555555";
 
 test("every anchor kind parses a well-formed instance", () => {
-  for (const anchor of [textRange, blockAnchor, element, pagePoint, boardPoint, slidePoint, artboardPoint])
+  for (const anchor of [
+    textRange,
+    blockAnchor,
+    element,
+    pagePoint,
+    boardPoint,
+    slidePoint,
+    artboardPoint,
+    interiorPoint,
+  ])
     assert.deepEqual(anchorIssues(anchor), []);
   assert.deepEqual([...COMMENT_ANCHOR_KINDS].sort(), [
     "artboard-point",
     "block",
     "board-point",
     "element",
+    "interior-point",
     "page-point",
     "slide-point",
     "text-range",
@@ -213,7 +233,9 @@ test("the registry maps document kinds to accepted anchor kinds", () => {
   assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.markdown, ["text-range", "block"]);
   assert.equal(anchorKindAllowed("markdown", "block"), true);
   assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.html, ["element", "page-point"]);
-  assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.canvas, ["board-point", "artboard-point"]);
+  assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.canvas, ["board-point", "artboard-point", "interior-point"]);
+  assert.equal(anchorKindAllowed("canvas", "interior-point"), true, "a canvas names elements inside a live artboard");
+  assert.equal(anchorKindAllowed("deck", "interior-point"), false, "a deck holds slides, not live artboards");
   assert.equal(anchorKindAllowed("markdown", "text-range"), true);
   assert.equal(anchorKindAllowed("markdown", "element"), false);
   assert.equal(anchorKindAllowed("html", "page-point"), true);
@@ -266,10 +288,21 @@ test("a scene anchor resolves against the frame that holds its node", () => {
 test("every anchor kind a canvas accepts names a scene node or a live artboard", () => {
   for (const anchor of anchorKindsFor("canvas"))
     assert.equal(
-      isSceneAnchor({ kind: anchor }) || isArtboardAnchor({ kind: anchor }),
+      isSceneAnchor({ kind: anchor }) || isArtboardAnchor({ kind: anchor }) || isInteriorAnchor({ kind: anchor }),
       true,
       `${anchor} is a canvas anchor`,
     );
+});
+
+test("an interior anchor names its frame, the element path, the content digest and a point inside it", () => {
+  assert.deepEqual(anchorIssues(interiorPoint), []);
+  assert.deepEqual(anchorIssues({ ...interiorPoint, point: { x: 1.4, y: 0.5 } }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...interiorPoint, digest: "not-a-digest" }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...interiorPoint, nodeId: "" }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...interiorPoint, tag: "" }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...interiorPoint, tag: undefined }), ["rejected"]);
+  assert.equal(anchorShapeIsValid(interiorPoint), true);
+  assert.equal(anchorShapeIsValid({ ...interiorPoint, digest: "0123456789ABCDEF" }), false);
 });
 
 test("an artboard anchor names its frame, the pinned source revision and the selection", () => {

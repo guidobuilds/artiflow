@@ -18,7 +18,7 @@ import {
   sourceBlockSpan,
 } from "@artiflow/domain/comment-anchors";
 import { MARKDOWN_DOC_FIELD } from "@artiflow/domain/markdown-doc";
-import type { CommentList } from "./comments-api.ts";
+import { textRangeThreadsOf, type CommentList } from "./comments-api.ts";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import type { PollerVisibility } from "@artiflow/sdk/poll";
 import {
@@ -307,10 +307,9 @@ function DocumentEditor({
       if (node.isText) runs.push({ text: node.text!, from });
     });
     if (!live.current.visible) return [];
-    const threads = markers.current.data.comments
-      .filter((thread) => thread.anchor !== null)
+    const threads = textRangeThreadsOf(markers.current.data.comments)
       .filter((thread) => live.current.showResolved || thread.resolvedAt === null)
-      .map((thread) => ({ id: thread.id, anchor: thread.anchor!, quotedText: thread.quotedText }));
+      .map((thread) => ({ id: thread.id, anchor: thread.anchor, quotedText: thread.quotedText }));
     return commentDecorations(markers.current.source, threads, runs);
   };
   const editor = useEditor({
@@ -345,9 +344,9 @@ function DocumentEditor({
                 ),
               handleClick: (view, position, event) => {
                 const ranges = markerRanges(view.state);
-                let id = commentThreadAtPosition(position, ranges, markers.current.data.comments);
+                let id = commentThreadAtPosition(position, ranges, textRangeThreadsOf(markers.current.data.comments));
                 if (!id && event.target instanceof Element && event.target.closest("[data-comment-id]"))
-                  id = commentThreadAtPosition(position - 1, ranges, markers.current.data.comments);
+                  id = commentThreadAtPosition(position - 1, ranges, textRangeThreadsOf(markers.current.data.comments));
                 if (id) selectThread(id);
                 return false;
               },
@@ -365,7 +364,7 @@ function DocumentEditor({
                 const id = commentThreadAtPosition(
                   view.state.selection.from,
                   markerRanges(view.state),
-                  markers.current.data.comments,
+                  textRangeThreadsOf(markers.current.data.comments),
                 );
                 if (!id) return false;
                 selectThread(id);

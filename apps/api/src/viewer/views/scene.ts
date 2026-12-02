@@ -17,7 +17,7 @@ import {
   type TextNode,
 } from "@artiflow/domain/scene";
 
-import { isArtboardAnchor } from "@artiflow/domain/comment-anchors";
+import { HIDDEN_INTERIOR_LOCATOR, isArtboardAnchor, isInteriorAnchor } from "@artiflow/domain/comment-anchors";
 import { designLookupOf } from "@artiflow/domain/design-system";
 import { emptyLookup, type DesignSystemLookup } from "@artiflow/domain/design-values";
 import { appliedArtboardOverridesOf } from "@artiflow/domain/scene-overrides";
@@ -39,7 +39,7 @@ import type { DesignRequestShellConfig, ViewerModel } from "../model.ts";
 import { artboardControllerScript } from "./artboard-controller.ts";
 import { canvasControllerScript } from "./canvas-controller.ts";
 import { designRequestControllerScript, SCENE_REQUEST_STORAGE_KEY } from "../design-request-controller.ts";
-import { selectionBridgeScript } from "../selection-bridge-script.ts";
+import { selectionBridgeScript, type SelectionBridgeNodePin } from "../selection-bridge-script.ts";
 import {
   artboardIdentityOf,
   htmlDigestOf,
@@ -256,6 +256,25 @@ const artboardThreadPins = (
   });
 };
 
+const artboardNodePins = (
+  threads: readonly { id: string; anchor?: unknown }[],
+  frame: SceneRenderFrame,
+): SelectionBridgeNodePin[] =>
+  threads.flatMap((thread, index) => {
+    const anchor = thread.anchor;
+    if (!isInteriorAnchor(anchor) || anchor.frameId !== frame.id || anchor.nodeId === HIDDEN_INTERIOR_LOCATOR)
+      return [];
+    return [
+      {
+        id: thread.id,
+        number: index + 1,
+        nodeId: anchor.nodeId,
+        x: anchor.point.x,
+        y: anchor.point.y,
+      },
+    ];
+  });
+
 const artboardBridgeOf = (
   frame: SceneRenderFrame,
   threads: readonly { id: string; anchor?: unknown }[],
@@ -268,6 +287,7 @@ const artboardBridgeOf = (
     script: selectionBridgeScript({
       nonce,
       pins: artboardThreadPins(threads, frame),
+      nodes: request.canComment ? artboardNodePins(threads, frame) : [],
       allowSelect: request.canComment,
     }),
   };

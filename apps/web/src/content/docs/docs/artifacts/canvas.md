@@ -206,6 +206,33 @@ Bytes written for a snapshot that never got recorded are dropped, so storage nev
 revision points to. A snapshot that loses a race to another writer is reported as published when that
 writer's revision already covers the draft.
 
+## What happens when the connection drops
+
+A tab that loses its connection keeps its work. The scene and the artboard edits that are still waiting to
+be confirmed stay in the editor's memory for as long as the tab is open, so a view that unmounts and mounts
+again — going back to the library and returning, or a refetch that replaces the response — continues from
+the same draft instead of starting over. Nothing is written to disk: reloading or closing the tab ends it,
+which is why the browser asks before leaving while any of it is unconfirmed.
+
+A read that fails with a network error or a 503 leaves the editor open with its changes and offers
+**Retry**; the top bar names both channels, the scene and the artboard edits. Reconnecting to the same base
+resumes what was pending: a save that never got an answer is sent again with the same `requestId` and the
+same body, so the server answers from the stored operation, and an artboard edit asks for the receipt of its
+`opId` before any later edit is sent. The attempt that may have landed is kept apart from what was typed
+after it: the replay goes first, and only once it is confirmed does the later edit leave with an identity of
+its own. A head that the replay itself advances is not mistaken for another writer's; a head someone else
+advanced is still a conflict. Neither path adopts a head it did not write.
+
+When the server has moved ahead, the editor adopts the newer scene by itself only while both channels are
+clean. If there is local work, saving pauses and the top bar offers **Keep in this tab**, which leaves the
+local draft on screen without writing it, or **Load from server**, which confirms first and replaces the
+canvas. Loading is the only path that discards, and it discards only after a valid read: a read that fails
+keeps the local scene and the pending artboard edits, and the queue is emptied only once the server version
+has arrived. A permission that was revoked is reported as read-only, not as a connection problem, so a
+retry never turns a refusal into a lost edit. There is no private copy of the draft, no merge and no forced
+overwrite: the newer head is either adopted while nothing local is pending or left for the person to decide.
+The publication state stays its own channel, so a publish that failed never blocks a reconnect.
+
 ## What the editor document calls an artboard
 
 The editor reads and sends back the same scene the API and MCP read: an artboard frame carries its own
@@ -263,13 +290,29 @@ draws them as missing inside a Design.
 
 The document itself never reaches the network, keeps no storage and loads no external font or script.
 
+## Comments on elements
+
+A thread can sit on an element inside a live artboard, not only on the artboard frame. The anchor names
+the frame, the element path, the element tag, the content digest the thread saw and a point inside the
+element's box, and several threads can share one element at different points. The tag and digest are the
+identity: a unique digest elsewhere is a move, the same tag on the path with another digest is a content
+change, and a different tag on the path with no matching digest is a disappearance. The digest covers the
+element's tag, role,
+text and visual styles (color, background, border, radius, typography, opacity and the other declared
+styles) and ignores geometry: the box, size (width, height and their minimums and maximums) and margins.
+Moving, resizing or a reflow that only changes those values keeps the pin on the element with no notice;
+editing its text or a visual style keeps the pin where it is and marks the thread **Element changed**
+while it stays open. When the element disappears, the thread resolves itself only from a
+complete reading whose digest matches the saved interior of the artboard: a read taken while the frame
+is still loading, a partial read, a failed read or an unsaved local edit resolves nothing, two clients
+that notice the same disappearance do not collide, and the thread stays in the history as resolved. The
+same comment permissions and the same redaction as the artboard anchors apply, and the pin is drawn in
+the editor and in the design viewer.
+
 ## What it does not do yet
 
 - **Elements do not move between artboards.** Inheritance and reuse across frames is designed for, not
   built. An artboard is still the unit that is added, moved or removed.
-- **Comments anchor to an artboard, not yet to an element inside it.** A thread carries the artboard and
-  a point, and follows it when it moves; a thread whose artboard is gone is listed as orphaned instead of
-  drawn at a stale position.
 - **Export is composed in the browser.** The PNG of a selection or an artboard is drawn from the HTML the
   artboard already holds. An artboard that pulls images or styles from a URL is refused with the
   offending address, because a remote image would make the canvas unusable; a web font that is not
