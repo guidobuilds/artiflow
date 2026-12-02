@@ -343,7 +343,7 @@ for (const [name, source] of [
 
 test("page initializes and replaces autosave with the editor serialization baseline", () => {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  assert.match(page, /setState,\s*refreshHistory,\s*editor\.getMarkdown\(\)/);
+  assert.match(page, /setState,\s*refreshDocument,\s*editor\.getMarkdown\(\)/);
   assert.match(
     page,
     /session\.current = controller;\s+setState\(controller\.state\)/,

@@ -55,6 +55,9 @@ import { listTabs, type TabSummary } from "./tabs-api.ts";
 import { tabFromSearch } from "./viewer-tabs.ts";
 import { DocumentTabs, ExportMenu } from "./components/editor/document-tabs.tsx";
 import { PendingBlocks } from "./components/editor/pending-blocks.ts";
+import { SUGGESTION_META, SuggestionMarks } from "./components/editor/suggestion-marks.ts";
+import { suggestionWidget } from "./components/editor/suggestion-widget.ts";
+import { documentView, type DocumentViewBlock } from "./suggestions-api.ts";
 import DocumentSuggestions, { SuggestionToggle } from "./components/editor/document-suggestions.tsx";
 import MarkdownComments, { type CommentSelection } from "./components/comments/markdown-comments.tsx";
 import { revealCommentsForHash } from "./comment-thread-navigation.ts";
@@ -103,6 +106,8 @@ const documentVisibility = (): PollerVisibility => ({
     return () => document.removeEventListener("visibilitychange", listener);
   },
 });
+
+const EMPTY_SUGGESTION_BLOCKS: readonly DocumentViewBlock[] = [];
 
 const requireMetadata = async (artifactId: string, kind: Document["kind"]) => {
   const result = await getArtifactDetail(artifactId);
@@ -244,6 +249,13 @@ function DocumentEditor({
   });
   const [notice, setNotice] = useState<CollabFallback | null>(fallback);
   const client = useQueryClient();
+  const suggestionView = useQuery({
+    queryKey: queryKeys.artifact.documentView(initial.artifactId, tabId),
+    queryFn: () => documentView(initial.artifactId, tabId),
+  });
+  const suggestionBlocks = suggestionView.data?.ok ? suggestionView.data.value.blocks : EMPTY_SUGGESTION_BLOCKS;
+  const suggestionMarkers = useRef<readonly DocumentViewBlock[]>(suggestionBlocks);
+  suggestionMarkers.current = suggestionBlocks;
   const historyQuery = useQuery({
     queryKey: queryKeys.artifact.revisions(initial.artifactId),
     queryFn: () => listRevisions(initial.artifactId),
@@ -276,10 +288,11 @@ function DocumentEditor({
   const [commentSelection, setCommentSelection] = useState<CommentSelection | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
-  const refreshHistory = useCallback(() => {
+  const refreshDocument = useCallback(() => {
     setHistoryError("");
     void client.invalidateQueries({ queryKey: queryKeys.artifact.revisions(initial.artifactId) });
-  }, [client, initial.artifactId]);
+    void client.invalidateQueries({ queryKey: queryKeys.artifact.documentView(initial.artifactId, tabId) });
+  }, [client, initial.artifactId, tabId]);
   const selectThread = (id: string) => {
     setActiveThread(id);
     setHistoryOpen(false);
@@ -306,6 +319,7 @@ function DocumentEditor({
         ? markdownExtensions
         : [...markdownExtensions.filter((extension) => extension.name !== "undoRedo"), ...collabExtensions(collab)]),
       PendingBlocks,
+      SuggestionMarks.configure({ blocks: () => suggestionMarkers.current, widget: suggestionWidget }),
       Extension.create({
         name: "commentMarkers",
         addProseMirrorPlugins: () => [
@@ -395,12 +409,16 @@ function DocumentEditor({
         : null,
   });
   useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(SUGGESTION_META, true));
+  }, [editor, suggestionBlocks]);
+  useEffect(() => {
     if (!editor || collab !== null) return;
     const controller = new Autosave(
       initial,
       documentSaver(initial.artifactId, tabId),
       setState,
-      refreshHistory,
+      refreshDocument,
       editor.getMarkdown(),
     );
     session.current = controller;
@@ -409,7 +427,7 @@ function DocumentEditor({
       controller.dispose();
       session.current = null;
     };
-  }, [collab, editor, initial, tabId, refreshHistory]);
+  }, [collab, editor, initial, tabId, refreshDocument]);
   useEffect(() => {
     if (collab !== null || !editor) return;
     let cancelled = false;
@@ -435,7 +453,7 @@ function DocumentEditor({
           editor.getMarkdown(),
         );
         requestAnimationFrame(() => window.scrollTo({ top }));
-        refreshHistory();
+        refreshDocument();
       },
       onPending: (pending) => {
         if (!cancelled) setPendingVersion(pending?.revisionNumber ?? null);
@@ -457,7 +475,7 @@ function DocumentEditor({
       handle?.stop();
       freshness.current = null;
     };
-  }, [collab, editor, initial, tabId, refreshHistory]);
+  }, [collab, editor, initial, tabId, refreshDocument]);
   useEffect(() => {
     if (collab === null) return;
     return collab.subscribe((refused) => {
@@ -507,7 +525,7 @@ function DocumentEditor({
     }
     editor?.commands.setContent(result.value.text, { contentType: "markdown", emitUpdate: false });
     controller.replace(result.value, editor?.getMarkdown());
-    refreshHistory();
+    refreshDocument();
     void adoptApplied();
   };
   const restore = async (revision: Revision) => {
@@ -527,7 +545,7 @@ function DocumentEditor({
         );
         return;
       }
-      refreshHistory();
+      refreshDocument();
       return;
     }
     const controller = session.current;
@@ -549,12 +567,12 @@ function DocumentEditor({
     if (session.current !== controller) return;
     if (!document.ok) {
       controller.reject("reload_required");
-      refreshHistory();
+      refreshDocument();
       return;
     }
     editor?.commands.setContent(document.value.text, { contentType: "markdown", emitUpdate: false });
     controller.replace(document.value, editor?.getMarkdown());
-    refreshHistory();
+    refreshDocument();
     void adoptApplied();
   };
   useEffect(() => {
@@ -697,7 +715,7 @@ function DocumentEditor({
         </nav>
       </header>
       <div className="editor-tabbar">
-        <DocumentTabs tabs={tabs} activeTabId={tabId} />
+        <DocumentTabs artifactId={initial.artifactId} tabs={tabs} activeTabId={tabId} />
         <ExportMenu artifactId={initial.artifactId} tabId={tabId} />
       </div>
       <div role="toolbar" aria-label="Document formatting" className="editor-formatting">
@@ -948,7 +966,7 @@ function DocumentEditor({
             {historyError ? (
               <div role="alert">
                 <p>{historyError}</p>
-                <IconAction icon="refresh" label="Retry history" onClick={refreshHistory} />
+                <IconAction icon="refresh" label="Retry history" onClick={refreshDocument} />
               </div>
             ) : null}
             {historyLoading ? <p role="status">Loading history…</p> : null}
