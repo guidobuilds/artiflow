@@ -206,6 +206,30 @@ Bytes written for a snapshot that never got recorded are dropped, so storage nev
 revision points to. A snapshot that loses a race to another writer is reported as published when that
 writer's revision already covers the draft.
 
+## What happens when the connection drops
+
+A tab that loses its connection keeps its work. The scene and the artboard edits that are still waiting to
+be confirmed stay in the editor's memory for as long as the tab is open, so a view that unmounts and mounts
+again — going back to the library and returning, or a refetch that replaces the response — continues from
+the same draft instead of starting over. Nothing is written to disk: reloading or closing the tab ends it,
+which is why the browser asks before leaving while any of it is unconfirmed.
+
+A read that fails with a network error or a 503 leaves the editor open with its changes and offers
+**Retry**; the top bar names both channels, the scene and the artboard edits. Reconnecting to the same base
+resumes what was pending: a save that never got an answer is sent again with the same `requestId` and the
+same body, so the server answers from the stored operation, and an artboard edit asks for the receipt of its
+`opId` before any later edit is sent. Neither path adopts a head it did not write.
+
+When the server has moved ahead, the editor adopts the newer scene by itself only while both channels are
+clean. If there is local work, saving pauses and the top bar offers **Keep in this tab**, which leaves the
+local draft on screen without writing it, or **Load from server**, which confirms first and replaces the
+canvas. Loading is the only path that discards, and it discards only after a valid read: a read that fails
+keeps the local scene and the pending artboard edits, and the queue is emptied only once the server version
+has arrived. A permission that was revoked is reported as read-only, not as a connection problem, so a
+retry never turns a refusal into a lost edit. There is no private copy of the draft, no merge and no forced
+overwrite: the newer head is either adopted while nothing local is pending or left for the person to decide.
+The publication state stays its own channel, so a publish that failed never blocks a reconnect.
+
 ## What the editor document calls an artboard
 
 The editor reads and sends back the same scene the API and MCP read: an artboard frame carries its own
