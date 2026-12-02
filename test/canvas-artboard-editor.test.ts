@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
 import type { SceneFrame } from "@artiflow/domain/scene";
+import { STARTER_DESIGN_SYSTEM } from "@artiflow/domain/design-system";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
 import { artboardPreviewKeyOf, loadArtboardPreview } from "../apps/dashboard/src/canvas/artboard-preview.ts";
@@ -25,6 +26,13 @@ const json = (body: unknown, status = 200): Response =>
 const HOME_HTML = '<!doctype html><html><body><h1 id="hero">Home</h1></body></html>';
 const NEXT_HTML = '<!doctype html><html><body><h1 id="hero">Home, second take</h1></body></html>';
 const HOME_DIGEST = sceneArtboardDigest(HOME_HTML);
+
+const DESIGN_SYSTEM_WITH_OTHER_PRIMARY = {
+  ...STARTER_DESIGN_SYSTEM,
+  tokens: STARTER_DESIGN_SYSTEM.tokens.map((token) =>
+    token.id === "primary" ? { ...token, value: "#0f766e" } : token,
+  ),
+};
 
 const artboard = (html: string = HOME_HTML): SceneFrame =>
   ({
@@ -62,31 +70,47 @@ const cardSource = (): string => {
   return text.slice(start);
 };
 
-test("a save that keeps the frame identity still invalidates the preview", () => {
-  const before = artboardPreviewKeyOf(DESIGN, artboard(), 4);
-  assert.notEqual(artboardPreviewKeyOf(DESIGN, artboard(), 5), before);
+test("a scene saved again keeps the key of an artboard whose content did not change", () => {
+  const before = artboardPreviewKeyOf(DESIGN, artboard(), STARTER_DESIGN_SYSTEM);
+  assert.equal(artboardPreviewKeyOf(DESIGN, artboard(), STARTER_DESIGN_SYSTEM), before);
+  assert.equal(
+    artboardPreviewKeyOf(DESIGN, { ...artboard(), x: 240, y: 180 }, STARTER_DESIGN_SYSTEM),
+    before,
+    "moving the artboard is not a change of its content",
+  );
 });
 
-test("the preview rebuilds when the HTML or the styles of the artboard change", () => {
-  const before = artboardPreviewKeyOf(DESIGN, artboard(), 4);
-  assert.notEqual(artboardPreviewKeyOf(DESIGN, artboard(NEXT_HTML), 4), before);
-  assert.notEqual(artboardPreviewKeyOf(DESIGN, restyled(), 4), before);
+test("the preview rebuilds when the HTML, the overrides or the shared design system change", () => {
+  const before = artboardPreviewKeyOf(DESIGN, artboard(), STARTER_DESIGN_SYSTEM);
+  assert.notEqual(artboardPreviewKeyOf(DESIGN, artboard(NEXT_HTML), STARTER_DESIGN_SYSTEM), before);
+  assert.notEqual(artboardPreviewKeyOf(DESIGN, restyled(), STARTER_DESIGN_SYSTEM), before);
+  assert.notEqual(artboardPreviewKeyOf(DESIGN, artboard(), DESIGN_SYSTEM_WITH_OTHER_PRIMARY), before);
 });
 
 test("the preview follows the content digest the editor document names, not the revision slot", () => {
   const first = { ...artboard(), htmlDigest: "a".repeat(64) } as SceneFrame;
   const second = { ...artboard(), htmlDigest: "b".repeat(64) } as SceneFrame;
-  assert.notEqual(artboardPreviewKeyOf(DESIGN, first, 4), artboardPreviewKeyOf(DESIGN, second, 4));
+  assert.notEqual(artboardPreviewKeyOf(DESIGN, first), artboardPreviewKeyOf(DESIGN, second));
   assert.notEqual(
-    artboardPreviewKeyOf(DESIGN, first, 4),
-    artboardPreviewKeyOf(DESIGN, artboard(), 4),
+    artboardPreviewKeyOf(DESIGN, first),
+    artboardPreviewKeyOf(DESIGN, artboard()),
     "an editor document that names a digest is a different artboard than one that only names a revision",
   );
 });
 
 test("a frame of nodes has no artboard preview", () => {
   const nodes: SceneFrame = { id: "frame-2", name: "Notes", x: 0, y: 0, w: 390, h: 640, nodes: [] };
-  assert.equal(artboardPreviewKeyOf(DESIGN, nodes, 1), null);
+  assert.equal(artboardPreviewKeyOf(DESIGN, nodes), null);
+});
+
+test("the card asks the cache for its applied content key and never for a sequence", () => {
+  const card = cardSource();
+  assert.match(card, /artboardPreviews\.request\(appliedKey, designId, frame\.id\)/);
+  assert.match(card, /previewScheduleOf\(appliedKey, incomingKey, held\)/);
+  assert.doesNotMatch(card, /\bseq\b/, "the preview never sees the scene sequence");
+  const stage = source("../apps/dashboard/src/canvas/stage/CanvasStage.tsx");
+  assert.match(stage, /system=\{scene\.system\}/);
+  assert.doesNotMatch(stage, /seq=\{state\.seq\}/);
 });
 
 test("the preview is the sealed page of the pick endpoint", async () => {
