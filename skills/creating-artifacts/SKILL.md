@@ -305,6 +305,56 @@ batch of independent ops); always pass `expect` on replaces and deletes; after a
 `concurrent_edit` refusal, re-read the document — never retry with a stale
 revision id.
 
+## Documents v2 — stable blocks, pendings, proposals, tabs and export
+
+A document is also a sequence of **blocks**, and the block tools edit one block by
+its stable id instead of by a line range:
+
+- **Create a skeleton.** `document_create` takes `outline: [{ "intent": "..." }]`
+  instead of `text` (the two are exclusive) and writes a `# <title>` heading plus
+  one `> [!pending] <intent>` block per entry. Those blocks report `kind: "pending"`
+  with their `intent`, and `pending` in the reply repeats them with the stable id
+  each one already has. Replace that id once and the block stops being pending: the
+  batch answers a `pending_ended` notice naming it.
+- **The block index.** `document_outline` returns one entry per block with `id`,
+  `hash`, `rev`, `kind`, `line` and `endLine` — plus `level` on a heading and
+  `intent` on a pending one — and never the text. That `id` is what
+  `document_apply`, `document_read` (`blockIds`) and `document_query` take, and it
+  survives an edit to another block. `document_diff` reports its own computed ids
+  for each sequence, so never feed a diff id back to a block tool.
+- **Operate on blocks.** `document_apply` accepts `replace_block` (`blockId`,
+  `markdown`), `insert_blocks` (exactly one of `beforeBlockId`/`afterBlockId`,
+  `markdown`), `delete_block` and `move_block`. Guard any of them with `ifHash`
+  and/or `ifRev`: a guard that no longer matches refuses the **whole** batch with
+  `stale_block` — plus `opIndex`, `blockId`, `currentHash` and `currentRev` — and
+  writes nothing. A `blockId` that names no live block refuses with `unknown_block`
+  and up to three `nearest` blocks to pick from. In exchange, a batch whose
+  operations all carry `ifHash` applies even when `baseSeq` advanced, so two agents
+  editing different blocks of one document never collide.
+- **Propose instead of writing.** `document_suggest` stores an ordered list of
+  block operations, each with a non-empty `ifHash`, and never touches the text or
+  the sequence: it answers `suggestionId`, `status: "open"`, `asOf` and the guarded
+  `members`. `document_suggestions` lists them by `status`; `document_read` with
+  `blockIds` and `includeSuggestions: true` renders an open proposal as
+  `<ins s="<suggestionId>">` around the proposed text and `<del s="...">` around the
+  current one; `document_decide` accepts, rejects or withdraws one. Accepting
+  applies the operations through the same guards, so a block that changed since the
+  proposal refuses with `stale_block` and leaves both the draft and the suggestion
+  untouched. Never accept a suggestion without the person's explicit OK.
+- **Tabs.** `document_tabs` lists the tabs a document holds (`tabId`, `name`,
+  `position`, `publishedSeq`, `currentRevisionId`); `document_tab_create`,
+  `document_tab_rename`, `document_tab_reorder` and `document_tab_delete` manage
+  them. Every document tool takes an optional `tabId` and addresses `main` when it
+  is omitted. `main` is created with the document and never deleted
+  (`main_tab_is_fixed`), and no document loses its last tab (`last_tab_is_fixed`).
+  Each tab carries its own draft, sequence and published revision, so `seq`,
+  `baseSeq` and block ids only mean something together with the `tabId` that
+  produced them.
+- **Export.** `document_export` renders the current draft as `markdown`, `text`,
+  `html`, `docx` or `pdf` and returns the file name, mime type, byte count, `sha256`
+  and the base64 bytes, so a host writes the file without a second read. Every
+  format omits the unresolved pending skeleton blocks.
+
 ## Comments — read and write on markdown documents
 
 People comment on documents from the dashboard; agents can too (owner

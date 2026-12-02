@@ -91,6 +91,20 @@ export async function listComments(db: Query, artifactId: string, includeAuthors
   return query;
 }
 
+export async function anchoredComments(db: Query, artifactId: string) {
+  return db
+    .select({ id: artifactComments.id, anchor: artifactComments.anchor })
+    .from(artifactComments)
+    .where(and(eq(artifactComments.artifactId, artifactId), isNotNull(artifactComments.anchor)));
+}
+
+export async function setCommentAnchor(db: Query, commentId: string, anchor: AnyCommentAnchor) {
+  await db
+    .update(artifactComments)
+    .set({ anchor, updatedAt: sql`now()` })
+    .where(eq(artifactComments.id, commentId));
+}
+
 export async function setCommentResolved(db: Query, commentId: string, resolved: boolean, resolvedBy?: string) {
   await db
     .update(artifactComments)

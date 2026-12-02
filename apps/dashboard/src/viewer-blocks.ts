@@ -25,6 +25,14 @@ const AUTHOR_LABELS: Record<string, string> = { person: "Person", agent: "Agent"
 
 export const suggestionAuthorLabel = (authorKind: string): string => AUTHOR_LABELS[authorKind] ?? authorKind;
 
+export function canWithdrawSuggestion(
+  suggestion: Pick<Suggestion, "status" | "authorId">,
+  userId: string | null,
+): boolean {
+  if (userId === null || userId === "") return false;
+  return suggestion.status === "open" && suggestion.authorId === userId;
+}
+
 export const suggestionDay = (createdAt: string): string =>
   /^\d{4}-\d{2}-\d{2}/.test(createdAt) ? createdAt.slice(0, 10) : "date unknown";
 
