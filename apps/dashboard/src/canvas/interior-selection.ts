@@ -172,7 +172,10 @@ export type InteriorBridgeChannel = {
   readonly insert: (requestId: string, request: InteriorInsertRequest) => void;
   readonly structure: (requestId: string, op: InteriorStructureOp, nodeId: string) => void;
   readonly move: (requestId: string, request: InteriorMoveRequest) => void;
-  readonly editText: (requestId: string, command: { readonly on: boolean; readonly id: string }) => void;
+  readonly editText: (
+    requestId: string,
+    command: { readonly on: boolean; readonly id: string; readonly x?: number; readonly y?: number },
+  ) => void;
   readonly format: (requestId: string, format: InteriorTextFormat) => void;
   readonly focus: () => void;
 };

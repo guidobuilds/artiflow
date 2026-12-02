@@ -5,7 +5,7 @@ import { ArtiflowAuth, authorizationUrl, registrationBody, type SavedAuth } from
 
 const base = "https://artifacts.example";
 const resource = `${base}/api/v1`;
-const scope = "artifacts:read artifacts:write offline_access";
+const scope = "artifacts:read artifacts:write comments:write offline_access";
 const sdkKey = `sdk-auth:${createHash("sha256").update(base).digest("base64url")}`;
 const legacyKey = `token:${createHash("sha256").update(base).digest("hex")}`;
 
@@ -353,5 +353,84 @@ test("DCR, browser consent, state and PKCE exchange persist under the SDK key", 
   await auth.api((api) => api.probe());
   await auth.api((api) => api.probe());
   assert.equal(registrations, 1);
-  assert.deepEqual(store.writes, [{ key: sdkKey, value: saved("access", "refresh") }]);
+  assert.deepEqual(store.writes, [{ key: sdkKey, value: { ...saved("access", "refresh"), scope } }]);
+});
+
+const commentScope = "comments:write";
+
+const withScope = (access: string, granted: string): SavedAuth => ({
+  client: { client_id: "client" },
+  tokens: { access_token: access },
+  scope: granted,
+});
+
+test("a stored grant without comments:write is reauthorized explicitly instead of escalating its token", async () => {
+  const store = storage({ [sdkKey]: withScope("old", "artifacts:read artifacts:write offline_access") });
+  const seen: string[] = [];
+  let consents = 0;
+  const auth = new ArtiflowAuth(
+    base,
+    store,
+    async (url, init) => {
+      const authorization = new Headers(init?.headers).get("authorization") ?? "";
+      seen.push(authorization);
+      if (authorization === "Bearer old") assert.fail("an old token must not be used for a scope it never granted");
+      if (url === `${base}/api/v1/artifacts/a/scene/system`) return Response.json({ tokens: [] });
+      return new Response(null, { status: 401 });
+    },
+    fail("the injected consent flow replaces the browser"),
+    async () => {
+      consents++;
+      return withScope("consented", scope);
+    },
+  );
+  assert.deepEqual(await auth.api((api) => api.sceneSystem({ artifactId: "a" }), undefined, commentScope), {
+    tokens: [],
+  });
+  assert.equal(consents, 1);
+  assert.deepEqual(seen, ["Bearer consented"]);
+  assert.equal(store.writes.at(-1)?.value.scope, scope);
+});
+
+test("a stored grant that already carries comments:write stays silent and opens no consent", async () => {
+  const store = storage({ [sdkKey]: withScope("current", scope) });
+  const auth = new ArtiflowAuth(
+    base,
+    store,
+    async (url) => {
+      if (url === `${base}/api/v1/artifacts/a/scene/system`) return Response.json({ tokens: [] });
+      return new Response(null, { status: 401 });
+    },
+    fail("consent must not be opened for a scope that is already granted"),
+  );
+  assert.deepEqual(await auth.api((api) => api.sceneSystem({ artifactId: "a" }), undefined, commentScope), {
+    tokens: [],
+  });
+  assert.deepEqual(store.writes, []);
+});
+
+test("a connection stored before scopes were recorded is reauthorized once, never silently escalated", async () => {
+  const store = storage({ [sdkKey]: saved("legacy") });
+  const seen: string[] = [];
+  let consents = 0;
+  const auth = new ArtiflowAuth(
+    base,
+    store,
+    async (url, init) => {
+      seen.push(new Headers(init?.headers).get("authorization") ?? "");
+      if (url === `${base}/api/v1/artifacts/a/scene/system`) return Response.json({ tokens: [] });
+      return new Response(null, { status: 401 });
+    },
+    fail("the injected consent flow replaces the browser"),
+    async () => {
+      consents++;
+      return withScope("consented", scope);
+    },
+  );
+  const operation = (api: Parameters<Parameters<ArtiflowAuth["api"]>[0]>[0]) =>
+    api.sceneSystem({ artifactId: "a" }) as Promise<unknown>;
+  await auth.api(operation, undefined, commentScope);
+  await auth.api(operation, undefined, commentScope);
+  assert.equal(consents, 1, "one explicit reauthorization, then the granted scope is reused");
+  assert.deepEqual(seen, ["Bearer consented", "Bearer consented"]);
 });

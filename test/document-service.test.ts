@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 
+import { DOCUMENT_FORMAT_VERSION } from "@artiflow/domain/document-operations";
 import { SCENE_FORMAT_VERSION, canonicalScene, sceneBlockIndex, sceneBytes, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import {
@@ -26,6 +28,7 @@ const NOW = new Date("2026-11-21T12:00:00.000Z");
 const PUBLISHED = "# Published\n\nbody";
 const CANVAS_SCENE: Scene = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: "f1",
@@ -199,7 +202,12 @@ function fakeStore(
     drafts,
     operations,
     revisions,
-    seedSnapshot: (storage: Storage & { objects: Map<string, Uint8Array> }, text: string, createdAt = NOW): void => {
+    seedSnapshot: (
+      storage: Storage & { objects: Map<string, Uint8Array> },
+      text: string,
+      createdAt = NOW,
+      formatVersion = DOCUMENT_FORMAT_VERSION,
+    ): void => {
       const artifactId = seed.artifactId;
       const bytes = new TextEncoder().encode(text);
       const storageKey = `artifacts/revision-${revisions.length + 1}`;
@@ -214,7 +222,7 @@ function fakeStore(
         id,
         revision: revisions.length + 1,
         artifactId,
-        formatVersion: 1,
+        formatVersion,
         seqFrom: 0,
         seqTo: artifact.publishedSeq,
         sizeBytes: bytes.length,
@@ -915,7 +923,7 @@ const canvasSceneOf = (store: ReturnType<typeof fakeStore>, artifactId = "c1"): 
 test("a canvas draft opens from the published scene snapshot at the published sequence", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE));
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
   const opened = await openDraft({ store: seeded.store, storage, artifactId: "c1" });
   assert.equal(opened.ok, true);
   if (!opened.ok) return;
@@ -977,7 +985,7 @@ test("a canvas draft with no snapshot starts from an empty scene", async () => {
 test("one canvas batch appends one operation row and returns the touched boxes and violations", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE));
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
   const ops = [
     { op: "add_node", frameId: "f1", node: { id: "n2", type: "rect", x: 5, y: 6, w: 7, h: 8, fill: "#0af" } },
   ] as const;
@@ -1014,7 +1022,7 @@ test("one canvas batch appends one operation row and returns the touched boxes a
 test("a stale canvas base refuses with the current sequence and appends no row", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE));
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
   const base = {
     store: seeded.store,
     storage,
@@ -1049,7 +1057,7 @@ test("a stale canvas base refuses with the current sequence and appends no row",
 test("a canvas idempotency replay applies once and appends one row", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE));
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
   const input = {
     store: seeded.store,
     storage,
@@ -1086,7 +1094,7 @@ test("a canvas idempotency replay applies once and appends one row", async () =>
 test("a rejected canvas batch names the failing index and leaves the scene byte-identical", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE));
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
   const opened = await openDraft({ store: seeded.store, storage, artifactId: "c1" });
   assert.equal(opened.ok, true);
   const before = canonicalScene(canvasSceneOf(seeded));
@@ -1121,7 +1129,7 @@ test("a rejected canvas batch names the failing index and leaves the scene byte-
 test("publishing a canvas writes the canonical scene bytes with the scene index as the block index", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE));
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
   const applied = await applyOperations({
     store: seeded.store,
     storage,
@@ -1223,7 +1231,7 @@ test("restoring a canvas applies one replace_scene and publishes the pinned scen
 test("a canvas restore refuses a text restore instead of writing a text draft", async () => {
   const seeded = fakeStore({ artifactId: "c1", kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE));
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
   const refusedRestore = await restoreDocument({
     store: seeded.store,
     storage,
@@ -1247,7 +1255,7 @@ test("a canvas restore refuses a text restore instead of writing a text draft", 
 test("a canvas restore refuses an unpublished draft and leaves its scene alone", async () => {
   const seeded = fakeStore({ artifactId: "c1", kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE));
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
   const edited = await applyOperations({
     store: seeded.store,
     storage,

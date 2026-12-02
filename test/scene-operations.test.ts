@@ -10,6 +10,7 @@ import {
   type SceneNode,
 } from "@artiflow/domain/scene";
 import { applySceneOperations, diffSceneOperations, type SceneOperation } from "@artiflow/domain/scene-operations";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 const accepted = (input: unknown): Scene => {
   const result = validateScene(input);
@@ -20,9 +21,11 @@ const accepted = (input: unknown): Scene => {
 
 const base = (): Record<string, unknown> => ({
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: "f1",
+      page: FIXTURE_PAGE.id,
       name: "Home",
       x: 100,
       y: 50,
@@ -35,6 +38,7 @@ const base = (): Record<string, unknown> => ({
     },
     {
       id: "f2",
+      page: FIXTURE_PAGE.id,
       name: "Settings",
       x: 400,
       y: 20,
@@ -189,6 +193,7 @@ test("remove_frame drops the frame and its nodes", () => {
 test("replace_scene is the escape hatch and reports the boxes of the whole new scene", () => {
   const replacement = accepted({
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [
       {
         id: "z",
@@ -405,6 +410,7 @@ test("a pure reordering diffs to one reorder operation, not a whole scene", () =
   const frame = before.frames[0]!;
   const after = accepted({
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [{ ...frame, nodes: [frame.nodes[1], frame.nodes[0]] }, before.frames[1]],
   });
   const operations = diffSceneOperations(before, after);
@@ -422,6 +428,7 @@ test("a frame reordering the operations cannot express still falls back whole", 
   const before = accepted(base());
   const after = accepted({
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [before.frames[1], before.frames[0]],
   });
   assert.deepEqual(
@@ -436,6 +443,7 @@ test("a reorder mixed with a removal, an add and a move replays exactly", () => 
   const frame = before.frames[0]!;
   const after = accepted({
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [
       {
         ...frame,
@@ -472,7 +480,7 @@ test("every ordering of a frame's nodes diffs to reorders that replay exactly", 
       { id: "c", type: "rect", x: 70, y: 10, w: 20, h: 20, fill: "#0af" },
     ],
   };
-  const before = accepted({ formatVersion: SCENE_FORMAT_VERSION, frames: [frame] });
+  const before = accepted({ formatVersion: SCENE_FORMAT_VERSION, pages: [FIXTURE_PAGE], frames: [frame] });
   const orders = [
     ["a", "b", "c"],
     ["a", "c", "b"],
@@ -483,7 +491,11 @@ test("every ordering of a frame's nodes diffs to reorders that replay exactly", 
   ];
   for (const order of orders) {
     const nodes = order.map((id) => frame.nodes.find((node) => node.id === id)!);
-    const after = accepted({ formatVersion: SCENE_FORMAT_VERSION, frames: [{ ...frame, nodes }] });
+    const after = accepted({
+      formatVersion: SCENE_FORMAT_VERSION,
+      pages: [FIXTURE_PAGE],
+      frames: [{ ...frame, nodes }],
+    });
     const operations = diffSceneOperations(before, after);
     const label = order.join();
     if (label === "a,b,c") {
@@ -502,7 +514,11 @@ test("every ordering of a frame's nodes diffs to reorders that replay exactly", 
 });
 
 test("a scene that does not validate refuses the batch before any operation runs", () => {
-  const broken = { formatVersion: SCENE_FORMAT_VERSION, frames: base().frames } as unknown as Scene;
+  const broken = {
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
+    frames: base().frames,
+  } as unknown as Scene;
   (broken.frames[0] as unknown as { nodes: unknown[] }).nodes.push({
     id: "n1",
     type: "rect",
@@ -803,6 +819,7 @@ test("a scene with only frame changes still diffs exactly as before loose nodes"
     frames: [
       {
         id: "f1",
+        page: FIXTURE_PAGE.id,
         name: "Renamed",
         x: 100,
         y: 50,

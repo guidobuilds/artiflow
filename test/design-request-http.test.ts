@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { Hono } from "hono";
 
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
@@ -14,14 +16,15 @@ const DESIGN_ID = "11111111-1111-4111-8111-111111111111";
 const SOURCE_ID = "22222222-2222-4222-8222-222222222222";
 const VIEWER = "44444444-4444-4444-8444-444444444444";
 const DESIGN_REVISION = "55555555-5555-4555-8555-555555555555";
-const SOURCE_REVISION = "33333333-3333-4333-8333-333333333333";
-const OTHER_REVISION = "66666666-6666-4666-8666-666666666666";
-const OLD_REVISION = "77777777-7777-4777-8777-777777777777";
+const HTML_A = '<!doctype html><html><body><button data-testid="cta">Start free</button></body></html>';
+const HTML_B = "<!doctype html><html><body><p>Other proposal</p></body></html>";
+const DIGEST_A = sceneArtboardDigest(HTML_A);
+const STALE_DIGEST = sceneArtboardDigest("<!doctype html><html><body><p>Stale</p></body></html>");
 
 const ARTBOARD_ANCHOR = {
   kind: "artboard-point",
   boardId: "frame-a",
-  revisionId: SOURCE_REVISION,
+  htmlDigest: DIGEST_A,
   selector: 'button[data-testid="cta"]',
   textHint: "Start free",
   x: 0.4,
@@ -29,8 +32,9 @@ const ARTBOARD_ANCHOR = {
   viewportWidth: 1280,
 };
 
-const SCENE: Scene = {
+const SCENE = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: "frame-a",
@@ -39,8 +43,9 @@ const SCENE: Scene = {
       y: 0,
       w: 400,
       h: 300,
-      nodes: [],
-      source: { artifactId: SOURCE_ID, revisionId: SOURCE_REVISION, mode: "fixed" },
+      html: HTML_A,
+      mode: "fixed",
+      page: FIXTURE_PAGE.id,
     },
     {
       id: "frame-b",
@@ -49,11 +54,12 @@ const SCENE: Scene = {
       y: 0,
       w: 400,
       h: 300,
-      nodes: [],
-      source: { artifactId: SOURCE_ID, revisionId: OTHER_REVISION, mode: "fixed" },
+      html: HTML_B,
+      mode: "fixed",
+      page: FIXTURE_PAGE.id,
     },
   ],
-};
+} as unknown as Scene;
 
 type Query = Promise<unknown> & {
   from: () => Query;
@@ -193,22 +199,23 @@ test("a reader who cannot comment cannot create a request", async () => {
   assert.deepEqual(outcome.inserted, []);
 });
 
-test("a commenter without source access cannot create a request that would reveal it", async () => {
+test("an artboard that lives in the scene anchors a request without any artifact row", async () => {
   const outcome = await post({ source: null });
-  assert.equal(outcome.status, 403);
-  assert.deepEqual(outcome.body, { error: "source_unavailable" });
-  assert.deepEqual(outcome.inserted, []);
-  assert.equal(outcome.reads, 0, "an unreadable source is never read");
+  assert.equal(outcome.status, 201, "the artboard html travels in the scene, not through a source artifact");
+  assert.deepEqual(outcome.inserted[0]?.anchor, ARTBOARD_ANCHOR);
+  assert.equal(outcome.reads, 0, "the request still never reads artifact bytes");
 });
 
-test("a source that is not an HTML page cannot be the target of an artboard request", async () => {
-  const outcome = await post({ source: { kind: "markdown" } });
-  assert.equal(outcome.status, 403);
+test("a request that names a retired source revision is refused by name", async () => {
+  const retired = { ...ARTBOARD_ANCHOR, htmlDigest: undefined, revisionId: "33333333-3333-4333-8333-333333333333" };
+  const outcome = await post({ anchor: retired });
+  assert.equal(outcome.status, 400);
+  assert.deepEqual(outcome.body, { error: "unknown_source" });
   assert.deepEqual(outcome.inserted, []);
 });
 
 test("a request pinned to another source revision needs a new target", async () => {
-  const outcome = await post({ anchor: { ...ARTBOARD_ANCHOR, revisionId: OLD_REVISION } });
+  const outcome = await post({ anchor: { ...ARTBOARD_ANCHOR, htmlDigest: STALE_DIGEST } });
   assert.equal(outcome.status, 400);
   assert.deepEqual(outcome.body, { error: "revision_mismatch" });
   assert.deepEqual(outcome.inserted, []);
@@ -315,39 +322,39 @@ test("the comments route lists the artboard anchor for a viewer who can read the
   assert.equal(listed.reads, 0, "listing an anchor never reads the source bytes");
 });
 
-test("the comments route redacts the source locator from a viewer who cannot read the source", async () => {
+test("the comments route lists the locator the artboard captured without reading any artifact", async () => {
   const listed = await listThreads(null);
   assert.equal(listed.status, 200, "a design reader still reads the thread");
-  assert.deepEqual(listed.body.comments[0]?.anchor, {
-    ...ARTBOARD_ANCHOR,
-    selector: "",
-    textHint: "(hidden)",
-  });
-  assert.equal(JSON.stringify(listed.body).includes("Start free"), false, "no artifact text leaves through the API");
-  assert.equal(JSON.stringify(listed.body).includes("data-testid"), false, "no selector leaves either");
+  assert.deepEqual(listed.body.comments[0]?.anchor, ARTBOARD_ANCHOR);
   assert.equal(listed.body.comments[0]?.body, "Please change the label", "the person's own words stay");
-  assert.equal(listed.reads, 0, "redaction decides on permission, not on source bytes");
+  assert.equal(listed.reads, 0, "the locator lives with the artboard, never in artifact bytes");
 });
 
-test("a source that is not an HTML page is treated as unreadable for the locator", async () => {
+test("an artifact row of another kind never gates the locator of an inline artboard", async () => {
   const listed = await listThreads("markdown");
-  assert.deepEqual(listed.body.comments[0]?.anchor, { ...ARTBOARD_ANCHOR, selector: "", textHint: "(hidden)" });
+  assert.deepEqual(listed.body.comments[0]?.anchor, ARTBOARD_ANCHOR);
+  assert.equal(listed.reads, 0, "no source row is consulted for an inline artboard");
 });
 
 const repinnedScene: Scene = {
   ...SCENE,
-  frames: [{ ...SCENE.frames[0]!, source: { ...SCENE.frames[0]!.source!, revisionId: OTHER_REVISION } }],
+  frames: [
+    {
+      ...(SCENE.frames[0] as unknown as { html: string }),
+      html: `${HTML_B}<!-- changed -->`,
+    } as unknown as Scene["frames"][number],
+  ],
 };
 
 const framelessScene: Scene = { ...SCENE, frames: [] };
 
-test("a repinned frame without source access redacts the locator on the comments API too", async () => {
+test("a repinned frame lists the locator it captured without any artifact row", async () => {
   const listed = await listThreads(null, repinnedScene);
-  assert.deepEqual(listed.body.comments[0]?.anchor, { ...ARTBOARD_ANCHOR, selector: "", textHint: "(hidden)" });
-  assert.equal(listed.reads, 0, "redaction never reads the source bytes");
+  assert.deepEqual(listed.body.comments[0]?.anchor, ARTBOARD_ANCHOR);
+  assert.equal(listed.reads, 0, "listing an anchor never reads the source bytes");
 });
 
-test("a repinned frame with source access lists the anchor raw", async () => {
+test("a repinned frame with a source row still lists the anchor raw", async () => {
   const listed = await listThreads("html", repinnedScene);
   assert.deepEqual(listed.body.comments[0]?.anchor, ARTBOARD_ANCHOR);
 });

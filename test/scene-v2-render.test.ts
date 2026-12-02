@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 
-import type { Scene, SceneV2 } from "@artiflow/domain/scene";
+import { validateScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { sceneViewHref } from "@artiflow/domain/scene-link";
 
 import { withDocumentPolicy } from "../apps/api/src/viewer/artifact.ts";
@@ -193,7 +193,7 @@ test("inline artboards resolve without any source lookup, even for an anonymous 
   assert.equal(ready !== undefined && ready.kind === "ready" ? ready.html : null, HTML_A);
 });
 
-test("the artboard identities follow the v2 html digest and the v1 revision", async () => {
+test("the artboard identities follow the v2 html digest and ignore the retired reference", async () => {
   const identities = artboardIdentitiesOf(inlineScene());
   assert.deepEqual(identities.a, { kind: "inline", mode: "fluid", htmlDigest: sha256(HTML_A) });
   assert.equal(identities.c, undefined);
@@ -212,12 +212,10 @@ test("the artboard identities follow the v2 html digest and the v1 revision", as
       },
     ],
   };
-  assert.deepEqual(artboardIdentitiesOf(legacy).a, {
-    kind: "source",
-    mode: "fixed",
-    artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
-    revisionId: "rev-1",
-  });
+  assert.equal(artboardIdentitiesOf(legacy).a, undefined, "a reference without html names no artboard");
+  const validated = validateScene(legacy);
+  assert.equal(validated.ok, false, "the retired shape is refused by the format");
+  assert.equal(validated.ok === false ? validated.reason : "", "unsupported_format_version");
 });
 
 const sha256 = (value: string): string => createHash("sha256").update(value, "utf8").digest("hex");

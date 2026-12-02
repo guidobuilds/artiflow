@@ -1,6 +1,6 @@
 ---
 name: creating-artifacts
-description: How to create, update and develop Artiflow artifacts in OpenCode. Load before writing any artifact content — it covers the artifact kinds (html pages, markdown documents, canvases and decks), the viewer's sandbox and CSP, choosing artiflow_write or artiflow_write_file, markdown line editing with artiflow_get_markdown and artiflow_edit_lines, scene reads and batch apply with artiflow_scene_outline, artiflow_scene_read and artiflow_scene_apply, read-only comments, revision updates, limits and typed errors.
+description: How to create, update and develop Artiflow artifacts in OpenCode. Load before writing any artifact content — it covers the artifact kinds (html pages, markdown documents, canvases and decks), the viewer's sandbox and CSP, choosing artiflow_write or artiflow_write_file, markdown line editing with artiflow_get_markdown and artiflow_edit_lines, scene reads, the design system and batch apply with artiflow_scene_outline, artiflow_scene_system, artiflow_scene_read and artiflow_scene_apply, comment threads you can add to, reply to and resolve, link resolution with artiflow_resolve_link, revision updates, limits and typed errors.
 ---
 
 # Creating Artiflow artifacts in OpenCode
@@ -21,9 +21,12 @@ An Artiflow artifact's kind is chosen when the artifact is created
 Content enters the instance through the plugin's native tools: `artiflow_write`
 and `artiflow_write_file` write, `artiflow_get` and `artiflow_get_markdown`
 read, `artiflow_edit_lines` patches a document, `artiflow_scene_outline`,
-`artiflow_scene_read` and `artiflow_scene_apply` read a scene and apply batches
-of scene operations, `artiflow_list_comments` reads comment threads, and
-`artiflow_viewer_url` returns a link a person can open.
+`artiflow_scene_system`, `artiflow_scene_read` and `artiflow_scene_apply` read a
+scene, its shared design system and apply batches of scene operations,
+`artiflow_list_comments`, `artiflow_add_comment`, `artiflow_reply_comment`,
+`artiflow_resolve_comment` and `artiflow_unresolve_comment` work a comment
+thread, `artiflow_resolve_link` turns a pasted viewer link back into a
+reference, and `artiflow_viewer_url` returns a link a person can open.
 Every tool calls the instance's `/api/v1` API with the OAuth the plugin already
 holds, so nothing has to be connected or configured first. This skill is the
 creation procedure: how to author for the viewer's sandbox (HTML) or as a
@@ -252,15 +255,54 @@ batch of independent ops); always pass `expect` on replaces and deletes; after a
 `concurrent_edit` refusal, re-read the document — never retry with a stale
 revision id.
 
-## Comments are read-only here
+## Comments
 
-People comment on documents from the dashboard; **`artiflow_list_comments`** is
-the only comment tool the plugin has, and it is read-only: the thread tree with
-roots, nested replies, each root's `anchor` (1-indexed source line/col range),
-`quotedText`, `body` and `resolvedAt`. It creates no revision. Results reflect
-the latest document state, so anchors and quotes can be stale after edits —
-treat ambiguity as uncertainty, do not guess. The plugin cannot add, reply to or
-resolve comments: point the user at the dashboard and never claim you wrote one.
+`artiflow_list_comments` reads an owned artifact's threads: the tree with roots,
+ordered nested replies, each root's `anchor`, `quotedText`, `body` and
+`resolvedAt`. It creates no revision. Results reflect the latest state, so a
+quote can be stale after edits — treat ambiguity as uncertainty, do not guess.
+
+Writing works on those same threads:
+
+- `artiflow_add_comment` takes `{ artifactId, anchor, body }`. A markdown text
+  anchor is `{ kind: "text-range", startLine, startCol, endLine, endCol,
+quotedText }`, 1-indexed UTF-16 columns and end-exclusive, with `quotedText`
+  equal to exactly that slice of the CURRENT source: read the lines first. A
+  stale quote refuses with `anchor_mismatch`, and the plugin never reanchors for
+  you. Canvas and HTML artifacts take their own anchor kinds (`board-point`,
+  `element`, `page-point`, `artboard-point`), passed through to the instance.
+- `artiflow_reply_comment` answers a root; replying to a reply refuses with
+  `nested_reply`.
+- `artiflow_resolve_comment` and `artiflow_unresolve_comment` set or clear a
+  root's resolution; a reply id refuses with `root_required`.
+
+The plugin reads the current pointer before posting it as `expectedRevisionId`,
+so a concurrent edit refuses with `revision_conflict` and the fresh
+`currentRevisionId`: re-read, then retry once. Comment writes need the
+`comments:write` scope; a connection that never granted it asks the person to
+reauthorize instead of reusing an older token.
+
+## Reading the design system
+
+Before inventing a colour, a size or a spacing value, read the Design's shared
+system with `artiflow_scene_system`: the colour, font-size and spacing tokens
+with the values they resolve to, the CSS variables the sealed bridge declares in
+every artboard, and each named component with the artboards that apply it, so a
+change to the common definition can be judged before it is made. `set_system` and
+`apply_component` through `artiflow_scene_apply` write that system; this tool
+reads it, creates no revision and does not move the draft's sequence. A Design
+with no system answers empty lists and an empty `css` string.
+
+## Resolving a pasted link
+
+When a person pastes a viewer link, `artiflow_resolve_link` turns it back into a
+reference: the `artifactId`, the revision it pins, and the artboard and page it
+names, with their names. A link whose artboard, page or revision no longer exists
+answers with `missing` (`artboard` or `page`) and opens nothing in its place; a
+link that is not an `/artifact/<id>` path refuses with `invalid_link` and its
+reason. It only reads. Follow it with `artiflow_get` for the bytes,
+`artiflow_scene_outline` for what a Design holds and `artiflow_scene_read` for one
+frame.
 
 ## Updating an existing artifact
 
