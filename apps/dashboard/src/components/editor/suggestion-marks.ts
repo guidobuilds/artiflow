@@ -16,7 +16,6 @@ export const SUGGESTION_META = "af-suggestions";
 
 export const suggestionMarksKey = new PluginKey<DecorationSet>("suggestionMarks");
 
-/** The widget constructor ProseMirror accepts, so the DOM stays outside this module. */
 export type SuggestionWidget = Extract<Parameters<typeof Decoration.widget>[1], (...args: never[]) => unknown>;
 
 export type SuggestionWidgetRenderer = (overlay: SuggestionOverlay, proposed: string) => SuggestionWidget;

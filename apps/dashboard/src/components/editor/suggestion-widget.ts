@@ -1,7 +1,6 @@
 import type { SuggestionOverlay } from "../../viewer-suggestions.ts";
 import type { SuggestionWidget, SuggestionWidgetRenderer } from "./suggestion-marks.ts";
 
-/** Paints one proposal as a read-only block under or over the draft text it targets. */
 export const suggestionWidget: SuggestionWidgetRenderer = (
   overlay: SuggestionOverlay,
   proposed: string,
