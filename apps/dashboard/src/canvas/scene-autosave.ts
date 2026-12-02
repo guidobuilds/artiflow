@@ -111,10 +111,6 @@ export class SceneAutosave {
     this.held = true;
     clearTimeout(this.timer);
   }
-  release() {
-    this.held = false;
-    this.schedule();
-  }
   private async runFlush(force = false) {
     if (this.pending !== null) await this.pending;
     if (this.disposed || this.held) return;
@@ -159,6 +155,26 @@ export class SceneAutosave {
     });
     this.committed();
     this.schedule();
+  }
+  reattach(changed: (state: SceneSaveState) => void, committed: () => void) {
+    this.changed = changed;
+    this.committed = committed;
+    this.changed(this.state);
+    if (this.state.dirty || this.state.status === "error") this.schedule();
+  }
+  park() {
+    clearTimeout(this.timer);
+    this.changed = () => {};
+    this.committed = () => {};
+  }
+  release() {
+    this.held = false;
+    this.schedule();
+  }
+  withdraw(code: string) {
+    clearTimeout(this.timer);
+    this.held = true;
+    this.publish({ status: "readonly", code });
   }
   retry() {
     if (this.state.status !== "error") return;
