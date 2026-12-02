@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
@@ -34,6 +34,9 @@ import { InteractBanner } from "./stage/InteractBanner.tsx";
 import { UtilityDock, type CanvasUtility } from "./chrome/UtilityDock.tsx";
 import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
+import { retainedWriter } from "./canvas-retention.ts";
+import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
+import { resolveReconnect } from "./scene-reconnect-coordinator.ts";
 import {
   getScene,
   layerRows,
@@ -44,28 +47,56 @@ import {
   type SceneDraft,
 } from "./scene-api.ts";
 
+type RemoteDecision =
+  | { readonly kind: "offline"; readonly code: string }
+  | { readonly kind: "decide"; readonly draft: SceneDraft }
+  | { readonly kind: "paused" }
+  | { readonly kind: "readonly"; readonly code: string };
+
 export default function CanvasEditorPage({ artifactId }: { artifactId: string }) {
-  const scene = useQuery({ queryKey: queryKeys.artifact.scene(artifactId), queryFn: () => getScene(artifactId) });
-  const draft = scene.data?.ok ? scene.data.value : null;
+  const scene = useQuery({
+    queryKey: queryKeys.artifact.scene(artifactId),
+    queryFn: () => getScene(artifactId),
+    refetchOnReconnect: true,
+    refetchOnWindowFocus: true,
+  });
+  const [opened, setOpened] = useState<SceneDraft | null>(() => retainedDraftOf(artifactId));
+  useEffect(() => {
+    if (opened !== null || scene.data?.ok !== true) return;
+    setOpened(scene.data.value);
+  }, [opened, scene.data]);
+  const answer = useMemo<SceneRefetchAnswer>(() => {
+    if (scene.data === undefined) return { kind: "pending" };
+    return scene.data.ok ? { kind: "scene", draft: scene.data.value } : { kind: "failed", code: scene.data.code };
+  }, [scene.data]);
+  const retryRemote = useCallback(() => {
+    void scene.refetch();
+  }, [scene]);
+  const failed = scene.data !== undefined && !scene.data.ok ? scene.data : null;
   const error =
-    scene.data && !scene.data.ok
-      ? scene.data.code === "wrong_kind"
+    failed === null
+      ? ""
+      : failed.code === "wrong_kind"
         ? "This artifact is not a canvas, so it has no canvas editor."
-        : scene.data.code === "forbidden"
+        : failed.code === "forbidden"
           ? "Read-only: this canvas is not available for editing."
-          : "Could not load this canvas."
-      : "";
+          : "Could not load this canvas.";
   return (
     <TooltipProvider>
       <div className="min-w-0 flex-1">
-        {draft ? (
-          <CanvasEditor key={artifactId} initial={draft} />
+        {opened !== null ? (
+          <CanvasEditor key={artifactId} initial={opened} answer={answer} retryRemote={retryRemote} />
         ) : (
-          <section className="p-7" aria-busy={!error}>
+          <section className="p-7" aria-busy={failed === null}>
             <TextLink href="/library">Back to library</TextLink>
             <p role={error ? "alert" : "status"} className="mt-6">
               {error || "Loading canvas…"}
             </p>
+            {error ? (
+              <button type="button" className="canvas-topbar-share" onClick={retryRemote}>
+                Retry
+              </button>
+            ) : null}
             {error ? <TextLink href={`/artifact/${encodeURIComponent(artifactId)}`}>Open viewer</TextLink> : null}
           </section>
         )}
@@ -74,7 +105,27 @@ export default function CanvasEditorPage({ artifactId }: { artifactId: string })
   );
 }
 
-function CanvasEditor({ initial }: { initial: SceneDraft }) {
+const retainedDraftOf = (artifactId: string): SceneDraft | null => {
+  const writer = retainedWriter(artifactId);
+  if (writer === null) return null;
+  return {
+    artifactId,
+    seq: writer.state.seq,
+    publishedSeq: writer.state.publishedSeq,
+    revisionId: writer.state.revisionId,
+    scene: writer.state.scene,
+  };
+};
+
+function CanvasEditor({
+  initial,
+  answer,
+  retryRemote,
+}: {
+  initial: SceneDraft;
+  answer: SceneRefetchAnswer;
+  retryRemote: () => void;
+}) {
   const { session, state } = useSceneSession({ initial });
   const [selected, setSelected] = useState<string[]>([]);
   const [marquee, setMarquee] = useState<SelectionBox | null>(null);
@@ -295,24 +346,65 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     interior,
   });
   const { marqueeStart, marqueeDragged } = gestures;
+  const [remote, setRemote] = useState<RemoteDecision | null>(null);
+  const remoteRef = useRef<RemoteDecision | null>(null);
+  const notice = useCallback((next: RemoteDecision | null) => {
+    remoteRef.current = next;
+    setRemote(next);
+  }, []);
+  const adoptRemote = useCallback(
+    (document: SceneDraft) => {
+      const controller = session.current;
+      if (controller === null) return;
+      controller.replace(document);
+      writes.reset();
+      setActiveFrame(document.scene.frames[0]?.id ?? null);
+      setSelected([]);
+      notice(null);
+      forgetHistory();
+    },
+    [forgetHistory, notice, session, writes],
+  );
+  const discardToServer = useCallback(
+    async (confirmText: string | null) => {
+      const controller = session.current;
+      if (controller === null || busy) return;
+      if (confirmText !== null && !window.confirm(confirmText)) return;
+      if (!controller.beginReload()) return;
+      const result = await getScene(initial.artifactId);
+      if (session.current !== controller) return;
+      if (!result.ok) {
+        notice(
+          result.code === "forbidden"
+            ? { kind: "readonly", code: result.code }
+            : { kind: "offline", code: result.code },
+        );
+        if (result.code === "forbidden") controller.withdraw(result.code);
+        else controller.reject(result.code);
+        return;
+      }
+      adoptRemote(result.value);
+    },
+    [adoptRemote, busy, initial.artifactId, notice, session],
+  );
   const reload = async () => {
     const controller = session.current;
     if (controller === null || busy) return;
-    if (controller.state.dirty && !window.confirm("Reload from server and discard your unsaved local edits?")) return;
-    if (!controller.beginReload()) return;
-    const result = await getScene(initial.artifactId);
-    if (session.current !== controller) return;
-    if (!result.ok) {
-      controller.reject(result.code);
-      return;
-    }
-    controller.replace(result.value);
-    writes.reset();
-    setActiveFrame(result.value.scene.frames[0]?.id ?? null);
-    setSelected([]);
-    forgetHistory();
+    const pending = controller.state.dirty || writes.holdsEdits;
+    await discardToServer(pending ? "Load the server version and discard the changes kept in this tab?" : null);
+  };
+  const loadFromServer = () => {
+    void discardToServer("Load the server version and discard the changes kept in this tab?");
+  };
+  const keepLocal = () => {
+    const current = remoteRef.current;
+    if (current !== null && current.kind === "decide") notice({ kind: "paused" });
   };
   const retry = () => {
+    if (remoteRef.current !== null && remoteRef.current.kind === "offline") {
+      retryRemote();
+      return;
+    }
     if (writes.status === "error" || writes.status === "conflict") {
       void writes.retry();
       return;
@@ -327,6 +419,45 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
     }
     session.current?.retry();
   };
+  const reconcileRun = useRef(0);
+  const settleReconnect = useRef<(next: SceneRefetchAnswer) => void>(() => {});
+  settleReconnect.current = (next) => {
+    const controller = session.current;
+    if (controller === null) return;
+    const run = reconcileRun.current + 1;
+    reconcileRun.current = run;
+    void resolveReconnect({
+      channels: {
+        scene: controller,
+        interiorPending: () => writes.holdsEdits,
+        interiorResolve: writes.resolvePending,
+      },
+      answer: next,
+    }).then((decision) => {
+      if (run !== reconcileRun.current || session.current !== controller) return;
+      if (decision.kind === "resume") {
+        controller.resumeWriting();
+        writes.resume();
+        notice(null);
+        return;
+      }
+      if (decision.kind === "adopt") {
+        adoptRemote(decision.draft);
+        return;
+      }
+      controller.suspend();
+      writes.pause();
+      if (decision.kind === "decide") notice({ kind: "decide", draft: decision.draft });
+      else if (decision.kind === "offline") notice({ kind: "offline", code: decision.code });
+      else {
+        controller.withdraw(decision.code);
+        notice({ kind: "readonly", code: decision.code });
+      }
+    });
+  };
+  useEffect(() => {
+    settleReconnect.current(answer);
+  }, [answer]);
   const zoomLevel = Math.round(scale * 100);
   const layerRowList = frame === null ? [] : layerRows({ nodes: frameNodesOf(frame) });
   const looseRowList = layerRows({ nodes: visibleNotes });
@@ -393,7 +524,7 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
               ? "Saving"
               : writes.status === "conflict"
                 ? "Conflict"
-                : writes.status === "error"
+                : writes.status === "error" || writes.holdsEdits
                   ? "Not saved"
                   : "Saved",
           state:
@@ -401,13 +532,26 @@ function CanvasEditor({ initial }: { initial: SceneDraft }) {
               ? "saving"
               : writes.status === "conflict"
                 ? "conflict"
-                : writes.status === "error"
+                : writes.status === "error" || writes.holdsEdits
                   ? "error"
                   : "saved",
           code: writes.code,
           notice: writes.notice,
+          paused: writes.paused,
           retry,
         }}
+        remote={
+          remote === null
+            ? null
+            : {
+                kind: remote.kind,
+                code: remote.kind === "offline" || remote.kind === "readonly" ? remote.code : null,
+                interiorPending: writes.holdsEdits,
+                retryRemote,
+                keep: keepLocal,
+                load: loadFromServer,
+              }
+        }
       />
       <div className="canvas-workspace">
         <div className="canvas-stage-wrap" ref={stage}>
