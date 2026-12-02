@@ -17,7 +17,12 @@ export type Suggestion = {
 
 export type SuggestionList = { artifactId: string; suggestions: Suggestion[] };
 
-export type BlockSuggestion = { id: string; op: string; markdown: string | null };
+export type BlockSuggestion = {
+  id: string;
+  op: string;
+  markdown: string | null;
+  placement: "before" | "after" | null;
+};
 
 export type DocumentViewBlock = {
   id: string;
@@ -26,6 +31,8 @@ export type DocumentViewBlock = {
   endLine: number;
   hash: string;
   rev: number;
+  text: string;
+  truncated: boolean;
   intent: string | null;
   suggestion: BlockSuggestion | null;
 };
@@ -123,7 +130,14 @@ const blockSuggestion = (value: unknown): BlockSuggestion | null => {
   if (!record(value) || typeof value.id !== "string" || typeof value.op !== "string") return null;
   const markdown = value.markdown;
   if (markdown !== undefined && typeof markdown !== "string") return null;
-  return { id: value.id, op: value.op, markdown: typeof markdown === "string" ? markdown : null };
+  const placement = value.placement;
+  if (placement !== undefined && placement !== "before" && placement !== "after") return null;
+  return {
+    id: value.id,
+    op: value.op,
+    markdown: typeof markdown === "string" ? markdown : null,
+    placement: placement === "before" || placement === "after" ? placement : null,
+  };
 };
 
 const viewBlock = (value: unknown): DocumentViewBlock | null => {
@@ -134,11 +148,14 @@ const viewBlock = (value: unknown): DocumentViewBlock | null => {
     !Number.isSafeInteger(value.line) ||
     !Number.isSafeInteger(value.endLine) ||
     typeof value.hash !== "string" ||
-    !Number.isSafeInteger(value.rev)
+    !Number.isSafeInteger(value.rev) ||
+    typeof value.text !== "string"
   )
     return null;
   const intent = value.intent;
   if (intent !== undefined && typeof intent !== "string") return null;
+  const truncated = value.truncated;
+  if (truncated !== undefined && truncated !== true) return null;
   const suggestion = value.suggestion === undefined ? null : blockSuggestion(value.suggestion);
   if (value.suggestion !== undefined && suggestion === null) return null;
   return {
@@ -148,6 +165,8 @@ const viewBlock = (value: unknown): DocumentViewBlock | null => {
     endLine: value.endLine as number,
     hash: value.hash,
     rev: value.rev as number,
+    text: value.text,
+    truncated: truncated === true,
     intent: typeof intent === "string" ? intent : null,
     suggestion,
   };

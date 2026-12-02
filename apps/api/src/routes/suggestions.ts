@@ -11,6 +11,7 @@ import {
   ensureBlocks,
   listSuggestions,
   MAIN_TAB_ID,
+  textAt,
   type DocumentStore,
   type ListedSuggestion,
   type SuggestionStatus,
@@ -43,7 +44,12 @@ export type SuggestionWire = {
 
 export type SuggestionListWire = { artifactId: string; suggestions: SuggestionWire[] };
 
-export type BlockSuggestionWire = { id: string; op: string; markdown?: string };
+export type BlockSuggestionWire = {
+  id: string;
+  op: string;
+  markdown?: string;
+  placement?: "before" | "after";
+};
 
 export type DocumentViewBlockWire = {
   id: string;
@@ -52,6 +58,8 @@ export type DocumentViewBlockWire = {
   endLine: number;
   hash: string;
   rev: number;
+  text: string;
+  truncated?: true;
   intent?: string;
   suggestion?: BlockSuggestionWire;
 };
@@ -65,9 +73,27 @@ export type DocumentViewWire = {
 
 const VERDICTS: readonly SuggestionVerdict[] = ["accept", "reject", "withdraw"];
 
+export const MAX_BLOCK_TEXT = 2_000;
+
+type BlockTextView = { text: string; truncated?: true };
+
+const blockTextView = (lines: readonly string[], line: number, endLine: number): BlockTextView => {
+  const start = Math.max(0, line - 1);
+  const end = Math.max(start + 1, endLine);
+  const text = lines.slice(start, end).join("\n");
+  if (text.length <= MAX_BLOCK_TEXT) return { text };
+  return { text: text.slice(0, MAX_BLOCK_TEXT), truncated: true };
+};
+
 const markdownOf = (op: DocumentOperation): string | undefined => {
   const candidate = (op as { markdown?: unknown }).markdown;
   return typeof candidate === "string" ? candidate : undefined;
+};
+
+const placementOf = (op: DocumentOperation): "before" | "after" | undefined => {
+  if (op.op !== "insert_blocks") return undefined;
+  const after = (op as { afterBlockId?: unknown }).afterBlockId;
+  return typeof after === "string" ? "after" : "before";
 };
 
 export const suggestionWire = (row: ListedSuggestion): SuggestionWire => ({
@@ -89,10 +115,12 @@ const blockSuggestionOf = (rows: readonly ListedSuggestion[]): Map<string, Block
     for (const entry of ops) {
       if (byBlock.has(entry.blockId)) continue;
       const markdown = markdownOf(entry.op);
+      const placement = placementOf(entry.op);
       byBlock.set(entry.blockId, {
         id: row.id,
         op: entry.op.op,
         ...(markdown === undefined ? {} : { markdown }),
+        ...(placement === undefined ? {} : { placement }),
       });
     }
   }
@@ -155,9 +183,19 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
     const draft = await documents.readDraft(row.id, tabId);
     const publishedSeq =
       tabId === MAIN_TAB_ID ? row.publishedSeq : ((await tabRowOf(row.id, tabId))?.publishedSeq ?? 0);
+    const sourceSeq = draft === null ? publishedSeq : draft.seq;
+    const resolved = await textAt({
+      store: documents,
+      storage: options.storage,
+      artifactId: row.id,
+      seq: sourceSeq,
+      tabId,
+    });
+    if (!resolved.ok) return c.json({ error: "artifact_unavailable" }, 500);
+    const lines = resolved.value.text.split("\n");
     return c.json({
       artifactId: row.id,
-      seq: draft === null ? publishedSeq : draft.seq,
+      seq: sourceSeq,
       kind: row.kind,
       blocks: indexed.value
         .filter((block) => block.deletedAt === null)
@@ -172,6 +210,7 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
             endLine: block.endLine,
             hash: block.hash,
             rev: block.rev,
+            ...blockTextView(lines, block.line, block.endLine),
             ...(intent === undefined ? {} : { intent }),
             ...(suggestion === undefined ? {} : { suggestion }),
           } satisfies DocumentViewBlockWire;
