@@ -3,8 +3,18 @@ import MarkdownIt from "markdown-it";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 
 import type { DocumentExportFormat } from "@artiflow/contracts/document";
-import { pendingIntent } from "@artiflow/domain/document-blocks";
-import { documentBlocks } from "@artiflow/domain/document-operations";
+import { pendingIntent } from "./document-blocks.ts";
+import { documentBlocks } from "./document-operations.ts";
+
+export const exportFileStem = (title: string): string => {
+  const stem = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/g, "")
+    .slice(0, 60)
+    .replace(/-+$/g, "");
+  return stem.length === 0 ? "document" : stem;
+};
 
 export type ExportRun = { text: string; bold?: boolean; italic?: boolean; code?: boolean };
 

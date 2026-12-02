@@ -135,6 +135,7 @@
       "name": "@artiflow/domain",
       "version": "0.1.0",
       "dependencies": {
+        "@artiflow/contracts": "*",
         "@tiptap/core": "^3.34.0",
         "@tiptap/extension-image": "^3.35.0",
         "@tiptap/extension-table": "^3.35.0",
@@ -143,7 +144,9 @@
         "@tiptap/markdown": "^3.35.0",
         "@tiptap/starter-kit": "^3.35.0",
         "@tiptap/y-tiptap": "^3.0.7",
+        "docx": "^9.16.2",
         "markdown-it": "^15.0.3",
+        "pdf-lib": "^1.17.1",
         "yjs": "13.6.33",
       },
       "devDependencies": {

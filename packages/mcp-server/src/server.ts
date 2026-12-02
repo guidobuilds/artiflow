@@ -19,7 +19,7 @@ import { sceneLinkGap } from "@artiflow/domain/scene-link";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 import { artifactMetadataSchema, type ArtifactMetadata } from "@artiflow/contracts/artifacts";
 import { documentExportExtension, documentExportFormatSchema, documentExportMime } from "@artiflow/contracts/document";
-import { renderDocumentExport } from "./document-export.ts";
+import { exportFileStem, renderDocumentExport } from "@artiflow/domain/document-export";
 import {
   McpRollback,
   type McpBackend,
@@ -749,15 +749,6 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       .describe(
         "Optional tab of the document, defaulting to the main tab. Any tab other than main accepts a tab id from document_tabs; an id the document does not hold refuses with unknown_tab.",
       );
-    const fileStemOf = (title: string): string => {
-      const stem = title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+/g, "")
-        .slice(0, 60)
-        .replace(/-+$/g, "");
-      return stem.length === 0 ? "document" : stem;
-    };
     const documentFailure = (failure: DocumentRefusal, artifactId?: string): ToolReply => {
       const detail: Record<string, unknown> = artifactId === undefined ? {} : { artifactId };
       if (failure.artifactKind !== undefined) detail.kind = failure.artifactKind;
@@ -1500,7 +1491,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         return reply({
           artifactId,
           tabId: tabId ?? "main",
-          name: `${fileStemOf(title)}.${documentExportExtension[format]}`,
+          name: `${exportFileStem(title)}.${documentExportExtension[format]}`,
           mime: documentExportMime[format],
           format,
           bytes: bytes.length,
