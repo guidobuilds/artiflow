@@ -293,3 +293,25 @@ test("the shared scene core carries no MCP transport into the plugin bundle", as
     assert.notEqual(specifier, "./server.ts", "the shared core must not import the registrations");
   }
 });
+
+test("scene_read forwards the element read and the scope that narrows it", async () => {
+  const { sent, request } = transport([() => Response.json(frame)]);
+  await apiOf(request).sceneRead({ artifactId, frameId: "frame-home", includeElements: true, elementId: "0/1" });
+  assert.deepEqual(sent, [
+    {
+      method: "GET",
+      url: `${base}/api/v1/artifacts/a/scene/read?frameId=frame-home&includeElements=true&elementId=0%2F1`,
+      body: undefined,
+      authorization: `Bearer ${token}`,
+    },
+  ]);
+});
+
+test("the plugin publishes the element edit and the element read the MCP defines", () => {
+  const apply = toolDefinitions.find((definition) => definition.name === "scene_apply");
+  const read = toolDefinitions.find((definition) => definition.name === "scene_read");
+  assert.match(JSON.stringify(apply?.properties.ops ?? {}), /edit_artboard/);
+  assert.match(JSON.stringify(read?.properties ?? {}), /elementId/);
+  assert.match(String(apply?.description), /edit_artboard/);
+  assert.match(String(read?.description), /includeElements/);
+});

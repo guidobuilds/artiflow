@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import {
   DELIVERY_DOCUMENT_CSP,
@@ -14,12 +16,9 @@ import type { SceneArtboards } from "../apps/api/src/viewer/views/scene.ts";
 
 const ARTIFACT = "11111111-1111-4111-8111-111111111111";
 const REVISION = "22222222-2222-4222-8222-222222222222";
-const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
-const SOURCE_REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
-const SOURCE_REVISION_TWO = "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
-const SOURCE_SHA = "a".repeat(64);
-
-const source = (revisionId: string) => ({ artifactId: SOURCE_ARTIFACT, revisionId, mode: "fixed" as const });
+const HTML_HOME = "<!doctype html><html><body><h1>Home</h1></body></html>";
+const HTML_PROMO = "<!doctype html><html><body><h1>Promo</h1></body></html>";
+const HTML_DRAFT = "<!doctype html><html><body><h1>Draft</h1></body></html>";
 
 const frame = (id: string, name: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   id,
@@ -34,10 +33,11 @@ const frame = (id: string, name: string, extra: Record<string, unknown> = {}): R
 
 const SCENE = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
-    frame("home", "Home", { delivery: "approved", source: source(SOURCE_REVISION_ONE) }),
-    frame("promo", "Promo", { delivery: "exploratory", source: source(SOURCE_REVISION_TWO) }),
-    frame("draft", "Draft", { source: source(SOURCE_REVISION_ONE) }),
+    frame("home", "Home", { delivery: "approved", html: HTML_HOME, mode: "fixed" }),
+    frame("promo", "Promo", { delivery: "exploratory", html: HTML_PROMO, mode: "fixed" }),
+    frame("draft", "Draft", { html: HTML_DRAFT, mode: "fixed" }),
   ],
   delivery: { startFrameId: "home", notes: "Home is approved; Promo is the direction we are exploring." },
 } as unknown as Scene;
@@ -45,9 +45,9 @@ const SCENE = {
 const artboard = (html: string) => ({ kind: "ready" as const, html, revisionNumber: 3, origin: null });
 
 const ARTBOARDS: SceneArtboards = {
-  home: artboard("<!doctype html><html><body><h1>Home</h1></body></html>"),
-  promo: artboard("<!doctype html><html><body><h1>Promo</h1></body></html>"),
-  draft: artboard("<!doctype html><html><body><h1>Draft</h1></body></html>"),
+  home: artboard(HTML_HOME),
+  promo: artboard(HTML_PROMO),
+  draft: artboard(HTML_DRAFT),
 };
 
 const inputOf = (overrides: Partial<DeliveryDocumentInput> = {}): DeliveryDocumentInput => ({
@@ -58,7 +58,7 @@ const inputOf = (overrides: Partial<DeliveryDocumentInput> = {}): DeliveryDocume
   revisionNumber: 7,
   seq: 12,
   artboards: ARTBOARDS,
-  digests: { home: SOURCE_SHA },
+  digests: {},
   ...overrides,
 });
 
@@ -118,15 +118,15 @@ test("the manifest names the design, the exported revision and every included fr
         frameId: "home",
         name: "Home",
         status: "approved",
-        source: { artifactId: SOURCE_ARTIFACT, revisionId: SOURCE_REVISION_ONE, sha256: SOURCE_SHA },
-        htmlSha256: null,
+        source: null,
+        htmlSha256: sceneArtboardDigest(HTML_HOME),
       },
       {
         frameId: "promo",
         name: "Promo",
         status: "exploratory",
-        source: { artifactId: SOURCE_ARTIFACT, revisionId: SOURCE_REVISION_TWO, sha256: null },
-        htmlSha256: null,
+        source: null,
+        htmlSha256: sceneArtboardDigest(HTML_PROMO),
       },
     ],
   });
@@ -191,9 +191,7 @@ test("every resource the copy references is inline", () => {
 test("a fluid artboard exports at the canvas viewport width, not at the frame width", () => {
   const fluid = {
     ...SCENE,
-    frames: [
-      { ...frame("home", "Home"), delivery: "approved", source: { ...source(SOURCE_REVISION_ONE), mode: "fluid" } },
-    ],
+    frames: [{ ...frame("home", "Home"), delivery: "approved", html: HTML_HOME, mode: "fluid" }],
   } as unknown as Scene;
   const html = renderDeliveryDocument(inputOf({ scene: fluid }));
   const wrapper = /<div class="delivery-artboard" style="width:(\d+)px;height:(\d+)px">/.exec(html);
@@ -205,7 +203,7 @@ test("a fluid artboard exports at the canvas viewport width, not at the frame wi
 test("a fixed artboard keeps its own width", () => {
   const fixed = {
     ...SCENE,
-    frames: [{ ...frame("home", "Home"), delivery: "approved", source: source(SOURCE_REVISION_ONE) }],
+    frames: [{ ...frame("home", "Home"), delivery: "approved", html: HTML_HOME, mode: "fixed" }],
   } as unknown as Scene;
   const html = renderDeliveryDocument(inputOf({ scene: fixed }));
   const iframe = /<iframe[^>]*width="(\d+)"[^>]*style="width:(\d+)px/.exec(html);
@@ -236,7 +234,11 @@ test("the copy is byte-identical for the same delivery", () => {
 });
 
 test("a delivery with no marked frame still opens and says so", () => {
-  const empty = { formatVersion: SCENE_FORMAT_VERSION, frames: [frame("home", "Home")] } as unknown as Scene;
+  const empty = {
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
+    frames: [frame("home", "Home")],
+  } as unknown as Scene;
   const html = renderDeliveryDocument(inputOf({ scene: empty, artboards: {}, digests: {} }));
   assert.equal(html.includes("This delivery carries no marked frame yet."), true);
   assert.equal(html.includes("Start: none."), true);

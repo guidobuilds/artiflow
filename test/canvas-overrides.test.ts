@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import { stripTypeScriptTypes } from "node:module";
 import { afterEach, test } from "node:test";
 
-import { SCENE_FORMAT_VERSION, validateScene, type Scene } from "@artiflow/domain/scene";
+import {
+  SCENE_FORMAT_VERSION,
+  validateScene,
+  type Scene,
+  type SceneArtboardFrame,
+  type SceneArtboardOverrides,
+} from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { applySceneOperations } from "@artiflow/domain/scene-operations";
 import {
   SCENE_MAX_OVERRIDES,
@@ -12,7 +20,6 @@ import {
   patchFrameOverride,
   removeFrameOverride,
   setFrameVariant,
-  type SceneFrameOverrides,
 } from "@artiflow/domain/scene-overrides";
 
 import { getScene, saveScene } from "../apps/dashboard/src/canvas/scene-api.ts";
@@ -20,9 +27,9 @@ import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { AUTOSAVE_MS } from "../apps/dashboard/src/editor-autosave.ts";
 import { canvasEditorSource } from "./helpers/canvas-source.ts";
 
-const SOURCE_ARTIFACT = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
-const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
-const REVISION_TWO = "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
+const HOME_HTML = '<!doctype html><html><body><h1 id="hero">Home</h1></body></html>';
+const NEXT_HTML = '<!doctype html><html><body><h1 id="hero">Home, second take</h1></body></html>';
+const HOME_DIGEST = sceneArtboardDigest(HOME_HTML);
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -46,6 +53,7 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const scene = (): Scene => {
   const result = validateScene({
     formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
     frames: [
       {
         id: "frame-1",
@@ -54,10 +62,11 @@ const scene = (): Scene => {
         y: 0,
         w: 390,
         h: 640,
-        nodes: [],
-        source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_ONE, mode: "fixed" },
+        html: HOME_HTML,
+        mode: "fixed",
+        page: FIXTURE_PAGE.id,
       },
-      { id: "frame-2", name: "Notes", x: 430, y: 0, w: 390, h: 640, nodes: [] },
+      { id: "frame-2", name: "Notes", x: 430, y: 0, w: 390, h: 640, nodes: [], page: FIXTURE_PAGE.id },
     ],
   });
   assert.equal(result.ok, true, result.ok ? "" : `${result.reason} at ${result.path}`);
@@ -65,12 +74,12 @@ const scene = (): Scene => {
   return result.value;
 };
 
-const overridesOf = (value: Scene, frameId = "frame-1"): SceneFrameOverrides | undefined =>
+const overridesOf = (value: Scene, frameId = "frame-1"): SceneArtboardOverrides | undefined =>
   value.frames.find((frame) => frame.id === frameId)?.overrides;
 
 const targeted = (selector: string) => ({ selector, textHint: "" });
 
-const withOneEdit = (): Scene => addFrameOverride(scene(), "frame-1", targeted("#hero"));
+const withOneEdit = (): Scene => addFrameOverride(scene(), "frame-1", targeted("#hero"), sceneArtboardDigest);
 
 type HistoryStep = { undo: Scene[]; redo: Scene[]; scene: Scene };
 
@@ -88,11 +97,11 @@ const historyModule = async () => {
   };
 };
 
-test("editing an artboard element stores a keyed override bound to the pinned revision", () => {
+test("editing an artboard element stores a keyed override bound to the html digest", () => {
   const next = withOneEdit();
   const stored = overridesOf(next);
   assert.ok(stored !== undefined);
-  assert.equal(stored.sourceRevisionId, REVISION_ONE);
+  assert.equal(stored.htmlDigest, HOME_DIGEST);
   assert.deepEqual(
     stored.entries.map((entry) => entry.key),
     [elementKeyOf(targeted("#hero"))],
@@ -103,33 +112,51 @@ test("editing an artboard element stores a keyed override bound to the pinned re
 
 test("a second edit of the same element reuses its entry and the limit holds", () => {
   const once = withOneEdit();
-  assert.equal(overridesOf(addFrameOverride(once, "frame-1", targeted("#hero")))?.entries.length, 1);
-  assert.equal(overridesOf(addFrameOverride(scene(), "frame-1", targeted("#other")))?.entries.length, 1);
+  assert.equal(
+    overridesOf(addFrameOverride(once, "frame-1", targeted("#hero"), sceneArtboardDigest))?.entries.length,
+    1,
+  );
+  assert.equal(
+    overridesOf(addFrameOverride(scene(), "frame-1", targeted("#other"), sceneArtboardDigest))?.entries.length,
+    1,
+  );
   const full = Array.from({ length: SCENE_MAX_OVERRIDES }).reduce<Scene>(
-    (current, _, index) => addFrameOverride(current, "frame-1", targeted(`#element-${index}`)),
+    (current, _, index) => addFrameOverride(current, "frame-1", targeted(`#element-${index}`), sceneArtboardDigest),
     scene(),
   );
   assert.equal(overridesOf(full)?.entries.length, SCENE_MAX_OVERRIDES);
   assert.equal(
-    overridesOf(addFrameOverride(full, "frame-1", targeted("#one-too-many")))?.entries.length,
+    overridesOf(addFrameOverride(full, "frame-1", targeted("#one-too-many"), sceneArtboardDigest))?.entries.length,
     SCENE_MAX_OVERRIDES,
     "the editor never grows past the stored limit",
   );
 });
 
 test("a frame that is not a live artboard cannot take an override", () => {
-  const next = addFrameOverride(scene(), "frame-2", targeted("#hero"));
+  const next = addFrameOverride(scene(), "frame-2", targeted("#hero"), sceneArtboardDigest);
   assert.equal(overridesOf(next, "frame-2"), undefined);
   assert.equal(overridesOf(next), undefined);
 });
 
 test("patching an entry changes text and style without dropping the rest", () => {
   const once = withOneEdit();
-  const styled = patchFrameOverride(once, "frame-1", elementKeyOf(targeted("#hero")), {
-    text: "Share this version",
-    style: { color: "#ff6a2b" },
-  });
-  const sized = patchFrameOverride(styled, "frame-1", elementKeyOf(targeted("#hero")), { style: { fontSize: 22 } });
+  const styled = patchFrameOverride(
+    once,
+    "frame-1",
+    elementKeyOf(targeted("#hero")),
+    {
+      text: "Share this version",
+      style: { color: "#ff6a2b" },
+    },
+    sceneArtboardDigest,
+  );
+  const sized = patchFrameOverride(
+    styled,
+    "frame-1",
+    elementKeyOf(targeted("#hero")),
+    { style: { fontSize: 22 } },
+    sceneArtboardDigest,
+  );
   const entry = overridesOf(sized)?.entries[0];
   assert.equal(entry?.text, "Share this version");
   assert.equal(entry?.style?.color, "#ff6a2b");
@@ -171,7 +198,7 @@ test("the saved scene carries the overrides with the sequence that was read", as
   assert.equal(result.ok, true);
   const body = JSON.parse(String(calls[0]?.init.body)) as { scene: Scene; expectedSeq?: number; seq?: number };
   assert.equal(body.scene.frames[0]?.overrides?.entries.length, 1, "the override travels in the saved scene");
-  assert.equal(body.scene.frames[0]?.overrides?.sourceRevisionId, REVISION_ONE);
+  assert.equal(body.scene.frames[0]?.overrides?.htmlDigest, HOME_DIGEST);
 });
 
 test("an override reads back from the stored draft", async () => {
@@ -209,24 +236,32 @@ test("a sequence conflict keeps the local edit instead of losing it", async (t) 
   }
 });
 
-test("a new revision marks the edits stale and the next edit rebinds them", () => {
+test("new html marks the edits stale and the next edit rebinds them", () => {
   const edited = withOneEdit();
   const moved = {
     ...edited,
     frames: edited.frames.map((frame) =>
-      frame.id === "frame-1"
-        ? { ...frame, source: { artifactId: SOURCE_ARTIFACT, revisionId: REVISION_TWO, mode: "fixed" as const } }
-        : frame,
+      frame.id === "frame-1" ? { ...(frame as unknown as SceneArtboardFrame), html: NEXT_HTML } : frame,
     ),
-  };
-  assert.equal(overridesStatusOf(moved.frames[0] as never), "stale");
+  } as Scene;
+  assert.equal(overridesStatusOf(moved.frames[0] as never, sceneArtboardDigest), "stale");
   assert.equal(overridesOf(moved)?.entries.length, 1, "stale keeps the work");
 
-  const rebound = patchFrameOverride(moved, "frame-1", elementKeyOf(targeted("#hero")), { text: "A new heading" });
-  assert.equal(overridesOf(rebound)?.sourceRevisionId, REVISION_TWO, "the next edit rebinds to the revision on screen");
+  const rebound = patchFrameOverride(
+    moved,
+    "frame-1",
+    elementKeyOf(targeted("#hero")),
+    { text: "A new heading" },
+    sceneArtboardDigest,
+  );
+  assert.equal(
+    overridesOf(rebound)?.htmlDigest,
+    sceneArtboardDigest(NEXT_HTML),
+    "the next edit rebinds to the html on screen",
+  );
   assert.equal(overridesOf(rebound)?.entries.length, 1);
   assert.equal(overridesOf(rebound)?.entries[0]?.text, "A new heading");
-  assert.equal(overridesStatusOf(rebound.frames[0] as never), "current");
+  assert.equal(overridesStatusOf(rebound.frames[0] as never, sceneArtboardDigest), "current");
 });
 
 test("a locked proposal keeps text and style editable and still refuses geometry", () => {
@@ -241,7 +276,7 @@ test("a locked proposal keeps text and style editable and still refuses geometry
       id: "frame-1",
       props: {
         overrides: {
-          ...(overridesOf(locked) as SceneFrameOverrides),
+          ...(overridesOf(locked) as SceneArtboardOverrides),
           entries: (overridesOf(locked)?.entries ?? []).map((entry) => ({ ...entry, text: "Approved words" })),
         },
       },

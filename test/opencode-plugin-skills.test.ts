@@ -16,16 +16,7 @@ const pluginSkill = (name: string) => join(packageRoot, "skills", name, "SKILL.m
 
 const SKILLS = ["creating-artifacts", "using-artiflow", "opencode-large-artifacts"];
 const NATIVE_TOOLS = [...toolDefinitions.map((definition) => `artiflow_${definition.name}`), "artiflow_viewer_url"];
-const UNSERVED = [
-  "artiflow_add_comment",
-  "artiflow_reply_comment",
-  "artiflow_resolve_comment",
-  "artiflow_unresolve_comment",
-  "artiflow_update_metadata",
-  "artiflow_start_upload",
-  "artiflow_put_chunk",
-  "artiflow_commit",
-];
+const UNSERVED = ["artiflow_update_metadata", "artiflow_start_upload", "artiflow_put_chunk", "artiflow_commit"];
 
 async function withInstanceUrl(body: () => Promise<void>) {
   const saved = process.env.ARTIFLOW_URL;

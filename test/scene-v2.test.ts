@@ -10,6 +10,7 @@ import {
   canonicalScene,
   frameIsInteractiveOf,
   readScene,
+  type Scene,
   validateScene,
   validateSceneV2,
   type SceneArtboardFrame,
@@ -67,7 +68,7 @@ const document = (): Record<string, unknown> => ({
 });
 
 const SCENE_V2 = 2;
-const SCENE_V1 = SCENE_FORMAT_VERSION;
+const SCENE_V1 = 1;
 
 const accepted = (input: unknown): SceneV2 => {
   const result = validateSceneV2(input);
@@ -83,7 +84,7 @@ const refused = (input: unknown): string => {
   return result.reason;
 };
 
-const frameAt = (scene: SceneV2, index: number): SceneArtboardFrame => {
+const frameAt = (scene: Scene | SceneV2, index: number): SceneArtboardFrame => {
   const frame = scene.frames[index];
   assert.notEqual(frame, undefined);
   if (frame === undefined || !("html" in frame)) throw new Error("unreachable");
@@ -126,10 +127,10 @@ test("v2 canonical bytes do not depend on key order and survive a round trip", (
     formatVersion: SCENE_V2,
   });
   assert.equal(canonicalScene(reordered), canonical);
-  const reparsed = readScene(canonical, { acceptV2: true });
-  assert.equal(reparsed.ok, true, reparsed.ok ? "" : `${reparsed.reason} at ${reparsed.path}`);
-  if (!reparsed.ok || reparsed.value.version !== 2) throw new Error("unreachable");
-  assert.equal(canonicalScene(reparsed.value.scene), canonical);
+  const reparsed = readScene(canonical);
+  assert.equal(reparsed.ok, true, "the canonical bytes stay readable");
+  if (!reparsed.ok) throw new Error("unreachable");
+  assert.equal(canonicalScene(reparsed.value), canonical);
 });
 
 test("isInteractive survives a canonical round trip and an absent flag is never written as false", () => {
@@ -147,32 +148,30 @@ test("isInteractive survives a canonical round trip and an absent flag is never 
   assert.equal(frameIsInteractiveOf(frameAt(flagged, 2)), false);
   assert.equal("isInteractive" in frameAt(flagged, 2), false, "the default is absence, not a stored false");
   const canonical = canonicalScene(flagged);
-  const reparsed = readScene(canonical, { acceptV2: true });
-  assert.equal(reparsed.ok, true, reparsed.ok ? "" : `${reparsed.reason} at ${reparsed.path}`);
-  if (!reparsed.ok || reparsed.value.version !== 2) throw new Error("unreachable");
-  assert.equal(canonicalScene(reparsed.value.scene), canonical);
-  assert.equal(frameIsInteractiveOf(frameAt(reparsed.value.scene, 0)), true);
-  assert.equal(frameIsInteractiveOf(frameAt(reparsed.value.scene, 1)), false);
-  assert.equal("isInteractive" in frameAt(reparsed.value.scene, 2), false);
+  const reparsed = readScene(canonical);
+  assert.equal(reparsed.ok, true, "the canonical bytes stay readable");
+  if (!reparsed.ok) throw new Error("unreachable");
+  assert.equal(canonicalScene(reparsed.value), canonical);
+  assert.equal(frameIsInteractiveOf(frameAt(reparsed.value, 0)), true);
+  assert.equal(frameIsInteractiveOf(frameAt(reparsed.value, 1)), false);
+  assert.equal("isInteractive" in frameAt(reparsed.value, 2), false);
 });
 
-test("a v1 frame is never interactive, because the flag only exists on v2 artboards", () => {
+test("a scene in the retired format is refused, so it never yields an interactive frame", () => {
   const validated = validateScene(legacy());
-  assert.equal(validated.ok, true, validated.ok ? "" : `${validated.reason} at ${validated.path}`);
-  if (!validated.ok) throw new Error("unreachable");
-  const frame = validated.value.frames[0];
-  assert.notEqual(frame, undefined);
-  if (frame === undefined) throw new Error("unreachable");
-  assert.equal(frameIsInteractiveOf(frame), false);
+  assert.equal(validated.ok, false, "the retired format is refused instead of read");
+  if (validated.ok) throw new Error("unreachable");
+  assert.equal(validated.reason, "unsupported_format_version");
+  assert.equal(frameIsInteractiveOf(undefined), false);
 });
 
 test("artboard html keeps its exact bytes, including newlines and non-ascii text", () => {
   const scene = accepted(document());
   const first = scene.frames[0];
   assert.equal(first !== undefined && "html" in first ? first.html : null, WELCOME);
-  const reparsed = readScene(canonicalScene(scene), { acceptV2: true });
-  if (!reparsed.ok || reparsed.value.version !== 2) throw new Error("unreachable");
-  const roundTripped = reparsed.value.scene.frames[1];
+  const reparsed = readScene(canonicalScene(scene));
+  if (!reparsed.ok) throw new Error(reparsed.reason);
+  const roundTripped = reparsed.value.frames[1];
   assert.equal(roundTripped !== undefined && "html" in roundTripped ? roundTripped.html : null, CHECKOUT);
 });
 
@@ -333,37 +332,26 @@ test("an artboard of exactly the per-artboard limit and html without a page are 
   assert.equal(first !== undefined && "mode" in first ? first.mode : null, "fluid");
 });
 
-test("the format version written today is still v1 and v1 documents are untouched", () => {
-  assert.equal(SCENE_FORMAT_VERSION, 1);
-  const legacyScene = legacy();
-  const validated = validateScene(legacyScene);
-  assert.equal(validated.ok, true);
-  if (!validated.ok) throw new Error("unreachable");
-  const read = readScene(JSON.stringify(legacyScene));
-  assert.equal(read.ok, true, read.ok ? "" : `${read.reason} at ${read.path}`);
-  if (!read.ok) throw new Error("unreachable");
-  assert.equal(canonicalScene(read.value), canonicalScene(validated.value));
-  assert.equal(validateScene(document()).ok, false);
-  const v2ThroughV1 = validateScene(document());
-  if (!v2ThroughV1.ok) assert.equal(v2ThroughV1.reason, "unsupported_format_version");
+test("the format version written today is the only one, and the retired one is refused", () => {
+  assert.equal(SCENE_FORMAT_VERSION, SCENE_V2);
+  const refused = validateScene(legacy());
+  assert.equal(refused.ok, false);
+  if (!refused.ok) assert.equal(refused.reason, "unsupported_format_version");
+  const read = readScene(JSON.stringify(legacy()));
+  assert.equal(read.ok, false);
+  if (!read.ok) assert.equal(read.reason, "unsupported_format_version");
+  const accepted = validateScene(document());
+  assert.equal(accepted.ok, true, accepted.ok ? "" : `${accepted.reason} at ${accepted.path}`);
 });
 
-test("readScene keeps the v1 contract unless the caller opts into v2", () => {
-  const v1Only = readScene(JSON.stringify(document()));
-  assert.equal(v1Only.ok, false);
-  if (!v1Only.ok) assert.equal(v1Only.reason, "unsupported_format_version");
-  const both = readScene(JSON.stringify(legacy()));
-  if (!both.ok) throw new Error("the legacy document must be readable");
-  assert.equal(both.value.formatVersion, 1);
-  const wrappedV1 = readScene(JSON.stringify(legacy()), { acceptV2: true });
-  if (!wrappedV1.ok) throw new Error("the legacy document must be readable");
-  assert.equal(wrappedV1.value.version, 1);
-  assert.equal(canonicalScene(wrappedV1.value.scene), canonicalScene(both.value));
-  const v2 = readScene(JSON.stringify(document()), { acceptV2: true });
-  assert.equal(v2.ok, true, v2.ok ? "" : `${v2.reason} at ${v2.path}`);
-  if (!v2.ok) throw new Error("unreachable");
-  assert.equal(v2.value.version, 2);
-  assert.equal(canonicalScene(v2.value.scene), canonicalScene(accepted(document())));
+test("readScene reads the single format and refuses the retired one", () => {
+  const retired = readScene(JSON.stringify(legacy()));
+  assert.equal(retired.ok, false);
+  if (!retired.ok) assert.equal(retired.reason, "unsupported_format_version");
+  const current = readScene(JSON.stringify(document()));
+  assert.equal(current.ok, true, current.ok ? "" : `${current.reason} at ${current.path}`);
+  if (!current.ok) throw new Error("unreachable");
+  assert.equal(canonicalScene(current.value), canonicalScene(accepted(document())));
 });
 
 const digestOf = (html: string): string => createHash("sha256").update(html, "utf8").digest("hex");
@@ -400,23 +388,15 @@ test("applied artboard overrides reach the html only while the digest matches", 
   assert.deepEqual(appliedArtboardOverridesOf({ ...frame, html: "changed" }, digestOf), []);
 });
 
-test("v1 override status still compares the pinned source revision", () => {
-  const source = {
-    artifactId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
-    revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70",
-    mode: "fixed" as const,
-  };
+test("override status compares the html digest, and an absent record is absent", () => {
+  const html = "<!doctype html><html><body><h1>Home</h1></body></html>";
+  const digest = digestOf(html);
+  assert.equal(overridesStatusOf({ html, overrides: { htmlDigest: digest, entries: [] } }, digestOf), "current");
   assert.equal(
-    overridesStatusOf({ source, overrides: { sourceRevisionId: source.revisionId, entries: [] } }),
-    "current",
-  );
-  assert.equal(
-    overridesStatusOf({
-      source: { ...source, revisionId: "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d" },
-      overrides: { sourceRevisionId: source.revisionId, entries: [] },
-    }),
+    overridesStatusOf({ html: `${html}<!-- moved -->`, overrides: { htmlDigest: digest, entries: [] } }, digestOf),
     "stale",
   );
+  assert.equal(overridesStatusOf({ html, overrides: undefined }, digestOf), "absent");
 });
 
 test("a v2 frame without a page belongs to the first page and pages stay ordered", () => {

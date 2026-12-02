@@ -3,12 +3,12 @@ import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
 import type { SceneFrame } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
 import { artboardPreviewKeyOf, loadArtboardPreview } from "../apps/dashboard/src/canvas/artboard-preview.ts";
 
 const DESIGN = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
 const REVISION_ONE = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
-const REVISION_TWO = "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 const SHA = "a".repeat(64);
 
 const realFetch = globalThis.fetch;
@@ -22,21 +22,26 @@ const source = (path: string) => readFileSync(new URL(path, import.meta.url), "u
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-const artboard = (revisionId: string = REVISION_ONE): SceneFrame => ({
-  id: "frame-1",
-  name: "Home",
-  x: 0,
-  y: 0,
-  w: 390,
-  h: 640,
-  nodes: [],
-  source: { artifactId: DESIGN, revisionId, mode: "fixed" },
-});
+const HOME_HTML = '<!doctype html><html><body><h1 id="hero">Home</h1></body></html>';
+const NEXT_HTML = '<!doctype html><html><body><h1 id="hero">Home, second take</h1></body></html>';
+const HOME_DIGEST = sceneArtboardDigest(HOME_HTML);
+
+const artboard = (html: string = HOME_HTML): SceneFrame =>
+  ({
+    id: "frame-1",
+    name: "Home",
+    x: 0,
+    y: 0,
+    w: 390,
+    h: 640,
+    html,
+    mode: "fixed",
+  }) as unknown as SceneFrame;
 
 const restyled = (): SceneFrame => ({
   ...artboard(),
   overrides: {
-    sourceRevisionId: REVISION_ONE,
+    htmlDigest: HOME_DIGEST,
     entries: [{ key: "#hero", selector: "#hero", textHint: "", text: "Start free" }],
   },
 });
@@ -64,7 +69,7 @@ test("a save that keeps the frame identity still invalidates the preview", () =>
 
 test("the preview rebuilds when the HTML or the styles of the artboard change", () => {
   const before = artboardPreviewKeyOf(DESIGN, artboard(), 4);
-  assert.notEqual(artboardPreviewKeyOf(DESIGN, artboard(REVISION_TWO), 4), before);
+  assert.notEqual(artboardPreviewKeyOf(DESIGN, artboard(NEXT_HTML), 4), before);
   assert.notEqual(artboardPreviewKeyOf(DESIGN, restyled(), 4), before);
 });
 
