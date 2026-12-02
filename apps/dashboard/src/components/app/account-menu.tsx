@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { signOut, type AuthUser } from "../../auth-client.ts";
 import { administrationEntryVisible } from "../../admin-entry.ts";
+import { buildRevisionTitle, buildVersionLabel, useBuildVersion } from "../../use-build-version.ts";
 import { useTheme } from "@/components/app/theme-provider.tsx";
 import { Avatar, UserAvatar } from "@/components/ui/avatar.tsx";
 import { cn } from "@/lib/utils.ts";
@@ -9,6 +10,7 @@ import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
 
 export function AccountMenu({ user, active }: { user: AuthUser | null; active?: boolean }) {
   const { theme, setTheme } = useTheme();
+  const build = useBuildVersion();
   const [busy, setBusy] = useState(false);
   const nextTheme = theme === "dark" ? "light" : "dark";
   return (
@@ -68,6 +70,17 @@ export function AccountMenu({ user, active }: { user: AuthUser | null; active?: 
           >
             {busy ? "Signing out…" : "Sign out"}
           </MenuItem>
+        </>
+      ) : null}
+      {build ? (
+        <>
+          <MenuSeparator />
+          <div
+            className="truncate px-3 py-1.5 font-mono text-[11px] text-fg-subtle tabular-nums"
+            title={buildRevisionTitle(build)}
+          >
+            {buildVersionLabel(build)}
+          </div>
         </>
       ) : null}
     </Menu>
