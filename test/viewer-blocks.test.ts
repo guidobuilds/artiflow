@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  canWithdrawSuggestion,
   pendingIntentOf,
   suggestionAuthorLabel,
   suggestionDay,
@@ -52,6 +53,15 @@ const view = (blocks: DocumentView["blocks"]): DocumentView => ({
   seq: 3,
   kind: "markdown",
   blocks,
+});
+
+test("an open suggestion can be withdrawn by the person who wrote it", () => {
+  assert.equal(canWithdrawSuggestion(suggestion(), "u1"), true);
+  assert.equal(canWithdrawSuggestion(suggestion(), "u2"), false, "another author cannot withdraw it");
+  assert.equal(canWithdrawSuggestion(suggestion(), null), false, "without a session there is no author to match");
+  assert.equal(canWithdrawSuggestion(suggestion({ status: "withdrawn" }), "u1"), false, "it is already decided");
+  assert.equal(canWithdrawSuggestion(suggestion({ status: "accepted" }), "u1"), false);
+  assert.equal(canWithdrawSuggestion(suggestion({ status: "rejected" }), "u1"), false);
 });
 
 test("a suggestion row carries the proposal and the block line of the document view", () => {

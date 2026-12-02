@@ -3,13 +3,15 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button.tsx";
 import { IconAction } from "@/components/ui/icon.tsx";
+import { useSessionUser } from "@/query/session.ts";
 import { queryKeys } from "../../query/keys.ts";
-import { suggestionRows, type SuggestionEntry } from "../../viewer-blocks.ts";
+import { canWithdrawSuggestion, suggestionRows, type SuggestionEntry } from "../../viewer-blocks.ts";
 import {
   decideMessage,
   decideSuggestion,
   documentView,
   listSuggestions,
+  type Suggestion,
   type SuggestionVerdict,
 } from "../../suggestions-api.ts";
 
@@ -81,6 +83,7 @@ export default function DocumentSuggestions({
   const client = useQueryClient();
   const suggestions = openSuggestions(artifactId, tabId);
   const view = documentBlocks(artifactId, tabId);
+  const user = useSessionUser();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const refresh = () => {
@@ -109,6 +112,9 @@ export default function DocumentSuggestions({
     suggestions.data?.ok ? suggestions.data.value.suggestions : [],
     view.data?.ok ? view.data.value : null,
   );
+  const sources = new Map<string, Suggestion>(
+    suggestions.data?.ok ? suggestions.data.value.suggestions.map((suggestion) => [suggestion.id, suggestion]) : [],
+  );
   const groups = groupsOf(rows);
   const failed = suggestions.data?.ok === false ? suggestions.data : null;
   const blocked = readOnly || busy !== null;
@@ -122,7 +128,8 @@ export default function DocumentSuggestions({
         </div>
       </div>
       <p className="mb-4 text-xs text-fg-muted">
-        Accepting applies the suggestion to this tab. Rejecting keeps the document as it is.
+        Accepting applies the suggestion to this tab. Rejecting keeps the document as it is. Withdrawing removes a
+        proposal you wrote.
       </p>
       {error ? (
         <div role="alert" className="suggestion-error">
@@ -138,6 +145,8 @@ export default function DocumentSuggestions({
         {[...groups.entries()].map(([suggestionId, entries]) => {
           const header = entries[0];
           if (header === undefined) return null;
+          const source = sources.get(suggestionId);
+          const withdrawable = source !== undefined && canWithdrawSuggestion(source, user?.id ?? null);
           return (
             <li key={suggestionId} className="suggestion-card">
               <p className="suggestion-meta">
@@ -171,6 +180,16 @@ export default function DocumentSuggestions({
                 >
                   Reject
                 </Button>
+                {withdrawable ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={blocked}
+                    onClick={() => void decide(suggestionId, header.asOf, "withdraw")}
+                  >
+                    Withdraw
+                  </Button>
+                ) : null}
               </div>
             </li>
           );
