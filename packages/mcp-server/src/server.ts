@@ -845,31 +845,41 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         blockId: z.string().min(1).optional(),
       }),
       z.object({ op: z.literal("replace_document"), text: z.string().min(1) }),
-      z.object({
-        op: z.literal("replace_block"),
-        blockId: z.string().min(1),
-        markdown: z.string().min(1),
-        ifHash: z.string().min(1).optional(),
-        ifRev: z.number().int().min(0).optional(),
-      }),
-      z.object({
-        op: z.literal("insert_blocks"),
-        markdown: z.string().min(1),
-        beforeBlockId: z.string().min(1).optional(),
-        afterBlockId: z.string().min(1).optional(),
-      }),
-      z.object({
-        op: z.literal("delete_block"),
-        blockId: z.string().min(1),
-        ifHash: z.string().min(1).optional(),
-        ifRev: z.number().int().min(0).optional(),
-      }),
-      z.object({
-        op: z.literal("move_block"),
-        blockId: z.string().min(1),
-        beforeBlockId: z.string().min(1).optional(),
-        afterBlockId: z.string().min(1).optional(),
-      }),
+      z
+        .object({
+          op: z.literal("replace_block"),
+          blockId: z.string().min(1),
+          markdown: z.string().min(1),
+          ifHash: z.string().min(1).optional(),
+          ifRev: z.number().int().min(0).optional(),
+        })
+        .strict(),
+      z
+        .object({
+          op: z.literal("insert_blocks"),
+          markdown: z.string().min(1),
+          beforeBlockId: z.string().min(1).optional(),
+          afterBlockId: z.string().min(1).optional(),
+        })
+        .strict(),
+      z
+        .object({
+          op: z.literal("delete_block"),
+          blockId: z.string().min(1),
+          ifHash: z.string().min(1).optional(),
+          ifRev: z.number().int().min(0).optional(),
+        })
+        .strict(),
+      z
+        .object({
+          op: z.literal("move_block"),
+          blockId: z.string().min(1),
+          beforeBlockId: z.string().min(1).optional(),
+          afterBlockId: z.string().min(1).optional(),
+          ifHash: z.string().min(1).optional(),
+          ifRev: z.number().int().min(0).optional(),
+        })
+        .strict(),
     ]);
     const suggestionOp = z.discriminatedUnion("op", [
       z.object({
@@ -1218,7 +1228,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_apply",
       {
         title: "Apply operations to a markdown document",
-        description: `Apply a batch of typed operations to one owned markdown document in one atomic call, instead of resending the document. Requires ${scope}. baseSeq is the sequence you read; a stale one refuses with concurrent_edit and the current sequence, and nothing is written, except for a fully guarded batch: when every operation is a block operation carrying ifHash, the guards alone decide and the batch applies on the current text even though baseSeq advanced, so two agents editing different blocks of one document never collide. idempotencyKey names the operation: the same key with the same batch replays the stored outcome without applying it twice, and reusing it with a different batch refuses with request_payload_mismatch and writes nothing. Operations: replace_text (find/replace, optional all and expectedOccurrences), insert_text (at an optional 1-indexed line/column), delete_range (start/end, end exclusive), append_blocks (with an optional blockId to insert after that block) and replace_document. Four more address one block by the stable id document_read, document_outline and document_diff report and never by line: replace_block (blockId, markdown, optional ifHash and ifRev) keeps the block id and replaces its whole text, insert_blocks (exactly one of beforeBlockId or afterBlockId, markdown) inserts new blocks beside it, delete_block (blockId, optional ifHash and ifRev) removes it, and move_block (blockId plus exactly one of beforeBlockId or afterBlockId) moves it and keeps its id. ifHash and ifRev guard one block: a guard that no longer matches the live block refuses the whole batch with stale_block, the opIndex, blockId, currentHash and currentRev and writes nothing. A blockId that is not one live block refuses with unknown_block, the opIndex and up to three nearest live blocks with their line, hash and rev. Block ids name blocks that exist before the batch, resolved against it in order: an id minted by an earlier operation of the same batch is not addressable, and replace_document discards the block ids of the text it replaces. Inserted blocks are written as given; markdown of the inserted text is trimmed of surrounding blank lines and ends with a newline. A batch is all-or-nothing: a failing operation refuses with invalid_operation, its opIndex, the named reason and the unchanged document. The reply carries the new sequence and how many operations this call applied, plus blocks: one entry per block whose hash this batch changed or minted, with its id, line, endLine, hash and rev, and deletedBlocks: the ids this batch retired. A batch that changes no block answers two empty arrays. notices carries pending_ended with the ids of the skeleton blocks this batch replaced or deleted, and stays empty when the batch touched no pending block. The accepted batch also snapshots the document when 100 operations or ten minutes are due. The reply separates the two steps: seq is the sequence this batch was stored at, publishedSeq is the last published one, and publish is "published" when this call froze a snapshot, "pending" while one is not due yet, and "failed" when the draft was stored but the snapshot could not be written, with publishFailure naming the cause; revisionId names the revision the viewer shows.`,
+        description: `Apply a batch of typed operations to one owned markdown document in one atomic call, instead of resending the document. Requires ${scope}. baseSeq is the sequence you read; a stale one refuses with concurrent_edit and the current sequence, and nothing is written, except for a fully guarded batch: when every operation is a block operation carrying ifHash, the guards alone decide and the batch applies on the current text even though baseSeq advanced, so two agents editing different blocks of one document never collide. idempotencyKey names the operation: the same key with the same batch replays the stored outcome without applying it twice, and reusing it with a different batch refuses with request_payload_mismatch and writes nothing. Operations: replace_text (find/replace, optional all and expectedOccurrences), insert_text (at an optional 1-indexed line/column), delete_range (start/end, end exclusive), append_blocks (with an optional blockId to insert after that block) and replace_document. Four more address one block by the stable id document_read, document_outline and document_query report and never by line: replace_block (blockId, markdown, optional ifHash and ifRev) keeps the block id and replaces its whole text, insert_blocks (exactly one of beforeBlockId or afterBlockId, markdown) inserts new blocks beside it, delete_block (blockId, optional ifHash and ifRev) removes it, and move_block (blockId plus exactly one of beforeBlockId or afterBlockId, optional ifHash and ifRev) moves it and keeps its id. ifHash and ifRev guard one block: a guard that no longer matches the live block refuses the whole batch with stale_block, the opIndex, blockId, currentHash and currentRev and writes nothing. A blockId that is not one live block refuses with unknown_block, the opIndex and up to three nearest live blocks with their line, hash and rev. Block ids name blocks that exist before the batch, resolved against it in order: an id minted by an earlier operation of the same batch is not addressable, and replace_document discards the block ids of the text it replaces. Inserted blocks are written as given; markdown of the inserted text is trimmed of surrounding blank lines and ends with a newline. A batch is all-or-nothing: a failing operation refuses with invalid_operation, its opIndex, the named reason and the unchanged document. The reply carries the new sequence and how many operations this call applied, plus blocks: one entry per block whose hash this batch changed or minted, with its id, line, endLine, hash and rev, and deletedBlocks: the ids this batch retired. A batch that changes no block answers two empty arrays. notices carries pending_ended with the ids of the skeleton blocks this batch replaced or deleted, and stays empty when the batch touched no pending block. The accepted batch also snapshots the document when 100 operations or ten minutes are due. The reply separates the two steps: seq is the sequence this batch was stored at, publishedSeq is the last published one, and publish is "published" when this call froze a snapshot, "pending" while one is not due yet, and "failed" when the draft was stored but the snapshot could not be written, with publishFailure naming the cause; revisionId names the revision the viewer shows.`,
         inputSchema: {
           artifactId: documentIdSchema,
           baseSeq: z.number().int().min(0),

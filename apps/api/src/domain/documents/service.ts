@@ -882,6 +882,8 @@ function resolveDocumentBatch(input: {
         const destination = anchorOf(index, hasBefore ? raw.beforeBlockId : raw.afterBlockId, referenceLine);
         if (!destination.ok) return destination.refusal;
         if (destination.anchor.blockId === moving.blockId) return invalidAt(index);
+        const stale = guardOf(index, moving, raw);
+        if (stale !== null) return stale;
         referenceLine = lineOfOffset(text, moving.start);
         const chunk = blockChunk(text, moving);
         const range = blockRemoval(text, moving);
@@ -892,11 +894,12 @@ function resolveDocumentBatch(input: {
             ? destinationOffset - removal.remove
             : destinationOffset;
         apply(removal);
-        const insert = afterRemoval >= text.length ? `${endSeparator(text)}${chunk}` : `${chunk}\n`;
-        const placement = { at: afterRemoval, remove: 0, text: insert };
+        const atEnd = afterRemoval >= text.length;
+        const lead = atEnd ? endSeparator(text) : "";
+        const placement = { at: afterRemoval, remove: 0, text: atEnd ? `${lead}${chunk}` : `${chunk}\n` };
         apply(placement);
-        moving.start = placement.at;
-        moving.end = placement.at + chunk.length;
+        moving.start = placement.at + lead.length;
+        moving.end = moving.start + chunk.length;
         keep.add(moving.blockId);
         resolved.push({ ...operation, resolved: [removal, placement] } as DocumentOperation);
         continue;
@@ -1186,15 +1189,22 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     const current = await store.readDraft(artifactId);
     return fail("concurrent_edit", "sequence_taken", { currentSeq: current?.seq ?? draft.seq });
   }
-  if (!applied.ok)
+  if (!applied.ok) {
+    const failure = applied.opIndex >= 0 ? ops[applied.opIndex] : undefined;
+    const blockFailure = isBlockOperation(failure);
     return fail("operation_rejected", applied.reason, {
       currentSeq: draft.seq,
       opIndex: applied.opIndex,
-      blockId: applied.detail?.blockId,
-      currentHash: applied.detail?.currentHash,
-      currentRev: applied.detail?.currentRev,
-      nearest: applied.detail?.nearest,
+      ...(blockFailure
+        ? {
+            blockId: applied.detail?.blockId,
+            currentHash: applied.detail?.currentHash,
+            currentRev: applied.detail?.currentRev,
+            nearest: applied.detail?.nearest,
+          }
+        : {}),
     });
+  }
   if (input.notify !== false) announceApplied({ artifactId, seq, baseSeq, authorKind, authorId });
   return ok({
     artifactId,

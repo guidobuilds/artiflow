@@ -712,7 +712,7 @@ Each operation is one of:
 | `replace_block`    | `blockId`, `markdown` (non-empty), optional `ifHash` and `ifRev` guards                   |
 | `insert_blocks`    | `markdown` (non-empty) plus exactly one of `beforeBlockId` or `afterBlockId`              |
 | `delete_block`     | `blockId`, optional `ifHash` and `ifRev` guards                                           |
-| `move_block`       | `blockId` plus exactly one of `beforeBlockId` or `afterBlockId`                           |
+| `move_block`       | `blockId` plus exactly one of `beforeBlockId` or `afterBlockId`, optional `ifHash` and `ifRev` |
 
 `replace_text` replaces the first occurrence unless `all` is true. `expectedOccurrences` (≥ 1) refuses
 with `occurrence_mismatch` when the live count differs; without `all` it must be `1`. `append_blocks`

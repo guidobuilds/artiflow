@@ -1925,6 +1925,91 @@ test("move_block moves one block to the start, to the end and between two blocks
   );
 });
 
+test("move_block keeps the identity of the moved block when two blocks share their text", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage, "alpha\n\nsame\n\nsame\n\nlast\n");
+  const before = await liveRows(seeded);
+  const firstSame = at(before, 1);
+  const secondSame = at(before, 2);
+  const last = at(before, 3);
+  const moved = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "move-identical",
+    ops: [{ op: "move_block", blockId: firstSame.blockId, afterBlockId: last.blockId }],
+    now: NOW,
+  });
+  assert.equal(moved.ok, true, moved.ok ? "" : moved.reason);
+  assert.equal(textOf(seeded), "alpha\n\nsame\n\nlast\n\nsame\n");
+  const after = await liveRows(seeded);
+  assert.equal(at(after, 1).blockId, secondSame.blockId, "the block that stayed keeps its id");
+  assert.equal(at(after, 3).blockId, firstSame.blockId, "the moved block keeps its own id");
+});
+
+test("a batch moves a block and replaces it by id in the same call", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage, "alpha\n\nbeta\n\ngamma\n");
+  const before = await liveRows(seeded);
+  const alpha = at(before, 0);
+  const beta = at(before, 1);
+  const applied = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "move-then-replace",
+    ops: [
+      { op: "move_block", blockId: alpha.blockId, afterBlockId: beta.blockId },
+      { op: "replace_block", blockId: alpha.blockId, markdown: "alpha two" },
+    ],
+    now: NOW,
+  });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  assert.equal(textOf(seeded), "beta\n\nalpha two\n\ngamma\n");
+  const after = await liveRows(seeded);
+  assert.equal(at(after, 1).blockId, alpha.blockId, "the moved and replaced block keeps its id");
+});
+
+test("move_block honours its own guard and refuses a stale one", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage, "alpha\n\nbeta\n\ngamma\n");
+  const before = await liveRows(seeded);
+  const alpha = at(before, 0);
+  const beta = at(before, 1);
+  const refused = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "move-stale",
+    ops: [
+      {
+        op: "move_block",
+        blockId: alpha.blockId,
+        afterBlockId: beta.blockId,
+        ifHash: "0000000000000000",
+      },
+    ],
+    now: NOW,
+  });
+  assert.equal(refused.ok, false);
+  if (refused.ok) return;
+  assert.equal(refused.kind, "operation_rejected");
+  assert.equal(refused.reason, "stale_block");
+  assert.equal(textOf(seeded), "alpha\n\nbeta\n\ngamma\n", "nothing was written");
+});
+
 test("a stale ifHash or ifRev refuses the whole batch, names the live block and writes nothing", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
   const storage = fakeStorage();

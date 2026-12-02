@@ -38,6 +38,8 @@ export type DocumentOperation =
       blockId: string;
       beforeBlockId?: string;
       afterBlockId?: string;
+      ifHash?: string;
+      ifRev?: number;
       resolved?: readonly ResolvedBlockEdit[];
     };
 
@@ -351,10 +353,30 @@ export type DocumentEditOutcome =
   | { ok: true; value: { text: string; edits: ResolvedBlockEdit[] } }
   | OperationRefusal;
 
-function applyEdits(text: string, edits: readonly ResolvedBlockEdit[]): string {
+const sequentialEdits = (text: string, edits: readonly ResolvedBlockEdit[]): string => {
   let current = text;
   for (const edit of edits) current = current.slice(0, edit.at) + edit.text + current.slice(edit.at + edit.remove);
   return current;
+};
+
+const stableOffsets = (edits: readonly ResolvedBlockEdit[]): boolean => {
+  let tail = Number.POSITIVE_INFINITY;
+  for (const edit of edits) {
+    if (edit.at + edit.remove > tail) return false;
+    tail = edit.at;
+  }
+  return true;
+};
+
+function applyEdits(text: string, edits: readonly ResolvedBlockEdit[]): string {
+  if (!stableOffsets(edits)) return sequentialEdits(text, edits);
+  let applied = "";
+  let tail = text.length;
+  for (const edit of edits) {
+    applied = edit.text + text.slice(edit.at + edit.remove, tail) + applied;
+    tail = edit.at;
+  }
+  return text.slice(0, tail) + applied;
 }
 
 const edited = (text: string, edits: ResolvedBlockEdit[], occurrences: number): SingleOutcome => ({

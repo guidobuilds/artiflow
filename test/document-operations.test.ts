@@ -450,3 +450,17 @@ test("diffDocumentOperations round-trips every pair through the engine", () => {
     }
   }
 });
+
+test("replacing twenty thousand occurrences stays linear in the document size", () => {
+  const text = `${"word ".repeat(40)}needle\n`.repeat(20000);
+  const started = performance.now();
+  const result = applyDocumentOperations({ formatVersion: DOCUMENT_FORMAT_VERSION, text }, [
+    { op: "replace_text", find: "needle", replace: "found", all: true },
+  ]);
+  const took = performance.now() - started;
+  assert.equal(result.ok, true, result.ok ? "" : result.reason);
+  if (!result.ok) return;
+  assert.equal(result.value.occurrences[0], 20000, "every occurrence is replaced");
+  assert.equal(result.value.text.split("found").length - 1, 20000, "the rewrite reaches the whole document");
+  assert.equal(took < 2000, true, `twenty thousand edits cost ${took.toFixed(0)}ms, so edits are applied in one pass`);
+});
