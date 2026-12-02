@@ -4,6 +4,8 @@ import type { ManageResult } from "../auth-client.ts";
 import { AUTOSAVE_MS } from "../editor-autosave.ts";
 import type { SavedScene, ScenePublishState } from "./scene-api.ts";
 
+export type UncertainResolution = "none" | "settled" | "refused" | "unresolved";
+
 export type SceneSaveStatus =
   "saved" | "unsaved" | "saving" | "conflict" | "readonly" | "error" | "restoring" | "stale";
 
@@ -136,14 +138,18 @@ export class SceneAutosave {
     )
       return;
     clearTimeout(this.timer);
-    const scene = replay === null ? (force ? this.savedScene : this.state.scene) : replay.scene;
+    if (replay !== null) {
+      await this.replayUncertain();
+      return;
+    }
+    const scene = force ? this.savedScene : this.state.scene;
     const serialized = canonicalScene(scene);
-    if (replay === null && this.identityPayload !== serialized) {
+    if (this.identityPayload !== serialized) {
       this.requestId = crypto.randomUUID();
       this.identityPayload = serialized;
     }
-    const requestId = replay?.requestId ?? this.requestId;
-    const expectedSeq = replay?.seq ?? this.state.seq;
+    const requestId = this.requestId;
+    const expectedSeq = this.state.seq;
     this.publish({ status: "saving", code: undefined });
     let result: ManageResult<SavedScene>;
     try {
@@ -153,33 +159,72 @@ export class SceneAutosave {
     }
     if (this.disposed) return;
     if (!result.ok) {
-      if (replay === null && MAY_HAVE_LANDED(result.code))
-        this.uncertain = { requestId, scene, payload: serialized, seq: expectedSeq };
+      if (MAY_HAVE_LANDED(result.code)) this.uncertain = { requestId, scene, payload: serialized, seq: expectedSeq };
       this.reject(result.code);
       return;
     }
+    this.confirmed(scene, serialized, requestId, result.value);
+  }
+  private async replayUncertain(): Promise<boolean | null> {
+    const attempt = this.uncertain;
+    if (attempt === null) return null;
+    clearTimeout(this.timer);
+    this.publish({ status: "saving", code: undefined });
+    let result: ManageResult<SavedScene>;
+    try {
+      result = await this.save(attempt.scene, attempt.seq, attempt.requestId);
+    } catch {
+      result = { ok: false, code: "network", error: "Save failed", signInRequired: false };
+    }
+    if (this.disposed) return null;
+    if (!result.ok) {
+      this.reject(result.code);
+      return false;
+    }
+    this.confirmed(attempt.scene, attempt.payload, attempt.requestId, result.value);
+    return true;
+  }
+  private confirmed(scene: Scene, serialized: string, requestId: string, value: SavedScene) {
     this.requestId = requestId;
     this.identityPayload = serialized;
     this.uncertain = null;
     this.baseline = serialized;
     this.savedScene = scene;
     const dirty = canonicalScene(this.state.scene) !== serialized;
-    const seq = Math.max(this.state.seq, result.value.seq);
-    const headSeq = Math.max(seq, result.value.headSeq ?? result.value.seq);
+    const seq = Math.max(this.state.seq, value.seq);
+    const headSeq = Math.max(seq, value.headSeq ?? value.seq);
     const behind = headSeq > seq;
     this.publish({
-      revisionId: result.value.revisionId,
+      revisionId: value.revisionId,
       seq,
       headSeq,
-      publishedSeq: result.value.publishedSeq,
+      publishedSeq: value.publishedSeq,
       dirty,
       status: behind ? "stale" : dirty ? "unsaved" : "saved",
-      publish: result.value.publish,
-      publishFailure: result.value.publishFailure,
+      publish: value.publish,
+      publishFailure: value.publishFailure,
       ...(behind ? { code: "head_moved" } : {}),
     });
     this.committed();
     this.schedule();
+  }
+  async resolveUncertain(): Promise<UncertainResolution> {
+    if (this.disposed || this.forbidden) return "none";
+    if (this.pending !== null) await this.pending;
+    if (this.uncertain === null) return "none";
+    const run = this.replayUncertain();
+    this.pending = run.then(
+      () => {},
+      () => {},
+    );
+    try {
+      const settled = await run;
+      if (settled === null) return "none";
+      if (settled) return "settled";
+      return this.uncertain === null ? "refused" : "unresolved";
+    } finally {
+      this.pending = null;
+    }
   }
   reattach(changed: (state: SceneSaveState) => void, committed: () => void) {
     this.changed = changed;

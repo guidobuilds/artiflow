@@ -14,7 +14,7 @@ import {
   type InteriorWriteOutcome,
   type InteriorWriteTransport,
 } from "../interior-write.ts";
-import type { SceneAutosave } from "../scene-autosave.ts";
+import type { SceneAutosave, UncertainResolution } from "../scene-autosave.ts";
 
 import {
   interiorChunksOf,
@@ -25,7 +25,7 @@ import {
   type InteriorBatch,
   type InteriorWrittenFrame,
 } from "../interior-queue.ts";
-import { interiorChannel, interiorChannelHoldsEdits } from "../interior-retention.ts";
+import { interiorChannel, interiorChannelHoldsEdits, interiorRetryAllowed } from "../interior-retention.ts";
 
 export type { InteriorWriteStatus } from "../interior-write.ts";
 
@@ -279,34 +279,61 @@ export function useInteriorWrites({
     [channel, drain, publishStatus, resolveDigest, session],
   );
 
+  const sendUnconfirmed = useCallback(
+    async (batch: InteriorBatch, flushScene: boolean): Promise<boolean> => {
+      transport.current ??= transportOf(artifactId);
+      const sessionNow = session.current;
+      sessionNow?.hold();
+      publishStatus("saving", null);
+      try {
+        if (flushScene && sessionNow !== null) await sessionNow.flush();
+        const outcome = await retryInteriorWrite({
+          transport: transport.current,
+          frameId: batch.frameId,
+          ops: batch.ops,
+          opId: batch.opId,
+          baseSeq: batch.baseSeq,
+          baseDigest: batch.baseDigest,
+          timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
+        });
+        if (!settle(batch, outcome)) return false;
+        channel.batches.shift();
+        return true;
+      } finally {
+        sessionNow?.release();
+      }
+    },
+    [artifactId, channel, publishStatus, session, settle],
+  );
+
   const retry = useCallback(async () => {
+    const allowed = interiorRetryAllowed({
+      paused: channel.paused,
+      status: channel.status,
+      sceneReadonly: session.current?.state.status === "readonly",
+    });
+    if (!allowed) return;
     const batch = channel.failed ?? channel.batches[0];
     if (batch === undefined) return;
     const current = baseOf(batch);
     channel.batches[0] = current;
-    transport.current ??= transportOf(artifactId);
-    const sessionNow = session.current;
-    sessionNow?.hold();
-    publishStatus("saving", null);
-    try {
-      if (sessionNow !== null) await sessionNow.flush();
-      const outcome = await retryInteriorWrite({
-        transport: transport.current,
-        frameId: current.frameId,
-        ops: current.ops,
-        opId: current.opId,
-        baseSeq: current.baseSeq,
-        baseDigest: current.baseDigest,
-        timeoutMs: INTERIOR_WRITE_TIMEOUT_MS,
-      });
-      if (settle(current, outcome)) {
-        channel.batches.shift();
-      }
-    } finally {
-      sessionNow?.release();
-    }
+    await sendUnconfirmed(current, true);
     void drain();
-  }, [artifactId, baseOf, channel, drain, publishStatus, session, settle]);
+  }, [baseOf, channel, drain, sendUnconfirmed, session]);
+
+  const resolvePending = useCallback(async (): Promise<UncertainResolution> => {
+    const batch = channel.failed ?? channel.batches[0];
+    if (batch === undefined) return "none";
+    const allowed = interiorRetryAllowed({
+      paused: false,
+      status: channel.status,
+      sceneReadonly: session.current?.state.status === "readonly",
+    });
+    if (!allowed) return "refused";
+    const current = baseOf(batch);
+    channel.batches[0] = current;
+    return (await sendUnconfirmed(current, false)) ? "settled" : "unresolved";
+  }, [baseOf, channel, sendUnconfirmed, session]);
 
   const pause = useCallback(() => {
     channel.paused = true;
@@ -348,8 +375,10 @@ export function useInteriorWrites({
     written,
     suppressed,
     holdsEdits: interiorChannelHoldsEdits(channel),
+    paused: channel.paused,
     enqueue,
     retry,
+    resolvePending,
     resume,
     pause,
     reset,

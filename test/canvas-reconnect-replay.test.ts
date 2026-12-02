@@ -6,6 +6,7 @@ import type { Scene } from "@artiflow/domain/scene";
 import { moveNode } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { releaseCanvas } from "../apps/dashboard/src/canvas/canvas-retention.ts";
+import { interiorRetryAllowed } from "../apps/dashboard/src/canvas/interior-retention.ts";
 import { AUTOSAVE_MS } from "../apps/dashboard/src/editor-autosave.ts";
 import { TAB, draft, failure, flush, saved, scene } from "./helpers/reconnect-fixtures.ts";
 
@@ -22,6 +23,7 @@ const rectX = (value: Scene): number => {
 };
 
 type Send = { requestId: string; expectedSeq: number; x: number };
+
 type Answer = { ok: true; value: ReturnType<typeof saved> } | ReturnType<typeof failure>;
 
 const sent = (seq?: number): Answer => ({ ok: true, value: saved(seq) });
@@ -217,4 +219,53 @@ test("a revoked permission stops every later write", async (t) => {
   } finally {
     writer.dispose();
   }
+});
+
+test("resolving the uncertain attempt settles, refuses or stays unresolved without sending later edits", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [code, expected] of [
+    ["network", "settled"],
+    ["concurrent_edit", "refused"],
+    ["forbidden", "refused"],
+  ] as const) {
+    let first = true;
+    const { writer, sends } = sendingWriter(() => {
+      if (first) {
+        first = false;
+        return failure("network");
+      }
+      return code === "network" ? sent() : failure(code);
+    });
+    try {
+      writer.change(moveNode(scene(), "rect-1", 10, 0));
+      t.mock.timers.tick(AUTOSAVE_MS);
+      await settle();
+      writer.change(moveNode(scene(), "rect-1", 99, 0));
+      const resolution = await writer.resolveUncertain();
+      assert.equal(resolution, expected, `a replay answered ${code} resolves to ${expected}`);
+      assert.equal(sends[1]?.requestId, sends[0]?.requestId, "the resolution keeps the uncertain identity");
+      assert.equal(sends[1]?.x, 50, "the resolution sends the uncertain body");
+      assert.equal(sends.length, 2, "the resolution never sends the later edit");
+      assert.equal(writer.state.dirty, true, "the later edit is still pending after the resolution");
+    } finally {
+      writer.dispose();
+    }
+  }
+});
+
+test("resolving with nothing unconfirmed does nothing", async () => {
+  const { writer, sends } = sendingWriter(() => sent());
+  try {
+    assert.equal(await writer.resolveUncertain(), "none");
+    assert.equal(sends.length, 0);
+  } finally {
+    writer.dispose();
+  }
+});
+
+test("the artboard retry is refused while the tab is paused, in conflict or read-only", () => {
+  assert.equal(interiorRetryAllowed({ paused: false, status: "error", sceneReadonly: false }), true);
+  assert.equal(interiorRetryAllowed({ paused: true, status: "error", sceneReadonly: false }), false);
+  assert.equal(interiorRetryAllowed({ paused: false, status: "conflict", sceneReadonly: false }), false);
+  assert.equal(interiorRetryAllowed({ paused: false, status: "error", sceneReadonly: true }), false);
 });

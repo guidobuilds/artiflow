@@ -35,7 +35,8 @@ import { UtilityDock, type CanvasUtility } from "./chrome/UtilityDock.tsx";
 import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { retainedWriter } from "./canvas-retention.ts";
-import { reconnectDecisionOf, type SceneRefetchAnswer } from "./scene-reconcile.ts";
+import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
+import { resolveReconnect } from "./scene-reconnect-coordinator.ts";
 import {
   getScene,
   layerRows,
@@ -418,33 +419,41 @@ function CanvasEditor({
     }
     session.current?.retry();
   };
+  const reconcileRun = useRef(0);
   const settleReconnect = useRef<(next: SceneRefetchAnswer) => void>(() => {});
   settleReconnect.current = (next) => {
     const controller = session.current;
     if (controller === null) return;
-    const decision = reconnectDecisionOf({
-      scene: controller.state,
-      interiorPending: writes.holdsEdits,
+    const run = reconcileRun.current + 1;
+    reconcileRun.current = run;
+    void resolveReconnect({
+      channels: {
+        scene: controller,
+        interiorPending: () => writes.holdsEdits,
+        interiorResolve: writes.resolvePending,
+      },
       answer: next,
+    }).then((decision) => {
+      if (run !== reconcileRun.current || session.current !== controller) return;
+      if (decision.kind === "resume") {
+        controller.resumeWriting();
+        writes.resume();
+        notice(null);
+        return;
+      }
+      if (decision.kind === "adopt") {
+        adoptRemote(decision.draft);
+        return;
+      }
+      controller.suspend();
+      writes.pause();
+      if (decision.kind === "decide") notice({ kind: "decide", draft: decision.draft });
+      else if (decision.kind === "offline") notice({ kind: "offline", code: decision.code });
+      else {
+        controller.withdraw(decision.code);
+        notice({ kind: "readonly", code: decision.code });
+      }
     });
-    if (decision.kind === "resume") {
-      controller.resumeWriting();
-      writes.resume();
-      notice(null);
-      return;
-    }
-    if (decision.kind === "adopt") {
-      adoptRemote(decision.draft);
-      return;
-    }
-    controller.suspend();
-    writes.pause();
-    if (decision.kind === "decide") notice({ kind: "decide", draft: decision.draft });
-    else if (decision.kind === "offline") notice({ kind: "offline", code: decision.code });
-    else {
-      controller.withdraw(decision.code);
-      notice({ kind: "readonly", code: decision.code });
-    }
   };
   useEffect(() => {
     settleReconnect.current(answer);
@@ -528,6 +537,7 @@ function CanvasEditor({
                   : "saved",
           code: writes.code,
           notice: writes.notice,
+          paused: writes.paused,
           retry,
         }}
         remote={

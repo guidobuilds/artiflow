@@ -45,3 +45,9 @@ export const heldInteriorArtifacts = (): string[] =>
 export const releaseInteriorChannel = (artifactId: string): void => {
   channels.delete(artifactId);
 };
+
+export const interiorRetryAllowed = (input: {
+  readonly paused: boolean;
+  readonly status: InteriorWriteStatus;
+  readonly sceneReadonly: boolean;
+}): boolean => !input.paused && input.status !== "conflict" && !input.sceneReadonly;

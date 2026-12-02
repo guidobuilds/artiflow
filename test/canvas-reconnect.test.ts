@@ -152,7 +152,7 @@ test("the canvas screen reuses the retained writer and reconciles a query answer
   const page = canvasEditorSource();
   assert.match(page, /retainedWriter\(/, "the screen asks the tab for the writer it already has");
   assert.match(page, /\.reattach\(/, "a remounted screen reattaches its state to the retained writer");
-  assert.match(page, /reconnectDecisionOf\(/, "every query answer goes through the reconnect decision");
+  assert.match(page, /resolveReconnect\(/, "every query answer goes through the reconnect coordinator");
   assert.match(page, /Keep in this tab/, "a newer remote head offers keeping the local work");
   assert.match(page, /Load from server/, "a newer remote head offers loading the server version");
   assert.match(page, /retryRemote/, "a failed refetch offers a retry");

@@ -56,6 +56,7 @@ export function TopBar({
     readonly state: "saved" | "saving" | "error" | "conflict";
     readonly code: string | null;
     readonly notice: string | null;
+    readonly paused?: boolean;
     readonly retry: () => void;
   };
 }) {
@@ -179,7 +180,9 @@ export function TopBar({
       {interior !== undefined && interior.state === "error" ? (
         <div role="alert" className="editor-notice" data-interior-write="error">
           <p>{interior.notice ?? interiorWriteNoticeOf(interior.code)}</p>
-          <IconAction icon="refresh" label="Retry artboard edit" onClick={interior.retry} />
+          {interior.paused === true ? null : (
+            <IconAction icon="refresh" label="Retry artboard edit" onClick={interior.retry} />
+          )}
         </div>
       ) : null}
       {remote?.kind === "offline" ? (
