@@ -7,6 +7,7 @@ import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import DeleteModal from "../DeleteModal.tsx";
 import { DesignSystemPanel } from "./design-system-panel.tsx";
 import { interactionHeldOn, interactionToggle, type ArtboardInteraction } from "./artboard-interaction.ts";
+import { designSystemSignatureOf } from "./artboard-preview.ts";
 import ShareModal from "../ShareModal.tsx";
 import { invalidateLibrary, libraryOwnedQuery } from "../query/library.ts";
 import { frameHtmlOf, frameNodesOf, type Scene, type SceneFrame, type SceneNode } from "@artiflow/domain/scene";
@@ -150,6 +151,7 @@ function CanvasEditor({
   const stage = useRef<HTMLDivElement>(null);
 
   const scene = state.scene;
+  const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const pages = scenePages(scene);
   const page = scenePageOf(scene, activePage);
   const pageContent = scenePageContent(scene, page?.id);
@@ -586,6 +588,7 @@ function CanvasEditor({
             interior={interior}
             gestures={gestures}
             edits={edits}
+            systemSignature={systemSignature}
             suppressedReload={writes.suppressed}
           />
           {marquee === null ? null : (
