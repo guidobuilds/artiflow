@@ -18,8 +18,7 @@ export const resolveReconnect = async (input: {
     return reconnectDecisionOf({ scene: channels.scene.state, interiorPending: channels.interiorPending(), answer });
 
   const scene = await channels.scene.resolveUncertain();
-  if (scene === "unresolved")
-    return { kind: "offline", code: channels.scene.state.code ?? "network" };
+  if (scene === "unresolved") return { kind: "offline", code: channels.scene.state.code ?? "network" };
   if (scene === "refused")
     return reconnectDecisionOf({ scene: channels.scene.state, interiorPending: channels.interiorPending(), answer });
 

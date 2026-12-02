@@ -27,7 +27,9 @@ const rectX = (value: { frames: { nodes?: { id: string; type: string; x?: number
 
 type Send = { requestId: string; expectedSeq: number; x: number };
 
-const sceneWriter = (answer: (send: Send) => { ok: true; value: ReturnType<typeof saved> } | ReturnType<typeof failure>) => {
+const sceneWriter = (
+  answer: (send: Send) => { ok: true; value: ReturnType<typeof saved> } | ReturnType<typeof failure>,
+) => {
   const sends: Send[] = [];
   const writer = new SceneAutosave(
     draft(),
@@ -153,7 +155,11 @@ test("an unanswered artboard write is resolved by its receipt before the decisio
     });
 
     assert.deepEqual(resolved, ["written"], "the artboard receipt is read before any decision");
-    assert.deepEqual(calls, ["state:op-text-1"], "the receipt is read first, with the same op identity, before any write");
+    assert.deepEqual(
+      calls,
+      ["state:op-text-1"],
+      "the receipt is read first, with the same op identity, before any write",
+    );
     assert.equal(decision.kind, "adopt", "with both channels clean the newer head is adopted");
     assert.equal(sends.length, 0, "the scene writer was not asked to send anything");
   } finally {
@@ -189,5 +195,9 @@ test("the canvas screen resolves the uncertain channels before it decides", () =
   assert.match(page, /resolveReconnect\(/, "the screen routes a refetch through the resolver");
   assert.match(page, /interiorResolve: writes\.resolvePending/, "the artboard channel resolves its receipt first");
   assert.match(page, /scene: controller/, "the resolver is given the live scene writer");
-  assert.match(page, /interior\.paused === true \? null :/, "the artboard retry is not offered while the tab is paused");
+  assert.match(
+    page,
+    /interior\.paused === true \? null :/,
+    "the artboard retry is not offered while the tab is paused",
+  );
 });
