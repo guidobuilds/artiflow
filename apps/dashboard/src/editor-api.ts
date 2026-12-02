@@ -28,14 +28,17 @@ const saved = (body: unknown): SavedRevision | null =>
       }
     : null;
 const path = (id: string) => `/api/artifacts/${encodeURIComponent(id)}`;
+const tabQuery = (tabId: string | undefined): string =>
+  tabId === undefined ? "" : `?tabId=${encodeURIComponent(tabId)}`;
+const tabBody = (tabId: string | undefined): { tabId?: string } => (tabId === undefined ? {} : { tabId });
 
 const editableKind = (value: unknown): ArtifactKind | null => {
   const kind = typeof value === "string" ? value : "";
   return isArtifactKind(kind) && editsDocumentInApp(kind) ? kind : null;
 };
 
-export const getDocument = (id: string) =>
-  manageRequest<Document>(`${path(id)}/document`, "GET", (body) => {
+export const getDocument = (id: string, tabId?: string) =>
+  manageRequest<Document>(`${path(id)}/document${tabQuery(tabId)}`, "GET", (body) => {
     const revision = saved(body);
     const kind = record(body) ? editableKind(body.kind) : null;
     return record(body) &&
@@ -96,16 +99,25 @@ export const getArtifactDetail = (id: string) =>
         }
       : null;
   });
-export const saveDocument = (id: string, text: string, expectedRevisionId: string, expectedSeq?: number) =>
+export const saveDocument = (
+  id: string,
+  text: string,
+  expectedRevisionId: string,
+  expectedSeq?: number,
+  tabId?: string,
+) =>
   manageRequest(
     `${path(id)}/document`,
     "PUT",
     saved,
-    expectedSeq === undefined ? { text, expectedRevisionId } : { text, expectedSeq },
+    expectedSeq === undefined
+      ? { text, expectedRevisionId, ...tabBody(tabId) }
+      : { text, expectedSeq, ...tabBody(tabId) },
   );
-export const restoreRevision = (id: string, revisionId: string, expectedRevisionId: string) =>
+export const restoreRevision = (id: string, revisionId: string, expectedRevisionId: string, tabId?: string) =>
   manageRequest(`${path(id)}/revisions/${encodeURIComponent(revisionId)}/restore`, "POST", saved, {
     expectedRevisionId,
+    ...tabBody(tabId),
   });
 
 export async function openArtifact(

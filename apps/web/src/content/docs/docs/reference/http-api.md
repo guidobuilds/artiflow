@@ -318,6 +318,225 @@ and count it did not touch: public links and comment threads keep working throug
 covers "not yours" and "deleted" as well as "unknown" on purpose, so the answer never confirms that an
 id exists on another account.
 
+### Suggestions and the document view (dashboard route)
+
+An edit suggestion is a proposed block edit an agent or a person leaves for the owner to decide. The
+dashboard reads and decides them over three cookie routes; there is no bearer path for them and the
+MCP tools `document_suggestions`, `document_decide` and `document_read` cover the agent side.
+
+`GET /api/artifacts/{artifactId}/suggestions` lists every suggestion of the artifact in creation order,
+for the owner **or** for an account it was shared with. `?status=` narrows it to `open`, `accepted`,
+`rejected` or `withdrawn`, and `?tabId=` to one tab of the document, `main` when it is omitted.
+
+```json
+{
+  "artifactId": "3f0f0b1e-2b6b-4a5e-9b7b-6a1c2d3e4f50",
+  "suggestions": [
+    {
+      "id": "sg_4kf9d2m1x0qp7v3c5b8n6tza",
+      "status": "open",
+      "authorKind": "agent",
+      "authorId": "agent-7c1",
+      "createdAt": "2026-02-01T10:00:00.000Z",
+      "asOf": "dd6c0b7ec3636ce36215fa26edd5465e70056658c15fc89531f6042ab8221242",
+      "blocks": [
+        {
+          "blockId": "b_60307d78",
+          "op": {
+            "op": "replace_block",
+            "blockId": "b_60307d78",
+            "markdown": "Step two, rewritten.",
+            "ifHash": "987bc8a4579b3738"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+`asOf` is the suggestion's own basis digest: send it back as `asOf` to decide exactly the version you
+read. `blocks[].op` is the block operation the suggestion carries, with the same `ifHash` guard a
+direct edit needs.
+
+`POST /api/artifacts/{artifactId}/suggestions/{suggestionId}/decide` takes
+`{"verdict":"accept"|"reject"|"withdraw","asOf":"…","tabId":"…"}` and is **editor-only**.
+`tabId` defaults to `main` and has to be the tab the suggestion was made on, so a suggestion of another
+tab answers `404 unknown_tab`. `accept` applies the
+suggestion's operations to the draft, `reject` and `withdraw` only close it, and the answer carries the
+decided suggestion plus `applied`: the resulting `seq`, the changed `blocks`, the `deletedBlocks` and
+the `notices` an ordinary write reports. `applied` is `null` for a reject or a withdraw.
+
+```json
+{
+  "artifactId": "3f0f0b1e-2b6b-4a5e-9b7b-6a1c2d3e4f50",
+  "suggestion": { "id": "sg_4kf9d2m1x0qp7v3c5b8n6tza", "status": "accepted", "…": "…" },
+  "applied": {
+    "seq": 4,
+    "blocks": [{ "id": "b_60307d78", "line": 3, "endLine": 3, "hash": "1f0a…", "rev": 4 }],
+    "deletedBlocks": [],
+    "notices": []
+  }
+}
+```
+
+| Status | Code                         | Cause                                                                                             |
+| ------ | ---------------------------- | ------------------------------------------------------------------------------------------------- |
+| `400`  | `verdict_invalid`            | `verdict` is not `accept`, `reject` or `withdraw`                                                 |
+| `400`  | `tab_id_invalid`             | `tabId` is not a tab id shape                                                                     |
+| `400`  | `as_of_invalid`              | `asOf` is present but not a string                                                                |
+| `403`  | `forbidden`                  | The caller can read but not edit the artifact                                                     |
+| `403`  | `origin_not_allowed`         | `Origin` is not the instance origin                                                               |
+| `404`  | `unknown_tab`                | `tabId` names a tab the document does not hold                                                    |
+| `404`  | `suggestion_not_found`       | Unknown suggestion, or one belonging to another artifact                                          |
+| `409`  | `stale_suggestion`           | `asOf` is not this suggestion's current basis                                                     |
+| `409`  | `suggestion_is_not_open`     | The suggestion was already accepted, rejected or withdrawn                                        |
+| `409`  | `stale_block`                | An accepted operation's block changed; the body carries `blockId`, `currentHash` and `currentRev` |
+| `415`  | `json_content_type_required` | The content type is not JSON                                                                      |
+
+`GET /api/artifacts/{artifactId}/document-view` is the projection the editor decorates: one entry per
+live block with its stable id, kind, line range, hash, rev, `intent` for a pending skeleton, and the
+open `suggestion` that targets it. It is read access, it never carries the document text, and it mints
+the block index of a document that does not have one yet. `?tabId=` picks the tab it projects, `main`
+when it is omitted.
+
+```json
+{
+  "artifactId": "3f0f0b1e-2b6b-4a5e-9b7b-6a1c2d3e4f50",
+  "seq": 3,
+  "kind": "markdown",
+  "blocks": [
+    {
+      "id": "b_60307d78",
+      "kind": "pending",
+      "line": 3,
+      "endLine": 3,
+      "hash": "987bc8a4579b3738",
+      "rev": 3,
+      "intent": "Fill this in"
+    },
+    {
+      "id": "b_91c4aa02",
+      "kind": "paragraph",
+      "line": 5,
+      "endLine": 5,
+      "hash": "2c7d…",
+      "rev": 3,
+      "suggestion": { "id": "sg_4kf9d2m1x0qp7v3c5b8n6tza", "op": "replace_block", "markdown": "Step two, rewritten." }
+    }
+  ]
+}
+```
+
+A block targeted by more than one open suggestion carries the first one; `op` is read off the
+suggestion's operation and `markdown` is present only when that operation proposes replacement text. A
+deleted block and a decided suggestion are never projected, so the view answers the decorated document
+only. `409 wrong_kind` says the artifact is not a text document.
+
+### Tabs (dashboard route)
+
+A Markdown artifact can hold several **tabs**, each with its own draft, sequence and published
+revision. Every document route above takes the tab it addresses: `GET /api/artifacts/{id}/document`,
+`PUT /api/artifacts/{id}/document`, `GET /api/artifacts/{id}/document-view` and
+`GET /api/artifacts/{id}/suggestions` read `?tabId=`, and the decide body carries `tabId`. Omitting it
+addresses `main`, the tab every document starts with. These five cookie routes manage the others:
+
+| Method   | Path                                       | Body                                    | Success |
+| -------- | ------------------------------------------ | --------------------------------------- | ------- |
+| `GET`    | `/api/artifacts/{artifactId}/tabs`         | —                                       | `200`   |
+| `POST`   | `/api/artifacts/{artifactId}/tabs`         | `{"tabId":"…","name":"…","position":2}` | `201`   |
+| `PATCH`  | `/api/artifacts/{artifactId}/tabs/{tabId}` | `{"name":"…"}`                          | `200`   |
+| `PUT`    | `/api/artifacts/{artifactId}/tabs/order`   | `{"tabIds":["main","…"]}`               | `200`   |
+| `DELETE` | `/api/artifacts/{artifactId}/tabs/{tabId}` | —                                       | `200`   |
+
+`GET` answers every tab in position order and is read access, like the document view:
+
+```json
+{
+  "artifactId": "3f0f0b1e-2b6b-4a5e-9b7b-6a1c2d3e4f50",
+  "tabs": [
+    {
+      "tabId": "main",
+      "name": "Overview",
+      "position": 0,
+      "publishedSeq": 9,
+      "currentRevisionId": "8c2d4a10-9e3f-4b6a-8f1d-2c3b4a596877"
+    },
+    {
+      "tabId": "getting-started",
+      "name": "Getting started",
+      "position": 1,
+      "publishedSeq": 0,
+      "currentRevisionId": null
+    }
+  ]
+}
+```
+
+`POST` answers `{"artifactId":"…","tab":{…}}` and opens the tab with an empty draft, sequence 0 and no
+published revision; `PATCH` answers the same shape with the new name; `PUT` answers the whole list in the
+order it was given; `DELETE` answers `{"artifactId":"…","tabId":"…"}` and drops the tab with its draft,
+its pending operations and the revisions only that tab published. All four are **editor-only** and, like
+every cookie mutation, need the exact `Origin` and a JSON content type.
+
+| Status | Code                         | Cause                                                         |
+| ------ | ---------------------------- | ------------------------------------------------------------- |
+| `400`  | `tab_id_invalid`             | The tab id is not 1–32 lowercase letters, digits, `-` or `_`  |
+| `400`  | `tab_name_invalid`           | The name trims to nothing or is longer than 120 characters    |
+| `400`  | `tab_list_mismatch`          | `tabIds` does not name every tab of the document exactly once |
+| `403`  | `forbidden`                  | The caller can read but not edit the artifact                 |
+| `404`  | `unknown_tab`                | The tab id names a tab the document does not hold             |
+| `409`  | `tab_exists`                 | The tab id is already taken on this document                  |
+| `409`  | `main_tab_is_fixed`          | The `main` tab cannot be deleted                              |
+| `409`  | `last_tab_is_fixed`          | The document would be left without a tab                      |
+| `409`  | `wrong_kind`                 | The artifact is not `markdown`                                |
+| `415`  | `json_content_type_required` | The content type is not JSON                                  |
+
+### Export (dashboard route)
+
+`GET /api/artifacts/{artifactId}/export` hands the document back as a downloadable file. It renders
+with the same code the MCP `document_export` tool uses, so a download and an agent export of the same
+text produce the same bytes. `format` is required and accepts `markdown`, `text`, `html`, `docx` or
+`pdf`; `tabId` is optional and defaults to `main`. Read access is enough: the owner, an editor and a
+reader share can all export.
+
+| Format     | `Content-Type`                                                            | Extension |
+| ---------- | ------------------------------------------------------------------------- | --------- |
+| `markdown` | `text/markdown; charset=utf-8`                                            | `.md`     |
+| `text`     | `text/plain; charset=utf-8`                                               | `.txt`    |
+| `html`     | `text/html; charset=utf-8`                                                | `.html`   |
+| `docx`     | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` | `.docx`   |
+| `pdf`      | `application/pdf`                                                         | `.pdf`    |
+
+The response body is the file itself, not JSON. Three headers describe it:
+
+- `Content-Type` is the format's mime type from the table.
+- `Content-Disposition: attachment; filename="<stem>.<ext>"; filename*=UTF-8''<encoded>` names the
+  download after the artifact title, lowercased and reduced to letters, digits and single hyphens,
+  falling back to `document` when nothing survives; `filename*` carries the exact title.
+- `Cache-Control: no-store` keeps every download out of a shared cache, because the export follows the
+  document as it changes.
+
+The text is the addressed tab's current draft, or its published revision when the tab has no draft,
+which is what the document view shows. Pending skeleton blocks are omitted from every format, exactly as
+`document_export` omits them: an unresolved skeleton is a placeholder, not document content.
+
+```sh
+curl -sS -b cookies.txt -o notes.docx \
+  "$DASHBOARD_ORIGIN/api/artifacts/3f0f0b1e-2b6b-4a5e-9b7b-6a1c2d3e4f50/export?format=docx&tabId=main"
+```
+
+| Status | Code                   | Cause                                                        |
+| ------ | ---------------------- | ------------------------------------------------------------ |
+| `400`  | `unknown_format`       | `format` is missing or not one of the five listed formats    |
+| `400`  | `tab_id_invalid`       | The tab id is not 1–32 lowercase letters, digits, `-` or `_` |
+| `403`  | `forbidden`            | The caller can see the artifact but holds no read share      |
+| `404`  | `not_found`            | The artifact id is not a readable artifact                   |
+| `404`  | `unknown_tab`          | The tab id names a tab the document does not hold            |
+| `409`  | `wrong_kind`           | The artifact is not `markdown`                               |
+| `409`  | `no_current_revision`  | Neither the draft nor the tab revision could be resolved     |
+| `500`  | `artifact_unavailable` | The stored revision or the tab list could not be read        |
+
 ## Comments
 
 A comment is a generic entity whose anchor is discriminated by `kind`. Markdown accepts

@@ -23,7 +23,9 @@ The byte pipeline is `artifact_start_upload`, `artifact_put_chunk`,
 `"markdown"`, `"canvas"` or `"deck"`. `artifact_get` reads revisions. Markdown
 documents also have `artifact_get_markdown`, `artifact_edit_lines` and the
 `document_create`, `document_outline`, `document_read`, `document_query`,
-`document_diff`, `document_apply` and `document_publish` tools. Canvases and decks
+`document_diff`, `document_apply`, `document_publish` and `document_export` tools —
+the last one hands the document back as markdown, text, HTML, Word or PDF, with an
+unresolved pending section left out. Canvases and decks
 use `scene_outline`, `scene_read` and `scene_apply`. `asset_upload` stores one
 raster image by its digest. Comment tools are `artifact_list_comments`,
 `artifact_add_comment`, `artifact_reply_comment`, `artifact_resolve_comment` and

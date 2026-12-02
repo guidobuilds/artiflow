@@ -17,6 +17,7 @@ import { editsDocumentInApp } from "@artiflow/domain/kinds";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
 import type { AuthInstance } from "../auth.ts";
+import { isTabId, MAIN_TAB_ID } from "../domain/documents/service.ts";
 import { isUuid } from "../http/index.ts";
 import { canEdit, documentFor } from "../routes/editing.ts";
 import type { Room, RoomConnection, Rooms } from "./rooms.ts";
@@ -98,7 +99,17 @@ function headersOf(request: IncomingMessage): Headers {
   return headers;
 }
 
-function artifactIdOf(segment: string): string | undefined {
+function artifactAddressOf(segment: string): { artifactId: string; tabId: string } | undefined {
+  const [artifactSegment, tabSegment, ...extra] = segment.split("/");
+  if (artifactSegment === undefined || extra.length > 0) return undefined;
+  const artifactId = decodeSegment(artifactSegment);
+  if (artifactId === undefined) return undefined;
+  if (tabSegment === undefined) return { artifactId, tabId: MAIN_TAB_ID };
+  const tabId = decodeSegment(tabSegment);
+  return tabId === undefined ? undefined : { artifactId, tabId };
+}
+
+function decodeSegment(segment: string): string | undefined {
   try {
     return decodeURIComponent(segment);
   } catch {
@@ -155,12 +166,13 @@ function sendAwarenessStates(ws: WebSocket, awareness: Awareness): void {
 async function serveSocket(input: {
   ws: WebSocket;
   artifactId: string;
+  tabId: string;
   headers: Headers;
   rooms: Rooms;
   authorize: CollabAuthorizer;
   reauthorizeMs: number;
 }): Promise<void> {
-  const { ws, artifactId, rooms, authorize } = input;
+  const { ws, artifactId, tabId, rooms, authorize } = input;
   const queued: Uint8Array[] = [];
   let ready = false;
   let closed = false;
@@ -195,7 +207,7 @@ async function serveSocket(input: {
   }
 
   const connection = connectionFor(ws, authorization.userId);
-  const joined = await rooms.join({ artifactId, connection });
+  const joined = await rooms.join({ artifactId, tabId, connection });
   if (!joined.ok) {
     if (!closed) ws.close(COLLAB_CLOSE_NOT_FOUND, joined.reason);
     return;
@@ -283,13 +295,17 @@ export function attachCollabServer(input: AttachCollabInput): CollabServer {
       refuse(socket, "403 Forbidden");
       return;
     }
-    const artifactId = artifactIdOf(url.pathname.slice(prefix.length));
-    if (artifactId === undefined) {
+    const address = artifactAddressOf(url.pathname.slice(prefix.length));
+    if (address === undefined) {
       refuse(socket, "400 Bad Request");
       return;
     }
-    if (!isUuid(artifactId)) {
+    if (!isUuid(address.artifactId)) {
       refuse(socket, "404 Not Found");
+      return;
+    }
+    if (!isTabId(address.tabId)) {
+      refuse(socket, "400 Bad Request");
       return;
     }
     wss.handleUpgrade(request, socket, head, (ws) => {
@@ -297,7 +313,8 @@ export function attachCollabServer(input: AttachCollabInput): CollabServer {
       ws.on("close", () => sockets.delete(ws));
       void serveSocket({
         ws,
-        artifactId,
+        artifactId: address.artifactId,
+        tabId: address.tabId,
         headers: headersOf(request),
         rooms: input.rooms,
         authorize: input.authorize,
