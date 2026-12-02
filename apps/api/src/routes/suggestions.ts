@@ -10,13 +10,15 @@ import {
   drizzleDocumentStore,
   ensureBlocks,
   listSuggestions,
+  MAIN_TAB_ID,
   type DocumentStore,
   type ListedSuggestion,
   type SuggestionStatus,
   type SuggestionVerdict,
+  type TabRecord,
 } from "../domain/documents/service.ts";
 import type { createAuth } from "../auth.ts";
-import { docGateFor, editingSession, requireEditor } from "./editing.ts";
+import { docGateFor, editingSession, requireEditor, tabIdFromBody, tabIdFromQuery } from "./editing.ts";
 
 export type SuggestionsOptions = {
   database: Database;
@@ -105,6 +107,12 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
   const docGate = (c: Context) => docGateFor(c, db, sessionUserId);
   const requireMarkdown = (c: Context, kind: string): Response | null =>
     editsDocumentInApp(kind) ? null : c.json({ error: "wrong_kind" }, 409);
+  const tabRowOf = async (artifactId: string, tabId: string): Promise<TabRecord | null> =>
+    ((await documents.readTabs?.(artifactId)) ?? []).find((tab) => tab.tabId === tabId) ?? null;
+  const requireTab = async (c: Context, artifactId: string, tabId: string): Promise<Response | null> => {
+    if (tabId === MAIN_TAB_ID) return null;
+    return (await tabRowOf(artifactId, tabId)) === null ? c.json({ error: "unknown_tab" }, 404) : null;
+  };
 
   app.get("/api/artifacts/:id/suggestions", async (c) => {
     const gate = await docGate(c);
@@ -112,10 +120,15 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
     const raw = c.req.query("status");
     if (raw !== undefined && !(DOCUMENT_SUGGESTION_STATUSES as readonly string[]).includes(raw))
       return c.json({ error: "unknown_suggestion_status" }, 400);
+    const tabId = tabIdFromQuery(c);
+    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400);
+    const noTab = await requireTab(c, gate.row.id, tabId);
+    if (noTab) return noTab;
     const listed = await listSuggestions({
       store: documents,
       artifactId: gate.row.id,
       status: raw as SuggestionStatus | undefined,
+      tabId,
     });
     if (!listed.ok) return c.json({ error: listed.reason }, listed.kind === "not_found" ? 404 : 500);
     return c.json({
@@ -130,15 +143,21 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
     const { row } = gate;
     const wrongKind = requireMarkdown(c, row.kind);
     if (wrongKind) return wrongKind;
-    const indexed = await ensureBlocks({ store: documents, artifactId: row.id });
+    const tabId = tabIdFromQuery(c);
+    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400);
+    const noTab = await requireTab(c, row.id, tabId);
+    if (noTab) return noTab;
+    const indexed = await ensureBlocks({ store: documents, artifactId: row.id, tabId });
     if (!indexed.ok) return c.json({ error: indexed.reason }, indexed.kind === "not_found" ? 404 : 409);
-    const open = await listSuggestions({ store: documents, artifactId: row.id, status: "open" });
+    const open = await listSuggestions({ store: documents, artifactId: row.id, status: "open", tabId });
     if (!open.ok) return c.json({ error: open.reason }, 500);
     const byBlock = blockSuggestionOf(open.value);
-    const draft = await documents.readDraft(row.id);
+    const draft = await documents.readDraft(row.id, tabId);
+    const publishedSeq =
+      tabId === MAIN_TAB_ID ? row.publishedSeq : ((await tabRowOf(row.id, tabId))?.publishedSeq ?? 0);
     return c.json({
       artifactId: row.id,
-      seq: draft === null ? row.publishedSeq : draft.seq,
+      seq: draft === null ? publishedSeq : draft.seq,
       kind: row.kind,
       blocks: indexed.value
         .filter((block) => block.deletedAt === null)
@@ -169,10 +188,19 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
     const notEditor = requireEditor(c, row);
     if (notEditor) return notEditor;
     const suggestionId = c.req.param("suggestionId") ?? "";
+    const body = (await c.req.json().catch(() => null)) as {
+      verdict?: unknown;
+      asOf?: unknown;
+      tabId?: unknown;
+    } | null;
+    const tabId = tabIdFromBody(body);
+    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400);
+    const noTab = await requireTab(c, row.id, tabId);
+    if (noTab) return noTab;
     const seen = suggestionId === "" ? null : await documents.readSuggestion?.(suggestionId);
     if (seen === null || seen === undefined || seen.artifactId !== row.id)
       return c.json({ error: "suggestion_not_found" }, 404);
-    const body = (await c.req.json().catch(() => null)) as { verdict?: unknown; asOf?: unknown } | null;
+    if ((seen.tabId ?? MAIN_TAB_ID) !== tabId) return c.json({ error: "unknown_tab" }, 404);
     const verdict = body?.verdict;
     if (typeof verdict !== "string" || !(VERDICTS as readonly string[]).includes(verdict))
       return c.json({ error: "verdict_invalid" }, 400);

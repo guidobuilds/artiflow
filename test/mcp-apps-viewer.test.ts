@@ -92,7 +92,7 @@ test("resources/read serves the viewer as an mcp-app HTML document", async () =>
   assert.ok((meta?.csp?.frameDomains ?? []).length > 0, "nested artifact iframes need an explicit frame domain");
 });
 
-test("only the fourteen read tools declare readOnlyHint", async () => {
+test("only the fifteen read tools declare readOnlyHint", async () => {
   const { tools } = await connect();
   const readOnly = tools
     .filter((tool) => (tool as { annotations?: { readOnlyHint?: boolean } }).annotations?.readOnlyHint === true)
@@ -110,16 +110,18 @@ test("only the fourteen read tools declare readOnlyHint", async () => {
     "document_query",
     "document_read",
     "document_suggestions",
+    "document_tabs",
     "scene_outline",
     "scene_read",
     "scene_system",
   ]);
   const others = tools.filter((tool) => !readOnly.includes(tool.name)).map((tool) => tool.name);
-  assert.equal(others.length, 17, "the registry holds twenty-nine tools: twelve reads and seventeen writers");
-  assert.ok(others.includes("asset_upload"), "the asset upload writes, so it is one of the seventeen");
-  assert.ok(others.includes("scene_apply"), "scene_apply writes, so it is one of the seventeen");
-  assert.ok(others.includes("document_suggest"), "a proposal writes, so it is one of the seventeen");
-  assert.ok(others.includes("document_decide"), "a decision writes, so it is one of the seventeen");
+  assert.equal(others.length, 21, "the registry holds thirty-six tools: fifteen reads and twenty-one writers");
+  assert.ok(others.includes("asset_upload"), "the asset upload writes, so it is one of the twenty-one");
+  assert.ok(others.includes("scene_apply"), "scene_apply writes, so it is one of the twenty-one");
+  assert.ok(others.includes("document_suggest"), "a proposal writes, so it is one of the twenty-one");
+  assert.ok(others.includes("document_decide"), "a decision writes, so it is one of the twenty-one");
+  assert.ok(others.includes("document_tab_delete"), "deleting a tab writes, so it is one of the twenty-one");
   for (const name of others)
     assert.equal(
       (tools.find((tool) => tool.name === name) as { annotations?: Record<string, unknown> }).annotations,

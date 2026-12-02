@@ -1,17 +1,17 @@
 ---
 title: MCP tool reference
-description: All 31 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All 36 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 sidebar:
   order: 8
 ---
 
-Artiflow registers **31** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **36** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
-Fourteen tools move artifact bytes, resolve or label an artifact, eleven work on a Markdown document in
-place — the draft, its stored edit proposals and its download — four on a canvas scene, one draws a
-canvas or deck for a host viewer, and one stores an image by its digest.
+Fourteen tools move artifact bytes, resolve or label an artifact, sixteen work on a Markdown document in
+place — the draft, its tabs, its stored edit proposals and its download — four on a canvas scene, one
+draws a canvas or deck for a host viewer, and one stores an image by its digest.
 
 Configuration, consent and per-client setup are in [Connect an agent](/docs/connect/mcp/).
 
@@ -32,10 +32,10 @@ Every call is re-authorized inside the tool, so a transport that accepted the to
 word: a token without a subject is refused with `invalid_token`, and a token missing the scope the
 tool needs is refused with `insufficient_scope` naming that scope.
 
-| Scope             | Tools                                                                                                                                                                                                                                                     |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `artifacts:write` | the fifteen mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, scene and asset write                                                                                                                        |
-| `artifacts:read`  | `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `scene_outline`, `scene_system`, `scene_read` |
+| Scope             | Tools                                                                                                                                                                                                                                                                      |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `artifacts:write` | the twenty-one mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, tab, scene and asset write                                                                                                                                 |
+| `artifacts:read`  | `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `scene_outline`, `scene_system`, `scene_read` |
 
 The token's subject **is** the owner. No tool accepts an owner or user id, and every artifact,
 upload and comment is resolved inside that owner's scope; a foreign row reads as `not_found`
@@ -69,7 +69,7 @@ A refusal is still a tool result, with `isError: true` and a JSON body of the fo
 never reach the handler: the protocol layer answers a JSON-RPC error instead, so a typed error is
 always about an argument the schema accepts but the operation rejects.
 
-## The 31 tools
+## The 36 tools
 
 | Tool                         | Scope             | What it does                                                           |
 | ---------------------------- | ----------------- | ---------------------------------------------------------------------- |
@@ -99,6 +99,11 @@ always about an argument the schema accepts but the operation rejects.
 | `document_decide`            | `artifacts:write` | Accept, reject or withdraw one stored edit proposal                    |
 | `document_publish`           | `artifacts:write` | Freeze the draft as the published revision                             |
 | `document_export`            | `artifacts:read`  | Render the document as markdown, text, HTML, Word or PDF               |
+| `document_tabs`              | `artifacts:read`  | List the tabs of one document and the revision each one serves         |
+| `document_tab_create`        | `artifacts:write` | Open a new tab, with its own draft, on one document                    |
+| `document_tab_rename`        | `artifacts:write` | Rename one tab                                                         |
+| `document_tab_reorder`       | `artifacts:write` | Set the order of every tab of one document                             |
+| `document_tab_delete`        | `artifacts:write` | Delete one tab and the draft it holds                                  |
 | `scene_outline`              | `artifacts:read`  | Outline a canvas scene as one entry per frame and the loose-node count |
 | `scene_system`               | `artifacts:read`  | Read the design system: tokens, components and where each is used      |
 | `scene_read`                 | `artifacts:read`  | Read one frame, or the loose canvas nodes when `frameId` is omitted    |
@@ -399,11 +404,11 @@ comment; a reply answers `reply_is_not_root` with `{ status: 400 }`.
 
 ## Document tools
 
-The seven document tools read and edit a **Markdown document** in place instead of resending it. They
+The sixteen document tools read and edit a **Markdown document** in place instead of resending it. They
 work on the document's draft, so an agent can change one paragraph of a long document for the cost of
 that paragraph.
 
-Three values tie the family together:
+Four values tie the family together:
 
 - a **block id** from `document_outline` or `document_query`, which `document_read` accepts and which
   survives an edit to another block; `document_diff` reports its own computed ids for each sequence and
@@ -412,7 +417,11 @@ Three values tie the family together:
 - a **sequence** (`seq`), the draft version a read returned, which `document_apply` takes as `baseSeq`;
 - the **published pointer**, the revision the viewer and an existing public link serve. `document_apply`
   writes the draft only, and a snapshot freezes it — automatically once 100 operations or ten minutes
-  are pending, or at once with `document_publish`.
+  are pending, or at once with `document_publish`;
+- the **tab** (`tabId`), the draft a call addresses. Every tool below takes an optional `tabId` and
+  defaults to `main`, the tab a new document starts with; the five `document_tab_*` tools below manage
+  the others. Each tab carries its own draft, its own sequence and its own published revision, so
+  `seq`, `baseSeq` and block ids are only meaningful together with the `tabId` that produced them.
 
 Only `markdown` accepts these tools: create the document with `document_create`, or with
 `artifact_write` / `artifact_commit` and `kind: "markdown"`. Any other kind answers `wrong_kind` /
@@ -496,7 +505,7 @@ outline creates no document at all.
 
 ### `document_outline` — the block index
 
-Input `{ artifactId }`. Returns one entry per block of the current draft and never the text:
+Input `{ artifactId, tabId? }`. Returns one entry per block of the current draft and never the text:
 
 ```json
 {
@@ -539,6 +548,7 @@ counts (`scannedBlocks`, `indexedBlocks`) instead of answering ids that resolve 
 | Field                | Type    | Required | Rules                                          |
 | -------------------- | ------- | -------- | ---------------------------------------------- |
 | `artifactId`         | string  | yes      | 1–100 characters                               |
+| `tabId`              | string  | no       | 1–32 characters, default `main`                |
 | `blockIds`           | array   | no       | 1–20 block ids; complete blocks only           |
 | `from`               | integer | no       | ≥ 1, clamped to the document                   |
 | `to`                 | integer | no       | ≥ 1, clamped to the document                   |
@@ -625,6 +635,7 @@ is `unknown_block` / `block_not_in_outline` with its `blockId`, `deleted` tellin
 | Field        | Type    | Required | Rules                                          |
 | ------------ | ------- | -------- | ---------------------------------------------- |
 | `artifactId` | string  | yes      | 1–100 characters                               |
+| `tabId`      | string  | no       | 1–32 characters, default `main`                |
 | `text`       | string  | no       | case-insensitive substring of the block's text |
 | `kind`       | string  | no       | one of the five block kinds, or `pending`      |
 | `limit`      | integer | no       | 1–50, default 50                               |
@@ -654,6 +665,7 @@ matches carry `intent` like the outline does.
 | Field        | Type    | Required | Rules                                   |
 | ------------ | ------- | -------- | --------------------------------------- |
 | `artifactId` | string  | yes      | 1–100 characters                        |
+| `tabId`      | string  | no       | 1–32 characters, default `main`         |
 | `fromSeq`    | integer | yes      | ≥ 0, the sequence you last read         |
 | `toSeq`      | integer | no       | ≥ 0, default the current draft sequence |
 
@@ -696,22 +708,23 @@ again. At most **200 changes** are returned and `truncated` reports the rest. `f
 | Field            | Type    | Required | Rules                                                                             |
 | ---------------- | ------- | -------- | --------------------------------------------------------------------------------- |
 | `artifactId`     | string  | yes      | 1–100 characters                                                                  |
+| `tabId`          | string  | no       | 1–32 characters, default `main`                                                   |
 | `baseSeq`        | integer | yes      | ≥ 0, the sequence you read; a stale one refuses unless the batch is fully guarded |
 | `idempotencyKey` | string  | yes      | 1–100 characters; the same key applies once                                       |
 | `ops`            | array   | yes      | 1–50 operations, applied in order                                                 |
 
 Each operation is one of:
 
-| Op                 | Fields                                                                                    |
-| ------------------ | ----------------------------------------------------------------------------------------- |
-| `replace_text`     | `find` (non-empty), `replace`, optional `all` and `expectedOccurrences`                   |
-| `insert_text`      | `text` (non-empty), optional `at: { line, column }` 1-indexed; omitted appends at the end |
-| `delete_range`     | `start` and `end` as `{ line, column }`, 1-indexed, end exclusive                         |
-| `append_blocks`    | `text` (non-empty), optional `blockId` from `document_diff` to insert after that block    |
-| `replace_document` | `text` (non-empty): the escape hatch that replaces the whole document                     |
-| `replace_block`    | `blockId`, `markdown` (non-empty), optional `ifHash` and `ifRev` guards                   |
-| `insert_blocks`    | `markdown` (non-empty) plus exactly one of `beforeBlockId` or `afterBlockId`              |
-| `delete_block`     | `blockId`, optional `ifHash` and `ifRev` guards                                           |
+| Op                 | Fields                                                                                         |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `replace_text`     | `find` (non-empty), `replace`, optional `all` and `expectedOccurrences`                        |
+| `insert_text`      | `text` (non-empty), optional `at: { line, column }` 1-indexed; omitted appends at the end      |
+| `delete_range`     | `start` and `end` as `{ line, column }`, 1-indexed, end exclusive                              |
+| `append_blocks`    | `text` (non-empty), optional `blockId` from `document_diff` to insert after that block         |
+| `replace_document` | `text` (non-empty): the escape hatch that replaces the whole document                          |
+| `replace_block`    | `blockId`, `markdown` (non-empty), optional `ifHash` and `ifRev` guards                        |
+| `insert_blocks`    | `markdown` (non-empty) plus exactly one of `beforeBlockId` or `afterBlockId`                   |
+| `delete_block`     | `blockId`, optional `ifHash` and `ifRev` guards                                                |
 | `move_block`       | `blockId` plus exactly one of `beforeBlockId` or `afterBlockId`, optional `ifHash` and `ifRev` |
 
 `replace_text` replaces the first occurrence unless `all` is true. `expectedOccurrences` (≥ 1) refuses
@@ -818,6 +831,7 @@ written to storage.
 | Field        | Type    | Required | Rules                                         |
 | ------------ | ------- | -------- | --------------------------------------------- |
 | `artifactId` | string  | yes      | 1–100 characters                              |
+| `tabId`      | string  | no       | 1–32 characters, default `main`               |
 | `baseSeq`    | integer | no       | ≥ 0, the sequence the proposal was drafted on |
 | `ops`        | array   | yes      | 1–50 block operations, each with its `ifHash` |
 
@@ -852,8 +866,9 @@ on is not a proposal. A guard that no longer matches refuses with `stale_block` 
 
 ### `document_suggestions` — list what was proposed
 
-Input `{ artifactId, status? }`, where `status` filters to `open`, `accepted`, `rejected` or
-`withdrawn`. Requires `artifacts:read` and returns the proposals oldest first:
+Input `{ artifactId, tabId?, status? }`, where `status` filters to `open`, `accepted`, `rejected` or
+`withdrawn` and `tabId` filters to one tab, defaulting to `main`. Requires `artifacts:read` and returns
+the proposals oldest first:
 
 ```json
 {
@@ -889,6 +904,7 @@ render them exactly as `document_read` does with `includeSuggestions`.
 | Field          | Type   | Required | Rules                                  |
 | -------------- | ------ | -------- | -------------------------------------- |
 | `suggestionId` | string | yes      | 1–100 characters                       |
+| `tabId`        | string | no       | 1–32 characters, default `main`        |
 | `verdict`      | enum   | yes      | `accept`, `reject` or `withdraw`       |
 | `asOf`         | string | no       | the digest `document_suggest` reported |
 
@@ -937,8 +953,9 @@ snapshot, so the viewer and a public link serve the edits immediately. A draft w
 
 ### `document_export` — download the document as a file
 
-Input `{ artifactId, format }`, where `format` is `markdown`, `text`, `html`, `docx` or `pdf`. The reply
-carries the file itself, base64 encoded, with the name, the mime type and the digest of those exact bytes:
+Input `{ artifactId, tabId?, format }`, where `format` is `markdown`, `text`, `html`, `docx` or `pdf`.
+The reply carries the file itself, base64 encoded, with the name, the mime type and the digest of those
+exact bytes:
 
 ```json
 {
@@ -974,6 +991,69 @@ exports byte-for-byte the draft text in `markdown`.
 anything bigger is `too_large` with `maxBytes` and `observedBytes`, because a tool reply is not a place
 for an unbounded file. Any artifact kind that is not a Markdown document refuses with `wrong_kind`, and an
 unknown `format` never reaches the handler: the declared schema answers the JSON-RPC error.
+
+## Tabs
+
+One Markdown document can hold several **tabs**, and each tab is its own draft with its own sequence,
+block index and published revision. A document created with `document_create` or `artifact_write`
+starts with one tab, `main`, which is what every document tool above addresses when `tabId` is omitted.
+This is how one artifact carries a document and its translations, or a guide and its appendix, without
+splitting them into separate artifacts and separate links.
+
+A tab id is 1–32 characters: lowercase letters, digits, `-` and `_`, starting with a letter or a digit.
+A `tabId` that does not match that shape never reaches the handler, and one that names a tab the
+document does not hold refuses with `unknown_tab`. Because each tab is a separate draft, a `seq`, a
+`baseSeq` and a block id belong to the tab that produced them: reading `main` and applying to
+`getting-started` is a `baseSeq` mismatch, not a merged edit.
+
+| Tool                   | Input                                    | Answers                 |
+| ---------------------- | ---------------------------------------- | ----------------------- |
+| `document_tabs`        | `{ artifactId }`                         | `{ artifactId, tabs }`  |
+| `document_tab_create`  | `{ artifactId, tabId, name, position? }` | the tab                 |
+| `document_tab_rename`  | `{ artifactId, tabId, name }`            | the tab                 |
+| `document_tab_reorder` | `{ artifactId, tabIds }`                 | `{ artifactId, tabs }`  |
+| `document_tab_delete`  | `{ artifactId, tabId }`                  | `{ artifactId, tabId }` |
+
+Every tab carries `tabId`, `name`, `position`, `publishedSeq` and `currentRevisionId`, which is `null`
+for a tab that never published:
+
+```json
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "tabs": [
+    {
+      "tabId": "main",
+      "name": "Overview",
+      "position": 0,
+      "publishedSeq": 9,
+      "currentRevisionId": "0b7d9c31-2a4e-4d6f-8a19-3c5e7f2b1d84"
+    },
+    {
+      "tabId": "getting-started",
+      "name": "Getting started",
+      "position": 1,
+      "publishedSeq": 0,
+      "currentRevisionId": null
+    }
+  ]
+}
+```
+
+`document_tab_create` opens the tab with an empty draft at sequence 0 and no published revision, so its
+first `document_read` or `document_outline` is empty text rather than a `not_found`; `position` places it
+among the others and appends it last when omitted. `document_tab_reorder` takes every tab the document
+holds, exactly once, and rewrites positions from 0: a list that misses a tab, repeats one or names one
+that does not exist refuses with `tab_list_mismatch` and changes nothing.
+
+Three refusals protect the fixed tab: a tab id that is already taken is `tab_exists`, the `main` tab is
+never created or deleted again and refuses with `main_tab_is_fixed`, and a document keeps at least one
+tab, so deleting its last one refuses with `last_tab_is_fixed`. Renaming `main` is allowed — its name is
+a label, not its identity. `document_tab_delete` drops the tab with its draft, its pending operations and
+the revisions only that tab published; the artifact, its other tabs and their published revisions stay as
+they were.
+
+Like every other document call, all five require the document to be a Markdown document: any other kind
+refuses with `wrong_kind`, and a foreign artifact with `not_found`.
 
 ## Scene tools
 

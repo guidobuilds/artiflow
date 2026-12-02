@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 
 import { createEditingApp, type EditingOptions } from "../apps/api/src/routes/editing.ts";
+import { createTabsApp } from "../apps/api/src/routes/tabs.ts";
 import { saveDocumentRequestSchema } from "@artiflow/contracts/document";
 import {
   FREEZE_INTERVAL_MS,
@@ -269,6 +270,41 @@ function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: num
       };
     },
     readTabs: async (artifactId: string) => tabs.filter((row) => row.artifactId === artifactId),
+    insertTab: async ({ tab }) => {
+      if (tabs.some((row) => row.artifactId === tab.artifactId && row.tabId === tab.tabId)) return { inserted: false };
+      tabs.push({ ...tab });
+      return { inserted: true };
+    },
+    renameTab: async ({ artifactId, tabId, name }) => {
+      const row = tabs.find((tab) => tab.artifactId === artifactId && tab.tabId === tabId);
+      if (!row) return false;
+      row.name = name;
+      return true;
+    },
+    reorderTabs: async ({ artifactId, tabs: order }) => {
+      const mine = tabs.filter((row) => row.artifactId === artifactId);
+      if (mine.length !== order.length) return false;
+      const placed = order.map((entry) => ({ entry, row: mine.find((tab) => tab.tabId === entry.tabId) }));
+      if (placed.some(({ row }) => row === undefined)) return false;
+      for (const { entry, row } of placed) (row as TabRecord).position = entry.position;
+      return true;
+    },
+    deleteTab: async ({ artifactId, tabId }) => {
+      const index = tabs.findIndex((row) => row.artifactId === artifactId && row.tabId === tabId);
+      if (index < 0) return { deleted: false, storageKeys: [] };
+      tabs.splice(index, 1);
+      drafts.delete(draftKey(artifactId, tabId));
+      const dropped = revisions.filter(
+        (revision) => revision.artifactId === artifactId && (revision.tabId ?? MAIN_TAB) === tabId,
+      );
+      for (const revision of dropped) revisions.splice(revisions.indexOf(revision), 1);
+      for (let at = operations.length - 1; at >= 0; at -= 1) {
+        const row = operations[at];
+        if (row !== undefined && row.artifactId === artifactId && (row.tabId ?? MAIN_TAB) === tabId)
+          operations.splice(at, 1);
+      }
+      return { deleted: true, storageKeys: dropped.map((revision) => revision.storageKey) };
+    },
     readDraft: async (artifactId: string, tabId = MAIN_TAB) => drafts.get(draftKey(artifactId, tabId)) ?? null,
     insertDraftIfAbsent: async (record: DraftRecord) => {
       const key = draftKey(record.artifactId, record.tabId ?? MAIN_TAB);
@@ -861,4 +897,194 @@ test("a save that names another tab keeps its draft, its sequence and the respon
   assert.equal(world.draftText(), null, "the main tab keeps no draft");
   const mainRead = await read(world);
   assert.deepEqual([mainRead.text, mainRead.seq], [SEEDED, 0], "the main tab still reads its published text");
+});
+
+const tabsAppOf = (world: World) =>
+  createTabsApp({
+    database: world.database(),
+    auth: sessionAuth,
+    storage: world.storage,
+    publicOrigin: DASHBOARD_ORIGIN,
+    documentStore: world.documents,
+  });
+
+const onTabs = (
+  world: World,
+  path: string,
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE" = "GET",
+  body?: unknown,
+) =>
+  tabsAppOf(world).request(`/api/artifacts/${DOCUMENT_ID}${path}`, {
+    method,
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+const created = async (world: World, tabId: string, name: string, position?: number) => {
+  const response = await onTabs(world, "/tabs", "POST", {
+    tabId,
+    name,
+    ...(position === undefined ? {} : { position }),
+  });
+  assert.equal(response.status, 201, `creating ${tabId} answers 201`);
+  return (await response.json()) as { artifactId: string; tab: Record<string, unknown> };
+};
+
+test("the tabs route lists, creates, renames and reorders a document's tabs", async () => {
+  const world = routeWorld();
+  const first = await onTabs(world, "/tabs");
+  assert.equal(first.status, 200);
+  assert.deepEqual(await first.json(), {
+    artifactId: DOCUMENT_ID,
+    tabs: [
+      {
+        tabId: "main",
+        name: "Main",
+        position: 0,
+        publishedSeq: 0,
+        currentRevisionId: world.artifact.revisionId,
+      },
+    ],
+  });
+  const made = await created(world, "notes", "  Notes  ");
+  assert.deepEqual(made.tab, {
+    tabId: "notes",
+    name: "Notes",
+    position: 1,
+    publishedSeq: 0,
+    currentRevisionId: null,
+  });
+  assert.equal(world.draftText("notes"), "", "a new tab starts with an empty draft");
+  const listed = (await (await onTabs(world, "/tabs")).json()) as { tabs: { tabId: string }[] };
+  assert.deepEqual(
+    listed.tabs.map((tab) => tab.tabId),
+    ["main", "notes"],
+  );
+  const renamed = await onTabs(world, "/tabs/notes", "PATCH", { name: "Ideas" });
+  assert.equal(renamed.status, 200);
+  assert.equal(((await renamed.json()) as { tab: { name: string } }).tab.name, "Ideas");
+  const reordered = await onTabs(world, "/tabs/order", "PUT", { tabIds: ["notes", "main"] });
+  assert.equal(reordered.status, 200);
+  assert.deepEqual(
+    ((await reordered.json()) as { tabs: { tabId: string; position: number }[] }).tabs.map((tab) => [
+      tab.tabId,
+      tab.position,
+    ]),
+    [
+      ["notes", 0],
+      ["main", 1],
+    ],
+  );
+  assert.equal(world.artifact.revisionId, world.artifact.revisionId, "reordering touches no revision");
+  assert.equal(world.revisions.length, 1, "no tab call writes a snapshot");
+  assert.equal(world.storage.objects.size, 1, "no tab call writes an object");
+});
+
+test("every tab refusal keeps the status and error the dashboard already reads", async () => {
+  const world = routeWorld();
+  const refuses = async (response: Response, status: number, error: string, why: string): Promise<void> => {
+    assert.equal(response.status, status, why);
+    assert.deepEqual(await response.json(), { error }, why);
+  };
+  await refuses(
+    await onTabs(world, "/tabs", "POST", { tabId: "main", name: "Again" }),
+    409,
+    "tab_exists",
+    "main exists",
+  );
+  await refuses(
+    await onTabs(world, "/tabs", "POST", { tabId: "Notes", name: "Bad" }),
+    400,
+    "tab_id_invalid",
+    "id shape",
+  );
+  await refuses(
+    await onTabs(world, "/tabs", "POST", { tabId: "notes", name: "  " }),
+    400,
+    "tab_name_invalid",
+    "blank name",
+  );
+  await refuses(
+    await onTabs(world, "/tabs", "POST", { tabId: "notes", name: "Notes", position: 1.5 }),
+    400,
+    "tab_position_invalid",
+    "fractional position",
+  );
+  await refuses(await onTabs(world, "/tabs/gone", "PATCH", { name: "X" }), 404, "unknown_tab", "unknown rename");
+  await refuses(await onTabs(world, "/tabs/main", "DELETE"), 409, "main_tab_is_fixed", "main is fixed");
+  await refuses(await onTabs(world, "/tabs/gone", "DELETE"), 404, "unknown_tab", "unknown delete");
+  await refuses(
+    await onTabs(world, "/tabs/order", "PUT", { tabIds: ["main", "gone"] }),
+    400,
+    "tab_list_mismatch",
+    "order lists an unknown tab",
+  );
+  await refuses(
+    await onTabs(world, "/tabs/order", "PUT", { tabIds: "main" }),
+    400,
+    "tab_list_mismatch",
+    "order is not a list",
+  );
+  assert.equal(world.tabs.length, 1, "no refusal creates a tab");
+  assert.equal(world.drafts.size, 0, "no refusal writes a draft");
+  assert.equal(world.operations.length, 0, "no refusal writes an operation");
+});
+
+test("the tabs route refuses a non-markdown artifact and a left-out principal before any write", async () => {
+  const html = routeWorld({ kind: "html" });
+  const wrongKind = await onTabs(html, "/tabs", "POST", { tabId: "notes", name: "Notes" });
+  assert.equal(wrongKind.status, 409);
+  assert.deepEqual(await wrongKind.json(), { error: "wrong_kind" });
+  assert.equal(html.tabs.length, 1, "a wrong-kind artifact keeps its one tab");
+  const made = await created(routeWorld(), "notes", "Notes");
+  assert.equal(made.tab.tabId, "notes");
+  const world = routeWorld();
+  const anonymous = createTabsApp({
+    database: world.database(),
+    auth: { api: { getSession: async () => null } } as unknown as EditingOptions["auth"],
+    storage: world.storage,
+    publicOrigin: DASHBOARD_ORIGIN,
+    documentStore: world.documents,
+  });
+  const signedOut = await anonymous.request(`/api/artifacts/${DOCUMENT_ID}/tabs`, { method: "GET", headers });
+  assert.equal(signedOut.status, 401, "a signed-out read is refused");
+});
+
+test("deleting a tab drops its draft and leaves the other tab, the head and the bytes alone", async () => {
+  const world = routeWorld();
+  await created(world, "notes", "Notes");
+  const before = await onTabs(world, "/tabs");
+  assert.equal(((await before.json()) as { tabs: unknown[] }).tabs.length, 2, "two tabs stand before the delete");
+  const mainBefore = await read(world);
+  const deleted = await onTabs(world, "/tabs/notes", "DELETE");
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { artifactId: DOCUMENT_ID, tabId: "notes" });
+  assert.deepEqual(
+    world.tabs.map((tab) => tab.tabId),
+    ["main"],
+  );
+  assert.equal(world.draftText("notes"), null, "the tab's draft goes with it");
+  assert.equal(world.revisions.length, 1, "the deleted tab had no snapshot, and none was written");
+  assert.equal(world.storage.objects.size, 1, "the surviving revision keeps its object");
+  assert.equal(world.artifact.revisionId, world.artifact.revisionId, "the artifact head is untouched");
+  const mainAfter = await read(world);
+  assert.deepEqual([mainAfter.text, mainAfter.seq], [mainBefore.text, mainBefore.seq], "the main tab keeps its text");
+  const listed = (await (await onTabs(world, "/tabs")).json()) as { tabs: { tabId: string }[] };
+  assert.deepEqual(
+    listed.tabs.map((tab) => tab.tabId),
+    ["main"],
+    "the listing drops the deleted tab",
+  );
+});
+
+test("a fresh tab refuses a save until it is published, and the save writes nothing", async () => {
+  const world = routeWorld();
+  await created(world, "notes", "Notes");
+  const refused = await saveOnTab(world, { text: "# Notes\n\nBody.\n", expectedSeq: 0, tabId: "notes" }, [
+    [world.artifact],
+  ]);
+  assert.equal(refused.status, 409);
+  assert.deepEqual(await refused.json(), { error: "tab_unpublished" });
+  assert.equal(world.operations.length, 0, "the refusal appends no operation");
+  assert.equal(world.draftText("notes"), "", "the tab keeps its empty draft");
 });

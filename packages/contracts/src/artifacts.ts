@@ -141,6 +141,11 @@ export const ARTIFACT_TOOL_NAMES = [
   "document_decide",
   "document_publish",
   "document_export",
+  "document_tabs",
+  "document_tab_create",
+  "document_tab_rename",
+  "document_tab_reorder",
+  "document_tab_delete",
   "scene_outline",
   "scene_system",
   "scene_read",
@@ -161,6 +166,11 @@ export const DOCUMENT_TOOL_NAMES = [
   "document_decide",
   "document_publish",
   "document_export",
+  "document_tabs",
+  "document_tab_create",
+  "document_tab_rename",
+  "document_tab_reorder",
+  "document_tab_delete",
 ] as const;
 export type DocumentToolName = (typeof DOCUMENT_TOOL_NAMES)[number];
 
