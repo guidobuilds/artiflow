@@ -697,7 +697,7 @@ function DocumentEditor({
         </nav>
       </header>
       <div className="editor-tabbar">
-        <DocumentTabs tabs={tabs} activeTabId={tabId} />
+        <DocumentTabs artifactId={initial.artifactId} tabs={tabs} activeTabId={tabId} />
         <ExportMenu artifactId={initial.artifactId} tabId={tabId} />
       </div>
       <div role="toolbar" aria-label="Document formatting" className="editor-formatting">
