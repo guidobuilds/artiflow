@@ -540,8 +540,8 @@ curl -sS -b cookies.txt -o notes.docx \
 ## Comments
 
 A comment is a generic entity whose anchor is discriminated by `kind`. Markdown accepts
-`text-range` anchors, `html` accepts `element` and `page-point`, and `canvas` accepts `board-point` and
-`artboard-point`.
+`text-range` anchors, `html` accepts `element` and `page-point`, and `canvas` accepts `board-point`,
+`artboard-point` and `interior-point`.
 An anchor that does not belong to the artifact's kind is refused with `400 unsupported_anchor_kind`.
 A scene anchor is resolved against the current scene before it is stored, so a node the scene does not
 hold is `400 unknown_node`; a thread whose node is gone is listed with `orphaned: true`. A root comment always carries an
@@ -556,6 +556,7 @@ one is `400 reply_has_no_anchor`.
 | `board-point`    | `{boardId (frame), nodeId, x, y}` — x and y are fractions of the node's own box                                                                                                | Canvas   |
 | `slide-point`    | `{slideId, nodeId, x, y}` — same rules as `board-point`                                                                                                                        | Deck     |
 | `artboard-point` | `{boardId (frame), revisionId, selector, textHint, x, y in 0–1, viewportWidth}` — a change request inside a live artboard, resolved against the frame's pinned source revision | Canvas   |
+| `interior-point` | `{frameId, nodeId, digest, point:{x,y} in 0–1}` — a thread on an element inside a live artboard; `digest` is the element content and `point` a ratio of its box                | Canvas   |
 
 An `artboard-point` is how the Design viewer turns a selection inside a live artboard into a request
 for the agent. It is accepted only when the frame holds that artboard at exactly that source

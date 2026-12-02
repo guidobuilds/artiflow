@@ -124,11 +124,12 @@ reports its author as `{ id, name, image }` and never an email address.
 
 `artifact_add_comment` adds a root at a discriminated anchor:
 
-| Kind         | Anchor                                                                                | Document |
-| ------------ | ------------------------------------------------------------------------------------- | -------- |
-| `text-range` | `{kind, startLine, startCol, endLine, endCol, quotedText}` — 1-indexed, end-exclusive | Markdown |
-| `element`    | `{kind, selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`          | HTML     |
-| `page-point` | `{kind, x in 0–1, y in pixels, viewportWidth}`                                        | HTML     |
+| Kind             | Anchor                                                                                    | Document |
+| ---------------- | ----------------------------------------------------------------------------------------- | -------- |
+| `text-range`     | `{kind, startLine, startCol, endLine, endCol, quotedText}` — 1-indexed, end-exclusive     | Markdown |
+| `element`        | `{kind, selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`              | HTML     |
+| `page-point`     | `{kind, x in 0–1, y in pixels, viewportWidth}`                                            | HTML     |
+| `interior-point` | `{kind, frameId, nodeId, digest, point:{x,y} in 0–1}` — an element inside a live artboard | Canvas   |
 
 A `text-range` quote must match the current source exactly, or the call refuses with
 `anchor_mismatch`; `element` and `page-point` anchors are validated for shape only and positioned by
