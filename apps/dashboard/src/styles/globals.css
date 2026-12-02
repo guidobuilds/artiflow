@@ -339,10 +339,76 @@
   margin-left: auto;
   padding: 0 10px;
 }
+.editor-tabbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  position: relative;
+  z-index: 4;
+}
+.editor-tablist {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.editor-tablist::-webkit-scrollbar {
+  display: none;
+}
+.editor-tab {
+  flex: none;
+  max-width: 26ch;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.editor-tab:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.editor-tab[aria-current="page"] {
+  background: var(--selected);
+  color: var(--fg);
+  font-weight: 500;
+}
+.editor-tab-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 30px;
+  margin-left: auto;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.editor-tab-action:hover,
+.editor-tab-action[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--fg);
+}
+.editor-tab-action svg {
+  width: 14px;
+  height: 14px;
+}
 .editor-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  min-height: calc(100dvh - 49px);
+  min-height: calc(100dvh - 80px);
 }
 .editor-workspace.editor-panel-open {
   grid-template-columns: minmax(0, 1fr) 320px;

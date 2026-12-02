@@ -38,7 +38,6 @@ import {
 } from "./lib/editor-freshness.ts";
 import { Autosave, type SaveState } from "./editor-autosave.ts";
 import {
-  COLLAB_MAIN_TAB,
   COLLAB_UNAVAILABLE_MESSAGE,
   openCollabSession,
   presenceCursor,
@@ -52,6 +51,9 @@ import { useHeldQuery } from "./query/held.ts";
 import { queryKeys } from "./query/keys.ts";
 import { useSession } from "./query/session.ts";
 import { blockTypes, currentBlockType, toolbarGroups, markdownExtensions } from "./editor-markdown.ts";
+import { listTabs, type TabSummary } from "./tabs-api.ts";
+import { tabFromSearch } from "./viewer-tabs.ts";
+import { DocumentTabs, ExportMenu } from "./components/editor/document-tabs.tsx";
 import MarkdownComments, { type CommentSelection } from "./components/comments/markdown-comments.tsx";
 import { revealCommentsForHash } from "./comment-thread-navigation.ts";
 import { browserCommentStorage, readCommentsVisible, writeCommentsVisible } from "./comment-visibility.ts";
@@ -110,15 +112,17 @@ const requireMetadata = async (artifactId: string, kind: Document["kind"]) => {
 const metadataReader = (kind: Document["kind"]) => (query: { artifactId: string }) =>
   requireMetadata(query.artifactId, kind);
 
-const documentReader = (artifactId: string, kind: Document["kind"]) => () => readRemoteText(artifactId, kind);
+const documentReader = (artifactId: string, kind: Document["kind"], tabId: string) => () =>
+  readRemoteText(artifactId, kind, tabId);
 
-const documentSaver = (artifactId: string) => (text: string, revision: string, expectedSeq: number | undefined) =>
-  saveDocument(artifactId, text, revision, expectedSeq);
+const documentSaver =
+  (artifactId: string, tabId: string) => (text: string, revision: string, expectedSeq: number | undefined) =>
+    saveDocument(artifactId, text, revision, expectedSeq, tabId);
 
-const readRemoteText = (artifactId: string, kind: Document["kind"]) =>
+const readRemoteText = (artifactId: string, kind: Document["kind"], tabId: string) =>
   loadRemoteText({
     document: async () => {
-      const result = await getDocument(artifactId);
+      const result = await getDocument(artifactId, tabId);
       return result.ok
         ? {
             text: result.value.text,
@@ -135,10 +139,16 @@ const readRemoteText = (artifactId: string, kind: Document["kind"]) =>
   });
 
 export default function EditorPage({ artifactId }: { artifactId: string }) {
+  const tabId = tabFromSearch(window.location.search);
   const documentQuery = useQuery({
-    queryKey: queryKeys.artifact.document(artifactId),
-    queryFn: () => getDocument(artifactId),
+    queryKey: queryKeys.artifact.document(artifactId, tabId),
+    queryFn: () => getDocument(artifactId, tabId),
   });
+  const tabsQuery = useQuery({
+    queryKey: queryKeys.artifact.tabs(artifactId),
+    queryFn: () => listTabs(artifactId),
+  });
+  const tabs = tabsQuery.data?.ok ? tabsQuery.data.value.tabs : [];
   const result = documentQuery.data;
   const document = result?.ok ? result.value : null;
   const error =
@@ -163,7 +173,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     const openedSession =
       user === null
         ? Promise.resolve(unavailable)
-        : openCollabSession({ artifactId, tabId: COLLAB_MAIN_TAB, origin: window.location.origin, user });
+        : openCollabSession({ artifactId, tabId, origin: window.location.origin, user });
     void openedSession
       .then((outcome) => {
         if (!outcome.ok) {
@@ -184,14 +194,16 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
       cancelled = true;
       opened?.destroy();
     };
-  }, [artifactId, document, session.isPending, session.data]);
+  }, [artifactId, tabId, document, session.isPending, session.data]);
   return (
     <TooltipProvider>
       <div className="min-w-0 flex-1">
         {document !== null && collab !== null ? (
           <DocumentEditor
-            key={artifactId}
+            key={`${artifactId}:${tabId}`}
             initial={document}
+            tabId={tabId}
+            tabs={tabs}
             collab={collab.ok ? collab.session : null}
             fallback={collab.ok ? null : collab.fallback}
           />
@@ -211,10 +223,14 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
 
 function DocumentEditor({
   initial,
+  tabId,
+  tabs,
   collab,
   fallback,
 }: {
   initial: Document;
+  tabId: string;
+  tabs: readonly TabSummary[];
   collab: CollabSession | null;
   fallback: CollabFallback | null;
 }) {
@@ -378,7 +394,7 @@ function DocumentEditor({
     if (!editor || collab !== null) return;
     const controller = new Autosave(
       initial,
-      documentSaver(initial.artifactId),
+      documentSaver(initial.artifactId, tabId),
       setState,
       refreshHistory,
       editor.getMarkdown(),
@@ -389,7 +405,7 @@ function DocumentEditor({
       controller.dispose();
       session.current = null;
     };
-  }, [collab, editor, initial, refreshHistory]);
+  }, [collab, editor, initial, tabId, refreshHistory]);
   useEffect(() => {
     if (collab !== null || !editor) return;
     let cancelled = false;
@@ -399,7 +415,7 @@ function DocumentEditor({
       kind: initial.kind,
       initial: { revisionId: initial.revisionId, revisionNumber: initial.revisionNumber },
       readMetadata: metadataReader(initial.kind),
-      readDocument: documentReader(initial.artifactId, initial.kind),
+      readDocument: documentReader(initial.artifactId, initial.kind, tabId),
       isDirty: () => session.current?.state.dirty === true,
       writeRemote: (remote) => {
         const top = window.scrollY;
@@ -437,7 +453,7 @@ function DocumentEditor({
       handle?.stop();
       freshness.current = null;
     };
-  }, [collab, editor, initial, refreshHistory]);
+  }, [collab, editor, initial, tabId, refreshHistory]);
   useEffect(() => {
     if (collab === null) return;
     return collab.subscribe((refused) => {
@@ -479,7 +495,7 @@ function DocumentEditor({
     if (!controller || busy) return;
     if (controller.state.dirty && !window.confirm("Reload from server and discard your unsaved local edits?")) return;
     if (!controller.beginReload()) return;
-    const result = await getDocument(initial.artifactId);
+    const result = await getDocument(initial.artifactId, tabId);
     if (session.current !== controller) return;
     if (!result.ok) {
       controller.reject(result.code);
@@ -498,7 +514,7 @@ function DocumentEditor({
         )
       )
         return;
-      const restored = await restoreRevision(initial.artifactId, revision.id, state.revisionId);
+      const restored = await restoreRevision(initial.artifactId, revision.id, state.revisionId, tabId);
       if (!restored.ok) {
         setHistoryError(
           restored.code === "concurrent_edit"
@@ -519,13 +535,13 @@ function DocumentEditor({
       !controller.beginRestore()
     )
       return;
-    const result = await restoreRevision(initial.artifactId, revision.id, controller.state.revisionId);
+    const result = await restoreRevision(initial.artifactId, revision.id, controller.state.revisionId, tabId);
     if (session.current !== controller) return;
     if (!result.ok) {
       controller.reject(result.code);
       return;
     }
-    const document = await getDocument(initial.artifactId);
+    const document = await getDocument(initial.artifactId, tabId);
     if (session.current !== controller) return;
     if (!document.ok) {
       controller.reject("reload_required");
@@ -666,6 +682,10 @@ function DocumentEditor({
           />
         </nav>
       </header>
+      <div className="editor-tabbar">
+        <DocumentTabs tabs={tabs} activeTabId={tabId} />
+        <ExportMenu artifactId={initial.artifactId} tabId={tabId} />
+      </div>
       <div role="toolbar" aria-label="Document formatting" className="editor-formatting">
         {toolbarGroups.map((group) => (
           <div role="group" aria-label={group.label} className="editor-formatting-group" key={group.label}>
