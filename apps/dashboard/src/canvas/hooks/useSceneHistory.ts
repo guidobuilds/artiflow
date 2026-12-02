@@ -1,6 +1,6 @@
 import { useCallback, useRef } from "react";
 
-import { canonicalScene, readEditorScene, type Scene, type SceneNode } from "@artiflow/domain/scene";
+import { canonicalScene, validateScene, type Scene, type SceneNode } from "@artiflow/domain/scene";
 
 import type { SceneAutosave } from "../scene-autosave.ts";
 
@@ -67,7 +67,7 @@ export function useSceneHistory({
 
   const commitOverrides = useCallback(
     (next: Scene) => {
-      if (!readEditorScene(next).ok) return;
+      if (!validateScene(next).ok) return;
       editScene(next);
     },
     [editScene],

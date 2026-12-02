@@ -7,6 +7,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { MAX_SCENE_READ_BYTES, MAX_SCENE_READ_NODES } from "@artiflow/mcp-server/constants";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
@@ -34,6 +35,7 @@ const MARKDOWN_KEY = "artifacts/markdown-1";
 
 const SCENE: Scene = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: FRAME,
@@ -623,6 +625,7 @@ const HEAVY = "frame-heavy";
 
 const heavyScene = (): Scene => ({
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: HEAVY,
@@ -682,4 +685,88 @@ test("a batch of canvas-level operations applies and reports no frame box", asyn
   assert.equal(response.status, 200, JSON.stringify(body));
   assert.equal(body.applied, 1);
   assert.deepEqual(body.boxes, [], "a loose canvas node belongs to no frame box");
+});
+
+function systemWorld(): World {
+  const scene = {
+    ...SCENE_V2,
+    system: {
+      tokens: [
+        { id: "primary", kind: "color", name: "Primary", value: "#ff6a2b" },
+        { id: "body", kind: "font-size", name: "Body", value: 15 },
+      ],
+      components: [
+        {
+          id: "card",
+          name: "Card",
+          entries: [{ selector: "#card-title", textHint: "", style: { color: { token: "primary" } } }],
+        },
+      ],
+    },
+  } as unknown as Scene;
+  return canvasWith(scene);
+}
+
+test("the system route answers tokens, css and where each component is used", async () => {
+  const world = systemWorld();
+  const app = appOf(world);
+  const response = await call(app, "GET", `/api/artifacts/${CANVAS}/scene/system`);
+  assert.equal(response.status, 200);
+  const body = await json(response);
+  assert.deepEqual(body.tokens, [
+    { id: "primary", kind: "color", name: "Primary", value: "#ff6a2b" },
+    { id: "body", kind: "font-size", name: "Body", value: 15 },
+  ]);
+  assert.equal(typeof body.css, "string");
+  assert.match(String(body.css), /--af-color-primary:#ff6a2b/);
+  assert.deepEqual(
+    (body.components as { id: string; name: string; usedBy: unknown[] }[]).map((component) => ({
+      id: component.id,
+      name: component.name,
+      usedBy: component.usedBy,
+    })),
+    [{ id: "card", name: "Card", usedBy: [] }],
+  );
+  assert.deepEqual(body.dangling, []);
+  assert.equal(body.revisionId, "revision-1");
+});
+
+test("a Design with no system answers empty lists and an empty css string", async () => {
+  const response = await call(appOf(seed()), "GET", `/api/artifacts/${CANVAS}/scene/system`);
+  assert.equal(response.status, 200);
+  const body = await json(response);
+  assert.deepEqual(body.tokens, []);
+  assert.deepEqual(body.components, []);
+  assert.deepEqual(body.dangling, []);
+  assert.equal(body.css, "");
+});
+
+test("reading the system twice moves no sequence and answers the same payload", async () => {
+  const world = systemWorld();
+  const app = appOf(world);
+  const first = await json(await call(app, "GET", `/api/artifacts/${CANVAS}/scene/system`));
+  const draftBefore = JSON.stringify(world.drafts.get(CANVAS));
+  const second = await json(await call(app, "GET", `/api/artifacts/${CANVAS}/scene/system`));
+  assert.deepEqual(second, first);
+  assert.equal(JSON.stringify(world.drafts.get(CANVAS)), draftBefore);
+});
+
+test("the system route refuses a non-canvas artifact with wrong_kind and an unknown id with not_found", async () => {
+  const wrongKind = await call(appOf(seed()), "GET", `/api/artifacts/${MARKDOWN}/scene/system`);
+  assert.equal(wrongKind.status, 409);
+  assert.equal((await json(wrongKind)).error, "wrong_kind");
+  const missing = await call(appOf(seed()), "GET", "/api/artifacts/not-a-uuid/scene/system");
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await json(missing), { error: "not_found" });
+});
+
+test("the system route needs the read scope and writes nothing when it is missing", async () => {
+  const world = systemWorld();
+  const draftBefore = JSON.stringify(world.drafts.get(CANVAS));
+  const response = await call(appOf(world), "GET", `/api/artifacts/${CANVAS}/scene/system`, {
+    principal: JSON.stringify({ userId: OWNER, scopes: ["artifacts:write"] }),
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await json(response), { error: "unauthorized" });
+  assert.equal(JSON.stringify(world.drafts.get(CANVAS)), draftBefore);
 });

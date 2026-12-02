@@ -1,4 +1,4 @@
-import type { SceneFrame } from "@artiflow/domain/scene";
+import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
 
 import { fetchArtboardPick, type ArtboardPick } from "./artboard-source.ts";
 import { artboardHtmlDigestOf } from "./interior-queue.ts";
@@ -17,17 +17,16 @@ export type ArtboardPreviewState =
 export const ARTBOARD_PREVIEW_LOADING: ArtboardPreviewState = { status: "loading" };
 export const ARTBOARD_PREVIEW_UNAVAILABLE: ArtboardPreviewState = { status: "unavailable" };
 
+const overridesSignatureOf = (frame: SceneFrame): string => {
+  const overrides = (frame as { overrides?: unknown }).overrides;
+  return overrides === undefined ? "" : JSON.stringify(overrides);
+};
+
 export const artboardPreviewKeyOf = (designId: string, frame: SceneFrame, seq: number): string | null => {
-  const source = frame.source;
-  if (source === undefined) return null;
-  return JSON.stringify([
-    designId,
-    frame.id,
-    artboardHtmlDigestOf(frame) ?? source.revisionId,
-    source.mode,
-    frame.overrides ?? null,
-    seq,
-  ]);
+  const html = frameHtmlOf(frame);
+  if (html === null) return null;
+  const content = artboardHtmlDigestOf(frame) ?? html.length;
+  return JSON.stringify([designId, frame.id, content, overridesSignatureOf(frame), seq]);
 };
 
 export const artboardPreviewOf = (pick: ArtboardPick | null): ArtboardPreviewState =>

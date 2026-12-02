@@ -14,6 +14,7 @@ import {
   type McpCommentRow,
 } from "@artiflow/mcp-server/ports";
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import {
@@ -52,6 +53,7 @@ const ADDED = "node-added";
 
 const SCENE: Scene = {
   formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: FRAME,

@@ -20,7 +20,7 @@ import {
 import { isArtboardAnchor } from "@artiflow/domain/comment-anchors";
 import { designLookupOf } from "@artiflow/domain/design-system";
 import { emptyLookup, type DesignSystemLookup } from "@artiflow/domain/design-values";
-import { appliedArtboardOverridesOf, appliedOverridesOf } from "@artiflow/domain/scene-overrides";
+import { appliedArtboardOverridesOf } from "@artiflow/domain/scene-overrides";
 import { designRequestReference, designRequestStatus, designRequestStatusLabel } from "@artiflow/domain/design-request";
 import { presentsSlides } from "@artiflow/domain/kinds";
 import { guideLines, scenePageContent, scenePages } from "@artiflow/domain/scene-pages";
@@ -212,11 +212,9 @@ const sourcePageOf = (
 const overridesScriptOf = (frame: SceneRenderFrame, lookup: DesignSystemLookup): string => {
   const inline = frame.artboard;
   const overrides =
-    inline === undefined
-      ? appliedOverridesOf(frame, lookup)
-      : inline.overrides === undefined
-        ? []
-        : appliedArtboardOverridesOf({ html: inline.html, overrides: inline.overrides }, htmlDigestOf, lookup);
+    inline === undefined || inline.overrides === undefined
+      ? []
+      : appliedArtboardOverridesOf({ html: inline.html, overrides: inline.overrides }, htmlDigestOf, lookup);
   return overrides.length === 0 ? "" : overridesBridgeScript({ overrides });
 };
 
@@ -559,13 +557,13 @@ export function renderSceneDocumentAndFrames(
   const framed = view.kind !== "canvas" && !slides;
   const pages = slides ? [] : scenePages(render);
   const extended =
-    pages.length > 0 ||
+    pages.length > 1 ||
     render.guides !== undefined ||
     render.frames.some((frame) => frame.locked === true) ||
     (render.nodes ?? []).some((node) => node.annotation !== undefined);
   const pageContent = scenePageContent(render, pageId ?? null);
   const pageMissing = !framed && pageContent.missing;
-  const showPageNav = !framed && pages.length > 0;
+  const showPageNav = !framed && pages.length > 1;
   const paged = showPageNav && !pageMissing;
   const pageFrames = showPageNav ? pageContent.frames : render.frames;
   const pageNotes = showPageNav ? pageContent.notes : (render.nodes ?? []);

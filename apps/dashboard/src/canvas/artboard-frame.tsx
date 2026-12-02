@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { encodeInteriorAppearanceCommand, type InteriorStylePatch } from "@artiflow/domain/interior-appearance";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
 import { encodeInteriorInsertCommand, encodeInteriorStructureCommand } from "@artiflow/domain/interior-insert";
-import type { SceneFrame } from "@artiflow/domain/scene";
+import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
 
 import { dismissTopLayer } from "@/components/ui/dismiss-stack.ts";
 
@@ -116,7 +116,13 @@ export function ArtboardCard({
       editText: (requestId, command) => {
         post(
           command.on
-            ? { type: "artboard:edit-text:start", requestId, id: command.id }
+            ? {
+                type: "artboard:edit-text:start",
+                requestId,
+                id: command.id,
+                x: command.x,
+                y: command.y,
+              }
             : { type: "artboard:edit-text:stop", requestId },
         );
       },
@@ -155,7 +161,7 @@ export function ArtboardCard({
       if (channel.current === handler) channel.current = null;
     };
   }, [interiorChannel, session, source]);
-  if (frame.source === undefined) return null;
+  if (frameHtmlOf(frame) === null) return null;
   const live = interactive && preview.status === "ready";
   return (
     <div

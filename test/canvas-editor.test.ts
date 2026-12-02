@@ -42,7 +42,13 @@ import {
 } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { AUTOSAVE_MS } from "../apps/dashboard/src/editor-autosave.ts";
-import { surfaceLayout as domainSurfaceLayout, type Scene, type SceneFrame } from "@artiflow/domain/scene";
+import {
+  SCENE_FORMAT_VERSION,
+  surfaceLayout as domainSurfaceLayout,
+  type Scene,
+  type SceneFrame,
+} from "@artiflow/domain/scene";
+import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { canvasEditorSource } from "./helpers/canvas-source.ts";
 
 const realFetch = globalThis.fetch;
@@ -87,10 +93,12 @@ const historyModule = async (): Promise<HistoryModule> => {
 };
 
 const scene = (): Scene => ({
-  formatVersion: 1,
+  formatVersion: SCENE_FORMAT_VERSION,
+  pages: [FIXTURE_PAGE],
   frames: [
     {
       id: "frame-1",
+      page: FIXTURE_PAGE.id,
       name: "Home",
       x: 0,
       y: 0,
@@ -162,7 +170,7 @@ const looseScene = (): Scene => ({
 const looseNodeOf = (value: Scene, id: string) => value.nodes?.find((node) => node.id === id);
 const looseIds = (value: Scene) => value.nodes?.map((node) => node.id) ?? [];
 
-const legacyScene = (): Scene => ({
+const originScene = (): Scene => ({
   formatVersion: 1,
   frames: [
     {
@@ -227,7 +235,7 @@ test("the scene client refuses an answer it cannot verify instead of opening hal
     ["an answer for another kind", { ...draft(), kind: "markdown" }],
     ["an answer with no revision", { ...draft(), revisionId: "" }],
     ["an answer with no artifact", { ...draft(), artifactId: "" }],
-    ["a scene with no frames", { ...draft(), scene: { formatVersion: 1 } }],
+    ["a retired scene", { ...draft(), scene: { formatVersion: 1 } }],
     [
       "a node with a geometry that is not a number",
       {
@@ -353,7 +361,7 @@ test("a drag and a resize keep a positive size while the position stays free and
 });
 
 test("dragging a frame materialises the derived layout and offsets only the frame that moved", () => {
-  const base = legacyScene();
+  const base = originScene();
   const placements = surfaceLayout(base.frames).placements;
   const before = structuredClone(base);
   const at = (value: Scene, id: string) => {
@@ -368,7 +376,7 @@ test("dragging a frame materialises the derived layout and offsets only the fram
       ["frame-2", 0, 640],
       ["frame-3", 0, 1080],
     ],
-    "the fixture is a legacy scene whose frames all sit on the origin",
+    "the fixture is a scene whose frames all sit on the origin",
   );
 
   const moved = moveFrame(base, placements, "frame-2", 30, -20);

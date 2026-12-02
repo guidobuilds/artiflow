@@ -2,8 +2,8 @@ export class Unauthorized extends Error {
   override name = "Unauthorized";
 }
 
-export type OAuthTokens = { access_token: string; refresh_token?: string };
-export type SavedAuth = { client: { client_id: string }; tokens: OAuthTokens };
+export type OAuthTokens = { access_token: string; refresh_token?: string; scope?: string };
+export type SavedAuth = { client: { client_id: string }; tokens: OAuthTokens; scope?: string };
 export type AuthStorage = { get(key: string): Promise<unknown>; set(key: string, value: SavedAuth): Promise<void> };
 
 export type ConsentFlow = (
@@ -39,6 +39,7 @@ export type SdkAuth = {
   options: { scope: string; resource: string };
   authorized<T>(operation: (token: string) => Promise<T>, signal?: AbortSignal): Promise<T>;
   register(signal?: AbortSignal): Promise<{ client: { client_id: string } }>;
+  saved(): Promise<SavedAuth | undefined>;
 };
 
 export function createSdkAuth(options: SdkAuthOptions): SdkAuth {
@@ -104,13 +105,16 @@ export function createSdkAuth(options: SdkAuthOptions): SdkAuth {
       if (!(error instanceof Unauthorized)) throw error;
     }
     if (!saved.tokens.refresh_token) return null;
-    const rotated = {
+    const refreshed = await token({
+      grant_type: "refresh_token",
+      refresh_token: saved.tokens.refresh_token,
+      client_id: saved.client.client_id,
+    });
+    const granted = refreshed.scope ?? saved.scope;
+    const rotated: SavedAuth = {
       client: saved.client,
-      tokens: await token({
-        grant_type: "refresh_token",
-        refresh_token: saved.tokens.refresh_token,
-        client_id: saved.client.client_id,
-      }),
+      tokens: refreshed,
+      ...(granted === undefined ? {} : { scope: granted }),
     };
     await options.storage.set(await storageKey(options.origin), rotated);
     return operation(rotated.tokens.access_token);
@@ -118,6 +122,8 @@ export function createSdkAuth(options: SdkAuthOptions): SdkAuth {
 
   return {
     options: { scope, resource },
+    saved: async (): Promise<SavedAuth | undefined> =>
+      (await options.storage.get(await storageKey(options.origin))) as SavedAuth | undefined,
     authorized: <T>(operation: (token: string) => Promise<T>, signal?: AbortSignal): Promise<T> =>
       enqueue(async () => {
         const silent = await silentAuth(operation);
