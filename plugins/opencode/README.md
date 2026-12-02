@@ -349,3 +349,35 @@ sources and the README; a clean install resolves nothing but the host modules
 listed above. Pure association/reducer, RPC-schema, session-matching,
 native-tab reconstruction/refetch, main-process lifecycle, freshness, packaging
 and GUI URL/config tests run in the focused suite above.
+
+## Publishing
+
+The package is published to npm as `artiflow-opencode-plugin`. Every pull request
+validates the tarball through the `opencode plugin packaging` job; publishing is a
+manual workflow that uses **npm trusted publishing**, so no npm token lives in the
+repository.
+
+1. Bump `version` in this `package.json` and merge it to `main`.
+2. On npmjs.com, open the package → Settings → Trusted publishing → GitHub Actions
+   and attach organization `guidobuilds`, repository `artiflow` and workflow
+   `publish-plugin.yml`, with the environment empty.
+3. Run **Actions → publish-plugin → Run workflow** with that version.
+
+The workflow builds both bundles, runs the plugin tests, verifies the packaged
+skills, refuses a version that does not match this file or that is already on npm,
+and publishes with provenance.
+
+The first publish cannot use trusted publishing, because npm only lets a trusted
+publisher be attached to a package that already exists. Claim the name once from
+a machine signed in to npm, using the tree that already shipped `0.1.0` (tag
+`v0.5.0`):
+
+```sh
+git checkout v0.5.0
+(cd plugins/opencode && npm publish --access public)
+git checkout -
+```
+
+Then attach the trusted publisher and run the workflow for `0.2.0`, which both
+ships this release and proves the flow. After that, every release goes through
+the workflow.
