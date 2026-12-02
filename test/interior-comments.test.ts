@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { InteriorPointAnchor } from "@artiflow/domain/comment-anchors";
+import { interiorNodeDigestOf, interiorNodesOf } from "@artiflow/domain/interior-anchors";
+import type { InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
+import { interiorCommentResolveOf } from "../apps/dashboard/src/canvas/interior-comments.ts";
+
+const frameId = "frame-home";
+
+const node = (
+  id: string,
+  overrides: Partial<Omit<InteriorNode, "children">> = {},
+  children: readonly InteriorNode[] = [],
+): InteriorNode => ({
+  id,
+  tag: "div",
+  role: "column",
+  box: { x: 0, y: 0, width: 400, height: 300 },
+  text: "",
+  styles: {},
+  inline: "",
+  children,
+  ...overrides,
+});
+
+const snapshotOf = (root: InteriorNode, digest: string, truncated = false): InteriorSnapshot => ({
+  root,
+  digest,
+  nodes: interiorNodesOf({ root, digest, nodes: 0, depth: 0, bytes: 0, truncated, truncation: [] }).length,
+  depth: 2,
+  bytes: 1,
+  truncated,
+  truncation: [],
+});
+
+const heading = (id: string, text: string): InteriorNode =>
+  node(id, { tag: "h1", role: "text", text, box: { x: 40, y: 24, width: 200, height: 40 } });
+
+const anchorOn = (target: InteriorNode): InteriorPointAnchor => ({
+  kind: "interior-point",
+  frameId,
+  nodeId: target.id,
+  digest: interiorNodeDigestOf(target),
+  point: { x: 0.4, y: 0.6 },
+});
+
+const thread = (target: InteriorNode) => ({ id: "thread-1", anchor: anchorOn(target) });
+const goneSnapshot = (digest: string, truncated = false): InteriorSnapshot => snapshotOf(node("0"), digest, truncated);
+
+test("a screen with no saved interior digest yet resolves nothing", () => {
+  assert.deepEqual(
+    interiorCommentResolveOf({
+      snapshot: goneSnapshot("aaaaaaaaaaaaaaaa"),
+      frameId,
+      threads: [thread(heading("0/1", "Start free"))],
+      savedDigest: null,
+    }),
+    [],
+    "an artboard that has not produced a trustworthy read never closes a thread",
+  );
+});
+
+test("a pre-load or partial snapshot whose digest does not match the saved one resolves nothing", () => {
+  const target = heading("0/1", "Start free");
+  const empty = goneSnapshot("aaaaaaaaaaaaaaaa");
+  assert.deepEqual(
+    interiorCommentResolveOf({ snapshot: empty, frameId, threads: [thread(target)], savedDigest: "bbbbbbbbbbbbbbbb" }),
+    [],
+    "a digest that does not belong to the saved artboard never resolves",
+  );
+  assert.deepEqual(
+    interiorCommentResolveOf({ snapshot: empty, frameId, threads: [thread(target)], savedDigest: "cccccccccccccccc" }),
+    [],
+    "an empty pre-load tree never borrows another saved digest",
+  );
+});
+
+test("a snapshot that matches the saved interior resolves the thread whose element is gone", () => {
+  const target = heading("0/1", "Start free");
+  const gone = goneSnapshot("cccccccccccccccc");
+  assert.deepEqual(
+    interiorCommentResolveOf({ snapshot: gone, frameId, threads: [thread(target)], savedDigest: gone.digest }),
+    ["thread-1"],
+    "the saved digest confirms the disappearance",
+  );
+  const present = snapshotOf(node("0", {}, [target]), "dddddddddddddddd");
+  assert.deepEqual(
+    interiorCommentResolveOf({ snapshot: present, frameId, threads: [thread(target)], savedDigest: present.digest }),
+    [],
+    "an element that is still there keeps its thread open",
+  );
+});
+
+test("a truncated snapshot, another frame or a redacted anchor never resolves", () => {
+  const target = heading("0/1", "Start free");
+  const truncated = goneSnapshot("eeeeeeeeeeeeeeee", true);
+  assert.deepEqual(
+    interiorCommentResolveOf({
+      snapshot: truncated,
+      frameId,
+      threads: [thread(target)],
+      savedDigest: truncated.digest,
+    }),
+    [],
+    "a partial parse is not a disappearance",
+  );
+  const saved = goneSnapshot("ffffffffffffffff");
+  assert.deepEqual(
+    interiorCommentResolveOf({
+      snapshot: saved,
+      frameId: "frame-away",
+      threads: [thread(target)],
+      savedDigest: saved.digest,
+    }),
+    [],
+    "another frame's snapshot resolves nothing here",
+  );
+  assert.deepEqual(
+    interiorCommentResolveOf({
+      snapshot: saved,
+      frameId,
+      threads: [{ id: "thread-hidden", anchor: { ...anchorOn(target), nodeId: "(hidden)" } }],
+      savedDigest: saved.digest,
+    }),
+    [],
+    "a redacted anchor never resolves",
+  );
+});
+
+test("only the thread of the element that is gone resolves, and a resolved thread is left alone", () => {
+  const kept = heading("0/2", "Other copy");
+  const gone = heading("0/1", "Start free");
+  const snapshot = snapshotOf(node("0", {}, [kept]), "1234567890abcdef");
+  assert.deepEqual(
+    interiorCommentResolveOf({
+      snapshot,
+      frameId,
+      threads: [
+        { id: "thread-gone", anchor: anchorOn(gone) },
+        { id: "thread-kept", anchor: anchorOn(kept) },
+        { id: "thread-resolved", anchor: anchorOn(gone), resolvedAt: "2026-01-01T00:00:00.000Z" },
+      ],
+      savedDigest: snapshot.digest,
+    }),
+    ["thread-gone"],
+    "the missing element resolves once and history is not touched",
+  );
+});

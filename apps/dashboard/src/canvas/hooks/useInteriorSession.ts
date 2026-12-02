@@ -54,16 +54,19 @@ export function useInteriorSession({
   frame,
   artboardView,
   interaction,
+  writesSettled,
   onInteriorOp,
 }: {
   interiorKey: string | null;
   frame: SceneFrame | null;
   artboardView: { frameId: string | null; pageId: string | null };
   interaction: ArtboardInteraction | null;
+  writesSettled: boolean;
   onInteriorOp?: (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null) => void;
 }) {
   const [interiorSnapshot, setInteriorSnapshot] = useState<InteriorSnapshot | null>(null);
   const [interiorSnapshotFrame, setInteriorSnapshotFrame] = useState<string | null>(null);
+  const [interiorSavedDigest, setInteriorSavedDigest] = useState<string | null>(null);
   const interiorSnapshotRef = useRef<InteriorSnapshot | null>(null);
   const interiorPatchPendingRef = useRef<string | null>(null);
   const interiorInsertIdRef = useRef<string | null>(null);
@@ -90,6 +93,9 @@ export function useInteriorSession({
   const interiorView = useRef<InteriorView>({ frameId: null, pageId: null });
   const interiorSeq = useRef(0);
   const pendingSnapshotFrameRef = useRef(new Map<string, string>());
+  const snapshotReadyFramesRef = useRef(new Set<string>());
+  const writesSettledRef = useRef(writesSettled);
+  writesSettledRef.current = writesSettled;
   const interiorStructureRef = useRef<(op: InteriorStructureOp) => void>(() => undefined);
   const interiorHoverId = useRef<string | null>(null);
   const interiorHoverAt = useRef<number | null>(null);
@@ -116,7 +122,9 @@ export function useInteriorSession({
   useEffect(() => {
     holdInteriorSnapshot(null);
     setInteriorSnapshotFrame(null);
+    setInteriorSavedDigest(null);
     pendingSnapshotFrameRef.current.clear();
+    snapshotReadyFramesRef.current.clear();
     setInteriorSelection(null);
     setInteriorPatchRefusal(null);
   }, [interiorKey, holdInteriorSnapshot]);
@@ -172,6 +180,11 @@ export function useInteriorSession({
     pendingSnapshotFrameRef.current.set(requestId, frameId);
     channel.snapshot(requestId);
   }, []);
+  const settledBefore = useRef(writesSettled);
+  useEffect(() => {
+    if (writesSettled && !settledBefore.current) requestInteriorSnapshot();
+    settledBefore.current = writesSettled;
+  }, [writesSettled, requestInteriorSnapshot]);
   const track = useCallback(
     (requestId: string, ops: readonly ArtboardOp[]) => {
       const timer = setTimeout(() => {
@@ -280,6 +293,13 @@ export function useInteriorSession({
   }, []);
   const onInteriorReply = useCallback(
     (reply: InteriorBridgeReply) => {
+      if (reply.kind === "ready") {
+        const view = interiorView.current;
+        if (view.frameId === null) return;
+        snapshotReadyFramesRef.current.add(view.frameId);
+        requestInteriorSnapshot();
+        return;
+      }
       if (reply.kind === "text-state") {
         const pendingStop = pendingTextStopRef.current;
         if (pendingStop !== null && pendingStop.requestId === reply.requestId) {
@@ -341,6 +361,8 @@ export function useInteriorSession({
         if (frameId === null) return;
         holdInteriorSnapshot(reply.snapshot);
         setInteriorSnapshotFrame(frameId);
+        if (snapshotReadyFramesRef.current.has(frameId) && writesSettledRef.current && pendingOpRef.current.size === 0)
+          setInteriorSavedDigest(reply.snapshot.digest);
         const pending = interiorInsertNodeRef.current;
         if (pending === null) return;
         interiorInsertNodeRef.current = null;
@@ -475,6 +497,7 @@ export function useInteriorSession({
     clearInteriorSelection,
     interiorSnapshot,
     interiorSnapshotFrame,
+    interiorSavedDigest,
     interiorSnapshotRef,
     interiorInsertIdRef,
     interiorPatchPending,

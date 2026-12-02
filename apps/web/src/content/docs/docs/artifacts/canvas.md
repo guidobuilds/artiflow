@@ -296,8 +296,9 @@ A thread can sit on an element inside a live artboard, not only on the artboard 
 the frame, the element path, the content digest the thread saw and a point inside the element's box, and
 several threads can share one element at different points. Moving or resizing the element keeps the pin
 on it with no notice; editing its content keeps the pin where it is and marks the thread **Element
-changed** while it stays open. When the element disappears, the thread resolves itself from a confirmed,
-complete reading of the artboard: it is never guessed from a stale, partial or failed read, two clients
+changed** while it stays open. When the element disappears, the thread resolves itself only from a
+complete reading whose digest matches the saved interior of the artboard: a read taken while the frame
+is still loading, a partial read, a failed read or an unsaved local edit resolves nothing, two clients
 that notice the same disappearance do not collide, and the thread stays in the history as resolved. The
 same comment permissions and the same redaction as the artboard anchors apply, and the pin is drawn in
 the editor and in the design viewer.

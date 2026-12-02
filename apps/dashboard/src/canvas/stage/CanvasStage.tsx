@@ -241,6 +241,7 @@ export function CanvasStage({
               placement={placementOf(artboardFrame.id)}
               scale={scale}
               snapshot={interior.interiorSnapshotFrame === artboardFrame.id ? interiorSnapshot : null}
+              savedDigest={interior.interiorSavedDigest}
               readOnly={readOnly}
               onRequestSnapshot={interior.requestInteriorSnapshot}
             />

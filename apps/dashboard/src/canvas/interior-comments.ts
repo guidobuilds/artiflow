@@ -30,7 +30,6 @@ export const interiorCommentThreadsOf = <T extends { anchor?: unknown }>(
     isInteriorAnchor(thread.anchor) && thread.anchor.frameId === frameId ? [{ ...thread, anchor: thread.anchor }] : [],
   );
 
-/** Pins in frame coordinates: the layer that renders them sits at the frame placement. */
 export const interiorCommentPinsOf = ({
   snapshot,
   frameId,
@@ -62,10 +61,6 @@ const anchorableElementOf = (snapshot: InteriorSnapshot, point: { x: number; y: 
   return node;
 };
 
-/**
- * The anchor for a click inside an element. The point is kept as a ratio of the element box, so several
- * comments on the same element keep their own position and the pin follows the element when it moves.
- */
 export const interiorCommentAnchorAtOf = ({
   snapshot,
   frameId,
@@ -89,21 +84,22 @@ export const interiorCommentPinAtOf = (
   return node === undefined ? null : { x: node.left, y: node.top };
 };
 
-/** Threads whose element disappeared, only from this frame's confirmed and complete snapshot. */
 export const interiorCommentResolveOf = ({
   snapshot,
   frameId,
   threads,
-  confirmed,
+  savedDigest,
 }: {
   snapshot: InteriorSnapshot | null;
   frameId: string;
   threads: readonly { id: string; anchor?: unknown; resolvedAt?: string | null }[];
-  confirmed: boolean;
-}): string[] =>
-  interiorThreadsToResolve({
+  savedDigest: string | null;
+}): string[] => {
+  const confirmed = snapshot !== null && savedDigest !== null && snapshot.digest === savedDigest;
+  return interiorThreadsToResolve({
     snapshot,
     frameId,
     threads: threads.filter((thread) => thread.resolvedAt === null || thread.resolvedAt === undefined),
     confirmed,
   });
+};

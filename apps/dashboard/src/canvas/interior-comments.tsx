@@ -31,6 +31,7 @@ type LayerProps = {
   readonly placement: { readonly x: number; readonly y: number };
   readonly scale: number;
   readonly snapshot: InteriorSnapshot | null;
+  readonly savedDigest: string | null;
   readonly readOnly: boolean;
   readonly onRequestSnapshot: () => void;
 };
@@ -44,6 +45,7 @@ export function InteriorCommentLayer({
   placement,
   scale,
   snapshot,
+  savedDigest,
   readOnly,
   onRequestSnapshot,
 }: LayerProps) {
@@ -82,7 +84,7 @@ export function InteriorCommentLayer({
   }, [canComment, onRequestSnapshot, snapshot]);
   useEffect(() => {
     if (!canComment || list === null) return;
-    for (const id of interiorCommentResolveOf({ snapshot, frameId, threads, confirmed: snapshot !== null })) {
+    for (const id of interiorCommentResolveOf({ snapshot, frameId, threads, savedDigest })) {
       if (resolving.current.has(id)) continue;
       resolving.current.add(id);
       void resolveComment(artifactId, id, true).then(async (result) => {
@@ -90,7 +92,7 @@ export function InteriorCommentLayer({
         else resolving.current.delete(id);
       });
     }
-  }, [artifactId, canComment, client, frameId, list, snapshot, threads]);
+  }, [artifactId, canComment, client, frameId, list, savedDigest, snapshot, threads]);
 
   if (!canComment) return null;
 

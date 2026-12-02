@@ -181,11 +181,14 @@ function CanvasEditor({
       active = false;
     };
   }, [bindPick, frame, initial.artifactId, state.seq]);
+  const writesSettled =
+    !writes.holdsEdits && writes.status !== "saving" && writes.status !== "conflict" && writes.status !== "error";
   const interior = useInteriorSession({
     interiorKey,
     frame,
     artboardView,
     interaction,
+    writesSettled,
     onInteriorOp: writes.enqueue,
   });
   const {

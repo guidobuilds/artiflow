@@ -48,10 +48,6 @@ const containsPoint = (node: InteriorNode, point: { readonly x: number; readonly
   point.y >= node.box.y &&
   point.y <= node.box.y + node.box.height;
 
-/**
- * The deepest element under a point in artboard coordinates. A point outside every element resolves to
- * null, so a comment always names a real element instead of the artboard frame.
- */
 export function interiorNodeAtPointOf(
   snapshot: InteriorSnapshot,
   point: { readonly x: number; readonly y: number },
@@ -143,11 +139,6 @@ export type InteriorAnchorPlacement = {
   readonly changed: readonly InteriorAnchorNumbered[];
 };
 
-/**
- * Places every interior thread of a frame on the snapshot box of its element. A moved or resized element
- * keeps the thread with no notice; a changed element keeps the pin on the element it still names and is
- * reported as changed; a thread whose element is gone is not placed and is left to the resolve decision.
- */
 export function interiorThreadPlacement(
   snapshot: InteriorSnapshot | null,
   frameId: string,
@@ -177,10 +168,6 @@ export function interiorThreadPlacement(
   return { pins, changed };
 }
 
-/**
- * Threads whose element disappeared, computed only from a confirmed, complete snapshot. A missing or
- * truncated snapshot, a failed read or a redacted anchor resolves nothing.
- */
 export function interiorThreadsToResolve({
   snapshot,
   frameId,
