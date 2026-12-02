@@ -14,7 +14,12 @@ import {
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createStorage } from "../apps/api/src/adapters/storage/client.ts";
 import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
-import { applyOperationsAndFreeze, drizzleDocumentStore, publish } from "../apps/api/src/domain/documents/service.ts";
+import {
+  applyOperationsAndFreeze,
+  drizzleDocumentStore,
+  openDraft,
+  publish,
+} from "../apps/api/src/domain/documents/service.ts";
 
 const args = process.argv.slice(2);
 const command = args[0] ?? "";
@@ -94,10 +99,10 @@ const movedHead = (current: Scene): Scene =>
 const seed = async (): Promise<void> => {
   const ownerId = required(flag("owner"), "the owner user id (--owner)");
   const title = flag("title") ?? "Reconnect fixture";
-  const db = database();
+  const handle = database();
   const bucket = storage();
   const written = await writeArtifact({
-    database: db,
+    database: handle,
     storage: bucket,
     ownerId,
     bytes: sceneBytes(scene()),
@@ -106,16 +111,19 @@ const seed = async (): Promise<void> => {
   });
   if (!written.ok) throw new Error(`the fixture could not be written: ${written.kind} ${written.reason}`);
   const artifactId = written.value.artifactId;
-  const frozen = await publish({ store: drizzleDocumentStore(db), storage: bucket, artifactId });
+  const store = drizzleDocumentStore(handle);
+  const opened = await openDraft({ store, storage: bucket, artifactId });
+  if (!opened.ok) throw new Error(`the fixture draft could not be opened: ${opened.kind} ${opened.reason}`);
+  const frozen = await publish({ store, storage: bucket, artifactId });
+  const db = handle.db;
   const alreadyPublished = !frozen.ok && frozen.reason === "no_pending_operations";
   if (!frozen.ok && !alreadyPublished)
     throw new Error(`the fixture baseline could not be published: ${frozen.kind} ${frozen.reason}`);
-  const storedSeq = frozen.ok ? frozen.value.publishedSeq : written.value.seq;
   const [draft] = await db.select().from(documentDrafts).where(eq(documentDrafts.artifactId, artifactId)).limit(1);
 
   console.log("canvas reconnect fixture: an isolated canvas with one artboard, seeded and published");
   console.log(`artifact:        ${artifactId}`);
-  console.log(`baseline seq:    ${draft?.seq ?? storedSeq}`);
+  console.log(`baseline seq:    ${draft?.seq ?? opened.value.seq}`);
   console.log(`revision:        ${written.value.revisionNumber} (${written.value.revisionId})`);
   console.log(`scene sha256:    ${sceneArtboardDigest(HOME_HTML).slice(0, 16)} (artboard frame-html)`);
   console.log(`second frame:    frame-plain (a plain canvas frame, no artboard)`);
@@ -155,8 +163,9 @@ const seed = async (): Promise<void> => {
 const moveHead = async (): Promise<void> => {
   const artifactId = required(flag("artifact"), "the artifact id (--artifact)");
   const authorId = required(flag("author"), "the author user id (--author)");
-  const db = database();
-  const store = drizzleDocumentStore(db);
+  const handle = database();
+  const store = drizzleDocumentStore(handle);
+  const db = handle.db;
   const [draft] = await db.select().from(documentDrafts).where(eq(documentDrafts.artifactId, artifactId)).limit(1);
   if (draft === undefined) throw new Error(`no draft for ${artifactId}`);
   const current = (draft.state as { scene?: Scene } | undefined)?.scene;
