@@ -116,6 +116,18 @@ test("scripts, styles, comments and cdata keep their raw content untouched", () 
   assert.deepEqual(kinds, ["comment", "text", "element", "text", "comment", "text"]);
 });
 
+test("raw text closing tags keep their source offsets after Unicode case expansion", () => {
+  const raw = 'const text = "İ </div>";';
+  const closingTag = "</SCRIPT>";
+  const source = `<p>İ</p><script>${raw}${closingTag}<p>next</p>`;
+  const document = parseArtboardDocument(source);
+  const script = artboardElementAt(document, "1");
+  assert.equal(script?.children[0]?.kind === "text" ? script.children[0].raw : null, raw);
+  assert.equal(script?.closeStart, source.indexOf(closingTag));
+  assert.equal(script?.closeEnd, source.indexOf(closingTag) + closingTag.length);
+  assert.equal(artboardElementAt(document, "2")?.tag, "p");
+});
+
 test("an inline padding edit changes only the target style attribute", () => {
   const source = fixture("edit.html");
   const document = parseArtboardDocument(source);
