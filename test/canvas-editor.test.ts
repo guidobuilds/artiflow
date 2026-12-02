@@ -1862,8 +1862,10 @@ test("the canvas editor keeps one history entry per document gesture and one bur
     "the panel watches focus leaving it",
   );
 
+  const adopt = between(page, "const adoptRemote = useCallback(", "\n  const discardToServer");
+  assert.match(adopt, /forgetHistory\(\);/, "replacing the document forgets the history");
   const reload = between(page, "const reload = async", "\n  const retry =");
-  assert.match(reload, /forgetHistory\(\);/, "replacing the document forgets the history");
+  assert.match(reload, /discardToServer\(/, "a reload goes through the same confirmed discard");
   const forget = between(page, "const forgetHistory = () => {", "\n  };");
   assert.match(forget, /undoStack\.current = \[\];/, "replacing the document forgets what was undone");
   assert.match(forget, /redoStack\.current = \[\];/, "replacing the document forgets what was redone");

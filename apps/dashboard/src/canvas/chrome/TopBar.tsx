@@ -17,6 +17,15 @@ const labels: Record<SceneSaveStatus, string> = {
   stale: "Changed elsewhere",
 };
 
+export type CanvasRemoteNotice = {
+  readonly kind: "offline" | "decide" | "paused" | "readonly";
+  readonly code: string | null;
+  readonly interiorPending: boolean;
+  readonly retryRemote: () => void;
+  readonly keep: () => void;
+  readonly load: () => void;
+};
+
 export function TopBar({
   documentTitle,
   revisionNumber,
@@ -29,6 +38,7 @@ export function TopBar({
   reload,
   retry,
   interior,
+  remote,
 }: {
   documentTitle: string;
   revisionNumber: number | null;
@@ -40,6 +50,7 @@ export function TopBar({
   setPanel: (panel: "share" | "delete") => void;
   reload: () => Promise<void>;
   retry: () => void;
+  remote?: CanvasRemoteNotice | null;
   interior?: {
     readonly label: string;
     readonly state: "saved" | "saving" | "error" | "conflict";
@@ -169,6 +180,38 @@ export function TopBar({
         <div role="alert" className="editor-notice" data-interior-write="error">
           <p>{interior.notice ?? interiorWriteNoticeOf(interior.code)}</p>
           <IconAction icon="refresh" label="Retry artboard edit" onClick={interior.retry} />
+        </div>
+      ) : null}
+      {remote?.kind === "offline" ? (
+        <div role="alert" className="editor-notice" data-remote="offline">
+          <p>
+            {remote.interiorPending
+              ? "No connection. Your canvas edits and your artboard edits stay in this tab, so nothing was lost. Retry when the connection is back."
+              : "No connection. Your canvas edits stay in this tab, so nothing was lost. Retry when the connection is back."}
+          </p>
+          <IconAction icon="refresh" label="Retry connection" onClick={remote.retryRemote} />
+        </div>
+      ) : null}
+      {remote?.kind === "decide" ? (
+        <div role="alert" className="editor-notice" data-remote="decide">
+          <p>
+            This canvas changed on the server. Saving is paused so neither version is overwritten
+            {remote.interiorPending ? ", and the artboard edit waits with it" : ""}.
+          </p>
+          <button type="button" className="canvas-topbar-share" onClick={remote.keep}>
+            Keep in this tab
+          </button>
+          <IconAction icon="refresh" label="Load from server" onClick={remote.load} />
+        </div>
+      ) : null}
+      {remote?.kind === "paused" ? (
+        <div role="status" className="editor-notice" data-remote="paused">
+          <p>
+            {remote.interiorPending
+              ? "Your canvas and artboard edits are kept in this tab. Saving stays paused until you load the server version."
+              : "Your canvas edits are kept in this tab. Saving stays paused until you load the server version."}
+          </p>
+          <IconAction icon="refresh" label="Load from server" onClick={remote.load} />
         </div>
       ) : null}
       {state.status === "conflict" ? (
