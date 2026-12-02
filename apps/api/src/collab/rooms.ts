@@ -20,6 +20,7 @@ export type RoomConnection = {
 
 export type Room = {
   artifactId: string;
+  tabId: string;
   doc: Y.Doc;
   awareness: Awareness;
   clients: Set<RoomConnection>;
@@ -34,13 +35,16 @@ export type Room = {
 export type RoomJoin = { ok: true; room: Room } | { ok: false; reason: string };
 
 export type Rooms = {
-  join(input: { artifactId: string; connection: RoomConnection }): Promise<RoomJoin>;
+  join(input: { artifactId: string; tabId: string; connection: RoomConnection }): Promise<RoomJoin>;
   leave(input: { room: Room; connection: RoomConnection }): Promise<void>;
-  invalidate(artifactId: string): Promise<void>;
-  room(artifactId: string): Room | undefined;
+  invalidate(artifactId: string, tabId: string): Promise<void>;
+  invalidateArtifact(artifactId: string): Promise<void>;
+  room(artifactId: string, tabId: string): Room | undefined;
   size(): number;
   closeAll(): Promise<void>;
 };
+
+const roomKey = (artifactId: string, tabId: string): string => `${artifactId}:${tabId}`;
 
 export type RoomsInput = {
   store: DocumentStore;
@@ -73,12 +77,13 @@ export function createRooms(input: RoomsInput): Rooms {
     room.timer.unref?.();
   }
 
-  function open(artifactId: string, userId: string): Promise<RoomJoin> {
-    return openDraft({ store, storage, artifactId, now: now() }).then((opened) => {
+  function open(artifactId: string, tabId: string, userId: string): Promise<RoomJoin> {
+    return openDraft({ store, storage, artifactId, tabId, now: now() }).then((opened) => {
       if (!opened.ok) return { ok: false as const, reason: opened.reason };
       const doc = new Y.Doc();
       const room: Room = {
         artifactId,
+        tabId,
         doc,
         awareness: new Awareness(doc),
         clients: new Set(),
@@ -118,7 +123,7 @@ export function createRooms(input: RoomsInput): Rooms {
       );
       if (opened.value.text.length > 0) writeMarkdown(room, opened.value.text, LOAD_ORIGIN);
       room.baseline = markdownOf(room);
-      rooms.set(artifactId, room);
+      rooms.set(roomKey(artifactId, tabId), room);
       return { ok: true as const, room };
     });
   }
@@ -130,18 +135,19 @@ export function createRooms(input: RoomsInput): Rooms {
     return { ok: true, room };
   }
 
-  async function join(joinInput: { artifactId: string; connection: RoomConnection }): Promise<RoomJoin> {
-    const existing = rooms.get(joinInput.artifactId);
+  async function join(joinInput: { artifactId: string; tabId: string; connection: RoomConnection }): Promise<RoomJoin> {
+    const key = roomKey(joinInput.artifactId, joinInput.tabId);
+    const existing = rooms.get(key);
     if (existing !== undefined) return attach(existing, joinInput.connection);
-    const inFlight = opening.get(joinInput.artifactId);
+    const inFlight = opening.get(key);
     if (inFlight !== undefined) {
       const created = await inFlight;
       return created.ok ? attach(created.room, joinInput.connection) : created;
     }
-    const creating = open(joinInput.artifactId, joinInput.connection.userId).finally(() => {
-      opening.delete(joinInput.artifactId);
+    const creating = open(joinInput.artifactId, joinInput.tabId, joinInput.connection.userId).finally(() => {
+      opening.delete(key);
     });
-    opening.set(joinInput.artifactId, creating);
+    opening.set(key, creating);
     const created = await creating;
     return created.ok ? attach(created.room, joinInput.connection) : created;
   }
@@ -155,6 +161,7 @@ export function createRooms(input: RoomsInput): Rooms {
           store,
           storage,
           artifactId: room.artifactId,
+          tabId: room.tabId,
           authorId: room.authorId,
           text,
           base: room.lastFlushed,
@@ -165,10 +172,14 @@ export function createRooms(input: RoomsInput): Rooms {
           room.baseline = outcome.text;
         }
         if (outcome.status === "failed")
-          log(`[collab] flush of ${room.artifactId} failed: ${outcome.reason} after ${outcome.attempts} attempt(s)`);
+          log(
+            `[collab] flush of ${room.artifactId}:${room.tabId} failed: ${outcome.reason} after ${outcome.attempts} attempt(s)`,
+          );
         return outcome;
       } catch (error) {
-        log(`[collab] flush of ${room.artifactId} threw: ${error instanceof Error ? error.name : "unknown error"}`);
+        log(
+          `[collab] flush of ${room.artifactId}:${room.tabId} threw: ${error instanceof Error ? error.name : "unknown error"}`,
+        );
         return { status: "failed", reason: "flush_threw", attempts: 0 };
       }
     };
@@ -182,7 +193,8 @@ export function createRooms(input: RoomsInput): Rooms {
 
   async function leave(leaveInput: { room: Room; connection: RoomConnection }): Promise<void> {
     const { room, connection } = leaveInput;
-    if (rooms.get(room.artifactId) !== room) return;
+    const key = roomKey(room.artifactId, room.tabId);
+    if (rooms.get(key) !== room) return;
     room.clients.delete(connection);
     if (room.clients.size > 0) return;
     if (room.timer !== null) {
@@ -195,29 +207,36 @@ export function createRooms(input: RoomsInput): Rooms {
       room.closing = false;
       return;
     }
-    if (rooms.get(room.artifactId) === room) rooms.delete(room.artifactId);
+    if (rooms.get(key) === room) rooms.delete(key);
     room.closing = false;
     room.doc.destroy();
   }
 
-  async function invalidate(artifactId: string): Promise<void> {
+  async function invalidate(artifactId: string, tabId: string): Promise<void> {
+    const key = roomKey(artifactId, tabId);
     try {
-      const room = rooms.get(artifactId);
+      const room = rooms.get(key);
       if (room === undefined) return;
       if (markdownOf(room) !== room.baseline) await flush(room);
-      const opened = await openDraft({ store, storage, artifactId, now: now() });
+      const opened = await openDraft({ store, storage, artifactId, tabId, now: now() });
       if (!opened.ok) {
-        log(`[collab] cannot invalidate ${artifactId}: ${opened.reason}`);
+        log(`[collab] cannot invalidate ${key}: ${opened.reason}`);
         return;
       }
-      const current = rooms.get(artifactId);
+      const current = rooms.get(key);
       if (current !== room) return;
       room.lastFlushed = { text: opened.value.text, seq: opened.value.seq };
       writeMarkdown(room, opened.value.text, INVALIDATE_ORIGIN);
       room.baseline = markdownOf(room);
     } catch (error) {
-      log(`[collab] invalidation of ${artifactId} threw: ${error instanceof Error ? error.name : "unknown error"}`);
+      log(`[collab] invalidation of ${key} threw: ${error instanceof Error ? error.name : "unknown error"}`);
     }
+  }
+
+  async function invalidateArtifact(artifactId: string): Promise<void> {
+    const tabIds: string[] = [];
+    for (const room of rooms.values()) if (room.artifactId === artifactId) tabIds.push(room.tabId);
+    for (const tabId of tabIds) await invalidate(artifactId, tabId);
   }
 
   async function closeAll(): Promise<void> {
@@ -236,8 +255,8 @@ export function createRooms(input: RoomsInput): Rooms {
       await flush(room);
     }
     for (const room of open) {
-      if (rooms.get(room.artifactId) !== room) continue;
-      rooms.delete(room.artifactId);
+      if (rooms.get(roomKey(room.artifactId, room.tabId)) !== room) continue;
+      rooms.delete(roomKey(room.artifactId, room.tabId));
       room.clients.clear();
       room.doc.destroy();
     }
@@ -247,7 +266,8 @@ export function createRooms(input: RoomsInput): Rooms {
     join,
     leave,
     invalidate,
-    room: (artifactId: string): Room | undefined => rooms.get(artifactId),
+    invalidateArtifact,
+    room: (artifactId: string, tabId: string): Room | undefined => rooms.get(roomKey(artifactId, tabId)),
     size: (): number => rooms.size,
     closeAll,
   };
@@ -255,6 +275,6 @@ export function createRooms(input: RoomsInput): Rooms {
 
 export function attachRoomsToDocumentWrites(rooms: Rooms): () => void {
   return onOperationsApplied((event) => {
-    void rooms.invalidate(event.artifactId);
+    void rooms.invalidate(event.artifactId, event.tabId);
   });
 }

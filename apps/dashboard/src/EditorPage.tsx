@@ -38,6 +38,7 @@ import {
 } from "./lib/editor-freshness.ts";
 import { Autosave, type SaveState } from "./editor-autosave.ts";
 import {
+  COLLAB_MAIN_TAB,
   COLLAB_UNAVAILABLE_MESSAGE,
   openCollabSession,
   presenceCursor,
@@ -162,7 +163,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     const openedSession =
       user === null
         ? Promise.resolve(unavailable)
-        : openCollabSession({ artifactId, origin: window.location.origin, user });
+        : openCollabSession({ artifactId, tabId: COLLAB_MAIN_TAB, origin: window.location.origin, user });
     void openedSession
       .then((outcome) => {
         if (!outcome.ok) {

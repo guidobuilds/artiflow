@@ -372,6 +372,7 @@ export type ApplyOperationsInput = OpenDraftInput & {
 
 export type AppliedOperationsEvent = {
   artifactId: string;
+  tabId: string;
   seq: number;
   baseSeq: number;
   authorKind: DocumentAuthorKind;
@@ -1476,7 +1477,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
         : {}),
     });
   }
-  if (input.notify !== false) announceApplied({ artifactId, seq, baseSeq, authorKind, authorId });
+  if (input.notify !== false) announceApplied({ artifactId, tabId, seq, baseSeq, authorKind, authorId });
   return ok({
     artifactId,
     seq,

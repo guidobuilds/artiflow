@@ -3,6 +3,7 @@ import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 
 export const COLLAB_PATH = "/api/collab";
+export const COLLAB_MAIN_TAB = "main";
 export const COLLAB_CONNECT_TIMEOUT_MS = 4_000;
 export const COLLAB_UNAVAILABLE_MESSAGE =
   "Live collaboration is unavailable right now. Your edits are still saved automatically.";
@@ -21,6 +22,7 @@ export const PRESENCE_PALETTE = [
 ] as const;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const TAB_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
 
@@ -41,6 +43,7 @@ export type CollabOutcome = { ok: true; session: CollabSession } | { ok: false; 
 
 export type OpenCollabInput = {
   artifactId: string;
+  tabId?: string;
   origin: string;
   user: { id: string; name: string };
   timeoutMs?: number;
@@ -57,6 +60,8 @@ export type CursorMarkup = {
 
 export const isArtifactId = (value: string): boolean => UUID_RE.test(value);
 
+export const isCollabTabId = (value: string): boolean => TAB_RE.test(value);
+
 export function collabBaseUrl(origin: string): string {
   const url = new URL(COLLAB_PATH, origin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -64,9 +69,14 @@ export function collabBaseUrl(origin: string): string {
   return base.endsWith("/") ? base.slice(0, -1) : base;
 }
 
-export function collabSocketUrl(origin: string, artifactId: string): string {
+export function collabRoomName(artifactId: string, tabId: string = COLLAB_MAIN_TAB): string {
+  return tabId === COLLAB_MAIN_TAB ? artifactId : `${artifactId}/${tabId}`;
+}
+
+export function collabSocketUrl(origin: string, artifactId: string, tabId: string = COLLAB_MAIN_TAB): string {
   if (!isArtifactId(artifactId)) throw new Error("A collaboration socket needs a uuid artifact id.");
-  return `${collabBaseUrl(origin)}/${artifactId}`;
+  if (!isCollabTabId(tabId)) throw new Error("A collaboration socket needs a valid tab id.");
+  return `${collabBaseUrl(origin)}/${collabRoomName(artifactId, tabId)}`;
 }
 
 export function presenceColor(userId: string): string {
@@ -136,7 +146,8 @@ const refusedFallback = (code: number, reason: string): CollabFallback => ({
 });
 
 export function openCollabSession(input: OpenCollabInput): Promise<CollabOutcome> {
-  if (!isArtifactId(input.artifactId))
+  const tabId = input.tabId ?? COLLAB_MAIN_TAB;
+  if (!isArtifactId(input.artifactId) || !isCollabTabId(tabId))
     return Promise.resolve({ ok: false, fallback: { reason: "unavailable", message: COLLAB_UNAVAILABLE_MESSAGE } });
 
   const doc = new Y.Doc();
@@ -144,7 +155,7 @@ export function openCollabSession(input: OpenCollabInput): Promise<CollabOutcome
   const user = presenceFor(input.user);
   awareness.setLocalStateField("user", user);
 
-  const provider = new WebsocketProvider(collabBaseUrl(input.origin), input.artifactId, doc, {
+  const provider = new WebsocketProvider(collabBaseUrl(input.origin), collabRoomName(input.artifactId, tabId), doc, {
     awareness,
     disableBc: true,
     ...(input.websocket === undefined ? {} : { WebSocketPolyfill: input.websocket as never }),
