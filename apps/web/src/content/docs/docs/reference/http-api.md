@@ -318,6 +318,116 @@ and count it did not touch: public links and comment threads keep working throug
 covers "not yours" and "deleted" as well as "unknown" on purpose, so the answer never confirms that an
 id exists on another account.
 
+### Suggestions and the document view (dashboard route)
+
+An edit suggestion is a proposed block edit an agent or a person leaves for the owner to decide. The
+dashboard reads and decides them over three cookie routes; there is no bearer path for them and the
+MCP tools `document_suggestions`, `document_decide` and `document_read` cover the agent side.
+
+`GET /api/artifacts/{artifactId}/suggestions` lists every suggestion of the artifact in creation order,
+for the owner **or** for an account it was shared with. `?status=` narrows it to `open`, `accepted`,
+`rejected` or `withdrawn`.
+
+```json
+{
+  "artifactId": "3f0f0b1e-2b6b-4a5e-9b7b-6a1c2d3e4f50",
+  "suggestions": [
+    {
+      "id": "sg_4kf9d2m1x0qp7v3c5b8n6tza",
+      "status": "open",
+      "authorKind": "agent",
+      "authorId": "agent-7c1",
+      "createdAt": "2026-02-01T10:00:00.000Z",
+      "asOf": "dd6c0b7ec3636ce36215fa26edd5465e70056658c15fc89531f6042ab8221242",
+      "blocks": [
+        {
+          "blockId": "b_60307d78",
+          "op": {
+            "op": "replace_block",
+            "blockId": "b_60307d78",
+            "markdown": "Step two, rewritten.",
+            "ifHash": "987bc8a4579b3738"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+`asOf` is the suggestion's own basis digest: send it back as `asOf` to decide exactly the version you
+read. `blocks[].op` is the block operation the suggestion carries, with the same `ifHash` guard a
+direct edit needs.
+
+`POST /api/artifacts/{artifactId}/suggestions/{suggestionId}/decide` takes
+`{"verdict":"accept"|"reject"|"withdraw","asOf":"…"}` and is **editor-only**. `accept` applies the
+suggestion's operations to the draft, `reject` and `withdraw` only close it, and the answer carries the
+decided suggestion plus `applied`: the resulting `seq`, the changed `blocks`, the `deletedBlocks` and
+the `notices` an ordinary write reports. `applied` is `null` for a reject or a withdraw.
+
+```json
+{
+  "artifactId": "3f0f0b1e-2b6b-4a5e-9b7b-6a1c2d3e4f50",
+  "suggestion": { "id": "sg_4kf9d2m1x0qp7v3c5b8n6tza", "status": "accepted", "…": "…" },
+  "applied": {
+    "seq": 4,
+    "blocks": [{ "id": "b_60307d78", "line": 3, "endLine": 3, "hash": "1f0a…", "rev": 4 }],
+    "deletedBlocks": [],
+    "notices": []
+  }
+}
+```
+
+| Status | Code                         | Cause                                                                                             |
+| ------ | ---------------------------- | ------------------------------------------------------------------------------------------------- |
+| `400`  | `verdict_invalid`            | `verdict` is not `accept`, `reject` or `withdraw`                                                 |
+| `400`  | `as_of_invalid`              | `asOf` is present but not a string                                                                |
+| `403`  | `forbidden`                  | The caller can read but not edit the artifact                                                     |
+| `403`  | `origin_not_allowed`         | `Origin` is not the instance origin                                                               |
+| `404`  | `suggestion_not_found`       | Unknown suggestion, or one belonging to another artifact                                          |
+| `409`  | `stale_suggestion`           | `asOf` is not this suggestion's current basis                                                     |
+| `409`  | `suggestion_is_not_open`     | The suggestion was already accepted, rejected or withdrawn                                        |
+| `409`  | `stale_block`                | An accepted operation's block changed; the body carries `blockId`, `currentHash` and `currentRev` |
+| `415`  | `json_content_type_required` | The content type is not JSON                                                                      |
+
+`GET /api/artifacts/{artifactId}/document-view` is the projection the editor decorates: one entry per
+live block with its stable id, kind, line range, hash, rev, `intent` for a pending skeleton, and the
+open `suggestion` that targets it. It is read access, it never carries the document text, and it mints
+the block index of a document that does not have one yet.
+
+```json
+{
+  "artifactId": "3f0f0b1e-2b6b-4a5e-9b7b-6a1c2d3e4f50",
+  "seq": 3,
+  "kind": "markdown",
+  "blocks": [
+    {
+      "id": "b_60307d78",
+      "kind": "pending",
+      "line": 3,
+      "endLine": 3,
+      "hash": "987bc8a4579b3738",
+      "rev": 3,
+      "intent": "Fill this in"
+    },
+    {
+      "id": "b_91c4aa02",
+      "kind": "paragraph",
+      "line": 5,
+      "endLine": 5,
+      "hash": "2c7d…",
+      "rev": 3,
+      "suggestion": { "id": "sg_4kf9d2m1x0qp7v3c5b8n6tza", "op": "replace_block", "markdown": "Step two, rewritten." }
+    }
+  ]
+}
+```
+
+A block targeted by more than one open suggestion carries the first one; `op` is read off the
+suggestion's operation and `markdown` is present only when that operation proposes replacement text. A
+deleted block and a decided suggestion are never projected, so the view answers the decorated document
+only. `409 wrong_kind` says the artifact is not a text document.
+
 ## Comments
 
 A comment is a generic entity whose anchor is discriminated by `kind`. Markdown accepts
