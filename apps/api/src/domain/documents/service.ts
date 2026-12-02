@@ -1480,13 +1480,21 @@ export async function applyOperationsAndFreeze(input: ApplyOperationsInput): Pro
 }
 
 const SUGGESTION_ID_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
+const SUGGESTION_ID_LIMIT = 252;
+const SUGGESTION_ID_STRIDE = 7;
 const SUGGESTION_OPS = ["replace_block", "insert_blocks", "delete_block", "move_block"] as const;
 
 export type SuggestionOperation = DocumentOperation & { ifHash?: string };
 
 const suggestionIdOf = (): string => {
   let id = "sg_";
-  for (const byte of randomBytes(12)) id += SUGGESTION_ID_ALPHABET[byte % 36] as string;
+  while (id.length < 15) {
+    for (const byte of randomBytes(16)) {
+      if (byte >= SUGGESTION_ID_LIMIT) continue;
+      id += SUGGESTION_ID_ALPHABET[Math.floor(byte / SUGGESTION_ID_STRIDE)] as string;
+      if (id.length === 15) break;
+    }
+  }
   return id;
 };
 
