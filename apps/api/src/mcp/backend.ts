@@ -16,6 +16,11 @@ import {
   type McpDocumentState,
   type McpDocumentSuggestInput,
   type McpDocumentSuggestions,
+  type McpDocumentTab,
+  type McpDocumentTabCreateInput,
+  type McpDocumentTabDeleteInput,
+  type McpDocumentTabRenameInput,
+  type McpDocumentTabReorderInput,
   type McpExecutor,
   type McpResult,
   type McpSceneApplied,
@@ -57,14 +62,19 @@ import { commitUpload, writeArtifact } from "../domain/commit-flow.ts";
 import { getCurrentState, renameArtifact, setRevisionCas } from "../domain/commits.ts";
 import {
   applyOperationsAndFreeze,
+  createTab,
   decideSuggestion,
+  deleteTab,
   drizzleDocumentStore,
   ensureBlocks,
   listSuggestions,
   openDraft,
   publish,
+  renameTab,
+  reorderTabs,
   suggestOperations,
   textAt,
+  type TabRecord,
 } from "../domain/documents/service.ts";
 import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
 import { storeArtifactAsset } from "../routes/assets.ts";
@@ -107,6 +117,13 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
       return { ok: false, kind: "wrong_kind", reason: "artifact_is_not_a_canvas", artifactKind: state.value.kind };
     return { ok: true, value: { kind: state.value.kind } };
   };
+  const tabValue = (tab: TabRecord): McpDocumentTab => ({
+    tabId: tab.tabId,
+    name: tab.name,
+    position: tab.position,
+    publishedSeq: tab.publishedSeq,
+    currentRevisionId: tab.currentRevisionId,
+  });
   const digestOfKey = async (storageKey: string): Promise<string | null> =>
     (
       await db
@@ -187,13 +204,14 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         },
       };
     },
-    documentOpen: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentState>> => {
+    documentOpen: async (ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentState>> => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
       const opened = await openDraft({
         store: documents,
         storage,
         artifactId,
+        tabId,
       });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
@@ -206,13 +224,18 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         },
       };
     },
-    documentDraft: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentDraft>> => {
+    documentDraft: async (
+      ownerId: string,
+      artifactId: string,
+      tabId?: string,
+    ): Promise<McpResult<McpDocumentDraft>> => {
       const state = await ownedState(ownerId, artifactId);
       if (!state.ok) return state;
       const opened = await openDraft({
         store: documents,
         storage,
         artifactId,
+        tabId,
       });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
@@ -220,14 +243,18 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         value: { artifactId, kind: state.value.kind, seq: opened.value.seq, text: opened.value.text },
       };
     },
-    documentSource: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentSource>> => {
+    documentSource: async (
+      ownerId: string,
+      artifactId: string,
+      tabId?: string,
+    ): Promise<McpResult<McpDocumentSource>> => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
       const titled = (
         await db.select({ title: artifacts.title }).from(artifacts).where(eq(artifacts.id, artifactId)).limit(1)
       )[0];
       if (!titled) return { ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" };
-      const opened = await openDraft({ store: documents, storage, artifactId });
+      const opened = await openDraft({ store: documents, storage, artifactId, tabId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
         ok: true,
@@ -240,17 +267,21 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         },
       };
     },
-    documentTextAt: async (ownerId: string, artifactId: string, seq: number) => {
+    documentTextAt: async (ownerId: string, artifactId: string, seq: number, tabId?: string) => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
-      const resolved = await textAt({ store: documents, storage, artifactId, seq });
+      const resolved = await textAt({ store: documents, storage, artifactId, seq, tabId });
       if (!resolved.ok) return { ok: false, kind: resolved.kind, reason: resolved.reason };
       return { ok: true, value: { artifactId, seq: resolved.value.seq, text: resolved.value.text } };
     },
-    documentBlocks: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentBlockRow[]>> => {
+    documentBlocks: async (
+      ownerId: string,
+      artifactId: string,
+      tabId?: string,
+    ): Promise<McpResult<McpDocumentBlockRow[]>> => {
       const gated = await documentOf(ownerId, artifactId);
       if (!gated.ok) return gated;
-      const rows = await ensureBlocks({ store: documents, artifactId });
+      const rows = await ensureBlocks({ store: documents, artifactId, tabId });
       if (!rows.ok) return { ok: false, kind: rows.kind, reason: rows.reason };
       return {
         ok: true,
@@ -280,6 +311,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         baseSeq: input.baseSeq,
         idempotencyKey: input.idempotencyKey,
         ops: input.ops,
+        tabId: input.tabId,
       });
       if (!applied.ok)
         return {
@@ -322,6 +354,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         authorId: input.authorId,
         baseSeq: input.baseSeq,
         ops: input.ops,
+        tabId: input.tabId,
       });
       if (!suggested.ok)
         return {
@@ -340,10 +373,11 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
       ownerId: string,
       artifactId: string,
       status?: McpSuggestionStatus,
+      tabId?: string,
     ): Promise<McpResult<McpDocumentSuggestions>> => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
-      const listed = await listSuggestions({ store: documents, artifactId, status });
+      const listed = await listSuggestions({ store: documents, artifactId, status, tabId });
       if (!listed.ok) return { ok: false, kind: listed.kind, reason: listed.reason };
       return {
         ok: true,
@@ -369,6 +403,8 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         return { ok: false, kind: "not_found", reason: "suggestion_not_found" };
       const described = await documentOf(input.ownerId, found.artifactId);
       if (!described.ok) return described;
+      if (input.tabId !== undefined && found.tabId !== input.tabId)
+        return { ok: false, kind: "validation", reason: "unknown_tab" };
       const decided = await decideSuggestion({
         store: documents,
         storage,
@@ -408,10 +444,10 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         },
       };
     },
-    documentPublish: async (ownerId: string, artifactId: string) => {
+    documentPublish: async (ownerId: string, artifactId: string, tabId?: string) => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
-      const frozen = await publish({ store: documents, storage, artifactId });
+      const frozen = await publish({ store: documents, storage, artifactId, tabId });
       if (!frozen.ok) return { ok: false, kind: frozen.kind, reason: frozen.reason };
       const value = frozen.value;
       if (value.revisionId === null || value.revisionNumber === null || value.seqFrom === null)
@@ -426,6 +462,72 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
           seqTo: value.publishedSeq,
         },
       };
+    },
+    documentTabs: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentTab[]>> => {
+      const gated = await documentOf(ownerId, artifactId);
+      if (!gated.ok) return gated;
+      const tabs = (await documents.readTabs?.(artifactId)) ?? [];
+      return {
+        ok: true,
+        value: tabs
+          .slice()
+          .sort((left, right) => left.position - right.position || left.tabId.localeCompare(right.tabId))
+          .map((tab) => ({
+            tabId: tab.tabId,
+            name: tab.name,
+            position: tab.position,
+            publishedSeq: tab.publishedSeq,
+            currentRevisionId: tab.currentRevisionId,
+          })),
+      };
+    },
+    documentTabCreate: async (input: McpDocumentTabCreateInput): Promise<McpResult<McpDocumentTab>> => {
+      const gated = await documentOf(input.ownerId, input.artifactId);
+      if (!gated.ok) return gated;
+      const created = await createTab({
+        store: documents,
+        artifactId: input.artifactId,
+        tabId: input.tabId,
+        name: input.name,
+        position: input.position,
+      });
+      if (!created.ok) return { ok: false, kind: created.kind, reason: created.reason };
+      return { ok: true, value: tabValue(created.value) };
+    },
+    documentTabRename: async (input: McpDocumentTabRenameInput): Promise<McpResult<McpDocumentTab>> => {
+      const gated = await documentOf(input.ownerId, input.artifactId);
+      if (!gated.ok) return gated;
+      const renamed = await renameTab({
+        store: documents,
+        artifactId: input.artifactId,
+        tabId: input.tabId,
+        name: input.name,
+      });
+      if (!renamed.ok) return { ok: false, kind: renamed.kind, reason: renamed.reason };
+      return { ok: true, value: tabValue(renamed.value) };
+    },
+    documentTabReorder: async (input: McpDocumentTabReorderInput): Promise<McpResult<McpDocumentTab[]>> => {
+      const gated = await documentOf(input.ownerId, input.artifactId);
+      if (!gated.ok) return gated;
+      const reordered = await reorderTabs({
+        store: documents,
+        artifactId: input.artifactId,
+        tabIds: input.tabIds,
+      });
+      if (!reordered.ok) return { ok: false, kind: reordered.kind, reason: reordered.reason };
+      return { ok: true, value: reordered.value.map(tabValue) };
+    },
+    documentTabDelete: async (input: McpDocumentTabDeleteInput) => {
+      const gated = await documentOf(input.ownerId, input.artifactId);
+      if (!gated.ok) return gated;
+      const deleted = await deleteTab({
+        store: documents,
+        storage,
+        artifactId: input.artifactId,
+        tabId: input.tabId,
+      });
+      if (!deleted.ok) return { ok: false, kind: deleted.kind, reason: deleted.reason };
+      return { ok: true, value: { artifactId: deleted.value.artifactId, tabId: deleted.value.tabId } };
     },
     sceneApply: async (input: McpSceneApplyInput): Promise<McpResult<McpSceneApplied>> => {
       const described = await canvasOf(input.ownerId, input.artifactId);

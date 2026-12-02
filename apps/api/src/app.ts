@@ -14,6 +14,7 @@ import { createSceneApp } from "./routes/scene.ts";
 import { createAssetsApp } from "./routes/assets.ts";
 import { createCommentsApp } from "./routes/comments.ts";
 import { createSuggestionsApp } from "./routes/suggestions.ts";
+import { createTabsApp } from "./routes/tabs.ts";
 import { createHealthApp } from "./routes/health.ts";
 import { buildInfoFromEnv, createVersionApp, type BuildInfo } from "./routes/version.ts";
 import { createLibraryApp } from "./routes/library.ts";
@@ -138,6 +139,10 @@ export function createApiApp({ config, database, storage, auth: suppliedAuth, bu
   app.route(
     "/",
     createSuggestionsApp({ database: databaseView, auth, storage: storageView, publicOrigin: config.publicOrigin }),
+  );
+  app.route(
+    "/",
+    createTabsApp({ database: databaseView, auth, storage: storageView, publicOrigin: config.publicOrigin }),
   );
   app.route(
     "/",

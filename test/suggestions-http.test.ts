@@ -512,3 +512,44 @@ test("deciding needs editor access and a guarded cookie mutation", async () => {
   assert.deepEqual(await type.json(), { error: "json_content_type_required" });
   assert.equal(owned.row.status, "open", "no refused request decided anything");
 });
+
+test("the tab query is optional, and naming a tab the artifact does not have is a 404", async () => {
+  const world = routeWorld();
+  const blocks = await mintBlocks(world);
+  const asMain = await view(world);
+  assert.equal(asMain.status, 200, "a request with no tab keeps the answer it already had");
+  const namedMain = await appOf(world).request(`/api/artifacts/${ARTIFACT_ID}/document-view?tabId=main`, {
+    method: "GET",
+    headers,
+  });
+  assert.equal(namedMain.status, 200, "naming the main tab is the default");
+  assert.deepEqual(await namedMain.json(), await asMain.clone().json(), "both answers agree");
+  const listMain = await appOf(world).request(`/api/artifacts/${ARTIFACT_ID}/suggestions?status=open`, {
+    method: "GET",
+    headers,
+  });
+  assert.equal(listMain.status, 200);
+  const unknownView = await appOf(world).request(`/api/artifacts/${ARTIFACT_ID}/document-view?tabId=notes`, {
+    method: "GET",
+    headers,
+  });
+  assert.equal(unknownView.status, 404);
+  assert.deepEqual(await unknownView.json(), { error: "unknown_tab" });
+  const unknownList = await appOf(world).request(`/api/artifacts/${ARTIFACT_ID}/suggestions?tabId=notes`, {
+    method: "GET",
+    headers,
+  });
+  assert.equal(unknownList.status, 404, "a tab the artifact does not have is refused on the list too");
+  assert.deepEqual(await unknownList.json(), { error: "unknown_tab" });
+  const malformed = await appOf(world).request(`/api/artifacts/${ARTIFACT_ID}/document-view?tabId=Notes`, {
+    method: "GET",
+    headers,
+  });
+  assert.equal(malformed.status, 400);
+  assert.deepEqual(await malformed.json(), { error: "tab_id_invalid" });
+  const { row } = seedSuggestion(world, blocks);
+  const elsewhere = await decide(world, row.id, { verdict: "reject", tabId: "notes" });
+  assert.equal(elsewhere.status, 404, "deciding through a tab the artifact does not have is refused");
+  assert.deepEqual(await elsewhere.json(), { error: "unknown_tab" });
+  assert.equal(world.suggestions.find((entry) => entry.id === row.id)?.status, "open", "no refusal decided the row");
+});

@@ -34,6 +34,7 @@ const PRODUCT_TABLES = [
   "artifactPublicLinks",
   "artifactComments",
   "documentDrafts",
+  "documentTabs",
   "documentOperations",
   "documentBlocks",
   "documentSuggestions",

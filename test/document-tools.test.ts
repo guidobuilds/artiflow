@@ -14,6 +14,10 @@ import { PDFDocument } from "pdf-lib";
 import type {
   McpBackend,
   McpDocumentSuggestInput,
+  McpDocumentTabCreateInput,
+  McpDocumentTabRenameInput,
+  McpDocumentTabReorderInput,
+  McpDocumentTabDeleteInput,
   McpSuggestionStatus,
   McpDocumentDecideInput,
   McpDocumentApplied,
@@ -22,6 +26,7 @@ import type {
   McpDocumentCreated,
   McpDocumentSource,
   McpDocumentState,
+  McpDocumentTab,
   McpDocumentText,
   McpResult,
 } from "@artiflow/mcp-server/ports";
@@ -31,6 +36,8 @@ import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import {
   applyOperations,
   applyOperationsAndFreeze,
+  createTab,
+  deleteTab,
   ensureBlocks,
   openDraft,
   publish,
@@ -43,9 +50,12 @@ import {
   type OperationRecord,
   type SnapshotRecord,
   type SuggestionOpRecord,
+  type TabRecord,
   type SuggestionRecord,
   decideSuggestion,
   listSuggestions,
+  renameTab,
+  reorderTabs,
   suggestOperations,
 } from "../apps/api/src/domain/documents/service.ts";
 
@@ -88,6 +98,10 @@ function fakeStorage(): Storage & { objects: Map<string, Uint8Array> } {
         objects.set(key, Uint8Array.from(command.input.Body as Uint8Array));
         return {};
       }
+      if (name === "DeleteObjectCommand") {
+        objects.delete(key);
+        return {};
+      }
       if (name === "GetObjectCommand") {
         if (!stored) throw providerError(404);
         return {
@@ -113,13 +127,25 @@ function fakeWorkspace() {
   const artifacts = new Map<string, FakeArtifact>();
   const drafts = new Map<string, DraftRecord>();
   const blockRows = new Map<string, Map<string, BlockRecord>>();
-  const rowsOf = (artifactId: string): Map<string, BlockRecord> => {
-    const existing = blockRows.get(artifactId);
+  const tabs: TabRecord[] = [];
+  const tabKey = (artifactId: string, tabId?: string): string => `${artifactId}\u0000${tabId ?? "main"}`;
+  const rowsOf = (artifactId: string, tabId?: string): Map<string, BlockRecord> => {
+    const key = tabKey(artifactId, tabId);
+    const existing = blockRows.get(key);
     if (existing) return existing;
     const created = new Map<string, BlockRecord>();
-    blockRows.set(artifactId, created);
+    blockRows.set(key, created);
     return created;
   };
+  const tabRow = (artifactId: string, tabId: string): TabRecord | undefined =>
+    tabs.find((row) => row.artifactId === artifactId && row.tabId === tabId);
+  const tabValue = (row: TabRecord): McpDocumentTab => ({
+    tabId: row.tabId,
+    name: row.name,
+    position: row.position,
+    publishedSeq: row.publishedSeq,
+    currentRevisionId: row.currentRevisionId,
+  });
   const operations: FakeOperation[] = [];
   const suggestions: ListedSuggestion[] = [];
   const revisions: FakeRevision[] = [];
@@ -153,29 +179,77 @@ function fakeWorkspace() {
           : null,
       };
     },
-    async readDraft(artifactId: string): Promise<DraftRecord | null> {
-      return drafts.get(artifactId) ?? null;
+    async readDraft(artifactId: string, tabId?: string): Promise<DraftRecord | null> {
+      return drafts.get(tabKey(artifactId, tabId)) ?? null;
     },
     async insertDraftIfAbsent(record: DraftRecord): Promise<DraftRecord> {
-      if (!drafts.has(record.artifactId)) drafts.set(record.artifactId, record);
-      return drafts.get(record.artifactId) as DraftRecord;
+      const key = tabKey(record.artifactId, record.tabId);
+      if (!drafts.has(key)) drafts.set(key, record);
+      return drafts.get(key) as DraftRecord;
+    },
+    async readTabs(artifactId: string): Promise<TabRecord[]> {
+      return tabs.filter((row) => row.artifactId === artifactId).map((row) => ({ ...row }));
+    },
+    async insertTab({ tab }: { tab: TabRecord }): Promise<{ inserted: boolean }> {
+      if (tabRow(tab.artifactId, tab.tabId) !== undefined) return { inserted: false };
+      tabs.push({ ...tab });
+      return { inserted: true };
+    },
+    async renameTab(input: { artifactId: string; tabId: string; name: string }): Promise<boolean> {
+      const row = tabRow(input.artifactId, input.tabId);
+      if (row === undefined) return false;
+      row.name = input.name;
+      return true;
+    },
+    async reorderTabs(input: {
+      artifactId: string;
+      tabs: readonly { tabId: string; position: number }[];
+    }): Promise<boolean> {
+      if (input.tabs.some((entry) => tabRow(input.artifactId, entry.tabId) === undefined)) return false;
+      for (const entry of input.tabs) {
+        const row = tabRow(input.artifactId, entry.tabId);
+        if (row !== undefined) row.position = entry.position;
+      }
+      return true;
+    },
+    async deleteTab(input: {
+      artifactId: string;
+      tabId: string;
+    }): Promise<{ deleted: boolean; storageKeys: string[] }> {
+      const row = tabRow(input.artifactId, input.tabId);
+      if (row === undefined) return { deleted: false, storageKeys: [] };
+      const mine = revisions.filter(
+        (candidate) => candidate.artifactId === input.artifactId && (candidate.tabId ?? "main") === input.tabId,
+      );
+      const storageKeys = mine.map((candidate) => candidate.storageKey);
+      tabs.splice(tabs.indexOf(row), 1);
+      drafts.delete(tabKey(input.artifactId, input.tabId));
+      blockRows.delete(tabKey(input.artifactId, input.tabId));
+      for (const candidate of mine) revisions.splice(revisions.indexOf(candidate), 1);
+      return { deleted: true, storageKeys };
     },
     async readOperation(artifactId: string, idempotencyKey: string): Promise<OperationRecord | null> {
       return operations.find((row) => row.artifactId === artifactId && row.idempotencyKey === idempotencyKey) ?? null;
     },
-    async readBlocks(artifactId: string): Promise<BlockRecord[]> {
-      return [...rowsOf(artifactId).values()];
+    async readBlocks(artifactId: string, tabId?: string): Promise<BlockRecord[]> {
+      return [...rowsOf(artifactId, tabId).values()];
     },
     insertBlocks: (input) =>
       serial(async () => {
-        const rows = rowsOf(input.artifactId);
+        const rows = rowsOf(input.artifactId, input.tabId);
         if ([...rows.values()].some((row) => row.deletedAt === null)) return { inserted: false };
-        if (drafts.get(input.artifactId)?.seq !== input.expectedSeq) return { inserted: false };
+        if (drafts.get(tabKey(input.artifactId, input.tabId))?.seq !== input.expectedSeq) return { inserted: false };
         for (const block of input.blocks) rows.set(block.blockId, block);
         return { inserted: true };
       }),
-    async readSuggestions(artifactId: string, status?: McpSuggestionStatus): Promise<ListedSuggestion[]> {
+    async readSuggestions(
+      artifactId: string,
+      status?: McpSuggestionStatus,
+      tabId?: string,
+    ): Promise<ListedSuggestion[]> {
+      const tab = tabId ?? "main";
       return suggestions
+        .filter((row) => (row.tabId ?? "main") === tab)
         .filter((row) => row.artifactId === artifactId && (status === undefined || row.status === status))
         .map((row) => ({ ...row, ops: [...row.ops] }));
     },
@@ -205,18 +279,25 @@ function fakeWorkspace() {
         row.decidedAt = input.decidedAt;
         return true;
       }),
-    async readSnapshotAtOrBefore(artifactId: string, seq: number) {
+    async readSnapshotAtOrBefore(artifactId: string, seq: number, tabId?: string) {
       const candidates = revisions
-        .filter((row) => row.artifactId === artifactId && row.seqTo <= seq)
+        .filter((row) => row.artifactId === artifactId && (row.tabId ?? "main") === (tabId ?? "main"))
+        .filter((row) => row.seqTo <= seq)
         .sort((left, right) => right.seqTo - left.seqTo || right.revision - left.revision);
       const row = candidates[0];
       return row
         ? { seqTo: row.seqTo, storageKey: row.storageKey, sha256: row.sha256, formatVersion: row.formatVersion }
         : null;
     },
-    async readAppliedOperations(artifactId: string, afterSeq: number, toSeq: number): Promise<OperationRecord[]> {
+    async readAppliedOperations(
+      artifactId: string,
+      afterSeq: number,
+      toSeq: number,
+      tabId?: string,
+    ): Promise<OperationRecord[]> {
       return operations
         .filter((row) => row.artifactId === artifactId && row.result === "applied")
+        .filter((row) => (row.tabId ?? "main") === (tabId ?? "main"))
         .filter((row) => row.seq > afterSeq && row.seq <= toSeq)
         .sort((left, right) => left.seq - right.seq);
     },
@@ -235,9 +316,9 @@ function fakeWorkspace() {
         )
           return { committed: false };
         operations.push({ ...input.operation, id: `op-${operations.length + 1}` });
-        if (input.draft) drafts.set(input.draft.artifactId, input.draft);
+        if (input.draft) drafts.set(tabKey(input.draft.artifactId, input.draft.tabId), input.draft);
         if (input.blocks !== undefined && input.blocks.length > 0) {
-          const rows = rowsOf(input.operation.artifactId);
+          const rows = rowsOf(input.operation.artifactId, input.operation.tabId);
           for (const block of input.blocks) rows.set(block.blockId, block);
         }
         return { committed: true };
@@ -246,16 +327,26 @@ function fakeWorkspace() {
       serial(async () => {
         const artifact = artifacts.get(input.revision.artifactId);
         if (!artifact) return { committed: false, revisionId: null, revisionNumber: null };
+        const tabId = input.revision.tabId ?? "main";
+        const row = tabId === "main" ? undefined : tabRow(input.revision.artifactId, tabId);
+        if (tabId !== "main" && row === undefined) return { committed: false, revisionId: null, revisionNumber: null };
+        const publishedSeq = row === undefined ? artifact.publishedSeq : row.publishedSeq;
         if (
-          artifact.publishedSeq !== input.expectedPublishedSeq ||
-          (drafts.get(input.revision.artifactId)?.seq ?? 0) !== input.expectedDraftSeq
+          publishedSeq !== input.expectedPublishedSeq ||
+          (drafts.get(tabKey(input.revision.artifactId, tabId))?.seq ?? 0) !== input.expectedDraftSeq
         )
           return { committed: false, revisionId: null, revisionNumber: null };
-        const revisionNumber = revisions.filter((row) => row.artifactId === input.revision.artifactId).length + 1;
+        const revisionNumber =
+          revisions.filter((current) => current.artifactId === input.revision.artifactId).length + 1;
         const id = `revision-${revisions.length + 1}`;
-        revisions.push({ ...input.revision, id, revision: revisionNumber });
-        artifact.publishedSeq = input.revision.seqTo;
-        artifact.currentRevisionId = id;
+        revisions.push({ ...input.revision, tabId, id, revision: revisionNumber });
+        if (row === undefined) {
+          artifact.publishedSeq = input.revision.seqTo;
+          artifact.currentRevisionId = id;
+        } else {
+          row.publishedSeq = input.revision.seqTo;
+          row.currentRevisionId = id;
+        }
         return { committed: true, revisionId: id, revisionNumber };
       }),
   };
@@ -285,6 +376,7 @@ function fakeWorkspace() {
       publishedSeq: 0,
       currentRevisionId: revisionId,
     });
+    tabs.push({ artifactId, tabId: "main", name: "Main", position: 0, publishedSeq: 0, currentRevisionId: revisionId });
     return {
       artifactId,
       revisionId,
@@ -322,27 +414,32 @@ function fakeWorkspace() {
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return { ok: true, value: { ...created, seq: opened.value.seq } };
     },
-    documentOpen: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentState>> => {
+    documentOpen: async (ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentState>> => {
       const gated = await gate(ownerId, artifactId);
       if (!gated.ok) return gated;
-      const opened = await openDraft({ store, storage, artifactId });
+      const opened = await openDraft({ store, storage, artifactId, tabId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
         ok: true,
         value: { artifactId, kind: gated.value.kind, seq: opened.value.seq, text: opened.value.text },
       };
     },
-    documentTextAt: async (ownerId: string, artifactId: string, seq: number): Promise<McpResult<McpDocumentText>> => {
+    documentTextAt: async (
+      ownerId: string,
+      artifactId: string,
+      seq: number,
+      tabId?: string,
+    ): Promise<McpResult<McpDocumentText>> => {
       const gated = await gate(ownerId, artifactId);
       if (!gated.ok) return gated;
-      const resolved = await textAt({ store, storage, artifactId, seq });
+      const resolved = await textAt({ store, storage, artifactId, seq, tabId });
       if (!resolved.ok) return { ok: false, kind: resolved.kind, reason: resolved.reason };
       return { ok: true, value: { artifactId, seq: resolved.value.seq, text: resolved.value.text } };
     },
-    documentBlocks: async (ownerId: string, artifactId: string) => {
+    documentBlocks: async (ownerId: string, artifactId: string, tabId?: string) => {
       const gated = await gate(ownerId, artifactId);
       if (!gated.ok) return gated;
-      const rows = await ensureBlocks({ store, artifactId });
+      const rows = await ensureBlocks({ store, artifactId, tabId });
       if (!rows.ok) return { ok: false, kind: rows.kind, reason: rows.reason };
       return {
         ok: true,
@@ -360,12 +457,16 @@ function fakeWorkspace() {
         })),
       };
     },
-    documentSource: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentSource>> => {
+    documentSource: async (
+      ownerId: string,
+      artifactId: string,
+      tabId?: string,
+    ): Promise<McpResult<McpDocumentSource>> => {
       const gated = await gate(ownerId, artifactId);
       if (!gated.ok) return gated;
       const artifact = artifacts.get(artifactId);
       if (artifact === undefined) return { ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" };
-      const opened = await openDraft({ store, storage, artifactId });
+      const opened = await openDraft({ store, storage, artifactId, tabId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
         ok: true,
@@ -385,6 +486,7 @@ function fakeWorkspace() {
         store,
         storage,
         artifactId: input.artifactId,
+        tabId: input.tabId,
         authorKind: input.authorKind,
         authorId: input.authorId,
         baseSeq: input.baseSeq,
@@ -429,6 +531,7 @@ function fakeWorkspace() {
         store,
         storage,
         artifactId: input.artifactId,
+        tabId: input.tabId,
         authorKind: input.authorKind,
         authorId: input.authorId,
         baseSeq: input.baseSeq,
@@ -447,10 +550,10 @@ function fakeWorkspace() {
         };
       return { ok: true, value: suggested.value };
     },
-    documentSuggestions: async (ownerId: string, artifactId: string, status?: McpSuggestionStatus) => {
+    documentSuggestions: async (ownerId: string, artifactId: string, status?: McpSuggestionStatus, tabId?: string) => {
       const gated = await gate(ownerId, artifactId);
       if (!gated.ok) return gated;
-      const listed = await listSuggestions({ store, artifactId, status });
+      const listed = await listSuggestions({ store, artifactId, status, tabId });
       if (!listed.ok) return { ok: false, kind: listed.kind, reason: listed.reason };
       return {
         ok: true,
@@ -474,6 +577,8 @@ function fakeWorkspace() {
       if (found === undefined) return { ok: false, kind: "not_found", reason: "suggestion_not_found" };
       const gated = await gate(input.ownerId, found.artifactId);
       if (!gated.ok) return gated;
+      if (input.tabId !== undefined && input.tabId !== (found.tabId ?? "main"))
+        return { ok: false, kind: "validation", reason: "unknown_tab" };
       const decided = await decideSuggestion({
         store,
         storage,
@@ -513,10 +618,10 @@ function fakeWorkspace() {
         },
       };
     },
-    documentPublish: async (ownerId: string, artifactId: string) => {
+    documentPublish: async (ownerId: string, artifactId: string, tabId?: string) => {
       const gated = await gate(ownerId, artifactId);
       if (!gated.ok) return gated;
-      const frozen = await publish({ store, storage, artifactId, now: NOW });
+      const frozen = await publish({ store, storage, artifactId, tabId, now: NOW });
       if (!frozen.ok) return { ok: false, kind: frozen.kind, reason: frozen.reason };
       const value = frozen.value;
       if (value.revisionId === null || value.revisionNumber === null || value.seqFrom === null)
@@ -532,8 +637,72 @@ function fakeWorkspace() {
         },
       };
     },
+    documentTabs: async (ownerId: string, artifactId: string) => {
+      const gated = await gate(ownerId, artifactId);
+      if (!gated.ok) return gated;
+      return {
+        ok: true,
+        value: tabs
+          .filter((row) => row.artifactId === artifactId)
+          .slice()
+          .sort((left, right) => left.position - right.position || left.tabId.localeCompare(right.tabId))
+          .map(tabValue),
+      };
+    },
+    documentTabCreate: async (input: McpDocumentTabCreateInput) => {
+      const gated = await gate(input.ownerId, input.artifactId);
+      if (!gated.ok) return gated;
+      const created = await createTab({
+        store,
+        artifactId: input.artifactId,
+        tabId: input.tabId,
+        name: input.name,
+        position: input.position,
+      });
+      if (!created.ok) return { ok: false, kind: created.kind, reason: created.reason };
+      return { ok: true, value: tabValue(created.value) };
+    },
+    documentTabRename: async (input: McpDocumentTabRenameInput) => {
+      const gated = await gate(input.ownerId, input.artifactId);
+      if (!gated.ok) return gated;
+      const renamed = await renameTab({
+        store,
+        artifactId: input.artifactId,
+        tabId: input.tabId,
+        name: input.name,
+      });
+      if (!renamed.ok) return { ok: false, kind: renamed.kind, reason: renamed.reason };
+      return { ok: true, value: tabValue(renamed.value) };
+    },
+    documentTabReorder: async (input: McpDocumentTabReorderInput) => {
+      const gated = await gate(input.ownerId, input.artifactId);
+      if (!gated.ok) return gated;
+      const reordered = await reorderTabs({ store, artifactId: input.artifactId, tabIds: input.tabIds });
+      if (!reordered.ok) return { ok: false, kind: reordered.kind, reason: reordered.reason };
+      return { ok: true, value: reordered.value.map(tabValue) };
+    },
+    documentTabDelete: async (input: McpDocumentTabDeleteInput) => {
+      const gated = await gate(input.ownerId, input.artifactId);
+      if (!gated.ok) return gated;
+      const deleted = await deleteTab({ store, storage, artifactId: input.artifactId, tabId: input.tabId });
+      if (!deleted.ok) return { ok: false, kind: deleted.kind, reason: deleted.reason };
+      return { ok: true, value: { artifactId: deleted.value.artifactId, tabId: deleted.value.tabId } };
+    },
   } as unknown as McpBackend;
-  return { backend, store, storage, artifacts, drafts, operations, revisions, blockRows, suggestions, seed };
+  return {
+    backend,
+    store,
+    storage,
+    artifacts,
+    drafts,
+    operations,
+    revisions,
+    blockRows,
+    suggestions,
+    tabs,
+    tabKey,
+    seed,
+  };
 }
 
 type ToolPayload = Record<string, unknown>;
@@ -576,12 +745,12 @@ const refused = (result: ToolResult, error: string): ToolPayload => {
   return payload;
 };
 const textOf = (workspace: ReturnType<typeof fakeWorkspace>, artifactId: string): string => {
-  const draft = workspace.drafts.get(artifactId);
+  const draft = workspace.drafts.get(workspace.tabKey(artifactId));
   if (!draft) return "";
   return (draft.state as { text: string }).text;
 };
 const seqOf = (workspace: ReturnType<typeof fakeWorkspace>, artifactId: string): number | undefined =>
-  workspace.drafts.get(artifactId)?.seq;
+  workspace.drafts.get(workspace.tabKey(artifactId))?.seq;
 
 const BIG_DOCUMENT = (): string => {
   const section = (index: number): string =>
@@ -643,6 +812,7 @@ test("one replace_text on a twenty-thousand-word document appends one operation 
   assert.deepEqual(notices, [], "a text edit ends no pending block");
   assert.deepEqual(fixed, {
     artifactId: created.artifactId,
+    tabId: "main",
     baseSeq: 0,
     seq: 1,
     applied: 1,
@@ -769,6 +939,7 @@ test("document_publish freezes below the threshold and refuses when nothing is p
     revisionNumber: 2,
     seqFrom: 1,
     seqTo: 2,
+    tabId: "main",
   });
   const bytes = workspace.storage.objects.get((workspace.revisions[1] as FakeRevision).storageKey);
   assert.ok(bytes, "the published snapshot reaches storage");
@@ -803,7 +974,7 @@ test("the six previously registered document tools keep the answers they already
     [[], []],
     "a create with text and no outline reports no skeleton and nothing to notice",
   );
-  const projection = ["artifactId", "blockCount", "blocks", "kind", "lineCount", "seq"];
+  const projection = ["artifactId", "blockCount", "blocks", "kind", "lineCount", "seq", "tabId"];
   assert.deepEqual(shape(ok(await callTool("document_outline", { artifactId: created.artifactId }))), projection);
   assert.deepEqual(shape(ok(await callTool("document_read", { artifactId: created.artifactId }))), projection);
   assert.deepEqual(shape(ok(await callTool("document_query", { artifactId: created.artifactId, kind: "heading" }))), [
@@ -811,6 +982,7 @@ test("the six previously registered document tools keep the answers they already
     "matchCount",
     "matches",
     "seq",
+    "tabId",
     "truncated",
   ]);
   assert.deepEqual(shape(ok(await callTool("document_diff", { artifactId: created.artifactId, fromSeq: 0 }))), [
@@ -818,6 +990,7 @@ test("the six previously registered document tools keep the answers they already
     "changeCount",
     "changes",
     "fromSeq",
+    "tabId",
     "toSeq",
     "truncated",
   ]);
@@ -846,6 +1019,7 @@ test("the six previously registered document tools keep the answers they already
       "replayed",
       "revisionId",
       "seq",
+      "tabId",
     ],
     "document_apply keeps its fields and reports the publication state and the block delta",
   );
@@ -1037,7 +1211,7 @@ test("an artifact with no block index gets one on its first document_outline", a
   const created = ok(await callTool("document_create", { title: "Guide", text: GUIDE }));
   assert.equal(workspace.blockRows.size, 0, "neither creation nor openDraft writes the index");
   const outline = ok(await callTool("document_outline", { artifactId: created.artifactId }));
-  const rows = workspace.blockRows.get(String(created.artifactId));
+  const rows = workspace.blockRows.get(workspace.tabKey(String(created.artifactId)));
   assert.ok(rows, "the first outline mints the index");
   assert.equal(rows.size, (outline.blocks as ToolPayload[]).length, "one row per scanned block");
   for (const row of rows.values()) {
@@ -1047,7 +1221,11 @@ test("an artifact with no block index gets one on its first document_outline", a
   }
   const again = ok(await callTool("document_outline", { artifactId: created.artifactId }));
   assert.deepEqual(again.blocks, outline.blocks, "the backfilled index is the one the second outline reads");
-  assert.equal(workspace.blockRows.get(String(created.artifactId))?.size, rows.size, "a second outline mints nothing");
+  assert.equal(
+    workspace.blockRows.get(workspace.tabKey(String(created.artifactId)))?.size,
+    rows.size,
+    "a second outline mints nothing",
+  );
 });
 
 test("an index that disagrees with the draft text refuses with both counts instead of wrong ids", async () => {
@@ -1055,7 +1233,7 @@ test("an index that disagrees with the draft text refuses with both counts inste
   const { callTool } = await connect(workspace);
   const created = ok(await callTool("document_create", { title: "Guide", text: GUIDE }));
   const outline = ok(await callTool("document_outline", { artifactId: created.artifactId }));
-  const rows = workspace.blockRows.get(String(created.artifactId));
+  const rows = workspace.blockRows.get(workspace.tabKey(String(created.artifactId)));
   assert.ok(rows);
   rows.delete((rows.values().next().value as BlockRecord).blockId);
   const drifted = refused(
@@ -1456,6 +1634,11 @@ test("every document_* tool refuses a kind whose write mode is not text operatio
     ["document_suggestions", { artifactId: html.artifactId }],
     ["document_create", { title: "Page", kind: "html" }],
     ["document_export", { artifactId: html.artifactId, format: "markdown" }],
+    ["document_tabs", { artifactId: html.artifactId }],
+    ["document_tab_create", { artifactId: html.artifactId, tabId: "b", name: "Second" }],
+    ["document_tab_rename", { artifactId: html.artifactId, tabId: "main", name: "Renamed" }],
+    ["document_tab_reorder", { artifactId: html.artifactId, tabIds: ["main"] }],
+    ["document_tab_delete", { artifactId: html.artifactId, tabId: "main" }],
   ];
   for (const [name, args] of refusals) {
     const payload = refused(await callTool(name, args), "wrong_kind");
@@ -1487,6 +1670,11 @@ test("every document_* tool checks the scope of its own call", async () => {
     ["document_suggestions", { artifactId: "artifact-1" }],
     ["document_decide", { suggestionId: "sg_000000000000", verdict: "accept" }],
     ["document_export", { artifactId: "artifact-1", format: "markdown" }],
+    ["document_tabs", { artifactId: "artifact-1" }],
+    ["document_tab_create", { artifactId: "artifact-1", tabId: "b", name: "Second" }],
+    ["document_tab_rename", { artifactId: "artifact-1", tabId: "main", name: "Renamed" }],
+    ["document_tab_reorder", { artifactId: "artifact-1", tabIds: ["main"] }],
+    ["document_tab_delete", { artifactId: "artifact-1", tabId: "main" }],
   ];
   for (const [name, args] of calls) refused(await callTool(name, args), "insufficient_scope");
   assert.equal(workspace.revisions.length, 0, "no scope means no write");
@@ -1728,7 +1916,7 @@ test("a suggestion stores a proposal and never touches the draft or its sequence
       ],
     }),
   );
-  assert.deepEqual(Object.keys(suggested).sort(), ["asOf", "members", "status", "suggestionId"]);
+  assert.deepEqual(Object.keys(suggested).sort(), ["asOf", "members", "status", "suggestionId", "tabId"]);
   assert.equal(suggested.status, "open");
   assert.deepEqual(suggested.members, [second.id, third.id], "the reply names the blocks it was drafted on");
   assert.match(String(suggested.suggestionId), /^sg_[0-9a-z]{12}$/);
@@ -2164,4 +2352,138 @@ test("document_export refuses a format it does not render and a document above t
   assert.equal(Number(tooLarge.observedBytes) > 32, true, "the refusal names the size it observed");
   assert.equal(textOf(workspace, artifactId), EXPORT_DOCUMENT, "a refused export touches no draft");
   assert.equal(seqOf(workspace, artifactId), 0, "and writes no operation");
+});
+
+test("a second tab keeps its own draft, and the tab tools create, list, rename and reorder it", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Notes", text: "# Title\n\nparagraph\n" }));
+  const artifactId = String(created.artifactId);
+  const listed = ok(await callTool("document_tabs", { artifactId }));
+  assert.deepEqual(listed, {
+    artifactId,
+    tabs: [
+      {
+        tabId: "main",
+        name: "Main",
+        position: 0,
+        publishedSeq: 0,
+        currentRevisionId: (workspace.revisions[0] as FakeRevision).id,
+      },
+    ],
+  });
+  const second = ok(await callTool("document_tab_create", { artifactId, tabId: "b", name: "Second" }));
+  assert.deepEqual(second, {
+    tabId: "b",
+    name: "Second",
+    position: 1,
+    publishedSeq: 0,
+    currentRevisionId: null,
+  });
+  assert.equal(
+    ok(await callTool("document_read", { artifactId, tabId: "b" })).blockCount,
+    0,
+    "a new tab holds no block",
+  );
+  const applied = ok(
+    await callTool("document_apply", {
+      artifactId,
+      tabId: "b",
+      baseSeq: 0,
+      idempotencyKey: "tab-b-1",
+      ops: [{ op: "append_blocks", text: "second tab body" }],
+    }),
+  );
+  assert.equal(applied.tabId, "b", "the apply names the tab it wrote");
+  assert.equal(applied.seq, 1);
+  assert.equal(ok(await callTool("document_read", { artifactId })).seq, 0, "the main tab keeps sequence 0");
+  const read = ok(await callTool("document_read", { artifactId, tabId: "b", from: 1 }));
+  assert.match(String((read.lines as string[]).join("\n")), /second tab body/);
+  const renamed = ok(await callTool("document_tab_rename", { artifactId, tabId: "b", name: "  Body  " }));
+  assert.deepEqual(renamed, {
+    tabId: "b",
+    name: "Body",
+    position: 1,
+    publishedSeq: 0,
+    currentRevisionId: null,
+  });
+  assert.equal(ok(await callTool("document_read", { artifactId, tabId: "b" })).seq, 1, "a rename keeps the draft");
+  const reordered = ok(await callTool("document_tab_reorder", { artifactId, tabIds: ["b", "main"] }));
+  assert.deepEqual(
+    (reordered.tabs as ToolPayload[]).map((tab) => [tab.tabId, tab.position]),
+    [
+      ["b", 0],
+      ["main", 1],
+    ],
+  );
+  assert.equal(
+    ok(await callTool("document_read", { artifactId, tabId: "b" })).seq,
+    1,
+    "a reorder rewrites positions only",
+  );
+});
+
+test("a tab tool refuses a repeated id, a malformed one, main, the last tab and a mismatched order", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Notes", text: "# Title\n\nparagraph\n" }));
+  const artifactId = String(created.artifactId);
+  assert.equal(
+    refused(await callTool("document_tab_create", { artifactId, tabId: "b", name: "   " }), "validation").message,
+    "tab_name_invalid",
+  );
+  assert.equal(
+    refused(await callTool("document_tab_create", { artifactId, tabId: "main", name: "Again" }), "validation").message,
+    "tab_exists",
+  );
+  assert.equal(
+    refused(await callTool("document_tab_rename", { artifactId, tabId: "gone", name: "Body" }), "validation").message,
+    "unknown_tab",
+  );
+  assert.equal(
+    refused(await callTool("document_tab_delete", { artifactId, tabId: "main" }), "validation").message,
+    "main_tab_is_fixed",
+  );
+  assert.equal(
+    refused(await callTool("document_tab_reorder", { artifactId, tabIds: ["main", "gone"] }), "validation").message,
+    "tab_list_mismatch",
+  );
+  assert.equal(
+    refused(await callTool("document_read", { artifactId, tabId: "gone" }), "validation").message,
+    "unknown_tab",
+  );
+  const bad = await callTool("document_read", { artifactId, tabId: "B" });
+  assert.equal(bad.isError ?? false, true, "a malformed tab id never reaches the store");
+  assert.equal(workspace.tabs.length, 1, "every refusal leaves the one tab standing");
+});
+
+test("deleting a tab removes its draft and the revision objects it held, and publishing one tab leaves the other", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Notes", text: "# Title\n\nparagraph\n" }));
+  const artifactId = String(created.artifactId);
+  ok(await callTool("document_tab_create", { artifactId, tabId: "b", name: "Second" }));
+  ok(
+    await callTool("document_apply", {
+      artifactId,
+      tabId: "b",
+      baseSeq: 0,
+      idempotencyKey: "tab-b-1",
+      ops: [{ op: "append_blocks", text: "second tab body" }],
+    }),
+  );
+  const published = ok(await callTool("document_publish", { artifactId, tabId: "b" }));
+  assert.equal(published.tabId, "b");
+  assert.equal(published.seqFrom, 1, "the tab publishes the one sequence it held");
+  assert.equal(published.seqTo, 1);
+  assert.equal(workspace.artifacts.get(artifactId)?.publishedSeq, 0, "the artifact columns stay on main");
+  const before = workspace.storage.objects.size;
+  const deleted = ok(await callTool("document_tab_delete", { artifactId, tabId: "b" }));
+  assert.deepEqual(deleted, { artifactId, tabId: "b" });
+  assert.equal(workspace.storage.objects.size < before, true, "the tab's stored revision bytes go with it");
+  refused(await callTool("document_read", { artifactId, tabId: "b" }), "validation");
+  assert.deepEqual(
+    (ok(await callTool("document_tabs", { artifactId })).tabs as ToolPayload[]).map((tab) => tab.tabId),
+    ["main"],
+  );
 });

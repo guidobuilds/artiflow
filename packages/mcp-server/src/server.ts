@@ -741,6 +741,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     );
 
     const documentIdSchema = z.string().min(1).max(100);
+    const tabNote = ` Every document tool takes an optional tabId and addresses the main tab when it is omitted; document_tabs lists the tabs one document holds, and a tabId it does not hold refuses with unknown_tab.`;
+    const tabIdSchema = z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9_-]{0,31}$/)
+      .optional()
+      .describe(
+        "Optional tab of the document, defaulting to the main tab. Any tab other than main accepts a tab id from document_tabs; an id the document does not hold refuses with unknown_tab.",
+      );
     const fileStemOf = (title: string): string => {
       const stem = title
         .toLowerCase()
@@ -765,8 +773,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     const openDocument = async (
       userId: string,
       artifactId: string,
+      tabId?: string,
     ): Promise<{ kind: string; seq: number; text: string } | ToolReply> => {
-      const opened = await backend.documentOpen(userId, artifactId);
+      const opened = await backend.documentOpen(userId, artifactId, tabId);
       return opened.ok ? opened.value : documentFailure(opened, artifactId);
     };
     type IndexedBlock = { block: DocumentBlock; row: McpDocumentBlockRow };
@@ -774,8 +783,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       userId: string,
       artifactId: string,
       text: string,
+      tabId?: string,
     ): Promise<{ pairs: IndexedBlock[]; rows: McpDocumentBlockRow[] } | ToolReply> => {
-      const indexed = await backend.documentBlocks(userId, artifactId);
+      const indexed = await backend.documentBlocks(userId, artifactId, tabId);
       if (!indexed.ok) return documentFailure(indexed, artifactId);
       const scanned = documentBlocks(text);
       const live = indexed.value.filter((row) => !row.deleted).sort((left, right) => left.ordinal - right.ordinal);
@@ -928,8 +938,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     const openProposals = async (
       ownerId: string,
       artifactId: string,
+      tabId?: string,
     ): Promise<Map<string, McpSuggestionBlock[]> | ToolReply> => {
-      const listed = await backend.documentSuggestions(ownerId, artifactId, "open");
+      const listed = await backend.documentSuggestions(ownerId, artifactId, "open", tabId);
       if (!listed.ok) return documentFailure(listed, artifactId);
       const targets = new Map<string, McpSuggestionBlock[]>();
       for (const suggestion of listed.value.suggestions)
@@ -1031,18 +1042,19 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Outline a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Return the block index of one owned markdown document's current draft: one entry per heading, paragraph, list item, code fence, table or pending skeleton with its stable id, kind, line, endLine, hash and rev, plus level for headings and intent for a pending block. Never the text, so a large document costs one line per block. Requires ${readScope}. The ids are what document_read and document_query accept, and they survive an edit to another block; document_diff answers its own computed ids for each sequence. seq is the draft sequence document_apply accepts as baseSeq. A draft that has no block index yet gets one on this call; an index that disagrees with the text refuses with block_index_out_of_sync and both counts instead of answering ids nobody can resolve.`,
-        inputSchema: { artifactId: documentIdSchema },
+        description: `Return the block index of one owned markdown document's current draft: one entry per heading, paragraph, list item, code fence, table or pending skeleton with its stable id, kind, line, endLine, hash and rev, plus level for headings and intent for a pending block. Never the text, so a large document costs one line per block. Requires ${readScope}. The ids are what document_read and document_query accept, and they survive an edit to another block; document_diff answers its own computed ids for each sequence. seq is the draft sequence document_apply accepts as baseSeq. A draft that has no block index yet gets one on this call; an index that disagrees with the text refuses with block_index_out_of_sync and both counts instead of answering ids nobody can resolve.${tabNote}`,
+        inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema },
       },
-      async ({ artifactId }) => {
+      async ({ artifactId, tabId }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        const opened = await openDocument(access.userId, artifactId);
+        const opened = await openDocument(access.userId, artifactId, tabId);
         if ("content" in opened) return opened;
-        const aligned = await alignedBlocks(access.userId, artifactId, opened.text);
+        const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
         if ("content" in aligned) return aligned;
         return reply({
           artifactId,
+          tabId: tabId ?? "main",
           kind: opened.kind,
           seq: opened.seq,
           lineCount: toLines(opened.text).length,
@@ -1056,19 +1068,20 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read a window of a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Read a bounded window of one owned markdown document. With no arguments it answers the outline projection (one entry per block, never the text), which carries intent for a pending skeleton block. blockIds reads at most ${MAX_DOCUMENT_READ_BLOCKS} complete blocks by stable id; from/to reads at most ${MAX_DOCUMENT_READ_LINES} numbered lines, clamped to the document. Both are capped at ${MAX_DOCUMENT_READ_BYTES} bytes, and neither may be combined with the other. Requires ${readScope}; ids come from document_outline or document_query and an id the draft no longer holds answers unknown_block with the nearest live blocks. includeSuggestions folds every open suggestion into the text of the blocks it targets, as an ins mark around the proposed text and a del mark around the current one, both carrying the suggestionId in their s attribute; it applies to blockIds reads only and leaves every other projection untouched, so the plain read is byte-identical to the draft.`,
+        description: `Read a bounded window of one owned markdown document. With no arguments it answers the outline projection (one entry per block, never the text), which carries intent for a pending skeleton block. blockIds reads at most ${MAX_DOCUMENT_READ_BLOCKS} complete blocks by stable id; from/to reads at most ${MAX_DOCUMENT_READ_LINES} numbered lines, clamped to the document. Both are capped at ${MAX_DOCUMENT_READ_BYTES} bytes, and neither may be combined with the other. Requires ${readScope}; ids come from document_outline or document_query and an id the draft no longer holds answers unknown_block with the nearest live blocks. includeSuggestions folds every open suggestion into the text of the blocks it targets, as an ins mark around the proposed text and a del mark around the current one, both carrying the suggestionId in their s attribute; it applies to blockIds reads only and leaves every other projection untouched, so the plain read is byte-identical to the draft.${tabNote}`,
         inputSchema: {
           artifactId: documentIdSchema,
+          tabId: tabIdSchema,
           blockIds: z.array(z.string().min(1)).min(1).max(MAX_DOCUMENT_READ_BLOCKS).optional(),
           from: z.number().int().min(1).optional(),
           to: z.number().int().min(1).optional(),
           includeSuggestions: z.boolean().optional(),
         },
       },
-      async ({ artifactId, blockIds, from, to, includeSuggestions }) => {
+      async ({ artifactId, tabId, blockIds, from, to, includeSuggestions }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        const opened = await openDocument(access.userId, artifactId);
+        const opened = await openDocument(access.userId, artifactId, tabId);
         if ("content" in opened) return opened;
         if (blockIds !== undefined && (from !== undefined || to !== undefined))
           return refusal("validation", "read_is_either_block_ids_or_a_line_range", { artifactId });
@@ -1092,6 +1105,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             });
           return reply({
             artifactId,
+            tabId: tabId ?? "main",
             kind: opened.kind,
             seq: opened.seq,
             lineCount: lines.length,
@@ -1100,11 +1114,12 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             lines: window,
           });
         }
-        const aligned = await alignedBlocks(access.userId, artifactId, opened.text);
+        const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
         if ("content" in aligned) return aligned;
         if (blockIds === undefined)
           return reply({
             artifactId,
+            tabId: tabId ?? "main",
             kind: opened.kind,
             seq: opened.seq,
             lineCount: toLines(opened.text).length,
@@ -1113,7 +1128,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           });
         let proposals: Map<string, McpSuggestionBlock[]> = new Map();
         if (blockIds !== undefined && includeSuggestions === true) {
-          const loaded = await openProposals(access.userId, artifactId);
+          const loaded = await openProposals(access.userId, artifactId, tabId);
           if (!(loaded instanceof Map)) return loaded;
           proposals = loaded;
         }
@@ -1151,22 +1166,23 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Find blocks in a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Find blocks in one owned markdown document by case-insensitive text substring, by kind, or both, answering stable ids and line numbers only. Requires ${readScope}. At most ${MAX_DOCUMENT_QUERY_RESULTS} matches are returned and truncated reports the rest; every id is accepted by document_read.`,
+        description: `Find blocks in one owned markdown document by case-insensitive text substring, by kind, or both, answering stable ids and line numbers only. Requires ${readScope}. At most ${MAX_DOCUMENT_QUERY_RESULTS} matches are returned and truncated reports the rest; every id is accepted by document_read.${tabNote}`,
         inputSchema: {
           artifactId: documentIdSchema,
+          tabId: tabIdSchema,
           text: z.string().min(1).optional(),
           kind: z.enum([...BLOCK_KINDS, PENDING_KIND]).optional(),
           limit: z.number().int().min(1).max(MAX_DOCUMENT_QUERY_RESULTS).optional(),
         },
       },
-      async ({ artifactId, text, kind, limit }) => {
+      async ({ artifactId, tabId, text, kind, limit }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        const opened = await openDocument(access.userId, artifactId);
+        const opened = await openDocument(access.userId, artifactId, tabId);
         if ("content" in opened) return opened;
         if (text === undefined && kind === undefined)
           return refusal("validation", "query_needs_text_or_kind", { artifactId });
-        const aligned = await alignedBlocks(access.userId, artifactId, opened.text);
+        const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
         if ("content" in aligned) return aligned;
         const needle = text?.toLowerCase();
         const matches = aligned.pairs
@@ -1176,6 +1192,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const bounded = matches.slice(0, limit ?? MAX_DOCUMENT_QUERY_RESULTS);
         return reply({
           artifactId,
+          tabId: tabId ?? "main",
           seq: opened.seq,
           matchCount: matches.length,
           truncated: matches.length > bounded.length,
@@ -1188,24 +1205,25 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Diff two sequences of a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Compare one owned markdown document at two sequences and report, per block, whether it was added, removed, changed or moved — ids, lines and the previous id of a changed block only, never the text. Requires ${readScope}. fromSeq is the sequence you last read; toSeq defaults to the current draft sequence, so an edit made by another author shows up without reading the document. A sequence that is ahead of the draft refuses with the current sequence.`,
+        description: `Compare one owned markdown document at two sequences and report, per block, whether it was added, removed, changed or moved — ids, lines and the previous id of a changed block only, never the text. Requires ${readScope}. fromSeq is the sequence you last read; toSeq defaults to the current draft sequence, so an edit made by another author shows up without reading the document. A sequence that is ahead of the draft refuses with the current sequence.${tabNote}`,
         inputSchema: {
           artifactId: documentIdSchema,
+          tabId: tabIdSchema,
           fromSeq: z.number().int().min(0),
           toSeq: z.number().int().min(0).optional(),
         },
       },
-      async ({ artifactId, fromSeq, toSeq }) => {
+      async ({ artifactId, tabId, fromSeq, toSeq }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        const opened = await openDocument(access.userId, artifactId);
+        const opened = await openDocument(access.userId, artifactId, tabId);
         if ("content" in opened) return opened;
         const target = toSeq ?? opened.seq;
         if (fromSeq > target)
           return refusal("validation", "diff_range_is_reversed", { artifactId, fromSeq, toSeq: target });
         const blocksAt = async (seq: number): Promise<{ blocks: DocumentBlock[] } | ToolReply> => {
           if (seq === opened.seq) return { blocks: documentBlocks(opened.text) };
-          const resolved = await backend.documentTextAt(access.userId, artifactId, seq);
+          const resolved = await backend.documentTextAt(access.userId, artifactId, seq, tabId);
           return resolved.ok ? { blocks: documentBlocks(resolved.value.text) } : documentFailure(resolved, artifactId);
         };
         const before = await blocksAt(fromSeq);
@@ -1216,6 +1234,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const bounded = changes.slice(0, MAX_DOCUMENT_DIFF_ENTRIES);
         return reply({
           artifactId,
+          tabId: tabId ?? "main",
           fromSeq,
           toSeq: target,
           changeCount: changes.length,
@@ -1228,15 +1247,17 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_apply",
       {
         title: "Apply operations to a markdown document",
-        description: `Apply a batch of typed operations to one owned markdown document in one atomic call, instead of resending the document. Requires ${scope}. baseSeq is the sequence you read; a stale one refuses with concurrent_edit and the current sequence, and nothing is written, except for a fully guarded batch: when every operation is a block operation carrying ifHash, the guards alone decide and the batch applies on the current text even though baseSeq advanced, so two agents editing different blocks of one document never collide. idempotencyKey names the operation: the same key with the same batch replays the stored outcome without applying it twice, and reusing it with a different batch refuses with request_payload_mismatch and writes nothing. Operations: replace_text (find/replace, optional all and expectedOccurrences), insert_text (at an optional 1-indexed line/column), delete_range (start/end, end exclusive), append_blocks (with an optional blockId to insert after that block) and replace_document. Four more address one block by the stable id document_read, document_outline and document_query report and never by line: replace_block (blockId, markdown, optional ifHash and ifRev) keeps the block id and replaces its whole text, insert_blocks (exactly one of beforeBlockId or afterBlockId, markdown) inserts new blocks beside it, delete_block (blockId, optional ifHash and ifRev) removes it, and move_block (blockId plus exactly one of beforeBlockId or afterBlockId, optional ifHash and ifRev) moves it and keeps its id. ifHash and ifRev guard one block: a guard that no longer matches the live block refuses the whole batch with stale_block, the opIndex, blockId, currentHash and currentRev and writes nothing. A blockId that is not one live block refuses with unknown_block, the opIndex and up to three nearest live blocks with their line, hash and rev. Block ids name blocks that exist before the batch, resolved against it in order: an id minted by an earlier operation of the same batch is not addressable, and replace_document discards the block ids of the text it replaces. Inserted blocks are written as given; markdown of the inserted text is trimmed of surrounding blank lines and ends with a newline. A batch is all-or-nothing: a failing operation refuses with invalid_operation, its opIndex, the named reason and the unchanged document. The reply carries the new sequence and how many operations this call applied, plus blocks: one entry per block whose hash this batch changed or minted, with its id, line, endLine, hash and rev, and deletedBlocks: the ids this batch retired. A batch that changes no block answers two empty arrays. notices carries pending_ended with the ids of the skeleton blocks this batch replaced or deleted, and stays empty when the batch touched no pending block. The accepted batch also snapshots the document when 100 operations or ten minutes are due. The reply separates the two steps: seq is the sequence this batch was stored at, publishedSeq is the last published one, and publish is "published" when this call froze a snapshot, "pending" while one is not due yet, and "failed" when the draft was stored but the snapshot could not be written, with publishFailure naming the cause; revisionId names the revision the viewer shows.`,
+        description: `Apply a batch of typed operations to one owned markdown document in one atomic call, instead of resending the document. Requires ${scope}. baseSeq is the sequence you read; a stale one refuses with concurrent_edit and the current sequence, and nothing is written, except for a fully guarded batch: when every operation is a block operation carrying ifHash, the guards alone decide and the batch applies on the current text even though baseSeq advanced, so two agents editing different blocks of one document never collide. idempotencyKey names the operation: the same key with the same batch replays the stored outcome without applying it twice, and reusing it with a different batch refuses with request_payload_mismatch and writes nothing. Operations: replace_text (find/replace, optional all and expectedOccurrences), insert_text (at an optional 1-indexed line/column), delete_range (start/end, end exclusive), append_blocks (with an optional blockId to insert after that block) and replace_document. Four more address one block by the stable id document_read, document_outline and document_query report and never by line: replace_block (blockId, markdown, optional ifHash and ifRev) keeps the block id and replaces its whole text, insert_blocks (exactly one of beforeBlockId or afterBlockId, markdown) inserts new blocks beside it, delete_block (blockId, optional ifHash and ifRev) removes it, and move_block (blockId plus exactly one of beforeBlockId or afterBlockId, optional ifHash and ifRev) moves it and keeps its id. ifHash and ifRev guard one block: a guard that no longer matches the live block refuses the whole batch with stale_block, the opIndex, blockId, currentHash and currentRev and writes nothing. A blockId that is not one live block refuses with unknown_block, the opIndex and up to three nearest live blocks with their line, hash and rev. Block ids name blocks that exist before the batch, resolved against it in order: an id minted by an earlier operation of the same batch is not addressable, and replace_document discards the block ids of the text it replaces. Inserted blocks are written as given; markdown of the inserted text is trimmed of surrounding blank lines and ends with a newline. A batch is all-or-nothing: a failing operation refuses with invalid_operation, its opIndex, the named reason and the unchanged document. The reply carries the new sequence and how many operations this call applied, plus blocks: one entry per block whose hash this batch changed or minted, with its id, line, endLine, hash and rev, and deletedBlocks: the ids this batch retired. A batch that changes no block answers two empty arrays. notices carries pending_ended with the ids of the skeleton blocks this batch replaced or deleted, and stays empty when the batch touched no pending block. The accepted batch also snapshots the document when 100 operations or ten minutes are due. The reply separates the two steps: seq is the sequence this batch was stored at, publishedSeq is the last published one, and publish is "published" when this call froze a snapshot, "pending" while one is not due yet, and "failed" when the draft was stored but the snapshot could not be written, with publishFailure naming the cause; revisionId names the revision the viewer shows.${tabNote}`,
         inputSchema: {
           artifactId: documentIdSchema,
+          tabId: tabIdSchema,
           baseSeq: z.number().int().min(0),
           idempotencyKey: z.string().min(1).max(100),
           ops: z.array(documentOp).min(1).max(MAX_DOCUMENT_APPLY_OPS),
         },
         outputSchema: {
           artifactId: z.string(),
+          tabId: z.string(),
           baseSeq: z.number().int(),
           seq: z.number().int(),
           applied: z.number().int(),
@@ -1270,10 +1291,12 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           baseSeq: input.baseSeq,
           idempotencyKey: input.idempotencyKey,
           ops: input.ops as DocumentOperation[],
+          tabId: input.tabId,
         });
         if (!applied.ok) return documentFailure(applied, input.artifactId);
         const value = {
           artifactId: input.artifactId,
+          tabId: input.tabId ?? "main",
           baseSeq: input.baseSeq,
           seq: applied.value.seq,
           applied: applied.value.applied,
@@ -1294,20 +1317,22 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_suggest",
       {
         title: "Propose operations on a markdown document",
-        description: `Store a proposal against one owned markdown document without touching its text or its sequence. Requires ${scope}. ops is ordered and takes the four block operations document_apply accepts, each with its ifHash: replace_block (blockId, markdown), insert_blocks (beforeBlockId or afterBlockId, markdown) where ifHash guards the anchor block, delete_block (blockId) and move_block (blockId plus beforeBlockId or afterBlockId). Every op must carry a non-empty ifHash; an op that is not a block operation refuses with invalid_operation and suggestion_op_is_not_a_block_operation, a missing guard refuses with suggestion_op_needs_if_hash, and a guard that no longer matches the live block refuses with stale_block and writes nothing. The reply carries suggestionId, status open, asOf, the digest of the guarded blocks this proposal was drafted against, and members, the block ids it was drafted on. document_read with includeSuggestions projects the proposal as an ins and a del mark carrying that suggestionId, and the draft keeps its own text until document_decide accepts it.`,
+        description: `Store a proposal against one owned markdown document without touching its text or its sequence. Requires ${scope}. ops is ordered and takes the four block operations document_apply accepts, each with its ifHash: replace_block (blockId, markdown), insert_blocks (beforeBlockId or afterBlockId, markdown) where ifHash guards the anchor block, delete_block (blockId) and move_block (blockId plus beforeBlockId or afterBlockId). Every op must carry a non-empty ifHash; an op that is not a block operation refuses with invalid_operation and suggestion_op_is_not_a_block_operation, a missing guard refuses with suggestion_op_needs_if_hash, and a guard that no longer matches the live block refuses with stale_block and writes nothing. The reply carries suggestionId, status open, asOf, the digest of the guarded blocks this proposal was drafted against, and members, the block ids it was drafted on. document_read with includeSuggestions projects the proposal as an ins and a del mark carrying that suggestionId, and the draft keeps its own text until document_decide accepts it.${tabNote}`,
         inputSchema: {
           artifactId: documentIdSchema,
+          tabId: tabIdSchema,
           baseSeq: z.number().int().min(0).optional(),
           ops: z.array(suggestionOp).min(1).max(MAX_DOCUMENT_APPLY_OPS),
         },
         outputSchema: {
           suggestionId: z.string(),
+          tabId: z.string(),
           status: suggestionStatus,
           members: z.array(z.string()),
           asOf: z.string(),
         },
       },
-      async ({ artifactId, baseSeq, ops }) => {
+      async ({ artifactId, tabId, baseSeq, ops }) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
         const suggested = await backend.documentSuggest({
@@ -1317,10 +1342,12 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           authorId: access.userId,
           baseSeq,
           ops: ops as DocumentOperation[],
+          tabId,
         });
         if (!suggested.ok) return documentFailure(suggested, artifactId);
         const value = {
           suggestionId: suggested.value.suggestionId,
+          tabId: tabId ?? "main",
           status: suggested.value.status,
           members: suggested.value.members,
           asOf: suggested.value.asOf,
@@ -1333,10 +1360,11 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "List suggestions on a markdown document",
         annotations: { readOnlyHint: true },
-        description: `List the proposals stored against one owned markdown document, oldest first, without touching its text. Requires ${readScope}. status filters to open, accepted, rejected or withdrawn and is omitted for every suggestion. Each entry carries its id, status, author, createdAt and the asOf digest document_suggest reported, plus blocks: the guarded block operations it proposes, in the order it proposed them, so a client can render them exactly as document_read does with includeSuggestions.`,
-        inputSchema: { artifactId: documentIdSchema, status: suggestionStatus.optional() },
+        description: `List the proposals stored against one owned markdown document, oldest first, without touching its text. Requires ${readScope}. status filters to open, accepted, rejected or withdrawn and is omitted for every suggestion. Each entry carries its id, status, author, createdAt and the asOf digest document_suggest reported, plus blocks: the guarded block operations it proposes, in the order it proposed them, so a client can render them exactly as document_read does with includeSuggestions.${tabNote}`,
+        inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema, status: suggestionStatus.optional() },
         outputSchema: {
           artifactId: z.string(),
+          tabId: z.string(),
           suggestions: z.array(
             z.object({
               id: z.string(),
@@ -1349,13 +1377,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           ),
         },
       },
-      async ({ artifactId, status }) => {
+      async ({ artifactId, tabId, status }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        const listed = await backend.documentSuggestions(access.userId, artifactId, status);
+        const listed = await backend.documentSuggestions(access.userId, artifactId, status, tabId);
         if (!listed.ok) return documentFailure(listed, artifactId);
         const value = {
           artifactId: listed.value.artifactId,
+          tabId: tabId ?? "main",
           suggestions: listed.value.suggestions.map((entry) => ({
             id: entry.id,
             status: entry.status,
@@ -1372,14 +1401,16 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_decide",
       {
         title: "Decide a suggestion on a markdown document",
-        description: `Accept, reject or withdraw one stored suggestion. Requires ${scope}. Reject and withdraw only change its status and never touch the draft. Accept applies the proposed operations through the same guarded batch document_apply uses: because every op carries its ifHash, a block that changed since the proposal refuses with stale_block, its blockId, currentHash and currentRev, and leaves both the draft and the suggestion untouched and open. A suggestion that is no longer open refuses with suggestion_is_not_open; asOf, when sent, must equal the digest document_suggest reported or the call refuses with stale_suggestion. An accepted suggestion answers status accepted and applied with the sequence, the changed blocks, the deleted block ids and the notices, so a block that ended a pending skeleton still reports pending_ended.`,
+        description: `Accept, reject or withdraw one stored suggestion. Requires ${scope}. Reject and withdraw only change its status and never touch the draft. Accept applies the proposed operations through the same guarded batch document_apply uses: because every op carries its ifHash, a block that changed since the proposal refuses with stale_block, its blockId, currentHash and currentRev, and leaves both the draft and the suggestion untouched and open. A suggestion that is no longer open refuses with suggestion_is_not_open; asOf, when sent, must equal the digest document_suggest reported or the call refuses with stale_suggestion. An accepted suggestion answers status accepted and applied with the sequence, the changed blocks, the deleted block ids and the notices, so a block that ended a pending skeleton still reports pending_ended.${tabNote}`,
         inputSchema: {
           suggestionId: z.string().min(1).max(100),
+          tabId: tabIdSchema,
           verdict: suggestionVerdict,
           asOf: z.string().min(1).max(100).optional(),
         },
         outputSchema: {
           suggestionId: z.string(),
+          tabId: z.string(),
           status: suggestionStatus,
           applied: z
             .object({
@@ -1399,7 +1430,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             .nullable(),
         },
       },
-      async ({ suggestionId, verdict, asOf }) => {
+      async ({ suggestionId, tabId, verdict, asOf }) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
         const decided = await backend.documentDecide({
@@ -1409,10 +1440,12 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           suggestionId,
           verdict,
           asOf,
+          tabId,
         });
         if (!decided.ok) return documentFailure(decided);
         const value = {
           suggestionId: decided.value.suggestionId,
+          tabId: tabId ?? "main",
           status: decided.value.status,
           applied: decided.value.applied,
         };
@@ -1423,22 +1456,23 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_publish",
       {
         title: "Publish a markdown document",
-        description: `Snapshot one owned markdown document's current draft and move the published pointer to it in one transaction, so the viewer and the public link serve the edits made with document_apply right away. Requires ${scope}. Publishing always freezes, whatever the operation count and however little time passed since the last snapshot. A draft with no pending operations refuses with nothing_to_publish and the reason no_pending_operations, because publishing nothing is not a publish. The reply carries the published revision id and the sequence it covers, seqFrom through seqTo.`,
-        inputSchema: { artifactId: documentIdSchema },
+        description: `Snapshot one owned markdown document's current draft and move the published pointer to it in one transaction, so the viewer and the public link serve the edits made with document_apply right away. Requires ${scope}. Publishing always freezes, whatever the operation count and however little time passed since the last snapshot. A draft with no pending operations refuses with nothing_to_publish and the reason no_pending_operations, because publishing nothing is not a publish. The reply carries the published revision id and the sequence it covers, seqFrom through seqTo. Each tab publishes on its own, so document_publish freezes the tab it names and leaves the others where they were.${tabNote}`,
+        inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema },
         outputSchema: {
           artifactId: z.string(),
+          tabId: z.string(),
           revisionId: z.string(),
           revisionNumber: z.number().int(),
           seqFrom: z.number().int(),
           seqTo: z.number().int(),
         },
       },
-      async ({ artifactId }) => {
+      async ({ artifactId, tabId }) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
-        const published = await backend.documentPublish(access.userId, artifactId);
+        const published = await backend.documentPublish(access.userId, artifactId, tabId);
         if (!published.ok) return documentFailure(published, artifactId);
-        const value = published.value;
+        const value = { ...published.value, tabId: tabId ?? "main" };
         return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
       },
     );
@@ -1447,13 +1481,13 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Export a markdown document as a file",
         annotations: { readOnlyHint: true },
-        description: `Hand back one owned markdown document's current draft as a file in the format you name: markdown, text, html, docx or pdf. Requires ${readScope}. The reply carries the file name, the format's mime type, the byte count, the sha256 of the exact bytes and those bytes base64 encoded, so a host writes the file without a second read. Every format omits the pending skeleton blocks that document_read reports, because an unresolved skeleton is a placeholder and not document content: markdown answers the draft text as stored with those blocks removed, text renders that markdown as plain text, html is one self-contained document with its styles embedded and no external asset, and docx and pdf draw headings, paragraphs, bullet and ordered lists, code blocks, blockquotes and tables. notes is reserved and always empty. A render above the artifact cap refuses with too_large and both the cap and the observed size.`,
-        inputSchema: { artifactId: documentIdSchema, format: documentExportFormatSchema },
+        description: `Hand back one owned markdown document's current draft as a file in the format you name: markdown, text, html, docx or pdf. Requires ${readScope}. The reply carries the file name, the format's mime type, the byte count, the sha256 of the exact bytes and those bytes base64 encoded, so a host writes the file without a second read. Every format omits the pending skeleton blocks that document_read reports, because an unresolved skeleton is a placeholder and not document content: markdown answers the draft text as stored with those blocks removed, text renders that markdown as plain text, html is one self-contained document with its styles embedded and no external asset, and docx and pdf draw headings, paragraphs, bullet and ordered lists, code blocks, blockquotes and tables. notes is reserved and always empty. A render above the artifact cap refuses with too_large and both the cap and the observed size.${tabNote}`,
+        inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema, format: documentExportFormatSchema },
       },
-      async ({ artifactId, format }) => {
+      async ({ artifactId, tabId, format }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        const source = await backend.documentSource(access.userId, artifactId);
+        const source = await backend.documentSource(access.userId, artifactId, tabId);
         if (!source.ok) return documentFailure(source, artifactId);
         const title = source.value.title ?? "document";
         const bytes = await renderDocumentExport({ text: source.value.text, format, title });
@@ -1465,6 +1499,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           });
         return reply({
           artifactId,
+          tabId: tabId ?? "main",
           name: `${fileStemOf(title)}.${documentExportExtension[format]}`,
           mime: documentExportMime[format],
           format,
@@ -1473,6 +1508,120 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           bytesBase64: Buffer.from(bytes).toString("base64"),
           notes: [],
         });
+      },
+    );
+
+    const tabSchema = z.object({
+      tabId: z.string(),
+      name: z.string(),
+      position: z.number().int(),
+      publishedSeq: z.number().int(),
+      currentRevisionId: z.string().nullable(),
+    });
+    const tabIdRequired = z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9_-]{0,31}$/)
+      .describe("Tab id: lowercase letters, digits, hyphen or underscore, starting with a letter or digit.");
+    const tabName = z
+      .string()
+      .min(1)
+      .max(120)
+      .describe("Tab name shown in the viewer, trimmed of surrounding whitespace and at most 120 characters.");
+    server.registerTool(
+      "document_tabs",
+      {
+        title: "List the tabs of a markdown document",
+        annotations: { readOnlyHint: true },
+        description: `List the tabs one owned markdown document holds, ordered by position. Requires ${readScope}. Every tab carries its tabId, name, position, publishedSeq and currentRevisionId, which is null for a tab that never published. The main tab always exists and is what every document tool addresses when tabId is omitted; document_tab_create, document_tab_rename, document_tab_reorder and document_tab_delete manage the others. Any artifact kind that is not a markdown document refuses with wrong_kind.`,
+        inputSchema: { artifactId: documentIdSchema },
+        outputSchema: { artifactId: z.string(), tabs: z.array(tabSchema) },
+      },
+      async ({ artifactId }) => {
+        const access = allow(readScope);
+        if (!access.ok) return access.reply;
+        const listed = await backend.documentTabs(access.userId, artifactId);
+        if (!listed.ok) return documentFailure(listed, artifactId);
+        const value = { artifactId, tabs: listed.value };
+        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+      },
+    );
+    server.registerTool(
+      "document_tab_create",
+      {
+        title: "Create a tab on a markdown document",
+        description: `Create one tab on an owned markdown document and answer it with an empty draft, sequence 0 and no published revision. Requires ${scope}. tabId names the tab every other document tool then takes; the main tab is created with the document and is never created again, so a tabId already in use refuses with tab_exists. position places the tab among the others and is appended last when omitted; a negative or fractional position refuses with tab_position_invalid. A name that trims to nothing or exceeds 120 characters refuses with tab_name_invalid. Creating a tab touches no other tab: the document keeps its text, sequence and published revision.`,
+        inputSchema: {
+          artifactId: documentIdSchema,
+          tabId: tabIdRequired,
+          name: tabName,
+          position: z.number().int().min(0).optional(),
+        },
+        outputSchema: tabSchema,
+      },
+      async ({ artifactId, tabId, name, position }) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        const created = await backend.documentTabCreate({
+          artifactId,
+          ownerId: access.userId,
+          tabId,
+          name,
+          position,
+        });
+        if (!created.ok) return documentFailure(created, artifactId);
+        return { content: [{ type: "text", text: JSON.stringify(created.value) }], structuredContent: created.value };
+      },
+    );
+    server.registerTool(
+      "document_tab_rename",
+      {
+        title: "Rename a tab of a markdown document",
+        description: `Rename one tab of an owned markdown document, the main tab included, and answer the tab with its new name. Requires ${scope}. Only the name changes: the tab keeps its id, position, draft sequence and published revision. A name that trims to nothing or exceeds 120 characters refuses with tab_name_invalid, and a tabId the document does not hold refuses with unknown_tab.`,
+        inputSchema: { artifactId: documentIdSchema, tabId: tabIdRequired, name: tabName },
+        outputSchema: tabSchema,
+      },
+      async ({ artifactId, tabId, name }) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        const renamed = await backend.documentTabRename({ artifactId, ownerId: access.userId, tabId, name });
+        if (!renamed.ok) return documentFailure(renamed, artifactId);
+        return { content: [{ type: "text", text: JSON.stringify(renamed.value) }], structuredContent: renamed.value };
+      },
+    );
+    server.registerTool(
+      "document_tab_reorder",
+      {
+        title: "Reorder the tabs of a markdown document",
+        description: `Set the order of every tab of an owned markdown document and answer them in that order. Requires ${scope}. tabIds must name every tab the document holds exactly once, so a list that misses a tab, repeats one or names one that does not exist refuses with tab_list_mismatch and changes nothing. Positions are rewritten from 0 in the order given; no tab content, sequence or published revision changes.`,
+        inputSchema: {
+          artifactId: documentIdSchema,
+          tabIds: z.array(tabIdRequired).min(1).max(50),
+        },
+        outputSchema: { artifactId: z.string(), tabs: z.array(tabSchema) },
+      },
+      async ({ artifactId, tabIds }) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        const reordered = await backend.documentTabReorder({ artifactId, ownerId: access.userId, tabIds });
+        if (!reordered.ok) return documentFailure(reordered, artifactId);
+        const value = { artifactId, tabs: reordered.value };
+        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+      },
+    );
+    server.registerTool(
+      "document_tab_delete",
+      {
+        title: "Delete a tab of a markdown document",
+        description: `Delete one tab of an owned markdown document together with its draft, pending operations and tab-scoped revisions; the stored revision objects it held are removed as well. Requires ${scope}. The reply names the artifact and the deleted tab. The main tab is fixed and refuses with main_tab_is_fixed, and a document never loses its last tab, so that refuses with last_tab_is_fixed; a tabId the document does not hold refuses with unknown_tab and removes nothing.`,
+        inputSchema: { artifactId: documentIdSchema, tabId: tabIdRequired },
+        outputSchema: { artifactId: z.string(), tabId: z.string() },
+      },
+      async ({ artifactId, tabId }) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        const deleted = await backend.documentTabDelete({ artifactId, ownerId: access.userId, tabId });
+        if (!deleted.ok) return documentFailure(deleted, artifactId);
+        return { content: [{ type: "text", text: JSON.stringify(deleted.value) }], structuredContent: deleted.value };
       },
     );
 
