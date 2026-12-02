@@ -1,5 +1,5 @@
 {
-  "id": "631b82ed-58b4-4279-b88a-6f9a551561ae",
+  "id": "cbd6fbcb-b026-4391-9cfb-3b6094a14aaf",
   "prevId": "8d6b6ef4-8dbc-4ca2-9c64-49ee6843c671",
   "version": "7",
   "dialect": "postgresql",
@@ -2185,7 +2185,7 @@
         },
         "artifactComments_anchor_kind_check": {
           "name": "artifactComments_anchor_kind_check",
-          "value": "\"anchor\" is null or \"anchor\" ->> 'kind' in ('text-range', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point')"
+          "value": "\"anchor\" is null or \"anchor\" ->> 'kind' in ('text-range', 'block', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point')"
         },
         "artifactComments_body_cap_check": {
           "name": "artifactComments_body_cap_check",

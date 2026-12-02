@@ -8,6 +8,7 @@ export const MAX_ANCHOR_TARGET = 200;
 
 export const COMMENT_ANCHOR_KINDS = [
   "text-range",
+  "block",
   "element",
   "page-point",
   "board-point",
@@ -32,6 +33,20 @@ export const textRangeAnchorSchema = z
   })
   .refine(({ startLine, endLine }) => endLine >= startLine, { message: "endLine < startLine" });
 export type TextRangeAnchorWire = z.infer<typeof textRangeAnchorSchema>;
+
+export const blockAnchorSchema = z.object({
+  kind: z.literal("block"),
+  blockId: z.string().min(1).max(MAX_ANCHOR_TARGET),
+  offset: z.number().int().min(0),
+  quotedText: z.string().min(1).max(MAX_COMMENT_QUOTE),
+});
+export type BlockAnchorWire = z.infer<typeof blockAnchorSchema>;
+export type ResolvedBlockAnchorWire = BlockAnchorWire & {
+  startLine: number;
+  startCol: number;
+  endLine: number;
+  endCol: number;
+};
 
 export const elementAnchorSchema = z
   .object({
@@ -107,6 +122,7 @@ export type InteriorPointAnchorWire = z.infer<typeof interiorPointAnchorSchema>;
 
 export const commentAnchorSchema = z.discriminatedUnion("kind", [
   textRangeAnchorSchema,
+  blockAnchorSchema,
   elementAnchorSchema,
   pagePointAnchorSchema,
   boardPointAnchorSchema,

@@ -274,7 +274,7 @@ test("add_comment advertises the shared anchor union instead of a local copy", (
   const oneOf = (commentAnchorJsonSchema as { oneOf?: { properties?: { kind?: { const?: string } } }[] }).oneOf ?? [];
   assert.deepEqual(
     oneOf.map((entry) => entry.properties?.kind?.const),
-    ["text-range", "element", "page-point", "board-point", "slide-point", "artboard-point", "interior-point"],
+    ["text-range", "block", "element", "page-point", "board-point", "slide-point", "artboard-point", "interior-point"],
   );
   assert.deepEqual(definition.required, ["artifactId", "anchor", "body"]);
 });

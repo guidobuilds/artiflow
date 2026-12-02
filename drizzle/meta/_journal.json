@@ -201,8 +201,15 @@
     {
       "idx": 28,
       "version": "7",
-      "when": 1796239547255,
-      "tag": "0028_daffy_zarda",
+      "when": 1796240780144,
+      "tag": "0028_jazzy_mordo",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796246427852,
+      "tag": "0029_outstanding_gauntlet",
       "breakpoints": true
     }
   ]

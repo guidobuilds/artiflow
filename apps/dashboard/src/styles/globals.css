@@ -383,6 +383,48 @@
   color: var(--fg);
   font-weight: 500;
 }
+.editor-tab-slot {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  border-radius: 6px;
+}
+.editor-tab-slot:hover {
+  background: var(--hover);
+}
+.editor-tab-slot .editor-tab {
+  padding-right: 2px;
+}
+.editor-tab-slot .editor-tab:hover {
+  background: transparent;
+}
+.editor-tab-menu {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 30px;
+  border-radius: 6px;
+  color: var(--fg-subtle);
+  cursor: pointer;
+}
+.editor-tab-menu:hover,
+.editor-tab-menu[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--fg);
+}
+.editor-tab-menu:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.editor-tab-menu svg {
+  width: 13px;
+  height: 13px;
+}
+.editor-tab-new {
+  width: 26px;
+  margin-left: 2px;
+}
 .editor-tab-action {
   display: inline-flex;
   align-items: center;
@@ -2635,6 +2677,38 @@ mark.viewer-comment-mark-resolved {
 
 .markdown-editor .af-pending-marker {
   display: none;
+}
+
+.markdown-editor .af-suggest-del {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--danger) 60%, var(--fg-subtle));
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  color: var(--fg-subtle);
+}
+
+.markdown-editor .af-suggest-ins {
+  display: block;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--ins-line);
+  border-left: 2px solid var(--ins-text);
+  border-radius: 10px;
+  background: var(--ins-wash);
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.markdown-editor .af-suggest-label {
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ins-text);
 }
 
 .editor-panel-head {
