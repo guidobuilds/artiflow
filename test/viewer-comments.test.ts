@@ -230,6 +230,27 @@ test("the config reports staleness, occurrence and the viewer's own permissions"
   assert.deepEqual(config.threads[0]?.author, { id: "u1", name: "Ann", image: null });
 });
 
+test("a block anchor pins at the one place its quote appears in the published source", () => {
+  const config = viewerCommentsConfig({
+    artifactId: "a1",
+    source,
+    rows: [
+      row({ anchor: { kind: "block", blockId: "paragraph-1-9f2c", offset: 4, quotedText: "second paragraph" } }),
+      row({ id: "c2", anchor: { kind: "block", blockId: "paragraph-9-0", offset: 0, quotedText: "absent text" } }),
+    ],
+    viewerId: null,
+    canComment: false,
+    canDeleteOwn: false,
+    deleteAny: false,
+    endpoints,
+  });
+  assert.equal(config.threads[0]?.quotedText, "second paragraph");
+  assert.equal(config.threads[0]?.stale, false, "the quote is found in the published source");
+  assert.equal(config.threads[0]?.occurrence, 0);
+  assert.equal(config.threads[1]?.quotedText, "", "a quote the published source does not hold stays unpinned");
+  assert.equal(config.threads[1]?.occurrence, 0);
+});
+
 test("the owner may delete a thread somebody else wrote", () => {
   const config = viewerCommentsConfig({
     artifactId: "a1",

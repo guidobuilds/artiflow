@@ -124,14 +124,16 @@ reports its author as `{ id, name, image }` and never an email address.
 
 `artifact_add_comment` adds a root at a discriminated anchor:
 
-| Kind         | Anchor                                                                                | Document |
-| ------------ | ------------------------------------------------------------------------------------- | -------- |
-| `text-range` | `{kind, startLine, startCol, endLine, endCol, quotedText}` — 1-indexed, end-exclusive | Markdown |
-| `element`    | `{kind, selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`          | HTML     |
-| `page-point` | `{kind, x in 0–1, y in pixels, viewportWidth}`                                        | HTML     |
+| Kind         | Anchor                                                                                    | Document |
+| ------------ | ----------------------------------------------------------------------------------------- | -------- |
+| `text-range` | `{kind, startLine, startCol, endLine, endCol, quotedText}` — 1-indexed, end-exclusive     | Markdown |
+| `block`      | `{kind, blockId, offset, quotedText}` — `offset` is 0-indexed inside that block's content | Markdown |
+| `element`    | `{kind, selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`              | HTML     |
+| `page-point` | `{kind, x in 0–1, y in pixels, viewportWidth}`                                            | HTML     |
 
 A `text-range` quote must match the current source exactly, or the call refuses with
-`anchor_mismatch`; `element` and `page-point` anchors are validated for shape only and positioned by
+`anchor_mismatch`; a `block` anchor is refused with `unknown_block` when the current draft does not
+hold that block or its quote is not at `offset`; `element` and `page-point` anchors are validated for shape only and positioned by
 the client. An anchor the document kind does not accept refuses with `validation`
 (`unsupported_anchor_kind`). A root without an anchor is refused, and replies carry no anchor at all.
 

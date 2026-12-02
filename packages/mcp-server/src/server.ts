@@ -54,6 +54,7 @@ import {
   artboardAnchorSourceIdOf,
   artboardSourceIsReadable,
   isArtboardAnchor,
+  blockAnchorIsCurrent,
   pinnedArtboardAnchorSourceOf,
   redactArtboardAnchor,
   isSceneAnchor,
@@ -1887,7 +1888,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_add_comment",
       {
         title: "Comment on a document anchor",
-        description: `Add a root comment to an owned document at a discriminated anchor. Requires ${scope}. Markdown accepts { kind: 'text-range', startLine, startCol, endLine, endCol, quotedText } with 1-indexed UTF-16 columns, end-exclusive, and quotedText matching the CURRENT source exactly; html accepts { kind: 'element', selector, point: { x, y } in 0..1, textHint (max 120 chars), viewportWidth } and { kind: 'page-point', x in 0..1, y in pixels, viewportWidth }; a canvas accepts { kind: 'board-point', boardId, nodeId, x, y } with x and y normalized 0..1 inside that node, so the pin survives the node moving or resizing, and { kind: 'artboard-point', boardId, revisionId, selector, textHint, x, y } for a change request inside a live artboard, accepted only while the frame still pins that source revision (unknown_frame, unknown_source, revision_mismatch, source_unavailable). Nonblank body: at most ${MAX_COMMENT_BODY} Unicode characters; quote: at most ${MAX_COMMENT_QUOTE}. Refuses malformed anchors with validation, an anchor the document kind does not accept with unsupported_anchor_kind, a node the current scene does not hold with unknown_node, and changed quotes with anchor_mismatch.`,
+        description: `Add a root comment to an owned document at a discriminated anchor. Requires ${scope}. Markdown accepts { kind: 'text-range', startLine, startCol, endLine, endCol, quotedText } with 1-indexed UTF-16 columns, end-exclusive, and quotedText matching the CURRENT source exactly, or { kind: 'block', blockId, offset, quotedText } with offset counted inside that block's own content; html accepts { kind: 'element', selector, point: { x, y } in 0..1, textHint (max 120 chars), viewportWidth } and { kind: 'page-point', x in 0..1, y in pixels, viewportWidth }; a canvas accepts { kind: 'board-point', boardId, nodeId, x, y } with x and y normalized 0..1 inside that node, so the pin survives the node moving or resizing, and { kind: 'artboard-point', boardId, revisionId, selector, textHint, x, y } for a change request inside a live artboard, accepted only while the frame still pins that source revision (unknown_frame, unknown_source, revision_mismatch, source_unavailable). Nonblank body: at most ${MAX_COMMENT_BODY} Unicode characters; quote: at most ${MAX_COMMENT_QUOTE}. Refuses malformed anchors with validation, an anchor the document kind does not accept with unsupported_anchor_kind, a node the current scene does not hold with unknown_node, changed quotes with anchor_mismatch, and a block the current draft does not hold or a quote missing from that offset with unknown_block.`,
         inputSchema: {
           artifactId: artifactIdSchema,
           anchor: commentAnchorSchema,
@@ -1906,6 +1907,18 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             });
           const revision = await currentRevision(client, artifactId, true);
           if (!revision) return refusal("not_found", "revision_not_found");
+          if (anchor.kind === "block") {
+            const opened = await openDocument(access.userId, artifactId);
+            if ("content" in opened) return opened;
+            const aligned = await alignedBlocks(access.userId, artifactId, opened.text);
+            if ("content" in aligned) return aligned;
+            const named = aligned.pairs.find((entry) => entry.row.blockId === anchor.blockId);
+            if (named === undefined || !blockAnchorIsCurrent(named.block.content, anchor))
+              return refusal("unknown_block", "anchor_block_is_not_live", {
+                artifactId,
+                blockId: anchor.blockId,
+              });
+          }
           if (anchor.kind === "text-range") {
             if (Array.from(anchor.quotedText).length > MAX_COMMENT_QUOTE)
               return refusal("too_large", "comment_quote_exceeds_cap", { maxCharacters: MAX_COMMENT_QUOTE });

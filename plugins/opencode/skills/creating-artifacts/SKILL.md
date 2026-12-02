@@ -269,7 +269,10 @@ Writing works on those same threads:
 quotedText }`, 1-indexed UTF-16 columns and end-exclusive, with `quotedText`
   equal to exactly that slice of the CURRENT source: read the lines first. A
   stale quote refuses with `anchor_mismatch`, and the plugin never reanchors for
-  you. Canvas and HTML artifacts take their own anchor kinds (`board-point`,
+  you. A block anchor is `{ kind: "block", blockId, offset, quotedText }`, with
+  `offset` counted 0-indexed inside that block's own content, and is refused with
+  `unknown_block` when the current draft does not hold the block or the quote is
+  not at that offset. Canvas and HTML artifacts take their own anchor kinds (`board-point`,
   `element`, `page-point`, `artboard-point`), passed through to the instance.
 - `artiflow_reply_comment` answers a root; replying to a reply refuses with
   `nested_reply`.

@@ -8,6 +8,7 @@ const quoteMarkdown = new MarkdownIt({ html: true });
 
 export type CommentAnchor = { startLine: number; startCol: number; endLine: number; endCol: number };
 export type TextRangeAnchor = { kind: "text-range"; quotedText: string } & CommentAnchor;
+export type BlockAnchor = { kind: "block"; blockId: string; offset: number; quotedText: string };
 export type ElementAnchor = {
   kind: "element";
   selector: string;
@@ -30,7 +31,13 @@ export type ArtboardPointAnchor = {
   viewportWidth: number;
 };
 export type AnyCommentAnchor =
-  TextRangeAnchor | ElementAnchor | PagePointAnchor | BoardPointAnchor | SlidePointAnchor | ArtboardPointAnchor;
+  | TextRangeAnchor
+  | BlockAnchor
+  | ElementAnchor
+  | PagePointAnchor
+  | BoardPointAnchor
+  | SlidePointAnchor
+  | ArtboardPointAnchor;
 export type CommentAnchorKind = AnyCommentAnchor["kind"];
 export type SceneAnchor = BoardPointAnchor | SlidePointAnchor;
 
@@ -59,6 +66,8 @@ export const isSceneAnchor = (anchor: unknown): anchor is SceneAnchor =>
   SCENE_ANCHOR_KINDS.includes((anchor as { kind: CommentAnchorKind }).kind);
 export const isArtboardAnchor = (anchor: unknown): anchor is ArtboardPointAnchor =>
   typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === "artboard-point";
+export const isBlockAnchor = (anchor: unknown): anchor is BlockAnchor =>
+  typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === "block";
 export type ArtboardAnchorRefusalReason = "unknown_frame" | "unknown_source" | "revision_mismatch";
 
 export type ArtboardIdentity =
@@ -187,6 +196,8 @@ const ratio = (value: unknown): value is number => finite(value) && value >= 0 &
 const nonNegative = (value: unknown): value is number => finite(value) && value >= 0;
 const positiveInteger = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+const nonNegativeInteger = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const nonEmptyString = (value: unknown): value is string => typeof value === "string" && value.length >= 1;
 
 export function anchorShapeIsValid(anchor: unknown): boolean {
@@ -197,6 +208,10 @@ export function anchorShapeIsValid(anchor: unknown): boolean {
       [candidate.startLine, candidate.startCol, candidate.endLine, candidate.endCol].every(positiveInteger) &&
       candidate.endLine >= candidate.startLine &&
       nonEmptyString(candidate.quotedText)
+    );
+  if (candidate.kind === "block")
+    return (
+      nonEmptyString(candidate.blockId) && nonNegativeInteger(candidate.offset) && nonEmptyString(candidate.quotedText)
     );
   if (candidate.kind === "element")
     return (
@@ -233,6 +248,15 @@ export function anchorShapeIsValid(anchor: unknown): boolean {
 
 export const textRangeAnchorIsCurrent = (source: string, anchor: TextRangeAnchor): boolean =>
   anchorText(source, anchor) === anchor.quotedText;
+export const blockAnchorIsCurrent = (blockContent: string, anchor: BlockAnchor): boolean =>
+  Number.isSafeInteger(anchor.offset) &&
+  anchor.offset >= 0 &&
+  anchor.offset + anchor.quotedText.length <= blockContent.length &&
+  blockContent.slice(anchor.offset, anchor.offset + anchor.quotedText.length) === anchor.quotedText;
+export const resolveBlockAnchor = (blockContent: string, anchor: BlockAnchor): CommentAnchor | null =>
+  blockAnchorIsCurrent(blockContent, anchor)
+    ? anchorFromOffsets(blockContent, anchor.offset, anchor.offset + anchor.quotedText.length)
+    : null;
 export const elementAnchorIsCurrent = (anchor: ElementAnchor): boolean => anchorShapeIsValid(anchor);
 export const pagePointAnchorIsCurrent = (anchor: PagePointAnchor): boolean => anchorShapeIsValid(anchor);
 
