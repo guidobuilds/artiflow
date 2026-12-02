@@ -501,7 +501,11 @@ test("canvas comment handlers navigate without editing; plain clicks, modified E
   );
   const { editor } = editorWiring(session, initial.text);
   const threads = [
-    { id: "thread", anchor: { startLine: 1, startCol: 1, endLine: 1, endCol: 6 }, createdAt: "2026-01-01" },
+    {
+      id: "thread",
+      anchor: { kind: "text-range", startLine: 1, startCol: 1, endLine: 1, endCol: 6 },
+      createdAt: "2026-01-01",
+    },
   ];
   const ranges = [{ id: "thread", from: 1, to: 6, stale: false, className: "comment-marker" }];
   const selected: string[] = [];
@@ -512,12 +516,14 @@ test("canvas comment handlers navigate without editing; plain clicks, modified E
       "commentThreadAtPosition",
       "selectThread",
       "Element",
+      "textRangeThreadsOf",
     ])(
       () => ranges,
       { current: { data: { comments: threads } } },
       commentThreadAtPosition,
       (id: string) => selected.push(id),
       class {},
+      (entries: { anchor?: { kind?: string } }[]) => entries.filter((entry) => entry.anchor?.kind === "text-range"),
     );
   const handleClick = instantiate(click[2]!);
   const handleKeyDown = instantiate(key[2]!);
