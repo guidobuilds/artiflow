@@ -110,8 +110,7 @@ export type OperationsResult = { ok: true; value: OperationOutcome } | Operation
 
 type BlockSpan = DocumentBlock;
 type SingleOutcome =
-  | { ok: true; value: { text: string; occurrences: number; edits: ResolvedBlockEdit[] } }
-  | OperationRefusal;
+  { ok: true; value: { text: string; occurrences: number; edits: ResolvedBlockEdit[] } } | OperationRefusal;
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const HEADING = /^ {0,3}(#{1,6})(\s|$)/;
@@ -349,9 +348,7 @@ function appendedText(text: string, addition: string): string {
   return `${text}\n\n${addition}`;
 }
 
-export type DocumentEditOutcome =
-  | { ok: true; value: { text: string; edits: ResolvedBlockEdit[] } }
-  | OperationRefusal;
+export type DocumentEditOutcome = { ok: true; value: { text: string; edits: ResolvedBlockEdit[] } } | OperationRefusal;
 
 const sequentialEdits = (text: string, edits: readonly ResolvedBlockEdit[]): string => {
   let current = text;
@@ -401,9 +398,7 @@ function applyReplaceText(
   if (expected !== undefined && positions.length !== expected)
     return refusal("occurrence_mismatch", index, { found: positions.length, expected });
   const selected = all ? positions : positions.slice(0, 1);
-  const edits = [...selected]
-    .reverse()
-    .map((at) => ({ at, remove: operation.find.length, text: operation.replace }));
+  const edits = [...selected].reverse().map((at) => ({ at, remove: operation.find.length, text: operation.replace }));
   return edited(text, edits, selected.length);
 }
 
@@ -502,11 +497,7 @@ function applySingle(text: string, operation: DocumentOperation, index: number):
   }
 }
 
-export function documentOperationEdits(
-  text: string,
-  operation: DocumentOperation,
-  index = 0,
-): DocumentEditOutcome {
+export function documentOperationEdits(text: string, operation: DocumentOperation, index = 0): DocumentEditOutcome {
   const outcome = applySingle(text, operation, index);
   return outcome.ok ? { ok: true, value: { text: outcome.value.text, edits: outcome.value.edits } } : outcome;
 }

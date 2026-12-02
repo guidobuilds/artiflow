@@ -622,10 +622,12 @@ export async function reorderTabs(input: ReorderTabsInput): Promise<DocumentResu
   if (input.tabIds.length !== tabs.length || named.size !== tabs.length || [...named].some((id) => !live.has(id)))
     return fail("validation", "tab_list_mismatch");
   const positions = input.tabIds.map((tabId, position) => ({ tabId, position }));
-  if (!(await store.reorderTabs({ artifactId, tabs: positions })))
-    return fail("concurrent_edit", "tab_update_raced");
+  if (!(await store.reorderTabs({ artifactId, tabs: positions }))) return fail("concurrent_edit", "tab_update_raced");
   return ok(
-    positions.map((entry) => ({ ...(tabs.find((row) => row.tabId === entry.tabId) as TabRecord), position: entry.position })),
+    positions.map((entry) => ({
+      ...(tabs.find((row) => row.tabId === entry.tabId) as TabRecord),
+      position: entry.position,
+    })),
   );
 }
 

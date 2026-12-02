@@ -46,7 +46,10 @@ test("the export url names the artifact, the format and the tab", () => {
     exportUrl("art/one two?x", "pdf", "notes"),
     "/api/artifacts/art%2Fone%20two%3Fx/export?format=pdf&tabId=notes",
   );
-  assert.equal(exportUrl("art-1", "pdf", "Not A Tab"), `/api/artifacts/art-1/export?format=pdf&tabId=${DEFAULT_TAB_ID}`);
+  assert.equal(
+    exportUrl("art-1", "pdf", "Not A Tab"),
+    `/api/artifacts/art-1/export?format=pdf&tabId=${DEFAULT_TAB_ID}`,
+  );
   assert.deepEqual(
     EXPORT_OFFERINGS.map((offering) => offering.format),
     ["markdown", "docx", "pdf"],

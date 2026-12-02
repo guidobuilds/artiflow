@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { PENDING_KIND, PENDING_MARKER, blockHash, pendingIntent, reconcileBlocks } from "@artiflow/domain/document-blocks";
+import {
+  PENDING_KIND,
+  PENDING_MARKER,
+  blockHash,
+  pendingIntent,
+  reconcileBlocks,
+} from "@artiflow/domain/document-blocks";
 import { documentBlocks } from "@artiflow/domain/document-operations";
 
 const index = (text: string) => reconcileBlocks([], documentBlocks(text)).blocks;
@@ -119,7 +125,11 @@ test("minted ids are unique within one call and never collide with a kept id", (
 
 test("pendingIntent reads the intent of a pending skeleton block and nothing else", () => {
   assert.equal(pendingIntent(`${PENDING_MARKER} Alcance: qué cubre`), "Alcance: qué cubre");
-  assert.equal(pendingIntent(`  ${PENDING_MARKER}   indented marker  `), "indented marker", "leading blanks are tolerated");
+  assert.equal(
+    pendingIntent(`  ${PENDING_MARKER}   indented marker  `),
+    "indented marker",
+    "leading blanks are tolerated",
+  );
   assert.equal(
     pendingIntent(`${PENDING_MARKER} first line\n> continued here\n> and here`),
     "first line continued here and here",
@@ -144,5 +154,9 @@ test("a pending skeleton block is indexed with the pending kind and its intent",
     "only the marker block turns pending",
   );
   const pending = blocks[1];
-  assert.equal(pending?.hash, blockHash(pending?.content as string), "its hash covers its content like any other block");
+  assert.equal(
+    pending?.hash,
+    blockHash(pending?.content as string),
+    "its hash covers its content like any other block",
+  );
 });

@@ -83,11 +83,7 @@ export const artifactRevisions = pgTable(
     createdAt: date("createdAt").notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex("artifactRevisions_artifactId_tabId_revision_unique").on(
-      table.artifactId,
-      table.tabId,
-      table.revision,
-    ),
+    uniqueIndex("artifactRevisions_artifactId_tabId_revision_unique").on(table.artifactId, table.tabId, table.revision),
     index("artifactRevisions_storageKey_idx").on(table.storageKey),
     check("artifactRevisions_sizeBytes_cap_check", atMost("sizeBytes", MAX_ARTIFACT_BYTES)),
     check("artifactRevisions_sha256_hex_check", hexSha256("sha256")),
@@ -395,10 +391,7 @@ export const documentSuggestions = pgTable(
     check("documentSuggestions_id_check", sql`${sql.identifier("id")} ~ '^sg_[0-9a-z]{12}$'`),
     check("documentSuggestions_baseSeq_check", sql`${sql.identifier("baseSeq")} >= 0`),
     check("documentSuggestions_baseRev_check", sql`${sql.identifier("baseRev")} >= 0`),
-    check(
-      "documentSuggestions_authorKind_check",
-      sql`${sql.identifier("authorKind")} in ('person', 'agent')`,
-    ),
+    check("documentSuggestions_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
     check(
       "documentSuggestions_status_check",
       sql`${sql.identifier("status")} in ('open', 'accepted', 'rejected', 'withdrawn')`,

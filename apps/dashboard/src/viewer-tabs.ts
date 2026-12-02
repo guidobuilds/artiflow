@@ -14,8 +14,7 @@ export const EXPORT_OFFERINGS: readonly { format: ExportFormat; label: string }[
 
 export const isTabId = (value: string): boolean => TAB_ID_RE.test(value);
 
-const tabOrDefault = (value: string | null): string =>
-  value !== null && isTabId(value) ? value : DEFAULT_TAB_ID;
+const tabOrDefault = (value: string | null): string => (value !== null && isTabId(value) ? value : DEFAULT_TAB_ID);
 
 export function tabFromSearch(search: string): string {
   return tabOrDefault(new URLSearchParams(search).get("tab"));

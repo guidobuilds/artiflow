@@ -13,9 +13,8 @@ import {
   type DocumentOperation,
 } from "@artiflow/domain/document-operations";
 import { PENDING_KIND, PENDING_MARKER } from "@artiflow/domain/document-blocks";
-import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
-import { ARTIFACT_LINK_MAX_LENGTH, artifactLinkHref, parseArtifactLink } from "@artiflow/domain/artifact-link";
-import { sceneLinkGap } from "@artiflow/domain/scene-link";
+import { type Scene, type SceneV2 } from "@artiflow/domain/scene";
+import { ARTIFACT_LINK_MAX_LENGTH } from "@artiflow/domain/artifact-link";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 import { artifactMetadataSchema, type ArtifactMetadata } from "@artiflow/contracts/artifacts";
 import { documentExportExtension, documentExportFormatSchema, documentExportMime } from "@artiflow/contracts/document";
