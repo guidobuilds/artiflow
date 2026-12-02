@@ -211,7 +211,10 @@ test("the shell enforces exactly the domain limits, not a copy of them", async (
 });
 
 test("the scene scripts are parseable and never reach the network or the browser store", () => {
-  const scripts = [selectionBridgeScript({ nonce, pins: [], allowSelect: true }), designRequestControllerScript()];
+  const scripts = [
+    selectionBridgeScript({ nonce, pins: [], nodes: [], allowSelect: true }),
+    designRequestControllerScript(),
+  ];
   for (const raw of scripts) {
     const source = raw.includes("<script") ? raw.slice(raw.indexOf(">") + 1, raw.lastIndexOf("</script>")) : raw;
     new vm.Script(source, { filename: "inline.js" });
@@ -224,6 +227,7 @@ test("the selection bridge is generated per frame and only proposes a selection"
   const script = selectionBridgeScript({
     nonce: `${nonce}:frame-a`,
     pins: [{ id: "thread-a", number: 1, selector: "#cta", textHint: "", x: 0.4, y: 0.6 }],
+    nodes: [],
     allowSelect: true,
   });
   assert.ok(script.includes(`${nonce}:frame-a`));

@@ -33,12 +33,15 @@ import {
   artboardAnchorSourceIdOf,
   artboardSourceIsReadable,
   isArtboardAnchor,
+  isInteriorAnchor,
   isSceneAnchor,
   redactArtboardAnchor,
+  redactInteriorAnchor,
   sceneAnchorIsOrphaned,
   sceneAnchorRefusal,
 } from "@artiflow/domain/comment-anchors";
 import type { Scene, SceneV2 } from "@artiflow/domain/scene";
+import { interiorAnchorNeedsRedactionOf, interiorAnchorRefusalOf } from "@artiflow/domain/interior-anchors";
 import { drizzleDocumentStore, openDraft, type DocumentStore } from "../domain/documents/service.ts";
 import { artboardIdentitiesOf } from "../viewer/render-scene.ts";
 
@@ -96,7 +99,8 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
       const sources = new Set(
         rows.flatMap((row) => {
           const anchor = row.anchor;
-          const sourceId = isArtboardAnchor(anchor) ? artboardAnchorSourceIdOf(identities[anchor.boardId]) : null;
+          const frameId = isInteriorAnchor(anchor) ? anchor.frameId : isArtboardAnchor(anchor) ? anchor.boardId : null;
+          const sourceId = frameId === null ? null : artboardAnchorSourceIdOf(identities[frameId]);
           return sourceId === null ? [] : [sourceId];
         }),
       );
@@ -108,8 +112,12 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
       );
     }
     const anchorOf = (anchor: unknown): unknown => {
-      if (!isArtboardAnchor(anchor)) return anchor;
       const readableSource = (sourceId: string): boolean => readable.get(sourceId) === true;
+      if (isInteriorAnchor(anchor))
+        return interiorAnchorNeedsRedactionOf(identities[anchor.frameId], readableSource)
+          ? redactInteriorAnchor(anchor)
+          : anchor;
+      if (!isArtboardAnchor(anchor)) return anchor;
       return artboardAnchorNeedsRedactionOf(identities[anchor.boardId], anchor, readableSource)
         ? redactArtboardAnchor(anchor)
         : anchor;
@@ -124,15 +132,15 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
       createdAt: row.createdAt.toISOString(),
       canDelete: doc.ownerId === userId || row.authorId === userId,
     });
+    const roots = rows.filter((row) => row.parentId === null);
+    const visibleRoots = canComment(doc) ? roots : roots.filter((row) => !isInteriorAnchor(row.anchor));
     return c.json({
       canComment: canComment(doc),
-      comments: rows
-        .filter((row) => row.parentId === null)
-        .map((row) => ({
-          ...serialize(row),
-          ...(scene === null ? {} : { orphaned: sceneAnchorIsOrphaned(scene, row.anchor) }),
-          replies: rows.filter((reply) => reply.parentId === row.id).map(serialize),
-        })),
+      comments: visibleRoots.map((row) => ({
+        ...serialize(row),
+        ...(scene === null ? {} : { orphaned: sceneAnchorIsOrphaned(scene, row.anchor) }),
+        replies: rows.filter((reply) => reply.parentId === row.id).map(serialize),
+      })),
     } satisfies CommentListResponse);
   });
   type Gate = { doc: Doc; userId: string };
@@ -215,6 +223,20 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
         const identity = artboardIdentitiesOf(scene)[anchor.boardId];
         if (identity === undefined) return c.json({ error: "unknown_source" }, 400);
         const refusal = artboardAnchorRefusalOf(identity, anchor);
+        if (refusal !== null) return c.json({ error: refusal }, 400);
+        const sourceId = artboardAnchorSourceIdOf(identity);
+        if (sourceId !== null) {
+          const sourceDocument = await commentDocument(client, userId, sourceId, "shared");
+          if (!artboardSourceIsReadable(sourceDocument)) return c.json({ error: "source_unavailable" }, 403);
+        }
+      }
+      if (anchor !== null && isInteriorAnchor(anchor)) {
+        const scene = await currentScene(doc.id);
+        if (scene === null) return c.json({ error: "artifact_unavailable" }, 500);
+        if (!scene.frames.some((candidate) => candidate.id === anchor.frameId))
+          return c.json({ error: "unknown_frame" }, 400);
+        const identity = artboardIdentitiesOf(scene)[anchor.frameId];
+        const refusal = interiorAnchorRefusalOf(identity);
         if (refusal !== null) return c.json({ error: refusal }, 400);
         const sourceId = artboardAnchorSourceIdOf(identity);
         if (sourceId !== null) {

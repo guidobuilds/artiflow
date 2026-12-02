@@ -234,6 +234,50 @@ test("the viewer listing carries orphaned for a scene anchor and nothing new for
   }
 });
 
+const INTERIOR_ROW = {
+  ...commentRow,
+  id: "comment-interior",
+  anchor: {
+    kind: "interior-point",
+    frameId: "home",
+    nodeId: "0/1/0",
+    digest: "0123456789abcdef",
+    point: { x: 0.4, y: 0.6 },
+  },
+};
+
+const LIVE_CANVAS_SCENE = {
+  ...CANVAS_SCENE,
+  frames: [
+    {
+      id: "home",
+      name: "Home",
+      x: 0,
+      y: 0,
+      w: 400,
+      h: 300,
+      mode: "fluid",
+      html: "<!doctype html><html><body><h1>Start free</h1></body></html>",
+    },
+  ],
+} as unknown as Scene;
+
+test("a viewer listing redacts an interior anchor without a readable artboard and keeps a live one", async () => {
+  const threadsOf = (body: string): Record<string, unknown>[] =>
+    (JSON.parse(body) as { threads: Record<string, unknown>[] }).threads;
+  const redacted = await commentsFor("canvas", { scene: CANVAS_SCENE, rows: [INTERIOR_ROW] });
+  assert.equal(redacted.status, 200);
+  assert.equal(
+    (threadsOf(redacted.body)[0]?.anchor as { nodeId?: string } | undefined)?.nodeId,
+    "(hidden)",
+    "a frame without a readable artboard hides where the thread points",
+  );
+  const live = await commentsFor("canvas", { scene: LIVE_CANVAS_SCENE, rows: [INTERIOR_ROW] });
+  const anchor = threadsOf(live.body)[0]?.anchor as Record<string, unknown>;
+  assert.equal(anchor.nodeId, "0/1/0", "an inline artboard travels with the design and is not redacted");
+  assert.deepEqual(anchor.point, { x: 0.4, y: 0.6 });
+});
+
 test("a scene that cannot be read leaves the flag out and still answers the listing", async () => {
   const reply = await commentsFor("canvas", { rows: [BOARD_ROW] });
   assert.equal(reply.status, 200);
