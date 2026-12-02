@@ -1,3 +1,5 @@
+import { designComponentsOf, designTokensOf, type DesignSystem } from "@artiflow/domain/design-system";
+import { contentHash } from "@artiflow/domain/document-operations";
 import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
 
 import { fetchArtboardPick, type ArtboardPick } from "./artboard-source.ts";
@@ -22,11 +24,24 @@ const overridesSignatureOf = (frame: SceneFrame): string => {
   return overrides === undefined ? "" : JSON.stringify(overrides);
 };
 
-export const artboardPreviewKeyOf = (designId: string, frame: SceneFrame, seq: number): string | null => {
+export const designSystemSignatureOf = (system: DesignSystem | undefined): string =>
+  JSON.stringify([
+    designTokensOf(system).map((token) => [token.id, token.kind, token.name, token.value]),
+    designComponentsOf(system).map((component) => [component.id, component.name, component.entries]),
+  ]);
+
+export const artboardPreviewKeyOf = (designId: string, frame: SceneFrame, system?: DesignSystem): string | null => {
   const html = frameHtmlOf(frame);
   if (html === null) return null;
-  const content = artboardHtmlDigestOf(frame) ?? html.length;
-  return JSON.stringify([designId, frame.id, content, overridesSignatureOf(frame), seq]);
+  const content = artboardHtmlDigestOf(frame) ?? contentHash(html);
+  return JSON.stringify([designId, frame.id, content, overridesSignatureOf(frame), designSystemSignatureOf(system)]);
+};
+
+export type PreviewSchedule = { readonly applied: string | null; readonly restart: boolean };
+
+export const previewScheduleOf = (applied: string | null, incoming: string | null, held: boolean): PreviewSchedule => {
+  if (held || incoming === null || incoming === applied) return { applied, restart: false };
+  return { applied: incoming, restart: true };
 };
 
 export const artboardPreviewOf = (pick: ArtboardPick | null): ArtboardPreviewState =>
@@ -37,5 +52,53 @@ export const artboardPreviewOf = (pick: ArtboardPick | null): ArtboardPreviewSta
         preview: { html: pick.html, htmlSha256: pick.htmlSha256, revisionId: pick.revisionId },
       };
 
-export const loadArtboardPreview = async (designId: string, frameId: string): Promise<ArtboardPreviewState> =>
+export type ArtboardPreviewRequester = (designId: string, frameId: string) => Promise<ArtboardPreviewState>;
+
+export const loadArtboardPreview: ArtboardPreviewRequester = async (designId, frameId) =>
   artboardPreviewOf(await fetchArtboardPick(designId, frameId));
+
+export type ArtboardPreviewCache = {
+  readonly request: (key: string, designId: string, frameId: string) => Promise<ArtboardPreviewState>;
+  readonly retained: () => number;
+};
+
+export const createArtboardPreviewCache = (
+  requester: ArtboardPreviewRequester = loadArtboardPreview,
+  limit = 240,
+): ArtboardPreviewCache => {
+  const settled = new Map<string, ArtboardPreviewState>();
+  const inFlight = new Map<string, Promise<ArtboardPreviewState>>();
+  const retain = (key: string, state: ArtboardPreviewState) => {
+    settled.delete(key);
+    settled.set(key, state);
+    for (const oldest of settled.keys()) {
+      if (settled.size <= limit) break;
+      settled.delete(oldest);
+    }
+  };
+  const request = (key: string, designId: string, frameId: string): Promise<ArtboardPreviewState> => {
+    const known = settled.get(key);
+    if (known !== undefined) {
+      retain(key, known);
+      return Promise.resolve(known);
+    }
+    const running = inFlight.get(key);
+    if (running !== undefined) return running;
+    const next = requester(designId, frameId).then(
+      (state) => {
+        inFlight.delete(key);
+        if (state.status === "ready") retain(key, state);
+        return state;
+      },
+      (error: unknown) => {
+        inFlight.delete(key);
+        throw error;
+      },
+    );
+    inFlight.set(key, next);
+    return next;
+  };
+  return { request, retained: () => settled.size };
+};
+
+export const artboardPreviews = createArtboardPreviewCache();

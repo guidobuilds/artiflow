@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
+import type { DesignSystem } from "@artiflow/domain/design-system";
 import { encodeInteriorAppearanceCommand, type InteriorStylePatch } from "@artiflow/domain/interior-appearance";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
 import { encodeInteriorInsertCommand, encodeInteriorStructureCommand } from "@artiflow/domain/interior-insert";
@@ -10,7 +11,8 @@ import { dismissTopLayer } from "@/components/ui/dismiss-stack.ts";
 import {
   ARTBOARD_PREVIEW_LOADING,
   artboardPreviewKeyOf,
-  loadArtboardPreview,
+  artboardPreviews,
+  previewScheduleOf,
   type ArtboardPreviewState,
 } from "./artboard-preview.ts";
 import {
@@ -23,40 +25,47 @@ import {
 export function ArtboardCard({
   designId,
   frame,
-  seq,
+  system,
   interactive,
   textEditing,
+  held = false,
   interiorChannel,
   onInteriorReply,
   suppressed = false,
 }: {
   designId: string;
   frame: SceneFrame;
-  seq: number;
+  system?: DesignSystem;
   interactive: boolean;
   textEditing: boolean;
+  held?: boolean;
   interiorChannel?: RefObject<InteriorBridgeChannel | null>;
   onInteriorReply?: (reply: InteriorBridgeReply) => void;
   suppressed?: boolean;
 }) {
-  const key = artboardPreviewKeyOf(designId, frame, seq);
-  const effectiveKey = suppressed ? null : key;
+  const key = artboardPreviewKeyOf(designId, frame, system);
+  const incomingKey = suppressed ? null : key;
+  const [appliedKey, setAppliedKey] = useState<string | null>(incomingKey);
   const [preview, setPreview] = useState<ArtboardPreviewState>(ARTBOARD_PREVIEW_LOADING);
+  useEffect(() => {
+    const next = previewScheduleOf(appliedKey, incomingKey, held);
+    if (next.applied !== appliedKey) setAppliedKey(next.applied);
+  }, [appliedKey, incomingKey, held]);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const replyRef = useRef<((reply: InteriorBridgeReply) => void) | undefined>(onInteriorReply);
   useEffect(() => {
     replyRef.current = onInteriorReply;
   }, [onInteriorReply]);
   useEffect(() => {
-    if (effectiveKey === null) return;
+    if (appliedKey === null) return;
     let cancelled = false;
-    void loadArtboardPreview(designId, frame.id).then((next) => {
+    void artboardPreviews.request(appliedKey, designId, frame.id).then((next) => {
       if (!cancelled) setPreview(next);
     });
     return () => {
       cancelled = true;
     };
-  }, [effectiveKey, designId, frame.id]);
+  }, [appliedKey, designId, frame.id]);
   const source = preview.status === "ready" ? preview.preview.html : "";
   const session = useMemo(() => ({ html: source, nonce: crypto.randomUUID() }), [source]);
   const srcDoc = useMemo(() => interiorDocumentOf(session.html, session.nonce), [session]);

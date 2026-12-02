@@ -13,6 +13,7 @@ import {
   type SurfacePlacement,
 } from "@artiflow/domain/scene";
 import type { Point } from "../hooks/useViewport.ts";
+import { usePointerHold } from "../hooks/usePointerHold.ts";
 import { ArtboardCard } from "../artboard-frame.tsx";
 import { frameIsInteractive, type ArtboardInteraction } from "../artboard-interaction.ts";
 import { sceneViewHref } from "@artiflow/domain/scene-link";
@@ -126,6 +127,7 @@ export function CanvasStage({
     interiorSnapshot,
     beginTextEdit,
   } = interior;
+  const held = usePointerHold();
   return (
     <div
       className="canvas-stage"
@@ -209,9 +211,10 @@ export function CanvasStage({
                   <ArtboardCard
                     designId={initial.artifactId}
                     frame={entry}
-                    seq={state.seq}
+                    system={scene.system}
                     interactive={frameIsInteractive(interaction, entry.id)}
                     textEditing={interiorText !== null && interiorText.frameId === entry.id}
+                    held={held}
                     interiorChannel={entry.id === artboardFrame?.id ? interiorChannel : undefined}
                     onInteriorReply={onInteriorReply}
                     suppressed={suppressedReload?.(entry) ?? false}
