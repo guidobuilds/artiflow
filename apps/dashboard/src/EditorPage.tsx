@@ -54,6 +54,8 @@ import { blockTypes, currentBlockType, toolbarGroups, markdownExtensions } from 
 import { listTabs, type TabSummary } from "./tabs-api.ts";
 import { tabFromSearch } from "./viewer-tabs.ts";
 import { DocumentTabs, ExportMenu } from "./components/editor/document-tabs.tsx";
+import { PendingBlocks } from "./components/editor/pending-blocks.ts";
+import DocumentSuggestions, { SuggestionToggle } from "./components/editor/document-suggestions.tsx";
 import MarkdownComments, { type CommentSelection } from "./components/comments/markdown-comments.tsx";
 import { revealCommentsForHash } from "./comment-thread-navigation.ts";
 import { browserCommentStorage, readCommentsVisible, writeCommentsVisible } from "./comment-visibility.ts";
@@ -273,6 +275,7 @@ function DocumentEditor({
   const dismissed = useRef(false);
   const [commentSelection, setCommentSelection] = useState<CommentSelection | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const refreshHistory = useCallback(() => {
     setHistoryError("");
     void client.invalidateQueries({ queryKey: queryKeys.artifact.revisions(initial.artifactId) });
@@ -302,6 +305,7 @@ function DocumentEditor({
       ...(collab === null
         ? markdownExtensions
         : [...markdownExtensions.filter((extension) => extension.name !== "undoRedo"), ...collabExtensions(collab)]),
+      PendingBlocks,
       Extension.create({
         name: "commentMarkers",
         addProseMirrorPlugins: () => [
@@ -659,6 +663,15 @@ function DocumentEditor({
           {labels[state.status]}
         </span>
         <nav aria-label="Document actions" className="editor-topbar-actions">
+          <SuggestionToggle
+            artifactId={initial.artifactId}
+            tabId={tabId}
+            open={suggestionsOpen}
+            onOpenChange={(next) => {
+              setSuggestionsOpen(next);
+              if (next) setHistoryOpen(false);
+            }}
+          />
           <IconAction
             icon="history"
             label="Version history"
@@ -666,6 +679,7 @@ function DocumentEditor({
             aria-controls="version-history"
             onClick={() => {
               setHistoryOpen(!historyOpen);
+              if (!historyOpen) setSuggestionsOpen(false);
             }}
           />
           <IconAction
@@ -848,7 +862,7 @@ function DocumentEditor({
         </div>
       ) : null}
       <div
-        className={`editor-workspace ${historyOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`}
+        className={`editor-workspace ${historyOpen || suggestionsOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`}
       >
         <div className="editor-canvas" ref={canvasRef}>
           {editor ? (
@@ -960,6 +974,14 @@ function DocumentEditor({
               ))}
             </ol>
           </aside>
+        ) : null}
+        {suggestionsOpen ? (
+          <DocumentSuggestions
+            artifactId={initial.artifactId}
+            tabId={tabId}
+            readOnly={readOnly}
+            onClose={() => setSuggestionsOpen(false)}
+          />
         ) : null}
         {commentsVisible ? (
           <div className="editor-comments-column">

@@ -216,18 +216,33 @@ const DECIDE_MESSAGES: Record<string, string> = {
 
 export const decideMessage = (code: string): string | undefined => DECIDE_MESSAGES[code];
 
-const path = (id: string): string => `/api/artifacts/${encodeURIComponent(id)}/suggestions`;
+const path = (id: string, suffix = ""): string => `/api/artifacts/${encodeURIComponent(id)}${suffix}`;
 
-export const listSuggestions = (id: string, status?: SuggestionStatus) =>
-  manageRequest(status === undefined ? path(id) : `${path(id)}?status=${status}`, "GET", parseSuggestionList);
+const withParams = (url: string, params: Record<string, string>): string =>
+  `${url}?${Object.entries(params)
+    .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+    .join("&")}`;
 
-export const documentView = (id: string) =>
-  manageRequest(`/api/artifacts/${encodeURIComponent(id)}/document-view`, "GET", parseDocumentView);
-
-export const decideSuggestion = (id: string, suggestionId: string, verdict: SuggestionVerdict, asOf?: string) =>
+export const listSuggestions = (id: string, tabId: string, status?: SuggestionStatus) =>
   manageRequest(
-    `${path(id)}/${encodeURIComponent(suggestionId)}/decide`,
+    withParams(path(id, "/suggestions"), status === undefined ? { tabId } : { tabId, status }),
+    "GET",
+    parseSuggestionList,
+  );
+
+export const documentView = (id: string, tabId: string) =>
+  manageRequest(withParams(path(id, "/document-view"), { tabId }), "GET", parseDocumentView);
+
+export const decideSuggestion = (
+  id: string,
+  suggestionId: string,
+  verdict: SuggestionVerdict,
+  tabId: string,
+  asOf?: string,
+) =>
+  manageRequest(
+    path(id, `/suggestions/${encodeURIComponent(suggestionId)}/decide`),
     "POST",
     parseDecidedSuggestion,
-    asOf === undefined ? { verdict } : { verdict, asOf },
+    asOf === undefined ? { verdict, tabId } : { verdict, asOf, tabId },
   );
