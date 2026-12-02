@@ -1840,7 +1840,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           updatedByUserId: record.updatedByUserId,
           updatedAt: record.updatedAt,
         })
-        .onConflictDoNothing({ target: documentDrafts.artifactId })
+        .onConflictDoNothing({ target: [documentDrafts.artifactId, documentDrafts.tabId] })
         .returning({
           artifactId: documentDrafts.artifactId,
           seq: documentDrafts.seq,
