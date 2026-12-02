@@ -26,11 +26,7 @@ const occurrenceCount = (content: string, needle: string): number => {
   return count;
 };
 
-export const resolvedBlockAnchorOf = (
-  text: string,
-  block: BlockSpan,
-  anchor: BlockAnchor,
-): CommentAnchor | null => {
+export const resolvedBlockAnchorOf = (text: string, block: BlockSpan, anchor: BlockAnchor): CommentAnchor | null => {
   const local = resolveBlockAnchor(blockContentOf(text, block), anchor);
   if (local === null) return null;
   const line = block.line - 1;
