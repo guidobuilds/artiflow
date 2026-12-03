@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { Hono, type Context } from "hono";
 
 import { diffSceneOperations } from "@artiflow/domain/scene-operations";
-import { rendersScene } from "@artiflow/domain/kinds";
 import {
   frameSourceOf,
   SCENE_MAX_ARTBOARD_HTML_BYTES,
@@ -25,6 +24,7 @@ import type { SceneDraftResponse, SavedScene } from "@artiflow/contracts/scene";
 import type { PublishState } from "@artiflow/contracts/document";
 import {
   docGateFor,
+  documentFor,
   editingSession,
   maxBytes,
   requireCurrent,
@@ -33,6 +33,10 @@ import {
   type DocRow,
   type EditingOptions,
 } from "./editing.ts";
+import { publishedAccessOf, publishedSceneResponse, requireScene, type PublishedRevision } from "./published-scene.ts";
+import { revisionRow } from "../domain/revisions.ts";
+import { isUuid } from "../http/index.ts";
+import type { McpBearerVerifier } from "../mcp/mount.ts";
 import {
   applyOperationsAndFreeze,
   drizzleDocumentStore,
@@ -92,9 +96,6 @@ const digestOfRecordedBatch = (ops: unknown): string | null => {
   return null;
 };
 
-const requireScene = (c: Context, row: DocRow): Response | null =>
-  rendersScene(row.kind) ? null : c.json({ error: "wrong_kind" }, 409);
-
 const unavailable = (c: Context, kind: DocumentErrorKind): Response =>
   kind === "not_found" ? c.json({ error: "not_found" }, 404) : c.json({ error: "artifact_unavailable" }, 500);
 
@@ -111,7 +112,9 @@ const unavailableDraft = (
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-export function createSceneApp(options: EditingOptions) {
+export type SceneOptions = EditingOptions & { bearerVerifier?: McpBearerVerifier };
+
+export function createSceneApp(options: SceneOptions) {
   const { database, storage } = options;
   const db = database.db;
   const cap = maxBytes(options.maxArtifactBytes);
@@ -285,6 +288,72 @@ export function createSceneApp(options: EditingOptions) {
       publish: applied.value.publish,
       publishFailure: applied.value.publishFailure,
     } satisfies SavedScene);
+  });
+
+  const publishedRevisionOf = async (
+    c: Context,
+    artifactId: string,
+    row: DocRow,
+  ): Promise<PublishedRevision | Response> => {
+    const wanted = c.req.query("revision");
+    if (wanted !== undefined && wanted !== "") {
+      const pinned = isUuid(wanted) ? await revisionRow(db, artifactId, wanted) : undefined;
+      if (pinned === undefined) return c.json({ error: "not_found" }, 404);
+      return {
+        artifactId,
+        revisionId: pinned.id,
+        revisionNumber: pinned.revisionNumber,
+        storageKey: pinned.storageKey,
+        sha256: pinned.sha256,
+      };
+    }
+    const noCurrent = requireCurrent(c, row);
+    if (noCurrent) return noCurrent;
+    return {
+      artifactId,
+      revisionId: row.revisionId as string,
+      revisionNumber: row.revisionNumber as number,
+      storageKey: row.storageKey as string,
+      sha256: row.sha256 as string,
+    };
+  };
+
+  const publishedOf = async (c: Context, userId: string): Promise<Response> => {
+    const artifactId = c.req.param("id") ?? "";
+    if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
+    const row = await documentFor(db, userId, artifactId);
+    if (!row) return c.json({ error: "not_found" }, 404);
+    const wrongKind = requireScene(c, row);
+    if (wrongKind) return wrongKind;
+    const revision = await publishedRevisionOf(c, artifactId, row);
+    if (revision instanceof Response) return revision;
+    return publishedSceneResponse(c, {
+      storage,
+      maxArtifactBytes: options.maxArtifactBytes,
+      revision,
+      access: publishedAccessOf(row.access),
+    });
+  };
+
+  app.get("/api/artifacts/:id/published", async (c) => {
+    if (c.req.raw.headers.has("authorization")) {
+      const verifier = options.bearerVerifier;
+      if (verifier === undefined) return c.json({ error: "unauthorized" }, 401);
+      return verifier(c.req.raw, (_request, claims) => {
+        if (!claims.userId) {
+          c.header("www-authenticate", 'Bearer error="invalid_token"');
+          return c.json({ error: "unauthorized" }, 401);
+        }
+        if (!claims.scopes.includes("artifacts:read")) {
+          c.header("www-authenticate", 'Bearer error="insufficient_scope", scope="artifacts:read"');
+          return c.json({ error: "insufficient_scope" }, 401);
+        }
+        return publishedOf(c, claims.userId);
+      });
+    }
+    const userId = await sessionUserId(c);
+    if (!userId) return c.json({ error: "unauthorized" }, 401);
+    return publishedOf(c, userId);
   });
 
   app.get("/api/artifacts/:id/frames/:frameId/pick", async (c) => {
