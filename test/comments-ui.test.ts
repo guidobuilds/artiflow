@@ -23,14 +23,16 @@ test("every editor chrome, selection and comment action uses the shared noninter
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
   const page = read("../apps/dashboard/src/EditorPage.tsx");
   const sidebar = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
+  const card = read("../apps/dashboard/src/components/comments/comment-thread-card.tsx");
+  const composer = read("../apps/dashboard/src/components/comments/comment-composer.tsx");
   assert.doesNotMatch(
     sidebar,
     /<IconAction\s+icon="trash"\s+label=\{root/,
     "the shared margin replaced the old sidebar actions",
   );
-  const actions = [...(page + sidebar).matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g)].map(
-    (match) => [match[1], match[2]],
-  );
+  const actions = [
+    ...(page + sidebar + card + composer).matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g),
+  ].map((match) => [match[1], match[2]]);
   assert.deepEqual(actions, [
     ["history", '"Version history"'],
     ["chat", '"Comments"'],
@@ -187,7 +189,7 @@ test("anchor positions recompute on resize, scroll, content and font load", () =
   assert.match(page, /canvas\.addEventListener\("scroll", frame\)/);
   assert.match(page, /window\.addEventListener\("resize", frame\)/);
   assert.match(page, /document\.fonts\?\.ready\.then\(frame\)/);
-  assert.match(page, /\[measureAnchors, comments, state\.text, commentsVisible, showResolved\]/);
+  assert.match(page, /\[measureAnchors, comments\.list, state\.text, commentsVisible, showResolved\]/);
 });
 
 test("the viewer island advertises a typed draft on the shell the poller reads", () => {
@@ -235,12 +237,16 @@ test("the draft panel says the artifact was republished while the draft was open
     new URL("../apps/dashboard/src/components/comments/comment-thread-margin.tsx", import.meta.url),
     "utf8",
   );
+  const composer = readFileSync(
+    new URL("../apps/dashboard/src/components/comments/comment-composer.tsx", import.meta.url),
+    "utf8",
+  );
   const viewer = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
   assert.equal(republishedSince({ dataset: {} }), false, "a page that was never republished says nothing");
   assert.equal(republishedSince({ dataset: { revisionStale: "4" } }), true, "the poller's mark is what is read");
-  assert.match(margin, /republished\?: boolean/, "the margin takes it as an optional prop");
-  assert.match(margin, /republished while your draft was open/, "and says what happened");
-  assert.match(margin, /role="status"/, "the line is announced, not just painted");
+  assert.match(composer, /republished\?: boolean/, "the composer takes it as an optional prop");
+  assert.match(composer, /republished while your draft was open/, "and says what happened");
+  assert.match(composer, /role="status"/, "the line is announced, not just painted");
   assert.equal([...margin.matchAll(/republished=\{republished\}/g)].length, 2, "both draft panels receive it");
   assert.match(viewer, /republishedSince\(shell\)/, "the island reads the mark the poller writes");
   assert.equal(
@@ -390,9 +396,42 @@ test("the editor submits the revision it was saved against and explains a confli
     /expectedRevisionId/,
     "a reply still names no revision",
   );
+  const errors = readFileSync(
+    new URL("../apps/dashboard/src/components/comments/comment-errors.ts", import.meta.url),
+    "utf8",
+  );
   assert.match(
-    editor,
+    errors,
     /code === "revision_conflict" \|\| code === "expected_revision_required"\s*\?\s*CONFLICT_MESSAGE/,
     "a conflict is explained rather than answered with the generic retry line",
   );
+  assert.match(
+    editor,
+    /setError\(commentErrorMessage\(result\.code\)\)/,
+    "the editor words every failure through the one shared mapper",
+  );
+  const sync = readFileSync(new URL("../apps/dashboard/src/viewer-thread-sync.ts", import.meta.url), "utf8");
+  assert.match(sync, /export \{ CONFLICT_MESSAGE \} from "\.\/components\/comments\/comment-errors\.ts"/);
+  assert.equal(
+    (editor + errors + sync).match(/This artifact changed since this page loaded/g)?.length,
+    1,
+    "the conflict sentence is written once, not copied per surface",
+  );
+});
+
+test("reading comments and the comment permission no longer wait for the panel to be visible", () => {
+  const page = readFileSync("apps/dashboard/src/EditorPage.tsx", "utf8");
+  const column = readFileSync("apps/dashboard/src/components/comments/use-artifact-comments.ts", "utf8");
+  assert.doesNotMatch(column, /commentsVisible|visible/, "the panel's visibility gates nothing in the comment data");
+  assert.match(
+    column,
+    /canComment: list\.canComment && !commentLocked/,
+    "the permission rides on the lock, not on the panel",
+  );
+  assert.match(
+    page,
+    /useArtifactComments\(\{[\s\S]*?commentLocked: readOnly/,
+    "the editor passes its read-only state straight in",
+  );
+  assert.doesNotMatch(page, /setComments\b|onData=/, "the editor no longer mirrors the list in its own state");
 });

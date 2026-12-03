@@ -13,22 +13,25 @@ import {
   threadHashUrl,
 } from "../apps/dashboard/src/comment-thread-navigation.ts";
 
-test("J, K, R and Escape map to actions and any modifier cancels them", () => {
+test("J, K and R map to actions, Escape belongs to the dismiss stack and any modifier cancels them", () => {
   assert.equal(shortcutFor({ key: "j", editable: false }), "next");
   assert.equal(shortcutFor({ key: "K", editable: false }), "previous");
   assert.equal(shortcutFor({ key: "r", editable: false }), "reply");
-  assert.equal(shortcutFor({ key: "Escape", editable: false }), "close");
+  assert.equal(
+    shortcutFor({ key: "Escape", editable: false }),
+    null,
+    "the dock surfaces register the shared dismiss stack, so the margin never claims Escape",
+  );
   assert.equal(shortcutFor({ key: "x", editable: false }), null);
   for (const modifier of ["metaKey", "ctrlKey", "altKey", "shiftKey"] as const)
     assert.equal(shortcutFor({ key: "j", editable: false, [modifier]: true }), null);
   assert.equal(shortcutFor({ key: "j", editable: false, defaultPrevented: true }), null);
 });
 
-test("typing surfaces ignore letters and Escape unless the focus is inside the comments", () => {
-  assert.equal(shortcutFor({ key: "j", editable: true }), null);
-  assert.equal(shortcutFor({ key: "r", editable: true, insideComments: true }), null);
-  assert.equal(shortcutFor({ key: "Escape", editable: true }), null);
-  assert.equal(shortcutFor({ key: "Escape", editable: true, insideComments: true }), "close");
+test("typing surfaces ignore thread letters and Escape", () => {
+  assert.equal(shortcutFor({ key: "j", editable: true }), null, "J inside a reply box types a J");
+  assert.equal(shortcutFor({ key: "r", editable: true }), null, "R inside a comment box types an R");
+  assert.equal(shortcutFor({ key: "Escape", editable: true }), null, "the composer's dismiss layer owns Escape");
 });
 
 test("editable targets cover form fields, contenteditable and their descendants", () => {
@@ -75,7 +78,7 @@ test("the hash url keeps the path and query, replaces a thread hash and spares o
 
 test("an IME composition never triggers a thread shortcut", () => {
   assert.equal(shortcutFor({ key: "j", editable: false, composing: true }), null);
-  assert.equal(shortcutFor({ key: "Escape", editable: true, insideComments: true, composing: true }), null);
+  assert.equal(shortcutFor({ key: "Escape", editable: true, composing: true }), null);
   assert.equal(shortcutFor({ key: "r", editable: false, composing: false }), "reply");
 });
 
@@ -99,8 +102,7 @@ test("chrome controls and other surfaces keep their own keys", () => {
   assert.equal(shortcutFor({ ...inChrome, key: "k" }), null);
   assert.equal(shortcutFor({ ...inChrome, key: "r" }), null);
   assert.equal(shortcutFor({ key: "Escape", editable: false, inChrome: true }), null);
-  assert.equal(shortcutFor({ key: "Escape", editable: false }), "close");
-  assert.equal(shortcutFor({ key: "Escape", editable: true, insideComments: true, inChrome: true }), "close");
+  assert.equal(shortcutFor({ key: "Escape", editable: false }), null);
   assert.equal(
     isChromeTarget({ tagName: "BUTTON", closest: (selector: string) => (selector.includes("button") ? {} : null) }),
     true,

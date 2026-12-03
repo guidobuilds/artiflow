@@ -100,8 +100,15 @@ test("the share dialog and the comment column query by artifact and invalidate a
   assert.match(share, /invalidateShareList\(client, artifactId\)/);
   assert.match(share, /invalidateLinkList\(client, artifactId\)/);
   assert.doesNotMatch(share, /loadShares|loadLinks|setShares|setLinks/);
+  const column = source("../apps/dashboard/src/components/comments/use-artifact-comments.ts");
+  assert.match(
+    column,
+    /useQuery\(\{[\s\S]*commentsQuery\(artifactId, revisionId \?\? ""\)/,
+    "the comment column still reads the shared per-revision cache entry",
+  );
+  assert.match(column, /invalidateComments\(client, artifactId\)/);
+  assert.doesNotMatch(column, /listComments\(/);
   const comments = source("../apps/dashboard/src/components/comments/markdown-comments.tsx");
-  assert.match(comments, /useQuery\(commentsQuery\(artifactId, revisionId\)\)/);
-  assert.match(comments, /invalidateComments\(client, artifactId\)/);
-  assert.doesNotMatch(comments, /listComments\(/);
+  assert.match(comments, /useArtifactComments\(\{/, "the column takes its data from the hook, not its own query");
+  assert.doesNotMatch(comments, /commentsQuery\(|invalidateComments\(/, "one cache entry, one invalidation site");
 });
