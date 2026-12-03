@@ -11,6 +11,7 @@ import {
 } from "@artiflow/domain/scene";
 
 import { manageRequest, type LocationTarget } from "../auth-client.ts";
+import type { CanvasAccess } from "./canvas-access.ts";
 
 export type SceneDraft = {
   artifactId: string;
@@ -44,10 +45,12 @@ const MIN_SCALE = 0.02;
 const MAX_SCALE = 12;
 
 const path = (id: string) => `/api/artifacts/${encodeURIComponent(id)}/scene`;
+const publishedPath = (id: string) => `/api/artifacts/${encodeURIComponent(id)}/published`;
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const named = (value: unknown): value is string => typeof value === "string" && value !== "";
 const whole = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+const positive = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value > 0;
 const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
 const rounded = (value: number): number => (Number.isFinite(value) ? Math.round(value) : 0);
 
@@ -92,7 +95,38 @@ export function parseSavedScene(body: unknown): SavedScene | null {
   };
 }
 
+export type PublishedScene = {
+  artifactId: string;
+  revisionId: string;
+  revisionNumber: number;
+  access: CanvasAccess;
+  scene: Scene;
+};
+
+const accessOf = (value: unknown): CanvasAccess | null =>
+  value === "edit" || value === "comment" || value === "view" ? value : null;
+
+export function parsePublishedScene(body: unknown): PublishedScene | null {
+  if (!record(body) || body.kind !== "canvas") return null;
+  if (!named(body.artifactId) || !named(body.revisionId)) return null;
+  if (!positive(body.revisionNumber)) return null;
+  const access = accessOf(body.access);
+  if (access === null) return null;
+  const checked = validateScene(body.scene);
+  if (!checked.ok) return null;
+  return {
+    artifactId: body.artifactId,
+    revisionId: body.revisionId,
+    revisionNumber: body.revisionNumber,
+    access,
+    scene: checked.value,
+  };
+}
+
 export const getScene = (id: string) => manageRequest<SceneDraft>(path(id), "GET", parseSceneDraft);
+
+export const getPublishedScene = (id: string) =>
+  manageRequest<PublishedScene>(publishedPath(id), "GET", parsePublishedScene);
 
 export const saveScene = (id: string, scene: Scene, expectedSeq: number, requestId?: string) =>
   manageRequest<SavedScene>(path(id), "PUT", parseSavedScene, {

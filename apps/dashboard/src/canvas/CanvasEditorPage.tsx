@@ -1,17 +1,53 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
-import { EditingCanvas } from "./canvas-editing.tsx";
+import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
+import { EditingCanvas } from "./canvas-editing.tsx";
+import { nextCanvasOpening, type CanvasOpening } from "./canvas-opening.ts";
+import { ReadingCanvas } from "./canvas-reading.tsx";
 import { retainedWriter } from "./canvas-retention.ts";
-import { getScene, type SceneDraft } from "./scene-api.ts";
+import { getPublishedScene, getScene, type PublishedScene, type SceneDraft } from "./scene-api.ts";
 import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
 
 export { ReadingCanvas } from "./canvas-reading.tsx";
 
 export default function CanvasEditorPage({ artifactId }: { artifactId: string }) {
+  return <OpenedCanvas key={artifactId} artifactId={artifactId} />;
+}
+
+const decidedOpening = (opening: CanvasOpening | null): boolean =>
+  opening !== null && (opening.kind === "edit" || opening.kind === "read");
+
+function OpenedCanvas({ artifactId }: { artifactId: string }) {
+  const decided = useRef<CanvasOpening | null>(null);
+  const editorDecided = decided.current?.kind === "edit";
+  const published = useQuery({
+    queryKey: queryKeys.artifact.published(artifactId),
+    queryFn: () => getPublishedScene(artifactId),
+    refetchOnReconnect: !editorDecided,
+    refetchOnWindowFocus: !editorDecided,
+  });
+  const retryPublished = useCallback(() => {
+    void published.refetch();
+  }, [published]);
+  const opening = published.data === undefined ? decided.current : nextCanvasOpening(decided.current, published.data);
+  if (decidedOpening(opening)) decided.current = opening;
+  if (opening === null) return <CanvasNotice text="Loading canvas…" busy />;
+  if (opening.kind === "edit") return <DraftCanvas key={artifactId} artifactId={artifactId} />;
+  if (opening.kind === "read")
+    return (
+      <PublishedCanvas key={artifactId} artifactId={artifactId} published={opening.published} access={opening.access} />
+    );
+  if (opening.kind === "missing") return <CanvasNotice text="This canvas does not exist or is not shared with you." />;
+  if (opening.kind === "wrong_kind")
+    return <CanvasNotice text="This artifact is not a canvas, so it has no canvas editor." />;
+  return <CanvasNotice text="Could not load this canvas." retry={retryPublished} />;
+}
+
+function DraftCanvas({ artifactId }: { artifactId: string }) {
   const scene = useQuery({
     queryKey: queryKeys.artifact.scene(artifactId),
     queryFn: () => getScene(artifactId),
@@ -30,6 +66,15 @@ export default function CanvasEditorPage({ artifactId }: { artifactId: string })
   const retryRemote = useCallback(() => {
     void scene.refetch();
   }, [scene]);
+  if (opened !== null) {
+    return (
+      <TooltipProvider>
+        <div className="min-w-0 flex-1">
+          <EditingCanvas key={artifactId} access="edit" initial={opened} answer={answer} retryRemote={retryRemote} />
+        </div>
+      </TooltipProvider>
+    );
+  }
   const failed = scene.data !== undefined && !scene.data.ok ? scene.data : null;
   const error =
     failed === null
@@ -40,24 +85,57 @@ export default function CanvasEditorPage({ artifactId }: { artifactId: string })
           ? "Read-only: this canvas is not available for editing."
           : "Could not load this canvas.";
   return (
+    <CanvasNotice
+      text={error || "Loading canvas…"}
+      busy={failed === null}
+      {...(error === "" ? {} : { retry: retryRemote })}
+    />
+  );
+}
+
+function PublishedCanvas({
+  artifactId,
+  published,
+  access,
+}: {
+  artifactId: string;
+  published: PublishedScene;
+  access: "comment" | "view";
+}) {
+  const detail = useQuery({
+    queryKey: queryKeys.artifact.detail(artifactId),
+    queryFn: () => getArtifactDetail(artifactId),
+  });
+  const documentTitle = (detail.data?.ok ? detail.data.value.title : null) ?? "Untitled design";
+  const capabilities = detail.data?.ok === true ? (detail.data.value.capabilities ?? null) : null;
+  return (
+    <ReadingCanvas
+      artifactId={artifactId}
+      scene={published.scene}
+      documentTitle={documentTitle}
+      revisionNumber={published.revisionNumber}
+      revisionId={published.revisionId}
+      capabilities={capabilities}
+      access={access}
+    />
+  );
+}
+
+function CanvasNotice({ text, busy = false, retry }: { text: string; busy?: boolean; retry?: () => void }) {
+  return (
     <TooltipProvider>
       <div className="min-w-0 flex-1">
-        {opened !== null ? (
-          <EditingCanvas key={artifactId} access="edit" initial={opened} answer={answer} retryRemote={retryRemote} />
-        ) : (
-          <section className="p-7" aria-busy={failed === null}>
-            <TextLink href="/library">Back to library</TextLink>
-            <p role={error ? "alert" : "status"} className="mt-6">
-              {error || "Loading canvas…"}
-            </p>
-            {error ? (
-              <button type="button" className="canvas-topbar-share" onClick={retryRemote}>
-                Retry
-              </button>
-            ) : null}
-            {error ? <TextLink href={`/artifact/${encodeURIComponent(artifactId)}`}>Open viewer</TextLink> : null}
-          </section>
-        )}
+        <section className="p-7" aria-busy={busy}>
+          <TextLink href="/library">Back to library</TextLink>
+          <p role={busy ? "status" : "alert"} className="mt-6">
+            {text}
+          </p>
+          {retry === undefined ? null : (
+            <button type="button" className="canvas-topbar-share" onClick={retry}>
+              Retry
+            </button>
+          )}
+        </section>
       </div>
     </TooltipProvider>
   );

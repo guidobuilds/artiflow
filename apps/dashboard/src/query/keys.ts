@@ -43,6 +43,7 @@ export const queryKeys = {
     documentView: (artifactId: string, tabId: string) => [...artifact, artifactId, "document-view", tabId] as const,
     revisions: (artifactId: string) => [...artifact, artifactId, "revisions"] as const,
     scene: (artifactId: string) => [...artifact, artifactId, "scene"] as const,
+    published: (artifactId: string) => [...artifact, artifactId, "published"] as const,
     detail: (artifactId: string) => [...artifact, artifactId, "detail"] as const,
   },
   library: {

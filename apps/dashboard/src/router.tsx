@@ -35,7 +35,8 @@ import {
   type AdminUsersSearchParams,
   type LibrarySearchParams,
 } from "./route-search.ts";
-import { getScene } from "./canvas/scene-api.ts";
+import { canvasOpeningOf } from "./canvas/canvas-opening.ts";
+import { getPublishedScene, getScene } from "./canvas/scene-api.ts";
 
 const ARTIFACT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
@@ -149,6 +150,11 @@ async function prefetchScene({
   context: { queryClient: QueryClient };
   params: { artifactId: string };
 }) {
+  const published = await context.queryClient.fetchQuery({
+    queryKey: queryKeys.artifact.published(params.artifactId),
+    queryFn: () => getPublishedScene(params.artifactId),
+  });
+  if (canvasOpeningOf(published).kind !== "edit") return;
   await context.queryClient.prefetchQuery({
     queryKey: queryKeys.artifact.scene(params.artifactId),
     queryFn: () => getScene(params.artifactId),

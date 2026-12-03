@@ -192,3 +192,61 @@ test("R9 the reader still dismisses layers and still browses pages and artboards
   assert.doesNotMatch(toggle, /editScene|commitEdit|session/, "entering Interact only moves the view");
   assert.match(toggle, /setInteraction\(\(current\) => interactionToggle\(current,/);
 });
+
+test("R10 the page picks its container from the published answer, and the route asks for it first", () => {
+  const page = read("CanvasEditorPage.tsx");
+  const router = readFileSync(new URL("../apps/dashboard/src/router.tsx", import.meta.url), "utf8");
+  assert.match(
+    page,
+    /nextCanvasOpening\(decided\.current, published\.data\)/,
+    "the mode is decided by the pure opening table, never by an inline rule",
+  );
+  assert.match(
+    page,
+    /const published = useQuery\(\{[\s\S]*?refetchOnWindowFocus: !editorDecided,/,
+    "an editor stops paying for the published read once its mode is settled",
+  );
+  assert.match(
+    page,
+    /refetchOnReconnect: !editorDecided,/,
+    "nor for a reconnect refetch of a query it no longer reads",
+  );
+  const draftQuery = page.slice(page.indexOf("function DraftCanvas"), page.indexOf("const retryRemote"));
+  assert.match(draftQuery, /refetchOnWindowFocus: true,[\s\S]*?\}\);/, "the draft keeps refetching on focus");
+  assert.match(draftQuery, /refetchOnReconnect: true,/, "and on reconnect, which is how it recovers");
+  assert.match(
+    read("canvas-opening.ts"),
+    /if \(previous\.kind === "edit"\) return previous;/,
+    "a decided editor never turns back into an error or a reader",
+  );
+  const opening = read("canvas-opening.ts");
+  assert.match(opening, /return answer\.value\.access === "edit"\s*\? \{ kind: "edit" \}/, "edit opens the draft");
+  assert.match(opening, /\{ kind: "read", access: answer\.value\.access, published: answer\.value \}/);
+  const chosen = page.slice(page.indexOf("const opening ="), page.indexOf("function DraftCanvas"));
+  assert.match(chosen, /opening\.kind === "edit"\) return <DraftCanvas/, "edit renders the draft container");
+  assert.match(chosen, /opening\.kind === "read"[\s\S]*<PublishedCanvas/, "read renders the published container");
+  const publishedPanel = page.slice(page.indexOf("function PublishedCanvas"), page.indexOf("function CanvasNotice"));
+  assert.match(publishedPanel, /<ReadingCanvas/, "read mode renders ReadingCanvas");
+  assert.doesNotMatch(publishedPanel, /<EditingCanvas/, "read mode never renders the editor");
+  const draftPanel = page.slice(page.indexOf("function DraftCanvas"), page.indexOf("function PublishedCanvas"));
+  assert.match(draftPanel, /<EditingCanvas/, "edit mode renders EditingCanvas");
+  assert.doesNotMatch(draftPanel, /<ReadingCanvas/, "edit mode never renders the reader");
+  assert.doesNotMatch(page, /Open viewer/, "a reader is no longer bounced to the old viewer");
+  assert.doesNotMatch(page, /artifact\/\$\{encodeURIComponent\(artifactId\)\}/);
+  assert.match(
+    router,
+    /queryKey: queryKeys\.artifact\.published\(params\.artifactId\),\s*queryFn: \(\) => getPublishedScene\(params\.artifactId\)/,
+    "the canvas route prefetches the published read",
+  );
+  const loader = router.slice(router.indexOf("async function prefetchScene"), router.indexOf("const rootRoute"));
+  assert.match(loader, /canvasOpeningOf\(published\)\.kind !== "edit"/, "only an editor also prefetches the draft");
+  assert.ok(
+    loader.indexOf("published(params.artifactId)") < loader.indexOf("scene(params.artifactId)"),
+    "the published read comes before the draft so a reader never asks for a draft it cannot read",
+  );
+  assert.match(
+    page,
+    /queryKey: queryKeys\.artifact\.published\(artifactId\)/,
+    "the page reads the same key the loader filled, so it does not fetch twice",
+  );
+});
