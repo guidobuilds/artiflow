@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   anchorIsStale,
@@ -10,7 +9,6 @@ import {
   type SourceSpan,
 } from "@artiflow/domain/comment-anchors";
 import type { ManageResult } from "@/auth-client.ts";
-import { commentStatus, commentsQuery, invalidateComments } from "@/query/comments.ts";
 import { useSessionUser } from "@/query/session.ts";
 import { draftBlockedReason } from "@/comment-draft.ts";
 import {
@@ -18,16 +16,13 @@ import {
   deleteComment as deleteCommentRequest,
   resolveComment,
   type CommentEntry,
-  type CommentList,
   type CommentThread,
   textRangeAnchorOf,
 } from "@/comments-api.ts";
-import { CONFLICT_MESSAGE } from "@/viewer-thread-sync.ts";
-import CommentThreadMargin, {
-  type CommentDraft,
-  type CommentThread as MarginThread,
-  type ThreadReply,
-} from "./comment-thread-margin.tsx";
+import { commentErrorMessage } from "./comment-errors.ts";
+import type { CommentDraft, CommentThread as MarginThread, ThreadReply } from "./comment-types.ts";
+import CommentThreadMargin from "./comment-thread-margin.tsx";
+import { useArtifactComments } from "./use-artifact-comments.ts";
 
 export type CommentSelection = { text: string; span: SourceSpan; serial: number; top: number };
 
@@ -45,7 +40,6 @@ export type MarkdownCommentsProps = {
   anchorTops: Record<string, number>;
   activeId: string | null;
   onActivate: (id: string | null) => void;
-  onData: (data: CommentList) => void;
   onFocusAnchor: (id: string) => void;
 };
 
@@ -58,17 +52,6 @@ type Draft = {
   body: string;
   anchorTop: number;
 };
-
-const message = (code: string): string =>
-  code === "forbidden"
-    ? "Read-only: the server refused this comment action."
-    : code === "anchor_mismatch" || code === "invalid_anchor" || code === "unsupported_anchor_kind"
-      ? "The source changed. Select the text again; your comment is kept here."
-      : code === "too_large"
-        ? "Use at most 4,000 characters in a comment and 2,000 in a quote."
-        : code === "revision_conflict" || code === "expected_revision_required"
-          ? CONFLICT_MESSAGE
-          : "Could not confirm this comment action. Refresh comments to check before retrying.";
 
 const threadAuthor = (entry: CommentEntry) => entry.author;
 
@@ -110,31 +93,30 @@ export default function MarkdownComments({
   anchorTops,
   activeId,
   onActivate,
-  onData,
   onFocusAnchor,
 }: MarkdownCommentsProps) {
-  const client = useQueryClient();
-  const comments = useQuery(commentsQuery(artifactId, revisionId));
-  const result = comments.data;
-  const data = result?.ok ? result.value : null;
-  const status = commentStatus(result);
+  const {
+    list,
+    status,
+    canComment,
+    refetch: refresh,
+  } = useArtifactComments({
+    artifactId,
+    revisionId,
+    commentLocked: readOnly,
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const authorImage = useSessionUser()?.image ?? null;
   const nextDraft = useRef(0);
-  const dataCallback = useRef(onData);
-  dataCallback.current = onData;
   const announcedSelection = useRef<number | null>(null);
   const activateCallback = useRef(onActivate);
   activateCallback.current = onActivate;
-  const refresh = useCallback(() => invalidateComments(client, artifactId), [artifactId, client]);
   useEffect(() => {
-    if (result === undefined) return;
-    if (result.ok) setError("");
-    dataCallback.current(result.ok ? result.value : { canComment: false, comments: [] });
-  }, [result]);
-  const canComment = data?.canComment === true && !readOnly;
+    if (status === "loading" || status === "error") return;
+    setError("");
+  }, [status, list]);
   const begin = useCallback(
     (text: string, span: SourceSpan, anchorTop: number) => {
       const mapped = mapRenderedSelection(source, text, span);
@@ -160,8 +142,8 @@ export default function MarkdownComments({
     }
   }, [selection, canComment, begin]);
   useEffect(() => {
-    if (readOnly || data?.canComment === false) setDraft(null);
-  }, [readOnly, data?.canComment]);
+    if (readOnly || list.canComment === false) setDraft(null);
+  }, [readOnly, list.canComment]);
   const outdatedDraft = draft !== null && draft.source !== source;
   const quote = draft !== null && draft.anchor !== null ? renderedQuote(draft.quotedText) : null;
   const mutate = async (action: () => Promise<ManageResult<string>>, clearDraft = false) => {
@@ -172,12 +154,12 @@ export default function MarkdownComments({
       if (clearDraft) setDraft(null);
       await refresh();
     } else {
-      setError(message(result.code));
+      setError(commentErrorMessage(result.code));
       await refresh();
     }
     setBusy(false);
   };
-  const threads = (data?.comments ?? []).map((thread) => toMarginThread(thread, source, "Text changed"));
+  const threads = list.comments.map((thread) => toMarginThread(thread, source, "Text changed"));
   const blockedReason = draftBlockedReason(draft);
   const draftModel: CommentDraft | null =
     draft === null

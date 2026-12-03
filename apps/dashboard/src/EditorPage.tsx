@@ -60,6 +60,7 @@ import { suggestionWidget } from "./components/editor/suggestion-widget.ts";
 import { documentView, type DocumentViewBlock } from "./suggestions-api.ts";
 import DocumentSuggestions, { SuggestionToggle } from "./components/editor/document-suggestions.tsx";
 import MarkdownComments, { type CommentSelection } from "./components/comments/markdown-comments.tsx";
+import { useArtifactComments } from "./components/comments/use-artifact-comments.ts";
 import { revealCommentsForHash } from "./comment-thread-navigation.ts";
 import { browserCommentStorage, readCommentsVisible, writeCommentsVisible } from "./comment-visibility.ts";
 
@@ -273,6 +274,16 @@ function DocumentEditor({
   const historyLoading = historyQuery.isFetching;
   const [pendingVersion, setPendingVersion] = useState<number | null>(null);
   const freshness = useRef<EditorFreshness | null>(null);
+  const readOnly =
+    state.status === "readonly" ||
+    state.status === "conflict" ||
+    state.status === "restoring" ||
+    state.code === "reload_required";
+  const comments = useArtifactComments({
+    artifactId: initial.artifactId,
+    revisionId: state.revisionId,
+    commentLocked: readOnly,
+  });
   const commentStorage = useRef(browserCommentStorage());
   const [commentsVisible, setCommentsVisible] = useState(() =>
     revealCommentsForHash(readCommentsVisible(commentStorage.current), window.location.hash),
@@ -281,9 +292,8 @@ function DocumentEditor({
   const [activeThread, setActiveThread] = useState<string | null>(null);
   const [anchorTops, setAnchorTops] = useState<Record<string, number>>({});
   const canvasRef = useRef<HTMLDivElement>(null);
-  const [comments, setComments] = useState<CommentList>({ canComment: false, comments: [] });
-  const markers = useRef<{ source: string; data: CommentList }>({ source: initial.text, data: comments });
-  markers.current = { source: state.text, data: comments };
+  const markers = useRef<{ source: string; data: CommentList }>({ source: initial.text, data: comments.list });
+  markers.current = { source: state.text, data: comments.list };
   const dismissed = useRef(false);
   const [commentSelection, setCommentSelection] = useState<CommentSelection | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -300,7 +310,7 @@ function DocumentEditor({
   const live = useRef({ visible: commentsVisible, showResolved, active: activeThread });
   live.current = { visible: commentsVisible, showResolved, active: activeThread };
   const resolvedIds = useRef(new Set<string>());
-  resolvedIds.current = new Set(comments.comments.filter((thread) => thread.resolvedAt !== null).map((t) => t.id));
+  resolvedIds.current = new Set(comments.list.comments.filter((thread) => thread.resolvedAt !== null).map((t) => t.id));
   const markerRanges = (editorState: EditorState) => {
     const runs: { text: string; from: number }[] = [];
     editorState.doc.descendants((node, from) => {
@@ -490,11 +500,6 @@ function DocumentEditor({
     } catch {}
   };
   const busy = state.status === "saving" || state.status === "restoring";
-  const readOnly =
-    state.status === "readonly" ||
-    state.status === "conflict" ||
-    state.status === "restoring" ||
-    state.code === "reload_required";
   useEffect(() => {
     editor?.setEditable(!readOnly, false);
   }, [editor, readOnly]);
@@ -642,7 +647,7 @@ function DocumentEditor({
   }, [editor]);
   useEffect(() => {
     measureAnchors();
-  }, [measureAnchors, comments, state.text, commentsVisible, showResolved]);
+  }, [measureAnchors, comments.list, state.text, commentsVisible, showResolved]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1019,7 +1024,6 @@ function DocumentEditor({
               anchorTops={anchorTops}
               activeId={activeThread}
               onActivate={setActiveThread}
-              onData={setComments}
               onFocusAnchor={markAnchor}
             />
           </div>

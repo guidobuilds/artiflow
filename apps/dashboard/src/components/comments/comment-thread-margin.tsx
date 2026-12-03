@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 
 import { UserAvatar } from "@/components/ui/avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Icon, IconAction } from "@/components/ui/icon.tsx";
+import { Icon } from "@/components/ui/icon.tsx";
 import {
   layoutCommentThreads,
   marginHeight,
@@ -33,45 +33,16 @@ import {
 } from "@/comment-thread-navigation.ts";
 import {
   browserCommentStorage,
-  nextResolvedState,
   openThreadCount,
   readCommentsVisible,
   visibleThreads,
   writeCommentsVisible,
 } from "@/comment-visibility.ts";
+import { CommentComposer } from "./comment-composer.tsx";
+import { CommentThreadCard, authorName } from "./comment-thread-card.tsx";
+import type { CommentDraft, CommentThread, CommentThreadsStatus, ThreadReply } from "./comment-types.ts";
 
-export type CommentAuthor = { id: string; name: string; image: string | null };
-
-export type ThreadReply = {
-  id: string;
-  author: CommentAuthor;
-  body: string;
-  createdAt: string;
-  canDelete: boolean;
-};
-
-export type CommentThread = {
-  id: string;
-  author: CommentAuthor;
-  quotedText: string;
-  body: string;
-  createdAt: string;
-  resolvedAt: string | null;
-  canDelete: boolean;
-  replies: ThreadReply[];
-  stale?: boolean;
-  staleLabel?: string;
-};
-
-export type CommentThreadsStatus = "loading" | "ready" | "empty" | "error";
-
-export type CommentDraft = {
-  quotedText: string;
-  body: string;
-  busy?: boolean;
-  error?: string | null;
-  authorImage?: string | null;
-};
+export type { CommentAuthor, CommentDraft, CommentThread, CommentThreadsStatus, ThreadReply } from "./comment-types.ts";
 
 export type CommentThreadMarginProps = {
   threads: CommentThread[];
@@ -124,22 +95,6 @@ export function commentsVisibilityChrome(visible: boolean, floatingHost: boolean
 type Reader = { getItem(key: string): string | null };
 type Writer = { setItem(key: string, value: string): void };
 export type CommentStorage = Reader & Writer;
-
-const when = (iso: string): string => {
-  const parsed = Date.parse(iso);
-  return Number.isFinite(parsed) ? new Date(parsed).toLocaleString() : "";
-};
-
-function Author({ author }: { author: CommentAuthor }) {
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <UserAvatar aria-hidden="true" image={author.image} />
-      <span className="min-w-0 truncate text-[13px] font-medium">{author.name || author.id}</span>
-    </span>
-  );
-}
-
-const authorName = (author: CommentAuthor): string => author.name || author.id;
 
 function ThreadPill({
   thread,
@@ -198,208 +153,6 @@ function ThreadPill({
         </span>
       ) : null}
     </button>
-  );
-}
-
-function ThreadPanel({
-  thread,
-  index,
-  total,
-  canComment,
-  onPrevious,
-  onNext,
-  onClose,
-  onResolve,
-  onReply,
-  onDelete,
-  sheet = false,
-}: {
-  thread: CommentThread;
-  index: number;
-  total: number;
-  canComment: boolean;
-  sheet?: boolean;
-  onPrevious: () => void;
-  onNext: () => void;
-  onClose: () => void;
-  onResolve?: (thread: CommentThread, resolved: boolean) => void;
-  onReply?: (thread: CommentThread, body: string) => void;
-  onDelete?: (thread: CommentThread, reply?: ThreadReply) => void;
-}) {
-  const [reply, setReply] = useState("");
-  const replyId = useId();
-  const stale = thread.stale === true;
-  const resolved = thread.resolvedAt !== null;
-  return (
-    <div
-      className={sheet ? "comment-thread-dock comment-thread-dock-sheet" : "comment-thread-dock"}
-      role="region"
-      aria-label={`Thread ${index + 1} of ${total}`}
-    >
-      <header className="comment-thread-dock-head">
-        <h3 className="comment-thread-dock-title">
-          Thread {index + 1} of {total}
-        </h3>
-        <span className="flex items-center gap-1">
-          <IconAction icon="left" label="Previous thread" disabled={index === 0} onClick={onPrevious} />
-          <IconAction icon="right" label="Next thread" disabled={index === total - 1} onClick={onNext} />
-          <IconAction icon="x" label="Close thread" onClick={onClose} />
-        </span>
-      </header>
-      <div key={`${thread.id}-body`} className="comment-thread-dock-body">
-        <div className="comment-thread-dock-meta">
-          <Author author={thread.author} />
-          <time dateTime={thread.createdAt} className="text-[11px] text-fg-subtle">
-            {when(thread.createdAt)}
-          </time>
-        </div>
-        <blockquote className="comment-thread-quote">{thread.quotedText}</blockquote>
-        {stale ? <p className="comment-thread-flag">{thread.staleLabel ?? "Text changed"}</p> : null}
-        {resolved ? <p className="comment-thread-flag">Resolved</p> : null}
-        <p className="comment-thread-body">{thread.body}</p>
-        <ol className="comment-thread-replies">
-          {thread.replies.map((entry) => (
-            <li key={entry.id} className="comment-thread-reply">
-              <Author author={entry.author} />
-              <p className="comment-thread-body">{entry.body}</p>
-              {entry.canDelete && onDelete ? (
-                <IconAction
-                  icon="trash"
-                  label={`Delete reply by ${authorName(entry.author)}`}
-                  onClick={() => onDelete(thread, entry)}
-                />
-              ) : null}
-            </li>
-          ))}
-        </ol>
-      </div>
-      <footer key={`${thread.id}-footer`} className="comment-thread-dock-foot">
-        {canComment && onReply && !resolved ? (
-          <form
-            className="comment-thread-reply-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!reply.trim()) return;
-              onReply(thread, reply);
-              setReply("");
-            }}
-          >
-            <label className="sr-only" htmlFor={`${replyId}-reply`}>
-              Reply to {authorName(thread.author)}
-            </label>
-            <input
-              id={`${replyId}-reply`}
-              data-reply-input=""
-              value={reply}
-              data-comment-input={reply.trim() === "" ? "empty" : "typed"}
-              onChange={(event) => setReply(event.target.value)}
-              placeholder="Reply…"
-              className="comment-thread-input"
-            />
-            <Button type="submit" size="sm" disabled={!reply.trim()}>
-              Reply
-            </Button>
-          </form>
-        ) : null}
-        <div className="comment-thread-actions">
-          {canComment && onResolve ? (
-            <Button size="sm" onClick={() => onResolve(thread, nextResolvedState(thread))}>
-              {nextResolvedState(thread) ? "Resolve" : "Reopen"}
-            </Button>
-          ) : null}
-          {canComment && thread.canDelete && onDelete ? (
-            <Button size="sm" variant="danger-ghost" onClick={() => onDelete(thread)}>
-              Delete
-            </Button>
-          ) : null}
-        </div>
-      </footer>
-    </div>
-  );
-}
-
-function DraftPanel({
-  draft,
-  republished = false,
-  onSubmit,
-  onCancel,
-  sheet = false,
-}: {
-  draft: CommentDraft;
-  republished?: boolean;
-  onSubmit?: (body: string) => void;
-  onCancel?: () => void;
-  sheet?: boolean;
-}) {
-  const [body, setBody] = useState(draft.body);
-  const inputId = useId();
-  const formRef = useRef<HTMLFormElement>(null);
-  const empty = body.trim() === "";
-  useEffect(() => {
-    if (!empty) return;
-    const dismiss = (event: PointerEvent) => {
-      if (event.target instanceof Node && formRef.current?.contains(event.target)) return;
-      onCancel?.();
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, [empty, onCancel]);
-  return (
-    <form
-      ref={formRef}
-      className={
-        sheet
-          ? "comment-thread-dock comment-thread-draft comment-thread-dock-sheet"
-          : "comment-thread-dock comment-thread-draft"
-      }
-      data-comment-draft={body.trim() === "" ? "empty" : "typed"}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (draft.busy || !body.trim()) return;
-        onSubmit?.(body);
-      }}
-    >
-      <header className="comment-thread-dock-head">
-        <h3 className="comment-thread-dock-title">New comment</h3>
-        <IconAction icon="x" label="Cancel comment" onClick={() => onCancel?.()} />
-      </header>
-      <div className="comment-thread-dock-body">
-        <blockquote className="comment-thread-quote">{draft.quotedText}</blockquote>
-        <label className="sr-only" htmlFor={inputId}>
-          New comment
-        </label>
-        <textarea
-          id={inputId}
-          value={body}
-          rows={3}
-          required
-          maxLength={4000}
-          onChange={(event) => setBody(event.target.value)}
-          className="comment-thread-input"
-          placeholder="Write a comment…"
-        />
-        {republished ? (
-          <p role="status" className="comment-thread-flag">
-            This artifact was republished while your draft was open. The page reloads when you finish.
-          </p>
-        ) : null}
-        {draft.error ? (
-          <p role="alert" className="comment-thread-flag">
-            {draft.error}
-          </p>
-        ) : null}
-      </div>
-      <footer className="comment-thread-dock-foot">
-        <div className="comment-thread-actions">
-          <Button type="button" size="sm" variant="ghost" onClick={() => onCancel?.()}>
-            Cancel
-          </Button>
-          <Button type="submit" size="sm" disabled={draft.busy || !body.trim()}>
-            Comment
-          </Button>
-        </div>
-      </footer>
-    </form>
   );
 }
 
@@ -618,8 +371,8 @@ export default function CommentThreadMargin({
   const openCount = openThreadCount(threads);
   const compact = useCompactViewport();
   const rootRef = useRef<HTMLElement>(null);
-  const live = useRef({ dockOrder, activeId, onActivate, draft, onCancelDraft, visible, status, threads });
-  live.current = { dockOrder, activeId, onActivate, draft, onCancelDraft, visible, status, threads };
+  const live = useRef({ dockOrder, activeId, onActivate, draft, visible, status, threads });
+  live.current = { dockOrder, activeId, onActivate, draft, visible, status, threads };
   const pendingLink = useRef(typeof window !== "undefined" && parseThreadHash(window.location.hash) !== null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -636,19 +389,8 @@ export default function CommentThreadMargin({
         composing: event.isComposing,
         inChrome: isChromeTarget(target),
         editable: isEditableTarget(target),
-        insideComments: target instanceof Node && rootRef.current?.contains(target) === true,
       });
       if (action === null) return;
-      if (action === "close") {
-        if (current.draft !== null && current.draft !== undefined) {
-          event.preventDefault();
-          current.onCancelDraft?.();
-        } else if (current.activeId !== null) {
-          event.preventDefault();
-          current.onActivate(null);
-        }
-        return;
-      }
       if (current.draft !== null && current.draft !== undefined) return;
       if (action === "reply") {
         const input = rootRef.current?.querySelector<HTMLInputElement>("[data-reply-input]");
@@ -794,7 +536,7 @@ export default function CommentThreadMargin({
               <div className="comment-thread-dock-rail">
                 {draft !== null && draft !== undefined ? (
                   <DockSlot top={draftTop + layerOffset}>
-                    <DraftPanel
+                    <CommentComposer
                       draft={draft}
                       republished={republished}
                       onSubmit={onSubmitDraft}
@@ -803,7 +545,7 @@ export default function CommentThreadMargin({
                   </DockSlot>
                 ) : activeThread !== null ? (
                   <DockSlot top={(placementOf(placements, activeThread.id)?.top ?? 0) + layerOffset}>
-                    <ThreadPanel
+                    <CommentThreadCard
                       key={activeThread.id}
                       thread={activeThread}
                       index={dockIndex}
@@ -840,7 +582,7 @@ export default function CommentThreadMargin({
       {sheetOpen ? (
         <MobileSheet onBackdrop={() => (draft !== null ? onCancelDraft?.() : onActivate(null))}>
           {draft !== null && draft !== undefined ? (
-            <DraftPanel
+            <CommentComposer
               sheet
               republished={republished}
               draft={draft}
@@ -848,7 +590,7 @@ export default function CommentThreadMargin({
               onCancel={onCancelDraft}
             />
           ) : activeThread !== null ? (
-            <ThreadPanel
+            <CommentThreadCard
               sheet
               key={activeThread.id}
               thread={activeThread}

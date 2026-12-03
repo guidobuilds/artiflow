@@ -6,6 +6,16 @@ const component = readFileSync(
   new URL("../apps/dashboard/src/components/comments/comment-thread-margin.tsx", import.meta.url),
   "utf8",
 );
+const card = readFileSync(
+  new URL("../apps/dashboard/src/components/comments/comment-thread-card.tsx", import.meta.url),
+  "utf8",
+);
+const composer = readFileSync(
+  new URL("../apps/dashboard/src/components/comments/comment-composer.tsx", import.meta.url),
+  "utf8",
+);
+const surfaces = `${card}\n${composer}`;
+const navigation = readFileSync(new URL("../apps/dashboard/src/comment-thread-navigation.ts", import.meta.url), "utf8");
 const styles = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
 const layout = readFileSync(new URL("../apps/dashboard/src/comment-thread-layout.ts", import.meta.url), "utf8");
 
@@ -76,22 +86,26 @@ test("every pill state has a surface and the dock has header, body and footer", 
   );
   assert.match(component, /replies === 1 \? "reply" : "replies"/);
   assert.match(component, /<Icon name="check"/);
-  assert.match(component, /Thread \{index \+ 1\} of \{total\}/);
-  assert.match(component, /label="Previous thread" disabled=\{index === 0\}/);
-  assert.match(component, /label="Next thread" disabled=\{index === total - 1\}/);
-  assert.match(component, /label="Close thread" onClick=\{onClose\}/);
-  assert.match(component, /key=\{`\$\{thread\.id\}-body`\}/);
-  assert.match(component, /<footer key=\{`\$\{thread\.id\}-footer`\} className="comment-thread-dock-foot">/);
-  assert.match(component, /onResolve\(thread, nextResolvedState\(thread\)\)/);
-  assert.match(component, /\{nextResolvedState\(thread\) \? "Resolve" : "Reopen"\}/);
-  assert.match(component, />\s*Delete\s*<\/Button>/);
-  assert.match(component, /thread\.staleLabel \?\? "Text changed"/);
-  assert.match(component, /<p className="comment-thread-flag">Resolved<\/p>/);
-  assert.match(component, /label=\{`Delete reply by/);
+  assert.match(card, /Thread \{index \+ 1\} of \{total\}/);
+  assert.match(card, /label="Previous thread" disabled=\{index === 0\}/);
+  assert.match(card, /label="Next thread" disabled=\{index === total - 1\}/);
+  assert.match(card, /label="Close thread" onClick=\{onClose\}/);
+  assert.match(card, /key=\{`\$\{thread\.id\}-body`\}/);
+  assert.match(card, /<footer key=\{`\$\{thread\.id\}-footer`\} className="comment-thread-dock-foot">/);
+  assert.match(card, /onResolve\(thread, nextResolvedState\(thread\)\)/);
+  assert.match(card, /\{nextResolvedState\(thread\) \? "Resolve" : "Reopen"\}/);
+  assert.match(card, />\s*Delete\s*<\/Button>/);
+  assert.match(card, /thread\.staleLabel \?\? "Text changed"/);
+  assert.match(card, /<p className="comment-thread-flag">Resolved<\/p>/);
+  assert.match(card, /label=\{`Delete reply by/);
   assert.match(component, /threadOrder\(shown, anchors\)/);
-  assert.match(component, /<DraftPanel/);
+  assert.match(component, /<CommentComposer/);
   assert.match(component, /comment-thread-pill comment-thread-pill-solo comment-thread-pill-draft/);
-  assert.equal(/Texto cambiado|Resuelto|Abrir|Cerrar/.test(component), false, "no Spanish labels remain");
+  assert.equal(
+    /Texto cambiado|Resuelto|Abrir|Cerrar/.test(component + card + composer),
+    false,
+    "no Spanish labels remain",
+  );
   assert.equal(/\.comment-thread-pill \{[^}]*overflow: hidden;/.test(styles), false, "pills never clip their content");
   assert.match(styles, /mark\.viewer-comment-mark-flash \{[^}]*animation: comment-flash/);
   assert.match(styles, /@media \(prefers-reduced-motion: reduce\) \{\s*\.comment-thread-pill \{\s*transition: none;/);
@@ -104,7 +118,7 @@ test("view states cover loading, empty, load errors, publish errors and hidden",
   assert.match(component, /Could not load comments\./);
   assert.match(component, />\s*Retry\s*<\/Button>/);
   assert.match(component, /role="alert"[\s\S]{0,120}publishError/);
-  assert.match(component, /draft\.error/);
+  assert.match(composer, /draft\.error/);
   assert.match(component, /comment-thread-margin-hidden/);
   assert.match(styles, /\.comment-thread-skeleton/);
 });
@@ -115,31 +129,47 @@ test("narrow screens hide the pills and open the dock content in a bottom sheet"
   assert.match(styles, /\.comment-thread-dock-sheet \.comment-thread-dock-foot \{[\s\S]*position: sticky;/);
   assert.match(styles, /\.comment-thread-dock-sheet button \{[\s\S]*min-height: 44px;/);
   assert.match(component.replace(/\s+/g, " "), /role="dialog" aria-modal="true"/);
-  assert.match(component, /<ThreadPanel\s+sheet/);
-  assert.match(component, /<DraftPanel\s+sheet/);
+  assert.match(component, /<CommentThreadCard\s+sheet/);
+  assert.match(component, /<CommentComposer\s+sheet/);
   assert.match(component, /Open threads/);
-  assert.match(component, /Previous thread/);
-  assert.match(component, /Next thread/);
-  assert.match(component, /Close thread/);
-  assert.match(component, /comment-thread-dock comment-thread-dock-sheet/);
-  assert.match(component, /Delete reply by/);
+  assert.match(surfaces, /Previous thread/);
+  assert.match(surfaces, /Next thread/);
+  assert.match(surfaces, /Close thread/);
+  assert.match(surfaces, /comment-thread-dock comment-thread-dock-sheet/);
+  assert.match(surfaces, /Delete reply by/);
 });
 
-test("the margin owns the J, K, R and Escape shortcuts and the deep link hash once", () => {
+test("the margin owns the J, K and R shortcuts and the deep link hash once", () => {
   assert.match(component, /shortcutFor\(/);
   assert.match(component, /stepThread\(/);
   assert.match(component, /\[data-reply-input\]/);
   assert.match(component, /addEventListener\("hashchange"/);
   assert.match(component, /replaceState\(/);
   assert.equal(component.match(/event\.key === "Escape"/g), null);
+  assert.equal(navigation.includes('"Escape"'), false, "Escape belongs to the shared dismiss stack, not the margin");
   assert.equal(component.match(/addEventListener\("keydown"/g)?.length, 1);
+});
+
+test("the dock surfaces close through the shared dismiss stack at panel level", () => {
+  for (const surface of [card, composer]) {
+    assert.match(surface, /useDismissLayer\(/);
+    assert.match(surface, /DISMISS_LEVEL\.panel/);
+    assert.match(surface, /from "@\/components\/ui\/dismiss-stack\.ts"/);
+  }
+  assert.match(component, /import \{ CommentComposer \} from "\.\/comment-composer\.tsx"/);
+  assert.match(component, /import \{ CommentThreadCard, authorName \} from "\.\/comment-thread-card\.tsx"/);
+  assert.match(
+    component.replace(/\s+/g, " "),
+    /export type \{ [^}]*ThreadReply[^}]*\} from "\.\/comment-types\.ts"/,
+    "the margin keeps re-exporting the thread types from their new home",
+  );
 });
 
 test("pills and the dock stay keyboard reachable with forty-four pixel targets", () => {
   assert.match(component, /<button\s+ref=\{pillRef\}\s+type="button"/);
   assert.match(component, /aria-expanded=\{active\}/);
   assert.match(component, /shortcutFor\(/);
-  assert.match(component, /className="sr-only"[^>]*\n?\s*(?:htmlFor|children)/);
+  for (const surface of [card, composer]) assert.match(surface, /className="sr-only"[^>]*\n?\s*(?:htmlFor|children)/);
   assert.match(styles, /\.comment-thread-pill:focus-visible \{[^}]*outline: 2px solid/);
   const pillHeight = Number(/\.comment-thread-pill \{[^}]*height: (\d+)px/.exec(styles)?.[1] ?? "0");
   const inset = Number(/\.comment-thread-pill::after \{[^}]*inset: -(\d+)px/.exec(styles)?.[1] ?? "0");
@@ -157,9 +187,9 @@ test("the component is not wired into a view yet", () => {
 });
 
 test("an empty draft is dismissed by a pointer press outside its form and a typed one is kept", () => {
-  assert.match(component, /formRef\.current\?\.contains\(event\.target\)/);
-  assert.match(component, /if \(!empty\) return;/);
-  assert.match(component, /document\.addEventListener\("pointerdown", dismiss\)/);
+  assert.match(composer, /formRef\.current\?\.contains\(event\.target\)/);
+  assert.match(composer, /if \(!empty\) return;/);
+  assert.match(composer, /document\.addEventListener\("pointerdown", dismiss\)/);
 });
 
 test("with history and comments both open, narrow screens stack them in one column", () => {

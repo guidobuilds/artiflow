@@ -1,4 +1,4 @@
-export type ShortcutAction = "next" | "previous" | "reply" | "close";
+export type ShortcutAction = "next" | "previous" | "reply";
 
 export type ShortcutInput = {
   key: string;
@@ -8,7 +8,6 @@ export type ShortcutInput = {
   shiftKey?: boolean;
   defaultPrevented?: boolean;
   editable: boolean;
-  insideComments?: boolean;
   composing?: boolean;
   inChrome?: boolean;
 };
@@ -23,11 +22,6 @@ export function shortcutFor(input: ShortcutInput): ShortcutAction | null {
   if (input.composing === true) return null;
   if (input.defaultPrevented === true) return null;
   if (input.altKey === true || input.ctrlKey === true || input.metaKey === true || input.shiftKey === true) return null;
-  if (input.key === "Escape") {
-    if (input.insideComments === true) return "close";
-    if (input.inChrome === true) return null;
-    return input.editable ? null : "close";
-  }
   if (input.inChrome === true) return null;
   if (input.editable) return null;
   return KEY_ACTIONS[input.key.toLowerCase()] ?? null;
