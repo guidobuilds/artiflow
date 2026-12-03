@@ -4,6 +4,7 @@ import type { InteriorMoveFailure, InteriorMoveRequest } from "@artiflow/domain/
 import type { InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 
 import { InteriorLayers } from "../interior-layers.ts";
+import type { CanvasControls } from "../canvas-access.ts";
 import {
   interiorInsertedSelectionOf,
   interiorMoveRefusalOf,
@@ -14,6 +15,7 @@ import {
 type LayerRow = { id: string; label: string };
 
 export function LayersPanel({
+  controls,
   layerRowList,
   looseRowList,
   layerRow,
@@ -27,6 +29,7 @@ export function LayersPanel({
   setInteriorMoveRefusal,
   setInteriorSelection,
 }: {
+  controls: CanvasControls;
   layerRowList: readonly LayerRow[];
   looseRowList: readonly LayerRow[];
   layerRow: (row: LayerRow) => ReactNode;
@@ -63,7 +66,7 @@ export function LayersPanel({
           key={interiorKey}
           snapshot={interiorSnapshot}
           selectedNodeId={interiorSelection === null ? null : interiorSelection.hit.id}
-          onMoveNode={requestInteriorMove}
+          onMoveNode={controls.layerReorder ? requestInteriorMove : undefined}
           onMoveRefusal={(failure: InteriorMoveFailure) => setInteriorMoveRefusal(interiorMoveRefusalOf(failure))}
           onSelectNode={(id) => {
             const selection = interiorInsertedSelectionOf({

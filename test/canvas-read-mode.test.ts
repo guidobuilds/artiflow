@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+
+import { navigationShortcutOf, type CanvasNavigationPress } from "../apps/dashboard/src/canvas/canvas-navigation.ts";
+
+const CANVAS_DIR = fileURLToPath(new URL("../apps/dashboard/src/canvas/", import.meta.url));
+const read = (name: string): string => readFileSync(join(CANVAS_DIR, name), "utf8");
+const reading = read("canvas-reading.tsx");
+const readingShortcuts = read("hooks/useCanvasNavigationShortcuts.ts");
+const readingKeys = read("canvas-navigation.ts");
+const editing = read("canvas-editing.tsx");
+
+const WRITING_HOOKS = [
+  "useSceneSession",
+  "useSceneHistory",
+  "useInteriorWrites",
+  "useInteriorEdits",
+  "useCanvasShortcuts",
+];
+const WRITING_MODULES = [
+  "scene-autosave",
+  "interior-write",
+  "artboard-source",
+  "scene-reconnect",
+  "scene-reconnect-coordinator",
+];
+const SCENE_WRITERS = [
+  "saveScene",
+  "moveFrame",
+  "moveNode",
+  "moveNodes",
+  "resizeNode",
+  "addNode",
+  "removeNode",
+  "reorderNodeTo",
+  "bringToFront",
+  "sendToBack",
+  "nudgeSelection",
+  "updateTextNode",
+  "addTextNode",
+  "addRectNode",
+  "setFrameLocked",
+  "assignFramePage",
+  "sendInteriorWrite",
+  "retryInteriorWrite",
+  "interiorHtmlPath",
+];
+
+type Press = {
+  key: string;
+  defaultPrevented?: boolean;
+  isComposing?: boolean;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  target?: EventTarget | null;
+};
+
+const key = (init: Press): CanvasNavigationPress => ({
+  defaultPrevented: false,
+  isComposing: false,
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+  shiftKey: false,
+  target: null,
+  ...init,
+});
+
+test("R1 a reader mounts no writing hook at all", () => {
+  for (const hook of WRITING_HOOKS) assert.doesNotMatch(reading, new RegExp(`\\b${hook}\\b`), `${hook} never loads`);
+  for (const module of WRITING_MODULES) {
+    assert.doesNotMatch(reading, new RegExp(`from "\\./${module}"`), `the reader never imports ${module}`);
+  }
+  for (const hook of WRITING_HOOKS)
+    assert.match(editing, new RegExp(`\\b${hook}\\b`), `${hook} still serves the editor`);
+});
+
+test("R2 every scene and interior writer stays out of the reader", () => {
+  for (const writer of SCENE_WRITERS) {
+    assert.doesNotMatch(reading, new RegExp(`\\b${writer}\\b`), `the reader never reaches ${writer}`);
+  }
+  assert.doesNotMatch(reading, /from "\.\/scene-api\.ts"/, "the reader never opens the module that owns the writers");
+});
+
+test("R3 the reader registers navigation shortcuts and nothing else", () => {
+  assert.match(readingShortcuts, /else stepFrame\(intent\.delta\);/);
+  assert.match(
+    readingKeys,
+    /event\.key === "ArrowRight" \|\| event\.key === "PageDown"/,
+    "the reader keys are arrows and page steps",
+  );
+  assert.match(readingShortcuts, /setUtility\(\(open\) => \(open === "shortcuts" \? null : "shortcuts"\)\)/);
+  for (const editing of ["editScene", "endTextEdit", "undo", "redo", "removeNode", "nudgeSelection", "duplicate"]) {
+    assert.doesNotMatch(readingShortcuts, new RegExp(`\\b${editing}\\(`), `a reader never calls ${editing}`);
+  }
+  assert.match(
+    reading,
+    /useCanvasNavigationShortcuts\(\{ stepFrame: navigation\.stepFrame, setUtility: canvas\.setUtility \}\)/,
+  );
+});
+
+test("R4 the reader shortcut map answers only navigation keys", () => {
+  assert.deepEqual(navigationShortcutOf(key({ key: "ArrowRight" })), { kind: "step", delta: 1 });
+  assert.deepEqual(navigationShortcutOf(key({ key: "ArrowLeft" })), { kind: "step", delta: -1 });
+  assert.deepEqual(navigationShortcutOf(key({ key: "PageDown" })), { kind: "step", delta: 1 });
+  assert.deepEqual(navigationShortcutOf(key({ key: "PageUp" })), { kind: "step", delta: -1 });
+  assert.deepEqual(navigationShortcutOf(key({ key: "?" })), { kind: "help" });
+  for (const pressed of ["Delete", "Backspace", "d", "z", "Z", "a", "Escape", "ArrowUp", "ArrowDown", "Enter"]) {
+    assert.equal(navigationShortcutOf(key({ key: pressed })), null, `${pressed} is not a navigation key`);
+  }
+  assert.equal(navigationShortcutOf(key({ key: "z", metaKey: true })), null, "undo stays in the editor");
+  assert.equal(
+    navigationShortcutOf(key({ key: "Z", metaKey: true, shiftKey: true })),
+    null,
+    "redo stays in the editor",
+  );
+  assert.equal(navigationShortcutOf(key({ key: "d", metaKey: true })), null, "duplicate stays in the editor");
+  assert.equal(navigationShortcutOf(key({ key: "Delete", metaKey: true })), null);
+  assert.equal(
+    navigationShortcutOf(key({ key: "ArrowRight", shiftKey: true })),
+    null,
+    "a shifted arrow is a selection",
+  );
+  assert.equal(navigationShortcutOf(key({ key: "ArrowRight", altKey: true })), null, "an alt arrow is not navigation");
+  assert.equal(navigationShortcutOf(key({ key: "z", isComposing: true })), null, "an IME keeps its own keys");
+  assert.equal(navigationShortcutOf(key({ key: "z", defaultPrevented: true })), null, "a handled key stays handled");
+});
+
+test("R5 the reader stage can pan, zoom and select but never commit", () => {
+  assert.match(reading, /readOnly: true,\n\s+allowEdits: false,/, "the stage knows the edits are unreachable");
+  assert.match(reading, /editScene: noScene,/);
+  assert.match(reading, /update: noScene,/);
+  assert.match(reading, /commitEdit: noScene,/);
+  const gestures = read("hooks/useStageGestures.ts");
+  assert.match(gestures, /if \(!allowEdits\) return;/, "the drag entry points stop before touching a target");
+  assert.match(
+    gestures,
+    /if \(!allowEdits\) return;\n\s+if \(readOnly \|\| event\.button !== 0 \|\| spaceHeld\.current\) return;/,
+  );
+});
+
+test("R6 one workspace serves both containers and no viewer duplicate exists", () => {
+  assert.match(reading, /<CanvasWorkspace\b/, "the reader renders the shared workspace");
+  assert.match(editing, /<CanvasWorkspace\b/, "the editor renders the same workspace");
+  const duplicates = readdirSync(join(CANVAS_DIR, "stage"))
+    .concat(readdirSync(join(CANVAS_DIR, "chrome")))
+    .concat(readdirSync(CANVAS_DIR))
+    .filter((entry) => /Viewer|ReadOnly/.test(entry));
+  assert.deepEqual(duplicates, [], "no component duplicates the shared screen for readers");
+});
+
+test("R7 the reader opens an interior session that no writer serves", () => {
+  assert.match(reading, /useInteriorSession\(\{[\s\S]*?writesSettled: true,[\s\S]*?\}\);/);
+  assert.doesNotMatch(reading, /onInteriorOp/, "nothing in the reader enqueues an interior write");
+  assert.doesNotMatch(reading, /\bedits=/, "the reader hands the workspace no interior edits");
+});
+
+test("R8 reading is a mode of the access table, not a second screen", () => {
+  assert.match(reading, /export function ReadingCanvas\(/);
+  assert.match(reading, /access = "view",/);
+  assert.match(reading, /access\?: Exclude<CanvasAccess, "edit">;/, "a reader container never opens in edit mode");
+  assert.match(reading, /const controls = canvasControlsOf\(\{ access, readOnly: true \}\);/);
+  assert.match(editing, /access="edit"|access: CanvasAccess;/, "the editor keeps its own access value");
+});
+
+test("R9 the reader still dismisses layers and still browses pages and artboards", () => {
+  const workspace = read("canvas-workspace.tsx");
+  for (const layer of ["textEdit", "interaction", "selection"]) {
+    assert.match(workspace, new RegExp(`DISMISS_LEVEL\\.${layer}`), `Escape still pops the ${layer} layer`);
+  }
+  assert.match(
+    workspace,
+    /useDismissLayer\(\s*interiorSelection !== null,/,
+    "the interior selection belongs to the same dismiss stack as the editor's",
+  );
+  const actions = read("hooks/useSceneActions.ts");
+  const showPage = actions.slice(
+    actions.indexOf("const showPage = (id: string) => {"),
+    actions.indexOf("const createPage"),
+  );
+  assert.doesNotMatch(showPage, /editScene|session/, "switching a page only moves the view");
+  assert.match(workspace, /onShow=\{showPage\}/, "a reader can still open another page");
+  const toggle = workspace.slice(
+    workspace.indexOf("const toggleInteraction"),
+    workspace.indexOf("const interiorLayersShown"),
+  );
+  assert.doesNotMatch(toggle, /editScene|commitEdit|session/, "entering Interact only moves the view");
+  assert.match(toggle, /setInteraction\(\(current\) => interactionToggle\(current,/);
+});

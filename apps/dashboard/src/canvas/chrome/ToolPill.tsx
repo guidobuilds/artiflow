@@ -1,6 +1,9 @@
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar.tsx";
 
+import type { CanvasControls } from "../canvas-access.ts";
+
 export function ToolPill({
+  controls,
   readOnly,
   hasFrame,
   selected,
@@ -9,6 +12,7 @@ export function ToolPill({
   sendSelectedToBack,
   removeSelected,
 }: {
+  controls: CanvasControls;
   readOnly: boolean;
   hasFrame: boolean;
   selected: readonly string[];
@@ -17,6 +21,7 @@ export function ToolPill({
   sendSelectedToBack: () => void;
   removeSelected: () => void;
 }) {
+  if (!controls.toolActions) return null;
   return (
     <Toolbar label="Edit" floating className="canvas-pill">
       <ToolbarButton

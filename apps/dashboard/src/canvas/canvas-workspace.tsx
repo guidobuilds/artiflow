@@ -1,0 +1,409 @@
+import { useCallback, useEffect, useMemo, type RefObject } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+
+import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
+import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
+
+import DeleteModal from "../DeleteModal.tsx";
+import ShareModal from "../ShareModal.tsx";
+import { invalidateLibrary } from "../query/library.ts";
+import { frameNodesOf, type Scene, type SceneFrame } from "@artiflow/domain/scene";
+import { interactionHeldOn, interactionToggle } from "./artboard-interaction.ts";
+import { designSystemSignatureOf } from "./artboard-preview.ts";
+import { interiorKeyOf } from "./interior-queue.ts";
+import { layerRows, locateNode } from "./scene-api.ts";
+import type { CanvasControls } from "./canvas-access.ts";
+import { DesignSystemPanel } from "./design-system-panel.tsx";
+import { LayersPanel } from "./chrome/LayersPanel.tsx";
+import { PagesPanel } from "./chrome/PagesPanel.tsx";
+import { ToolPill } from "./chrome/ToolPill.tsx";
+import { TopBar } from "./chrome/TopBar.tsx";
+import { UtilityDock } from "./chrome/UtilityDock.tsx";
+import { ZoomControl } from "./chrome/ZoomControl.tsx";
+import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
+import { CanvasStage } from "./stage/CanvasStage.tsx";
+import { InteractBanner } from "./stage/InteractBanner.tsx";
+import { useNodeRenderers } from "./stage/useNodeRenderers.tsx";
+import { canvasSceneViewOf, type CanvasView } from "./hooks/useCanvasView.ts";
+import type { InteriorEdits } from "./hooks/useInteriorEdits.ts";
+import type { InteriorSession } from "./hooks/useInteriorSession.ts";
+import type { StageGestures } from "./hooks/useStageGestures.ts";
+import type { useSceneActions } from "./hooks/useSceneActions.ts";
+import type { useSceneHistory } from "./hooks/useSceneHistory.ts";
+import type { useViewport } from "./hooks/useViewport.ts";
+import type { SceneAutosave, SceneSaveState } from "./scene-autosave.ts";
+
+type TopBarProps = Parameters<typeof TopBar>[0];
+
+const idleSaveState = (revisionId: string | null, scene: Scene): SceneSaveState => ({
+  revisionId: revisionId ?? "",
+  seq: 0,
+  headSeq: 0,
+  publishedSeq: 0,
+  scene,
+  status: "saved",
+  dirty: false,
+  publish: "published",
+  publishFailure: null,
+});
+
+type SceneActions = ReturnType<typeof useSceneActions>;
+
+type SceneHistory = ReturnType<typeof useSceneHistory>;
+
+type CanvasViewport = ReturnType<typeof useViewport>;
+
+export type CanvasWorkspaceEditing = {
+  readonly saveState: SceneSaveState;
+  readonly busy: boolean;
+  readonly interior: NonNullable<TopBarProps["interior"]>;
+  readonly remote: TopBarProps["remote"];
+  readonly reload: () => Promise<void>;
+  readonly retry: () => void;
+  readonly suppressedReload: (frame: SceneFrame) => boolean;
+};
+
+export type CanvasWorkspaceProps = {
+  readonly controls: CanvasControls;
+  readonly documentTitle: string;
+  readonly revisionNumber: number | null;
+  readonly canShare: boolean;
+  readonly canDelete: boolean;
+  readonly published: boolean;
+  readonly artifactId: string;
+  readonly revisionId: string | null;
+  readonly scene: Scene;
+  readonly stage: RefObject<HTMLDivElement | null>;
+  readonly viewport: CanvasViewport;
+  readonly view: CanvasView;
+  readonly navigation: SceneActions;
+  readonly interior: InteriorSession;
+  readonly edits?: InteriorEdits;
+  readonly gestures: StageGestures;
+  readonly editScene: (next: Scene) => void;
+  readonly session: RefObject<SceneAutosave | null>;
+  readonly update: (next: Scene) => void;
+  readonly trackTextEdit: SceneHistory["trackTextEdit"];
+  readonly endTextEdit: () => void;
+  readonly commitOverrides: SceneHistory["commitOverrides"];
+  readonly editing?: CanvasWorkspaceEditing;
+};
+
+export function CanvasWorkspace({
+  controls,
+  documentTitle,
+  revisionNumber,
+  canShare,
+  canDelete,
+  published,
+  artifactId,
+  revisionId,
+  scene,
+  stage,
+  viewport,
+  view,
+  navigation,
+  interior,
+  edits,
+  gestures,
+  editScene,
+  session,
+  update,
+  trackTextEdit,
+  endTextEdit,
+  commitOverrides,
+  editing,
+}: CanvasWorkspaceProps) {
+  const {
+    activePage,
+    activeFrame,
+    selected,
+    setSelected,
+    artboardSelected,
+    setArtboardSelected,
+    inspectorClosedFor,
+    setInspectorClosedFor,
+    marquee,
+    setMarquee,
+    interaction,
+    setInteraction,
+    guidesVisible,
+    setGuidesVisible,
+    utility,
+    setUtility,
+    panel,
+    setPanel,
+  } = view;
+  const {
+    showPage,
+    createPage,
+    renamePage,
+    movePage,
+    dropPage,
+    pageRemoveBlocked,
+    assignSelectionToPage,
+    toggleFrameLock,
+    chooseGuides,
+    toggle,
+    add,
+    removeSelected,
+    bringSelectedToFront,
+    sendSelectedToBack,
+    showFrame,
+  } = navigation;
+  const {
+    viewport: viewportBox,
+    fitted,
+    setFitted,
+    layout,
+    hasSurface,
+    scale,
+    view: stageView,
+    placementOf,
+    zoomAt,
+  } = viewport;
+  const { pages, page, frames, frame, visibleNotes } = canvasSceneViewOf(scene, activePage, activeFrame);
+  const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
+  const selectedNode = selected.length === 1 ? (locateNode(scene, selected[0] ?? "")?.node ?? null) : null;
+  const isSelected = (id: string) => selected.includes(id);
+  const artboardView = { frameId: frame?.id ?? null, pageId: page?.id ?? null };
+  const interactiveArtboard =
+    interaction === null ? null : (frames.find((entry) => entry.id === interaction.frameId) ?? null);
+  useEffect(() => {
+    setInteraction((current) => interactionHeldOn(current, artboardView));
+  }, [artboardView.frameId, artboardView.pageId]);
+  const interiorKey = interiorKeyOf(frame);
+  const { layerRow, nodeMarkup } = useNodeRenderers({
+    scene,
+    isSelected,
+    toggle,
+    setSelected,
+    selectedNode,
+    gestures,
+    controls,
+  });
+  const zoomLevel = Math.round(scale * 100);
+  const layerRowList = frame === null ? [] : layerRows({ nodes: frameNodesOf(frame) });
+  const looseRowList = layerRows({ nodes: visibleNotes });
+  const pageHome = pages[0]?.id;
+  const pageItemCount = (id: string): number =>
+    scene.frames.filter((entry) => (entry.page ?? pageHome) === id).length +
+    (scene.nodes ?? []).filter((entry) => (entry.page ?? pageHome) === id).length;
+  const viewerHref = `/artifact/${encodeURIComponent(artifactId)}`;
+  const { interiorSelectedBox = null, interiorAppearanceNode = null } = edits ?? {};
+  const { interiorSelection, clearInteriorSelection } = interior;
+  const inspectorTarget =
+    selectedNode?.type === "text"
+      ? `text:${selectedNode.id}`
+      : interiorSelectedBox !== null && interiorAppearanceNode !== null
+        ? `element:${interiorSelectedBox.frameId}:${interiorSelectedBox.hit.id}`
+        : interior.artboardFrame !== null && artboardSelected === interior.artboardFrame.id
+          ? `artboard:${interior.artboardFrame.id}`
+          : null;
+  if (inspectorClosedFor !== null && inspectorTarget !== inspectorClosedFor) setInspectorClosedFor(null);
+  const inspectorShown = inspectorTarget !== null && inspectorTarget !== inspectorClosedFor;
+  const closeInspector = () => setInspectorClosedFor(inspectorTarget);
+  const toggleInteraction = (frameId: string) => {
+    if (interaction !== null && interaction.frameId === frameId) {
+      setInteraction(null);
+      return;
+    }
+    showFrame(frameId);
+    setInteraction((current) => interactionToggle(current, { frameId, pageId: artboardView.pageId }));
+  };
+  const interiorLayersShown = interiorKey !== null && interior.interiorSnapshot !== null;
+  const { marqueeStart, marqueeDragged } = gestures;
+  const clearSelection = useCallback(() => {
+    endTextEdit();
+    marqueeStart.current = null;
+    marqueeDragged.current = false;
+    setMarquee(null);
+    setSelected([]);
+    setArtboardSelected(null);
+  }, [endTextEdit]);
+  useDismissLayer(interior.interiorText !== null, interior.stopInteriorText, DISMISS_LEVEL.textEdit);
+  useDismissLayer(interaction !== null, () => setInteraction(null), DISMISS_LEVEL.interaction);
+  useDismissLayer(
+    interiorSelection !== null,
+    () => {
+      clearInteriorSelection();
+      setArtboardSelected(null);
+    },
+    DISMISS_LEVEL.selection,
+  );
+  useDismissLayer(
+    selected.length > 0 || marquee !== null || (artboardSelected !== null && interiorSelection === null),
+    clearSelection,
+    DISMISS_LEVEL.selection,
+  );
+  const client = useQueryClient();
+  return (
+    <section aria-labelledby="editor-title" className="document-editor canvas-editor">
+      <TopBar
+        controls={controls}
+        documentTitle={documentTitle}
+        revisionNumber={revisionNumber}
+        canShare={canShare}
+        canDelete={canDelete}
+        viewerHref={viewerHref}
+        busy={editing?.busy ?? false}
+        state={editing?.saveState ?? idleSaveState(revisionId, scene)}
+        published={published}
+        setPanel={setPanel}
+        reload={editing?.reload}
+        retry={editing?.retry}
+        interior={editing?.interior}
+        remote={editing?.remote ?? null}
+      />
+      <div className="canvas-workspace">
+        <div className="canvas-stage-wrap" ref={stage}>
+          <CanvasStage
+            controls={controls}
+            hasSurface={hasSurface}
+            view={stageView}
+            scale={scale}
+            guidesVisible={guidesVisible}
+            scene={scene}
+            layout={layout}
+            frames={frames}
+            placementOf={placementOf}
+            frame={frame}
+            artboardSelected={artboardSelected}
+            interaction={interaction}
+            readOnly={controls.editLocked}
+            page={page}
+            pages={pages}
+            viewerPath={viewerHref}
+            toggleInteraction={toggleInteraction}
+            editScene={editScene}
+            showFrame={showFrame}
+            setArtboardSelected={setArtboardSelected}
+            setInspectorClosedFor={setInspectorClosedFor}
+            nodeMarkup={nodeMarkup}
+            artifactId={artifactId}
+            revisionId={revisionId ?? ""}
+            visibleNotes={visibleNotes}
+            interior={interior}
+            gestures={gestures}
+            edits={edits}
+            systemSignature={systemSignature}
+            suppressedReload={editing?.suppressedReload}
+          />
+          {marquee === null ? null : (
+            <div
+              aria-hidden="true"
+              className="canvas-marquee"
+              style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
+            />
+          )}
+          <PagesPanel
+            controls={controls}
+            pages={pages}
+            currentId={page?.id ?? null}
+            readOnly={controls.editLocked}
+            itemCount={pageItemCount}
+            removeBlocked={pageRemoveBlocked}
+            onShow={showPage}
+            onCreate={createPage}
+            onRename={renamePage}
+            onMove={movePage}
+            onRemove={dropPage}
+            layers={
+              layerRowList.length === 0 && looseRowList.length === 0 && interiorLayersShown === false ? null : (
+                <LayersPanel
+                  controls={controls}
+                  layerRowList={layerRowList}
+                  looseRowList={looseRowList}
+                  layerRow={layerRow}
+                  interiorMoveRefusal={interior.interiorMoveRefusal}
+                  interiorLayersShown={interiorLayersShown}
+                  interiorKey={interiorKey}
+                  interiorSnapshot={interior.interiorSnapshot}
+                  interiorSelection={interior.interiorSelection}
+                  interiorView={interior.interiorView}
+                  requestInteriorMove={interior.requestInteriorMove}
+                  setInteriorMoveRefusal={interior.setInteriorMoveRefusal}
+                  setInteriorSelection={interior.setInteriorSelection}
+                />
+              )
+            }
+          />
+          {interactiveArtboard === null ? null : (
+            <InteractBanner
+              name={interactiveArtboard.name}
+              frameId={interactiveArtboard.id}
+              setInteraction={setInteraction}
+            />
+          )}
+          <ToolPill
+            controls={controls}
+            readOnly={controls.editLocked}
+            hasFrame={frame !== null}
+            selected={selected}
+            add={add}
+            bringSelectedToFront={bringSelectedToFront}
+            sendSelectedToBack={sendSelectedToBack}
+            removeSelected={removeSelected}
+          />
+          <ZoomControl
+            zoomLevel={zoomLevel}
+            fitted={fitted}
+            viewport={viewportBox}
+            zoomAt={zoomAt}
+            setFitted={setFitted}
+          />
+          <UtilityDock
+            controls={controls}
+            open={utility}
+            onOpen={setUtility}
+            guidesKind={scene.guides?.kind ?? null}
+            guidesVisible={guidesVisible}
+            readOnly={controls.editLocked}
+            onChooseGuides={chooseGuides}
+            onToggleGuides={() => setGuidesVisible((visible) => !visible)}
+            system={
+              <DesignSystemPanel
+                scene={scene}
+                frame={frame}
+                disabled={controls.editLocked || !controls.designSystemEdit}
+                onChange={commitOverrides}
+              />
+            }
+          />
+        </div>
+        <CanvasInspector
+          controls={controls}
+          inspectorShown={inspectorShown}
+          selectedNode={selectedNode}
+          readOnly={controls.editLocked}
+          trackTextEdit={trackTextEdit}
+          update={update}
+          session={session}
+          scene={scene}
+          endTextEdit={endTextEdit}
+          removeSelected={removeSelected}
+          closeInspector={closeInspector}
+          page={page}
+          pages={pages}
+          toggleFrameLock={toggleFrameLock}
+          assignSelectionToPage={assignSelectionToPage}
+          interior={interior}
+          edits={edits}
+        />
+      </div>
+      {panel === "share" ? (
+        <ShareModal artifactId={artifactId} title={documentTitle} onClose={() => setPanel(null)} />
+      ) : null}
+      {panel === "delete" ? (
+        <DeleteModal
+          artifact={{ id: artifactId, title: documentTitle, kind: "canvas" }}
+          onDeleted={() => {
+            void invalidateLibrary(client);
+            window.location.assign("/library");
+          }}
+          onClose={() => setPanel(null)}
+        />
+      ) : null}
+    </section>
+  );
+}
