@@ -1,0 +1,104 @@
+import { Hono, type Context } from "hono";
+
+import {
+  documentExportExtension,
+  documentExportFormatSchema,
+  documentExportMime,
+  type DocumentExportFormat,
+} from "@artiflow/contracts/document";
+import { exportFileStem, renderDocumentExport } from "@artiflow/domain/document-export";
+import { editsDocumentInApp } from "@artiflow/domain/kinds";
+import { decodeMarkdownText } from "@artiflow/domain/markdown";
+
+import { getRevisionBytes } from "../adapters/storage/s3.ts";
+import { drizzleDocumentStore, MAIN_TAB_ID, textAt, type TabRecord } from "../domain/documents/service.ts";
+import { revisionRow } from "../domain/revisions.ts";
+import { docGateFor, editingSession, maxBytes, type DocRow, type EditingOptions } from "./editing.ts";
+
+const READ_ACCESS = new Set(["owner", "editor", "reader"]);
+
+const canRead = (row: DocRow): boolean => READ_ACCESS.has(row.access);
+
+const tabIdOfQuery = (raw: string | undefined): string | null => {
+  if (raw === undefined || raw.length === 0) return MAIN_TAB_ID;
+  return /^[a-z0-9][a-z0-9_-]{0,31}$/.test(raw) ? raw : null;
+};
+
+const contentDispositionOf = (title: string, format: DocumentExportFormat): string => {
+  const extension = documentExportExtension[format];
+  const encoded = encodeURIComponent(`${title}.${extension}`).replaceAll("'", "%27");
+  return `attachment; filename="${exportFileStem(title)}.${extension}"; filename*=UTF-8''${encoded}`;
+};
+
+type ExportSource =
+  { ok: true; text: string } | { ok: false; status: 409 | 500; error: "no_current_revision" | "artifact_unavailable" };
+
+export function createDocumentExportApp(options: EditingOptions) {
+  const { database, storage } = options;
+  const db = database.db;
+  const cap = maxBytes(options.maxArtifactBytes);
+  const documents = options.documentStore ?? drizzleDocumentStore(database);
+  const app = new Hono();
+  const { sessionUserId } = editingSession(options);
+  const docGate = (c: Context): Promise<{ userId: string; row: DocRow } | Response> => docGateFor(c, db, sessionUserId);
+
+  const tabRowOf = async (artifactId: string, tabId: string): Promise<TabRecord | null> =>
+    ((await documents.readTabs?.(artifactId)) ?? []).find((tab) => tab.tabId === tabId) ?? null;
+
+  const publishedSource = async (row: DocRow, tabId: string, tab: TabRecord | null): Promise<ExportSource> => {
+    const pinned =
+      tabId === MAIN_TAB_ID || tab === null
+        ? row.storageKey === null || row.sha256 === null
+          ? null
+          : { storageKey: row.storageKey, sha256: row.sha256 }
+        : tab.currentRevisionId === null
+          ? null
+          : await revisionRow(db, row.id, tab.currentRevisionId);
+    if (pinned === null || pinned === undefined || pinned.storageKey === null || pinned.sha256 === null)
+      return { ok: false, status: 409, error: "no_current_revision" };
+    const read = await getRevisionBytes({
+      storage,
+      storageKey: pinned.storageKey,
+      sha256: pinned.sha256,
+      maxBytes: cap,
+    });
+    if (!read.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
+    const decoded = decodeMarkdownText(read.value.bytes);
+    if (!decoded.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
+    return { ok: true, text: decoded.text };
+  };
+
+  const sourceOf = async (row: DocRow, tabId: string, tab: TabRecord | null): Promise<ExportSource> => {
+    const draft = await documents.readDraft(row.id, tabId);
+    if (draft === null) return publishedSource(row, tabId, tab);
+    const resolved = await textAt({ store: documents, storage, artifactId: row.id, seq: draft.seq, tabId });
+    if (!resolved.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
+    return { ok: true, text: resolved.value.text };
+  };
+
+  app.get("/api/artifacts/:id/export", async (c) => {
+    const gate = await docGate(c);
+    if (gate instanceof Response) return gate;
+    const { row } = gate;
+    if (!canRead(row)) return c.json({ error: "forbidden" }, 403);
+    if (!editsDocumentInApp(row.kind)) return c.json({ error: "wrong_kind" }, 409);
+    const parsed = documentExportFormatSchema.safeParse(c.req.query("format"));
+    if (!parsed.success) return c.json({ error: "unknown_format" }, 400);
+    const tabId = tabIdOfQuery(c.req.query("tabId"));
+    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400);
+    const tab = tabId === MAIN_TAB_ID ? null : await tabRowOf(row.id, tabId);
+    if (tabId !== MAIN_TAB_ID && tab === null) return c.json({ error: "unknown_tab" }, 404);
+    const source = await sourceOf(row, tabId, tab);
+    if (!source.ok) return c.json({ error: source.error }, source.status);
+    const format = parsed.data;
+    const title = row.title === null || row.title.trim().length === 0 ? "document" : row.title;
+    const rendered = await renderDocumentExport({ text: source.text, format, title });
+    return c.body(new Uint8Array(rendered), 200, {
+      "content-type": documentExportMime[format],
+      "content-disposition": contentDispositionOf(title, format),
+      "cache-control": "no-store",
+    });
+  });
+
+  return app;
+}

@@ -13,10 +13,12 @@ import {
   type SurfacePlacement,
 } from "@artiflow/domain/scene";
 import type { Point } from "../hooks/useViewport.ts";
+import { usePointerHold } from "../hooks/usePointerHold.ts";
 import { ArtboardCard } from "../artboard-frame.tsx";
 import { frameIsInteractive, type ArtboardInteraction } from "../artboard-interaction.ts";
 import { sceneViewHref } from "@artiflow/domain/scene-link";
 import { SelectionOverlay, TextEditOverlay } from "./SelectionOverlay.tsx";
+import { InteriorCommentLayer } from "../interior-comments.tsx";
 import { ArtboardHeader } from "./ArtboardHeader.tsx";
 import { ElementBar } from "./ElementBar.tsx";
 import {
@@ -57,6 +59,7 @@ export function CanvasStage({
   interior,
   gestures,
   edits,
+  systemSignature,
   suppressedReload,
 }: {
   hasSurface: boolean;
@@ -86,6 +89,7 @@ export function CanvasStage({
   interior: InteriorSession;
   gestures: StageGestures;
   edits: InteriorEdits;
+  systemSignature: string;
   suppressedReload?: (frame: SceneFrame) => boolean;
 }) {
   const {
@@ -125,6 +129,7 @@ export function CanvasStage({
     interiorSnapshot,
     beginTextEdit,
   } = interior;
+  const held = usePointerHold();
   return (
     <div
       className="canvas-stage"
@@ -208,9 +213,10 @@ export function CanvasStage({
                   <ArtboardCard
                     designId={initial.artifactId}
                     frame={entry}
-                    seq={state.seq}
+                    systemSignature={systemSignature}
                     interactive={frameIsInteractive(interaction, entry.id)}
                     textEditing={interiorText !== null && interiorText.frameId === entry.id}
+                    held={held}
                     interiorChannel={entry.id === artboardFrame?.id ? interiorChannel : undefined}
                     onInteriorReply={onInteriorReply}
                     suppressed={suppressedReload?.(entry) ?? false}
@@ -230,6 +236,21 @@ export function CanvasStage({
             />
           )}
           {visibleNotes.map((node) => nodeMarkup(node, true, layout.origin))}
+          {artboardFrame === null ? null : (
+            <InteriorCommentLayer
+              artifactId={initial.artifactId}
+              revisionId={state.revisionId}
+              frameId={artboardFrame.id}
+              frameW={artboardFrame.w}
+              frameH={artboardFrame.h}
+              placement={placementOf(artboardFrame.id)}
+              scale={scale}
+              snapshot={interior.interiorSnapshotFrame === artboardFrame.id ? interiorSnapshot : null}
+              savedDigest={interior.interiorSavedDigest}
+              readOnly={readOnly}
+              onRequestSnapshot={interior.requestInteriorSnapshot}
+            />
+          )}
           {interiorGeometry === null ? null : (
             <SelectionOverlay
               frameId={artboardFrame?.id}

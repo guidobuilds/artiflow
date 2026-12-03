@@ -1,0 +1,63 @@
+name: publish-plugin
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish; it must match plugins/opencode/package.json"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-plugin
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish artiflow-opencode-plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Build the plugin bundles
+        run: npm run build:plugin
+
+      - name: Plugin tests
+        run: node --test test/opencode-plugin*.test.ts
+
+      - name: Verify the packaged skills
+        run: node plugins/opencode/scripts/pack-plugin.mjs verify
+
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          actual=$(node -p "require('./plugins/opencode/package.json').version")
+          test "$actual" = "$VERSION" || { echo "package.json holds $actual, the run asked for $VERSION"; exit 1; }
+          if npm view "artiflow-opencode-plugin@$VERSION" version >/dev/null 2>&1; then
+            echo "artiflow-opencode-plugin@$VERSION is already published"
+            exit 1
+          fi
+
+      - name: Publish with trusted publishing
+        working-directory: plugins/opencode
+        run: npm publish --provenance --access public

@@ -12,8 +12,10 @@ import { createRooms } from "../apps/api/src/collab/rooms.ts";
 import { attachCollabServer, COLLAB_CLOSE_FORBIDDEN, type CollabAuthorizer } from "../apps/api/src/collab/socket.ts";
 import type { ArtifactDocumentState, DocumentStore, DraftRecord } from "../apps/api/src/domain/documents/service.ts";
 import {
+  COLLAB_MAIN_TAB,
   COLLAB_UNAVAILABLE_MESSAGE,
   collabBaseUrl,
+  collabRoomName,
   collabSocketUrl,
   openCollabSession,
   presenceColor,
@@ -173,6 +175,24 @@ test("the provider builds the document socket url from the origin and refuses a 
     assert.throws(() => collabSocketUrl("https://artiflow.test", refused), /uuid artifact id/);
 });
 
+test("each tab of a document gets its own room name and socket path", () => {
+  assert.equal(
+    collabSocketUrl("https://artiflow.test", ARTIFACT, "notes"),
+    `wss://artiflow.test/api/collab/${ARTIFACT}/notes`,
+    "a tab address cannot collide with the main tab or with another tab",
+  );
+  assert.equal(
+    collabSocketUrl("https://artiflow.test", ARTIFACT, COLLAB_MAIN_TAB),
+    `wss://artiflow.test/api/collab/${ARTIFACT}`,
+    "the main tab keeps the legacy single-tab address",
+  );
+  assert.equal(collabRoomName(ARTIFACT), ARTIFACT, "the default room is the main tab of the document");
+  assert.equal(collabRoomName(ARTIFACT, "notes"), `${ARTIFACT}/notes`);
+  assert.notEqual(collabRoomName(ARTIFACT, "notes"), collabRoomName(ARTIFACT, "drafts"));
+  for (const refused of ["Notes", "", "notes/extra", "notes:main", "n".repeat(33)])
+    assert.throws(() => collabSocketUrl("https://artiflow.test", ARTIFACT, refused), /valid tab id/);
+});
+
 test("presence colours are deterministic per user id and differ between users", () => {
   const ada = presenceFor({ id: "user-1", name: "Ada" });
   assert.deepEqual(ada, { id: "user-1", name: "Ada", color: presenceColor("user-1") });
@@ -278,6 +298,20 @@ test("a server without the feature falls back quietly instead of hanging the edi
 test("an artifact id that is not a uuid never opens a socket", async () => {
   const outcome = await openCollabSession({
     artifactId: "a1",
+    origin: "https://artiflow.test",
+    user: { id: "user-1", name: "Ada" },
+    websocket: socketPolyfill(),
+    timeoutMs: 200,
+  });
+  assert.equal(outcome.ok, false);
+  if (outcome.ok) return;
+  assert.equal(outcome.fallback.reason, "unavailable");
+});
+
+test("a tab id that is not valid never opens a socket", async () => {
+  const outcome = await openCollabSession({
+    artifactId: ARTIFACT,
+    tabId: "Notes Tab",
     origin: "https://artiflow.test",
     user: { id: "user-1", name: "Ada" },
     websocket: socketPolyfill(),

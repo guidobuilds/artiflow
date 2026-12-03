@@ -1,0 +1,53 @@
+import type { InteriorBatch, InteriorWrittenFrame } from "./interior-queue.ts";
+import type { InteriorWriteStatus } from "./interior-write.ts";
+
+export type InteriorChannel = {
+  batches: InteriorBatch[];
+  failed: InteriorBatch | null;
+  written: Map<string, InteriorWrittenFrame>;
+  status: InteriorWriteStatus;
+  code: string | null;
+  notice: string | null;
+  paused: boolean;
+  running: boolean;
+};
+
+const channels = new Map<string, InteriorChannel>();
+
+const freshChannel = (): InteriorChannel => ({
+  batches: [],
+  failed: null,
+  written: new Map(),
+  status: "idle",
+  code: null,
+  notice: null,
+  paused: false,
+  running: false,
+});
+
+export const interiorChannel = (artifactId: string): InteriorChannel => {
+  const known = channels.get(artifactId);
+  if (known !== undefined) return known;
+  const created = freshChannel();
+  channels.set(artifactId, created);
+  return created;
+};
+
+export const interiorChannelHoldsEdits = (channel: InteriorChannel): boolean =>
+  channel.batches.length > 0 || channel.failed !== null;
+
+export const interiorChannelSettled = (channel: InteriorChannel): boolean =>
+  !interiorChannelHoldsEdits(channel) && channel.status !== "saving";
+
+export const heldInteriorArtifacts = (): string[] =>
+  [...channels.entries()].filter(([, channel]) => interiorChannelHoldsEdits(channel)).map(([artifactId]) => artifactId);
+
+export const releaseInteriorChannel = (artifactId: string): void => {
+  channels.delete(artifactId);
+};
+
+export const interiorRetryAllowed = (input: {
+  readonly paused: boolean;
+  readonly status: InteriorWriteStatus;
+  readonly sceneReadonly: boolean;
+}): boolean => !input.paused && input.status !== "conflict" && !input.sceneReadonly;

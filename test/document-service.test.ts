@@ -10,18 +10,35 @@ import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import {
   FREEZE_INTERVAL_MS,
   FREEZE_OPERATION_THRESHOLD,
+  TAB_NAME_MAX,
   applyOperations,
   applyOperationsAndFreeze,
+  createTab,
+  decideSuggestion,
+  deleteTab,
+  ensureBlocks,
   freezeIfDue,
+  isTabId,
+  listSuggestions,
   openDraft,
   publish,
+  renameTab,
+  reorderTabs,
   restoreDocument,
+  suggestOperations,
   textAt,
   type ArtifactDocumentState,
+  type BlockRecord,
   type DocumentStore,
   type DraftRecord,
+  type InsertTabInput,
+  type ListedSuggestion,
   type OperationRecord,
   type SnapshotRecord,
+  type SuggestionOpRecord,
+  type SuggestionRecord,
+  type SuggestionStatus,
+  type TabRecord,
 } from "../apps/api/src/domain/documents/service.ts";
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");
@@ -87,13 +104,26 @@ function fakeStorage(): Storage & { objects: Map<string, Uint8Array> } {
   };
 }
 
+const MAIN = "main";
+const keyOf = (artifactId: string, tabId: string): string => `${artifactId}\u0000${tabId}`;
+
 function fakeStore(
-  seed: { artifactId: string; publishedSeq?: number; snapshotText?: string; kind?: string } = { artifactId: "a1" },
+  seed: {
+    artifactId: string;
+    publishedSeq?: number;
+    snapshotText?: string;
+    kind?: string;
+    tabs?: readonly string[];
+  } = { artifactId: "a1" },
 ) {
   const artifacts = new Map<string, { publishedSeq: number; currentRevisionId: string | null; kind: string }>();
+  const tabs = new Map<string, TabRecord>();
   const drafts = new Map<string, DraftRecord>();
   const operations: FakeOperation[] = [];
   const revisions: FakeRevision[] = [];
+  const blocks = new Map<string, BlockRecord>();
+  const suggestions = new Map<string, SuggestionRecord>();
+  const suggestionOps = new Map<string, SuggestionOpRecord[]>();
   let tail: Promise<unknown> = Promise.resolve();
   const serial = <T>(run: () => Promise<T>): Promise<T> => {
     const next = tail.then(run, run);
@@ -125,33 +155,111 @@ function fakeStore(
           : null,
       };
     },
-    async readDraft(artifactId: string): Promise<DraftRecord | null> {
-      return drafts.get(artifactId) ?? null;
+    async readTabs(artifactId: string): Promise<TabRecord[]> {
+      return [...tabs.values()]
+        .filter((row) => row.artifactId === artifactId)
+        .sort((left, right) => left.position - right.position || left.tabId.localeCompare(right.tabId));
+    },
+    async insertTab({ tab }: InsertTabInput): Promise<{ inserted: boolean }> {
+      const key = keyOf(tab.artifactId, tab.tabId);
+      if (tabs.has(key) || !artifacts.has(tab.artifactId)) return { inserted: false };
+      tabs.set(key, tab);
+      return { inserted: true };
+    },
+    async renameTab({ artifactId, tabId, name }: { artifactId: string; tabId: string; name: string }) {
+      const key = keyOf(artifactId, tabId);
+      const tab = tabs.get(key);
+      if (tab === undefined) return false;
+      tabs.set(key, { ...tab, name });
+      return true;
+    },
+    reorderTabs: ({
+      artifactId,
+      tabs: positions,
+    }: {
+      artifactId: string;
+      tabs: readonly { tabId: string; position: number }[];
+    }) =>
+      serial(async () => {
+        const mine = [...tabs.values()].filter((row) => row.artifactId === artifactId);
+        if (mine.length !== positions.length) return false;
+        if (positions.some((entry) => !mine.some((row) => row.tabId === entry.tabId))) return false;
+        for (const entry of positions) {
+          const key = keyOf(artifactId, entry.tabId);
+          const tab = tabs.get(key) as TabRecord;
+          tabs.set(key, { ...tab, position: entry.position });
+        }
+        return true;
+      }),
+    deleteTab: ({ artifactId, tabId }: { artifactId: string; tabId: string }) =>
+      serial(async () => {
+        const key = keyOf(artifactId, tabId);
+        if (!tabs.has(key)) return { deleted: false, storageKeys: [] };
+        const storageKeys = revisions
+          .filter((row) => row.artifactId === artifactId && (row.tabId ?? MAIN) === tabId)
+          .map((row) => row.storageKey);
+        tabs.delete(key);
+        drafts.delete(key);
+        for (const [rowKey, row] of blocks)
+          if (row.artifactId === artifactId && (row.tabId ?? MAIN) === tabId) blocks.delete(rowKey);
+        for (let index = operations.length - 1; index >= 0; index -= 1) {
+          const row = operations[index] as FakeOperation;
+          if (row.artifactId === artifactId && (row.tabId ?? MAIN) === tabId) operations.splice(index, 1);
+        }
+        for (let index = revisions.length - 1; index >= 0; index -= 1) {
+          const row = revisions[index] as FakeRevision;
+          if (row.artifactId === artifactId && (row.tabId ?? MAIN) === tabId) revisions.splice(index, 1);
+        }
+        for (const [id, row] of suggestions)
+          if (row.artifactId === artifactId && (row.tabId ?? MAIN) === tabId) {
+            suggestions.delete(id);
+            suggestionOps.delete(id);
+          }
+        return { deleted: true, storageKeys };
+      }),
+    async readDraft(artifactId: string, tabId = MAIN): Promise<DraftRecord | null> {
+      return drafts.get(keyOf(artifactId, tabId)) ?? null;
     },
     async insertDraftIfAbsent(record: DraftRecord): Promise<DraftRecord> {
-      if (!drafts.has(record.artifactId)) drafts.set(record.artifactId, record);
-      return drafts.get(record.artifactId) as DraftRecord;
+      const key = keyOf(record.artifactId, record.tabId ?? MAIN);
+      if (!drafts.has(key)) drafts.set(key, record);
+      return drafts.get(key) as DraftRecord;
+    },
+    async readBlocks(artifactId: string, tabId = MAIN): Promise<BlockRecord[]> {
+      return [...blocks.values()].filter((row) => row.artifactId === artifactId && (row.tabId ?? MAIN) === tabId);
     },
     async readOperation(artifactId: string, idempotencyKey: string): Promise<OperationRecord | null> {
       return operations.find((row) => row.artifactId === artifactId && row.idempotencyKey === idempotencyKey) ?? null;
     },
-    async readSnapshotAtOrBefore(artifactId: string, seq: number) {
+    async readSnapshotAtOrBefore(artifactId: string, seq: number, tabId = MAIN) {
       const candidates = revisions
-        .filter((row) => row.artifactId === artifactId && row.seqTo <= seq)
+        .filter((row) => row.artifactId === artifactId && (row.tabId ?? MAIN) === tabId && row.seqTo <= seq)
         .sort((left, right) => right.seqTo - left.seqTo || right.revision - left.revision);
       const row = candidates[0];
       return row
-        ? { seqTo: row.seqTo, storageKey: row.storageKey, sha256: row.sha256, formatVersion: row.formatVersion }
+        ? {
+            seqTo: row.seqTo,
+            storageKey: row.storageKey,
+            sha256: row.sha256,
+            formatVersion: row.formatVersion,
+            createdAt: row.createdAt,
+          }
         : null;
     },
-    async readAppliedOperations(artifactId: string, afterSeq: number, toSeq: number): Promise<OperationRecord[]> {
+    async readAppliedOperations(
+      artifactId: string,
+      afterSeq: number,
+      toSeq: number,
+      tabId = MAIN,
+    ): Promise<OperationRecord[]> {
       return operations
-        .filter((row) => row.artifactId === artifactId && row.result === "applied")
+        .filter((row) => row.artifactId === artifactId && (row.tabId ?? MAIN) === tabId && row.result === "applied")
         .filter((row) => row.seq > afterSeq && row.seq <= toSeq)
         .sort((left, right) => left.seq - right.seq);
     },
     commitOperation: (input) =>
       serial(async () => {
+        const tabId = input.operation.tabId ?? MAIN;
         if (operations.some((row) => row.idempotencyKey === input.operation.idempotencyKey))
           return { committed: false };
         if (
@@ -159,53 +267,118 @@ function fakeStore(
           operations.some(
             (row) =>
               row.artifactId === input.operation.artifactId &&
+              (row.tabId ?? MAIN) === tabId &&
               row.result === "applied" &&
               row.seq === input.operation.seq,
           )
         )
           return { committed: false };
-        operations.push({ ...input.operation, id: `op-${operations.length + 1}` });
-        if (input.draft) drafts.set(input.draft.artifactId, input.draft);
+        operations.push({ ...input.operation, tabId, id: `op-${operations.length + 1}` });
+        if (input.draft) drafts.set(keyOf(input.draft.artifactId, tabId), { ...input.draft, tabId });
+        for (const block of input.blocks ?? []) {
+          const blockTab = block.tabId ?? tabId;
+          for (const [key, row] of blocks)
+            if (key.startsWith(`${block.artifactId}\u0000${blockTab}\u0000`) && row.blockId === block.blockId)
+              blocks.delete(key);
+          blocks.set(`${block.artifactId}\u0000${blockTab}\u0000${block.blockId}`, { ...block, tabId: blockTab });
+        }
         return { committed: true };
       }),
     commitSnapshot: (input) =>
       serial(async () => {
+        const tabId = input.revision.tabId ?? MAIN;
         const artifact = artifacts.get(input.revision.artifactId);
         if (!artifact) return { committed: false, revisionId: null, revisionNumber: null };
+        const tabKey = keyOf(input.revision.artifactId, tabId);
+        const tab = tabs.get(tabKey);
+        const publishedSeq = tabId === MAIN ? artifact.publishedSeq : (tab?.publishedSeq ?? 0);
         if (
-          artifact.publishedSeq !== input.expectedPublishedSeq ||
-          (drafts.get(input.revision.artifactId)?.seq ?? artifact.publishedSeq) !== input.expectedDraftSeq
+          publishedSeq !== input.expectedPublishedSeq ||
+          (drafts.get(tabKey)?.seq ?? publishedSeq) !== input.expectedDraftSeq
         )
           return { committed: false, revisionId: null, revisionNumber: null };
         if (input.operation) {
           if (operations.some((row) => row.idempotencyKey === input.operation?.idempotencyKey))
             return { committed: false, revisionId: null, revisionNumber: null };
-          operations.push({ ...input.operation, id: `op-${operations.length + 1}` });
+          operations.push({ ...input.operation, tabId, id: `op-${operations.length + 1}` });
         }
-        const revisionNumber = revisions.filter((row) => row.artifactId === input.revision.artifactId).length + 1;
-        const id = `revision-${revisionNumber}`;
-        revisions.push({ ...input.revision, id, revision: revisionNumber });
-        artifact.publishedSeq = input.revision.seqTo;
-        artifact.currentRevisionId = id;
-        if (input.draft) drafts.set(input.draft.artifactId, input.draft);
+        const revisionNumber =
+          revisions.filter((row) => row.artifactId === input.revision.artifactId && (row.tabId ?? MAIN) === tabId)
+            .length + 1;
+        const id = `revision-${revisions.length + 1}`;
+        revisions.push({ ...input.revision, tabId, id, revision: revisionNumber });
+        if (tab) tabs.set(tabKey, { ...tab, publishedSeq: input.revision.seqTo, currentRevisionId: id });
+        if (tabId === MAIN) {
+          artifact.publishedSeq = input.revision.seqTo;
+          artifact.currentRevisionId = id;
+        }
+        if (input.draft) drafts.set(keyOf(input.draft.artifactId, tabId), { ...input.draft, tabId });
         return { committed: true, revisionId: id, revisionNumber };
       }),
+    async readSuggestions(artifactId: string, status?: string, tabId = MAIN): Promise<ListedSuggestion[]> {
+      return [...suggestions.values()]
+        .filter((row) => row.artifactId === artifactId && (row.tabId ?? MAIN) === tabId)
+        .filter((row) => status === undefined || row.status === status)
+        .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime() || left.id.localeCompare(right.id))
+        .map((row) => ({ ...row, ops: suggestionOps.get(row.id) ?? [] }));
+    },
+    async readSuggestion(suggestionId: string): Promise<ListedSuggestion | null> {
+      const row = suggestions.get(suggestionId);
+      return row ? { ...row, ops: suggestionOps.get(row.id) ?? [] } : null;
+    },
+    async insertSuggestion({ suggestion, ops }: { suggestion: SuggestionRecord; ops: readonly SuggestionOpRecord[] }) {
+      if (suggestions.has(suggestion.id)) return { inserted: false };
+      suggestions.set(suggestion.id, { ...suggestion, tabId: suggestion.tabId ?? MAIN });
+      suggestionOps.set(suggestion.id, [...ops]);
+      return { inserted: true };
+    },
+    async decideSuggestion({
+      suggestionId,
+      status,
+      decidedBy,
+      decidedAt,
+    }: {
+      suggestionId: string;
+      status: SuggestionStatus;
+      decidedBy: string;
+      decidedAt: Date;
+    }) {
+      const row = suggestions.get(suggestionId);
+      if (row === undefined || row.status !== "open") return false;
+      suggestions.set(suggestionId, { ...row, status, decidedBy, decidedAt });
+      return true;
+    },
   };
   artifacts.set(seed.artifactId, {
     publishedSeq: seed.publishedSeq ?? 0,
     currentRevisionId: null,
     kind: seed.kind ?? "markdown",
   });
+  const seedTab = (seedTabInput: { tabId: string; publishedSeq?: number; currentRevisionId?: string | null }): void => {
+    tabs.set(keyOf(seed.artifactId, seedTabInput.tabId), {
+      artifactId: seed.artifactId,
+      tabId: seedTabInput.tabId,
+      name: seedTabInput.tabId === MAIN ? "Main" : seedTabInput.tabId,
+      position: seedTabInput.tabId === MAIN ? 0 : tabs.size + 1,
+      publishedSeq: seedTabInput.publishedSeq ?? 0,
+      currentRevisionId: seedTabInput.currentRevisionId ?? null,
+    });
+  };
   return {
     store,
     artifacts,
+    tabs,
     drafts,
+    blocks,
     operations,
     revisions,
+    suggestions,
+    seedTab,
     seedSnapshot: (
       storage: Storage & { objects: Map<string, Uint8Array> },
       text: string,
       createdAt = NOW,
+      tabId = MAIN,
       formatVersion = DOCUMENT_FORMAT_VERSION,
     ): void => {
       const artifactId = seed.artifactId;
@@ -217,34 +390,38 @@ function fakeStore(
         currentRevisionId: string | null;
         kind: string;
       };
+      const tabKey = keyOf(artifactId, tabId);
+      const publishedSeq = tabs.get(tabKey)?.publishedSeq ?? artifact.publishedSeq;
       const id = `revision-${revisions.length + 1}`;
       revisions.push({
         id,
-        revision: revisions.length + 1,
+        revision: revisions.filter((row) => row.artifactId === artifactId && (row.tabId ?? MAIN) === tabId).length + 1,
         artifactId,
+        tabId,
         formatVersion,
         seqFrom: 0,
-        seqTo: artifact.publishedSeq,
+        seqTo: publishedSeq,
         sizeBytes: bytes.length,
         sha256: digitOf(bytes),
         storageKey,
         blockIndex: null,
         createdAt,
       });
-      artifact.currentRevisionId = id;
+      const tab = tabs.get(tabKey);
+      if (tab) tabs.set(tabKey, { ...tab, currentRevisionId: id });
+      else artifact.currentRevisionId = id;
+      if (tabId === MAIN) artifact.currentRevisionId = id;
     },
   };
 }
 
-const draftOf = (store: ReturnType<typeof fakeStore>, artifactId = "a1"): DraftRecord => {
-  const draft = store.drafts.get(artifactId);
-  assert.ok(draft, "the draft exists");
+const draftOf = (store: ReturnType<typeof fakeStore>, artifactId = "a1", tabId = MAIN): DraftRecord => {
+  const draft = store.drafts.get(keyOf(artifactId, tabId));
+  assert.ok(draft, `the ${tabId} draft exists`);
   return draft;
 };
-const textOf = (store: ReturnType<typeof fakeStore>, artifactId = "a1"): string => {
-  const state = draftOf(store, artifactId).state as { text: string };
-  return state.text;
-};
+const textOf = (store: ReturnType<typeof fakeStore>, artifactId = "a1", tabId = MAIN): string =>
+  (draftOf(store, artifactId, tabId).state as { text: string }).text;
 
 test("openDraft materialises a draft from the current snapshot at the published sequence", async () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 3 });
@@ -256,6 +433,7 @@ test("openDraft materialises a draft from the current snapshot at the published 
   assert.deepEqual(opened.value, {
     artifactId: "a1",
     seq: 3,
+    publishedSeq: 3,
     formatVersion: 1,
     kind: "markdown",
     text: PUBLISHED,
@@ -273,7 +451,7 @@ test("openDraft on a document with no snapshot starts empty at sequence zero and
   const opened = await openDraft({ store: seeded.store, storage, artifactId: "a1" });
   assert.deepEqual(opened, {
     ok: true,
-    value: { artifactId: "a1", seq: 0, formatVersion: 1, kind: "markdown", text: "", scene: null },
+    value: { artifactId: "a1", seq: 0, publishedSeq: 0, formatVersion: 1, kind: "markdown", text: "", scene: null },
   });
   const missing = await openDraft({ store: seeded.store, storage, artifactId: "nope" });
   assert.equal(missing.ok, false);
@@ -297,7 +475,22 @@ test("applyOperations appends exactly one operation row and advances the draft w
   });
   assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
   if (!applied.ok) return;
-  assert.deepEqual(applied.value, { artifactId: "a1", seq: 1, applied: 1, replayed: false, boxes: [], violations: [] });
+  const { blocks, deletedBlocks, notices, ...fixed } = applied.value;
+  assert.deepEqual(fixed, {
+    artifactId: "a1",
+    seq: 1,
+    applied: 1,
+    replayed: false,
+    boxes: [],
+    violations: [],
+  });
+  assert.deepEqual(notices, [], "appending a block ends no pending block");
+  assert.equal(blocks.length >= 1, true, "the appended block is reported as minted");
+  for (const block of blocks) {
+    assert.match(block.id, /^b_[0-9a-f]{8}$/, "every reported block carries a minted id");
+    assert.match(block.hash, /^[0-9a-f]{16}$/);
+  }
+  assert.deepEqual(deletedBlocks, [], "a pure append retires no block");
   assert.equal(seeded.operations.length, 1, "one row per accepted write");
   const row = seeded.operations[0] as FakeOperation;
   assert.deepEqual(
@@ -335,6 +528,177 @@ test("applyOperations with a stale baseSeq refuses and reports the current seque
   assert.equal(textOf(seeded), "one");
 });
 
+test("the block index persists across applies, survives a reopen and soft-deletes what it loses", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  const base = {
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent" as const,
+    authorId: "agent-1",
+    now: NOW,
+  };
+  const opened = await openDraft({ store: seeded.store, storage, artifactId: "a1" });
+  assert.equal(opened.ok && opened.value.publishedSeq, 0, "no revision exists yet");
+  const first = await applyOperations({
+    ...base,
+    baseSeq: 0,
+    idempotencyKey: "blocks-1",
+    ops: [{ op: "append_blocks", text: "# Title\n\nalpha beta gamma delta\n\nsecond paragraph stays" }],
+  });
+  assert.equal(first.ok, true, first.ok ? "" : first.reason);
+  const initial = [...seeded.blocks.values()].sort((left, right) => left.ordinal - right.ordinal);
+  assert.deepEqual(
+    initial.map((row) => row.kind),
+    ["heading", "paragraph", "paragraph"],
+  );
+  for (const row of initial) assert.match(row.blockId, /^b_[0-9a-f]{8}$/);
+  assert.deepEqual(
+    initial.map((row) => row.seq),
+    [1, 1, 1],
+  );
+  assert.deepEqual(
+    initial.map((row) => row.rev),
+    [1, 1, 1],
+    "with no published revision a block records its own sequence",
+  );
+  assert.deepEqual(
+    initial.map((row) => row.line),
+    [1, 3, 5],
+  );
+  const [heading, edited, dropped] = initial as [BlockRecord, BlockRecord, BlockRecord];
+
+  const second = await applyOperations({
+    ...base,
+    baseSeq: 1,
+    idempotencyKey: "blocks-2",
+    ops: [{ op: "replace_text", find: "alpha beta gamma delta", replace: "alpha beta gamma delta epsilon" }],
+  });
+  assert.equal(second.ok, true, second.ok ? "" : second.reason);
+  const across = [...seeded.blocks.values()].sort((left, right) => left.ordinal - right.ordinal);
+  assert.deepEqual(
+    across.map((row) => row.blockId),
+    initial.map((row) => row.blockId),
+    "the second apply keeps every id it already had",
+  );
+  assert.deepEqual(
+    across.map((row) => row.seq),
+    [1, 2, 1],
+    "only the changed block records the new batch",
+  );
+  assert.notEqual(across[1]?.hash, edited.hash, "the edited block carries the new hash");
+
+  const reopened = await openDraft({ store: seeded.store, storage, artifactId: "a1" });
+  assert.equal(reopened.ok && reopened.value.seq, 2, "the draft reopens where the applies left it");
+  const third = await applyOperations({
+    ...base,
+    baseSeq: 2,
+    idempotencyKey: "blocks-3",
+    ops: [{ op: "replace_text", find: "second paragraph stays", replace: "" }],
+  });
+  assert.equal(third.ok, true, third.ok ? "" : third.reason);
+  const persisted = await seeded.store.readBlocks?.("a1");
+  assert.equal(persisted?.length, 3, "a lost block stays in the index");
+  const soft = persisted?.find((row) => row.blockId === dropped.blockId);
+  assert.ok(soft?.deletedAt instanceof Date, "the deleted block is marked, not forgotten");
+  assert.deepEqual(
+    persisted?.filter((row) => row.deletedAt === null).map((row) => row.blockId),
+    [heading.blockId, edited.blockId],
+    "the survivors are the ones the reopened index already held",
+  );
+
+  const fourth = await applyOperations({
+    ...base,
+    baseSeq: 3,
+    idempotencyKey: "blocks-4",
+    ops: [{ op: "append_blocks", text: "brand new paragraph" }],
+  });
+  assert.equal(fourth.ok, true, fourth.ok ? "" : fourth.reason);
+  const final = [...seeded.blocks.values()].sort((left, right) => left.ordinal - right.ordinal);
+  assert.deepEqual(
+    final.filter((row) => row.deletedAt === null).map((row) => row.ordinal),
+    [0, 1, 2],
+    "the live index is renumbered after the deletion",
+  );
+  assert.deepEqual(
+    final
+      .filter((row) => row.deletedAt === null)
+      .map((row) => row.blockId)
+      .slice(0, 2),
+    [heading.blockId, edited.blockId],
+  );
+});
+
+test("an artifact whose draft predates the index is backfilled on its next apply", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seeded.store.insertDraftIfAbsent({
+    artifactId: "a1",
+    seq: 0,
+    formatVersion: 1,
+    state: { text: "# Legacy\n\nold body paragraph" },
+    updatedByUserId: null,
+    updatedAt: NOW,
+  });
+  const applied = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 0,
+    idempotencyKey: "backfill-1",
+    ops: [{ op: "append_blocks", text: "appended paragraph" }],
+    now: NOW,
+  });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  const rows = [...seeded.blocks.values()].sort((left, right) => left.ordinal - right.ordinal);
+  assert.deepEqual(
+    rows.map((row) => row.ordinal),
+    [0, 1, 2],
+    "every block of the resulting text is indexed",
+  );
+  assert.deepEqual(
+    rows.map((row) => row.kind),
+    ["heading", "paragraph", "paragraph"],
+  );
+  for (const row of rows) {
+    assert.match(row.blockId, /^b_[0-9a-f]{8}$/);
+    assert.match(row.hash, /^[0-9a-f]{16}$/);
+    assert.equal(row.deletedAt, null);
+  }
+});
+
+test("a block written after a publish records the revision it changed under", async () => {
+  const seeded = fakeStore({ artifactId: "a1", publishedSeq: 3 });
+  const storage = fakeStorage();
+  seeded.seedSnapshot(storage, PUBLISHED);
+  const applied = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 3,
+    idempotencyKey: "rev-1",
+    ops: [{ op: "append_blocks", text: "a paragraph after the publish" }],
+    now: NOW,
+  });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  const rows = [...seeded.blocks.values()].sort((left, right) => left.ordinal - right.ordinal);
+  assert.equal(rows.length, 3, "the published blocks and the new one are all indexed");
+  assert.deepEqual(
+    rows.map((row) => row.seq),
+    [4, 4, 4],
+  );
+  assert.deepEqual(
+    rows.map((row) => row.rev),
+    [3, 3, 3],
+    "the published revision the batch changed under",
+  );
+});
+
 test("replaying the same idempotencyKey applies once and appends one row", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
   const storage = fakeStorage();
@@ -354,7 +718,17 @@ test("replaying the same idempotencyKey applies once and appends one row", async
   assert.equal(first.ok && first.value.replayed, false);
   assert.equal(replay.ok, true, replay.ok ? "" : replay.reason);
   if (!replay.ok || !first.ok) return;
-  assert.deepEqual(replay.value, { artifactId: "a1", seq: 1, applied: 1, replayed: true, boxes: [], violations: [] });
+  assert.deepEqual(replay.value, {
+    artifactId: "a1",
+    seq: 1,
+    applied: 1,
+    replayed: true,
+    boxes: [],
+    violations: [],
+    blocks: [],
+    deletedBlocks: [],
+    notices: [],
+  });
   assert.equal(seeded.operations.length, 1, "the replay adds no row");
   assert.equal(textOf(seeded), "# Once", "the text is applied exactly once");
 });
@@ -761,7 +1135,15 @@ test("textAt resolves the published sequence, an intermediate one and the live d
   const atPublished = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 3 });
   assert.deepEqual(atPublished, {
     ok: true,
-    value: { artifactId: "a1", seq: 3, formatVersion: 1, kind: "markdown", text: PUBLISHED, scene: null },
+    value: {
+      artifactId: "a1",
+      seq: 3,
+      publishedSeq: 3,
+      formatVersion: 1,
+      kind: "markdown",
+      text: PUBLISHED,
+      scene: null,
+    },
   });
   const atFour = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 4 });
   assert.equal(atFour.ok, true);
@@ -923,7 +1305,7 @@ const canvasSceneOf = (store: ReturnType<typeof fakeStore>, artifactId = "c1"): 
 test("a canvas draft opens from the published scene snapshot at the published sequence", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const opened = await openDraft({ store: seeded.store, storage, artifactId: "c1" });
   assert.equal(opened.ok, true);
   if (!opened.ok) return;
@@ -985,7 +1367,7 @@ test("a canvas draft with no snapshot starts from an empty scene", async () => {
 test("one canvas batch appends one operation row and returns the touched boxes and violations", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const ops = [
     { op: "add_node", frameId: "f1", node: { id: "n2", type: "rect", x: 5, y: 6, w: 7, h: 8, fill: "#0af" } },
   ] as const;
@@ -1009,6 +1391,9 @@ test("one canvas batch appends one operation row and returns the touched boxes a
     replayed: false,
     boxes: [{ id: "n2", frameId: "f1", x: 105, y: 56, w: 7, h: 8 }],
     violations: [],
+    blocks: [],
+    deletedBlocks: [],
+    notices: [],
   });
   assert.equal(seeded.operations.length, 1, "one row per accepted write");
   assert.deepEqual(seeded.operations[0]?.ops, [...ops], "the typed operations are stored as sent");
@@ -1022,7 +1407,7 @@ test("one canvas batch appends one operation row and returns the touched boxes a
 test("a stale canvas base refuses with the current sequence and appends no row", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const base = {
     store: seeded.store,
     storage,
@@ -1057,7 +1442,7 @@ test("a stale canvas base refuses with the current sequence and appends no row",
 test("a canvas idempotency replay applies once and appends one row", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const input = {
     store: seeded.store,
     storage,
@@ -1082,6 +1467,9 @@ test("a canvas idempotency replay applies once and appends one row", async () =>
     replayed: true,
     boxes: [],
     violations: [],
+    blocks: [],
+    deletedBlocks: [],
+    notices: [],
   });
   assert.equal(seeded.operations.length, 1, "the replay adds no row");
   assert.deepEqual(
@@ -1094,7 +1482,7 @@ test("a canvas idempotency replay applies once and appends one row", async () =>
 test("a rejected canvas batch names the failing index and leaves the scene byte-identical", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const opened = await openDraft({ store: seeded.store, storage, artifactId: "c1" });
   assert.equal(opened.ok, true);
   const before = canonicalScene(canvasSceneOf(seeded));
@@ -1129,7 +1517,7 @@ test("a rejected canvas batch names the failing index and leaves the scene byte-
 test("publishing a canvas writes the canonical scene bytes with the scene index as the block index", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const applied = await applyOperations({
     store: seeded.store,
     storage,
@@ -1231,7 +1619,7 @@ test("restoring a canvas applies one replace_scene and publishes the pinned scen
 test("a canvas restore refuses a text restore instead of writing a text draft", async () => {
   const seeded = fakeStore({ artifactId: "c1", kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const refusedRestore = await restoreDocument({
     store: seeded.store,
     storage,
@@ -1255,7 +1643,7 @@ test("a canvas restore refuses a text restore instead of writing a text draft", 
 test("a canvas restore refuses an unpublished draft and leaves its scene alone", async () => {
   const seeded = fakeStore({ artifactId: "c1", kind: "canvas" });
   const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, SCENE_FORMAT_VERSION);
+  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const edited = await applyOperations({
     store: seeded.store,
     storage,
@@ -1496,4 +1884,1011 @@ test("the same identity with a different batch refuses with a typed error and wr
   assert.deepEqual([replay.kind, replay.reason], ["operation_rejected", "request_payload_mismatch"]);
   assert.equal(seeded.operations.length, 1, "the refused batch appends no operation");
   assert.equal(draftOf(seeded, "a1").seq, 1, "the draft stays where the accepted batch left it");
+});
+
+const at = (rows: readonly BlockRecord[], index: number): BlockRecord => {
+  const row = rows[index];
+  assert.ok(row, `block ${index} exists`);
+  return row;
+};
+
+const BLOCK_SEED = "# Title\n\nfirst paragraph\n\nsecond paragraph\n";
+
+const liveRows = async (seeded: ReturnType<typeof fakeStore>, artifactId = "a1"): Promise<BlockRecord[]> => {
+  const ensured = await ensureBlocks({ store: seeded.store, artifactId });
+  assert.equal(ensured.ok, true, ensured.ok ? "" : ensured.reason);
+  if (!ensured.ok) return [];
+  return ensured.value.filter((row) => row.deletedAt === null).sort((left, right) => left.ordinal - right.ordinal);
+};
+
+const seedDocument = async (
+  seeded: ReturnType<typeof fakeStore>,
+  storage: ReturnType<typeof fakeStorage>,
+  text = BLOCK_SEED,
+): Promise<void> => {
+  const seededOnce = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 0,
+    idempotencyKey: "block-seed",
+    ops: [{ op: "replace_document", text }],
+    now: NOW,
+  });
+  assert.equal(seededOnce.ok, true, seededOnce.ok ? "" : seededOnce.reason);
+};
+
+test("replace_block rewrites one block in place, keeps its id and reports the batch as applied", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const target = at(before, 1);
+  assert.equal(target?.kind, "paragraph");
+
+  const replaced = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "replace-block",
+    ops: [{ op: "replace_block", blockId: target.blockId, markdown: "First paragraph, rewritten." }],
+    now: NOW,
+  });
+  assert.equal(replaced.ok, true, replaced.ok ? "" : replaced.reason);
+  assert.equal(textOf(seeded), "# Title\n\nFirst paragraph, rewritten.\n\nsecond paragraph\n");
+  const after = await liveRows(seeded);
+  assert.deepEqual(
+    after.map((row) => row.blockId),
+    before.map((row) => row.blockId),
+    "a forced replacement mints nothing and drops nothing",
+  );
+  assert.notEqual(at(after, 1).hash, target.hash, "the block carries the hash of its new text");
+  assert.equal(at(after, 1).rev, 2, "the touched block records the batch it changed at");
+  assert.equal(at(after, 0).rev, 1, "an untouched block keeps the revision it already had");
+});
+
+test("insert_blocks writes new blocks before or after the anchor and leaves the anchor alone", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const anchor = at(before, 2);
+  const base = {
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent" as const,
+    authorId: "agent-1",
+    now: NOW,
+  };
+
+  const after = await applyOperations({
+    ...base,
+    baseSeq: 1,
+    idempotencyKey: "insert-after",
+    ops: [{ op: "insert_blocks", afterBlockId: anchor.blockId, markdown: "inserted after" }],
+  });
+  assert.equal(after.ok, true, after.ok ? "" : after.reason);
+  assert.equal(textOf(seeded), "# Title\n\nfirst paragraph\n\nsecond paragraph\n\ninserted after\n");
+
+  const insertedAfter = await liveRows(seeded);
+  assert.equal(insertedAfter.length, 4, "the anchor gained one sibling");
+  assert.equal(at(insertedAfter, 2).blockId, anchor.blockId, "the anchor keeps its position and id");
+
+  const beforeBatch = await applyOperations({
+    ...base,
+    baseSeq: 2,
+    idempotencyKey: "insert-before",
+    ops: [{ op: "insert_blocks", beforeBlockId: anchor.blockId, markdown: "inserted before" }],
+  });
+  assert.equal(beforeBatch.ok, true, beforeBatch.ok ? "" : beforeBatch.reason);
+  assert.equal(textOf(seeded), "# Title\n\nfirst paragraph\n\ninserted before\n\nsecond paragraph\n\ninserted after\n");
+  const insertedBefore = await liveRows(seeded);
+  assert.equal(at(insertedBefore, 3).blockId, anchor.blockId, "inserting before the anchor moves it, not replaces it");
+  assert.equal(at(insertedBefore, 2).kind, "paragraph", "the inserted block is a paragraph of its own");
+  assert.equal(insertedBefore.length, 5);
+});
+
+test("delete_block removes the block, retires its id and refuses anything else", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const target = at(before, 1);
+  const deleted = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "delete-block",
+    ops: [{ op: "delete_block", blockId: target.blockId }],
+  });
+  assert.equal(deleted.ok, true, deleted.ok ? "" : deleted.reason);
+  assert.equal(textOf(seeded), "# Title\n\nsecond paragraph\n");
+  const after = await liveRows(seeded);
+  assert.deepEqual(
+    after.map((row) => row.blockId),
+    [at(before, 0).blockId, at(before, 2).blockId],
+    "the deleted block is gone from the live index and nothing is renumbered",
+  );
+
+  const reused = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 2,
+    idempotencyKey: "delete-again",
+    ops: [{ op: "delete_block", blockId: target.blockId }],
+  });
+  assert.equal(reused.ok, false);
+  if (reused.ok) return;
+  assert.equal(reused.reason, "unknown_block", "a retired id is not addressable again");
+  assert.equal(reused.opIndex, 0);
+  assert.deepEqual(
+    reused.nearest?.map((row) => row.blockId).slice(0, 1),
+    [at(before, 0).blockId],
+    "the nearest live block is the one the batch would have started from",
+  );
+});
+
+test("move_block moves one block to the start, to the end and between two blocks, keeping its id", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const heading = at(before, 0);
+  const first = at(before, 1);
+  const second = at(before, 2);
+  const base = {
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent" as const,
+    authorId: "agent-1",
+    now: NOW,
+  };
+
+  const toStart = await applyOperations({
+    ...base,
+    baseSeq: 1,
+    idempotencyKey: "move-start",
+    ops: [{ op: "move_block", blockId: second.blockId, beforeBlockId: heading.blockId }],
+  });
+  assert.equal(toStart.ok, true, toStart.ok ? "" : toStart.reason);
+  assert.equal(textOf(seeded), "second paragraph\n\n# Title\n\nfirst paragraph\n");
+  const moved = await liveRows(seeded);
+  assert.equal(at(moved, 0).blockId, second.blockId, "the moved block keeps its id at the new position");
+  assert.equal(at(moved, 0).kind, "paragraph");
+
+  const toEnd = await applyOperations({
+    ...base,
+    baseSeq: 2,
+    idempotencyKey: "move-end",
+    ops: [{ op: "move_block", blockId: second.blockId, afterBlockId: first.blockId }],
+  });
+  assert.equal(toEnd.ok, true, toEnd.ok ? "" : toEnd.reason);
+  assert.equal(textOf(seeded), "# Title\n\nfirst paragraph\n\nsecond paragraph\n");
+
+  const between = await applyOperations({
+    ...base,
+    baseSeq: 3,
+    idempotencyKey: "move-between",
+    ops: [{ op: "move_block", blockId: heading.blockId, afterBlockId: first.blockId }],
+  });
+  assert.equal(between.ok, true, between.ok ? "" : between.reason);
+  assert.equal(textOf(seeded), "first paragraph\n\n# Title\n\nsecond paragraph\n");
+  const reordered = await liveRows(seeded);
+  assert.deepEqual(
+    reordered.map((row) => row.blockId),
+    [first.blockId, heading.blockId, second.blockId],
+    "the id travels with the block and the others stay put",
+  );
+});
+
+test("move_block keeps the identity of the moved block when two blocks share their text", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage, "alpha\n\nsame\n\nsame\n\nlast\n");
+  const before = await liveRows(seeded);
+  const firstSame = at(before, 1);
+  const secondSame = at(before, 2);
+  const last = at(before, 3);
+  const moved = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "move-identical",
+    ops: [{ op: "move_block", blockId: firstSame.blockId, afterBlockId: last.blockId }],
+    now: NOW,
+  });
+  assert.equal(moved.ok, true, moved.ok ? "" : moved.reason);
+  assert.equal(textOf(seeded), "alpha\n\nsame\n\nlast\n\nsame\n");
+  const after = await liveRows(seeded);
+  assert.equal(at(after, 1).blockId, secondSame.blockId, "the block that stayed keeps its id");
+  assert.equal(at(after, 3).blockId, firstSame.blockId, "the moved block keeps its own id");
+});
+
+test("a batch moves a block and replaces it by id in the same call", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage, "alpha\n\nbeta\n\ngamma\n");
+  const before = await liveRows(seeded);
+  const alpha = at(before, 0);
+  const beta = at(before, 1);
+  const applied = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "move-then-replace",
+    ops: [
+      { op: "move_block", blockId: alpha.blockId, afterBlockId: beta.blockId },
+      { op: "replace_block", blockId: alpha.blockId, markdown: "alpha two" },
+    ],
+    now: NOW,
+  });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  assert.equal(textOf(seeded), "beta\n\nalpha two\n\ngamma\n");
+  const after = await liveRows(seeded);
+  assert.equal(at(after, 1).blockId, alpha.blockId, "the moved and replaced block keeps its id");
+});
+
+test("move_block honours its own guard and refuses a stale one", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage, "alpha\n\nbeta\n\ngamma\n");
+  const before = await liveRows(seeded);
+  const alpha = at(before, 0);
+  const beta = at(before, 1);
+  const refused = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "move-stale",
+    ops: [
+      {
+        op: "move_block",
+        blockId: alpha.blockId,
+        afterBlockId: beta.blockId,
+        ifHash: "0000000000000000",
+      },
+    ],
+    now: NOW,
+  });
+  assert.equal(refused.ok, false);
+  if (refused.ok) return;
+  assert.equal(refused.kind, "operation_rejected");
+  assert.equal(refused.reason, "stale_block");
+  assert.equal(textOf(seeded), "alpha\n\nbeta\n\ngamma\n", "nothing was written");
+});
+
+test("a stale ifHash or ifRev refuses the whole batch, names the live block and writes nothing", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const original = at(await liveRows(seeded), 1);
+  const base = {
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent" as const,
+    authorId: "agent-1",
+    now: NOW,
+  };
+  const edited = await applyOperations({
+    ...base,
+    baseSeq: 1,
+    idempotencyKey: "drift",
+    ops: [{ op: "replace_block", blockId: original.blockId, markdown: "the first paragraph" }],
+  });
+  assert.equal(edited.ok, true, edited.ok ? "" : edited.reason);
+  const drifted = textOf(seeded);
+
+  const staleHash = await applyOperations({
+    ...base,
+    baseSeq: 2,
+    idempotencyKey: "stale-hash",
+    ops: [
+      { op: "append_blocks", text: "never written" },
+      { op: "replace_block", blockId: original.blockId, markdown: "rewritten", ifHash: original.hash },
+    ],
+  });
+  assert.equal(staleHash.ok, false);
+  if (staleHash.ok) return;
+  assert.deepEqual(
+    [staleHash.kind, staleHash.reason, staleHash.opIndex],
+    ["operation_rejected", "stale_block", 1],
+    "the guard refuses the batch at the stale operation",
+  );
+  assert.equal(staleHash.blockId, original.blockId);
+  assert.notEqual(staleHash.currentHash, original.hash, "the reply carries the live hash");
+  assert.equal(staleHash.currentRev, 2, "the reply carries the live revision");
+  assert.equal(textOf(seeded), drifted, "a refused batch writes nothing at all");
+
+  const live = at(await liveRows(seeded), 1);
+  const staleRev = await applyOperations({
+    ...base,
+    baseSeq: 2,
+    idempotencyKey: "stale-rev",
+    ops: [{ op: "delete_block", blockId: live.blockId, ifRev: original.rev }],
+  });
+  assert.equal(staleRev.ok, false);
+  if (staleRev.ok) return;
+  assert.deepEqual([staleRev.reason, staleRev.currentRev], ["stale_block", 2]);
+  assert.equal(textOf(seeded), drifted, "a stale revision never deletes");
+
+  const guarded = await applyOperations({
+    ...base,
+    baseSeq: 2,
+    idempotencyKey: "fresh-guards",
+    ops: [{ op: "replace_block", blockId: live.blockId, markdown: "guarded", ifHash: live.hash, ifRev: live.rev }],
+  });
+  assert.equal(guarded.ok, true, guarded.ok ? "" : guarded.reason);
+  assert.equal(textOf(seeded), "# Title\n\nguarded\n\nsecond paragraph\n");
+});
+
+test("an unknown blockId refuses the batch and reports up to three nearest live blocks", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const unknown = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "unknown-block",
+    ops: [{ op: "delete_block", blockId: "b_ffffffff" }],
+  });
+  assert.equal(unknown.ok, false);
+  if (unknown.ok) return;
+  assert.deepEqual([unknown.kind, unknown.reason, unknown.opIndex], ["operation_rejected", "unknown_block", 0]);
+  assert.equal(unknown.blockId, "b_ffffffff");
+  assert.equal(unknown.nearest?.length, 3, "every live block is nearer than nothing");
+  assert.deepEqual(
+    unknown.nearest?.map((row) => row.blockId),
+    before.map((row) => row.blockId),
+    "the nearest blocks are reported in line order",
+  );
+  assert.deepEqual(Object.keys(unknown.nearest?.[0] ?? {}).sort(), ["blockId", "hash", "line", "rev"]);
+  assert.equal(textOf(seeded), BLOCK_SEED, "nothing was written");
+});
+
+test("a batch mixing text operations and block operations applies both in order", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const mixed = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "mixed",
+    ops: [
+      { op: "replace_text", find: "Title", replace: "Titles" },
+      { op: "insert_blocks", afterBlockId: at(before, 2).blockId, markdown: "tail" },
+      { op: "insert_blocks", beforeBlockId: at(before, 1).blockId, markdown: "inserted" },
+      { op: "replace_block", blockId: at(before, 1).blockId, markdown: "rewritten first" },
+    ],
+    now: NOW,
+  });
+  assert.equal(mixed.ok, true, mixed.ok ? "" : mixed.reason);
+  assert.equal(
+    textOf(seeded),
+    "# Titles\n\ninserted\n\nrewritten first\n\nsecond paragraph\n\ntail\n",
+    "both insertions land beside their anchor and the rewrite lands on the block it names",
+  );
+  const after = await liveRows(seeded);
+  assert.deepEqual(
+    after.map((row) => row.blockId),
+    [at(before, 0).blockId, at(after, 1).blockId, at(before, 1).blockId, at(before, 2).blockId, at(after, 4).blockId],
+    "the shifted text never moves an anchor onto another block",
+  );
+  assert.equal(at(after, 2).kind, "paragraph", "the rewritten block is still the paragraph the batch named");
+  assert.equal(at(after, 0).kind, "heading");
+});
+
+test("block operations refuse a malformed anchor instead of guessing one", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await seedDocument(seeded, storage);
+  const before = await liveRows(seeded);
+  const base = {
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent" as const,
+    authorId: "agent-1",
+    baseSeq: 1,
+    now: NOW,
+  };
+  const both = await applyOperations({
+    ...base,
+    idempotencyKey: "both-anchors",
+    ops: [
+      {
+        op: "insert_blocks",
+        beforeBlockId: at(before, 1).blockId,
+        afterBlockId: at(before, 2).blockId,
+        markdown: "ambiguous",
+      },
+    ],
+  });
+  assert.equal(both.ok, false);
+  if (both.ok) return;
+  assert.deepEqual([both.reason, both.opIndex], ["invalid_arguments", 0]);
+
+  const neither = await applyOperations({
+    ...base,
+    idempotencyKey: "no-anchor",
+    ops: [{ op: "move_block", blockId: at(before, 1).blockId }],
+  });
+  assert.equal(neither.ok, false);
+  if (neither.ok) return;
+  assert.equal(neither.reason, "invalid_arguments");
+
+  const itself = await applyOperations({
+    ...base,
+    idempotencyKey: "self-move",
+    ops: [{ op: "move_block", blockId: at(before, 1).blockId, afterBlockId: at(before, 1).blockId }],
+  });
+  assert.equal(itself.ok, false);
+  if (itself.ok) return;
+  assert.equal(itself.reason, "invalid_arguments");
+  assert.equal(textOf(seeded), BLOCK_SEED, "no rejected batch touched the draft");
+});
+
+test("the five text operations keep their semantics inside one batch", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  const applied = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 0,
+    idempotencyKey: "text-only",
+    ops: [
+      { op: "replace_document", text: "# Title\n\nbody text\n" },
+      { op: "replace_text", find: "body", replace: "live" },
+      { op: "insert_text", text: "!\n", at: { line: 3, column: 5 } },
+      { op: "delete_range", start: { line: 1, column: 1 }, end: { line: 1, column: 3 } },
+      { op: "append_blocks", text: "- last" },
+    ],
+    now: NOW,
+  });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  if (!applied.ok) return;
+  assert.equal(applied.value.applied, 5);
+  assert.equal(textOf(seeded), "Title\n\nlive!\n text\n\n- last");
+});
+
+test("isTabId accepts the schema's tab grammar and refuses anything else", () => {
+  assert.deepEqual(["main", "b", "chapter-2", "part_1", "2b", "a".repeat(32)].map(isTabId), [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+  ]);
+  assert.deepEqual(["", "Main", "-b", "a b", "a".repeat(33), "b!", "_b", "b/c"].map(isTabId), [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+  ]);
+});
+
+test("two tabs keep their own draft, sequence, operations, blocks and published sequence", async () => {
+  const seeded = fakeStore({ artifactId: "a1", publishedSeq: 3 });
+  const storage = fakeStorage();
+  seeded.seedSnapshot(storage, PUBLISHED);
+  seeded.seedTab({ tabId: "b" });
+  const written = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    tabId: "b",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 0,
+    idempotencyKey: "key-b1",
+    ops: [{ op: "append_blocks", text: "B body" }],
+    now: NOW,
+  });
+  assert.equal(written.ok, true, written.ok ? "" : written.reason);
+  if (!written.ok) return;
+  assert.equal(written.value.seq, 1, "tab b advances from its own published sequence");
+  assert.equal(textOf(seeded, "a1", "b"), "B body");
+  assert.equal(seeded.operations[0]?.tabId, "b", "the operation row names its tab");
+  const mainDraft = await seeded.store.readDraft("a1", "main");
+  assert.equal(mainDraft, null, "writing tab b materialises no main draft");
+  assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 3, "tab b takes no publication from main");
+  const mainText = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 3 });
+  assert.equal(mainText.ok && mainText.value.text, PUBLISHED, "main still reads its own published snapshot");
+  const tabText = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 1, tabId: "b" });
+  assert.equal(tabText.ok && tabText.value.text, "B body", "tab b replays only its own operations");
+  assert.equal(tabText.ok && tabText.value.publishedSeq, 0);
+  const mainOpened = await openDraft({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  assert.equal(mainOpened.ok && mainOpened.value.text, PUBLISHED, "the main draft still starts from its snapshot");
+  const mainAppend = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 3,
+    idempotencyKey: "key-m1",
+    ops: [{ op: "append_blocks", text: "Main block" }],
+    now: NOW,
+  });
+  assert.equal(mainAppend.ok, true, mainAppend.ok ? "" : mainAppend.reason);
+  if (!mainAppend.ok) return;
+  const readLedger = (tabId: string): Promise<BlockRecord[]> =>
+    seeded.store.readBlocks?.("a1", tabId) ?? Promise.resolve([]);
+  const mainLedger = await readLedger("main");
+  const tabLedger = await readLedger("b");
+  assert.equal(mainLedger.length, 3, "main indexes its own three blocks");
+  assert.deepEqual([...new Set(mainLedger.map((row) => row.seq))], [4], "main indexes them at its own sequence");
+  assert.equal(tabLedger.length, 1, "tab b indexes only the block it minted");
+  assert.deepEqual([...new Set(tabLedger.map((row) => row.seq))], [1], "tab b indexes its block at its own sequence");
+  const mainIds = new Set(mainLedger.map((row) => row.blockId));
+  assert.equal(
+    tabLedger.some((row) => mainIds.has(row.blockId)),
+    false,
+    "the two tabs mint unrelated block identities",
+  );
+});
+
+test("publishing tab b writes a tab-scoped revision and leaves the artifact columns on main", async () => {
+  const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
+  const storage = fakeStorage();
+  seeded.seedSnapshot(storage, PUBLISHED);
+  seeded.seedTab({ tabId: "b" });
+  const written = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    tabId: "b",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 0,
+    idempotencyKey: "key-b1",
+    ops: [{ op: "append_blocks", text: "B body" }],
+    now: NOW,
+  });
+  assert.equal(written.ok, true, written.ok ? "" : written.reason);
+  const frozen = await publish({ store: seeded.store, storage, artifactId: "a1", tabId: "b", now: NOW });
+  assert.equal(frozen.ok, true, frozen.ok ? "" : frozen.reason);
+  if (!frozen.ok) return;
+  assert.deepEqual([frozen.value.frozen, frozen.value.publishedSeq], [true, 1]);
+  const revision = seeded.revisions.find((row) => row.tabId === "b");
+  assert.ok(revision, "the snapshot names tab b");
+  assert.equal(revision.revision, 1, "tab b numbers its revisions from one");
+  assert.equal(seeded.tabs.get(keyOf("a1", "b"))?.publishedSeq, 1, "tab b publishes its own sequence");
+  assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 1, "the artifact columns stay on main");
+  assert.equal(seeded.artifacts.get("a1")?.currentRevisionId, "revision-1", "main keeps its own head revision");
+  const mainAgain = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 1,
+    idempotencyKey: "key-main2",
+    ops: [{ op: "append_blocks", text: "Main again" }],
+    now: NOW,
+  });
+  assert.equal(mainAgain.ok, true, mainAgain.ok ? "" : mainAgain.reason);
+  const mainFrozen = await publish({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  assert.equal(mainFrozen.ok, true, mainFrozen.ok ? "" : mainFrozen.reason);
+  if (!mainFrozen.ok) return;
+  assert.equal(mainFrozen.value.publishedSeq, 2);
+  const mainRevision = seeded.revisions.find((row) => (row.tabId ?? "main") === "main" && row.revision === 2);
+  assert.ok(mainRevision, "main numbers its own revisions");
+  assert.equal(mainRevision.seqTo, 2);
+  assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 2, "publishing main still advances the artifact columns");
+  assert.equal(seeded.tabs.get(keyOf("a1", "main"))?.publishedSeq, 2, "the main tab row mirrors the artifact");
+  assert.equal(seeded.tabs.get(keyOf("a1", "b"))?.publishedSeq, 1, "publishing main leaves tab b alone");
+});
+
+test("a tab that does not exist refuses with unknown_tab and a malformed tab id refuses with tab_id_invalid", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  const missing = await openDraft({ store: seeded.store, storage, artifactId: "a1", tabId: "b" });
+  assert.equal(missing.ok, false);
+  if (missing.ok) return;
+  assert.deepEqual([missing.kind, missing.reason], ["validation", "unknown_tab"]);
+  const malformed = await openDraft({ store: seeded.store, storage, artifactId: "a1", tabId: "B tab" });
+  assert.equal(malformed.ok, false);
+  if (malformed.ok) return;
+  assert.deepEqual([malformed.kind, malformed.reason], ["validation", "tab_id_invalid"]);
+  const unreadable = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 0, tabId: "b" });
+  assert.equal(unreadable.ok, false);
+  if (unreadable.ok) return;
+  assert.deepEqual([unreadable.kind, unreadable.reason], ["validation", "unknown_tab"]);
+  const unfreezable = await publish({ store: seeded.store, storage, artifactId: "a1", tabId: "b", now: NOW });
+  assert.equal(unfreezable.ok, false);
+  if (unfreezable.ok) return;
+  assert.deepEqual([unfreezable.kind, unfreezable.reason], ["validation", "unknown_tab"]);
+  assert.equal(seeded.revisions.length, 0, "a refused tab writes no revision");
+});
+
+test("a restore on one tab rewinds only that tab", async () => {
+  const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
+  const storage = fakeStorage();
+  seeded.seedSnapshot(storage, PUBLISHED);
+  seeded.seedTab({ tabId: "b" });
+  const mainWrite = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 1,
+    idempotencyKey: "key-main1",
+    ops: [{ op: "append_blocks", text: "Main only" }],
+    now: NOW,
+  });
+  assert.equal(mainWrite.ok, true, mainWrite.ok ? "" : mainWrite.reason);
+  const rewound = await restoreDocument({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    tabId: "b",
+    authorKind: "person",
+    authorId: "u1",
+    idempotencyKey: "restore-b",
+    text: "# B restored",
+    now: NOW,
+  });
+  assert.equal(rewound.ok, true, rewound.ok ? "" : rewound.reason);
+  if (!rewound.ok) return;
+  assert.equal(rewound.value.publishedSeq, 1, "tab b publishes the restored text at its own sequence");
+  assert.equal(textOf(seeded, "a1", "b"), "# B restored");
+  assert.equal(textOf(seeded, "a1", "main"), `${PUBLISHED}\n\nMain only`, "the main draft is untouched");
+  assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 1, "the artifact columns stay on main");
+  assert.equal(seeded.tabs.get(keyOf("a1", "b"))?.publishedSeq, 1);
+});
+
+const tabIds = async (seeded: ReturnType<typeof fakeStore>, artifactId = "a1"): Promise<string[]> =>
+  ((await seeded.store.readTabs?.(artifactId)) ?? []).map((row) => row.tabId);
+
+test("createTab appends an empty draft tab after the live tabs and leaves main untouched", async () => {
+  const seeded = fakeStore({ artifactId: "a1", publishedSeq: 2 });
+  const storage = fakeStorage();
+  seeded.seedSnapshot(storage, PUBLISHED);
+  seeded.seedTab({ tabId: MAIN, publishedSeq: 2 });
+  const created = await createTab({
+    store: seeded.store,
+    artifactId: "a1",
+    tabId: "chapter-2",
+    name: "  Chapter 2  ",
+    now: NOW,
+  });
+  assert.equal(created.ok, true, created.ok ? "" : created.reason);
+  if (!created.ok) return;
+  assert.deepEqual(created.value, {
+    artifactId: "a1",
+    tabId: "chapter-2",
+    name: "Chapter 2",
+    position: 1,
+    publishedSeq: 0,
+    currentRevisionId: null,
+  });
+  assert.deepEqual(await tabIds(seeded), [MAIN, "chapter-2"], "the new tab follows the tabs already there");
+  const draft = draftOf(seeded, "a1", "chapter-2");
+  assert.deepEqual([draft.seq, draft.formatVersion, draft.state], [0, 1, { formatVersion: 1, text: "" }]);
+  assert.equal(seeded.drafts.has(keyOf("a1", MAIN)), false, "creating a tab writes no main draft");
+  assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 2, "the artifact columns stay on main");
+  const opened = await openDraft({ store: seeded.store, storage, artifactId: "a1", tabId: "chapter-2", now: NOW });
+  assert.deepEqual(
+    opened.ok && [opened.value.text, opened.value.seq, opened.value.publishedSeq],
+    ["", 0, 0],
+    "the new tab starts empty at its own zero",
+  );
+  const mainOpened = await openDraft({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  assert.equal(mainOpened.ok && mainOpened.value.text, PUBLISHED, "main still reads its published text");
+});
+
+test("createTab refuses a repeated id, a malformed id, a blank name, a negative position and a non-markdown artifact", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  seeded.seedTab({ tabId: MAIN });
+  const base = { store: seeded.store, artifactId: "a1", tabId: "b", name: "B", now: NOW };
+  const created = await createTab(base);
+  assert.equal(created.ok, true, created.ok ? "" : created.reason);
+  const cases: readonly [Parameters<typeof createTab>[0], string, string][] = [
+    [base, "validation", "tab_exists"],
+    [{ ...base, tabId: "B", name: "Upper" }, "validation", "tab_id_invalid"],
+    [{ ...base, tabId: "c", name: "   " }, "validation", "tab_name_invalid"],
+    [{ ...base, tabId: "c", name: "a".repeat(TAB_NAME_MAX + 1) }, "validation", "tab_name_invalid"],
+    [{ ...base, tabId: "c", name: "C", position: -1 }, "validation", "tab_position_invalid"],
+  ];
+  for (const [input, kind, reason] of cases) {
+    const refused = await createTab(input);
+    assert.equal(refused.ok, false, `${reason} refuses`);
+    if (refused.ok) continue;
+    assert.deepEqual([refused.kind, refused.reason], [kind, reason]);
+  }
+  const html = fakeStore({ artifactId: "h1", kind: "html" });
+  const wrongKind = await createTab({
+    store: html.store,
+    artifactId: "h1",
+    tabId: "b",
+    name: "B",
+    now: NOW,
+  });
+  assert.equal(wrongKind.ok, false, "tabs belong to documents, not to pages");
+  if (wrongKind.ok) return;
+  assert.deepEqual([wrongKind.kind, wrongKind.reason], ["validation", "wrong_kind"]);
+  assert.deepEqual(await tabIds(seeded), [MAIN, "b"], "a refused creation adds no tab");
+  assert.equal(seeded.drafts.has(keyOf("a1", "c")), false, "a refused creation writes no draft");
+  const missing = await createTab({ store: seeded.store, artifactId: "nope", tabId: "b", name: "B", now: NOW });
+  assert.equal(missing.ok, false);
+  if (missing.ok) return;
+  assert.equal(missing.kind, "not_found");
+  assert.equal(storage.objects.size, 0);
+});
+
+test("renameTab persists a new name and reorderTabs reassigns every position in the given order", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  seeded.seedTab({ tabId: MAIN });
+  seeded.seedTab({ tabId: "b" });
+  seeded.seedTab({ tabId: "c" });
+  const renamed = await renameTab({ store: seeded.store, artifactId: "a1", tabId: "b", name: "Chapter two" });
+  assert.equal(renamed.ok, true, renamed.ok ? "" : renamed.reason);
+  if (!renamed.ok) return;
+  assert.deepEqual([renamed.value.name, renamed.value.position, renamed.value.tabId], ["Chapter two", 2, "b"]);
+  assert.deepEqual(
+    (await seeded.store.readTabs?.("a1"))?.map((row) => [row.tabId, row.name, row.position]),
+    [
+      [MAIN, "Main", 0],
+      ["b", "Chapter two", 2],
+      ["c", "c", 3],
+    ],
+    "renaming moves nothing",
+  );
+  const reordered = await reorderTabs({ store: seeded.store, artifactId: "a1", tabIds: ["c", MAIN, "b"] });
+  assert.equal(reordered.ok, true, reordered.ok ? "" : reordered.reason);
+  if (!reordered.ok) return;
+  assert.deepEqual(
+    reordered.value.map((row) => [row.tabId, row.position]),
+    [
+      ["c", 0],
+      [MAIN, 1],
+      ["b", 2],
+    ],
+  );
+  assert.deepEqual(await tabIds(seeded), ["c", MAIN, "b"], "the stored order is the order asked for");
+  const contested: readonly (readonly string[])[] = [
+    ["c", MAIN],
+    ["c", MAIN, "b", "d"],
+    ["c", MAIN, "b", "b"],
+    ["c", MAIN, "nope"],
+  ];
+  for (const tabIdsGiven of contested) {
+    const refused = await reorderTabs({ store: seeded.store, artifactId: "a1", tabIds: tabIdsGiven });
+    assert.equal(refused.ok, false, `${tabIdsGiven.join("/")} is not the live tab list`);
+    if (refused.ok) continue;
+    assert.deepEqual([refused.kind, refused.reason], ["validation", "tab_list_mismatch"]);
+  }
+  assert.deepEqual(await tabIds(seeded), ["c", MAIN, "b"], "a refused reorder leaves the order alone");
+  const unknown = await renameTab({ store: seeded.store, artifactId: "a1", tabId: "nope", name: "Nope" });
+  assert.equal(unknown.ok, false);
+  if (unknown.ok) return;
+  assert.deepEqual([unknown.kind, unknown.reason], ["validation", "unknown_tab"]);
+  const blank = await renameTab({ store: seeded.store, artifactId: "a1", tabId: "b", name: " " });
+  assert.equal(blank.ok, false);
+  if (blank.ok) return;
+  assert.deepEqual([blank.kind, blank.reason], ["validation", "tab_name_invalid"]);
+});
+
+test("deleteTab refuses main and the last tab, then drops a second tab's rows and bytes without touching main", async () => {
+  const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
+  const storage = fakeStorage();
+  seeded.seedSnapshot(storage, PUBLISHED);
+  seeded.seedTab({ tabId: MAIN, publishedSeq: 1 });
+  seeded.seedTab({ tabId: "b" });
+  const written = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    tabId: "b",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 0,
+    idempotencyKey: "key-b1",
+    ops: [{ op: "append_blocks", text: "B body" }],
+    now: NOW,
+  });
+  assert.equal(written.ok, true, written.ok ? "" : written.reason);
+  const frozen = await publish({ store: seeded.store, storage, artifactId: "a1", tabId: "b", now: NOW });
+  assert.equal(frozen.ok, true, frozen.ok ? "" : frozen.reason);
+  if (!frozen.ok) return;
+  const tabRevisionKeys = seeded.revisions.filter((row) => (row.tabId ?? MAIN) === "b").map((row) => row.storageKey);
+  assert.deepEqual([tabRevisionKeys.length, storage.objects.has(tabRevisionKeys[0] as string)], [1, true]);
+  const fixed = await deleteTab({ store: seeded.store, storage, artifactId: "a1", tabId: MAIN });
+  assert.equal(fixed.ok, false, "the main tab is part of the document's identity");
+  if (fixed.ok) return;
+  assert.deepEqual([fixed.kind, fixed.reason], ["validation", "main_tab_is_fixed"]);
+  const deleted = await deleteTab({ store: seeded.store, storage, artifactId: "a1", tabId: "b" });
+  assert.equal(deleted.ok, true, deleted.ok ? "" : deleted.reason);
+  if (!deleted.ok) return;
+  assert.deepEqual(deleted.value, { artifactId: "a1", tabId: "b", droppedRevisions: tabRevisionKeys });
+  assert.equal(storage.objects.has(tabRevisionKeys[0] as string), false, "the dropped revision bytes are gone");
+  assert.deepEqual(await tabIds(seeded), [MAIN], "only main is left");
+  assert.equal(seeded.drafts.has(keyOf("a1", "b")), false, "the tab draft is gone");
+  assert.equal(
+    seeded.operations.some((row) => (row.tabId ?? MAIN) === "b"),
+    false,
+    "the tab operation log is gone",
+  );
+  assert.equal(seeded.blocks.size, 0, "the tab block index is gone");
+  assert.equal(
+    seeded.revisions.some((row) => (row.tabId ?? MAIN) === "b"),
+    false,
+    "the tab revisions are gone",
+  );
+  assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 1, "main keeps the artifact sequence");
+  assert.equal(seeded.artifacts.get("a1")?.currentRevisionId, "revision-1", "main keeps its head revision");
+  const mainOpened = await openDraft({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  assert.equal(mainOpened.ok && mainOpened.value.text, PUBLISHED, "main still opens its published text");
+  const missing = await deleteTab({ store: seeded.store, storage, artifactId: "a1", tabId: "b" });
+  assert.equal(missing.ok, false);
+  if (missing.ok) return;
+  assert.deepEqual([missing.kind, missing.reason], ["validation", "unknown_tab"]);
+  const only = fakeStore({ artifactId: "a1" });
+  only.seedTab({ tabId: "b" });
+  const last = await deleteTab({ store: only.store, storage, artifactId: "a1", tabId: "b" });
+  assert.equal(last.ok, false, "a document keeps one tab");
+  if (last.ok) return;
+  assert.deepEqual([last.kind, last.reason], ["validation", "last_tab_is_fixed"]);
+});
+
+test("a suggestion names its tab, accepting it edits only that tab, and a foreign block is refused", async () => {
+  const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
+  const storage = fakeStorage();
+  seeded.seedSnapshot(storage, PUBLISHED);
+  seeded.seedTab({ tabId: MAIN, publishedSeq: 1 });
+  seeded.seedTab({ tabId: "b" });
+  const mainWrite = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 1,
+    idempotencyKey: "key-main1",
+    ops: [{ op: "append_blocks", text: "Main body" }],
+    now: NOW,
+  });
+  assert.equal(mainWrite.ok, true, mainWrite.ok ? "" : mainWrite.reason);
+  const tabWrite = await applyOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    tabId: "b",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 0,
+    idempotencyKey: "key-b1",
+    ops: [{ op: "append_blocks", text: "B body" }],
+    now: NOW,
+  });
+  assert.equal(tabWrite.ok, true, tabWrite.ok ? "" : tabWrite.reason);
+  const tabBlocks = (await seeded.store.readBlocks?.("a1", "b")) ?? [];
+  const mainBlocks = (await seeded.store.readBlocks?.("a1", MAIN)) ?? [];
+  const target = tabBlocks[0];
+  assert.ok(target, "tab b indexes its own block");
+  const suggested = await suggestOperations({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    tabId: "b",
+    authorKind: "agent",
+    authorId: "agent-1",
+    ops: [{ op: "replace_block", blockId: target.blockId, markdown: "B better", ifHash: target.hash }],
+    now: NOW,
+  });
+  assert.equal(suggested.ok, true, suggested.ok ? "" : suggested.reason);
+  if (!suggested.ok) return;
+  assert.equal(seeded.suggestions.get(suggested.value.suggestionId)?.tabId, "b", "the suggestion names tab b");
+  const onTab = await listSuggestions({ store: seeded.store, artifactId: "a1", tabId: "b", status: "open" });
+  assert.deepEqual(onTab.ok && onTab.value.map((row) => row.id), [suggested.value.suggestionId], "tab b lists it");
+  const onMain = await listSuggestions({ store: seeded.store, artifactId: "a1", status: "open" });
+  assert.deepEqual(onMain.ok && onMain.value, [], "main lists no suggestion of tab b");
+  const decided = await decideSuggestion({
+    store: seeded.store,
+    storage,
+    suggestionId: suggested.value.suggestionId,
+    verdict: "accept",
+    authorKind: "person",
+    authorId: "u1",
+    now: NOW,
+  });
+  assert.equal(decided.ok, true, decided.ok ? "" : decided.reason);
+  if (!decided.ok) return;
+  assert.deepEqual([decided.value.status, decided.value.applied?.seq], ["accepted", 2]);
+  assert.equal(textOf(seeded, "a1", "b"), "B better", "the accepted edit lands on tab b");
+  assert.equal(textOf(seeded, "a1", MAIN), `${PUBLISHED}\n\nMain body`, "main is untouched");
+  assert.equal(seeded.operations.filter((row) => (row.tabId ?? MAIN) === "b").length, 2, "tab b logs both writes");
+  const foreign = mainBlocks[0];
+  assert.ok(foreign, "main indexes its own block");
+  const stray = await seeded.store.insertSuggestion?.({
+    suggestion: {
+      id: "sg_000000000001",
+      artifactId: "a1",
+      tabId: "b",
+      baseSeq: 2,
+      baseRev: 0,
+      authorKind: "agent",
+      authorId: "agent-1",
+      status: "open",
+      asOf: "0".repeat(64),
+      createdAt: NOW,
+      decidedAt: null,
+      decidedBy: null,
+    },
+    ops: [
+      {
+        suggestionId: "sg_000000000001",
+        opIndex: 0,
+        blockId: foreign.blockId,
+        ifHash: foreign.hash,
+        op: { op: "replace_block", blockId: foreign.blockId, markdown: "hijacked" },
+      },
+    ],
+  });
+  assert.equal(stray?.inserted, true, "the store keeps a misaddressed suggestion");
+  const refused = await decideSuggestion({
+    store: seeded.store,
+    storage,
+    suggestionId: "sg_000000000001",
+    verdict: "accept",
+    authorKind: "person",
+    authorId: "u1",
+    now: NOW,
+  });
+  assert.equal(refused.ok, false, "a suggestion cannot edit a block of another tab");
+  if (refused.ok) return;
+  assert.deepEqual(
+    [refused.kind, refused.reason, refused.blockId],
+    ["validation", "suggestion_block_is_in_another_tab", foreign.blockId],
+  );
+  assert.equal(textOf(seeded, "a1", MAIN), `${PUBLISHED}\n\nMain body`, "the refused edit changes nothing");
+  const tabOnly = await listSuggestions({ store: seeded.store, artifactId: "a1", tabId: "b", status: "open" });
+  assert.deepEqual(tabOnly.ok && tabOnly.value.map((row) => row.id), ["sg_000000000001"]);
+  const badTab = await listSuggestions({ store: seeded.store, artifactId: "a1", tabId: "B" });
+  assert.equal(badTab.ok, false);
+  if (badTab.ok) return;
+  assert.deepEqual([badTab.kind, badTab.reason], ["validation", "tab_id_invalid"]);
 });

@@ -343,7 +343,7 @@ for (const [name, source] of [
 
 test("page initializes and replaces autosave with the editor serialization baseline", () => {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  assert.match(page, /setState,\s*refreshHistory,\s*editor\.getMarkdown\(\)/);
+  assert.match(page, /setState,\s*refreshDocument,\s*editor\.getMarkdown\(\)/);
   assert.match(
     page,
     /session\.current = controller;\s+setState\(controller\.state\)/,
@@ -501,7 +501,11 @@ test("canvas comment handlers navigate without editing; plain clicks, modified E
   );
   const { editor } = editorWiring(session, initial.text);
   const threads = [
-    { id: "thread", anchor: { startLine: 1, startCol: 1, endLine: 1, endCol: 6 }, createdAt: "2026-01-01" },
+    {
+      id: "thread",
+      anchor: { kind: "text-range", startLine: 1, startCol: 1, endLine: 1, endCol: 6 },
+      createdAt: "2026-01-01",
+    },
   ];
   const ranges = [{ id: "thread", from: 1, to: 6, stale: false, className: "comment-marker" }];
   const selected: string[] = [];
@@ -512,12 +516,14 @@ test("canvas comment handlers navigate without editing; plain clicks, modified E
       "commentThreadAtPosition",
       "selectThread",
       "Element",
+      "textRangeThreadsOf",
     ])(
       () => ranges,
       { current: { data: { comments: threads } } },
       commentThreadAtPosition,
       (id: string) => selected.push(id),
       class {},
+      (entries: { anchor?: { kind?: string } }[]) => entries.filter((entry) => entry.anchor?.kind === "text-range"),
     );
   const handleClick = instantiate(click[2]!);
   const handleKeyDown = instantiate(key[2]!);
@@ -697,7 +703,10 @@ test("editor wiring keeps explicit discard confirmations, history and reader con
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(page, /window\.confirm\("Reload from server and discard your unsaved local edits\?"\)/);
   assert.match(page, /window\.confirm\(\s*`Restore version/);
-  assert.match(page, /restoreRevision\(\s*initial\.artifactId,\s*revision\.id,\s*controller\.state\.revisionId,?\s*\)/);
+  assert.match(
+    page,
+    /restoreRevision\(\s*initial\.artifactId,\s*revision\.id,\s*controller\.state\.revisionId,\s*tabId\)/,
+  );
   assert.match(page, /editor\?\.setEditable\(!readOnly, false\)/);
   assert.match(page, /emitUpdate: false/);
   assert.match(page, /beforeunload/);
@@ -892,10 +901,56 @@ test("the page passes the read sequence to the save and the remote sequence to t
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(
     page,
-    /\(text: string, revision: string, expectedSeq: number \| undefined\) =>\s*saveDocument\(artifactId, text, revision, expectedSeq\)/,
+    /\(text: string, revision: string, expectedSeq: number \| undefined\) =>\s*saveDocument\(artifactId, text, revision, expectedSeq, tabId\)/,
   );
   assert.match(page, /seq: remote\.seq/);
   assert.match(page, /seq: result\.value\.seq/);
+});
+
+test("a tab-scoped read, save and restore name the tab while the main tab keeps the plain path", async () => {
+  const original = globalThis.fetch;
+  const calls: { url: string; init: RequestInit }[] = [];
+  const replies = [
+    doc,
+    { revisionId: "r2", revisionNumber: 2 },
+    { revisionId: "r3", revisionNumber: 3 },
+    doc,
+    { revisionId: "r4", revisionNumber: 4 },
+  ];
+  globalThis.fetch = (async (url, init) => {
+    calls.push({ url: String(url), init: init! });
+    return Response.json(replies.shift());
+  }) as typeof fetch;
+  try {
+    assert.equal((await getDocument("a", "notes")).ok, true);
+    assert.equal((await saveDocument("a", "next", "r1", 4, "notes")).ok, true);
+    assert.equal((await restoreRevision("a", "r1", "r2", "notes")).ok, true);
+    assert.equal((await getDocument("a")).ok, true);
+    assert.equal((await saveDocument("a", "whole", "r1")).ok, true);
+    assert.deepEqual(
+      calls.map((c) => [c.url, c.init.method]),
+      [
+        ["/api/artifacts/a/document?tabId=notes", "GET"],
+        ["/api/artifacts/a/document", "PUT"],
+        ["/api/artifacts/a/revisions/r1/restore", "POST"],
+        ["/api/artifacts/a/document", "GET"],
+        ["/api/artifacts/a/document", "PUT"],
+      ],
+    );
+    assert.deepEqual(
+      JSON.parse(calls[1]!.init.body as string),
+      { text: "next", expectedSeq: 4, tabId: "notes" },
+      "a tab-scoped save names the tab beside the sequence it read",
+    );
+    assert.deepEqual(JSON.parse(calls[2]!.init.body as string), { expectedRevisionId: "r2", tabId: "notes" });
+    assert.deepEqual(
+      JSON.parse(calls[4]!.init.body as string),
+      { text: "whole", expectedRevisionId: "r1" },
+      "the main tab sends no tab field, because its absence already names the main document",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 
 test("the editor read and the save response carry the shared sequence and a read without it is refused", async () => {

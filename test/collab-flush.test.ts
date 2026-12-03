@@ -17,6 +17,7 @@ import {
 import { collabFlushKey, flushDocumentText } from "../apps/api/src/collab/flush.ts";
 
 const NOW = new Date("2026-11-22T09:00:00.000Z");
+const MAIN = "main";
 const LIVE = "# Live\n\nfirst line";
 const AGENT = "# Live\n\nfirst line\n\nagent paragraph";
 
@@ -232,6 +233,7 @@ test("one flush appends exactly one operation row and freezes nothing below the 
     store: seeded.store,
     storage,
     artifactId: "a1",
+    tabId: MAIN,
     authorId: "person-1",
     text: LIVE,
     base: { text: "", seq: 0 },
@@ -245,7 +247,12 @@ test("one flush appends exactly one operation row and freezes nothing below the 
     [1, 0, "applied", "person", "person-1"],
   );
   assert.deepEqual(row.ops, diffDocumentOperations("", LIVE), "the row carries the diff from the flushed base");
-  assert.equal(row.idempotencyKey, collabFlushKey({ artifactId: "a1", baseSeq: 0, text: LIVE }));
+  assert.equal(row.idempotencyKey, collabFlushKey({ artifactId: "a1", tabId: MAIN, baseSeq: 0, text: LIVE }));
+  assert.notEqual(
+    collabFlushKey({ artifactId: "a1", tabId: "notes", baseSeq: 0, text: LIVE }),
+    row.idempotencyKey,
+    "another tab of the same document never shares the idempotency key",
+  );
   assert.equal(seeded.revisions.length, 0, "nothing is snapshotted below the freeze threshold");
   assert.equal(textOf(seeded), LIVE);
   assert.equal(seqOf(seeded), 1);
@@ -258,6 +265,7 @@ test("flushing the same text twice appends nothing the second time", async () =>
     store: seeded.store,
     storage,
     artifactId: "a1",
+    tabId: MAIN,
     authorId: "person-1",
     text: LIVE,
     base: { text: "", seq: 0 },
@@ -268,6 +276,7 @@ test("flushing the same text twice appends nothing the second time", async () =>
     store: seeded.store,
     storage,
     artifactId: "a1",
+    tabId: MAIN,
     authorId: "person-1",
     text: LIVE,
     base: { text: LIVE, seq: 1 },
@@ -284,6 +293,7 @@ test("a flush retried after a crash replays its deterministic key instead of app
     store: seeded.store,
     storage,
     artifactId: "a1",
+    tabId: MAIN,
     authorId: "person-1",
     text: LIVE,
     now: NOW,
@@ -314,6 +324,7 @@ test("a flush that loses the sequence race reloads the new base and lands once",
     store: seeded.store,
     storage,
     artifactId: "a1",
+    tabId: MAIN,
     authorId: "person-1",
     text: LIVE,
     base: { text: "", seq: 0 },
@@ -358,6 +369,7 @@ test("a flush that loses the sequence race twice is reported instead of dropped"
     store,
     storage,
     artifactId: "a1",
+    tabId: MAIN,
     authorId: "person-1",
     text: LIVE,
     base: { text: "", seq: 0 },
@@ -396,6 +408,7 @@ test("the snapshot after a freeze is byte-identical to the HTTP save path for th
     store: viaCollab.store,
     storage: collabStorage,
     artifactId: "a1",
+    tabId: MAIN,
     authorId: "person-1",
     text: LIVE,
     base: { text: "", seq: 0 },

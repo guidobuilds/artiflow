@@ -6,11 +6,13 @@ import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import {
   applyOperations,
   openDraft,
+  MAIN_TAB_ID,
   type ArtifactDocumentState,
   type DocumentStore,
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
+  type TabRecord,
 } from "../apps/api/src/domain/documents/service.ts";
 import { readMarkdownFromFragment, replaceMarkdownInFragment } from "@artiflow/domain/markdown-doc";
 import {
@@ -25,6 +27,9 @@ const NOW = new Date("2026-11-22T09:00:00.000Z");
 const START = "# Start\n\nopening";
 const EDITED = "# Start\n\nopening edited by a human";
 const AGENT = "# Start\n\nopening edited by an agent";
+const NOTES = "# Notes\n\nthe notes tab";
+
+const draftKey = (artifactId: string, tabId: string = MAIN_TAB_ID): string => `${artifactId}:${tabId}`;
 
 type FakeRevision = SnapshotRecord & { id: string; revision: number };
 type FakeOperation = OperationRecord & { id: string };
@@ -71,6 +76,7 @@ function fakeStorage(): Storage & { objects: Map<string, Uint8Array> } {
 function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artifactId: "a1" }) {
   const artifacts = new Map<string, { publishedSeq: number; currentRevisionId: string | null; kind: string }>();
   const drafts = new Map<string, DraftRecord>();
+  const tabs = new Map<string, TabRecord>();
   const operations: FakeOperation[] = [];
   const revisions: FakeRevision[] = [];
   let gate: Promise<void> | null = null;
@@ -105,28 +111,45 @@ function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artif
           : null,
       };
     },
-    async readDraft(artifactId: string): Promise<DraftRecord | null> {
-      return drafts.get(artifactId) ?? null;
+    async readTabs(artifactId: string): Promise<TabRecord[]> {
+      return [...tabs.values()].filter((tab) => tab.artifactId === artifactId);
+    },
+    async insertTab(input: { tab: TabRecord }): Promise<{ inserted: boolean }> {
+      const key = draftKey(input.tab.artifactId, input.tab.tabId);
+      if (tabs.has(key)) return { inserted: false };
+      tabs.set(key, input.tab);
+      return { inserted: true };
+    },
+    async readDraft(artifactId: string, tabId?: string): Promise<DraftRecord | null> {
+      return drafts.get(draftKey(artifactId, tabId)) ?? null;
     },
     async insertDraftIfAbsent(record: DraftRecord): Promise<DraftRecord> {
-      if (!drafts.has(record.artifactId)) drafts.set(record.artifactId, record);
-      return drafts.get(record.artifactId) as DraftRecord;
+      const key = draftKey(record.artifactId, record.tabId);
+      if (!drafts.has(key)) drafts.set(key, record);
+      return drafts.get(key) as DraftRecord;
     },
     async readOperation(artifactId: string, idempotencyKey: string): Promise<OperationRecord | null> {
       return operations.find((row) => row.artifactId === artifactId && row.idempotencyKey === idempotencyKey) ?? null;
     },
-    async readSnapshotAtOrBefore(artifactId: string, seq: number) {
+    async readSnapshotAtOrBefore(artifactId: string, seq: number, tabId?: string) {
       const candidates = revisions
-        .filter((row) => row.artifactId === artifactId && row.seqTo <= seq)
+        .filter((row) => row.artifactId === artifactId && (row.tabId ?? MAIN_TAB_ID) === (tabId ?? MAIN_TAB_ID))
+        .filter((row) => row.seqTo <= seq)
         .sort((left, right) => right.seqTo - left.seqTo || right.revision - left.revision);
       const row = candidates[0];
       return row
         ? { seqTo: row.seqTo, storageKey: row.storageKey, sha256: row.sha256, formatVersion: row.formatVersion }
         : null;
     },
-    async readAppliedOperations(artifactId: string, afterSeq: number, toSeq: number): Promise<OperationRecord[]> {
+    async readAppliedOperations(
+      artifactId: string,
+      afterSeq: number,
+      toSeq: number,
+      tabId?: string,
+    ): Promise<OperationRecord[]> {
       return operations
         .filter((row) => row.artifactId === artifactId && row.result === "applied")
+        .filter((row) => (row.tabId ?? MAIN_TAB_ID) === (tabId ?? MAIN_TAB_ID))
         .filter((row) => row.seq > afterSeq && row.seq <= toSeq)
         .sort((left, right) => left.seq - right.seq);
     },
@@ -140,13 +163,14 @@ function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artif
           operations.some(
             (row) =>
               row.artifactId === input.operation.artifactId &&
+              (row.tabId ?? MAIN_TAB_ID) === (input.operation.tabId ?? MAIN_TAB_ID) &&
               row.result === "applied" &&
               row.seq === input.operation.seq,
           )
         )
           return { committed: false };
         operations.push({ ...input.operation, id: `op-${operations.length + 1}` });
-        if (input.draft) drafts.set(input.draft.artifactId, input.draft);
+        if (input.draft) drafts.set(draftKey(input.draft.artifactId, input.draft.tabId), input.draft);
         return { committed: true };
       }),
     commitSnapshot: (input) =>
@@ -155,7 +179,8 @@ function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artif
         if (!artifact) return { committed: false, revisionId: null, revisionNumber: null };
         if (
           artifact.publishedSeq !== input.expectedPublishedSeq ||
-          (drafts.get(input.revision.artifactId)?.seq ?? artifact.publishedSeq) !== input.expectedDraftSeq
+          (drafts.get(draftKey(input.revision.artifactId, input.revision.tabId))?.seq ?? artifact.publishedSeq) !==
+            input.expectedDraftSeq
         )
           return { committed: false, revisionId: null, revisionNumber: null };
         const revisionNumber = revisions.filter((row) => row.artifactId === input.revision.artifactId).length + 1;
@@ -174,8 +199,19 @@ function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artif
   return {
     store,
     drafts,
+    tabs,
     operations,
     revisions,
+    addTab: (artifactId: string, tabId: string): void => {
+      tabs.set(draftKey(artifactId, tabId), {
+        artifactId,
+        tabId,
+        name: tabId,
+        position: tabs.size,
+        publishedSeq: 0,
+        currentRevisionId: null,
+      });
+    },
     holdCommits: () => {
       let release = (): void => undefined;
       gate = new Promise<void>((resolve) => {
@@ -217,8 +253,8 @@ function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artif
 
 type Seeded = ReturnType<typeof fakeStore>;
 
-const textOf = (seeded: Seeded, artifactId = "a1"): string => {
-  const draft = seeded.drafts.get(artifactId);
+const textOf = (seeded: Seeded, artifactId = "a1", tabId: string = MAIN_TAB_ID): string => {
+  const draft = seeded.drafts.get(draftKey(artifactId, tabId));
   assert.ok(draft, "the draft exists");
   return (draft.state as { text: string }).text;
 };
@@ -258,9 +294,10 @@ async function joined(
   seeded: Seeded,
   rooms: ReturnType<typeof createRooms>,
   userId: string,
+  tabId: string = MAIN_TAB_ID,
 ): Promise<{ room: Room; socket: ReturnType<typeof client> }> {
   const socket = client(userId);
-  const outcome = await rooms.join({ artifactId: "a1", connection: socket });
+  const outcome = await rooms.join({ artifactId: "a1", tabId, connection: socket });
   assert.equal(outcome.ok, true, outcome.ok ? "" : outcome.reason);
   if (!outcome.ok) throw new Error("unreachable");
   return { room: outcome.room, socket };
@@ -287,8 +324,9 @@ test("opening and closing a document whose stored text is not canonical appends 
   const seeded = fakeStore({ artifactId: "a1" });
   const storage = fakeStorage();
   const raw = "| A | B |\n| --- | --- |\n| 1 | 2 |\n";
-  seeded.drafts.set("a1", {
+  seeded.drafts.set(draftKey("a1"), {
     artifactId: "a1",
+    tabId: MAIN_TAB_ID,
     seq: 0,
     formatVersion: 1,
     state: { formatVersion: 1, text: raw },
@@ -329,7 +367,7 @@ test("the last leave flushes the room, destroys it, and the store keeps the clie
   editRoom(room, EDITED);
   await rooms.leave({ room, connection: socket });
   assert.equal(rooms.size(), 0, "the room is gone with its last client");
-  assert.equal(rooms.room("a1"), undefined);
+  assert.equal(rooms.room("a1", MAIN_TAB_ID), undefined);
   assert.equal(seeded.operations.length, 1, "the final flush appends one row");
   assert.equal(textOf(seeded), EDITED, "the store keeps exactly what the clients had");
   assert.equal(seeded.operations[0]?.authorId, "person-1");
@@ -345,13 +383,13 @@ test("a room whose final flush is still in flight survives a rejoin", async () =
   const release = seeded.holdCommits();
   const leaving = rooms.leave({ room, connection: socket });
   await waitFor(() => room.clients.size === 0, "the last client leaving");
-  const rejoined = await rooms.join({ artifactId: "a1", connection: client("person-2") });
+  const rejoined = await rooms.join({ artifactId: "a1", tabId: MAIN_TAB_ID, connection: client("person-2") });
   assert.equal(rejoined.ok, true);
   if (!rejoined.ok) return;
   assert.equal(rejoined.room, room, "the closing room is reused instead of reloaded");
   release();
   await leaving;
-  assert.equal(rooms.room("a1"), room, "the room survives because a client came back");
+  assert.equal(rooms.room("a1", MAIN_TAB_ID), room, "the room survives because a client came back");
   assert.equal(roomText(room), EDITED);
   await rooms.closeAll();
   assert.equal(rooms.size(), 0);
@@ -384,4 +422,72 @@ test("an agent write invalidates the room, reaches its clients and is not flushe
   assert.equal(textOf(seeded), AGENT);
   detach();
   await rooms.closeAll();
+});
+
+test("two tabs of one artifact keep independent rooms and a write invalidates only its own tab", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = fakeStorage();
+  await openDraft({ store: seeded.store, storage, artifactId: "a1", tabId: MAIN_TAB_ID, now: NOW });
+  seeded.addTab("a1", "notes");
+  seeded.drafts.set(draftKey("a1", "notes"), {
+    artifactId: "a1",
+    tabId: "notes",
+    seq: 0,
+    formatVersion: 1,
+    state: { formatVersion: 1, text: NOTES },
+    updatedByUserId: null,
+    updatedAt: NOW,
+  });
+  const editedNotes = `${NOTES}\n\nedited in the notes tab`;
+  const rooms = createRooms({ store: seeded.store, storage, debounceMs: 20, log: (): void => undefined });
+  const detach = attachRoomsToDocumentWrites(rooms);
+  const main = await joined(seeded, rooms, "person-1", MAIN_TAB_ID);
+  const notes = await joined(seeded, rooms, "person-1", "notes");
+  try {
+    assert.notEqual(main.room, notes.room, "each tab owns its own room");
+    assert.deepEqual([notes.room.artifactId, notes.room.tabId], ["a1", "notes"]);
+    assert.equal(rooms.size(), 2, "rooms are keyed per tab, not per document");
+    assert.equal(rooms.room("a1", "notes"), notes.room);
+    assert.equal(roomText(main.room), "", "the main room loads the main draft");
+    assert.equal(roomText(notes.room), NOTES, "the notes room loads the notes draft");
+
+    editRoom(notes.room, editedNotes);
+    await waitFor(() => seeded.operations.length === 1, "the notes flush");
+    assert.equal(seeded.operations[0]?.tabId, "notes", "the flush names the tab it belongs to");
+    assert.equal(textOf(seeded, "a1", "notes"), editedNotes);
+    assert.equal(textOf(seeded, "a1", MAIN_TAB_ID), "", "the notes flush leaves the main draft alone");
+    assert.equal(roomText(main.room), "", "the notes flush leaves the main room alone");
+
+    const applied = await applyOperations({
+      store: seeded.store,
+      storage,
+      artifactId: "a1",
+      tabId: "notes",
+      authorKind: "agent",
+      authorId: "agent-1",
+      baseSeq: 1,
+      idempotencyKey: "agent-key-notes",
+      ops: [{ op: "replace_document", text: AGENT }],
+      now: NOW,
+    });
+    assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+    await waitFor(() => roomText(notes.room) === AGENT, "the notes room to adopt the agent text");
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.deepEqual([notes.room.lastFlushed.text, notes.room.lastFlushed.seq], [AGENT, 2]);
+    assert.equal(roomText(main.room), "", "the main room is not invalidated by the notes write");
+    assert.equal(main.socket.updates.length, 0, "the main client receives nothing from the notes write");
+    assert.equal(textOf(seeded, "a1", "notes"), AGENT);
+    assert.equal(textOf(seeded, "a1", MAIN_TAB_ID), "", "the main draft is still untouched");
+    assert.deepEqual(
+      seeded.operations.map((row) => [row.tabId, row.seq, row.authorKind]),
+      [
+        ["notes", 1, "person"],
+        ["notes", 2, "agent"],
+      ],
+      "the notes tab holds its own history and the invalidation appends no row",
+    );
+  } finally {
+    detach();
+    await rooms.closeAll();
+  }
 });

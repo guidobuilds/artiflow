@@ -11,7 +11,14 @@ import {
 
 export type DetailRevision = { id: string; revisionNumber: number; sha256: string; sizeBytes: number };
 
-export type DetailWire = { id: string; title?: string | null; revision: DetailRevision | null };
+export type ArtifactCapabilities = { readonly share: boolean; readonly delete: boolean };
+
+export type DetailWire = {
+  id: string;
+  title?: string | null;
+  revision: DetailRevision | null;
+  capabilities?: ArtifactCapabilities | null;
+};
 
 export type RemoteText = { text: string; metadata: ArtifactMetadata; seq?: number };
 

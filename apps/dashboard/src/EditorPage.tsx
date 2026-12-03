@@ -18,7 +18,7 @@ import {
   sourceBlockSpan,
 } from "@artiflow/domain/comment-anchors";
 import { MARKDOWN_DOC_FIELD } from "@artiflow/domain/markdown-doc";
-import type { CommentList } from "./comments-api.ts";
+import { textRangeThreadsOf, type CommentList } from "./comments-api.ts";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import type { PollerVisibility } from "@artiflow/sdk/poll";
 import {
@@ -51,6 +51,14 @@ import { useHeldQuery } from "./query/held.ts";
 import { queryKeys } from "./query/keys.ts";
 import { useSession } from "./query/session.ts";
 import { blockTypes, currentBlockType, toolbarGroups, markdownExtensions } from "./editor-markdown.ts";
+import { listTabs, type TabSummary } from "./tabs-api.ts";
+import { tabFromSearch } from "./viewer-tabs.ts";
+import { DocumentTabs, ExportMenu } from "./components/editor/document-tabs.tsx";
+import { PendingBlocks } from "./components/editor/pending-blocks.ts";
+import { SUGGESTION_META, SuggestionMarks } from "./components/editor/suggestion-marks.ts";
+import { suggestionWidget } from "./components/editor/suggestion-widget.ts";
+import { documentView, type DocumentViewBlock } from "./suggestions-api.ts";
+import DocumentSuggestions, { SuggestionToggle } from "./components/editor/document-suggestions.tsx";
 import MarkdownComments, { type CommentSelection } from "./components/comments/markdown-comments.tsx";
 import { revealCommentsForHash } from "./comment-thread-navigation.ts";
 import { browserCommentStorage, readCommentsVisible, writeCommentsVisible } from "./comment-visibility.ts";
@@ -99,6 +107,8 @@ const documentVisibility = (): PollerVisibility => ({
   },
 });
 
+const EMPTY_SUGGESTION_BLOCKS: readonly DocumentViewBlock[] = [];
+
 const requireMetadata = async (artifactId: string, kind: Document["kind"]) => {
   const result = await getArtifactDetail(artifactId);
   const metadata = result.ok ? metadataFromDetail(result.value, kind) : null;
@@ -109,15 +119,17 @@ const requireMetadata = async (artifactId: string, kind: Document["kind"]) => {
 const metadataReader = (kind: Document["kind"]) => (query: { artifactId: string }) =>
   requireMetadata(query.artifactId, kind);
 
-const documentReader = (artifactId: string, kind: Document["kind"]) => () => readRemoteText(artifactId, kind);
+const documentReader = (artifactId: string, kind: Document["kind"], tabId: string) => () =>
+  readRemoteText(artifactId, kind, tabId);
 
-const documentSaver = (artifactId: string) => (text: string, revision: string, expectedSeq: number | undefined) =>
-  saveDocument(artifactId, text, revision, expectedSeq);
+const documentSaver =
+  (artifactId: string, tabId: string) => (text: string, revision: string, expectedSeq: number | undefined) =>
+    saveDocument(artifactId, text, revision, expectedSeq, tabId);
 
-const readRemoteText = (artifactId: string, kind: Document["kind"]) =>
+const readRemoteText = (artifactId: string, kind: Document["kind"], tabId: string) =>
   loadRemoteText({
     document: async () => {
-      const result = await getDocument(artifactId);
+      const result = await getDocument(artifactId, tabId);
       return result.ok
         ? {
             text: result.value.text,
@@ -134,10 +146,16 @@ const readRemoteText = (artifactId: string, kind: Document["kind"]) =>
   });
 
 export default function EditorPage({ artifactId }: { artifactId: string }) {
+  const tabId = tabFromSearch(window.location.search);
   const documentQuery = useQuery({
-    queryKey: queryKeys.artifact.document(artifactId),
-    queryFn: () => getDocument(artifactId),
+    queryKey: queryKeys.artifact.document(artifactId, tabId),
+    queryFn: () => getDocument(artifactId, tabId),
   });
+  const tabsQuery = useQuery({
+    queryKey: queryKeys.artifact.tabs(artifactId),
+    queryFn: () => listTabs(artifactId),
+  });
+  const tabs = tabsQuery.data?.ok ? tabsQuery.data.value.tabs : [];
   const result = documentQuery.data;
   const document = result?.ok ? result.value : null;
   const error =
@@ -162,7 +180,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     const openedSession =
       user === null
         ? Promise.resolve(unavailable)
-        : openCollabSession({ artifactId, origin: window.location.origin, user });
+        : openCollabSession({ artifactId, tabId, origin: window.location.origin, user });
     void openedSession
       .then((outcome) => {
         if (!outcome.ok) {
@@ -183,14 +201,16 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
       cancelled = true;
       opened?.destroy();
     };
-  }, [artifactId, document, session.isPending, session.data]);
+  }, [artifactId, tabId, document, session.isPending, session.data]);
   return (
     <TooltipProvider>
       <div className="min-w-0 flex-1">
         {document !== null && collab !== null ? (
           <DocumentEditor
-            key={artifactId}
+            key={`${artifactId}:${tabId}`}
             initial={document}
+            tabId={tabId}
+            tabs={tabs}
             collab={collab.ok ? collab.session : null}
             fallback={collab.ok ? null : collab.fallback}
           />
@@ -210,10 +230,14 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
 
 function DocumentEditor({
   initial,
+  tabId,
+  tabs,
   collab,
   fallback,
 }: {
   initial: Document;
+  tabId: string;
+  tabs: readonly TabSummary[];
   collab: CollabSession | null;
   fallback: CollabFallback | null;
 }) {
@@ -225,6 +249,13 @@ function DocumentEditor({
   });
   const [notice, setNotice] = useState<CollabFallback | null>(fallback);
   const client = useQueryClient();
+  const suggestionView = useQuery({
+    queryKey: queryKeys.artifact.documentView(initial.artifactId, tabId),
+    queryFn: () => documentView(initial.artifactId, tabId),
+  });
+  const suggestionBlocks = suggestionView.data?.ok ? suggestionView.data.value.blocks : EMPTY_SUGGESTION_BLOCKS;
+  const suggestionMarkers = useRef<readonly DocumentViewBlock[]>(suggestionBlocks);
+  suggestionMarkers.current = suggestionBlocks;
   const historyQuery = useQuery({
     queryKey: queryKeys.artifact.revisions(initial.artifactId),
     queryFn: () => listRevisions(initial.artifactId),
@@ -256,10 +287,12 @@ function DocumentEditor({
   const dismissed = useRef(false);
   const [commentSelection, setCommentSelection] = useState<CommentSelection | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const refreshHistory = useCallback(() => {
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const refreshDocument = useCallback(() => {
     setHistoryError("");
     void client.invalidateQueries({ queryKey: queryKeys.artifact.revisions(initial.artifactId) });
-  }, [client, initial.artifactId]);
+    void client.invalidateQueries({ queryKey: queryKeys.artifact.documentView(initial.artifactId, tabId) });
+  }, [client, initial.artifactId, tabId]);
   const selectThread = (id: string) => {
     setActiveThread(id);
     setHistoryOpen(false);
@@ -274,10 +307,9 @@ function DocumentEditor({
       if (node.isText) runs.push({ text: node.text!, from });
     });
     if (!live.current.visible) return [];
-    const threads = markers.current.data.comments
-      .filter((thread) => thread.anchor !== null)
+    const threads = textRangeThreadsOf(markers.current.data.comments)
       .filter((thread) => live.current.showResolved || thread.resolvedAt === null)
-      .map((thread) => ({ id: thread.id, anchor: thread.anchor!, quotedText: thread.quotedText }));
+      .map((thread) => ({ id: thread.id, anchor: thread.anchor, quotedText: thread.quotedText }));
     return commentDecorations(markers.current.source, threads, runs);
   };
   const editor = useEditor({
@@ -285,6 +317,8 @@ function DocumentEditor({
       ...(collab === null
         ? markdownExtensions
         : [...markdownExtensions.filter((extension) => extension.name !== "undoRedo"), ...collabExtensions(collab)]),
+      PendingBlocks,
+      SuggestionMarks.configure({ blocks: () => suggestionMarkers.current, widget: suggestionWidget }),
       Extension.create({
         name: "commentMarkers",
         addProseMirrorPlugins: () => [
@@ -310,9 +344,9 @@ function DocumentEditor({
                 ),
               handleClick: (view, position, event) => {
                 const ranges = markerRanges(view.state);
-                let id = commentThreadAtPosition(position, ranges, markers.current.data.comments);
+                let id = commentThreadAtPosition(position, ranges, textRangeThreadsOf(markers.current.data.comments));
                 if (!id && event.target instanceof Element && event.target.closest("[data-comment-id]"))
-                  id = commentThreadAtPosition(position - 1, ranges, markers.current.data.comments);
+                  id = commentThreadAtPosition(position - 1, ranges, textRangeThreadsOf(markers.current.data.comments));
                 if (id) selectThread(id);
                 return false;
               },
@@ -330,7 +364,7 @@ function DocumentEditor({
                 const id = commentThreadAtPosition(
                   view.state.selection.from,
                   markerRanges(view.state),
-                  markers.current.data.comments,
+                  textRangeThreadsOf(markers.current.data.comments),
                 );
                 if (!id) return false;
                 selectThread(id);
@@ -374,12 +408,16 @@ function DocumentEditor({
         : null,
   });
   useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(SUGGESTION_META, true));
+  }, [editor, suggestionBlocks]);
+  useEffect(() => {
     if (!editor || collab !== null) return;
     const controller = new Autosave(
       initial,
-      documentSaver(initial.artifactId),
+      documentSaver(initial.artifactId, tabId),
       setState,
-      refreshHistory,
+      refreshDocument,
       editor.getMarkdown(),
     );
     session.current = controller;
@@ -388,7 +426,7 @@ function DocumentEditor({
       controller.dispose();
       session.current = null;
     };
-  }, [collab, editor, initial, refreshHistory]);
+  }, [collab, editor, initial, tabId, refreshDocument]);
   useEffect(() => {
     if (collab !== null || !editor) return;
     let cancelled = false;
@@ -398,7 +436,7 @@ function DocumentEditor({
       kind: initial.kind,
       initial: { revisionId: initial.revisionId, revisionNumber: initial.revisionNumber },
       readMetadata: metadataReader(initial.kind),
-      readDocument: documentReader(initial.artifactId, initial.kind),
+      readDocument: documentReader(initial.artifactId, initial.kind, tabId),
       isDirty: () => session.current?.state.dirty === true,
       writeRemote: (remote) => {
         const top = window.scrollY;
@@ -414,7 +452,7 @@ function DocumentEditor({
           editor.getMarkdown(),
         );
         requestAnimationFrame(() => window.scrollTo({ top }));
-        refreshHistory();
+        refreshDocument();
       },
       onPending: (pending) => {
         if (!cancelled) setPendingVersion(pending?.revisionNumber ?? null);
@@ -436,7 +474,7 @@ function DocumentEditor({
       handle?.stop();
       freshness.current = null;
     };
-  }, [collab, editor, initial, refreshHistory]);
+  }, [collab, editor, initial, tabId, refreshDocument]);
   useEffect(() => {
     if (collab === null) return;
     return collab.subscribe((refused) => {
@@ -478,7 +516,7 @@ function DocumentEditor({
     if (!controller || busy) return;
     if (controller.state.dirty && !window.confirm("Reload from server and discard your unsaved local edits?")) return;
     if (!controller.beginReload()) return;
-    const result = await getDocument(initial.artifactId);
+    const result = await getDocument(initial.artifactId, tabId);
     if (session.current !== controller) return;
     if (!result.ok) {
       controller.reject(result.code);
@@ -486,7 +524,7 @@ function DocumentEditor({
     }
     editor?.commands.setContent(result.value.text, { contentType: "markdown", emitUpdate: false });
     controller.replace(result.value, editor?.getMarkdown());
-    refreshHistory();
+    refreshDocument();
     void adoptApplied();
   };
   const restore = async (revision: Revision) => {
@@ -497,7 +535,7 @@ function DocumentEditor({
         )
       )
         return;
-      const restored = await restoreRevision(initial.artifactId, revision.id, state.revisionId);
+      const restored = await restoreRevision(initial.artifactId, revision.id, state.revisionId, tabId);
       if (!restored.ok) {
         setHistoryError(
           restored.code === "concurrent_edit"
@@ -506,7 +544,7 @@ function DocumentEditor({
         );
         return;
       }
-      refreshHistory();
+      refreshDocument();
       return;
     }
     const controller = session.current;
@@ -518,22 +556,22 @@ function DocumentEditor({
       !controller.beginRestore()
     )
       return;
-    const result = await restoreRevision(initial.artifactId, revision.id, controller.state.revisionId);
+    const result = await restoreRevision(initial.artifactId, revision.id, controller.state.revisionId, tabId);
     if (session.current !== controller) return;
     if (!result.ok) {
       controller.reject(result.code);
       return;
     }
-    const document = await getDocument(initial.artifactId);
+    const document = await getDocument(initial.artifactId, tabId);
     if (session.current !== controller) return;
     if (!document.ok) {
       controller.reject("reload_required");
-      refreshHistory();
+      refreshDocument();
       return;
     }
     editor?.commands.setContent(document.value.text, { contentType: "markdown", emitUpdate: false });
     controller.replace(document.value, editor?.getMarkdown());
-    refreshHistory();
+    refreshDocument();
     void adoptApplied();
   };
   useEffect(() => {
@@ -642,6 +680,15 @@ function DocumentEditor({
           {labels[state.status]}
         </span>
         <nav aria-label="Document actions" className="editor-topbar-actions">
+          <SuggestionToggle
+            artifactId={initial.artifactId}
+            tabId={tabId}
+            open={suggestionsOpen}
+            onOpenChange={(next) => {
+              setSuggestionsOpen(next);
+              if (next) setHistoryOpen(false);
+            }}
+          />
           <IconAction
             icon="history"
             label="Version history"
@@ -649,6 +696,7 @@ function DocumentEditor({
             aria-controls="version-history"
             onClick={() => {
               setHistoryOpen(!historyOpen);
+              if (!historyOpen) setSuggestionsOpen(false);
             }}
           />
           <IconAction
@@ -665,6 +713,10 @@ function DocumentEditor({
           />
         </nav>
       </header>
+      <div className="editor-tabbar">
+        <DocumentTabs artifactId={initial.artifactId} tabs={tabs} activeTabId={tabId} />
+        <ExportMenu artifactId={initial.artifactId} tabId={tabId} />
+      </div>
       <div role="toolbar" aria-label="Document formatting" className="editor-formatting">
         {toolbarGroups.map((group) => (
           <div role="group" aria-label={group.label} className="editor-formatting-group" key={group.label}>
@@ -827,7 +879,7 @@ function DocumentEditor({
         </div>
       ) : null}
       <div
-        className={`editor-workspace ${historyOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`}
+        className={`editor-workspace ${historyOpen || suggestionsOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`}
       >
         <div className="editor-canvas" ref={canvasRef}>
           {editor ? (
@@ -913,7 +965,7 @@ function DocumentEditor({
             {historyError ? (
               <div role="alert">
                 <p>{historyError}</p>
-                <IconAction icon="refresh" label="Retry history" onClick={refreshHistory} />
+                <IconAction icon="refresh" label="Retry history" onClick={refreshDocument} />
               </div>
             ) : null}
             {historyLoading ? <p role="status">Loading history…</p> : null}
@@ -939,6 +991,14 @@ function DocumentEditor({
               ))}
             </ol>
           </aside>
+        ) : null}
+        {suggestionsOpen ? (
+          <DocumentSuggestions
+            artifactId={initial.artifactId}
+            tabId={tabId}
+            readOnly={readOnly}
+            onClose={() => setSuggestionsOpen(false)}
+          />
         ) : null}
         {commentsVisible ? (
           <div className="editor-comments-column">
