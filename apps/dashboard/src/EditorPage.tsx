@@ -53,7 +53,7 @@ import { useSession } from "./query/session.ts";
 import { blockTypes, currentBlockType, toolbarGroups, markdownExtensions } from "./editor-markdown.ts";
 import { listTabs, type TabSummary } from "./tabs-api.ts";
 import { tabFromSearch } from "./viewer-tabs.ts";
-import { DocumentTabs, ExportMenu } from "./components/editor/document-tabs.tsx";
+import { DocumentTabSwitcher, ExportMenu } from "./components/editor/document-tabs.tsx";
 import { PendingBlocks } from "./components/editor/pending-blocks.ts";
 import { SUGGESTION_META, SuggestionMarks } from "./components/editor/suggestion-marks.ts";
 import { suggestionWidget } from "./components/editor/suggestion-widget.ts";
@@ -680,6 +680,7 @@ function DocumentEditor({
           {labels[state.status]}
         </span>
         <nav aria-label="Document actions" className="editor-topbar-actions">
+          <ExportMenu artifactId={initial.artifactId} tabId={tabId} />
           <SuggestionToggle
             artifactId={initial.artifactId}
             tabId={tabId}
@@ -713,10 +714,6 @@ function DocumentEditor({
           />
         </nav>
       </header>
-      <div className="editor-tabbar">
-        <DocumentTabs artifactId={initial.artifactId} tabs={tabs} activeTabId={tabId} />
-        <ExportMenu artifactId={initial.artifactId} tabId={tabId} />
-      </div>
       <div role="toolbar" aria-label="Document formatting" className="editor-formatting">
         {toolbarGroups.map((group) => (
           <div role="group" aria-label={group.label} className="editor-formatting-group" key={group.label}>
@@ -882,6 +879,12 @@ function DocumentEditor({
         className={`editor-workspace ${historyOpen || suggestionsOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`}
       >
         <div className="editor-canvas" ref={canvasRef}>
+          <DocumentTabSwitcher
+            artifactId={initial.artifactId}
+            tabs={tabs}
+            activeTabId={tabId}
+            readOnly={readOnly}
+          />
           {editor ? (
             <BubbleMenu
               editor={editor}

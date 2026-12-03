@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import type { ManageResult } from "@/auth-client.ts";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogFoot, DialogHead, DialogSection, DialogTitle } from "@/components/ui/dialog.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
-import { Field, Input } from "@/components/ui/input.tsx";
-import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
+import { Menu, MenuItem } from "@/components/ui/menu.tsx";
+import { PageSwitcher, type PageSwitcherItem } from "@/components/ui/page-switcher.tsx";
 import { queryKeys } from "@/query/keys.ts";
 import { createTab, deleteTab, renameTab, reorderTabs, tabMessage } from "@/tabs-api.ts";
 import {
@@ -21,26 +21,90 @@ import {
   withTab,
   type DocumentTab,
   type ExportFormat,
-  type MoveDirection,
 } from "@/viewer-tabs.ts";
 
-type TabDialog = { kind: "create" } | { kind: "rename"; tab: DocumentTab } | { kind: "delete"; tab: DocumentTab };
+const PINNED_KEY = "artiflow:doc-tabs-pinned";
+const RENAME_KEY = "artiflow:doc-tabs-rename";
 
-const TAB_NAME_MAX = 64;
+const readPinned = (): boolean => {
+  try {
+    return window.localStorage.getItem(PINNED_KEY) === "true";
+  } catch {
+    return false;
+  }
+};
 
-export function DocumentTabs({
+const writePinned = (pinned: boolean) => {
+  try {
+    window.localStorage.setItem(PINNED_KEY, String(pinned));
+  } catch {
+    return;
+  }
+};
+
+const readRenameRequest = (): string | null => {
+  try {
+    return window.sessionStorage.getItem(RENAME_KEY);
+  } catch {
+    return null;
+  }
+};
+
+const rememberRenameRequest = (tabId: string) => {
+  try {
+    window.sessionStorage.setItem(RENAME_KEY, tabId);
+  } catch {
+    return;
+  }
+};
+
+const forgetRenameRequest = () => {
+  try {
+    window.sessionStorage.removeItem(RENAME_KEY);
+  } catch {
+    return;
+  }
+};
+
+const nextTabDraft = (tabs: readonly DocumentTab[]): { tabId: string; name: string } => {
+  const takenIds = new Set(tabs.map((tab) => tab.tabId));
+  const takenNames = new Set(tabs.map((tab) => tabLabel(tab).toLowerCase()));
+  for (let index = 1; index < 1000; index += 1) {
+    const name = index === 1 ? "Untitled tab" : `Untitled tab ${index}`;
+    const tabId = newTabId(name);
+    if (!takenIds.has(tabId) && !takenNames.has(name.toLowerCase())) return { tabId, name };
+  }
+  const fallback = `Untitled tab ${tabs.length + 1}`;
+  return { tabId: newTabId(fallback), name: fallback };
+};
+
+const deleteBlocked = (tab: DocumentTab, count: number): string | null => {
+  if (canDeleteTab(tab, count)) return null;
+  return tab.tabId === DEFAULT_TAB_ID ? "The main tab cannot be deleted." : "A document keeps at least one tab.";
+};
+
+export function DocumentTabSwitcher({
   artifactId,
   tabs,
   activeTabId,
+  readOnly,
 }: {
   artifactId: string;
   tabs: readonly DocumentTab[];
   activeTabId: string;
+  readOnly: boolean;
 }) {
   const client = useQueryClient();
-  const [dialog, setDialog] = useState<TabDialog | null>(null);
+  const [deleting, setDeleting] = useState<DocumentTab | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pinned, setPinned] = useState(readPinned);
+  const [pendingRenameId] = useState(readRenameRequest);
+
+  useEffect(() => {
+    if (pendingRenameId === null) return;
+    forgetRenameRequest();
+  }, [pendingRenameId]);
 
   const refresh = () => client.invalidateQueries({ queryKey: queryKeys.artifact.tabs(artifactId) });
 
@@ -53,231 +117,105 @@ export function DocumentTabs({
       setError(tabMessage(result.code, result.error));
       return;
     }
-    setDialog(null);
+    setDeleting(null);
     settle();
     await refresh();
   };
 
+  const items: PageSwitcherItem[] = tabs.map((tab) => ({ id: tab.tabId, name: tabLabel(tab) }));
+
+  const create = async () => {
+    const draft = nextTabDraft(tabs);
+    setBusy(true);
+    setError(null);
+    const result = await createTab(artifactId, draft);
+    setBusy(false);
+    if (!result.ok) {
+      setError(tabMessage(result.code, result.error));
+      return;
+    }
+    rememberRenameRequest(draft.tabId);
+    window.location.assign(withTab(window.location.search, draft.tabId));
+  };
+
   const order = tabs.map((tab) => tab.tabId);
 
-  const move = (tab: DocumentTab, direction: MoveDirection) => {
-    const next = orderAfterMove(order, tab.tabId, direction);
-    if (next.every((tabId, index) => tabId === order[index])) return;
+  const move = (tabId: string, delta: -1 | 1) => {
+    const next = orderAfterMove(order, tabId, delta === -1 ? "left" : "right");
+    if (next.every((candidate, index) => candidate === order[index])) return;
     void run(
       () => reorderTabs(artifactId, next),
       () => undefined,
     );
   };
 
-  const closeDialog = () => {
-    if (busy) return;
-    setDialog(null);
-    setError(null);
+  const rename = (tabId: string, name: string) => {
+    if (!canRenameTab({ tabId }) || readOnly) return;
+    void run(
+      () => renameTab(artifactId, tabId, name),
+      () => undefined,
+    );
   };
 
   return (
-    <>
-      <nav aria-label="Document tabs" className="editor-tablist">
-        {tabs.map((tab, index) => (
-          <span key={tab.tabId} className="editor-tab-slot">
-            <button
-              type="button"
-              className="editor-tab"
-              aria-current={tab.tabId === activeTabId ? "page" : undefined}
-              title={tabLabel(tab)}
-              onClick={() => {
-                if (tab.tabId === activeTabId) return;
-                window.location.assign(withTab(window.location.search, tab.tabId));
-              }}
-            >
-              {tabLabel(tab)}
-            </button>
-            <Menu
-              label={`Actions for ${tabLabel(tab)}`}
-              align="end"
-              trigger={
-                <button type="button" className="editor-tab-menu" aria-label={`Actions for ${tabLabel(tab)}`}>
-                  <Icon name="more" />
-                </button>
-              }
-            >
-              <MenuItem
-                icon="pencil"
-                disabled={busy || !canRenameTab(tab)}
-                onClick={() => {
-                  setError(null);
-                  setDialog({ kind: "rename", tab });
-                }}
-              >
-                Rename
-              </MenuItem>
-              <MenuItem icon="left" disabled={busy || index === 0} onClick={() => move(tab, "left")}>
-                Move left
-              </MenuItem>
-              <MenuItem icon="right" disabled={busy || index === tabs.length - 1} onClick={() => move(tab, "right")}>
-                Move right
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem
-                icon="trash"
-                danger
-                disabled={busy || !canDeleteTab(tab, tabs.length)}
-                onClick={() => {
-                  setError(null);
-                  setDialog({ kind: "delete", tab });
-                }}
-              >
-                Delete
-              </MenuItem>
-            </Menu>
-          </span>
-        ))}
-      </nav>
-      <button
-        type="button"
-        className="editor-tab-menu editor-tab-new"
-        aria-label="New tab"
-        title="New tab"
-        disabled={busy}
-        onClick={() => {
-          setError(null);
-          setDialog({ kind: "create" });
+    <div className="editor-page-switcher">
+      <PageSwitcher
+        label="Document tabs"
+        items={items}
+        activeId={activeTabId}
+        onSelect={(tabId) => {
+          if (tabId === activeTabId) return;
+          window.location.assign(withTab(window.location.search, tabId));
         }}
-      >
-        <Icon name="plus" />
-      </button>
-      {error !== null && dialog === null ? (
-        <p
-          role="alert"
-          className="absolute top-full left-2 z-10 mt-1 rounded-md border border-line-strong bg-bg-raised px-2 py-1 text-[12.5px] text-danger-text shadow-floating"
-        >
+        onCreate={() => void create()}
+        createLabel="New tab"
+        onRename={rename}
+        onMove={move}
+        onDelete={(tabId) => {
+          const tab = tabs.find((candidate) => candidate.tabId === tabId);
+          if (tab === undefined) return;
+          setError(null);
+          setDeleting(tab);
+        }}
+        removeBlocked={(tabId) => {
+          const tab = tabs.find((candidate) => candidate.tabId === tabId);
+          return tab === undefined ? null : deleteBlocked(tab, tabs.length);
+        }}
+        readOnly={readOnly}
+        pinned={pinned}
+        onPinnedChange={(next) => {
+          setPinned(next);
+          writePinned(next);
+        }}
+        pendingRenameId={pendingRenameId}
+      />
+      {error !== null && deleting === null ? (
+        <p role="alert" className="page-switcher-error">
           {error}
         </p>
       ) : null}
-      {dialog?.kind === "create" ? (
-        <TabNameDialog
-          title="New tab"
-          description="The tab gets its own document, drafts and export."
-          submitLabel="Create tab"
-          initialName=""
-          previewTabId
-          busy={busy}
-          error={error}
-          onClose={closeDialog}
-          onSubmit={(name) =>
-            void run(
-              () => createTab(artifactId, { tabId: newTabId(name), name }),
-              () => undefined,
-            )
-          }
-        />
-      ) : null}
-      {dialog?.kind === "rename" ? (
-        <TabNameDialog
-          title="Rename tab"
-          description="Only the label changes. The tab keeps its document, revisions and links."
-          submitLabel="Save name"
-          initialName={tabLabel(dialog.tab)}
-          previewTabId={false}
-          busy={busy}
-          error={error}
-          onClose={closeDialog}
-          onSubmit={(name) =>
-            void run(
-              () => renameTab(artifactId, dialog.tab.tabId, name),
-              () => undefined,
-            )
-          }
-        />
-      ) : null}
-      {dialog?.kind === "delete" ? (
+      {deleting === null ? null : (
         <TabDeleteDialog
-          tab={dialog.tab}
+          tab={deleting}
           busy={busy}
           error={error}
-          onClose={closeDialog}
+          onClose={() => {
+            if (busy) return;
+            setDeleting(null);
+            setError(null);
+          }}
           onConfirm={() =>
             void run(
-              () => deleteTab(artifactId, dialog.tab.tabId),
+              () => deleteTab(artifactId, deleting.tabId),
               () => {
-                if (dialog.tab.tabId === activeTabId)
+                if (deleting.tabId === activeTabId)
                   window.location.assign(withTab(window.location.search, DEFAULT_TAB_ID));
               },
             )
           }
         />
-      ) : null}
-    </>
-  );
-}
-
-function TabNameDialog({
-  title,
-  description,
-  submitLabel,
-  initialName,
-  previewTabId,
-  busy,
-  error,
-  onClose,
-  onSubmit,
-}: {
-  title: string;
-  description: string;
-  submitLabel: string;
-  initialName: string;
-  previewTabId: boolean;
-  busy: boolean;
-  error: string | null;
-  onClose: () => void;
-  onSubmit: (name: string) => void;
-}) {
-  const [name, setName] = useState(initialName);
-  const trimmed = name.trim();
-  return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent size="sm" aria-describedby={undefined}>
-        <DialogHead />
-        <DialogTitle>{title}</DialogTitle>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (trimmed === "" || busy) return;
-            onSubmit(trimmed);
-          }}
-        >
-          <DialogSection className="border-t-0">
-            <p className="m-0 text-[14px] text-fg-muted">{description}</p>
-            <Field
-              label="Tab name"
-              htmlFor="tab-name"
-              error={error ?? undefined}
-              hint={previewTabId ? `Tab id: ${newTabId(name)}` : undefined}
-            >
-              <Input
-                id="tab-name"
-                value={name}
-                maxLength={TAB_NAME_MAX}
-                autoFocus
-                disabled={busy}
-                aria-invalid={error !== null || undefined}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </Field>
-          </DialogSection>
-          <DialogFoot className="justify-end">
-            <ButtonGroup>
-              <Button variant="ghost" onClick={onClose} disabled={busy}>
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary" disabled={busy || trimmed === ""}>
-                {busy ? "Saving…" : submitLabel}
-              </Button>
-            </ButtonGroup>
-          </DialogFoot>
-        </form>
-      </DialogContent>
-    </Dialog>
+      )}
+    </div>
   );
 }
 
@@ -332,7 +270,7 @@ export function ExportMenu({ artifactId, tabId }: { artifactId: string; tabId: s
       label="Export format"
       align="end"
       trigger={
-        <button type="button" className="editor-tab-action" aria-label="Export">
+        <button type="button" className="editor-export" aria-label="Export">
           <Icon name="down" />
           <span>Export</span>
         </button>
