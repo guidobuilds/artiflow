@@ -198,8 +198,26 @@ test("R10 the page picks its container from the published answer, and the route 
   const router = readFileSync(new URL("../apps/dashboard/src/router.tsx", import.meta.url), "utf8");
   assert.match(
     page,
-    /canvasOpeningOf\(published\.data\)/,
+    /nextCanvasOpening\(decided\.current, published\.data\)/,
     "the mode is decided by the pure opening table, never by an inline rule",
+  );
+  assert.match(
+    page,
+    /const published = useQuery\(\{[\s\S]*?refetchOnWindowFocus: !editorDecided,/,
+    "an editor stops paying for the published read once its mode is settled",
+  );
+  assert.match(
+    page,
+    /refetchOnReconnect: !editorDecided,/,
+    "nor for a reconnect refetch of a query it no longer reads",
+  );
+  const draftQuery = page.slice(page.indexOf("function DraftCanvas"), page.indexOf("const retryRemote"));
+  assert.match(draftQuery, /refetchOnWindowFocus: true,[\s\S]*?\}\);/, "the draft keeps refetching on focus");
+  assert.match(draftQuery, /refetchOnReconnect: true,/, "and on reconnect, which is how it recovers");
+  assert.match(
+    read("canvas-opening.ts"),
+    /if \(previous\.kind === "edit"\) return previous;/,
+    "a decided editor never turns back into an error or a reader",
   );
   const opening = read("canvas-opening.ts");
   assert.match(opening, /return answer\.value\.access === "edit"\s*\? \{ kind: "edit" \}/, "edit opens the draft");

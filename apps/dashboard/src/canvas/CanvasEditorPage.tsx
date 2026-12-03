@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { TextLink } from "@/components/ui/text-link.tsx";
@@ -6,7 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { EditingCanvas } from "./canvas-editing.tsx";
-import { canvasOpeningOf } from "./canvas-opening.ts";
+import { nextCanvasOpening, type CanvasOpening } from "./canvas-opening.ts";
 import { ReadingCanvas } from "./canvas-reading.tsx";
 import { retainedWriter } from "./canvas-retention.ts";
 import { getPublishedScene, getScene, type PublishedScene, type SceneDraft } from "./scene-api.ts";
@@ -15,16 +15,26 @@ import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
 export { ReadingCanvas } from "./canvas-reading.tsx";
 
 export default function CanvasEditorPage({ artifactId }: { artifactId: string }) {
+  return <OpenedCanvas key={artifactId} artifactId={artifactId} />;
+}
+
+const decidedOpening = (opening: CanvasOpening | null): boolean =>
+  opening !== null && (opening.kind === "edit" || opening.kind === "read");
+
+function OpenedCanvas({ artifactId }: { artifactId: string }) {
+  const decided = useRef<CanvasOpening | null>(null);
+  const editorDecided = decided.current?.kind === "edit";
   const published = useQuery({
     queryKey: queryKeys.artifact.published(artifactId),
     queryFn: () => getPublishedScene(artifactId),
-    refetchOnReconnect: true,
-    refetchOnWindowFocus: true,
+    refetchOnReconnect: !editorDecided,
+    refetchOnWindowFocus: !editorDecided,
   });
   const retryPublished = useCallback(() => {
     void published.refetch();
   }, [published]);
-  const opening = published.data === undefined ? null : canvasOpeningOf(published.data);
+  const opening = published.data === undefined ? decided.current : nextCanvasOpening(decided.current, published.data);
+  if (decidedOpening(opening)) decided.current = opening;
   if (opening === null) return <CanvasNotice text="Loading canvas…" busy />;
   if (opening.kind === "edit") return <DraftCanvas key={artifactId} artifactId={artifactId} />;
   if (opening.kind === "read")
