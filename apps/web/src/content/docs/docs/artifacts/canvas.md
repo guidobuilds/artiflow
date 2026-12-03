@@ -117,6 +117,13 @@ capabilities — the canvas offers neither action and stays a read-only surface,
 the server would refuse. The server checks stay in place whatever the interface shows: the delete route
 still answers `404` to anyone who is not the owner.
 
+**Reading a Design shared with you.** Whoever can only read a Design opens the same canvas at the same
+address, showing the published version instead of the draft. The pages, the layers and the stage are
+there to look around and select; everything that would change the Design is not: no inspector, no element
+or text bar, no drag or resize, no page menu, no save state. The arrow keys and Page Up / Page Down step
+from one artboard to the next, and `?` lists the shortcuts. A canvas that does not exist or is not shared
+with you shows a notice with a way back to the library.
+
 **Move between pages.** The pages panel is the only list of pages. It marks the active page and creates
 one; rename, reorder and removal live behind that page's own actions button, never for a page that holds
 content and never for the last page of a design. A single `Canvas actions` disclosure keeps the rest out
