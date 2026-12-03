@@ -510,6 +510,23 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     if (!short) return null;
     return ("#" + short[1] + short[1] + short[2] + short[2] + short[3] + short[3]).toLowerCase();
   };
+  const rgbColorOf = (raw) => {
+    const text = String(raw || "").trim().toLowerCase();
+    if (text.indexOf("rgb(") !== 0 && text.indexOf("rgba(") !== 0) return null;
+    if (text.charAt(text.length - 1) !== ")") return null;
+    const inner = text.slice(text.indexOf("(") + 1, -1).trim();
+    if (inner.indexOf("/") !== -1) return null;
+    const parts = inner.split(/[ ,]+/);
+    if (parts.length === 4 && Number(parts[3]) !== 1) return null;
+    if (parts.length !== 3 && parts.length !== 4) return null;
+    const channels = [];
+    for (const part of parts.slice(0, 3)) {
+      const value = Number(part);
+      if (!Number.isFinite(value) || value < 0 || value > 255) return null;
+      channels.push(Math.round(value).toString(16).padStart(2, "0"));
+    }
+    return "#" + channels.join("");
+  };
   const hrefOf = (raw) => {
     if (typeof raw !== "string") return null;
     const trimmed = raw.trim();
@@ -583,6 +600,30 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     }
     return false;
   };
+  const caretElementOf = (fallback) => {
+    const selection = selectionOf();
+    if (!selection || !selection.rangeCount || typeof selection.getRangeAt !== "function") return fallback;
+    let range = null;
+    try { range = selection.getRangeAt(0); } catch (error) { return fallback; }
+    let node = range && range.startContainer ? range.startContainer : null;
+    if (node && node.nodeType === 3) node = node.parentElement || null;
+    if (!node || !edit || !containsNode(edit.element, node)) return fallback;
+    return node;
+  };
+  const effectiveColorOf = (element) => {
+    let current = element || null;
+    let steps = 0;
+    while (current && steps < 256) {
+      const read = String(computedOf(current)("color") || "");
+      const color = colorOf(read);
+      if (color !== null) return color;
+      const computed = rgbColorOf(read);
+      if (computed !== null) return computed;
+      current = current.parentElement || null;
+      steps += 1;
+    }
+    return null;
+  };
   const selectionInside = () => {
     if (!edit) return false;
     const selection = selectionOf();
@@ -650,6 +691,8 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     else if (tag === "p") block = "p";
     const inner = rawHtmlOf(element, TEXT_MAX_HTML);
     const readColor = colorOf(commandValue(TEXT_COMMANDS.color));
+    const ownColor = readColor !== null ? readColor : remembered.color;
+    const inheritedColor = ownColor === null ? effectiveColorOf(caretElementOf(element)) : null;
     const readHref = hrefOf(commandValue(TEXT_COMMANDS.link));
     return {
       editing: edit !== null,
@@ -659,7 +702,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       marks: marks,
       align: align,
       list: list,
-      color: readColor !== null ? readColor : remembered.color !== null ? remembered.color : TEXT_DEFAULT_COLOR,
+      color: ownColor !== null ? ownColor : inheritedColor !== null ? inheritedColor : TEXT_DEFAULT_COLOR,
       href: readHref !== null && readHref !== "" ? readHref : remembered.href !== null ? remembered.href : "",
       text: text,
       html: inner.html,
