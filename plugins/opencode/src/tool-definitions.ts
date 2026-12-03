@@ -95,7 +95,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "write",
     description:
-      "Inline write for small payloads; use write_file for large HTML/markdown (model output-token limit). Optional kind html/markdown and title. To update an existing artifact pass artifactId together with expectedRevisionId; a stale expectedRevisionId refuses with concurrent_commit or concurrent_edit and currentRevisionId instead of overwriting. Instance validation and typed errors are returned unchanged.",
+      "Inline write for small payloads; use write_file for large HTML/markdown (model output-token limit). Optional kind html/markdown/canvas/deck and title. To update an existing artifact pass artifactId together with expectedRevisionId; a stale expectedRevisionId refuses with concurrent_commit or concurrent_edit and currentRevisionId instead of overwriting. Instance validation and typed errors are returned unchanged.",
     properties: { text: string, kind: string, title: string, artifactId: string, expectedRevisionId: string },
     required: ["text"],
   },
