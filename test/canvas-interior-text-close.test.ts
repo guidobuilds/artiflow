@@ -198,16 +198,17 @@ const mounted = (html: string = DOCUMENT) => {
   view().interior.interiorChannel.current = bridgeChannelOf(posts);
   view().writes.bindPick("board", sceneArtboardDigest(html));
   const hit = { id: PARAGRAPH, tag: TAG, box: { x: 0, y: 0, w: 100, h: 20 }, role: "text" };
-  const openTextEdit = () => {
+  const report = (requestId: string, inner: string, editing: boolean) =>
+    view().interior.onInteriorReply({ kind: "text-state", requestId, state: textStateOf(inner, editing) });
+  const openTextEdit = (inner: string = PLAIN_TEXT) => {
     view().interior.beginTextEdit(hit);
     const requestId = view().interior.interiorTextRef.current?.requestId ?? "";
     assert.notEqual(requestId, "", "the bridge started a text edit");
-    view().interior.onInteriorReply({ kind: "text-state", requestId, state: textStateOf(html, true) });
+    report(requestId, inner, true);
     return requestId;
   };
-  const closeTextEdit = (requestId: string, next: string) =>
-    view().interior.onInteriorReply({ kind: "text-state", requestId, state: textStateOf(next, false) });
-  return { stored, puts, posts, view, openTextEdit, closeTextEdit };
+  const closeTextEdit = (requestId: string, inner: string) => report(requestId, inner, false);
+  return { stored, puts, posts, view, openTextEdit, closeTextEdit, report };
 };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -243,17 +244,41 @@ test("closing a text edit with the colour writes the colour", async () => {
   assert.equal(run.view().writes.status, "saved");
 });
 
-test("closing a text edit without a change records no change to the artboard", async () => {
+test("closing a text edit without a change writes nothing at all", async () => {
   const run = mounted();
   const requestId = run.openTextEdit();
   run.view().pointer.stopTextEdit();
   run.closeTextEdit(requestId, PLAIN_TEXT);
   await settle();
 
+  assert.deepEqual(run.puts, [], "a close that changed nothing sends no write");
+  assert.equal(interiorChannel(ARTIFACT).batches.length, 0, "and queues no batch");
+  assert.equal(run.stored.seq, 0, "and the stored scene sequence does not move");
   assert.equal(run.stored.html, DOCUMENT, "the artboard html is unchanged");
-  assert.equal(run.stored.seq, 0, "no change reached the stored scene");
-  assert.equal(run.view().writes.status, "saved", JSON.stringify(run.puts[0]?.response));
   assert.equal(run.view().writes.notice, null);
+});
+
+test("closing the editable with Escape saves the change it leaves behind", async () => {
+  const run = mounted();
+  const requestId = run.openTextEdit();
+  run.closeTextEdit(requestId, COLOURED_TEXT);
+  await settle();
+
+  assert.equal(run.puts.length, 1, "the close the bridge starts on Escape reaches the server");
+  assert.deepEqual(run.puts[0]?.body.ops, [{ kind: "content", nodeId: PARAGRAPH, html: COLOURED_TEXT }]);
+  assert.equal(run.stored.html, COLOURED_DOCUMENT);
+});
+
+test("a change the bridge reported before the close still writes", async () => {
+  const run = mounted();
+  const requestId = run.openTextEdit();
+  run.report(requestId, COLOURED_TEXT, true);
+  run.view().pointer.stopTextEdit();
+  run.closeTextEdit(requestId, COLOURED_TEXT);
+  await settle();
+
+  assert.equal(run.puts.length, 1, "the state the session already knew is still written");
+  assert.equal(run.stored.html, COLOURED_DOCUMENT);
 });
 
 test("an interior element patch still queues and writes", async () => {

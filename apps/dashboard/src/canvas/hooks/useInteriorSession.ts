@@ -37,15 +37,19 @@ const textOpsOf = (
   state: InteriorTextState,
   nodeId: string,
   originalTag: string,
+  opened: InteriorTextState | null,
 ): { ops: ArtboardOp[]; fallback: ArtboardOp[] } => {
   const plain: ArtboardOp = { kind: "patch", nodeId, ops: [{ kind: "text", value: state.text }] };
+  const contentChanged = opened === null || opened.html !== state.html || opened.text !== state.text;
   const contentBytes = new TextEncoder().encode(state.html).length;
   const ops: ArtboardOp[] = [];
-  if (state.html !== "" && !state.htmlOmitted && contentBytes <= ARTBOARD_OP_CONTENT_MAX_BYTES)
-    ops.push({ kind: "content", nodeId, html: state.html });
-  else ops.push(plain);
+  if (contentChanged) {
+    if (state.html !== "" && !state.htmlOmitted && contentBytes <= ARTBOARD_OP_CONTENT_MAX_BYTES)
+      ops.push({ kind: "content", nodeId, html: state.html });
+    else ops.push(plain);
+  }
   if (state.tag !== "" && state.tag !== originalTag) ops.push({ kind: "tag", nodeId, tag: state.tag });
-  const fallback: ArtboardOp[] = [plain];
+  const fallback: ArtboardOp[] = contentChanged ? [plain] : [];
   if (state.tag !== "" && state.tag !== originalTag) fallback.push({ kind: "tag", nodeId, tag: state.tag });
   return { ops, fallback };
 };
@@ -86,6 +90,7 @@ export function useInteriorSession({
   const [interiorEditNotice, setInteriorEditNotice] = useState<string | null>(null);
   const pendingOpRef = useRef(new Map<string, { ops: readonly ArtboardOp[]; timer: ReturnType<typeof setTimeout> }>());
   const pendingTextStopRef = useRef<{ requestId: string; nodeId: string; tag: string } | null>(null);
+  const interiorTextOpenedRef = useRef<InteriorTextState | null>(null);
   const emitOpRef = useRef(onInteriorOp);
   useEffect(() => {
     emitOpRef.current = onInteriorOp;
@@ -289,6 +294,7 @@ export function useInteriorSession({
     };
     interiorTextRef.current = next;
     setInteriorText(next);
+    interiorTextOpenedRef.current = null;
     const point = interiorEditPoint.current;
     interiorEditPoint.current = null;
     channel.editText(requestId, {
@@ -307,12 +313,26 @@ export function useInteriorSession({
       }
       if (reply.kind === "text-state") {
         const pendingStop = pendingTextStopRef.current;
-        if (pendingStop !== null && pendingStop.requestId === reply.requestId) {
+        const open = interiorTextRef.current;
+        const closing =
+          !reply.state.editing && pendingStop !== null && pendingStop.requestId === reply.requestId
+            ? { nodeId: pendingStop.nodeId, tag: pendingStop.tag }
+            : !reply.state.editing && open !== null && open.requestId === reply.requestId
+              ? { nodeId: open.hit.id, tag: open.hit.tag }
+              : null;
+        if (closing !== null) {
           pendingTextStopRef.current = null;
-          const { ops, fallback } = textOpsOf(reply.state, pendingStop.nodeId, pendingStop.tag);
-          if (reply.state.htmlOmitted)
+          const opened = interiorTextOpenedRef.current;
+          interiorTextOpenedRef.current = null;
+          if (open !== null && open.requestId === reply.requestId) {
+            interiorTextRef.current = null;
+            setInteriorText(null);
+          }
+          const { ops, fallback } = textOpsOf(reply.state, closing.nodeId, closing.tag, opened);
+          if (ops.length > 0 && reply.state.htmlOmitted)
             setInteriorEditNotice("This text is too large to keep its formatting. It is saved as plain text.");
           emit(ops, fallback);
+          return;
         }
         const current = interiorTextRef.current;
         if (current === null || reply.requestId !== current.requestId) return;
@@ -321,6 +341,7 @@ export function useInteriorSession({
           setInteriorText(null);
           return;
         }
+        if (interiorTextOpenedRef.current === null) interiorTextOpenedRef.current = reply.state;
         const next: InteriorTextEdit = { ...current, state: reply.state, text: reply.state.text, notice: null };
         interiorTextRef.current = next;
         setInteriorText(next);
