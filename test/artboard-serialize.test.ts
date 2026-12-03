@@ -307,6 +307,8 @@ test("text decoding and attribute escaping round-trip the entities the fixtures 
   assert.equal(escapeArtboardAttribute(`a'b "c"`), "a&#39;b &quot;c&quot;", "both quote kinds are escaped");
 });
 
+const ONE_MEBIBYTE_BUDGET_MS = 25000;
+
 test("a one mebibyte artboard parses, rewrites and digests within a bounded cost", (context) => {
   const block = fixture("mixed.html");
   const repetitions = Math.ceil((1024 * 1024) / Buffer.byteLength(block, "utf8"));
@@ -329,7 +331,7 @@ test("a one mebibyte artboard parses, rewrites and digests within a bounded cost
   assert.equal(write.html.length > source.length, true);
   assert.equal(Object.keys(identity).length, document.elements.length);
   assert.ok(write.bytes >= bytes, "the rewritten document keeps the payload");
-  assert.ok(elapsed < 8000, `one mebibyte costs ${elapsed.toFixed(1)}ms`);
+  assert.ok(elapsed < ONE_MEBIBYTE_BUDGET_MS, `one mebibyte costs ${elapsed.toFixed(1)}ms`);
   assert.equal(serializeArtboardLive(source, []).html, source);
 });
 

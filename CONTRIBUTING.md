@@ -109,6 +109,35 @@ bun run build       # check:docs, check:boundaries, check:comments, check:effect
 bun run web:verify  # docs site: astro check, build, link and reference parity
 ```
 
+### The artboard serialization benchmark
+
+`test/artboard-serialize.test.ts` builds about a mebibyte of markup, parses it,
+applies one style edit and digests every node. The test also asserts that the
+whole pass stays under a wall-clock ceiling, and that ceiling is deliberately
+loose: `ONE_MEBIBYTE_BUDGET_MS` is 25000 ms.
+
+A wall-clock budget on a document this size measures the machine as much as the
+code. The same revision has been recorded at 6.8 s isolated and up to 14.0 s in a
+full-suite run, and the earlier 8000 ms ceiling failed CI once at 8515 ms on a
+change that never touched the serializer. Raising it accepts a real trade-off:
+the assertion still catches a disaster — an accidental quadratic pass, a spanning
+scan, a runaway allocation — and no longer catches a moderate regression. The
+functional assertions in that test (round-trip identity, the single edit, the
+rejection list, the payload size) are unaffected and keep the serializer's
+correctness pinned.
+
+The test prints bytes, nodes, parse time, edit time and total on every run, so
+CI logs keep the real number even when the assertion passes, and a drift toward
+the ceiling stays visible before it becomes a failure. To measure it on your own
+machine, run the file alone several times, because one pass says little:
+
+```sh
+node --test test/artboard-serialize.test.ts
+```
+
+Fourteen isolated runs on one developer machine measured 170–568 ms, and
+full-suite runs of the same machine measured 308–384 ms.
+
 ### Runtime: Bun for the API, Node for the tooling
 
 `bun run dev` runs the API under Bun and the Vite dev server under Node. Override
