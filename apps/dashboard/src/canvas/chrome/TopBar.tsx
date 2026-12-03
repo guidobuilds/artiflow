@@ -29,7 +29,8 @@ export type CanvasRemoteNotice = {
 export function TopBar({
   documentTitle,
   revisionNumber,
-  owned,
+  canShare,
+  canDelete,
   viewerHref,
   busy,
   state,
@@ -42,7 +43,8 @@ export function TopBar({
 }: {
   documentTitle: string;
   revisionNumber: number | null;
-  owned: boolean;
+  canShare: boolean;
+  canDelete: boolean;
   viewerHref: string;
   busy: boolean;
   state: SceneSaveState;
@@ -87,7 +89,7 @@ export function TopBar({
             }
           >
             <MenuHead>{revisionNumber === null ? "Unpublished" : `Version ${revisionNumber}`}</MenuHead>
-            {owned ? (
+            {canShare ? (
               <MenuItem icon="link" onClick={() => setPanel("share")}>
                 Share…
               </MenuItem>
@@ -104,7 +106,7 @@ export function TopBar({
             >
               Reload from server
             </MenuItem>
-            {owned ? (
+            {canDelete ? (
               <>
                 <MenuSeparator />
                 <MenuItem icon="trash" danger onClick={() => setPanel("delete")}>
@@ -156,7 +158,7 @@ export function TopBar({
             Retry publish
           </button>
         ) : null}
-        {owned ? (
+        {canShare ? (
           <button type="button" className="canvas-topbar-share" onClick={() => setPanel("share")}>
             Share
           </button>

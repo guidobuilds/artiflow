@@ -1,7 +1,7 @@
 import { editsDocumentInApp, editsSceneInApp, isArtifactKind, type ArtifactKind } from "@artiflow/domain/kinds";
 
 import { manageRequest, type LocationTarget } from "./auth-client.ts";
-import type { DetailWire } from "./lib/editor-freshness.ts";
+import type { ArtifactCapabilities, DetailWire } from "./lib/editor-freshness.ts";
 
 export type Document = {
   artifactId: string;
@@ -36,6 +36,11 @@ const editableKind = (value: unknown): ArtifactKind | null => {
   const kind = typeof value === "string" ? value : "";
   return isArtifactKind(kind) && editsDocumentInApp(kind) ? kind : null;
 };
+
+const capabilitiesOf = (value: unknown): ArtifactCapabilities | null =>
+  record(value) && typeof value.share === "boolean" && typeof value.delete === "boolean"
+    ? { share: value.share, delete: value.delete }
+    : null;
 
 export const getDocument = (id: string, tabId?: string) =>
   manageRequest<Document>(`${path(id)}/document${tabQuery(tabId)}`, "GET", (body) => {
@@ -78,7 +83,8 @@ export const getArtifactDetail = (id: string) =>
   manageRequest<DetailWire>(path(id), "GET", (body) => {
     if (!record(body) || typeof body.id !== "string" || body.id === "") return null;
     const title = typeof body.title === "string" && body.title !== "" ? body.title : null;
-    if (body.revision === null) return { id: body.id, title, revision: null };
+    const capabilities = capabilitiesOf(body.capabilities);
+    if (body.revision === null) return { id: body.id, title, revision: null, capabilities };
     const revision = record(body.revision) ? body.revision : null;
     return revision &&
       typeof revision.id === "string" &&
@@ -96,6 +102,7 @@ export const getArtifactDetail = (id: string) =>
             sha256: revision.sha256,
             sizeBytes: revision.sizeBytes,
           },
+          capabilities,
         }
       : null;
   });

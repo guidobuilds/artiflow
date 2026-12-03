@@ -109,6 +109,14 @@ Open a Design from the dashboard and the canvas fills the window. The top bar ho
 (back to the library), the document name and its save state; the name opens the document menu with
 Share, Open in viewer, Reload from server and Delete.
 
+**Which actions you see.** Share and Delete follow the capabilities the server reports for that Design in
+its own detail, never the ownership of a row in a list. An owner keeps both actions however old their
+Design is and wherever it falls in the library; a reader of a Design shared with them sees the viewer
+actions only. When the capability cannot be determined — the detail did not load, or it arrived without
+capabilities — the canvas offers neither action and stays a read-only surface, so nothing is offered that
+the server would refuse. The server checks stay in place whatever the interface shows: the delete route
+still answers `404` to anyone who is not the owner.
+
 **Move between pages.** The pages panel is the only list of pages. It marks the active page and creates
 one; rename, reorder and removal live behind that page's own actions button, never for a page that holds
 content and never for the last page of a design. A single `Canvas actions` disclosure keeps the rest out
@@ -201,6 +209,15 @@ asks again, and only for the artboards whose identity changed. A change that arr
 drag, a resize or a zoom waits for the gesture to end and is applied then, so it is not lost. Two frames
 that need the same content at the same moment share one request, and a page opened again reuses the preview
 it already loaded instead of asking twice.
+
+## When a canvas edit is written
+
+A drag, a resize, a pan or a zoom keeps its transient state in memory: the element the person is moving is
+painted directly, the editor root is not re-rendered on every pointer move and the scene is not serialized
+again until the gesture ends. Releasing the pointer publishes the final scene once, which is the single
+write the autosave sends and the single history entry that undo walks back over. A gesture that is
+cancelled, or one that returns an element to where it started, writes nothing and leaves no entry. Pan and
+zoom never write: the view is not part of the scene.
 
 ## How a save is confirmed
 

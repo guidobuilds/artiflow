@@ -9,7 +9,7 @@ import { DesignSystemPanel } from "./design-system-panel.tsx";
 import { interactionHeldOn, interactionToggle, type ArtboardInteraction } from "./artboard-interaction.ts";
 import { designSystemSignatureOf } from "./artboard-preview.ts";
 import ShareModal from "../ShareModal.tsx";
-import { invalidateLibrary, libraryOwnedQuery } from "../query/library.ts";
+import { invalidateLibrary } from "../query/library.ts";
 import { frameHtmlOf, frameNodesOf, type Scene, type SceneFrame, type SceneNode } from "@artiflow/domain/scene";
 import { artboardHtmlDigestOf } from "./interior-queue.ts";
 import { fetchArtboardPick } from "./artboard-source.ts";
@@ -36,6 +36,7 @@ import { UtilityDock, type CanvasUtility } from "./chrome/UtilityDock.tsx";
 import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { retainedWriter } from "./canvas-retention.ts";
+import { canvasActionsOf } from "./canvas-actions.ts";
 import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
 import { resolveReconnect } from "./scene-reconnect-coordinator.ts";
 import {
@@ -143,11 +144,11 @@ function CanvasEditor({
     queryKey: queryKeys.artifact.detail(initial.artifactId),
     queryFn: () => getArtifactDetail(initial.artifactId),
   });
-  const library = useQuery({ ...libraryOwnedQuery, refetchInterval: false });
   const revisionNumber =
     detail.data?.ok && detail.data.value.revision !== null ? detail.data.value.revision.revisionNumber : null;
   const documentTitle = (detail.data?.ok ? detail.data.value.title : null) ?? "Untitled design";
-  const owned = library.data?.ok === true && library.data.value.some((entry) => entry.id === initial.artifactId);
+  const capabilities = detail.data?.ok === true ? (detail.data.value.capabilities ?? null) : null;
+  const actions = canvasActionsOf(capabilities);
   const stage = useRef<HTMLDivElement>(null);
 
   const scene = state.scene;
@@ -515,7 +516,8 @@ function CanvasEditor({
       <TopBar
         documentTitle={documentTitle}
         revisionNumber={revisionNumber}
-        owned={owned}
+        canShare={actions.share}
+        canDelete={actions.delete}
         viewerHref={viewerHref}
         busy={busy}
         state={state}
