@@ -3,6 +3,12 @@ import { test } from "node:test";
 import { createApiApp, type ApiAppDeps } from "../apps/api/src/app.ts";
 import type { AppConfig } from "../apps/api/src/config.ts";
 import { requiredScope } from "../apps/api/src/routes/v1/scopes.ts";
+import {
+  byteUpdateArtifactKinds,
+  createArtifactKinds,
+  createArtifactRequestSchema,
+  v1ArtifactUpdateRequestSchema,
+} from "@artiflow/contracts/artifacts";
 
 function config(): AppConfig {
   return {
@@ -164,4 +170,23 @@ test("links management scope-gates to shares:manage and requires a bearer creden
     }),
   );
   assert.equal(response.status, 401, "the token is verified against the api/v1 audience before any data call");
+});
+
+test("the v1 write schemas accept every kind the plugin can create; byte updates keep markdown out", () => {
+  for (const kind of createArtifactKinds) {
+    assert.equal(createArtifactRequestSchema.safeParse({ text: "x", kind }).success, true, `create ${kind}`);
+  }
+  for (const kind of byteUpdateArtifactKinds) {
+    assert.equal(
+      v1ArtifactUpdateRequestSchema.safeParse({ text: "x", kind, expectedRevisionId: "r" }).success,
+      true,
+      `update ${kind}`,
+    );
+  }
+  assert.equal(
+    v1ArtifactUpdateRequestSchema.safeParse({ text: "x", kind: "markdown", expectedRevisionId: "r" }).success,
+    false,
+    "markdown keeps its document route",
+  );
+  assert.equal(createArtifactRequestSchema.safeParse({ text: "x", kind: "unknown" }).success, false);
 });

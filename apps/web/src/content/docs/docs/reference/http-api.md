@@ -196,13 +196,13 @@ the create example above, with `GET` on the bytes path:
 }
 ```
 
-## HTML byte update
+## Byte update
 
-`PUT /artifacts/{artifactId}` is the HTML byte update: the API-client pair of the MCP
-`artifact_write` compare-and-set write. The bytes arrive complete in one JSON call, the server
-hashes them itself, and a new revision is appended only when the current pointer still matches
-`expectedRevisionId` — a stale value is a typed refusal, never a silent overwrite. Send the same
-headers as the create example above with `PUT`, and this body:
+`PUT /artifacts/{artifactId}` is the byte update for `html`, `canvas` and `deck`: the API-client
+pair of the MCP `artifact_write` compare-and-set write. The bytes arrive complete in one JSON
+call, the server hashes them itself, and a new revision is appended only when the current pointer
+still matches `expectedRevisionId` — a stale value is a typed refusal, never a silent overwrite.
+Send the same headers as the create example above with `PUT`, and this body:
 
 ```json
 {
@@ -212,25 +212,25 @@ headers as the create example above with `PUT`, and this body:
 }
 ```
 
-| Field                | Required | Rules                                                                 |
-| -------------------- | -------- | --------------------------------------------------------------------- |
-| `expectedRevisionId` | yes      | The current revision id; a stale value is a refusal, not an overwrite |
-| `text`               | yes      | Non-empty UTF-8 text, up to the 16 MiB artifact cap                   |
-| `kind`               | yes      | The literal `html` — this route never converts a `markdown` artifact  |
-| `title`              | no       | 1–200 characters                                                      |
+| Field                | Required | Rules                                                                             |
+| -------------------- | -------- | --------------------------------------------------------------------------------- |
+| `expectedRevisionId` | yes      | The current revision id; a stale value is a refusal, not an overwrite             |
+| `text`               | yes      | Non-empty UTF-8 text, up to the 16 MiB artifact cap                               |
+| `kind`               | yes      | `html`, `canvas` or `deck` — the artifact's own kind; `markdown` uses `/document` |
+| `title`              | no       | 1–200 characters                                                                  |
 
 The answer is the create response shape (`artifactId`, `revisionId`, `revisionNumber`, `sizeBytes`,
 `observedSizeBytes`, `sha256`). Its cap is the artifact cap, not the 1 MiB single-call cap of MCP
 `artifact_write`.
 
-| Status | Code                            | Cause                                                               |
-| ------ | ------------------------------- | ------------------------------------------------------------------- |
-| `400`  | `expected_revision_id_required` | `expectedRevisionId` missing or empty                               |
-| `400`  | `invalid_request`               | Body is not JSON or does not match the schema                       |
-| `404`  | `not_found`, `gone`             | Unknown, foreign or already deleted artifact                        |
-| `409`  | `wrong_kind`                    | The artifact is not `html`                                          |
-| `409`  | `concurrent_commit`             | `expectedRevisionId` is stale; the body carries `currentRevisionId` |
-| `413`  | `too_large`                     | The text (or the declared length) exceeds the artifact cap          |
+| Status | Code                            | Cause                                                                              |
+| ------ | ------------------------------- | ---------------------------------------------------------------------------------- |
+| `400`  | `expected_revision_id_required` | `expectedRevisionId` missing or empty                                              |
+| `400`  | `invalid_request`               | Body is not JSON or does not match the schema                                      |
+| `404`  | `not_found`, `gone`             | Unknown, foreign or already deleted artifact                                       |
+| `409`  | `wrong_kind`                    | The artifact is not `html`, `canvas` or `deck`, or the body names a different kind |
+| `409`  | `concurrent_commit`             | `expectedRevisionId` is stale; the body carries `currentRevisionId`                |
+| `413`  | `too_large`                     | The text (or the declared length) exceeds the artifact cap                         |
 
 ## Markdown source, revisions and restore
 

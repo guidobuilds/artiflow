@@ -85,9 +85,12 @@ export const v1ArtifactBytesResponseSchema = z.object({
 });
 export type V1ArtifactBytesResponse = z.infer<typeof v1ArtifactBytesResponseSchema>;
 
+export const createArtifactKinds = ["html", "markdown", "canvas", "deck"] as const;
+export const byteUpdateArtifactKinds = ["html", "canvas", "deck"] as const;
+
 export const createArtifactRequestSchema = z.object({
   text: z.string().min(1),
-  kind: z.enum(["html", "markdown"]).optional(),
+  kind: z.enum(createArtifactKinds).optional(),
   title: z.string().min(1).max(ARTIFACT_TITLE_LIMIT).optional(),
 });
 export type CreateArtifactRequest = z.infer<typeof createArtifactRequestSchema>;
@@ -104,7 +107,7 @@ export type CreateArtifactResponse = z.infer<typeof createArtifactResponseSchema
 
 export const v1ArtifactUpdateRequestSchema = z.object({
   text: z.string().min(1),
-  kind: z.literal("html"),
+  kind: z.enum(byteUpdateArtifactKinds),
   expectedRevisionId: z.string().min(1),
   title: z.string().min(1).max(ARTIFACT_TITLE_LIMIT).optional(),
 });

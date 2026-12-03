@@ -387,6 +387,30 @@ test("creation by HTTP under artifacts:write returns MCP-shaped results and reac
   assert.equal(viewer.status, 200);
 });
 
+test("a canvas is created and replaced over the v1 byte routes", async () => {
+  const empty = JSON.stringify({ formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [] });
+  const created = await request("/api/v1/artifacts", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${ownerWide}` },
+    body: JSON.stringify({ text: empty, kind: "canvas", title: "Canvas over v1" }),
+  });
+  if (created.status !== 201) throw new Error(`canvas create failed: HTTP ${created.status} — ${await created.text()}`);
+  const value = createArtifactResponseSchema.parse(await created.json());
+  const detail = await request(`/api/v1/artifacts/${value.artifactId}`, bearer(ownerWide));
+  assert.equal(detail.status, 200);
+  assert.equal(((await detail.json()) as { kind: string }).kind, "canvas");
+
+  const next = JSON.stringify({ formatVersion: 2, pages: [{ id: "page-1", name: "Page 1 renamed" }], frames: [] });
+  const updated = await request(`/api/v1/artifacts/${value.artifactId}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json", authorization: `Bearer ${ownerWide}` },
+    body: JSON.stringify({ text: next, kind: "canvas", expectedRevisionId: value.revisionId }),
+  });
+  if (updated.status !== 200) throw new Error(`canvas update failed: HTTP ${updated.status} — ${await updated.text()}`);
+  const updatedValue = createArtifactResponseSchema.parse(await updated.json());
+  assert.equal(updatedValue.revisionNumber, 2);
+});
+
 test("an over-cap creation is refused before any storage write", async () => {
   const text = "x".repeat(17 * 1024 * 1024);
   const response = await request("/api/v1/artifacts", {
