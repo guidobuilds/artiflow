@@ -141,7 +141,7 @@ test("nothing dehydrates or hydrates the query cache", () => {
 test("the detail routes prefetch their read on intent", () => {
   const router = read(ROUTER);
   assert.match(router, /import \{ getDocument \} from "\.\/editor-api\.ts";/);
-  assert.match(router, /import \{ getScene \} from "\.\/canvas\/scene-api\.ts";/);
+  assert.match(router, /import \{ getPublishedScene, getScene \} from "\.\/canvas\/scene-api\.ts";/);
   assert.match(router, /defaultPreload: "intent"/);
   assert.match(
     router,
@@ -149,7 +149,13 @@ test("the detail routes prefetch their read on intent", () => {
   );
   assert.match(
     router,
-    /async function prefetchScene\(\{[\s\S]*?queryKey: queryKeys\.artifact\.scene\(params\.artifactId\)[\s\S]*?queryFn: \(\) => getScene\(params\.artifactId\)/,
+    /async function prefetchScene\(\{[\s\S]*?queryKey: queryKeys\.artifact\.published\(params\.artifactId\)[\s\S]*?queryFn: \(\) => getPublishedScene\(params\.artifactId\)/,
+    "the canvas route asks for the published read, which every requester may see",
+  );
+  assert.match(
+    router,
+    /canvasOpeningOf\(published\)\.kind !== "edit"[\s\S]*?queryKey: queryKeys\.artifact\.scene\(params\.artifactId\)[\s\S]*?queryFn: \(\) => getScene\(params\.artifactId\)/,
+    "only an editor also prefetches the draft",
   );
   assert.match(router, /path: "\/edit\/\$artifactId",\s*beforeLoad: requireSession,\s*loader: prefetchDocument,/);
   assert.match(router, /path: "\/canvas\/\$artifactId",\s*beforeLoad: requireSession,\s*loader: prefetchScene,/);
