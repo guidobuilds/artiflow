@@ -164,11 +164,17 @@ kinds (`html`, `markdown`, `canvas`, `deck`).
     "revisionNumber": 1,
     "sha256": "0b1e...c9a",
     "sizeBytes": 132
-  }
+  },
+  "capabilities": { "share": true, "delete": true }
 }
 ```
 
-`revision` is `null` when the artifact has no current revision. Detail is owner-only: an artifact
+`revision` is `null` when the artifact has no current revision.
+
+`capabilities` answers, for the account reading this artifact, which management actions the server will
+accept: `share` and `delete` are `true` for the owner and `false` for an account the artifact was shared
+with, and `delete` stays `false` where the server was built without the delete route. A client reads them
+here instead of inferring them from a listing, which shows at most the last 100 artifacts you own. Detail is owner-only: an artifact
 shared with you answers `404 not_found` here, exactly like a missing one, even though its Markdown
 source is readable through `/document`.
 

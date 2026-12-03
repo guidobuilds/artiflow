@@ -1548,8 +1548,8 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
   assert.doesNotMatch(topbar, /Add text|Add rectangle|Delete selection|Layers/, "editing actions left the bar");
   assert.match(
     page,
-    /\{owned \? \(\s*<button type="button" className="canvas-topbar-share"/,
-    "only the owner sees Share",
+    /\{canShare \? \(\s*<button type="button" className="canvas-topbar-share"/,
+    "only a design whose capability allows it sees Share",
   );
   assert.match(page, /<ShareModal artifactId=\{initial\.artifactId\}/, "Share reuses the library modal");
   assert.match(page, /<DeleteModal\s/, "Delete reuses the library modal");
