@@ -4,6 +4,7 @@ import { afterEach, test } from "node:test";
 
 import { canvasActionsOf } from "../apps/dashboard/src/canvas/canvas-actions.ts";
 import { getArtifactDetail } from "../apps/dashboard/src/editor-api.ts";
+import { canvasEditorSource } from "./helpers/canvas-source.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -52,7 +53,7 @@ const actionsOfAnswer = async (answer: () => Response) => {
 };
 
 test("A1 an own design outside the first page of the library keeps Share and Delete", async () => {
-  const page = source("../apps/dashboard/src/canvas/CanvasEditorPage.tsx");
+  const page = canvasEditorSource();
   const calls = useFetch(() => json(detailBody({ share: true, delete: true })));
   const detail = await getArtifactDetail(OPENED);
   assert.equal(detail.ok, true, "the detail of the open design is read");

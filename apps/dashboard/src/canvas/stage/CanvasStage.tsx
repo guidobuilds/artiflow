@@ -27,10 +27,10 @@ import {
   frameIsLocked,
   guideLines,
   setFrameLocked,
-  type SceneDraft,
 } from "../scene-api.ts";
-import type { SceneSaveState } from "../scene-autosave.ts";
 import type { CanvasControls } from "../canvas-access.ts";
+
+const noop = (): void => {};
 
 export function CanvasStage({
   controls,
@@ -55,8 +55,8 @@ export function CanvasStage({
   setArtboardSelected,
   setInspectorClosedFor,
   nodeMarkup,
-  initial,
-  state,
+  artifactId,
+  revisionId,
   visibleNotes,
   interior,
   gestures,
@@ -86,28 +86,29 @@ export function CanvasStage({
   setArtboardSelected: React.Dispatch<React.SetStateAction<string | null>>;
   setInspectorClosedFor: React.Dispatch<React.SetStateAction<string | null>>;
   nodeMarkup: (node: SceneNode, active: boolean, offset?: Point) => React.JSX.Element;
-  initial: SceneDraft;
-  state: SceneSaveState;
+  artifactId: string;
+  revisionId: string;
   visibleNotes: SceneCanvasNode[];
   interior: InteriorSession;
   gestures: StageGestures;
-  edits: InteriorEdits;
+  edits?: InteriorEdits;
   systemSignature: string;
   suppressedReload?: (frame: SceneFrame) => boolean;
 }) {
+  const editSource: Partial<InteriorEdits> = edits ?? {};
   const {
-    textGeometry,
-    textOutline,
-    interiorGeometry,
-    interiorUnit,
-    interiorSelectedBox,
-    interiorFocusBox,
-    textEditingHere,
-    interiorParent,
-    selectInteriorParent,
-    applyInteriorInsert,
-    applyInteriorStructure,
-  } = edits;
+    textGeometry = null,
+    textOutline = null,
+    interiorGeometry = null,
+    interiorUnit = 1,
+    interiorSelectedBox = null,
+    interiorFocusBox = null,
+    textEditingHere = false,
+    interiorParent = null,
+    selectInteriorParent = noop,
+    applyInteriorInsert = noop,
+    applyInteriorStructure = noop,
+  } = editSource;
   const {
     startStageGesture,
     onStagePointerMove,
@@ -215,7 +216,7 @@ export function CanvasStage({
                   frameNodesOf(entry).map((node) => nodeMarkup(node, active))
                 ) : (
                   <ArtboardCard
-                    designId={initial.artifactId}
+                    designId={artifactId}
                     frame={entry}
                     systemSignature={systemSignature}
                     interactive={frameIsInteractive(interaction, entry.id)}
@@ -242,8 +243,8 @@ export function CanvasStage({
           {visibleNotes.map((node) => nodeMarkup(node, true, layout.origin))}
           {artboardFrame === null ? null : (
             <InteriorCommentLayer
-              artifactId={initial.artifactId}
-              revisionId={state.revisionId}
+              artifactId={artifactId}
+              revisionId={revisionId}
               frameId={artboardFrame.id}
               frameW={artboardFrame.w}
               frameH={artboardFrame.h}

@@ -1551,7 +1551,7 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
     /\{canShare \? \(\s*<button type="button" className="canvas-topbar-share"/,
     "only a design whose capability allows it sees Share",
   );
-  assert.match(page, /<ShareModal artifactId=\{initial\.artifactId\}/, "Share reuses the library modal");
+  assert.match(page, /<ShareModal artifactId=\{artifactId\}/, "Share reuses the library modal");
   assert.match(page, /<DeleteModal\s/, "Delete reuses the library modal");
   assert.match(css, /\.canvas-topbar \{[^}]*height: 40px;/, "the bar is 40px tall");
 

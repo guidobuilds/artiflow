@@ -9,6 +9,8 @@ import { frameIsLocked, updateTextNode } from "../scene-api.ts";
 import type { CanvasControls } from "../canvas-access.ts";
 import { SceneAutosave } from "../scene-autosave.ts";
 
+const noop = (): void => {};
+
 export function CanvasInspector({
   controls,
   inspectorShown,
@@ -44,10 +46,16 @@ export function CanvasInspector({
   toggleFrameLock: () => void;
   assignSelectionToPage: (id: string) => void;
   interior: InteriorSession;
-  edits: InteriorEdits;
+  edits?: InteriorEdits;
 }) {
-  const { interiorAppearanceNode, interiorAppearance, applyInteriorAppearance, interiorPanelNode, runInteriorExport } =
-    edits;
+  const editSource: Partial<InteriorEdits> = edits ?? {};
+  const {
+    interiorAppearanceNode = null,
+    interiorAppearance = null,
+    applyInteriorAppearance = noop,
+    interiorPanelNode = null,
+    runInteriorExport = noop,
+  } = editSource;
   const {
     interiorSnapshot,
     interiorEditing,

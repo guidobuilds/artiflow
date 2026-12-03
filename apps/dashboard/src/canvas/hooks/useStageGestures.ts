@@ -84,6 +84,7 @@ export function useStageGestures({
   visibleNotes,
   frame,
   readOnly,
+  allowEdits = true,
   endTextEdit,
   isSelected,
   selected,
@@ -113,6 +114,7 @@ export function useStageGestures({
   visibleNotes: SceneCanvasNode[];
   frame: SceneFrame | null;
   readOnly: boolean;
+  allowEdits?: boolean;
   endTextEdit: () => void;
   isSelected: (id: string) => boolean;
   selected: string[];
@@ -206,6 +208,7 @@ export function useStageGestures({
     return [...inside, ...loose];
   };
   const startDrag = (event: ReactPointerEvent<HTMLElement>, node: SceneNode, mode: Mode) => {
+    if (!allowEdits) return;
     if (readOnly || event.button !== 0) return;
     event.stopPropagation();
     nodeDragged.current = false;
@@ -279,7 +282,7 @@ export function useStageGestures({
       startPan(event);
       return;
     }
-    if (!readOnly && frame !== null && startGroupDrag(event, frame)) {
+    if (allowEdits && !readOnly && frame !== null && startGroupDrag(event, frame)) {
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
@@ -421,6 +424,7 @@ export function useStageGestures({
     interior,
   });
   const startFrameDrag = (event: ReactPointerEvent<HTMLDivElement>, entry: SceneFrame) => {
+    if (!allowEdits) return;
     if (readOnly || event.button !== 0 || spaceHeld.current) return;
     event.stopPropagation();
     startInteriorPress(event, entry);

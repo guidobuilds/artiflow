@@ -10,6 +10,7 @@ import {
   type CanvasAccess,
   type CanvasControls,
 } from "../apps/dashboard/src/canvas/canvas-access.ts";
+import { canvasScreenSource } from "./helpers/canvas-source.ts";
 
 const source = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -116,7 +117,7 @@ test("view access hides every editing control and stops writing", () => {
 });
 
 test("the page derives one control table and hands it to the shared editor components", () => {
-  const page = source("../apps/dashboard/src/canvas/CanvasEditorPage.tsx");
+  const page = canvasScreenSource();
   assert.match(page, /access="edit"/, "the page still opens the canvas for editing until it loads a published version");
   assert.match(page, /access: CanvasAccess;/, "the editor takes the access value as a prop");
   assert.match(

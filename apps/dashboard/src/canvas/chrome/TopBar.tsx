@@ -49,12 +49,12 @@ export function TopBar({
   canShare: boolean;
   canDelete: boolean;
   viewerHref: string;
-  busy: boolean;
+  busy?: boolean;
   state: SceneSaveState;
   published: boolean;
   setPanel: (panel: "share" | "delete") => void;
-  reload: () => Promise<void>;
-  retry: () => void;
+  reload?: () => Promise<void>;
+  retry?: () => void;
   remote?: CanvasRemoteNotice | null;
   interior?: {
     readonly label: string;
@@ -65,6 +65,8 @@ export function TopBar({
     readonly retry: () => void;
   };
 }) {
+  const reloadScene = reload ?? (() => Promise.resolve());
+  const retrySave = retry ?? (() => {});
   const interiorPending = interior !== undefined && interior.state !== "saved";
   const saveState = interiorPending ? (interior.state as SceneSaveStatus) : state.status;
   const saveLabel = interiorPending ? interior.label : labels[state.status];
@@ -100,15 +102,17 @@ export function TopBar({
             <MenuItem icon="ext" onClick={() => window.location.assign(viewerHref)}>
               Open in viewer
             </MenuItem>
-            <MenuItem
-              icon="refresh"
-              disabled={busy}
-              onClick={() => {
-                void reload();
-              }}
-            >
-              Reload from server
-            </MenuItem>
+            {reload === undefined ? null : (
+              <MenuItem
+                icon="refresh"
+                disabled={busy === true}
+                onClick={() => {
+                  void reloadScene();
+                }}
+              >
+                Reload from server
+              </MenuItem>
+            )}
             {canDelete && controls.deleteArtifact ? (
               <>
                 <MenuSeparator />
@@ -159,7 +163,7 @@ export function TopBar({
           </span>
         )}
         {state.publish === "failed" && published ? (
-          <button type="button" className="canvas-topbar-share" onClick={retry}>
+          <button type="button" className="canvas-topbar-share" onClick={retrySave}>
             Retry publish
           </button>
         ) : null}
@@ -179,7 +183,7 @@ export function TopBar({
             icon="refresh"
             label="Reload from server"
             onClick={() => {
-              void reload();
+              void reloadScene();
             }}
           />
         </div>
@@ -234,7 +238,7 @@ export function TopBar({
             icon="refresh"
             label="Reload from server (discard local edits)"
             onClick={() => {
-              void reload();
+              void reloadScene();
             }}
           />
         </div>
@@ -253,12 +257,14 @@ export function TopBar({
                 ? "The current version could not be loaded. Reload before editing again."
                 : "The save was not confirmed. Your local work remains here. Retry, or reload to check the server version."}
           </p>
-          {state.code === "reload_required" ? null : <IconAction icon="refresh" label="Retry save" onClick={retry} />}
+          {state.code === "reload_required" ? null : (
+            <IconAction icon="refresh" label="Retry save" onClick={retrySave} />
+          )}
           <IconAction
             icon="refresh"
             label="Reload from server"
             onClick={() => {
-              void reload();
+              void reloadScene();
             }}
           />
         </div>

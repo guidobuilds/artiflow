@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const CANVAS_ROOT = fileURLToPath(new URL("../../apps/dashboard/src/canvas/", import.meta.url));
 const EDITOR_ENTRY = "CanvasEditorPage.tsx";
+const EDITOR_MODULES = ["canvas-editing.tsx", "canvas-workspace.tsx", "canvas-reading.tsx"] as const;
 const EDITOR_REGIONS = ["chrome", "stage", "inspector", "hooks"] as const;
 
 const sourcesUnder = (directory: string): string[] => {
@@ -19,8 +20,19 @@ const sourcesUnder = (directory: string): string[] => {
 
 export const canvasEditorFiles = (): string[] => [
   join(CANVAS_ROOT, EDITOR_ENTRY),
+  ...EDITOR_MODULES.map((module) => join(CANVAS_ROOT, module)),
   ...EDITOR_REGIONS.flatMap((region) => sourcesUnder(join(CANVAS_ROOT, region))),
 ];
+
+export const canvasScreenFiles = (): string[] => [
+  join(CANVAS_ROOT, EDITOR_ENTRY),
+  ...EDITOR_MODULES.map((module) => join(CANVAS_ROOT, module)),
+];
+
+export const canvasScreenSource = (): string =>
+  canvasScreenFiles()
+    .map((path) => readFileSync(path, "utf8"))
+    .join("\n");
 
 export const canvasEditorSource = (): string =>
   canvasEditorFiles()
