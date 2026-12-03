@@ -96,6 +96,7 @@ export function useNodeRenderers({
       key={node.id}
       role="button"
       tabIndex={active ? 0 : -1}
+      data-node-id={node.id}
       aria-label={nodeLabel(node)}
       aria-pressed={isSelected(node.id)}
       className={`canvas-node canvas-node-${node.type} ${isSelected(node.id) ? "canvas-node-selected" : ""}`}

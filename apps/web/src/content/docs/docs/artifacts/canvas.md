@@ -202,6 +202,15 @@ drag, a resize or a zoom waits for the gesture to end and is applied then, so it
 that need the same content at the same moment share one request, and a page opened again reuses the preview
 it already loaded instead of asking twice.
 
+## When a canvas edit is written
+
+A drag, a resize, a pan or a zoom keeps its transient state in memory: the element the person is moving is
+painted directly, the editor root is not re-rendered on every pointer move and the scene is not serialized
+again until the gesture ends. Releasing the pointer publishes the final scene once, which is the single
+write the autosave sends and the single history entry that undo walks back over. A gesture that is
+cancelled, or one that returns an element to where it started, writes nothing and leaves no entry. Pan and
+zoom never write: the view is not part of the scene.
+
 ## How a save is confirmed
 
 A save writes the draft first and publishes a snapshot afterwards, so the two can end differently. The

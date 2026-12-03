@@ -5,7 +5,6 @@ import {
   type SceneCanvasNode,
   type SurfaceLayout,
   type SurfacePlacement,
-  canonicalScene,
   type Scene,
   type SceneFrame,
   type SceneNode,
@@ -23,6 +22,7 @@ import {
 import { useInteriorPointer } from "./useInteriorPointer.ts";
 import {
   insideBounds,
+  locateNode,
   moveFrame,
   moveNode,
   moveNodes,
@@ -32,6 +32,48 @@ import {
   type SceneRect,
 } from "../scene-api.ts";
 import { SceneAutosave } from "../scene-autosave.ts";
+import { SceneGesture, type GesturePaint } from "../scene-gesture.ts";
+
+type GestureTargets = {
+  readonly restore: () => void;
+  readonly restoreOffsets: () => void;
+};
+
+const attributeValue = (id: string): string => id.replace(/["\\]/g, "\\$&");
+
+const targetsOf = (elements: HTMLElement[]): GestureTargets => {
+  const saved = elements.map((element) => ({
+    element,
+    transform: element.style.transform,
+    width: element.style.width,
+    height: element.style.height,
+  }));
+  return {
+    restore: () => {
+      for (const entry of saved) {
+        entry.element.style.transform = entry.transform;
+        entry.element.style.width = entry.width;
+        entry.element.style.height = entry.height;
+      }
+    },
+    restoreOffsets: () => {
+      for (const entry of saved) entry.element.style.transform = entry.transform;
+    },
+  };
+};
+
+const paintTargets =
+  (targets: HTMLElement[]) =>
+  (frame: GesturePaint): void => {
+    for (const element of targets) {
+      if (frame.size === null) {
+        element.style.transform = `translate(${frame.offset.x}px, ${frame.offset.y}px)`;
+        continue;
+      }
+      element.style.width = `${frame.size.w}px`;
+      element.style.height = `${frame.size.h}px`;
+    }
+  };
 
 export function useStageGestures({
   stage,
@@ -99,6 +141,48 @@ export function useStageGestures({
   const marqueeStart = useRef<{ clientX: number; clientY: number } | null>(null);
   const marqueeDragged = useRef(false);
   const nodeDragged = useRef(false);
+  const activeGesture = useRef<{ gesture: SceneGesture; targets: GestureTargets } | null>(null);
+  const elementsOf = (ids: string[], attribute: "data-node-id" | "data-frame-id"): HTMLElement[] => {
+    const root = stage.current;
+    if (root === null) return [];
+    const found: HTMLElement[] = [];
+    for (const id of ids) {
+      const element = root.querySelector<HTMLElement>(`[${attribute}="${attributeValue(id)}"]`);
+      if (element !== null) found.push(element);
+    }
+    return found;
+  };
+  const openGesture = (before: Scene, ids: string[], attribute: "data-node-id" | "data-frame-id"): void => {
+    const targets = targetsOf(elementsOf(ids, attribute));
+    activeGesture.current = {
+      targets,
+      gesture: new SceneGesture({
+        scene: before,
+        writer: {
+          hold: () => session.current?.hold(),
+          release: () => session.current?.release(),
+          change: (next) => update(next),
+        },
+        paint: paintTargets(elementsOf(ids, attribute)),
+      }),
+    };
+  };
+  const gestureOf = (): SceneGesture | null => activeGesture.current?.gesture ?? null;
+  const settleGesture = (): void => {
+    const active = activeGesture.current;
+    activeGesture.current = null;
+    if (active === null) return;
+    const outcome = active.gesture.settle();
+    if (outcome.changed) commitEdit(outcome.before);
+    active.targets.restoreOffsets();
+  };
+  const cancelGesture = (): void => {
+    const active = activeGesture.current;
+    activeGesture.current = null;
+    if (active === null) return;
+    active.gesture.cancel();
+    active.targets.restore();
+  };
   const framePoint = (clientX: number, clientY: number, frameId: string): Point => {
     const bounds = stage.current?.getBoundingClientRect();
     const unit = scale === 0 ? 1 : scale;
@@ -132,49 +216,54 @@ export function useStageGestures({
     }
     const group = mode === "move" && isSelected(node.id) && selected.length > 1;
     if (!group) setSelected([node.id]);
+    const ids = group ? selected : [node.id];
+    const snapshot = session.current?.state.scene ?? scene;
     drag.current = {
       nodeId: node.id,
-      ids: group ? selected : [node.id],
+      ids,
       mode: group ? "group" : mode,
       startX: event.clientX,
       startY: event.clientY,
-      snapshot: session.current?.state.scene ?? scene,
+      snapshot,
       origin: { x: node.x, y: node.y, w: node.w, h: node.h },
     };
+    openGesture(snapshot, ids, "data-node-id");
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const current = drag.current;
     if (current === null) return;
+    const gesture = gestureOf();
+    if (gesture === null) return;
     const unit = scale === 0 ? 1 : scale;
     const dx = (event.clientX - current.startX) / unit;
     const dy = (event.clientY - current.startY) / unit;
     nodeDragged.current = nodeDragged.current || Math.abs(dx) >= DRAG_THRESHOLD || Math.abs(dy) >= DRAG_THRESHOLD;
     if (current.mode === "group") {
       if (!nodeDragged.current) return;
-      update(moveNodes(current.snapshot, current.ids, dx, dy));
+      gesture.move(moveNodes(current.snapshot, current.ids, dx, dy), { x: dx, y: dy });
       return;
     }
-    const next =
-      current.mode === "move"
-        ? moveNode(current.snapshot, current.nodeId, dx, dy)
-        : resizeNode(
-            current.snapshot,
-            current.nodeId,
-            current.mode === "height" ? current.origin.w : current.origin.w + dx,
-            current.mode === "width" ? current.origin.h : current.origin.h + dy,
-          );
-    update(next);
+    if (current.mode === "move") {
+      if (!nodeDragged.current) return;
+      gesture.move(moveNode(current.snapshot, current.nodeId, dx, dy), { x: dx, y: dy });
+      return;
+    }
+    const next = resizeNode(
+      current.snapshot,
+      current.nodeId,
+      current.mode === "height" ? current.origin.w : current.origin.w + dx,
+      current.mode === "width" ? current.origin.h : current.origin.h + dy,
+    );
+    const node = locateNode(next, current.nodeId)?.node ?? null;
+    gesture.move(next, { x: dx, y: dy }, node === null ? null : { w: node.w, h: node.h });
   };
   const endDrag = (event: ReactPointerEvent<HTMLElement>) => {
-    const current = drag.current;
-    if (current === null) return;
+    if (drag.current === null) return;
     drag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
-    if (!nodeDragged.current) return;
-    if (canonicalScene(current.snapshot) === canonicalScene(session.current?.state.scene ?? scene)) return;
-    commitEdit(current.snapshot);
+    settleGesture();
   };
   const { layerDragged, startLayerDrag, onLayerDragMove, endLayerDrag, cancelLayerDrag } = useLayerDrag({
     readOnly,
@@ -222,6 +311,7 @@ export function useStageGestures({
     if (drag.current !== null) {
       drag.current = null;
       nodeDragged.current = false;
+      cancelGesture();
       if (event.currentTarget.hasPointerCapture(event.pointerId))
         event.currentTarget.releasePointerCapture(event.pointerId);
       return;
@@ -295,15 +385,17 @@ export function useStageGestures({
     if (bounds === null || !insideBounds(bounds, point)) return false;
     endTextEdit();
     nodeDragged.current = false;
+    const snapshot = session.current?.state.scene ?? scene;
     drag.current = {
       nodeId: selected[0] ?? "",
       ids: selected,
       mode: "group",
       startX: event.clientX,
       startY: event.clientY,
-      snapshot: session.current?.state.scene ?? scene,
+      snapshot,
       origin: bounds,
     };
+    openGesture(snapshot, selected, "data-node-id");
     return true;
   };
   const {
@@ -341,14 +433,16 @@ export function useStageGestures({
     }
     showFrame(entry.id);
     setArtboardSelected(entry.id);
+    const snapshot = session.current?.state.scene ?? scene;
     frameDrag.current = {
       frameId: entry.id,
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       unit: scale === 0 ? 1 : scale,
-      snapshot: session.current?.state.scene ?? scene,
+      snapshot,
     };
+    openGesture(snapshot, [entry.id], "data-frame-id");
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const onFrameDragMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -361,7 +455,7 @@ export function useStageGestures({
       frameDragged.current = true;
       freezeView();
     }
-    update(moveFrame(pending.snapshot, layout.placements, pending.frameId, dx, dy));
+    gestureOf()?.move(moveFrame(pending.snapshot, layout.placements, pending.frameId, dx, dy), { x: dx, y: dy });
   };
   const endFrameDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const pending = frameDrag.current;
@@ -369,13 +463,12 @@ export function useStageGestures({
     frameDrag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
-    if (!frameDragged.current) return;
-    if (canonicalScene(pending.snapshot) === canonicalScene(session.current?.state.scene ?? scene)) return;
-    commitEdit(pending.snapshot);
+    settleGesture();
   };
   const cancelFrameDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     frameDrag.current = null;
     frameDragged.current = false;
+    cancelGesture();
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
   };
@@ -401,6 +494,7 @@ export function useStageGestures({
     if (drag.current !== null) {
       drag.current = null;
       nodeDragged.current = false;
+      cancelGesture();
       if (event.currentTarget.hasPointerCapture(event.pointerId))
         event.currentTarget.releasePointerCapture(event.pointerId);
       return;
