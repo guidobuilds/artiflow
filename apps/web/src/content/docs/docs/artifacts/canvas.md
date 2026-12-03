@@ -109,6 +109,14 @@ Open a Design from the dashboard and the canvas fills the window. The top bar ho
 (back to the library), the document name and its save state; the name opens the document menu with
 Share, Open in viewer, Reload from server and Delete.
 
+**Which actions you see.** Share and Delete follow the capabilities the server reports for that Design in
+its own detail, never the ownership of a row in a list. An owner keeps both actions however old their
+Design is and wherever it falls in the library; a reader of a Design shared with them sees the viewer
+actions only. When the capability cannot be determined — the detail did not load, or it arrived without
+capabilities — the canvas offers neither action and stays a read-only surface, so nothing is offered that
+the server would refuse. The server checks stay in place whatever the interface shows: the delete route
+still answers `404` to anyone who is not the owner.
+
 **Move between pages.** The pages panel is the only list of pages. It marks the active page and creates
 one; rename, reorder and removal live behind that page's own actions button, never for a page that holds
 content and never for the last page of a design. A single `Canvas actions` disclosure keeps the rest out

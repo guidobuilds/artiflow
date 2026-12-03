@@ -42,6 +42,12 @@ export const artifactRevisionRefSchema = z.object({
   sha256: z.string(),
   sizeBytes: z.number(),
 });
+export const artifactCapabilitiesSchema = z.object({
+  share: z.boolean(),
+  delete: z.boolean(),
+});
+export type ArtifactCapabilities = z.infer<typeof artifactCapabilitiesSchema>;
+
 export const artifactDetailSchema = z.object({
   id: z.string(),
   title: z.string().nullable(),
@@ -50,6 +56,7 @@ export const artifactDetailSchema = z.object({
   updatedAt: z.string(),
   observedSizeBytes: z.number().nullable(),
   revision: artifactRevisionRefSchema.nullable(),
+  capabilities: artifactCapabilitiesSchema.optional(),
 });
 export type ArtifactDetail = z.infer<typeof artifactDetailSchema>;
 

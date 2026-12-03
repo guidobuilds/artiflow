@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { afterEach, test } from "node:test";
+
+import { canvasActionsOf } from "../apps/dashboard/src/canvas/canvas-actions.ts";
+import { getArtifactDetail } from "../apps/dashboard/src/editor-api.ts";
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+type Call = { url: string; init: RequestInit };
+
+const useFetch = (reply: (call: Call) => Response): Call[] => {
+  const calls: Call[] = [];
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const call: Call = { url: String(input), init: init ?? {} };
+    calls.push(call);
+    return reply(call);
+  }) as typeof fetch;
+  return calls;
+};
+
+const json = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+const source = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
+
+const OPENED = "3f0f0b1e-2b6b-4a5e-9b7b-6a1c2d3e4f50";
+
+const detailBody = (capabilities?: unknown): Record<string, unknown> => ({
+  id: OPENED,
+  title: "Landing page",
+  kind: "canvas",
+  createdAt: "2026-10-19T08:30:00.000Z",
+  updatedAt: "2026-10-19T09:00:00.000Z",
+  observedSizeBytes: 1536,
+  revision: {
+    id: "8c2d4a10-9e3f-4b6a-8f1d-2c3b4a596877",
+    revisionNumber: 3,
+    sha256: "a".repeat(64),
+    sizeBytes: 1536,
+  },
+  ...(capabilities === undefined ? {} : { capabilities }),
+});
+
+const actionsOfAnswer = async (answer: () => Response) => {
+  useFetch(answer);
+  const detail = await getArtifactDetail(OPENED);
+  return canvasActionsOf(detail.ok ? detail.value.capabilities : null);
+};
+
+test("A1 an own design outside the first page of the library keeps Share and Delete", async () => {
+  const page = source("../apps/dashboard/src/canvas/CanvasEditorPage.tsx");
+  const calls = useFetch(() => json(detailBody({ share: true, delete: true })));
+  const detail = await getArtifactDetail(OPENED);
+  assert.equal(detail.ok, true, "the detail of the open design is read");
+  assert.deepEqual(canvasActionsOf(detail.ok ? detail.value.capabilities : null), { share: true, delete: true });
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [`/api/artifacts/${OPENED}`],
+    "the canvas asks the design itself and no owned library listing decides its actions",
+  );
+  assert.doesNotMatch(page, /libraryOwnedQuery/, "the canvas no longer downloads the last hundred owned artifacts");
+  assert.doesNotMatch(page, /library\.data/, "no listing answers whether this design can be shared or deleted");
+  assert.match(
+    page,
+    /const capabilities = detail\.data\?\.ok === true \? \(detail\.data\.value\.capabilities \?\? null\) : null;/,
+    "the capabilities come from the design's own detail",
+  );
+  assert.match(page, /<TopBar[\s\S]*canShare=\{actions\.share\}[\s\S]*canDelete=\{actions\.delete\}/);
+});
+
+test("A2 a reader of the same design is offered neither Share nor Delete", async () => {
+  assert.deepEqual(await actionsOfAnswer(() => json(detailBody({ share: false, delete: false }))), {
+    share: false,
+    delete: false,
+  });
+});
+
+test("A3 a design whose capability could not be determined shows no action", async () => {
+  const answers: Array<[string, () => Response]> = [
+    ["the detail carries no capabilities", () => json(detailBody())],
+    ["the capabilities are not booleans", () => json(detailBody({ share: "yes", delete: 1 }))],
+    ["the capabilities are null", () => json(detailBody(null))],
+    ["the detail is refused", () => json({ error: "not_found" }, 404)],
+    ["the detail is unreadable", () => new Response("<html>", { status: 200, headers: { "content-type": "application/json" } })],
+  ];
+  for (const [label, answer] of answers)
+    assert.deepEqual(await actionsOfAnswer(answer), { share: false, delete: false }, label);
+});
+
+test("A4 the top bar offers each action on its own capability, and nothing else gates them", () => {
+  const topbar = source("../apps/dashboard/src/canvas/chrome/TopBar.tsx");
+  assert.doesNotMatch(topbar, /owned/, "no ownership flag survives beside the capabilities");
+  assert.match(topbar, /\{canShare \? \(\s*<MenuItem icon="link"/, "Share follows its capability");
+  assert.match(topbar, /\{canDelete \? \(/, "Delete follows its own capability");
+  assert.match(
+    topbar,
+    /\{canShare \? \(\s*<button type="button" className="canvas-topbar-share"/,
+    "the bar's Share button follows the same capability",
+  );
+  for (const item of ["Share…", "Open in viewer", "Reload from server", "Delete…"])
+    assert.equal(topbar.includes(item), true, `the document menu still offers ${item}`);
+});
