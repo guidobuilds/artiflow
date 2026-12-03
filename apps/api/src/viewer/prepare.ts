@@ -3,10 +3,13 @@ import {
   artboardAnchorSourceIdOf,
   artboardSourceIsReadable,
   isArtboardAnchor,
+  isInteriorAnchor,
   isSceneAnchor,
   redactArtboardAnchor,
+  redactInteriorAnchor,
   type ArtboardPointAnchor,
 } from "@artiflow/domain/comment-anchors";
+import { interiorAnchorNeedsRedactionOf } from "@artiflow/domain/interior-anchors";
 import { viewerFor } from "@artiflow/domain/kinds";
 import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 
@@ -125,20 +128,24 @@ async function sessionLoad(
   return { loaded, access: seen.access };
 }
 
-async function redactUnreadableArtboardAnchors(
+async function redactUnreadableAnchors(
   input: ViewerPreparation,
   request: SessionRequest,
   config: ViewerCommentsConfig,
 ): Promise<ViewerCommentsConfig> {
-  const anchored = config.threads.filter((thread) => isArtboardAnchor(thread.anchor));
+  const anchored = config.threads.filter(
+    (thread) => isArtboardAnchor(thread.anchor) || isInteriorAnchor(thread.anchor),
+  );
   if (anchored.length === 0) return config;
   const scene = input.publishedScene === undefined ? null : await input.publishedScene();
   const identities = scene === null ? {} : artboardIdentitiesOf(scene);
+  const frameIdOf = (anchor: unknown): string =>
+    isInteriorAnchor(anchor) ? anchor.frameId : (anchor as ArtboardPointAnchor).boardId;
   const readable = new Map<string, boolean>();
   if (scene !== null) {
     const sources = new Set(
       anchored.flatMap((thread) => {
-        const sourceId = artboardAnchorSourceIdOf(identities[(thread.anchor as ArtboardPointAnchor).boardId]);
+        const sourceId = artboardAnchorSourceIdOf(identities[frameIdOf(thread.anchor)]);
         return sourceId === null ? [] : [sourceId];
       }),
     );
@@ -153,19 +160,26 @@ async function redactUnreadableArtboardAnchors(
   const hiddenIds = new Set(
     anchored
       .filter((thread) => {
-        const anchor = thread.anchor as ArtboardPointAnchor;
-        return artboardAnchorNeedsRedactionOf(identities[anchor.boardId], anchor, readableSource);
+        const anchor = thread.anchor;
+        if (isInteriorAnchor(anchor)) return interiorAnchorNeedsRedactionOf(identities[anchor.frameId], readableSource);
+        const artboard = anchor as ArtboardPointAnchor;
+        return artboardAnchorNeedsRedactionOf(identities[artboard.boardId], artboard, readableSource);
       })
       .map((thread) => thread.id),
   );
   if (hiddenIds.size === 0) return config;
   return {
     ...config,
-    threads: config.threads.map((thread) =>
-      hiddenIds.has(thread.id)
-        ? { ...thread, anchor: redactArtboardAnchor(thread.anchor as ArtboardPointAnchor) }
-        : thread,
-    ),
+    threads: config.threads.map((thread) => {
+      if (!hiddenIds.has(thread.id)) return thread;
+      const anchor = thread.anchor;
+      return {
+        ...thread,
+        anchor: isInteriorAnchor(anchor)
+          ? redactInteriorAnchor(anchor)
+          : redactArtboardAnchor(anchor as ArtboardPointAnchor),
+      };
+    }),
   };
 }
 
@@ -199,7 +213,13 @@ async function sessionCommentsPlan(
       list: `/artifact/${artifactId}/comments`,
     },
   });
-  const redacted = await redactUnreadableArtboardAnchors(input, request, config);
+  const redacted = await redactUnreadableAnchors(
+    input,
+    request,
+    loaded.canComment
+      ? config
+      : { ...config, threads: config.threads.filter((thread) => !isInteriorAnchor(thread.anchor)) },
+  );
   if (viewerFor(artifact.kind) === "scene") return { kind: "document", config: redacted };
   return pagePlan(redacted, source, nonce);
 }

@@ -19,6 +19,7 @@ import {
   type InteriorView,
 } from "../interior-selection.ts";
 import { ARTBOARD_OP_CONTENT_MAX_BYTES, type ArtboardOp } from "@artiflow/domain/artboard-edits";
+import { interiorSnapshotTrustedOf } from "../interior-comments.ts";
 import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
 import type { InteriorFailure, InteriorHitTest, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import type { InteriorTextState } from "@artiflow/domain/interior-text";
@@ -36,15 +37,19 @@ const textOpsOf = (
   state: InteriorTextState,
   nodeId: string,
   originalTag: string,
+  opened: InteriorTextState | null,
 ): { ops: ArtboardOp[]; fallback: ArtboardOp[] } => {
   const plain: ArtboardOp = { kind: "patch", nodeId, ops: [{ kind: "text", value: state.text }] };
+  const contentChanged = opened === null || opened.html !== state.html || opened.text !== state.text;
   const contentBytes = new TextEncoder().encode(state.html).length;
   const ops: ArtboardOp[] = [];
-  if (state.html !== "" && !state.htmlOmitted && contentBytes <= ARTBOARD_OP_CONTENT_MAX_BYTES)
-    ops.push({ kind: "content", nodeId, html: state.html });
-  else ops.push(plain);
+  if (contentChanged) {
+    if (state.html !== "" && !state.htmlOmitted && contentBytes <= ARTBOARD_OP_CONTENT_MAX_BYTES)
+      ops.push({ kind: "content", nodeId, html: state.html });
+    else ops.push(plain);
+  }
   if (state.tag !== "" && state.tag !== originalTag) ops.push({ kind: "tag", nodeId, tag: state.tag });
-  const fallback: ArtboardOp[] = [plain];
+  const fallback: ArtboardOp[] = contentChanged ? [plain] : [];
   if (state.tag !== "" && state.tag !== originalTag) fallback.push({ kind: "tag", nodeId, tag: state.tag });
   return { ops, fallback };
 };
@@ -54,15 +59,19 @@ export function useInteriorSession({
   frame,
   artboardView,
   interaction,
+  writesSettled,
   onInteriorOp,
 }: {
   interiorKey: string | null;
   frame: SceneFrame | null;
   artboardView: { frameId: string | null; pageId: string | null };
   interaction: ArtboardInteraction | null;
+  writesSettled: boolean;
   onInteriorOp?: (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null) => void;
 }) {
   const [interiorSnapshot, setInteriorSnapshot] = useState<InteriorSnapshot | null>(null);
+  const [interiorSnapshotFrame, setInteriorSnapshotFrame] = useState<string | null>(null);
+  const [interiorSavedDigest, setInteriorSavedDigest] = useState<string | null>(null);
   const interiorSnapshotRef = useRef<InteriorSnapshot | null>(null);
   const interiorPatchPendingRef = useRef<string | null>(null);
   const interiorInsertIdRef = useRef<string | null>(null);
@@ -81,6 +90,7 @@ export function useInteriorSession({
   const [interiorEditNotice, setInteriorEditNotice] = useState<string | null>(null);
   const pendingOpRef = useRef(new Map<string, { ops: readonly ArtboardOp[]; timer: ReturnType<typeof setTimeout> }>());
   const pendingTextStopRef = useRef<{ requestId: string; nodeId: string; tag: string } | null>(null);
+  const interiorTextOpenedRef = useRef<InteriorTextState | null>(null);
   const emitOpRef = useRef(onInteriorOp);
   useEffect(() => {
     emitOpRef.current = onInteriorOp;
@@ -88,6 +98,17 @@ export function useInteriorSession({
   const interiorChannel = useRef<InteriorBridgeChannel | null>(null);
   const interiorView = useRef<InteriorView>({ frameId: null, pageId: null });
   const interiorSeq = useRef(0);
+  const pendingSnapshotFrameRef = useRef(new Map<string, string>());
+  const bridgeReadyRef = useRef(false);
+  const readyKeyRef = useRef<string | null | undefined>(undefined);
+  const frameIdRef = useRef<string | null>(null);
+  frameIdRef.current = artboardView.frameId;
+  if (readyKeyRef.current !== interiorKey) {
+    readyKeyRef.current = interiorKey;
+    bridgeReadyRef.current = false;
+  }
+  const writesSettledRef = useRef(writesSettled);
+  writesSettledRef.current = writesSettled;
   const interiorStructureRef = useRef<(op: InteriorStructureOp) => void>(() => undefined);
   const interiorHoverId = useRef<string | null>(null);
   const interiorHoverAt = useRef<number | null>(null);
@@ -113,6 +134,9 @@ export function useInteriorSession({
   }, []);
   useEffect(() => {
     holdInteriorSnapshot(null);
+    setInteriorSnapshotFrame(null);
+    setInteriorSavedDigest(null);
+    pendingSnapshotFrameRef.current.clear();
     setInteriorSelection(null);
     setInteriorPatchRefusal(null);
   }, [interiorKey, holdInteriorSnapshot]);
@@ -161,10 +185,18 @@ export function useInteriorSession({
   };
   const requestInteriorSnapshot = useCallback(() => {
     const channel = interiorChannel.current;
-    if (channel === null) return;
+    const frameId = frameIdRef.current;
+    if (channel === null || frameId === null) return;
     interiorSeq.current += 1;
-    channel.snapshot(interiorRequestIdOf("snapshot", interiorSeq.current));
+    const requestId = interiorRequestIdOf("snapshot", interiorSeq.current);
+    pendingSnapshotFrameRef.current.set(requestId, frameId);
+    channel.snapshot(requestId);
   }, []);
+  const settledBefore = useRef(writesSettled);
+  useEffect(() => {
+    if (writesSettled && !settledBefore.current) requestInteriorSnapshot();
+    settledBefore.current = writesSettled;
+  }, [writesSettled, requestInteriorSnapshot]);
   const track = useCallback(
     (requestId: string, ops: readonly ArtboardOp[]) => {
       const timer = setTimeout(() => {
@@ -262,6 +294,7 @@ export function useInteriorSession({
     };
     interiorTextRef.current = next;
     setInteriorText(next);
+    interiorTextOpenedRef.current = null;
     const point = interiorEditPoint.current;
     interiorEditPoint.current = null;
     channel.editText(requestId, {
@@ -273,14 +306,33 @@ export function useInteriorSession({
   }, []);
   const onInteriorReply = useCallback(
     (reply: InteriorBridgeReply) => {
+      if (reply.kind === "ready") {
+        bridgeReadyRef.current = true;
+        requestInteriorSnapshot();
+        return;
+      }
       if (reply.kind === "text-state") {
         const pendingStop = pendingTextStopRef.current;
-        if (pendingStop !== null && pendingStop.requestId === reply.requestId) {
+        const open = interiorTextRef.current;
+        const closing =
+          !reply.state.editing && pendingStop !== null && pendingStop.requestId === reply.requestId
+            ? { nodeId: pendingStop.nodeId, tag: pendingStop.tag }
+            : !reply.state.editing && open !== null && open.requestId === reply.requestId
+              ? { nodeId: open.hit.id, tag: open.hit.tag }
+              : null;
+        if (closing !== null) {
           pendingTextStopRef.current = null;
-          const { ops, fallback } = textOpsOf(reply.state, pendingStop.nodeId, pendingStop.tag);
-          if (reply.state.htmlOmitted)
+          const opened = interiorTextOpenedRef.current;
+          interiorTextOpenedRef.current = null;
+          if (open !== null && open.requestId === reply.requestId) {
+            interiorTextRef.current = null;
+            setInteriorText(null);
+          }
+          const { ops, fallback } = textOpsOf(reply.state, closing.nodeId, closing.tag, opened);
+          if (ops.length > 0 && reply.state.htmlOmitted)
             setInteriorEditNotice("This text is too large to keep its formatting. It is saved as plain text.");
           emit(ops, fallback);
+          return;
         }
         const current = interiorTextRef.current;
         if (current === null || reply.requestId !== current.requestId) return;
@@ -289,6 +341,7 @@ export function useInteriorSession({
           setInteriorText(null);
           return;
         }
+        if (interiorTextOpenedRef.current === null) interiorTextOpenedRef.current = reply.state;
         const next: InteriorTextEdit = { ...current, state: reply.state, text: reply.state.text, notice: null };
         interiorTextRef.current = next;
         setInteriorText(next);
@@ -329,8 +382,20 @@ export function useInteriorSession({
       }
       if (reply.kind === "snapshot") {
         const view = interiorView.current;
-        if (view.frameId === null) return;
+        const frameId = pendingSnapshotFrameRef.current.get(reply.requestId) ?? view.frameId;
+        pendingSnapshotFrameRef.current.delete(reply.requestId);
+        if (frameId === null) return;
         holdInteriorSnapshot(reply.snapshot);
+        setInteriorSnapshotFrame(frameId);
+        if (
+          interiorSnapshotTrustedOf({
+            bridgeReady: bridgeReadyRef.current,
+            writesSettled: writesSettledRef.current,
+            pendingOperations: pendingOpRef.current.size,
+            snapshot: reply.snapshot,
+          })
+        )
+          setInteriorSavedDigest(reply.snapshot.digest);
         const pending = interiorInsertNodeRef.current;
         if (pending === null) return;
         interiorInsertNodeRef.current = null;
@@ -464,6 +529,8 @@ export function useInteriorSession({
     stopInteriorText,
     clearInteriorSelection,
     interiorSnapshot,
+    interiorSnapshotFrame,
+    interiorSavedDigest,
     interiorSnapshotRef,
     interiorInsertIdRef,
     interiorPatchPending,

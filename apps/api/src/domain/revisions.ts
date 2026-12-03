@@ -41,6 +41,7 @@ export async function revisionHistory(
   db: AppDb,
   artifactId: string,
   limit = REVISION_HISTORY_LIMIT,
+  tabId = "main",
 ): Promise<RevisionSummary[]> {
   return db
     .select({
@@ -50,7 +51,7 @@ export async function revisionHistory(
       createdAt: artifactRevisions.createdAt,
     })
     .from(artifactRevisions)
-    .where(eq(artifactRevisions.artifactId, artifactId))
+    .where(and(eq(artifactRevisions.artifactId, artifactId), eq(artifactRevisions.tabId, tabId)))
     .orderBy(desc(artifactRevisions.revision))
     .limit(limit);
 }

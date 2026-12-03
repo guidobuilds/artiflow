@@ -365,7 +365,10 @@ test(
   },
 );
 
-const detailBaseline = async (artifactId: string): Promise<string> => {
+const detailBaseline = async (
+  artifactId: string,
+  capabilities: { share: boolean; delete: boolean },
+): Promise<string> => {
   const row = (
     await pool.query<{
       title: string;
@@ -393,11 +396,11 @@ const detailBaseline = async (artifactId: string): Promise<string> => {
     row.updatedAt.toISOString(),
   )},"observedSizeBytes":${row.observedSizeBytes},"revision":{"id":${JSON.stringify(
     row.revisionId,
-  )},"revisionNumber":${row.revision},"sha256":${JSON.stringify(row.sha256)},"sizeBytes":${row.sizeBytes}}}`;
+  )},"revisionNumber":${row.revision},"sha256":${JSON.stringify(row.sha256)},"sizeBytes":${row.sizeBytes}},"capabilities":{"share":${capabilities.share},"delete":${capabilities.delete}}}`;
 };
 
 test(
-  "a current grant reads the identical metadata detail while strangers, revoked grants and deleted artifacts stay one 404",
+  "a current grant reads the same metadata detail with its own capabilities while strangers, revoked grants and deleted artifacts stay one 404",
   { skip: SKIP, timeout: 60_000 },
   async () => {
     const stranger = await seedOwner("Library Stranger C");
@@ -413,7 +416,11 @@ test(
       );
 
     const owned = await read(`/api/artifacts/${hostile.id}`, {}, a);
-    assert.deepEqual([owned.status, owned.text], [200, await detailBaseline(hostile.id)]);
+    assert.deepEqual(
+      [owned.status, owned.text],
+      [200, await detailBaseline(hostile.id, { share: true, delete: false })],
+      "the owner's detail reports Share, and no Delete because this mount has no delete route",
+    );
     const missing = await read(`/api/artifacts/${randomUUID()}`, {}, a);
     assert.deepEqual([missing.status, missing.text], [404, `{"error":"not_found"}`]);
     const refused = missing.text;
@@ -424,8 +431,16 @@ test(
     const grantee = await read(`/api/artifacts/${hostile.id}`, {}, b);
     assert.deepEqual(
       [grantee.status, grantee.text],
-      [200, owned.text],
-      "the grantee's detail is byte-identical to the owner's",
+      [200, await detailBaseline(hostile.id, { share: false, delete: false })],
+      "the grantee reads the same metadata with no action of its own",
+    );
+    assert.equal(
+      owned.text.replace(
+        '"capabilities":{"share":true,"delete":false}',
+        '"capabilities":{"share":false,"delete":false}',
+      ),
+      grantee.text,
+      "the capabilities are the only bytes the owner's answer and the grantee's differ in",
     );
 
     const grantId = (
@@ -452,7 +467,11 @@ test(
     const granted = await seed(a, "<!doctype html><p>granted</p>", "Granted artifact");
     assert.equal((await grant(granted.id)).status, 201, "the second grant is stored");
     const live = await read(`/api/artifacts/${granted.id}`, {}, b);
-    assert.deepEqual([live.status, live.text], [200, await detailBaseline(granted.id)], "the live grant reads");
+    assert.deepEqual(
+      [live.status, live.text],
+      [200, await detailBaseline(granted.id, { share: false, delete: false })],
+      "the live grant reads",
+    );
     assert.equal((await markArtifactDeleted(database.db, granted.id, a.userId)).ok, true);
     const gone = await read(`/api/artifacts/${granted.id}`, {}, b);
     assert.deepEqual(

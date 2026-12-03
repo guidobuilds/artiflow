@@ -200,6 +200,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       row.revisionId !== null && row.revisionNumber !== null && row.sha256 !== null && row.sizeBytes !== null
         ? { id: row.revisionId, revisionNumber: row.revisionNumber, sha256: row.sha256, sizeBytes: row.sizeBytes }
         : null;
+    const mine = row.ownerId === userId;
     return c.json({
       id: row.id,
       title: row.title,
@@ -208,6 +209,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       updatedAt: row.updatedAt.toISOString(),
       observedSizeBytes: row.observedSizeBytes,
       revision,
+      capabilities: { share: mine, delete: mine && options.deletion !== undefined },
     } satisfies ArtifactDetail);
   });
 

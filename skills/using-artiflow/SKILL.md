@@ -23,7 +23,11 @@ The byte pipeline is `artifact_start_upload`, `artifact_put_chunk`,
 `"markdown"`, `"canvas"` or `"deck"`. `artifact_get` reads revisions. Markdown
 documents also have `artifact_get_markdown`, `artifact_edit_lines` and the
 `document_create`, `document_outline`, `document_read`, `document_query`,
-`document_diff`, `document_apply` and `document_publish` tools. Canvases and decks
+`document_diff`, `document_apply`, `document_suggest`, `document_suggestions`,
+`document_decide`, `document_publish` and `document_export` tools — blocks carry
+stable ids, block edits are guarded, proposals are stored instead of applied, and
+`document_export` hands the document back as markdown, text, HTML, Word or PDF with
+an unresolved pending section left out. Canvases and decks
 use `scene_outline`, `scene_read` and `scene_apply`. `asset_upload` stores one
 raster image by its digest. Comment tools are `artifact_list_comments`,
 `artifact_add_comment`, `artifact_reply_comment`, `artifact_resolve_comment` and
@@ -41,7 +45,11 @@ revision byte-exact, re-hashed server-side. Revisions are compare-and-set:
 committing with `expectedRevisionId` appends a revision to an existing artifact
 instead of overwriting blind. Markdown documents read as numbered lines via
 `artifact_get_markdown` and edit via `artifact_edit_lines` — every edit appends
-a revision.
+a revision. A document can hold several tabs: `document_tabs` lists them and
+`document_tab_create`, `document_tab_rename`, `document_tab_reorder` and
+`document_tab_delete` manage them, each tab with its own draft, sequence and
+published revision, and every document tool addresses `main` unless you pass a
+`tabId`.
 
 **View by kind.** HTML artifacts open in the opaque-origin sandboxed iframe
 (scripts allowed, no same-origin, no network, no forms). Markdown documents open

@@ -191,6 +191,7 @@ const revisionRowOf = (input: {
 }): Record<string, unknown> => ({
   id: input.id,
   artifactId: ARTIFACT,
+  tabId: "main",
   revisionNumber: input.revisionNumber,
   revision: input.revisionNumber,
   storageKey: input.storageKey,

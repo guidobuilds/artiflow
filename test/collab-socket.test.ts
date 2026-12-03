@@ -13,11 +13,13 @@ import { readMarkdownFromFragment, replaceMarkdownInFragment } from "@artiflow/d
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import {
   applyOperations,
+  MAIN_TAB_ID,
   type ArtifactDocumentState,
   type DocumentStore,
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
+  type TabRecord,
 } from "../apps/api/src/domain/documents/service.ts";
 import {
   COLLAB_MARKDOWN_FIELD,
@@ -32,6 +34,9 @@ const ORIGIN = "http://127.0.0.1:5173";
 const NOW = new Date("2026-11-22T09:00:00.000Z");
 const START = "# Start\n\nopening";
 const AGENT = "# Start\n\nan agent wrote this";
+const NOTES = "# Notes\n\nthe notes tab";
+
+const draftKey = (artifactId: string, tabId: string = MAIN_TAB_ID): string => `${artifactId}:${tabId}`;
 
 type FakeRevision = SnapshotRecord & { id: string; revision: number };
 type FakeOperation = OperationRecord & { id: string };
@@ -78,6 +83,7 @@ function fakeStorage(): Storage & { objects: Map<string, Uint8Array> } {
 function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artifactId: DOC_ID }) {
   const artifacts = new Map<string, { publishedSeq: number; currentRevisionId: string | null; kind: string }>();
   const drafts = new Map<string, DraftRecord>();
+  const tabs = new Map<string, TabRecord>();
   const operations: FakeOperation[] = [];
   const revisions: FakeRevision[] = [];
   let tail: Promise<unknown> = Promise.resolve();
@@ -111,19 +117,30 @@ function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artif
           : null,
       };
     },
-    async readDraft(artifactId: string): Promise<DraftRecord | null> {
-      return drafts.get(artifactId) ?? null;
+    async readTabs(artifactId: string): Promise<TabRecord[]> {
+      return [...tabs.values()].filter((tab) => tab.artifactId === artifactId);
+    },
+    async insertTab(input: { tab: TabRecord }): Promise<{ inserted: boolean }> {
+      const key = draftKey(input.tab.artifactId, input.tab.tabId);
+      if (tabs.has(key)) return { inserted: false };
+      tabs.set(key, input.tab);
+      return { inserted: true };
+    },
+    async readDraft(artifactId: string, tabId?: string): Promise<DraftRecord | null> {
+      return drafts.get(draftKey(artifactId, tabId)) ?? null;
     },
     async insertDraftIfAbsent(record: DraftRecord): Promise<DraftRecord> {
-      if (!drafts.has(record.artifactId)) drafts.set(record.artifactId, record);
-      return drafts.get(record.artifactId) as DraftRecord;
+      const key = draftKey(record.artifactId, record.tabId);
+      if (!drafts.has(key)) drafts.set(key, record);
+      return drafts.get(key) as DraftRecord;
     },
     async readOperation(artifactId: string, idempotencyKey: string): Promise<OperationRecord | null> {
       return operations.find((row) => row.artifactId === artifactId && row.idempotencyKey === idempotencyKey) ?? null;
     },
-    async readSnapshotAtOrBefore(artifactId: string, seq: number) {
+    async readSnapshotAtOrBefore(artifactId: string, seq: number, tabId?: string) {
       const candidates = revisions
-        .filter((row) => row.artifactId === artifactId && row.seqTo <= seq)
+        .filter((row) => row.artifactId === artifactId && (row.tabId ?? MAIN_TAB_ID) === (tabId ?? MAIN_TAB_ID))
+        .filter((row) => row.seqTo <= seq)
         .sort((left, right) => right.seqTo - left.seqTo || right.revision - left.revision);
       const row = candidates[0];
       return row
@@ -145,13 +162,14 @@ function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artif
           operations.some(
             (row) =>
               row.artifactId === input.operation.artifactId &&
+              (row.tabId ?? MAIN_TAB_ID) === (input.operation.tabId ?? MAIN_TAB_ID) &&
               row.result === "applied" &&
               row.seq === input.operation.seq,
           )
         )
           return { committed: false };
         operations.push({ ...input.operation, id: `op-${operations.length + 1}` });
-        if (input.draft) drafts.set(input.draft.artifactId, input.draft);
+        if (input.draft) drafts.set(draftKey(input.draft.artifactId, input.draft.tabId), input.draft);
         return { committed: true };
       }),
     commitSnapshot: (input) =>
@@ -160,7 +178,8 @@ function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artif
         if (!artifact) return { committed: false, revisionId: null, revisionNumber: null };
         if (
           artifact.publishedSeq !== input.expectedPublishedSeq ||
-          (drafts.get(input.revision.artifactId)?.seq ?? artifact.publishedSeq) !== input.expectedDraftSeq
+          (drafts.get(draftKey(input.revision.artifactId, input.revision.tabId))?.seq ?? artifact.publishedSeq) !==
+            input.expectedDraftSeq
         )
           return { committed: false, revisionId: null, revisionNumber: null };
         const revisionNumber = revisions.filter((row) => row.artifactId === input.revision.artifactId).length + 1;
@@ -179,8 +198,19 @@ function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artif
   return {
     store,
     drafts,
+    tabs,
     operations,
     revisions,
+    addTab: (artifactId: string, tabId: string): void => {
+      tabs.set(draftKey(artifactId, tabId), {
+        artifactId,
+        tabId,
+        name: tabId,
+        position: tabs.size,
+        publishedSeq: 0,
+        currentRevisionId: null,
+      });
+    },
     seedSnapshot: (storage: Storage & { objects: Map<string, Uint8Array> }, text: string): void => {
       const artifactId = seed.artifactId;
       const bytes = new TextEncoder().encode(text);
@@ -383,7 +413,8 @@ test("two clients typing at once merge into a single flushed operation that carr
     disableBc: true,
     WebSocketPolyfill: socketFor("person-2") as never,
   });
-  const draftText = (): string => (seeded.drafts.get(DOC_ID)?.state as { text: string } | undefined)?.text ?? "";
+  const draftText = (): string =>
+    (seeded.drafts.get(draftKey(DOC_ID, MAIN_TAB_ID))?.state as { text: string } | undefined)?.text ?? "";
   try {
     await waitFor(() => firstProvider.synced && secondProvider.synced, "both clients to sync");
     assert.equal(documentText(first), START);
@@ -562,6 +593,116 @@ test("an open socket is closed once its access is revoked", async () => {
   } finally {
     ACCESS.set(key, granted);
     socket.terminate();
+    await harness.close();
+  }
+});
+
+test("the legacy artifact address and an explicit main address join the same main-tab room", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID, publishedSeq: 2 });
+  const storage = fakeStorage();
+  seeded.seedSnapshot(storage, START);
+  const rooms = collabFor(seeded, storage);
+  const harness = await startHarness(rooms);
+  const legacy = new Y.Doc();
+  const explicit = new Y.Doc();
+  const legacyProvider = new WebsocketProvider(harness.baseUrl, DOC_ID, legacy, {
+    disableBc: true,
+    WebSocketPolyfill: socketFor("person-1") as never,
+  });
+  const explicitProvider = new WebsocketProvider(harness.baseUrl, `${DOC_ID}/${MAIN_TAB_ID}`, explicit, {
+    disableBc: true,
+    WebSocketPolyfill: socketFor("person-2") as never,
+  });
+  try {
+    await waitFor(() => legacyProvider.synced && explicitProvider.synced, "both clients to sync");
+    assert.equal(documentText(legacy), START);
+    assert.equal(documentText(explicit), START);
+    assert.equal(rooms.size(), 1, "the legacy and the explicit main address share one room");
+    assert.equal(rooms.room(DOC_ID, MAIN_TAB_ID)?.clients.size, 2);
+    writeDocument(legacy, `${START}\n\nfrom the legacy client`);
+    await waitFor(
+      () => documentText(explicit).includes("from the legacy client"),
+      "the update to reach the client on the explicit main address",
+    );
+  } finally {
+    legacyProvider.destroy();
+    explicitProvider.destroy();
+    legacy.destroy();
+    explicit.destroy();
+    await harness.close();
+  }
+});
+
+test("a tab address opens only its own tab's room and its flushes stay in that tab", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const storage = fakeStorage();
+  seeded.addTab(DOC_ID, "notes");
+  seeded.drafts.set(draftKey(DOC_ID, "notes"), {
+    artifactId: DOC_ID,
+    tabId: "notes",
+    seq: 0,
+    formatVersion: 1,
+    state: { formatVersion: 1, text: NOTES },
+    updatedByUserId: null,
+    updatedAt: NOW,
+  });
+  const rooms = collabFor(seeded, storage);
+  const harness = await startHarness(rooms);
+  const mainDoc = new Y.Doc();
+  const notesDoc = new Y.Doc();
+  const mainProvider = new WebsocketProvider(harness.baseUrl, DOC_ID, mainDoc, {
+    disableBc: true,
+    WebSocketPolyfill: socketFor("person-1") as never,
+  });
+  const notesProvider = new WebsocketProvider(harness.baseUrl, `${DOC_ID}/notes`, notesDoc, {
+    disableBc: true,
+    WebSocketPolyfill: socketFor("person-2") as never,
+  });
+  try {
+    await waitFor(() => mainProvider.synced && notesProvider.synced, "both clients to sync");
+    assert.equal(documentText(mainDoc), "", "the main address loads the main draft");
+    assert.equal(documentText(notesDoc), NOTES, "the tab address loads that tab's draft");
+    assert.notEqual(rooms.room(DOC_ID, MAIN_TAB_ID), rooms.room(DOC_ID, "notes"));
+    assert.equal(rooms.size(), 2, "one room per tab");
+
+    writeDocument(notesDoc, `${NOTES}\n\nonly in the notes tab`);
+    await waitFor(() => seeded.operations.length === 1, "the notes flush");
+    assert.equal(seeded.operations[0]?.tabId, "notes", "the flush names the tab it was typed in");
+    assert.equal(documentText(mainDoc), "", "the main tab sees nothing of the notes edit");
+    assert.equal(
+      (seeded.drafts.get(draftKey(DOC_ID, MAIN_TAB_ID))?.state as { text: string } | undefined)?.text,
+      "",
+      "the main draft keeps its own text",
+    );
+    assert.equal(
+      (seeded.drafts.get(draftKey(DOC_ID, "notes"))?.state as { text: string } | undefined)?.text,
+      `${NOTES}\n\nonly in the notes tab`,
+      "the notes draft keeps the typed text",
+    );
+  } finally {
+    mainProvider.destroy();
+    notesProvider.destroy();
+    mainDoc.destroy();
+    notesDoc.destroy();
+    await harness.close();
+  }
+});
+
+test("a malformed tab address is refused and an unknown tab closes the socket", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const storage = fakeStorage();
+  const rooms = collabFor(seeded, storage);
+  const harness = await startHarness(rooms);
+  try {
+    assert.equal(await upgradeStatus(`${harness.baseUrl}/${DOC_ID}/Bad_Tab`, ORIGIN), 400);
+    assert.equal(await upgradeStatus(`${harness.baseUrl}/${DOC_ID}/main/extra`, ORIGIN), 400);
+    assert.equal(await upgradeStatus(`${harness.baseUrl}/${DOC_ID}/%E0%A4%A`, ORIGIN), 400);
+    assert.deepEqual(await refusalOf(`${harness.baseUrl}/${DOC_ID}/notes`, "person-1"), {
+      code: 4404,
+      reason: "unknown_tab",
+      messages: 0,
+    });
+  } finally {
     await harness.close();
   }
 });
