@@ -42,6 +42,12 @@ export const artifactRevisionRefSchema = z.object({
   sha256: z.string(),
   sizeBytes: z.number(),
 });
+export const artifactCapabilitiesSchema = z.object({
+  share: z.boolean(),
+  delete: z.boolean(),
+});
+export type ArtifactCapabilities = z.infer<typeof artifactCapabilitiesSchema>;
+
 export const artifactDetailSchema = z.object({
   id: z.string(),
   title: z.string().nullable(),
@@ -50,6 +56,7 @@ export const artifactDetailSchema = z.object({
   updatedAt: z.string(),
   observedSizeBytes: z.number().nullable(),
   revision: artifactRevisionRefSchema.nullable(),
+  capabilities: artifactCapabilitiesSchema.optional(),
 });
 export type ArtifactDetail = z.infer<typeof artifactDetailSchema>;
 
@@ -136,7 +143,16 @@ export const ARTIFACT_TOOL_NAMES = [
   "document_query",
   "document_diff",
   "document_apply",
+  "document_suggest",
+  "document_suggestions",
+  "document_decide",
   "document_publish",
+  "document_export",
+  "document_tabs",
+  "document_tab_create",
+  "document_tab_rename",
+  "document_tab_reorder",
+  "document_tab_delete",
   "scene_outline",
   "scene_system",
   "scene_read",
@@ -152,7 +168,16 @@ export const DOCUMENT_TOOL_NAMES = [
   "document_query",
   "document_diff",
   "document_apply",
+  "document_suggest",
+  "document_suggestions",
+  "document_decide",
   "document_publish",
+  "document_export",
+  "document_tabs",
+  "document_tab_create",
+  "document_tab_rename",
+  "document_tab_reorder",
+  "document_tab_delete",
 ] as const;
 export type DocumentToolName = (typeof DOCUMENT_TOOL_NAMES)[number];
 

@@ -57,3 +57,34 @@ export const revisionRowSchema = z.object({
 });
 export const revisionListResponseSchema = z.object({ revisions: z.array(revisionRowSchema) });
 export type RevisionListResponse = z.infer<typeof revisionListResponseSchema>;
+
+export const documentExportFormatSchema = z.enum(["markdown", "text", "html", "docx", "pdf"]);
+export type DocumentExportFormat = z.infer<typeof documentExportFormatSchema>;
+
+export const documentExportMime: Record<DocumentExportFormat, string> = {
+  markdown: "text/markdown; charset=utf-8",
+  text: "text/plain; charset=utf-8",
+  html: "text/html; charset=utf-8",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  pdf: "application/pdf",
+};
+
+export const documentExportExtension: Record<DocumentExportFormat, string> = {
+  markdown: "md",
+  text: "txt",
+  html: "html",
+  docx: "docx",
+  pdf: "pdf",
+};
+
+export const documentExportResponseSchema = z.object({
+  artifactId: z.string().min(1),
+  name: z.string().min(1),
+  mime: z.string().min(1),
+  format: documentExportFormatSchema,
+  bytes: z.number().int().positive(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  bytesBase64: z.string().min(1),
+  notes: z.array(z.string()),
+});
+export type DocumentExportResponse = z.infer<typeof documentExportResponseSchema>;

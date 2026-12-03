@@ -66,7 +66,7 @@ jobs:
 
       - name: Build and push API image
         id: api-push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/api.Dockerfile
@@ -94,7 +94,7 @@ jobs:
 
       - name: Build and push web image
         id: web-push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/web.Dockerfile

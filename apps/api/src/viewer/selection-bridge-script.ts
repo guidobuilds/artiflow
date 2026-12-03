@@ -5,15 +5,24 @@ import {
   MAX_SELECTION_SELECTOR,
 } from "@artiflow/domain/html-bridge";
 
+export type SelectionBridgeNodePin = {
+  readonly id: string;
+  readonly number: number;
+  readonly nodeId: string;
+  readonly x: number;
+  readonly y: number;
+};
+
 export type SelectionBridgeOptions = {
   nonce: string;
   pins: readonly { id: string; number: number; selector: string; textHint: string; x: number; y: number }[];
+  nodes: readonly SelectionBridgeNodePin[];
   allowSelect: boolean;
 };
 
 const literal = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
 
-export function selectionBridgeScript({ nonce, pins, allowSelect }: SelectionBridgeOptions): string {
+export function selectionBridgeScript({ nonce, pins, nodes, allowSelect }: SelectionBridgeOptions): string {
   return `<script data-artiflow-selection="${BRIDGE_CHANNEL}">
 (() => {
   const CHANNEL = ${literal(BRIDGE_CHANNEL)};
@@ -25,6 +34,7 @@ export function selectionBridgeScript({ nonce, pins, allowSelect }: SelectionBri
   const HINTS = ["h1","h2","h3","h4","p","li","td","th","figcaption","blockquote","button","a","span","div"];
   const SKIP = new Set(["html","head","body","script","style","meta","link","title"]);
   const PINS = ${literal(pins)};
+  const NODES = ${literal(nodes)};
   const post = (message) => {
     try { window.parent.postMessage({ channel: CHANNEL, version: VERSION, nonce: NONCE, ...message }, "*"); } catch (error) {}
   };
@@ -78,6 +88,27 @@ export function selectionBridgeScript({ nonce, pins, allowSelect }: SelectionBri
       return null;
     }
   };
+  const elementOfNodeId = (nodeId) => {
+    if (typeof nodeId !== "string" || nodeId.length === 0) return null;
+    const path = [];
+    if (nodeId !== "0") {
+      if (nodeId.indexOf("0/") !== 0) return null;
+      const segments = nodeId.slice(2).split("/");
+      for (const segment of segments) {
+        if (!/^[0-9]+$/.test(segment)) return null;
+        const value = Number(segment);
+        if (!Number.isSafeInteger(value)) return null;
+        path.push(value);
+      }
+    }
+    let current = document.documentElement;
+    for (const index of path) {
+      const children = current && current.children ? Array.prototype.slice.call(current.children) : [];
+      current = children[index] || null;
+      if (!current) return null;
+    }
+    return current;
+  };
   const layer = document.createElement("div");
   layer.setAttribute("data-artiflow-selection-layer", "");
   layer.style.cssText = "position:absolute;top:0;left:0;width:0;height:0;pointer-events:none;z-index:2147483645";
@@ -97,11 +128,28 @@ export function selectionBridgeScript({ nonce, pins, allowSelect }: SelectionBri
     target.style.height = Math.round(rect.height) + "px";
   };
   const marks = new Map();
+  const ENTRIES = PINS.map((pin) => ({
+    id: pin.id,
+    number: pin.number,
+    x: pin.x,
+    y: pin.y,
+    element: () => resolve(pin),
+    title: "Change request " + pin.number,
+  })).concat(
+    NODES.map((pin) => ({
+      id: pin.id,
+      number: pin.number,
+      x: pin.x,
+      y: pin.y,
+      element: () => elementOfNodeId(pin.nodeId),
+      title: "Comment " + pin.number,
+    })),
+  );
   const placePins = () => {
-    for (const pin of PINS) {
+    for (const pin of ENTRIES) {
       const mark = marks.get(pin.id);
       if (!mark) continue;
-      const element = resolve(pin);
+      const element = pin.element();
       if (!element) {
         mark.style.display = "none";
         continue;
@@ -114,12 +162,12 @@ export function selectionBridgeScript({ nonce, pins, allowSelect }: SelectionBri
   };
   const mountPins = () => {
     marks.clear();
-    for (const pin of PINS) {
+    for (const pin of ENTRIES) {
       const mark = document.createElement("button");
       mark.type = "button";
       mark.className = "artiflow-selection-pin";
       mark.textContent = String(pin.number);
-      mark.title = "Change request " + pin.number;
+      mark.title = pin.title;
       mark.style.cssText =
         "position:absolute;top:0;left:0;display:grid;place-content:center;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:999px;border:1px solid #fff;background:#ff6a2b;color:#170b05;font:600 11px/1 system-ui;pointer-events:auto;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3)";
       mark.addEventListener("click", (event) => {
@@ -173,7 +221,8 @@ export function selectionBridgeScript({ nonce, pins, allowSelect }: SelectionBri
     }
     if (data.type === "focus") {
       const pin = PINS.find((candidate) => candidate.id === data.id);
-      const element = pin ? resolve(pin) : null;
+      const node = NODES.find((candidate) => candidate.id === data.id);
+      const element = pin ? resolve(pin) : node ? elementOfNodeId(node.nodeId) : null;
       const mark = data.id ? marks.get(data.id) : null;
       const target = element || mark;
       if (!target) return;

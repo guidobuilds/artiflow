@@ -16,6 +16,7 @@ import {
   DOCUMENT_AUTHOR_KINDS,
   DOCUMENT_FORMAT_VERSION,
   DOCUMENT_OPERATION_RESULTS,
+  DOCUMENT_SUGGESTION_STATUSES,
   ASSET_CONTENT_TYPES,
   MAX_ARTIFACT_BYTES,
   MAX_ASSET_BYTES,
@@ -36,7 +37,11 @@ const TABLES = [
   "artifactPublicLinks",
   "artifactComments",
   "documentOperations",
+  "documentTabs",
   "documentDrafts",
+  "documentBlocks",
+  "documentSuggestions",
+  "documentSuggestionOps",
 ];
 const tables = artifactSchema as unknown as Record<string, PgTable>;
 const drizzleDir = new URL("../drizzle/", import.meta.url);
@@ -77,6 +82,7 @@ test("the artifact tables expose exactly the approved columns", () => {
     artifactRevisions: [
       ["id", true],
       ["artifactId", true],
+      ["tabId", true],
       ["revision", true],
       ["formatVersion", true],
       ["seqFrom", true],
@@ -150,6 +156,7 @@ test("the artifact tables expose exactly the approved columns", () => {
     documentOperations: [
       ["id", true],
       ["artifactId", true],
+      ["tabId", true],
       ["seq", true],
       ["baseSeq", true],
       ["authorKind", true],
@@ -162,17 +169,65 @@ test("the artifact tables expose exactly the approved columns", () => {
     ],
     documentDrafts: [
       ["artifactId", true],
+      ["tabId", true],
       ["seq", true],
       ["formatVersion", true],
       ["state", true],
       ["updatedByUserId", false],
       ["updatedAt", true],
     ],
+    documentTabs: [
+      ["artifactId", true],
+      ["tabId", true],
+      ["name", true],
+      ["position", true],
+      ["publishedSeq", true],
+      ["currentRevisionId", false],
+      ["createdAt", true],
+    ],
+    documentBlocks: [
+      ["artifactId", true],
+      ["tabId", true],
+      ["blockId", true],
+      ["kind", true],
+      ["ordinal", true],
+      ["line", true],
+      ["endLine", true],
+      ["hash", true],
+      ["seq", true],
+      ["rev", true],
+      ["meta", false],
+      ["deletedAt", false],
+    ],
+    documentSuggestions: [
+      ["id", true],
+      ["artifactId", true],
+      ["tabId", true],
+      ["baseSeq", true],
+      ["baseRev", true],
+      ["authorKind", true],
+      ["authorId", true],
+      ["status", true],
+      ["asOf", true],
+      ["createdAt", true],
+      ["decidedAt", false],
+      ["decidedBy", false],
+    ],
+    documentSuggestionOps: [
+      ["suggestionId", true],
+      ["opIndex", true],
+      ["blockId", true],
+      ["ifHash", true],
+      ["op", true],
+    ],
   };
   const primaryKeys: Record<string, string | null> = {
-    documentDrafts: "artifactId",
+    documentTabs: null,
+    documentDrafts: null,
     assets: "sha256",
     artifactAssets: null,
+    documentBlocks: null,
+    documentSuggestionOps: null,
   };
   for (const [name, wanted] of Object.entries(expected)) {
     assert.equal(getTableConfig(tables[name] as PgTable).name, name);
@@ -194,11 +249,17 @@ test("the artifact tables expose exactly the approved columns", () => {
   );
   const defaulted: [string, string, boolean, unknown][] = [
     ["artifacts", "publishedSeq", true, 0],
+    ["artifactRevisions", "tabId", true, "main"],
     ["artifactRevisions", "formatVersion", true, 1],
     ["artifactRevisions", "seqFrom", true, 0],
     ["artifactRevisions", "seqTo", true, 0],
+    ["documentTabs", "publishedSeq", true, 0],
+    ["documentOperations", "tabId", true, "main"],
+    ["documentDrafts", "tabId", true, "main"],
     ["documentDrafts", "seq", true, 0],
     ["documentDrafts", "formatVersion", true, 1],
+    ["documentBlocks", "tabId", true, "main"],
+    ["documentSuggestions", "tabId", true, "main"],
   ];
   for (const [name, column, hasDefault, value] of defaulted) {
     const entry = columnsOf(name).get(column);
@@ -215,7 +276,11 @@ test("owner, artifact and upload references cascade to their parents", () => {
     artifactChunks: ["uploadId", "artifactUploads", "id"],
     artifactAssets: ["artifactId", "artifacts", "id"],
     documentOperations: ["artifactId", "artifacts", "id"],
+    documentTabs: ["artifactId", "artifacts", "id"],
     documentDrafts: ["artifactId", "artifacts", "id"],
+    documentBlocks: ["artifactId", "artifacts", "id"],
+    documentSuggestions: ["artifactId", "artifacts", "id"],
+    documentSuggestionOps: ["suggestionId", "documentSuggestions", "id"],
   };
   for (const [name, [column, target, targetColumn]] of Object.entries(expected)) {
     const foreign = getTableConfig(tables[name] as PgTable).foreignKeys.find((key) =>
@@ -237,7 +302,7 @@ test("revision pins and chunk idempotency are enforced by unique keys", () => {
   assert.deepEqual(
     revision.map((entry) => [entry.name, entry.unique, entry.columns]),
     [
-      ["artifactRevisions_artifactId_revision_unique", true, ["artifactId", "revision"]],
+      ["artifactRevisions_artifactId_tabId_revision_unique", true, ["artifactId", "tabId", "revision"]],
       ["artifactRevisions_storageKey_idx", false, ["storageKey"]],
     ],
   );
@@ -254,11 +319,18 @@ test("revision pins and chunk idempotency are enforced by unique keys", () => {
 
 test("the operation log keeps one row per applied sequence and one row per idempotency key", () => {
   assert.deepEqual(indexNames("documentOperations"), [
-    { name: "documentOperations_artifactId_seq_unique", unique: true, columns: ["artifactId", "seq"] },
+    { name: "documentOperations_artifactId_tabId_seq_unique", unique: true, columns: ["artifactId", "tabId", "seq"] },
     { name: "documentOperations_idempotencyKey_unique", unique: true, columns: ["idempotencyKey"] },
   ]);
-  assert.deepEqual(indexNames("documentDrafts"), [], "one draft per artifact needs no secondary index");
-  assert.equal(columnsOf("documentDrafts").get("artifactId")?.primary, true, "the draft is keyed by artifact");
+  assert.deepEqual(indexNames("documentDrafts"), [], "one draft per artifact and tab needs no secondary index");
+  assert.deepEqual(
+    getTableConfig(tables.documentDrafts as PgTable).primaryKeys.map((key) => ({
+      name: key.getName(),
+      columns: key.columns.map((column) => column.name),
+    })),
+    [{ name: "documentDrafts_artifactId_tabId_pk", columns: ["artifactId", "tabId"] }],
+    "the draft is keyed by artifact and tab",
+  );
 });
 
 test("size caps, digest and status checks are declared and reach the migration", () => {
@@ -642,7 +714,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 24, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 30, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -650,7 +722,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [23, "0023_operation_payload_digest"],
+    [29, "0029_outstanding_gauntlet"],
     "the new migration is the last entry",
   );
   assert.deepEqual(
@@ -728,6 +800,74 @@ test("the 0020 migration widens the stored kind to the four rows in one statemen
   assert.deepEqual(stored, [...ARTIFACT_KINDS], "the snapshot check and the registry agree on the four stored kinds");
 });
 
+test("the document-block migration only adds the block index table", () => {
+  const migration = readFileSync(new URL("0024_friendly_vector.sql", drizzleDir), "utf8");
+  assert.deepEqual(statementsOf(migration), [
+    `CREATE TABLE "documentBlocks" (
+	"artifactId" text NOT NULL,
+	"blockId" text NOT NULL,
+	"kind" text NOT NULL,
+	"ordinal" integer NOT NULL,
+	"line" integer NOT NULL,
+	"endLine" integer NOT NULL,
+	"hash" text NOT NULL,
+	"seq" integer NOT NULL,
+	"rev" integer NOT NULL,
+	"meta" jsonb,
+	"deletedAt" timestamp with time zone,
+	CONSTRAINT "documentBlocks_artifactId_blockId_pk" PRIMARY KEY("artifactId","blockId"),
+	CONSTRAINT "documentBlocks_blockId_check" CHECK ("blockId" ~ '^b_[0-9a-f]{8}$'),
+	CONSTRAINT "documentBlocks_hash_check" CHECK ("hash" ~ '^[0-9a-f]{16}$'),
+	CONSTRAINT "documentBlocks_line_check" CHECK ("line" >= 1),
+	CONSTRAINT "documentBlocks_endLine_check" CHECK ("endLine" >= "line"),
+	CONSTRAINT "documentBlocks_ordinal_check" CHECK ("ordinal" >= 0),
+	CONSTRAINT "documentBlocks_seq_check" CHECK ("seq" >= 0),
+	CONSTRAINT "documentBlocks_rev_check" CHECK ("rev" >= 0)
+);`,
+    `ALTER TABLE "documentBlocks" ADD CONSTRAINT "documentBlocks_artifactId_artifacts_id_fk" FOREIGN KEY ("artifactId") REFERENCES "public"."artifacts"("id") ON DELETE cascade ON UPDATE no action;`,
+    `CREATE INDEX "documentBlocks_artifactId_line_idx" ON "documentBlocks" USING btree ("artifactId","line");`,
+  ]);
+  assert.equal(
+    /^(DROP|DELETE|UPDATE|INSERT|TRUNCATE)\b/i.test(migration),
+    false,
+    "additive table and index only, no stored row is rewritten or lost",
+  );
+  const blocks = columnsOf("documentBlocks");
+  assert.equal(blocks.get("meta")?.notNull, false, "only pending and table blocks carry meta");
+  assert.equal(
+    blocks.get("deletedAt")?.notNull,
+    false,
+    "a deleted block keeps its row so a comment or a guard can still cite it",
+  );
+  assert.deepEqual(
+    getTableConfig(tables.documentBlocks as PgTable).primaryKeys.map((key) => ({
+      name: key.getName(),
+      columns: key.columns.map((column) => column.name),
+    })),
+    [{ name: "documentBlocks_artifactId_tabId_blockId_pk", columns: ["artifactId", "tabId", "blockId"] }],
+    "one minted block id per artifact and tab, never reused across artifacts",
+  );
+  assert.deepEqual(indexNames("documentBlocks"), [
+    { name: "documentBlocks_artifactId_tabId_line_idx", unique: false, columns: ["artifactId", "tabId", "line"] },
+  ]);
+  assert.deepEqual(checkNames("documentBlocks"), [
+    "documentBlocks_blockId_check",
+    "documentBlocks_hash_check",
+    "documentBlocks_line_check",
+    "documentBlocks_endLine_check",
+    "documentBlocks_ordinal_check",
+    "documentBlocks_seq_check",
+    "documentBlocks_rev_check",
+  ]);
+  const checks = [
+    `CONSTRAINT "documentBlocks_blockId_check" CHECK ("blockId" ~ '^b_[0-9a-f]{8}$')`,
+    `CONSTRAINT "documentBlocks_hash_check" CHECK ("hash" ~ '^[0-9a-f]{16}$')`,
+    `CONSTRAINT "documentBlocks_line_check" CHECK ("line" >= 1)`,
+    `CONSTRAINT "documentBlocks_endLine_check" CHECK ("endLine" >= "line")`,
+  ];
+  for (const clause of checks) assert.ok(migration.includes(clause), clause);
+});
+
 test("the payload-digest migration only adds one nullable column", () => {
   const sql = readFileSync(new URL("0023_operation_payload_digest.sql", drizzleDir), "utf8");
   assert.deepEqual(
@@ -735,4 +875,249 @@ test("the payload-digest migration only adds one nullable column", () => {
     ['ALTER TABLE "documentOperations" ADD COLUMN "payloadDigest" text;'],
     "an existing operation keeps working with no digest until its next write",
   );
+});
+
+test("the suggestion migration only adds two tables and their index", () => {
+  const migration = readFileSync(new URL("0025_open_dracula.sql", drizzleDir), "utf8");
+  assert.deepEqual(statementsOf(migration), [
+    `CREATE TABLE "documentSuggestionOps" (
+	"suggestionId" text NOT NULL,
+	"opIndex" integer NOT NULL,
+	"blockId" text NOT NULL,
+	"ifHash" text NOT NULL,
+	"op" jsonb NOT NULL,
+	CONSTRAINT "documentSuggestionOps_suggestionId_opIndex_pk" PRIMARY KEY("suggestionId","opIndex"),
+	CONSTRAINT "documentSuggestionOps_opIndex_check" CHECK ("opIndex" >= 0),
+	CONSTRAINT "documentSuggestionOps_blockId_check" CHECK ("blockId" ~ '^b_[0-9a-f]{8}$'),
+	CONSTRAINT "documentSuggestionOps_ifHash_check" CHECK ("ifHash" ~ '^[0-9a-f]{16}$')
+);`,
+    `CREATE TABLE "documentSuggestions" (
+	"id" text PRIMARY KEY NOT NULL,
+	"artifactId" text NOT NULL,
+	"baseSeq" integer NOT NULL,
+	"baseRev" integer NOT NULL,
+	"authorKind" text NOT NULL,
+	"authorId" text NOT NULL,
+	"status" text NOT NULL,
+	"asOf" text NOT NULL,
+	"createdAt" timestamp with time zone DEFAULT now() NOT NULL,
+	"decidedAt" timestamp with time zone,
+	"decidedBy" text,
+	CONSTRAINT "documentSuggestions_id_check" CHECK ("id" ~ '^sg_[0-9a-z]{12}$'),
+	CONSTRAINT "documentSuggestions_baseSeq_check" CHECK ("baseSeq" >= 0),
+	CONSTRAINT "documentSuggestions_baseRev_check" CHECK ("baseRev" >= 0),
+	CONSTRAINT "documentSuggestions_authorKind_check" CHECK ("authorKind" in ('person', 'agent')),
+	CONSTRAINT "documentSuggestions_status_check" CHECK ("status" in ('open', 'accepted', 'rejected', 'withdrawn')),
+	CONSTRAINT "documentSuggestions_asOf_check" CHECK ("asOf" ~ '^[0-9a-f]{64}$')
+);`,
+    `ALTER TABLE "documentSuggestionOps" ADD CONSTRAINT "documentSuggestionOps_suggestionId_documentSuggestions_id_fk" FOREIGN KEY ("suggestionId") REFERENCES "public"."documentSuggestions"("id") ON DELETE cascade ON UPDATE no action;`,
+    `ALTER TABLE "documentSuggestions" ADD CONSTRAINT "documentSuggestions_artifactId_artifacts_id_fk" FOREIGN KEY ("artifactId") REFERENCES "public"."artifacts"("id") ON DELETE cascade ON UPDATE no action;`,
+    `CREATE INDEX "documentSuggestions_artifactId_status_idx" ON "documentSuggestions" USING btree ("artifactId","status");`,
+  ]);
+  assert.equal(
+    /^(DROP|DELETE|UPDATE|INSERT|TRUNCATE)\b/i.test(migration),
+    false,
+    "additive tables and one index only; the draft, its operations and its blocks are untouched",
+  );
+  assert.deepEqual([...DOCUMENT_SUGGESTION_STATUSES], ["open", "accepted", "rejected", "withdrawn"]);
+  assert.deepEqual(checkNames("documentSuggestions"), [
+    "documentSuggestions_id_check",
+    "documentSuggestions_baseSeq_check",
+    "documentSuggestions_baseRev_check",
+    "documentSuggestions_authorKind_check",
+    "documentSuggestions_status_check",
+    "documentSuggestions_asOf_check",
+  ]);
+  assert.deepEqual(checkNames("documentSuggestionOps"), [
+    "documentSuggestionOps_opIndex_check",
+    "documentSuggestionOps_blockId_check",
+    "documentSuggestionOps_ifHash_check",
+  ]);
+  assert.deepEqual(
+    getTableConfig(tables.documentSuggestionOps as PgTable).primaryKeys.map((key) => ({
+      name: key.getName(),
+      columns: key.columns.map((column) => column.name),
+    })),
+    [{ name: "documentSuggestionOps_suggestionId_opIndex_pk", columns: ["suggestionId", "opIndex"] }],
+    "one row per proposed operation, in the order it was proposed",
+  );
+  const decided = columnsOf("documentSuggestions");
+  assert.equal(decided.get("decidedAt")?.notNull, false, "an open suggestion carries no decision time");
+  assert.equal(decided.get("decidedBy")?.notNull, false, "an open suggestion carries no decider");
+});
+
+test("the tabs migration adds one tab table, one tab column per document row and the main backfill", () => {
+  const migration = readFileSync(new URL("0026_dashing_lila_cheney.sql", drizzleDir), "utf8");
+  const statements = statementsOf(migration);
+  assert.deepEqual(statements, [
+    `CREATE TABLE "documentTabs" (
+	"artifactId" text NOT NULL,
+	"tabId" text NOT NULL,
+	"name" text NOT NULL,
+	"position" integer NOT NULL,
+	"publishedSeq" integer DEFAULT 0 NOT NULL,
+	"currentRevisionId" text,
+	"createdAt" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "documentTabs_artifactId_tabId_pk" PRIMARY KEY("artifactId","tabId"),
+	CONSTRAINT "documentTabs_tabId_check" CHECK ("tabId" ~ '^[a-z0-9][a-z0-9_-]{0,31}$'),
+	CONSTRAINT "documentTabs_position_check" CHECK ("position" >= 0),
+	CONSTRAINT "documentTabs_publishedSeq_check" CHECK ("publishedSeq" >= 0)
+);`,
+    `ALTER TABLE "artifactRevisions" ADD COLUMN "tabId" text DEFAULT 'main' NOT NULL;`,
+    `ALTER TABLE "documentBlocks" ADD COLUMN "tabId" text DEFAULT 'main' NOT NULL;`,
+    `ALTER TABLE "documentDrafts" ADD COLUMN "tabId" text DEFAULT 'main' NOT NULL;`,
+    `ALTER TABLE "documentOperations" ADD COLUMN "tabId" text DEFAULT 'main' NOT NULL;`,
+    `-- Every existing draft, operation, block and revision row is backfilled to the main tab by the tabId column default itself, so this migration runs no UPDATE over stored rows.
+INSERT INTO "documentTabs" ("artifactId", "tabId", "name", "position", "publishedSeq", "currentRevisionId", "createdAt")
+SELECT "artifacts"."id", 'main', 'Main', 0, "artifacts"."publishedSeq", "artifacts"."currentRevisionId", now()
+FROM "artifacts"
+INNER JOIN "documentDrafts" ON "documentDrafts"."artifactId" = "artifacts"."id"
+WHERE "artifacts"."kind" = 'markdown';`,
+    `ALTER TABLE "documentTabs" ADD CONSTRAINT "documentTabs_artifactId_artifacts_id_fk" FOREIGN KEY ("artifactId") REFERENCES "public"."artifacts"("id") ON DELETE cascade ON UPDATE no action;`,
+    `CREATE INDEX "documentTabs_artifactId_position_idx" ON "documentTabs" USING btree ("artifactId","position");`,
+    `CREATE UNIQUE INDEX "artifactRevisions_artifactId_tabId_revision_unique" ON "artifactRevisions" USING btree ("artifactId","tabId","revision");`,
+    `DROP INDEX "artifactRevisions_artifactId_revision_unique";`,
+    `CREATE INDEX "documentBlocks_artifactId_tabId_line_idx" ON "documentBlocks" USING btree ("artifactId","tabId","line");`,
+    `DROP INDEX "documentBlocks_artifactId_line_idx";`,
+    `CREATE UNIQUE INDEX "documentOperations_artifactId_tabId_seq_unique" ON "documentOperations" USING btree ("artifactId","tabId","seq") WHERE "result" = 'applied';`,
+    `DROP INDEX "documentOperations_artifactId_seq_unique";`,
+    `ALTER TABLE "documentBlocks" DROP CONSTRAINT "documentBlocks_artifactId_blockId_pk";`,
+    `ALTER TABLE "documentBlocks" ADD CONSTRAINT "documentBlocks_artifactId_tabId_blockId_pk" PRIMARY KEY("artifactId","tabId","blockId");`,
+    `ALTER TABLE "documentDrafts" DROP CONSTRAINT "documentDrafts_pkey";`,
+    `ALTER TABLE "documentDrafts" ADD CONSTRAINT "documentDrafts_artifactId_tabId_pk" PRIMARY KEY("artifactId","tabId");`,
+  ]);
+  const backfill = statements.find((statement) => statement.includes("INSERT INTO"));
+  assert.ok(backfill, "the backfill is the only row-writing statement");
+  assert.equal(
+    statements.filter((statement) => /^INSERT INTO\b/i.test(statement.replace(/^--.*\n/i, ""))).length,
+    1,
+    "one backfill statement",
+  );
+  assert.equal(
+    (backfill.match(/'main'/g) ?? []).length,
+    1,
+    "the tab id is one constant, so it mints only the main tab",
+  );
+  assert.ok(backfill.includes(`INNER JOIN "documentDrafts"`), "only artifacts that already have a draft get a tab");
+  assert.equal(backfill.includes(`'html'`), false, "an html artifact keeps no tab");
+  assert.equal(backfill.includes(`'canvas'`), false, "a canvas artifact keeps no tab");
+  assert.equal(backfill.includes(`'deck'`), false, "a deck artifact keeps no tab");
+  assert.ok(backfill.trimEnd().endsWith(`WHERE "artifacts"."kind" = 'markdown';`), "only markdown artifacts get a tab");
+  for (const destructive of [/^DROP TABLE\b/im, /^TRUNCATE\b/im, /^DELETE\b/im, /^UPDATE\b/im])
+    assert.equal(destructive.test(migration), false, `no data-destroying statement: ${destructive}`);
+  const tabs = columnsOf("documentTabs");
+  for (const [column, notNull] of [
+    ["artifactId", true],
+    ["tabId", true],
+    ["name", true],
+    ["position", true],
+    ["publishedSeq", true],
+    ["currentRevisionId", false],
+    ["createdAt", true],
+  ] as [string, boolean][])
+    assert.equal(tabs.get(column)?.notNull, notNull, `documentTabs.${column} nullability`);
+  assert.deepEqual(
+    getTableConfig(tables.documentTabs as PgTable).primaryKeys.map((key) => ({
+      name: key.getName(),
+      columns: key.columns.map((column) => column.name),
+    })),
+    [{ name: "documentTabs_artifactId_tabId_pk", columns: ["artifactId", "tabId"] }],
+    "one tab id per artifact",
+  );
+  assert.deepEqual(indexNames("documentTabs"), [
+    { name: "documentTabs_artifactId_position_idx", unique: false, columns: ["artifactId", "position"] },
+  ]);
+  assert.deepEqual(checkNames("documentTabs"), [
+    "documentTabs_tabId_check",
+    "documentTabs_position_check",
+    "documentTabs_publishedSeq_check",
+  ]);
+  for (const column of ["artifactRevisions", "documentBlocks", "documentDrafts", "documentOperations"])
+    assert.equal(columnsOf(column).get("tabId")?.default, "main", `${column}.tabId defaults to the main tab`);
+  assert.deepEqual(
+    getTableConfig(tables.documentBlocks as PgTable).primaryKeys.map((key) => ({
+      name: key.getName(),
+      columns: key.columns.map((column) => column.name),
+    })),
+    [{ name: "documentBlocks_artifactId_tabId_blockId_pk", columns: ["artifactId", "tabId", "blockId"] }],
+    "a block id stays unique inside its tab",
+  );
+});
+
+test("the suggestion-tab migration only adds one tab column and replaces the suggestion index", () => {
+  const migration = readFileSync(new URL("0027_marvelous_ink.sql", drizzleDir), "utf8");
+  assert.deepEqual(statementsOf(migration), [
+    `DROP INDEX "documentSuggestions_artifactId_status_idx";`,
+    `ALTER TABLE "documentSuggestions" ADD COLUMN "tabId" text DEFAULT 'main' NOT NULL;`,
+    `CREATE INDEX "documentSuggestions_artifactId_tabId_status_idx" ON "documentSuggestions" USING btree ("artifactId","tabId","status");`,
+  ]);
+  assert.equal(
+    /^(DELETE|UPDATE|INSERT|TRUNCATE|DROP TABLE|ALTER TABLE "documentSuggestions" DROP)\b/im.test(migration),
+    false,
+    "an existing suggestion keeps its row, its author and its decision",
+  );
+  assert.equal(
+    (migration.match(/^DROP /gm) ?? []).length,
+    1,
+    "the only drop retires the superseded index, never a row or a column",
+  );
+  assert.equal(
+    (migration.match(/'main'/g) ?? []).length,
+    1,
+    "the tab id is one constant default, so every stored suggestion lands on the main tab",
+  );
+  assert.equal(columnsOf("documentSuggestions").get("tabId")?.default, "main", "a suggestion defaults to main");
+  assert.deepEqual(indexNames("documentSuggestions"), [
+    {
+      name: "documentSuggestions_artifactId_tabId_status_idx",
+      unique: false,
+      columns: ["artifactId", "tabId", "status"],
+    },
+  ]);
+  assert.deepEqual(checkNames("documentSuggestions"), [
+    "documentSuggestions_id_check",
+    "documentSuggestions_baseSeq_check",
+    "documentSuggestions_baseRev_check",
+    "documentSuggestions_authorKind_check",
+    "documentSuggestions_status_check",
+    "documentSuggestions_asOf_check",
+  ]);
+});
+
+test("the block-anchor migration only widens the anchor-kind constraint", () => {
+  const migration = readFileSync(new URL("0028_jazzy_mordo.sql", drizzleDir), "utf8");
+  assert.deepEqual(statementsOf(migration), [
+    `ALTER TABLE "artifactComments" DROP CONSTRAINT "artifactComments_anchor_kind_check";`,
+    `ALTER TABLE "artifactComments" ADD CONSTRAINT "artifactComments_anchor_kind_check" CHECK ("anchor" is null or "anchor" ->> 'kind' in ('text-range', 'block', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point'));`,
+  ]);
+  assert.equal(
+    /^(DELETE|UPDATE|INSERT|TRUNCATE|DROP TABLE|ALTER TABLE "artifactComments" DROP COLUMN)\b/im.test(migration),
+    false,
+    "every stored comment keeps its anchor, whatever kind it already holds",
+  );
+  assert.equal(
+    (migration.match(/DROP CONSTRAINT/g) ?? []).length,
+    1,
+    "the only drop retires the superseded constraint, never a row or a column",
+  );
+  assert.equal((migration.match(/'block'/g) ?? []).length, 1, "the widened list adds exactly one kind");
+});
+
+test("the interior-anchor migration only widens the anchor-kind constraint", () => {
+  const migration = readFileSync(new URL("0029_outstanding_gauntlet.sql", drizzleDir), "utf8");
+  assert.deepEqual(statementsOf(migration), [
+    `ALTER TABLE "artifactComments" DROP CONSTRAINT "artifactComments_anchor_kind_check";`,
+    `ALTER TABLE "artifactComments" ADD CONSTRAINT "artifactComments_anchor_kind_check" CHECK ("anchor" is null or "anchor" ->> 'kind' in ('text-range', 'block', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point'));`,
+  ]);
+  assert.equal(
+    /^(DELETE|UPDATE|INSERT|TRUNCATE|DROP TABLE|ALTER TABLE "artifactComments" DROP COLUMN)\b/im.test(migration),
+    false,
+    "every stored comment keeps its anchor, whatever kind it already holds",
+  );
+  assert.equal(
+    (migration.match(/DROP CONSTRAINT/g) ?? []).length,
+    1,
+    "the only drop retires the superseded constraint, never a row or a column",
+  );
+  assert.equal((migration.match(/'interior-point'/g) ?? []).length, 1, "the widened list adds exactly one kind");
 });

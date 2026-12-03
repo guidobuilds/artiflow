@@ -213,6 +213,13 @@ export class FakeElement {
     return this.rect;
   }
 
+  computedValueOf(property: string): string {
+    const own = this.styles.get(property);
+    if (own !== undefined && own !== "") return own;
+    if (property === "color" && this.parentElement !== null) return this.parentElement.computedValueOf(property);
+    return "";
+  }
+
   get parentNode(): FakeElement | null {
     return this.parentElement;
   }
@@ -314,7 +321,7 @@ export function createFakeFrame(spec: FakeSpec): FakeFrame {
       if (type === "message") listeners.push(handler);
     },
     getComputedStyle: (element: FakeElement) => ({
-      getPropertyValue: (property: string) => element.styles.get(property) ?? "",
+      getPropertyValue: (property: string) => element.computedValueOf(property),
     }),
     postMessage: (message: unknown) => {
       posted.push(JSON.parse(JSON.stringify(message)));

@@ -1,3 +1,5 @@
+import { DEFAULT_TAB_ID } from "../viewer-tabs.ts";
+
 export type UserDirectoryFilter = {
   page: number;
   search: string;
@@ -32,7 +34,13 @@ export const queryKeys = {
       revisionId === undefined
         ? ([...artifact, artifactId, "comments"] as const)
         : ([...artifact, artifactId, "comments", revisionId] as const),
-    document: (artifactId: string) => [...artifact, artifactId, "document"] as const,
+    document: (artifactId: string, tabId?: string) =>
+      tabId === undefined || tabId === DEFAULT_TAB_ID
+        ? ([...artifact, artifactId, "document"] as const)
+        : ([...artifact, artifactId, "document", tabId] as const),
+    tabs: (artifactId: string) => [...artifact, artifactId, "tabs"] as const,
+    suggestions: (artifactId: string, tabId: string) => [...artifact, artifactId, "suggestions", tabId] as const,
+    documentView: (artifactId: string, tabId: string) => [...artifact, artifactId, "document-view", tabId] as const,
     revisions: (artifactId: string) => [...artifact, artifactId, "revisions"] as const,
     scene: (artifactId: string) => [...artifact, artifactId, "scene"] as const,
     detail: (artifactId: string) => [...artifact, artifactId, "detail"] as const,
