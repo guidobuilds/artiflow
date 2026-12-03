@@ -46,6 +46,7 @@ export function useInteriorPointer({
     interiorEditHit,
     interiorTextRef,
     setInteriorText,
+    stopInteriorText,
     interiorSelection,
     interiorMoveDragged,
     setInteriorMoveRefusal,
@@ -117,13 +118,7 @@ export function useInteriorPointer({
     channel.focus();
     channel.format(current.requestId, format);
   };
-  const stopTextEdit = () => {
-    const current = interiorTextRef.current;
-    if (current === null) return;
-    interiorTextRef.current = null;
-    setInteriorText(null);
-    interiorChannel.current?.editText(current.requestId, { on: false, id: current.hit.id });
-  };
+  const stopTextEdit = stopInteriorText;
   const startInteriorElementDrag = (event: ReactPointerEvent<HTMLDivElement>, entry: SceneFrame): boolean => {
     const target = artboardFrame;
     const current = interiorSelection;
