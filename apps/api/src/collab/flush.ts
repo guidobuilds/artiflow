@@ -19,19 +19,20 @@ export type FlushTextInput = {
   store: DocumentStore;
   storage: Storage;
   artifactId: string;
+  tabId: string;
   authorId: string;
   text: string;
   base: FlushBase;
   now?: Date;
 };
 
-export function collabFlushKey(input: { artifactId: string; baseSeq: number; text: string }): string {
+export function collabFlushKey(input: { artifactId: string; tabId: string; baseSeq: number; text: string }): string {
   const digest = createHash("sha256").update(input.text).digest("hex");
-  return `${COLLAB_FLUSH_KEY_PREFIX}:${input.artifactId}:${input.baseSeq}:${digest}`;
+  return `${COLLAB_FLUSH_KEY_PREFIX}:${input.artifactId}:${input.tabId}:${input.baseSeq}:${digest}`;
 }
 
 export async function flushDocumentText(input: FlushTextInput): Promise<FlushOutcome> {
-  const { store, storage, artifactId, authorId, text } = input;
+  const { store, storage, artifactId, tabId, authorId, text } = input;
   let base = input.base;
   for (let attempt = 1; attempt <= COLLAB_FLUSH_ATTEMPTS; attempt += 1) {
     const operations = diffDocumentOperations(base.text, text);
@@ -40,16 +41,17 @@ export async function flushDocumentText(input: FlushTextInput): Promise<FlushOut
       store,
       storage,
       artifactId,
+      tabId,
       authorKind: "person",
       authorId,
       baseSeq: base.seq,
-      idempotencyKey: collabFlushKey({ artifactId, baseSeq: base.seq, text }),
+      idempotencyKey: collabFlushKey({ artifactId, tabId, baseSeq: base.seq, text }),
       ops: operations,
       now: input.now,
       notify: false,
     });
     if (applied.ok) {
-      const frozen = await freezeIfDue({ store, storage, artifactId, now: input.now });
+      const frozen = await freezeIfDue({ store, storage, artifactId, tabId, now: input.now });
       return {
         status: "applied",
         seq: applied.value.seq,
@@ -59,7 +61,7 @@ export async function flushDocumentText(input: FlushTextInput): Promise<FlushOut
       };
     }
     if (applied.kind !== "concurrent_edit") return { status: "failed", reason: applied.reason, attempts: attempt };
-    const reloaded = await openDraft({ store, storage, artifactId, now: input.now });
+    const reloaded = await openDraft({ store, storage, artifactId, tabId, now: input.now });
     if (!reloaded.ok) return { status: "failed", reason: reloaded.reason, attempts: attempt };
     base = { text: reloaded.value.text, seq: reloaded.value.seq };
   }

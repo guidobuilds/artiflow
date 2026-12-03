@@ -16,11 +16,14 @@
     "./artifact-link": "./src/artifact-link.ts",
     "./avatars": "./src/avatars.ts",
     "./comment-anchors": "./src/comment-anchors.ts",
+    "./interior-anchors": "./src/interior-anchors.ts",
     "./comment-permissions": "./src/comment-permissions.ts",
     "./design-bridge": "./src/design-bridge.ts",
     "./design-request": "./src/design-request.ts",
     "./design-system": "./src/design-system.ts",
     "./design-values": "./src/design-values.ts",
+    "./document-blocks": "./src/document-blocks.ts",
+    "./document-export": "./src/document-export.ts",
     "./document-operations": "./src/document-operations.ts",
     "./examples": "./src/examples.ts",
     "./freshness": "./src/freshness.ts",
@@ -48,6 +51,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@artiflow/contracts": "*",
     "@tiptap/core": "^3.34.0",
     "@tiptap/extension-image": "^3.35.1",
     "@tiptap/extension-table": "^3.35.1",
@@ -56,7 +60,9 @@
     "@tiptap/markdown": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
     "@tiptap/y-tiptap": "^3.0.7",
+    "docx": "^9.16.2",
     "markdown-it": "^15.0.3",
+    "pdf-lib": "^1.17.1",
     "yjs": "13.6.33"
   },
   "devDependencies": {

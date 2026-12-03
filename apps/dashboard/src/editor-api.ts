@@ -1,7 +1,7 @@
 import { editsDocumentInApp, editsSceneInApp, isArtifactKind, type ArtifactKind } from "@artiflow/domain/kinds";
 
 import { manageRequest, type LocationTarget } from "./auth-client.ts";
-import type { DetailWire } from "./lib/editor-freshness.ts";
+import type { ArtifactCapabilities, DetailWire } from "./lib/editor-freshness.ts";
 
 export type Document = {
   artifactId: string;
@@ -28,14 +28,22 @@ const saved = (body: unknown): SavedRevision | null =>
       }
     : null;
 const path = (id: string) => `/api/artifacts/${encodeURIComponent(id)}`;
+const tabQuery = (tabId: string | undefined): string =>
+  tabId === undefined ? "" : `?tabId=${encodeURIComponent(tabId)}`;
+const tabBody = (tabId: string | undefined): { tabId?: string } => (tabId === undefined ? {} : { tabId });
 
 const editableKind = (value: unknown): ArtifactKind | null => {
   const kind = typeof value === "string" ? value : "";
   return isArtifactKind(kind) && editsDocumentInApp(kind) ? kind : null;
 };
 
-export const getDocument = (id: string) =>
-  manageRequest<Document>(`${path(id)}/document`, "GET", (body) => {
+const capabilitiesOf = (value: unknown): ArtifactCapabilities | null =>
+  record(value) && typeof value.share === "boolean" && typeof value.delete === "boolean"
+    ? { share: value.share, delete: value.delete }
+    : null;
+
+export const getDocument = (id: string, tabId?: string) =>
+  manageRequest<Document>(`${path(id)}/document${tabQuery(tabId)}`, "GET", (body) => {
     const revision = saved(body);
     const kind = record(body) ? editableKind(body.kind) : null;
     return record(body) &&
@@ -75,7 +83,8 @@ export const getArtifactDetail = (id: string) =>
   manageRequest<DetailWire>(path(id), "GET", (body) => {
     if (!record(body) || typeof body.id !== "string" || body.id === "") return null;
     const title = typeof body.title === "string" && body.title !== "" ? body.title : null;
-    if (body.revision === null) return { id: body.id, title, revision: null };
+    const capabilities = capabilitiesOf(body.capabilities);
+    if (body.revision === null) return { id: body.id, title, revision: null, capabilities };
     const revision = record(body.revision) ? body.revision : null;
     return revision &&
       typeof revision.id === "string" &&
@@ -93,19 +102,29 @@ export const getArtifactDetail = (id: string) =>
             sha256: revision.sha256,
             sizeBytes: revision.sizeBytes,
           },
+          capabilities,
         }
       : null;
   });
-export const saveDocument = (id: string, text: string, expectedRevisionId: string, expectedSeq?: number) =>
+export const saveDocument = (
+  id: string,
+  text: string,
+  expectedRevisionId: string,
+  expectedSeq?: number,
+  tabId?: string,
+) =>
   manageRequest(
     `${path(id)}/document`,
     "PUT",
     saved,
-    expectedSeq === undefined ? { text, expectedRevisionId } : { text, expectedSeq },
+    expectedSeq === undefined
+      ? { text, expectedRevisionId, ...tabBody(tabId) }
+      : { text, expectedSeq, ...tabBody(tabId) },
   );
-export const restoreRevision = (id: string, revisionId: string, expectedRevisionId: string) =>
+export const restoreRevision = (id: string, revisionId: string, expectedRevisionId: string, tabId?: string) =>
   manageRequest(`${path(id)}/revisions/${encodeURIComponent(revisionId)}/restore`, "POST", saved, {
     expectedRevisionId,
+    ...tabBody(tabId),
   });
 
 export async function openArtifact(

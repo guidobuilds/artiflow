@@ -29,9 +29,8 @@ stable id, and an ordered list of **revisions**.
 | `deck`           | The same scene format, with slides in order and a presentation view. See [Deck](/docs/artifacts/deck/).                                                                                                                   |
 
 A Page and a Design are the two creation outputs: the request or the person chooses one, and both
-open through the same viewer route. A deck's comments anchor to a node; a Design's anchor to an artboard,
-and anchoring to an element inside one is not available yet. See
-[Canvas](/docs/artifacts/canvas/) and [Deck](/docs/artifacts/deck/).
+open through the same viewer route. A deck's comments anchor to a node; a Design's anchor to an artboard or to an element inside a live
+artboard. See [Canvas](/docs/artifacts/canvas/) and [Deck](/docs/artifacts/deck/).
 
 ## Limits
 

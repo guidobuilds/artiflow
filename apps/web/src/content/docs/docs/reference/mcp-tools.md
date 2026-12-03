@@ -1,17 +1,17 @@
 ---
 title: MCP tool reference
-description: All twenty-seven Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All 36 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 sidebar:
   order: 8
 ---
 
-Artiflow registers **twenty-seven** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **36** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
-Fourteen tools move artifact bytes, resolve or label an artifact, seven work on a Markdown document in
-place, three on a canvas scene, one draws a canvas or deck for a host viewer, and one stores an image by
-its digest.
+Fourteen tools move artifact bytes, resolve or label an artifact, sixteen work on a Markdown document in
+place — the draft, its tabs, its stored edit proposals and its download — four on a canvas scene, one
+draws a canvas or deck for a host viewer, and one stores an image by its digest.
 
 Configuration, consent and per-client setup are in [Connect an agent](/docs/connect/mcp/).
 
@@ -32,10 +32,10 @@ Every call is re-authorized inside the tool, so a transport that accepted the to
 word: a token without a subject is refused with `invalid_token`, and a token missing the scope the
 tool needs is refused with `insufficient_scope` naming that scope.
 
-| Scope             | Tools                                                                                                                                                                                                          |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `artifacts:write` | the fifteen mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, scene and asset write                                                                             |
-| `artifacts:read`  | `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `scene_outline`, `scene_system`, `scene_read` |
+| Scope             | Tools                                                                                                                                                                                                                                                                      |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `artifacts:write` | the twenty-one mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, tab, scene and asset write                                                                                                                                 |
+| `artifacts:read`  | `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `scene_outline`, `scene_system`, `scene_read` |
 
 The token's subject **is** the owner. No tool accepts an owner or user id, and every artifact,
 upload and comment is resolved inside that owner's scope; a foreign row reads as `not_found`
@@ -60,8 +60,8 @@ without an inline preview can open what it just created. A Page and a Design sha
 the viewer decides what to draw from the stored kind — so the link never changes when an artifact is
 revised.
 
-`document_create`, `document_apply`, `document_publish`, `scene_apply` and `asset_upload` also return
-their payload as `structuredContent`, but carry no viewer `_meta`: there is no artifact page to render
+`document_create`, `document_apply`, `document_suggest`, `document_decide`, `document_publish`,
+`scene_apply` and `asset_upload` also return their payload as `structuredContent`, but carry no viewer `_meta`: there is no artifact page to render
 for a draft, a frame list or an image digest.
 
 A refusal is still a tool result, with `isError: true` and a JSON body of the form
@@ -69,7 +69,7 @@ A refusal is still a tool result, with `isError: true` and a JSON body of the fo
 never reach the handler: the protocol layer answers a JSON-RPC error instead, so a typed error is
 always about an argument the schema accepts but the operation rejects.
 
-## The twenty-seven tools
+## The 36 tools
 
 | Tool                         | Scope             | What it does                                                           |
 | ---------------------------- | ----------------- | ---------------------------------------------------------------------- |
@@ -94,7 +94,16 @@ always about an argument the schema accepts but the operation rejects.
 | `document_query`             | `artifacts:read`  | Find blocks by text, kind, or both                                     |
 | `document_diff`              | `artifacts:read`  | Compare two sequences of a document block by block                     |
 | `document_apply`             | `artifacts:write` | Apply an atomic batch of typed document operations                     |
+| `document_suggest`           | `artifacts:write` | Store an edit proposal without touching the draft                      |
+| `document_suggestions`       | `artifacts:read`  | List the edit proposals stored against one document                    |
+| `document_decide`            | `artifacts:write` | Accept, reject or withdraw one stored edit proposal                    |
 | `document_publish`           | `artifacts:write` | Freeze the draft as the published revision                             |
+| `document_export`            | `artifacts:read`  | Render the document as markdown, text, HTML, Word or PDF               |
+| `document_tabs`              | `artifacts:read`  | List the tabs of one document and the revision each one serves         |
+| `document_tab_create`        | `artifacts:write` | Open a new tab, with its own draft, on one document                    |
+| `document_tab_rename`        | `artifacts:write` | Rename one tab                                                         |
+| `document_tab_reorder`       | `artifacts:write` | Set the order of every tab of one document                             |
+| `document_tab_delete`        | `artifacts:write` | Delete one tab and the draft it holds                                  |
 | `scene_outline`              | `artifacts:read`  | Outline a canvas scene as one entry per frame and the loose-node count |
 | `scene_system`               | `artifacts:read`  | Read the design system: tokens, components and where each is used      |
 | `scene_read`                 | `artifacts:read`  | Read one frame, or the loose canvas nodes when `frameId` is omitted    |
@@ -336,9 +345,14 @@ Note the kind: a stale pointer on this tool is `concurrent_edit`, while a stale 
 Comments attach to the **current revision of a Markdown document you own**. They never create a
 document revision, and the writing tools refuse with `wrong_kind` on HTML artifacts.
 
-An anchor is `{ startLine, startCol, endLine, endCol }`: 1-indexed lines and UTF-16 code-unit
-columns, end-exclusive. `quotedText` must equal that slice of the current source exactly, which is
-why a stale selection is refused rather than silently re-anchored.
+For Markdown an anchor is `{ startLine, startCol, endLine, endCol }`: 1-indexed lines and UTF-16
+code-unit columns, end-exclusive. `quotedText` must equal that slice of the current source exactly,
+which is why a stale selection is refused rather than silently re-anchored. An HTML page accepts
+`element` and `page-point` anchors, and a canvas accepts `board-point`, `artboard-point` and
+`interior-point`; an `interior-point` names the frame, the element path, its tag, its content digest
+and a point inside the element box. The tag and digest are the identity: a unique digest elsewhere is
+a move, the same tag on the path with another digest marks the thread as changed, and a different tag
+on the path with no matching digest resolves the thread as disappeared.
 
 ### `artifact_list_comments`
 
@@ -395,18 +409,24 @@ comment; a reply answers `reply_is_not_root` with `{ status: 400 }`.
 
 ## Document tools
 
-The seven document tools read and edit a **Markdown document** in place instead of resending it. They
+The sixteen document tools read and edit a **Markdown document** in place instead of resending it. They
 work on the document's draft, so an agent can change one paragraph of a long document for the cost of
 that paragraph.
 
-Three values tie the family together:
+Four values tie the family together:
 
-- a **block id** from `document_outline` or `document_query`, which `document_read` accepts and
-  `append_blocks` can insert after;
+- a **block id** from `document_outline` or `document_query`, which `document_read` accepts and which
+  survives an edit to another block; `document_diff` reports its own computed ids for each sequence and
+  `append_blocks` takes those. The four block operations below address one live block by that id;
+  `document_diff` still computes its own ids for each sequence;
 - a **sequence** (`seq`), the draft version a read returned, which `document_apply` takes as `baseSeq`;
 - the **published pointer**, the revision the viewer and an existing public link serve. `document_apply`
   writes the draft only, and a snapshot freezes it — automatically once 100 operations or ten minutes
-  are pending, or at once with `document_publish`.
+  are pending, or at once with `document_publish`;
+- the **tab** (`tabId`), the draft a call addresses. Every tool below takes an optional `tabId` and
+  defaults to `main`, the tab a new document starts with; the five `document_tab_*` tools below manage
+  the others. Each tab carries its own draft, its own sequence and its own published revision, so
+  `seq`, `baseSeq` and block ids are only meaningful together with the `tabId` that produced them.
 
 Only `markdown` accepts these tools: create the document with `document_create`, or with
 `artifact_write` / `artifact_commit` and `kind: "markdown"`. Any other kind answers `wrong_kind` /
@@ -415,14 +435,15 @@ agent writes as a whole document with `kind_does_not_accept_text_operations`.
 
 ### `document_create` — a document, no upload
 
-| Field   | Type   | Required | Rules                                                   |
-| ------- | ------ | -------- | ------------------------------------------------------- |
-| `title` | string | yes      | 1–200 characters                                        |
-| `kind`  | string | no       | default `"markdown"`; every other kind is refused       |
-| `text`  | string | no       | the initial source; omitted or blank starts `# <title>` |
+| Field     | Type   | Required | Rules                                                       |
+| --------- | ------ | -------- | ----------------------------------------------------------- |
+| `title`   | string | yes      | 1–200 characters                                            |
+| `kind`    | string | no       | default `"markdown"`; every other kind is refused           |
+| `text`    | string | no       | the initial source; omitted or blank starts `# <title>`     |
+| `outline` | array  | no       | 1–20 `{ intent }` sections, 1–200 characters each, one line |
 
 Returns the identity shape `artifact_write` returns plus `seq`, the sequence `document_apply` accepts as
-`baseSeq`:
+`baseSeq`, `pending` and `notices`:
 
 ```json
 {
@@ -432,7 +453,9 @@ Returns the identity shape `artifact_write` returns plus `seq`, the sequence `do
   "sizeBytes": 16,
   "observedSizeBytes": 16,
   "sha256": "af9fb8489b7dd4143a6fa6c831fa868a9244ddfac54274137b455db6a7d4f873",
-  "seq": 1
+  "seq": 1,
+  "pending": [],
+  "notices": []
 }
 ```
 
@@ -440,9 +463,54 @@ Returns the identity shape `artifact_write` returns plus `seq`, the sequence `do
 append blocks with `document_apply` instead. A refused `kind` answers `wrong_kind` /
 `kind_does_not_accept_text_operations` with the `acceptedKinds` list, which is `["markdown"]`.
 
+`outline` gives the document a shape before it has content: one section per intent, written as the title
+heading plus one pending block per section, separated by blank lines.
+
+```json
+{
+  "title": "Release notes",
+  "outline": [{ "intent": "What shipped" }, { "intent": "Upgrade steps" }, { "intent": "Open issues" }]
+}
+```
+
+```markdown
+# Release notes
+
+> [!pending] What shipped
+
+> [!pending] Upgrade steps
+
+> [!pending] Open issues
+```
+
+Those blocks are indexed with `kind: "pending"` and their `intent`, so `document_outline`,
+`document_query` and `document_read` report each one before it has any prose, and `pending` repeats the
+created sections with the stable id each one already has:
+
+```json
+{
+  "pending": [
+    { "id": "b_4b1f0c9d", "intent": "What shipped" },
+    { "id": "b_9c2e5a70", "intent": "Upgrade steps" },
+    { "id": "b_2f7a4c81", "intent": "Open issues" }
+  ]
+}
+```
+
+Fill a section by replacing that id with its content, which is what `replace_block` is for; the block
+keeps its id and stops being pending, and the batch answers a `pending_ended` notice for it. Until then
+the marker stays in the document text, so an unfinished section is visible to every reader.
+
+An outline is refused rather than trimmed: an empty intent or one over **200 characters** is
+`validation` / `outline_intent_out_of_range` with `{ index, minChars, maxChars, observedChars }`, an
+intent holding a line break is `outline_intent_is_one_line` with `{ index }`, more than **20** sections
+is `outline_exceeds_the_section_cap` with `{ maxItems, requestedItems }`, an empty array is
+`outline_is_empty`, and combining `outline` with `text` is `outline_and_text_are_exclusive`. A refused
+outline creates no document at all.
+
 ### `document_outline` — the block index
 
-Input `{ artifactId }`. Returns one entry per block of the current draft and never the text:
+Input `{ artifactId, tabId? }`. Returns one entry per block of the current draft and never the text:
 
 ```json
 {
@@ -452,26 +520,44 @@ Input `{ artifactId }`. Returns one entry per block of the current draft and nev
   "lineCount": 12,
   "blockCount": 3,
   "blocks": [
-    { "id": "heading-1-4b1f0c9d2a7e5f63", "kind": "heading", "line": 1, "endLine": 1, "level": 1 },
-    { "id": "paragraph-1-9c2e5a70418bd3f2", "kind": "paragraph", "line": 3, "endLine": 3 },
-    { "id": "list-item-1-2f7a4c81d05e9b36", "kind": "list-item", "line": 5, "endLine": 6 }
+    {
+      "id": "b_4b1f0c9d",
+      "kind": "heading",
+      "line": 1,
+      "endLine": 1,
+      "level": 1,
+      "hash": "2a7e5f6314b1f0c9",
+      "rev": 6
+    },
+    { "id": "b_9c2e5a70", "kind": "paragraph", "line": 3, "endLine": 3, "hash": "418bd3f29c2e5a70", "rev": 7 },
+    { "id": "b_2f7a4c81", "kind": "list-item", "line": 5, "endLine": 6, "hash": "d05e9b362f7a4c81", "rev": 6 }
   ]
 }
 ```
 
-`kind` is one of `heading`, `paragraph`, `list-item`, `code-fence`, `table`, and `level` appears on
-headings only. An id is derived from the block's kind and its text, so editing a block's text gives it a
-new id; `document_diff` pairs the new id with the previous one. The whole index costs one line per
+`kind` is one of `heading`, `paragraph`, `list-item`, `code-fence`, `table`, or `pending` for a section
+that still waits for its content; `level` appears on headings only and `intent` only on a pending block,
+which carries the text of its `> [!pending] <intent>` marker. `id` is a **stable block id** — `b_` plus eight hex digits — minted the first time the
+block appears and kept while the block survives, so editing one block never renames another one.
+`hash` is the 16-hex digest of the block's normalised content and `rev` is the sequence that last
+changed it, so an agent can skip a block whose `hash` it already saw. The whole index costs one line per
 block, so a large document is cheap to outline.
+
+The index is stored per document and filled lazily: the first `document_outline`, `document_read` or
+`document_query` on a draft that has none writes it. If the stored index and the draft text ever
+disagree on how many blocks the document has, the tool refuses with `block_index_out_of_sync` and both
+counts (`scannedBlocks`, `indexedBlocks`) instead of answering ids that resolve to the wrong text.
 
 ### `document_read` — blocks by id, or lines
 
-| Field        | Type    | Required | Rules                                |
-| ------------ | ------- | -------- | ------------------------------------ |
-| `artifactId` | string  | yes      | 1–100 characters                     |
-| `blockIds`   | array   | no       | 1–20 block ids; complete blocks only |
-| `from`       | integer | no       | ≥ 1, clamped to the document         |
-| `to`         | integer | no       | ≥ 1, clamped to the document         |
+| Field                | Type    | Required | Rules                                          |
+| -------------------- | ------- | -------- | ---------------------------------------------- |
+| `artifactId`         | string  | yes      | 1–100 characters                               |
+| `tabId`              | string  | no       | 1–32 characters, default `main`                |
+| `blockIds`           | array   | no       | 1–20 block ids; complete blocks only           |
+| `from`               | integer | no       | ≥ 1, clamped to the document                   |
+| `to`                 | integer | no       | ≥ 1, clamped to the document                   |
+| `includeSuggestions` | boolean | no       | `blockIds` reads only; folds open proposals in |
 
 With no arguments it answers the outline projection above. `blockIds` returns those blocks with their
 text; `from`/`to` returns numbered lines. Asking for both is `validation` /
@@ -484,7 +570,7 @@ text; `from`/`to` returns numbered lines. Asking for both is `validation` /
   "seq": 7,
   "blocks": [
     {
-      "id": "heading-1-4b1f0c9d2a7e5f63",
+      "id": "b_4b1f0c9d",
       "kind": "heading",
       "line": 1,
       "endLine": 1,
@@ -496,21 +582,67 @@ text; `from`/`to` returns numbered lines. Asking for both is `validation` /
 }
 ```
 
+A block projection carries `intent` instead of `level` when the block is a pending skeleton, because the
+`> [!pending] <intent>` marker is the block's whole content until someone replaces it.
+
 A line window answers `{ artifactId, kind, seq, lineCount, from, to, lines }`, 1-indexed and clamped
 the same way as `artifact_get_markdown`. Both windows are bounded: at most **20 blocks**, **200 lines**
 and **65,536 bytes**, and a wider request is refused rather than truncated — `too_large`
 `read_window_exceeds_the_line_cap` with `{ maxLines, requestedLines }`, or
-`read_window_exceeds_the_byte_cap` with `{ maxBytes, observedBytes }`. An id the document does not hold
-is `unknown_block` / `block_not_in_outline` with its `blockId`; a range that is empty after clamping is
-`validation` / `empty_line_window`.
+`read_window_exceeds_the_byte_cap` with `{ maxBytes, observedBytes }`. A range that is empty after
+clamping is `validation` / `empty_line_window`.
+
+With `includeSuggestions: true`, a `blockIds` read folds every open proposal into the text of the blocks
+it targets: the proposed text arrives inside `<ins s="<suggestionId>">`, the text it would replace inside
+`<del s="<suggestionId>">`, and an `insert_blocks` proposal appears as an `<ins>` at the start or the end
+of its anchor block. Nothing else changes: the marks are a projection over the draft, the stored text and
+its sequence stay as they were, and the outline and line reads answer the draft untouched whether the
+flag is sent or not.
+
+```json
+{ "blockIds": ["b_88adc324"] }
+```
+
+```json
+{
+  "blocks": [
+    {
+      "id": "b_88adc324",
+      "kind": "paragraph",
+      "text": "<ins s=\"sg_mrmylr4q4wyx\">Ship it on Friday.</ins><del s=\"sg_mrmylr4q4wyx\">Ship it on Monday.</del>"
+    }
+  ]
+}
+```
+
+An id resolves through the stored block index, so it names the block even after another block was
+edited. An id the draft no longer holds — because the block was deleted, or because it never existed —
+is `unknown_block` / `block_not_in_outline` with its `blockId`, `deleted` telling the two cases apart and
+`nearest` naming up to three live blocks by line distance, closest first:
+
+```json
+{
+  "error": "unknown_block",
+  "message": "block_not_in_outline",
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "blockId": "b_2f7a4c81",
+  "deleted": true,
+  "nearest": [
+    { "id": "b_9c2e5a70", "kind": "paragraph", "line": 3 },
+    { "id": "b_7d1c4e02", "kind": "paragraph", "line": 8 },
+    { "id": "b_4b1f0c9d", "kind": "heading", "line": 1 }
+  ]
+}
+```
 
 ### `document_query` — find blocks
 
 | Field        | Type    | Required | Rules                                          |
 | ------------ | ------- | -------- | ---------------------------------------------- |
 | `artifactId` | string  | yes      | 1–100 characters                               |
+| `tabId`      | string  | no       | 1–32 characters, default `main`                |
 | `text`       | string  | no       | case-insensitive substring of the block's text |
-| `kind`       | string  | no       | one of the five block kinds                    |
+| `kind`       | string  | no       | one of the five block kinds, or `pending`      |
 | `limit`      | integer | no       | 1–50, default 50                               |
 
 With neither `text` nor `kind` it answers `validation` / `query_needs_text_or_kind`: a query has to ask
@@ -523,26 +655,33 @@ something. The reply carries ids and line numbers only, and `truncated` reports 
   "matchCount": 2,
   "truncated": false,
   "matches": [
-    { "id": "heading-1-4b1f0c9d2a7e5f63", "kind": "heading", "line": 1 },
-    { "id": "paragraph-2-5d3a7b10e94c2f68", "kind": "paragraph", "line": 9 }
+    { "id": "b_4b1f0c9d", "kind": "heading", "line": 1 },
+    { "id": "b_7d1c4e02", "kind": "paragraph", "line": 9 }
   ]
 }
 ```
 
 Every id it returns is accepted by `document_read`, which is the whole point: query to locate, read to
-fetch.
+fetch. `kind: "pending"` finds the sections of a skeleton that still wait for their content, and their
+matches carry `intent` like the outline does.
 
 ### `document_diff` — what changed between two sequences
 
 | Field        | Type    | Required | Rules                                   |
 | ------------ | ------- | -------- | --------------------------------------- |
 | `artifactId` | string  | yes      | 1–100 characters                        |
+| `tabId`      | string  | no       | 1–32 characters, default `main`         |
 | `fromSeq`    | integer | yes      | ≥ 0, the sequence you last read         |
 | `toSeq`      | integer | no       | ≥ 0, default the current draft sequence |
 
 Answers per block, never the text: `added`, `removed`, `changed` (a new id within one line of a removed
 block of the same kind, carrying `fromId` and `fromLine`) or `moved` (same id, new line, carrying
 `fromLine`).
+
+A diff compares two sequences and only the newest one has a stored block index, so the ids it reports are
+computed from each sequence's own text instead of read from the index. They are stable for an unchanged
+block, and they are the ids `append_blocks` takes, but an edited block appears under a new computed id —
+use the ids from `document_outline` or `document_query` when you mean to read a block.
 
 ```json
 {
@@ -571,25 +710,60 @@ again. At most **200 changes** are returned and `truncated` reports the rest. `f
 
 ### `document_apply` — one atomic batch
 
-| Field            | Type    | Required | Rules                                       |
-| ---------------- | ------- | -------- | ------------------------------------------- |
-| `artifactId`     | string  | yes      | 1–100 characters                            |
-| `baseSeq`        | integer | yes      | ≥ 0, must equal the sequence you read       |
-| `idempotencyKey` | string  | yes      | 1–100 characters; the same key applies once |
-| `ops`            | array   | yes      | 1–50 operations, applied in order           |
+| Field            | Type    | Required | Rules                                                                             |
+| ---------------- | ------- | -------- | --------------------------------------------------------------------------------- |
+| `artifactId`     | string  | yes      | 1–100 characters                                                                  |
+| `tabId`          | string  | no       | 1–32 characters, default `main`                                                   |
+| `baseSeq`        | integer | yes      | ≥ 0, the sequence you read; a stale one refuses unless the batch is fully guarded |
+| `idempotencyKey` | string  | yes      | 1–100 characters; the same key applies once                                       |
+| `ops`            | array   | yes      | 1–50 operations, applied in order                                                 |
 
 Each operation is one of:
 
-| Op                 | Fields                                                                                    |
-| ------------------ | ----------------------------------------------------------------------------------------- |
-| `replace_text`     | `find` (non-empty), `replace`, optional `all` and `expectedOccurrences`                   |
-| `insert_text`      | `text` (non-empty), optional `at: { line, column }` 1-indexed; omitted appends at the end |
-| `delete_range`     | `start` and `end` as `{ line, column }`, 1-indexed, end exclusive                         |
-| `append_blocks`    | `text` (non-empty), optional `blockId` to insert after that block instead of at the end   |
-| `replace_document` | `text` (non-empty): the escape hatch that replaces the whole document                     |
+| Op                 | Fields                                                                                         |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `replace_text`     | `find` (non-empty), `replace`, optional `all` and `expectedOccurrences`                        |
+| `insert_text`      | `text` (non-empty), optional `at: { line, column }` 1-indexed; omitted appends at the end      |
+| `delete_range`     | `start` and `end` as `{ line, column }`, 1-indexed, end exclusive                              |
+| `append_blocks`    | `text` (non-empty), optional `blockId` from `document_diff` to insert after that block         |
+| `replace_document` | `text` (non-empty): the escape hatch that replaces the whole document                          |
+| `replace_block`    | `blockId`, `markdown` (non-empty), optional `ifHash` and `ifRev` guards                        |
+| `insert_blocks`    | `markdown` (non-empty) plus exactly one of `beforeBlockId` or `afterBlockId`                   |
+| `delete_block`     | `blockId`, optional `ifHash` and `ifRev` guards                                                |
+| `move_block`       | `blockId` plus exactly one of `beforeBlockId` or `afterBlockId`, optional `ifHash` and `ifRev` |
 
 `replace_text` replaces the first occurrence unless `all` is true. `expectedOccurrences` (≥ 1) refuses
-with `occurrence_mismatch` when the live count differs; without `all` it must be `1`.
+with `occurrence_mismatch` when the live count differs; without `all` it must be `1`. `append_blocks`
+still takes the computed `blockId` `document_diff` reports: this change leaves it unchanged.
+
+The four block operations address a **live block** by the stable id `document_read`, `document_outline`
+and `document_query` report, never by line:
+
+- `replace_block` replaces the whole text of the block and keeps its id, so a read that named it still
+  resolves after the edit;
+- `insert_blocks` writes new blocks immediately before or immediately after the anchor block, never both;
+- `delete_block` removes the block and its id;
+- `move_block` moves the whole block to the new position and keeps its id there.
+
+`ifHash` and `ifRev` guard one block: a value that no longer matches the live block refuses the whole
+batch with `stale_block`, the `opIndex`, `blockId`, `currentHash` and `currentRev`, and writes nothing.
+A `blockId` that is not one live block refuses with `unknown_block`, the `opIndex` and up to three
+`nearest` live blocks with their `line`, `hash` and `rev`. Block ids name the blocks that existed before
+the batch and resolve against it in order: an id minted by an earlier operation of the same batch is not
+addressable, and `replace_document` discards the ids of the text it replaces.
+
+A batch is **fully guarded** when every operation is one of the four block operations and carries a
+non-empty `ifHash`, with any `ifRev` checked the same way. One text operation, or one block operation
+without `ifHash`, makes the batch unguarded.
+
+- **Fully guarded:** the guards are the authority, so `baseSeq` no longer has to equal the draft
+  sequence. Every guard is resolved against the live block index and the batch applies on the current
+  text, which lets two agents edit different blocks of the same document without colliding. A guard that
+  no longer matches still refuses the whole batch with `stale_block` (or `unknown_block`) and writes
+  nothing.
+- **Unguarded:** `baseSeq` must still equal the draft sequence, and a stale one refuses with
+  `concurrent_edit` and `currentSeq`. The editor and the collaboration flush always send text
+  operations, so they keep that guarantee.
 
 ```json
 {
@@ -611,27 +785,158 @@ with `occurrence_mismatch` when the live count differs; without `all` it must be
   "applied": 2,
   "replayed": false,
   "published": false,
-  "revisionId": null
+  "revisionId": null,
+  "blocks": [
+    { "id": "b_1a2b3c4d", "line": 3, "endLine": 4, "hash": "a1b2c3d4e5f60718", "rev": 0 },
+    { "id": "b_9f8e7d6c", "line": 8, "endLine": 8, "hash": "0f1e2d3c4b5a6978", "rev": 0 }
+  ],
+  "deletedBlocks": ["b_5a6b7c8d"],
+  "notices": []
 }
 ```
+
+`blocks` lists the blocks this batch changed or minted, with their new `line`, `endLine`, `hash` and
+`rev`, so a viewer refreshes block anchors without rereading the document; a block that survived with
+its hash is not listed. `deletedBlocks` lists the ids this batch retired. A batch that changes no block,
+and a replayed `idempotencyKey`, answer two empty arrays.
+
+`notices` reports what the batch ended beyond the block delta. `pending_ended` names, in `ids`, every
+block that was pending before the batch and is not pending after it — a `replace_block` that gave a
+section its content, or a `delete_block` that dropped it:
+
+```json
+{ "notices": [{ "code": "pending_ended", "ids": ["b_9c2e5a70"] }] }
+```
+
+A batch that leaves every pending block pending answers `notices: []`, which is what a text operation and
+a block created by `insert_blocks` always do.
 
 The batch is all-or-nothing against one sequence: operations apply in order to the evolving document and
 the first failure writes nothing.
 
-| `error`              | `message`                                   | Extra                   |
-| -------------------- | ------------------------------------------- | ----------------------- |
-| `concurrent_edit`    | `base_sequence_is_stale`, `sequence_taken`  | `currentSeq`            |
-| `invalid_operation`  | the named reason of the failing operation   | `opIndex`, `currentSeq` |
-| `validation`         | an argument the operation cannot use        | `artifactId`            |
-| `not_found` / `gone` | the document is missing, foreign or deleted | `artifactId`            |
-| `wrong_kind`         | `artifact_is_not_a_markdown_document`       | `kind`                  |
+| `error`              | `message`                                   | Extra                                             |
+| -------------------- | ------------------------------------------- | ------------------------------------------------- |
+| `concurrent_edit`    | `base_sequence_is_stale`, `sequence_taken`  | `currentSeq`                                      |
+| `invalid_operation`  | the named reason of the failing operation   | `opIndex`, `currentSeq`                           |
+| `invalid_operation`  | `stale_block`                               | `opIndex`, `blockId`, `currentHash`, `currentRev` |
+| `invalid_operation`  | `unknown_block`                             | `opIndex`, `blockId`, `nearest`                   |
+| `validation`         | an argument the operation cannot use        | `artifactId`                                      |
+| `not_found` / `gone` | the document is missing, foreign or deleted | `artifactId`                                      |
+| `wrong_kind`         | `artifact_is_not_a_markdown_document`       | `kind`                                            |
 
 The named operation reasons are `text_not_found`, `occurrence_mismatch`, `position_out_of_bounds`,
-`empty_range`, `unknown_block`, `invalid_arguments` and `empty_document`. A replayed key whose first
-attempt was refused answers `invalid_operation` / `replayed_rejection` with the sequence it was refused
-at, so a retry never applies a batch twice. `published` reports whether this call also froze a snapshot;
+`empty_range`, `unknown_block`, `stale_block`, `invalid_arguments` and `empty_document`. A replayed key
+whose first attempt was refused answers `invalid_operation` / `replayed_rejection` with the sequence it
+was refused at, so a retry never applies a batch twice. `published` reports whether this call also froze a snapshot;
 `revisionId` names it, and is `null` when the document stayed below the threshold and nothing was
 written to storage.
+
+### `document_suggest` — store a proposal without touching the draft
+
+| Field        | Type    | Required | Rules                                         |
+| ------------ | ------- | -------- | --------------------------------------------- |
+| `artifactId` | string  | yes      | 1–100 characters                              |
+| `tabId`      | string  | no       | 1–32 characters, default `main`               |
+| `baseSeq`    | integer | no       | ≥ 0, the sequence the proposal was drafted on |
+| `ops`        | array   | yes      | 1–50 block operations, each with its `ifHash` |
+
+A suggestion is data, not an edit: the four block operations above are stored as an ordered proposal and
+the draft keeps its text and its sequence until someone accepts it. Every operation must be a block
+operation and every one must carry a non-empty `ifHash` — a text operation is `invalid_operation` /
+`suggestion_op_is_not_a_block_operation`, and a block operation without its guard is `validation` /
+`suggestion_op_needs_if_hash`, because a proposal that cannot be checked against the block it was drafted
+on is not a proposal. A guard that no longer matches refuses with `stale_block` and stores nothing.
+
+```json
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "ops": [
+    { "op": "replace_block", "blockId": "b_88adc324", "ifHash": "a1b2c3d4e5f60718", "markdown": "Ship it on Friday." }
+  ]
+}
+```
+
+```json
+{
+  "suggestionId": "sg_mrmylr4q4wyx",
+  "status": "open",
+  "members": ["b_88adc324"],
+  "asOf": "da1c87514a8affa941fd9f640493f44b5122917c5295f7ef090a9ea4ebf946af"
+}
+```
+
+`asOf` is the digest of the guarded blocks this proposal was drafted against: send it back to
+`document_decide` and a document that moved in the meantime refuses with `concurrent_edit` /
+`stale_suggestion` before anything is applied. `members` names the blocks the proposal was drafted on.
+
+### `document_suggestions` — list what was proposed
+
+Input `{ artifactId, tabId?, status? }`, where `status` filters to `open`, `accepted`, `rejected` or
+`withdrawn` and `tabId` filters to one tab, defaulting to `main`. Requires `artifacts:read` and returns
+the proposals oldest first:
+
+```json
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "suggestions": [
+    {
+      "id": "sg_mrmylr4q4wyx",
+      "status": "open",
+      "author": { "kind": "agent", "id": "user-1" },
+      "createdAt": "2026-02-14T09:31:07.412Z",
+      "asOf": "da1c87514a8affa941fd9f640493f44b5122917c5295f7ef090a9ea4ebf946af",
+      "blocks": [
+        {
+          "blockId": "b_88adc324",
+          "op": {
+            "op": "replace_block",
+            "blockId": "b_88adc324",
+            "ifHash": "a1b2c3d4e5f60718",
+            "markdown": "Ship it on Friday."
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+`blocks` carries the stored operations in the order they were proposed, guard included, so a client can
+render them exactly as `document_read` does with `includeSuggestions`.
+
+### `document_decide` — accept, reject or withdraw
+
+| Field          | Type   | Required | Rules                                  |
+| -------------- | ------ | -------- | -------------------------------------- |
+| `suggestionId` | string | yes      | 1–100 characters                       |
+| `tabId`        | string | no       | 1–32 characters, default `main`        |
+| `verdict`      | enum   | yes      | `accept`, `reject` or `withdraw`       |
+| `asOf`         | string | no       | the digest `document_suggest` reported |
+
+`reject` and `withdraw` only change the status: the draft text, its sequence and the operation log stay as
+they were. `accept` applies the stored operations through the same guarded batch `document_apply` runs, so
+the answer carries `seq`, `blocks`, `deletedBlocks` and `notices` exactly as an edit does — accepting a
+proposal that fills a pending skeleton section reports `pending_ended`:
+
+```json
+{
+  "suggestionId": "sg_mrmylr4q4wyx",
+  "status": "accepted",
+  "applied": {
+    "seq": 8,
+    "blocks": [{ "id": "b_88adc324", "line": 3, "endLine": 3, "hash": "0f1e2d3c4b5a6978", "rev": 0 }],
+    "deletedBlocks": [],
+    "notices": []
+  }
+}
+```
+
+A `reject` or `withdraw` answers `applied: null`. Because every operation carries its `ifHash`, a block
+that changed after the proposal refuses the accept with `invalid_operation` / `stale_block`, its
+`blockId`, `currentHash` and `currentRev`, and leaves both the draft and the suggestion untouched and
+open. A suggestion that is no longer open refuses with `validation` / `suggestion_is_not_open`, an
+unknown id with `not_found` / `suggestion_not_found`, and an `asOf` that is not the stored digest with
+`concurrent_edit` / `stale_suggestion`.
 
 ### `document_publish` — freeze the draft now
 
@@ -650,6 +955,110 @@ Input `{ artifactId }`, returns the revision that now holds the draft:
 Publishing always freezes, whatever the operation count and however little time passed since the last
 snapshot, so the viewer and a public link serve the edits immediately. A draft with nothing pending is
 `nothing_to_publish` / `no_pending_operations`: publishing nothing is not a publish.
+
+### `document_export` — download the document as a file
+
+Input `{ artifactId, tabId?, format }`, where `format` is `markdown`, `text`, `html`, `docx` or `pdf`.
+The reply carries the file itself, base64 encoded, with the name, the mime type and the digest of those
+exact bytes:
+
+```json
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "name": "release-checklist.md",
+  "mime": "text/markdown; charset=utf-8",
+  "format": "markdown",
+  "bytes": 1843,
+  "sha256": "3c2f…",
+  "bytesBase64": "IyBSZWxlYXNlIGNoZWNrbGlzdAo…",
+  "notes": []
+}
+```
+
+| `format`   | `mime`                                                                    | `name` extension |
+| ---------- | ------------------------------------------------------------------------- | ---------------- |
+| `markdown` | `text/markdown; charset=utf-8`                                            | `.md`            |
+| `text`     | `text/plain; charset=utf-8`                                               | `.txt`           |
+| `html`     | `text/html; charset=utf-8`                                                | `.html`          |
+| `docx`     | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` | `.docx`          |
+| `pdf`      | `application/pdf`                                                         | `.pdf`           |
+
+The draft is exported as it stands, so the reply always reflects the current sequence and needs no
+`baseSeq`. The one thing left out is an **unresolved pending block**: a section `document_create` opened
+from an intent is a placeholder, not content, so `> [!pending] …` and the blank line after it are dropped
+from every format. `markdown` is therefore the stored text minus those blocks, and the other four render
+that same markdown — `text` as plain text, `html` as one self-contained document whose styles are
+embedded and which references no external asset, `docx` and `pdf` drawing headings, paragraphs, bullet
+and ordered lists, code blocks, blockquotes and tables. A document whose pending blocks are all resolved
+exports byte-for-byte the draft text in `markdown`.
+
+`notes` is reserved and always empty today. The rendered file is capped at the artifact cap, **16 MiB**;
+anything bigger is `too_large` with `maxBytes` and `observedBytes`, because a tool reply is not a place
+for an unbounded file. Any artifact kind that is not a Markdown document refuses with `wrong_kind`, and an
+unknown `format` never reaches the handler: the declared schema answers the JSON-RPC error.
+
+## Tabs
+
+One Markdown document can hold several **tabs**, and each tab is its own draft with its own sequence,
+block index and published revision. A document created with `document_create` or `artifact_write`
+starts with one tab, `main`, which is what every document tool above addresses when `tabId` is omitted.
+This is how one artifact carries a document and its translations, or a guide and its appendix, without
+splitting them into separate artifacts and separate links.
+
+A tab id is 1–32 characters: lowercase letters, digits, `-` and `_`, starting with a letter or a digit.
+A `tabId` that does not match that shape never reaches the handler, and one that names a tab the
+document does not hold refuses with `unknown_tab`. Because each tab is a separate draft, a `seq`, a
+`baseSeq` and a block id belong to the tab that produced them: reading `main` and applying to
+`getting-started` is a `baseSeq` mismatch, not a merged edit.
+
+| Tool                   | Input                                    | Answers                 |
+| ---------------------- | ---------------------------------------- | ----------------------- |
+| `document_tabs`        | `{ artifactId }`                         | `{ artifactId, tabs }`  |
+| `document_tab_create`  | `{ artifactId, tabId, name, position? }` | the tab                 |
+| `document_tab_rename`  | `{ artifactId, tabId, name }`            | the tab                 |
+| `document_tab_reorder` | `{ artifactId, tabIds }`                 | `{ artifactId, tabs }`  |
+| `document_tab_delete`  | `{ artifactId, tabId }`                  | `{ artifactId, tabId }` |
+
+Every tab carries `tabId`, `name`, `position`, `publishedSeq` and `currentRevisionId`, which is `null`
+for a tab that never published:
+
+```json
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "tabs": [
+    {
+      "tabId": "main",
+      "name": "Overview",
+      "position": 0,
+      "publishedSeq": 9,
+      "currentRevisionId": "0b7d9c31-2a4e-4d6f-8a19-3c5e7f2b1d84"
+    },
+    {
+      "tabId": "getting-started",
+      "name": "Getting started",
+      "position": 1,
+      "publishedSeq": 0,
+      "currentRevisionId": null
+    }
+  ]
+}
+```
+
+`document_tab_create` opens the tab with an empty draft at sequence 0 and no published revision, so its
+first `document_read` or `document_outline` is empty text rather than a `not_found`; `position` places it
+among the others and appends it last when omitted. `document_tab_reorder` takes every tab the document
+holds, exactly once, and rewrites positions from 0: a list that misses a tab, repeats one or names one
+that does not exist refuses with `tab_list_mismatch` and changes nothing.
+
+Three refusals protect the fixed tab: a tab id that is already taken is `tab_exists`, the `main` tab is
+never created or deleted again and refuses with `main_tab_is_fixed`, and a document keeps at least one
+tab, so deleting its last one refuses with `last_tab_is_fixed`. Renaming `main` is allowed — its name is
+a label, not its identity. `document_tab_delete` drops the tab with its draft, its pending operations and
+the revisions only that tab published; the artifact, its other tabs and their published revisions stay as
+they were.
+
+Like every other document call, all five require the document to be a Markdown document: any other kind
+refuses with `wrong_kind`, and a foreign artifact with `not_found`.
 
 ## Scene tools
 
@@ -1034,7 +1443,7 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | `expectation_mismatch`     | an `expect` guard did not match the live lines                                                        |
 | `invalid_operation`        | a document or scene operation was refused; `opIndex` names it                                         |
 | `invalid_scene`            | the stored canvas bytes are not a valid scene; `path` names the failure                               |
-| `unknown_block`            | a `blockId` the document does not hold                                                                |
+| `unknown_block`            | a `blockId` the document does not hold, with `deleted` and `nearest`                                  |
 | `unknown_frame`            | a frame id the scene does not hold                                                                    |
 | `unknown_node`             | a node id the scene does not hold                                                                     |
 | `nothing_to_publish`       | `document_publish` with no operations pending                                                         |
@@ -1057,11 +1466,14 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | Staging TTL                               | 60 minutes from upload creation                                            |
 | Operations per `artifact_edit_lines` call | 50                                                                         |
 | One `document_create` call                | 1,048,576 decoded bytes                                                    |
+| One `document_create` outline             | 20 sections, each intent 1–200 characters on one line                      |
 | One `document_read` window                | 20 blocks or 200 lines, and 65,536 bytes                                   |
 | One `document_query` reply                | 50 matches                                                                 |
 | Changes per `document_diff` reply         | 200                                                                        |
 | Operations per `document_apply` call      | 50                                                                         |
+| Operations per `document_suggest` call    | 50                                                                         |
 | Document snapshot                         | every 100 pending operations or ten minutes; `document_publish` forces one |
+| One `document_export` reply               | 16,777,216 rendered bytes (16 MiB)                                         |
 | One `scene_read` window                   | 200 nodes or 65,536 bytes of frame or canvas JSON                          |
 | Operations per `scene_apply` call         | 50                                                                         |
 | Tokens per design system                  | 60                                                                         |
@@ -1093,6 +1505,9 @@ carry no image data: `asset_upload` stores the picture once, by digest, and an `
 digest as its `assetId`.
 
 Uploads also expose no abort or cleanup tool: an abandoned upload expires after the TTL.
+
+`document_export` only renders outwards: no tool imports a Markdown, Word, PDF or HTML file back into a
+document, so a file a client produces is not evidence of what the draft holds.
 
 ## Next
 

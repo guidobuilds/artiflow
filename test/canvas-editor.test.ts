@@ -1336,7 +1336,7 @@ test("a press on a frame drags the frame through one materialising write and one
   assert.match(startFrameDrag, /showFrame\(entry\.id\)/, "a press on a frame makes that frame the active one");
   assert.match(
     startFrameDrag,
-    /snapshot: session\.current\?\.state\.scene \?\? scene/,
+    /const snapshot = session\.current\?\.state\.scene \?\? scene;/,
     "a frame drag snapshots the scene it starts from",
   );
   assert.match(
@@ -1356,26 +1356,16 @@ test("a press on a frame drags the frame through one materialising write and one
   assert.ok(frameMove, "a dragged frame has its own move handler");
   assert.match(
     frameMove,
-    /moveFrame\(pending\.snapshot, layout\.placements, pending\.frameId, dx, dy\)/,
-    "every move materialises the layout the surface is showing right now",
+    /gestureOf\(\)\?\.move\(\s*moveFrame\(pending\.snapshot, layout\.placements, pending\.frameId, dx, dy\)/,
+    "every move paints the frame without publishing the scene",
   );
-  assert.match(frameMove, /update\(/, "every move writes through the one update funnel");
+  assert.doesNotMatch(frameMove, /update\(/, "a move never writes the document");
   assert.doesNotMatch(frameMove, /commitEdit\(/, "a frame drag only commits when the pointer is released");
 
   const endFrameDrag = /const endFrameDrag =[\s\S]*?const cancelFrameDrag/.exec(page)?.[0];
   assert.ok(endFrameDrag, "a frame drag ends in one release handler");
-  assert.match(
-    endFrameDrag,
-    /if \(!frameDragged\.current\) return;/,
-    "a press on a frame that never moved is no entry",
-  );
-  assert.match(
-    endFrameDrag,
-    /canonicalScene\(pending\.snapshot\) === canonicalScene\(session\.current\?\.state\.scene \?\? scene\)/,
-    "a frame drag that left the scene as it found it is no entry either",
-  );
-  assert.match(endFrameDrag, /releasePointerCapture/, "the release gives the pointer back");
-  assert.match(endFrameDrag, /commitEdit\(pending\.snapshot\);/, "one frame drag is one history entry");
+  assert.match(endFrameDrag, /settleGesture\(\)/, "the release settles the gesture once");
+  assert.doesNotMatch(endFrameDrag, /commitEdit\(/, "the settle owns the single history entry");
 
   const frameNode = /onPointerDown=\{\(event\) => startFrameDrag\(event, entry\)\}/.exec(page)?.[0];
   assert.ok(frameNode, "the frame div is the element that owns the frame gesture");
@@ -1400,7 +1390,7 @@ test("a press inside a multi-selection drags the whole group instead of the fram
   assert.match(startGroupDrag, /ids: selected/, "every selected node is carried by the group drag");
   assert.match(
     startGroupDrag,
-    /snapshot: session\.current\?\.state\.scene \?\? scene/,
+    /const snapshot = session\.current\?\.state\.scene \?\? scene;/,
     "a group drag snapshots the scene it starts from",
   );
   assert.doesNotMatch(
@@ -1445,11 +1435,12 @@ test("a press inside a multi-selection drags the whole group instead of the fram
   const groupBranch = /if \(current\.mode === "group"\) \{[\s\S]*?\n    \}/.exec(onPointerMove)?.[0];
   assert.ok(groupBranch, "a group drag keeps its own branch in the move handler");
   assert.match(groupBranch, /if \(!nodeDragged\.current\) return;/, "a press under the threshold writes nothing");
-  assert.match(groupBranch, /update\(moveNodes\(/, "every group move writes through the one update funnel");
+  assert.match(groupBranch, /gesture\.move\(moveNodes\(/, "every group move paints without publishing the scene");
+  assert.doesNotMatch(groupBranch, /update\(/, "a group move never writes the document");
   assert.equal(
-    groupBranch.indexOf("if (!nodeDragged.current) return;") < groupBranch.indexOf("update(moveNodes("),
+    groupBranch.indexOf("if (!nodeDragged.current) return;") < groupBranch.indexOf("gesture.move(moveNodes("),
     true,
-    "the threshold is decided before the first write",
+    "the threshold is decided before the first paint",
   );
 
   const startDrag = /const startDrag =[\s\S]*?const onPointerMove/.exec(page)?.[0];
@@ -1475,7 +1466,7 @@ test("the canvas wheel pans the view by default and zooms only with ctrl or cmd"
   const zoomBranch = /if \(event\.ctrlKey \|\| event\.metaKey\) \{[\s\S]*?\n      \}/.exec(handler)?.[0];
   assert.ok(zoomBranch, "ctrl or cmd plus the wheel takes its own branch");
   assert.match(zoomBranch, /event\.preventDefault\(\);/, "the zoom branch keeps the page from scrolling");
-  assert.match(zoomBranch, /zoomAt\(/, "the zoom branch reuses the cursor-anchored zoom");
+  assert.match(zoomBranch, /anchoredZoom\(/, "the zoom branch reuses the cursor-anchored zoom");
   assert.match(
     zoomBranch,
     /Math\.exp\(-event\.deltaY \/ WHEEL_ZOOM_STEP\)/,
@@ -1488,14 +1479,11 @@ test("the canvas wheel pans the view by default and zooms only with ctrl or cmd"
     /event\.preventDefault\(\);[\s\S]*?const moved = wheelPan\(event\.deltaX, event\.deltaY, event\.shiftKey\);/,
     "a plain wheel takes the pan path with its own deltaX, deltaY and shift",
   );
-  assert.match(panBranch, /setFitted\(false\);/, "the first wheel leaves the fitted view so the pan sticks");
-  assert.match(
-    panBranch,
-    /setZoom\(scale\);\s*setFitted\(false\);/,
-    "leaving the fitted view keeps the zoom on screen",
-  );
-  assert.match(panBranch, /setPan\(/, "the pan branch writes the shared pan state");
-  assert.match(panBranch, /view\.x \+ moved\.x/, "the pan is relative to where the view already is");
+  assert.match(panBranch, /transientView\(/, "the wheel paints the view without publishing it to the root");
+  assert.match(panBranch, /settleSoon\(\)/, "the wheel commits the view once the burst ends");
+  assert.match(panBranch, /current\.view\.x \+ moved\.x/, "the pan is relative to where the view already is");
+  assert.doesNotMatch(panBranch, /setPan\(/, "a wheel step never re-renders the root mid-gesture");
+  assert.doesNotMatch(panBranch, /setFitted\(|setZoom\(/, "a wheel step keeps the zoom and fit out of the root render");
   assert.equal(
     handler.indexOf("event.ctrlKey || event.metaKey") < handler.indexOf("wheelPan("),
     true,
@@ -1560,8 +1548,8 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
   assert.doesNotMatch(topbar, /Add text|Add rectangle|Delete selection|Layers/, "editing actions left the bar");
   assert.match(
     page,
-    /\{owned \? \(\s*<button type="button" className="canvas-topbar-share"/,
-    "only the owner sees Share",
+    /\{canShare \? \(\s*<button type="button" className="canvas-topbar-share"/,
+    "only a design whose capability allows it sees Share",
   );
   assert.match(page, /<ShareModal artifactId=\{initial\.artifactId\}/, "Share reuses the library modal");
   assert.match(page, /<DeleteModal\s/, "Delete reuses the library modal");
@@ -1810,17 +1798,22 @@ test("the canvas editor keeps one history entry per document gesture and one bur
   );
 
   const endDrag = between(page, "const endDrag =", "\n  };\n");
-  assert.match(endDrag, /if \(!nodeDragged\.current\) return;/, "a press that never moved is no entry");
+  assert.match(endDrag, /settleGesture\(\)/, "the release settles the gesture it started");
+  assert.doesNotMatch(endDrag, /commitEdit\(/, "the settle owns the single history entry");
   assert.match(
-    endDrag,
-    /canonicalScene\(current\.snapshot\) === canonicalScene\(session\.current\?\.state\.scene \?\? scene\)/,
-    "a drag that left the scene as it found it is no entry either",
+    source("../apps/dashboard/src/canvas/scene-gesture.ts"),
+    /this\.moved && this\.latest !== this\.before && canonicalScene\(this\.before\) !== canonicalScene\(this\.latest\)/,
+    "a press that never moved, or one that restored the scene, is no entry",
   );
-  assert.match(endDrag, /commitEdit\(current\.snapshot\);/, "one drag is one entry");
   assert.doesNotMatch(
     between(page, "const onPointerMove =", "\n  const endDrag ="),
     /commitEdit\(/,
     "a drag only commits when the pointer is released, never on every move",
+  );
+  assert.doesNotMatch(
+    between(page, "const onPointerMove =", "\n  const endDrag ="),
+    /update\(/,
+    "a drag never publishes the scene while the pointer moves",
   );
 
   const startLayerDrag = between(page, "const startLayerDrag =", "\n  const onLayerDragMove =");
@@ -1862,8 +1855,10 @@ test("the canvas editor keeps one history entry per document gesture and one bur
     "the panel watches focus leaving it",
   );
 
+  const adopt = between(page, "const adoptRemote = useCallback(", "\n  const discardToServer");
+  assert.match(adopt, /forgetHistory\(\);/, "replacing the document forgets the history");
   const reload = between(page, "const reload = async", "\n  const retry =");
-  assert.match(reload, /forgetHistory\(\);/, "replacing the document forgets the history");
+  assert.match(reload, /discardToServer\(/, "a reload goes through the same confirmed discard");
   const forget = between(page, "const forgetHistory = () => {", "\n  };");
   assert.match(forget, /undoStack\.current = \[\];/, "replacing the document forgets what was undone");
   assert.match(forget, /redoStack\.current = \[\];/, "replacing the document forgets what was redone");

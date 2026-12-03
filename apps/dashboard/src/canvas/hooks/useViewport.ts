@@ -13,13 +13,36 @@ import { fitScale, surfaceLayout, zoomBy } from "../scene-api.ts";
 
 export type Point = { x: number; y: number };
 
-export type PanDrag = { pointerId: number; startX: number; startY: number; origin: Point };
+export type PanDrag = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  origin: Point;
+  scale: number;
+  next: Point | null;
+};
 
 const WHEEL_ZOOM_STEP = 400;
+const WHEEL_SETTLE_MS = 140;
 const FLOATING_INSET = 56;
 
 const wheelPan = (deltaX: number, deltaY: number, shiftKey: boolean): Point =>
   shiftKey ? { x: -deltaY, y: 0 } : { x: -deltaX, y: -deltaY };
+
+export const anchoredZoom = (
+  scale: number,
+  view: Point,
+  screenX: number,
+  screenY: number,
+  factor: number,
+): { scale: number; view: Point } | null => {
+  const next = zoomBy(scale, factor);
+  if (next === scale) return null;
+  const unit = scale === 0 ? 1 : scale;
+  const originX = (screenX - view.x) / unit;
+  const originY = (screenY - view.y) / unit;
+  return { scale: next, view: { x: screenX - originX * next, y: screenY - originY * next } };
+};
 
 export function useViewport({
   stage,
@@ -36,6 +59,8 @@ export function useViewport({
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
   const panDrag = useRef<PanDrag | null>(null);
   const spaceHeld = useRef(false);
+  const transient = useRef<{ scale: number; view: Point } | null>(null);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     const element = stage.current;
@@ -46,6 +71,8 @@ export function useViewport({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => () => clearTimeout(settleTimer.current), []);
 
   const layout = surfaceLayout(frames, visibleNotes);
   const hasSurface = frames.length > 0 || visibleNotes.length > 0;
@@ -62,16 +89,38 @@ export function useViewport({
   const placementOf = (id: string) =>
     layout.placements.find((entry) => entry.frameId === id) ?? { frameId: id, x: 0, y: 0 };
 
+  const surfaceOf = (): HTMLElement | null => stage.current?.querySelector<HTMLElement>(".canvas-surface") ?? null;
+  const paint = (next: Point, nextScale: number) => {
+    const element = surfaceOf();
+    if (element === null) return;
+    element.style.transform = `translate(${next.x}px, ${next.y}px) scale(${nextScale})`;
+  };
+  const live = (): { scale: number; view: Point } => transient.current ?? { scale, view };
+  const transientView = (next: Point, nextScale: number) => {
+    transient.current = { scale: nextScale, view: next };
+    paint(next, nextScale);
+  };
+  const commitTransient = () => {
+    const pending = transient.current;
+    if (pending === null) return;
+    transient.current = null;
+    setFitted(false);
+    setZoom(pending.scale);
+    setPan(pending.view);
+  };
+  const settleSoon = () => {
+    clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(commitTransient, WHEEL_SETTLE_MS);
+  };
+
   const zoomAt = useCallback(
     (screenX: number, screenY: number, factor: number) => {
-      const next = zoomBy(scale, factor);
-      if (next === scale) return;
-      const unit = scale === 0 ? 1 : scale;
-      const originX = (screenX - view.x) / unit;
-      const originY = (screenY - view.y) / unit;
+      const step = anchoredZoom(scale, { x: view.x, y: view.y }, screenX, screenY, factor);
+      if (step === null) return;
+      transient.current = null;
       setFitted(false);
-      setZoom(next);
-      setPan({ x: screenX - originX * next, y: screenY - originY * next });
+      setZoom(step.scale);
+      setPan(step.view);
     },
     [scale, view.x, view.y],
   );
@@ -85,18 +134,30 @@ export function useViewport({
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
         const bounds = element.getBoundingClientRect();
-        zoomAt(event.clientX - bounds.left, event.clientY - bounds.top, Math.exp(-event.deltaY / WHEEL_ZOOM_STEP));
+        const screenX = event.clientX - bounds.left;
+        const screenY = event.clientY - bounds.top;
+        const current = live();
+        const step = anchoredZoom(
+          current.scale,
+          current.view,
+          screenX,
+          screenY,
+          Math.exp(-event.deltaY / WHEEL_ZOOM_STEP),
+        );
+        if (step === null) return;
+        transientView(step.view, step.scale);
+        settleSoon();
         return;
       }
       event.preventDefault();
       const moved = wheelPan(event.deltaX, event.deltaY, event.shiftKey);
-      setZoom(scale);
-      setFitted(false);
-      setPan({ x: view.x + moved.x, y: view.y + moved.y });
+      const current = live();
+      transientView({ x: current.view.x + moved.x, y: current.view.y + moved.y }, current.scale);
+      settleSoon();
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [hasSurface, zoomAt, scale, view.x, view.y]);
+  }, [hasSurface, scale, view.x, view.y]);
 
   useEffect(() => {
     const typing = (target: EventTarget | null) =>
@@ -121,7 +182,14 @@ export function useViewport({
   }, []);
 
   const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
-    panDrag.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origin: view };
+    panDrag.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origin: view,
+      scale,
+      next: null,
+    };
     setZoom(scale);
     setFitted(false);
     setPan(view);
@@ -130,28 +198,41 @@ export function useViewport({
   const onPanMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const pending = panDrag.current;
     if (pending === null || pending.pointerId !== event.pointerId) return;
-    setPan({
+    const next = {
       x: pending.origin.x + (event.clientX - pending.startX),
       y: pending.origin.y + (event.clientY - pending.startY),
-    });
+    };
+    pending.next = next;
+    transientView(next, pending.scale);
   };
   const endPan = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (panDrag.current === null) return;
+    const pending = panDrag.current;
+    if (pending === null) return;
     panDrag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
+    if (pending.next === null) return;
+    transient.current = null;
+    setPan(pending.next);
   };
 
   const freezeView = () => {
+    transient.current = null;
     setZoom(scale);
     setFitted(false);
     setPan(view);
   };
 
+  const chooseFitted = (next: boolean) => {
+    clearTimeout(settleTimer.current);
+    transient.current = null;
+    setFitted(next);
+  };
+
   return {
     viewport,
     fitted,
-    setFitted,
+    setFitted: chooseFitted,
     layout,
     hasSurface,
     scale,

@@ -376,3 +376,135 @@ test("the text state reports the edited markup whole, or marks it omitted when i
   assert.equal(large.html, "", "an oversized markup is not sliced into something that looks complete");
   assert.equal(large.htmlOmitted, true, "the state says the markup was left out");
 });
+
+const darkOnLight: FakeSpec = {
+  tag: "html",
+  children: [
+    {
+      tag: "body",
+      styles: { "background-color": "#ffffff", color: "#1f2328" },
+      children: [{ tag: "p", attrs: { id: "copy" }, text: "Cobrá hoy" }],
+    },
+  ],
+};
+
+const textFrame = (spec: FakeSpec): FakeFrame => {
+  const frame = createFakeFrame(spec);
+  runBridge(body, frame);
+  frame.posted.length = 0;
+  return frame;
+};
+
+const snapshotOf = (frame: FakeFrame, requestId: string): Record<string, unknown> => {
+  frame.posted.length = 0;
+  frame.send(envelope({ type: "artboard:snapshot", requestId }));
+  const message = frame.posted.find((entry) => (entry as { type?: string }).type === "artboard:snapshot:result");
+  return (message as { snapshot: Record<string, unknown> } | undefined)?.snapshot ?? {};
+};
+
+const nodeIn = (node: Record<string, unknown>, id: string): Record<string, unknown> | null => {
+  if (node.id === id) return node;
+  const children = (node.children as Record<string, unknown>[] | undefined) ?? [];
+  for (const child of children) {
+    const found = nodeIn(child, id);
+    if (found !== null) return found;
+  }
+  return null;
+};
+
+test("a text without a colour of its own shows the colour it inherits from its container", () => {
+  const frame = textFrame(darkOnLight);
+  const state = stateOf(start(frame, "0/0/0"));
+  assert.equal(state.color, "#1f2328", "the field shows what the reader sees, not a default");
+  assert.equal(frame.elementAt("copy").getAttribute("style"), null, "reading the colour writes nothing");
+});
+
+test("light text over a dark container shows the colour the container sets", () => {
+  const frame = textFrame({
+    tag: "html",
+    children: [
+      {
+        tag: "body",
+        styles: { "background-color": "#111820", color: "rgb(244, 246, 248)" },
+        children: [{ tag: "p", attrs: { id: "copy" }, text: "Cobrá hoy" }],
+      },
+    ],
+  });
+  assert.equal(stateOf(start(frame, "0/0/0")).color, "#f4f6f8", "a computed rgb colour reaches the field as hex");
+});
+
+test("a text with its own colour shows that colour and not the inherited one", () => {
+  const frame = textFrame({
+    tag: "html",
+    children: [
+      {
+        tag: "body",
+        styles: { "background-color": "#ffffff", color: "#1f2328" },
+        children: [{ tag: "p", attrs: { id: "copy" }, styles: { color: "#3355ff" }, text: "Cobrá hoy" }],
+      },
+    ],
+  });
+  assert.equal(stateOf(start(frame, "0/0/0")).color, "#3355ff");
+});
+
+test("a caret inside a coloured span shows the colour of that span", () => {
+  const frame = textFrame({
+    tag: "html",
+    children: [
+      {
+        tag: "body",
+        styles: { color: "#1f2328" },
+        children: [
+          {
+            tag: "p",
+            attrs: { id: "copy" },
+            text: "Cobrá ",
+            children: [{ tag: "span", attrs: { id: "heat" }, styles: { color: "#b3261e" }, text: "hoy" }],
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(stateOf(start(frame, "0/0/0")).color, "#1f2328");
+  frame.posted.length = 0;
+  frame.select(frame.elementAt("heat"), 0, 0);
+  frame.emitDocument("selectionchange");
+  assert.equal(stateOf(frame.posted).color, "#b3261e", "the deepest colour under the caret wins");
+});
+
+test("opening and closing the edit writes no colour and leaves the style untouched", () => {
+  const frame = textFrame(darkOnLight);
+  const node = frame.elementAt("copy");
+  const before = snapshotOf(frame, "snap:0").digest;
+  start(frame, "0/0/0");
+  frame.posted.length = 0;
+  frame.execCalls.length = 0;
+  frame.send(envelope({ type: "artboard:edit-text:stop", requestId: "edit:2" }));
+  assert.deepEqual(textCommandsOf(frame), [], "no colour command runs when nothing was assigned");
+  assert.equal(node.getAttribute("style"), null, "no inline colour is materialised on the element");
+  assert.equal(node.contentEditable, "inherit");
+  assert.equal(stateOf(frame.posted).color, "#1f2328", "the closed state still reports the colour on screen");
+  assert.equal(snapshotOf(frame, "snap:1").digest, before, "the whole edit left the document identity alone");
+});
+
+test("assigning a colour keeps it as the own colour of the text", () => {
+  const frame = textFrame(darkOnLight);
+  start(frame, "0/0/0");
+  frame.execCalls.length = 0;
+  assert.equal(format(frame, { kind: "color", color: "#ff0000" }).outcome, "applied");
+  assert.deepEqual(textCommandsOf(frame), [{ name: INTERIOR_TEXT_COMMANDS.color, value: "#ff0000" }]);
+  assert.equal(stateOf(frame.posted).color, "#ff0000", "the assigned colour replaces the inherited one");
+  frame.posted.length = 0;
+  frame.send(envelope({ type: "artboard:edit-text:stop", requestId: "edit:2" }));
+  assert.equal(stateOf(frame.posted).color, "#ff0000", "the assigned colour survives the end of the edit");
+});
+
+test("the snapshot carries the resolved colour and reading it never moves the identity digest", () => {
+  const frame = textFrame(darkOnLight);
+  const first = snapshotOf(frame, "snap:1");
+  const second = snapshotOf(frame, "snap:2");
+  assert.equal(first.digest, second.digest, "a snapshot never changes the digest of the anchors");
+  const node = nodeIn(first.root as Record<string, unknown>, "0/0/0");
+  assert.notEqual(node, null);
+  assert.equal((node?.styles as Record<string, string> | undefined)?.color, "#1f2328");
+});

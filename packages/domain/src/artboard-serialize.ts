@@ -125,6 +125,16 @@ const scanTagEnd = (source: string, from: number): number => {
   return -1;
 };
 
+const findRawTextClose = (source: string, from: number, tag: string): number => {
+  let close = source.indexOf("</", from);
+  while (close !== -1) {
+    const nameStart = close + 2;
+    if (source.slice(nameStart, nameStart + tag.length).toLowerCase() === tag) return close;
+    close = source.indexOf("</", nameStart);
+  }
+  return -1;
+};
+
 const parseAttributes = (
   source: string,
   from: number,
@@ -312,9 +322,7 @@ const parse = (source: string): { items: ArtboardItem[]; elements: ArtboardEleme
     cursor = tagClose + 1;
     if (element.selfClosing) continue;
     if (element.rawText) {
-      const lower = source.toLowerCase();
-      const closeToken = `</${tag}`;
-      const close = lower.indexOf(closeToken, cursor);
+      const close = findRawTextClose(source, cursor, tag);
       const contentEnd = close === -1 ? source.length : close;
       if (contentEnd > cursor) {
         element.children.push({ kind: "text", start: cursor, end: contentEnd, raw: source.slice(cursor, contentEnd) });
@@ -323,7 +331,7 @@ const parse = (source: string): { items: ArtboardItem[]; elements: ArtboardEleme
         cursor = source.length;
         continue;
       }
-      const closeEnd = scanTagEnd(source, close + closeToken.length);
+      const closeEnd = scanTagEnd(source, close + 2 + tag.length);
       const end = closeEnd === -1 ? source.length : closeEnd + 1;
       element.closeStart = close;
       element.closeEnd = end;
