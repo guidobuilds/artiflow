@@ -508,7 +508,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     );
   });
 
-  app.get("/share/:token/published", async (c) => {
+  app.get("/api/share/:token/published", async (c) => {
     c.header("cache-control", "no-store");
     c.header("x-robots-tag", "noindex");
     c.header("x-content-type-options", "nosniff");

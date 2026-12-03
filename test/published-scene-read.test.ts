@@ -382,13 +382,13 @@ test("a non-canvas artifact is refused with the wrong kind", async () => {
   const session = await get(sessionApp(worldOf({ kind: "html" })), scenePath());
   assert.equal(session.status, 409);
   assert.deepEqual(session.json, { error: "wrong_kind" });
-  const share = await get(shareApp(worldOf({ kind: "markdown", link: "valid" })), `/share/${TOKEN}/published`);
+  const share = await get(shareApp(worldOf({ kind: "markdown", link: "valid" })), `/api/share/${TOKEN}/published`);
   assert.equal(share.status, 409);
   assert.deepEqual(share.json, { error: "wrong_kind" });
 });
 
 test("a public link reads the published scene without a session", async () => {
-  const reply = await get(shareApp(worldOf({ link: "valid" })), `/share/${TOKEN}/published`);
+  const reply = await get(shareApp(worldOf({ link: "valid" })), `/api/share/${TOKEN}/published`);
   assert.equal(reply.status, 200, reply.text);
   assert.equal(reply.json?.access, "view");
   assert.equal(reply.json?.revisionId, CURRENT_REV);
@@ -398,7 +398,7 @@ test("a public link reads the published scene without a session", async () => {
 });
 
 test("a pinned link reads its pinned revision", async () => {
-  const reply = await get(shareApp(worldOf({ link: "pinned" })), `/share/${TOKEN}/published`);
+  const reply = await get(shareApp(worldOf({ link: "pinned" })), `/api/share/${TOKEN}/published`);
   assert.equal(reply.status, 200, reply.text);
   assert.deepEqual([reply.json?.revisionId, reply.json?.revisionNumber], [OLDER_REV, 1]);
   assert.deepEqual(htmlByFrame(reply.json ?? {}), { home: OLDER_HTML });
@@ -414,7 +414,7 @@ test("an unknown, revoked, rotated or malformed link is not found with the publi
     [worldOf({ link: "valid" }), `${"a".repeat(42)}!`],
   ];
   for (const [world, token] of cases) {
-    const reply = await get(shareApp(world), `/share/${token}/published`);
+    const reply = await get(shareApp(world), `/api/share/${token}/published`);
     assert.equal(reply.status, 404, token);
     assert.deepEqual(reply.json, { error: "not_found" }, token);
     assert.deepEqual(publicHeaders(reply), ["no-store", "noindex", "nosniff"], token);
