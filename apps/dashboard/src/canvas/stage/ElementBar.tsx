@@ -7,8 +7,10 @@ import { Icon } from "@/components/ui/icon.tsx";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar.tsx";
 
 import { INTERIOR_INSERT_ACTIONS } from "../interior-selection.ts";
+import type { CanvasControls } from "../canvas-access.ts";
 
 export function ElementBar({
+  controls,
   tag,
   left,
   top,
@@ -23,6 +25,7 @@ export function ElementBar({
   onInsert,
   onStructure,
 }: {
+  controls: CanvasControls;
   tag: string;
   left: number;
   top: number;
@@ -38,6 +41,7 @@ export function ElementBar({
   onStructure: (op: InteriorStructureOp) => void;
 }) {
   const blocked = readOnly ? "This design is read only" : busy ? "Working…" : undefined;
+  if (!controls.elementBar) return null;
   return (
     <Toolbar
       label={`Element actions for ${tag}`}

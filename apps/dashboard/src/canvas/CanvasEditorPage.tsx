@@ -37,6 +37,7 @@ import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { retainedWriter } from "./canvas-retention.ts";
 import { canvasActionsOf } from "./canvas-actions.ts";
+import { canvasControlsOf, type CanvasAccess } from "./canvas-access.ts";
 import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
 import { resolveReconnect } from "./scene-reconnect-coordinator.ts";
 import {
@@ -87,7 +88,7 @@ export default function CanvasEditorPage({ artifactId }: { artifactId: string })
     <TooltipProvider>
       <div className="min-w-0 flex-1">
         {opened !== null ? (
-          <CanvasEditor key={artifactId} initial={opened} answer={answer} retryRemote={retryRemote} />
+          <CanvasEditor key={artifactId} access="edit" initial={opened} answer={answer} retryRemote={retryRemote} />
         ) : (
           <section className="p-7" aria-busy={failed === null}>
             <TextLink href="/library">Back to library</TextLink>
@@ -120,10 +121,12 @@ const retainedDraftOf = (artifactId: string): SceneDraft | null => {
 };
 
 function CanvasEditor({
+  access,
   initial,
   answer,
   retryRemote,
 }: {
+  access: CanvasAccess;
   initial: SceneDraft;
   answer: SceneRefetchAnswer;
   retryRemote: () => void;
@@ -232,6 +235,7 @@ function CanvasEditor({
     state.status === "conflict" ||
     state.status === "restoring" ||
     state.code === "reload_required";
+  const controls = canvasControlsOf({ access, readOnly });
   const selectedNode: SceneNode | null =
     selected.length === 1 ? (locateNode(scene, selected[0] ?? "")?.node ?? null) : null;
   const busy = state.status === "saving" || state.status === "restoring";
@@ -242,7 +246,7 @@ function CanvasEditor({
   }, []);
 
   const { commitEdit, editScene, commitOverrides, endTextEdit, trackTextEdit, undo, redo, forgetHistory } =
-    useSceneHistory({ session, scene, readOnly, selectedNode, update });
+    useSceneHistory({ session, scene, readOnly: controls.editLocked, selectedNode, update });
 
   const {
     showPage,
@@ -271,7 +275,7 @@ function CanvasEditor({
     page,
     frame,
     selected,
-    readOnly,
+    readOnly: controls.editLocked,
     session,
     endTextEdit,
     frames,
@@ -279,7 +283,7 @@ function CanvasEditor({
   });
   useCanvasShortcuts({
     selected,
-    readOnly,
+    readOnly: controls.editLocked,
     scene,
     session,
     interiorSelection,
@@ -329,7 +333,7 @@ function CanvasEditor({
     layout,
     visibleNotes,
     frame,
-    readOnly,
+    readOnly: controls.editLocked,
     endTextEdit,
     isSelected,
     selected,
@@ -477,7 +481,7 @@ function CanvasEditor({
     documentTitle,
     placementOf,
     scale,
-    readOnly,
+    readOnly: controls.editLocked,
     interior,
   });
   const { interiorSelectedBox, interiorAppearanceNode } = edits;
@@ -510,10 +514,12 @@ function CanvasEditor({
     setSelected,
     selectedNode,
     gestures,
+    controls,
   });
   return (
     <section aria-labelledby="editor-title" className="document-editor canvas-editor">
       <TopBar
+        controls={controls}
         documentTitle={documentTitle}
         revisionNumber={revisionNumber}
         canShare={actions.share}
@@ -563,6 +569,7 @@ function CanvasEditor({
       <div className="canvas-workspace">
         <div className="canvas-stage-wrap" ref={stage}>
           <CanvasStage
+            controls={controls}
             hasSurface={hasSurface}
             view={view}
             scale={scale}
@@ -574,7 +581,7 @@ function CanvasEditor({
             frame={frame}
             artboardSelected={artboardSelected}
             interaction={interaction}
-            readOnly={readOnly}
+            readOnly={controls.editLocked}
             page={page}
             pages={pages}
             viewerPath={viewerPath}
@@ -601,9 +608,10 @@ function CanvasEditor({
             />
           )}
           <PagesPanel
+            controls={controls}
             pages={pages}
             currentId={page?.id ?? null}
-            readOnly={readOnly}
+            readOnly={controls.editLocked}
             itemCount={pageItemCount}
             removeBlocked={pageRemoveBlocked}
             onShow={showPage}
@@ -614,6 +622,7 @@ function CanvasEditor({
             layers={
               layerRowList.length === 0 && looseRowList.length === 0 && interiorLayersShown === false ? null : (
                 <LayersPanel
+                  controls={controls}
                   layerRowList={layerRowList}
                   looseRowList={looseRowList}
                   layerRow={layerRow}
@@ -638,7 +647,8 @@ function CanvasEditor({
             />
           )}
           <ToolPill
-            readOnly={readOnly}
+            controls={controls}
+            readOnly={controls.editLocked}
             hasFrame={frame !== null}
             selected={selected}
             add={add}
@@ -654,20 +664,29 @@ function CanvasEditor({
             setFitted={setFitted}
           />
           <UtilityDock
+            controls={controls}
             open={utility}
             onOpen={setUtility}
             guidesKind={scene.guides?.kind ?? null}
             guidesVisible={guidesVisible}
-            readOnly={readOnly}
+            readOnly={controls.editLocked}
             onChooseGuides={chooseGuides}
             onToggleGuides={() => setGuidesVisible((visible) => !visible)}
-            system={<DesignSystemPanel scene={scene} frame={frame} disabled={readOnly} onChange={commitOverrides} />}
+            system={
+              <DesignSystemPanel
+                scene={scene}
+                frame={frame}
+                disabled={controls.editLocked || !controls.designSystemEdit}
+                onChange={commitOverrides}
+              />
+            }
           />
         </div>
         <CanvasInspector
+          controls={controls}
           inspectorShown={inspectorShown}
           selectedNode={selectedNode}
-          readOnly={readOnly}
+          readOnly={controls.editLocked}
           trackTextEdit={trackTextEdit}
           update={update}
           session={session}

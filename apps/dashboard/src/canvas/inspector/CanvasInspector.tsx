@@ -6,9 +6,11 @@ import { ArtboardInspector } from "./ArtboardInspector.tsx";
 import { ElementInspector } from "./ElementInspector.tsx";
 import { TextInspector } from "./TextInspector.tsx";
 import { frameIsLocked, updateTextNode } from "../scene-api.ts";
+import type { CanvasControls } from "../canvas-access.ts";
 import { SceneAutosave } from "../scene-autosave.ts";
 
 export function CanvasInspector({
+  controls,
   inspectorShown,
   selectedNode,
   readOnly,
@@ -26,6 +28,7 @@ export function CanvasInspector({
   interior,
   edits,
 }: {
+  controls: CanvasControls;
   inspectorShown: boolean;
   selectedNode: SceneNode | null;
   readOnly: boolean;
@@ -54,7 +57,7 @@ export function CanvasInspector({
     requestInteriorPatch,
     artboardFrame,
   } = interior;
-  return !inspectorShown ? null : selectedNode?.type === "text" ? (
+  return !inspectorShown || !controls.inspector ? null : selectedNode?.type === "text" ? (
     <TextInspector
       node={selectedNode}
       disabled={readOnly}

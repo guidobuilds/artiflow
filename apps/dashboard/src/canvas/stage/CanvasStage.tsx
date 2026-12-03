@@ -30,8 +30,10 @@ import {
   type SceneDraft,
 } from "../scene-api.ts";
 import type { SceneSaveState } from "../scene-autosave.ts";
+import type { CanvasControls } from "../canvas-access.ts";
 
 export function CanvasStage({
+  controls,
   hasSurface,
   view,
   scale,
@@ -62,6 +64,7 @@ export function CanvasStage({
   systemSignature,
   suppressedReload,
 }: {
+  controls: CanvasControls;
   hasSurface: boolean;
   view: { x: number; y: number };
   scale: number;
@@ -172,6 +175,7 @@ export function CanvasStage({
               >
                 {frameCarriesInlineArtboard(entry) ? (
                   <ArtboardHeader
+                    controls={controls}
                     name={entry.name}
                     width={entry.w}
                     scale={scale}
@@ -225,7 +229,7 @@ export function CanvasStage({
               </div>
             );
           })}
-          {textGeometry === null || textOutline === null || interiorText === null ? null : (
+          {textGeometry === null || textOutline === null || interiorText === null || !controls.textBar ? null : (
             <TextEditOverlay
               frameId={artboardFrame?.id}
               edit={interiorText}
@@ -253,6 +257,7 @@ export function CanvasStage({
           )}
           {interiorGeometry === null ? null : (
             <SelectionOverlay
+              controls={controls}
               frameId={artboardFrame?.id}
               geometry={interiorGeometry}
               inverse={1 / interiorUnit}
@@ -263,6 +268,7 @@ export function CanvasStage({
             >
               {interiorSelectedBox === null || textEditingHere ? null : (
                 <ElementBar
+                  controls={controls}
                   tag={interiorSelectedBox.hit.tag}
                   left={interiorGeometry.quickBar.left}
                   top={interiorGeometry.quickBar.top}

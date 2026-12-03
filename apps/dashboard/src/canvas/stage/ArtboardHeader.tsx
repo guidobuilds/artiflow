@@ -14,6 +14,8 @@ import { Toolbar, ToolbarButton, toolbarButtonClass } from "@/components/ui/tool
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
 
+import type { CanvasControls } from "../canvas-access.ts";
+
 function HeaderLink({ label, hint, href }: { label: string; hint: string; href: string }) {
   return (
     <Tooltip disableHoverableContent>
@@ -28,6 +30,7 @@ function HeaderLink({ label, hint, href }: { label: string; hint: string; href: 
 }
 
 export function ArtboardHeader({
+  controls,
   name,
   width,
   scale,
@@ -46,6 +49,7 @@ export function ArtboardHeader({
   onMoveToPage,
   onExport,
 }: {
+  controls: CanvasControls;
   name: string;
   width: number;
   scale: number;
@@ -98,10 +102,12 @@ export function ArtboardHeader({
           align="end"
           trigger={<ToolbarButton label="More artboard actions" icon="more" className="h-7 min-w-7" />}
         >
-          <DropdownMenuCheckboxItem checked={locked} disabled={readOnly} onSelect={onToggleLock}>
-            Lock position
-          </DropdownMenuCheckboxItem>
-          {others.length === 0 ? null : (
+          {!controls.artboardLock ? null : (
+            <DropdownMenuCheckboxItem checked={locked} disabled={readOnly} onSelect={onToggleLock}>
+              Lock position
+            </DropdownMenuCheckboxItem>
+          )}
+          {others.length === 0 || !controls.artboardMoveToPage ? null : (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>Move to page</DropdownMenuLabel>

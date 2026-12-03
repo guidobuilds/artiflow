@@ -94,11 +94,15 @@ test("A3 a design whose capability could not be determined shows no action", asy
     assert.deepEqual(await actionsOfAnswer(answer), { share: false, delete: false }, label);
 });
 
-test("A4 the top bar offers each action on its own capability, and nothing else gates them", () => {
+test("A4 the top bar offers each action on its own capability, plus the access mode for Delete", () => {
   const topbar = source("../apps/dashboard/src/canvas/chrome/TopBar.tsx");
   assert.doesNotMatch(topbar, /owned/, "no ownership flag survives beside the capabilities");
   assert.match(topbar, /\{canShare \? \(\s*<MenuItem icon="link"/, "Share follows its capability");
-  assert.match(topbar, /\{canDelete \? \(/, "Delete follows its own capability");
+  assert.match(
+    topbar,
+    /\{canDelete && controls\.deleteArtifact \? \(/,
+    "Delete follows its own capability, and a reader mode does not offer it at all",
+  );
   assert.match(
     topbar,
     /\{canShare \? \(\s*<button type="button" className="canvas-topbar-share"/,

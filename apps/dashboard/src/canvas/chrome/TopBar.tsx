@@ -4,6 +4,7 @@ import { Menu, MenuHead, MenuItem, MenuSeparator } from "@/components/ui/menu.ts
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 
 import { interiorWriteNoticeOf } from "../interior-write.ts";
+import type { CanvasControls } from "../canvas-access.ts";
 import type { SceneSaveState, SceneSaveStatus } from "../scene-autosave.ts";
 
 const labels: Record<SceneSaveStatus, string> = {
@@ -27,6 +28,7 @@ export type CanvasRemoteNotice = {
 };
 
 export function TopBar({
+  controls,
   documentTitle,
   revisionNumber,
   canShare,
@@ -41,6 +43,7 @@ export function TopBar({
   interior,
   remote,
 }: {
+  controls: CanvasControls;
   documentTitle: string;
   revisionNumber: number | null;
   canShare: boolean;
@@ -106,7 +109,7 @@ export function TopBar({
             >
               Reload from server
             </MenuItem>
-            {canDelete ? (
+            {canDelete && controls.deleteArtifact ? (
               <>
                 <MenuSeparator />
                 <MenuItem icon="trash" danger onClick={() => setPanel("delete")}>
@@ -116,10 +119,12 @@ export function TopBar({
             ) : null}
           </Menu>
         </h1>
-        <span role="status" aria-live="polite" className="canvas-save-state" data-state={saveState}>
-          <span aria-hidden="true" className="canvas-save-dot" />
-          {saveLabel}
-        </span>
+        {!controls.saveStatus ? null : (
+          <span role="status" aria-live="polite" className="canvas-save-state" data-state={saveState}>
+            <span aria-hidden="true" className="canvas-save-dot" />
+            {saveLabel}
+          </span>
+        )}
         {!published ? null : (
           <span
             className="text-[12px] text-fg-subtle"
