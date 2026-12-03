@@ -85,7 +85,10 @@ test("A3 a design whose capability could not be determined shows no action", asy
     ["the capabilities are not booleans", () => json(detailBody({ share: "yes", delete: 1 }))],
     ["the capabilities are null", () => json(detailBody(null))],
     ["the detail is refused", () => json({ error: "not_found" }, 404)],
-    ["the detail is unreadable", () => new Response("<html>", { status: 200, headers: { "content-type": "application/json" } })],
+    [
+      "the detail is unreadable",
+      () => new Response("<html>", { status: 200, headers: { "content-type": "application/json" } }),
+    ],
   ];
   for (const [label, answer] of answers)
     assert.deepEqual(await actionsOfAnswer(answer), { share: false, delete: false }, label);

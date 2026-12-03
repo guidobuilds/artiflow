@@ -213,10 +213,7 @@ test("B4 the server still refuses a delete the interface should never have offer
 test("B5 a foreign, a deleted and a missing design answer one refusal", async () => {
   const foreign = harness({ userId: READER, held: held({ ownerId: "user-someone-else" }) });
   const deleted = harness({ held: held({ deletedAt: new Date("2026-01-01T00:00:00.000Z") }) });
-  const replies = [
-    await foreign.at("GET", `/api/artifacts/${ID}`),
-    await deleted.at("GET", `/api/artifacts/${ID}`),
-  ];
+  const replies = [await foreign.at("GET", `/api/artifacts/${ID}`), await deleted.at("GET", `/api/artifacts/${ID}`)];
   assert.deepEqual(
     replies.map((reply) => [reply.status, reply.json]),
     [
@@ -225,7 +222,11 @@ test("B5 a foreign, a deleted and a missing design answer one refusal", async ()
     ],
   );
   assert.equal(foreign.owner.deletedAt, null, "a refusal of a foreign design stored nothing");
-  assert.deepEqual(deleted.owner.ops, ["read:artifactRevisions+artifacts"], "a deleted design is read once and refused");
+  assert.deepEqual(
+    deleted.owner.ops,
+    ["read:artifactRevisions+artifacts"],
+    "a deleted design is read once and refused",
+  );
 });
 
 test("B6 the contract tolerates a detail without capabilities and refuses half of one", () => {
