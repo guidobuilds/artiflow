@@ -31,6 +31,7 @@ import { frameNodesOf, readScene, type Scene, type SceneV2 } from "@artiflow/dom
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
 import { rendersInlineMarkdown, rendersScene, viewerFor } from "@artiflow/domain/kinds";
 import { cookieMutationGuard, Rollback, sessionUserId } from "../http/index.ts";
+import { publishedSceneResponse, requireScene } from "./published-scene.ts";
 import { ACTIVE_ACCOUNT_STATUS } from "../identity/account-status.ts";
 import { readPrincipal } from "../http/principal.ts";
 import type { LinkListResponse, LinkReveal, ShareListResponse } from "@artiflow/contracts/shares";
@@ -207,6 +208,7 @@ async function publicArtifact(db: AppDb, tokenHash: string) {
         storageKey: artifactRevisions.storageKey,
         sha256: artifactRevisions.sha256,
         revisionNumber: artifactRevisions.revision,
+        revisionId: artifactRevisions.id,
         sizeBytes: artifactRevisions.sizeBytes,
         kind: artifacts.kind,
       })
@@ -504,6 +506,35 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       200,
       publicHeaders,
     );
+  });
+
+  app.get("/share/:token/published", async (c) => {
+    c.header("cache-control", "no-store");
+    c.header("x-robots-tag", "noindex");
+    c.header("x-content-type-options", "nosniff");
+    const token = c.req.param("token");
+    if (!LINK_TOKEN_RE.test(token)) return c.json({ error: "not_found" }, 404, publicHeaders);
+    const row = await publicArtifact(db, hashLinkToken(token));
+    if (!row) return c.json({ error: "not_found" }, 404, publicHeaders);
+    const wrongKind = requireScene(c, row);
+    if (wrongKind) return wrongKind;
+    const pinnedRevisionId =
+      typeof row.pinnedRevisionId === "string" && row.pinnedRevisionId !== "" ? row.pinnedRevisionId : null;
+    const pinned = pinnedRevisionId === null ? undefined : await revisionRow(db, row.artifactId, pinnedRevisionId);
+    if (pinnedRevisionId !== null && pinned === undefined) return c.json({ error: "not_found" }, 404, publicHeaders);
+    const storageKey = pinned === undefined ? row.storageKey : pinned.storageKey;
+    const sha256 = pinned === undefined ? row.sha256 : pinned.sha256;
+    const revisionNumber = pinned === undefined ? row.revisionNumber : pinned.revisionNumber;
+    const revisionId = pinned === undefined ? row.revisionId : pinned.id;
+    if (!storageKey || !sha256 || revisionNumber === null || revisionId === null)
+      return c.json({ error: "no_current_revision" }, 409, publicHeaders);
+    return publishedSceneResponse(c, {
+      storage,
+      maxArtifactBytes: options.maxArtifactBytes,
+      revision: { artifactId: row.artifactId, revisionId, revisionNumber, storageKey, sha256 },
+      access: "view",
+      headers: publicHeaders,
+    });
   });
 
   app.get("/share/:token", async (c) => {
