@@ -132,7 +132,13 @@ export function createApiApp({ config, database, storage, auth: suppliedAuth, bu
   );
   app.route(
     "/",
-    createSceneApp({ database: databaseView, auth, storage: storageView, publicOrigin: config.publicOrigin }),
+    createSceneApp({
+      database: databaseView,
+      auth,
+      storage: storageView,
+      publicOrigin: config.publicOrigin,
+      bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
+    }),
   );
   app.route(
     "/",

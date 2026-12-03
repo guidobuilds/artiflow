@@ -120,7 +120,7 @@ test("the card asks the cache for its applied content key and never for a sequen
 });
 
 test("the design system is signed once per scene, not once per artboard", () => {
-  const page = source("../apps/dashboard/src/canvas/CanvasEditorPage.tsx");
+  const page = canvasEditorSource();
   assert.match(
     page,
     /const systemSignature = useMemo\(\(\) => designSystemSignatureOf\(scene\.system\), \[scene\.system\]\)/,

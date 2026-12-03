@@ -10,6 +10,7 @@ import type {
   InteriorTextToolbarGeometry,
 } from "../interior-selection.ts";
 import { InteriorTextToolbar } from "../interior-text-toolbar.tsx";
+import type { CanvasControls } from "../canvas-access.ts";
 
 export const interiorRectStyle = (rect: { x: number; y: number; width: number; height: number }): CSSProperties => ({
   left: rect.x,
@@ -52,6 +53,7 @@ export function TextEditOverlay({
 }
 
 export function SelectionOverlay({
+  controls,
   frameId,
   geometry,
   inverse,
@@ -61,6 +63,7 @@ export function SelectionOverlay({
   showHandles,
   children,
 }: {
+  controls: CanvasControls;
   frameId: string | undefined;
   geometry: InteriorOverlay;
   inverse: number;
@@ -94,7 +97,7 @@ export function SelectionOverlay({
               },
         )}
       />
-      {showHandles ? (
+      {showHandles && controls.dragResize ? (
         <>
           {geometry.handles.map((handle) => (
             <span

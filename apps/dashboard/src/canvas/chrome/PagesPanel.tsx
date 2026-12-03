@@ -9,6 +9,8 @@ import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import { cn } from "@/lib/utils.ts";
 
+import type { CanvasControls } from "../canvas-access.ts";
+
 function PageRename({ name, onDone }: { name: string; onDone: (next: string | null) => void }) {
   const [value, setValue] = useState(name);
   useDismissLayer(true, () => onDone(null), DISMISS_LEVEL.rename);
@@ -32,6 +34,7 @@ function PageRename({ name, onDone }: { name: string; onDone: (next: string | nu
 }
 
 export function PagesPanel({
+  controls,
   pages,
   currentId,
   readOnly,
@@ -44,6 +47,7 @@ export function PagesPanel({
   onRemove,
   layers,
 }: {
+  controls: CanvasControls;
   pages: readonly Pick<ScenePage, "id" | "name">[];
   currentId: string | null;
   readOnly: boolean;
@@ -66,20 +70,24 @@ export function PagesPanel({
         <span aria-hidden="true" className="canvas-pages-count">
           {pages.length}
         </span>
-        <ToolbarButton
-          label="New page"
-          icon="plus"
-          className="h-7 min-w-7"
-          disabledReason={blocked}
-          onClick={onCreate}
-        />
+        {!controls.pageMenu ? null : (
+          <ToolbarButton
+            label="New page"
+            icon="plus"
+            className="h-7 min-w-7"
+            disabledReason={blocked}
+            onClick={onCreate}
+          />
+        )}
       </div>
       {pages.length === 0 ? (
         <div className="canvas-pages-empty">
           <p>One canvas, no pages yet. Pages keep a large design organized.</p>
-          <button type="button" className="canvas-page-action" disabled={readOnly} onClick={onCreate}>
-            Organize in pages
-          </button>
+          {!controls.pageMenu ? null : (
+            <button type="button" className="canvas-page-action" disabled={readOnly} onClick={onCreate}>
+              Organize in pages
+            </button>
+          )}
         </div>
       ) : (
         <ol className="canvas-pages-list">
@@ -112,42 +120,44 @@ export function PagesPanel({
                       <span className="canvas-page-count">{itemCount(entry.id)}</span>
                     </button>
                   )}
-                  <DropdownMenu
-                    label={`Actions for ${entry.name}`}
-                    align="start"
-                    side="right"
-                    trigger={
-                      <ToolbarButton label="Page actions" icon="more" className="canvas-page-more h-7 min-w-7" />
-                    }
-                  >
-                    <DropdownMenuItem icon="pencil" disabled={readOnly} onSelect={() => setRenaming(entry.id)}>
-                      Rename
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      icon="chev-up"
-                      disabled={readOnly || index === 0}
-                      onSelect={() => onMove(entry.id, -1)}
+                  {!controls.pageMenu ? null : (
+                    <DropdownMenu
+                      label={`Actions for ${entry.name}`}
+                      align="start"
+                      side="right"
+                      trigger={
+                        <ToolbarButton label="Page actions" icon="more" className="canvas-page-more h-7 min-w-7" />
+                      }
                     >
-                      Move up
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      icon="chev"
-                      disabled={readOnly || index === pages.length - 1}
-                      onSelect={() => onMove(entry.id, 1)}
-                    >
-                      Move down
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      icon="trash"
-                      danger
-                      disabled={readOnly || reason !== null}
-                      onSelect={() => onRemove(entry.id)}
-                    >
-                      Delete page
-                    </DropdownMenuItem>
-                    {reason === null || readOnly ? null : <p className="canvas-page-menu-note">{reason}</p>}
-                  </DropdownMenu>
+                      <DropdownMenuItem icon="pencil" disabled={readOnly} onSelect={() => setRenaming(entry.id)}>
+                        Rename
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        icon="chev-up"
+                        disabled={readOnly || index === 0}
+                        onSelect={() => onMove(entry.id, -1)}
+                      >
+                        Move up
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        icon="chev"
+                        disabled={readOnly || index === pages.length - 1}
+                        onSelect={() => onMove(entry.id, 1)}
+                      >
+                        Move down
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        icon="trash"
+                        danger
+                        disabled={readOnly || reason !== null}
+                        onSelect={() => onRemove(entry.id)}
+                      >
+                        Delete page
+                      </DropdownMenuItem>
+                      {reason === null || readOnly ? null : <p className="canvas-page-menu-note">{reason}</p>}
+                    </DropdownMenu>
+                  )}
                 </div>
               </li>
             );

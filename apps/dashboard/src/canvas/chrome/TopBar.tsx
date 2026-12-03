@@ -4,6 +4,7 @@ import { Menu, MenuHead, MenuItem, MenuSeparator } from "@/components/ui/menu.ts
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 
 import { interiorWriteNoticeOf } from "../interior-write.ts";
+import type { CanvasControls } from "../canvas-access.ts";
 import type { SceneSaveState, SceneSaveStatus } from "../scene-autosave.ts";
 
 const labels: Record<SceneSaveStatus, string> = {
@@ -27,6 +28,7 @@ export type CanvasRemoteNotice = {
 };
 
 export function TopBar({
+  controls,
   documentTitle,
   revisionNumber,
   canShare,
@@ -41,17 +43,18 @@ export function TopBar({
   interior,
   remote,
 }: {
+  controls: CanvasControls;
   documentTitle: string;
   revisionNumber: number | null;
   canShare: boolean;
   canDelete: boolean;
   viewerHref: string;
-  busy: boolean;
+  busy?: boolean;
   state: SceneSaveState;
   published: boolean;
   setPanel: (panel: "share" | "delete") => void;
-  reload: () => Promise<void>;
-  retry: () => void;
+  reload?: () => Promise<void>;
+  retry?: () => void;
   remote?: CanvasRemoteNotice | null;
   interior?: {
     readonly label: string;
@@ -62,6 +65,8 @@ export function TopBar({
     readonly retry: () => void;
   };
 }) {
+  const reloadScene = reload ?? (() => Promise.resolve());
+  const retrySave = retry ?? (() => {});
   const interiorPending = interior !== undefined && interior.state !== "saved";
   const saveState = interiorPending ? (interior.state as SceneSaveStatus) : state.status;
   const saveLabel = interiorPending ? interior.label : labels[state.status];
@@ -97,16 +102,18 @@ export function TopBar({
             <MenuItem icon="ext" onClick={() => window.location.assign(viewerHref)}>
               Open in viewer
             </MenuItem>
-            <MenuItem
-              icon="refresh"
-              disabled={busy}
-              onClick={() => {
-                void reload();
-              }}
-            >
-              Reload from server
-            </MenuItem>
-            {canDelete ? (
+            {reload === undefined ? null : (
+              <MenuItem
+                icon="refresh"
+                disabled={busy === true}
+                onClick={() => {
+                  void reloadScene();
+                }}
+              >
+                Reload from server
+              </MenuItem>
+            )}
+            {canDelete && controls.deleteArtifact ? (
               <>
                 <MenuSeparator />
                 <MenuItem icon="trash" danger onClick={() => setPanel("delete")}>
@@ -116,10 +123,12 @@ export function TopBar({
             ) : null}
           </Menu>
         </h1>
-        <span role="status" aria-live="polite" className="canvas-save-state" data-state={saveState}>
-          <span aria-hidden="true" className="canvas-save-dot" />
-          {saveLabel}
-        </span>
+        {!controls.saveStatus ? null : (
+          <span role="status" aria-live="polite" className="canvas-save-state" data-state={saveState}>
+            <span aria-hidden="true" className="canvas-save-dot" />
+            {saveLabel}
+          </span>
+        )}
         {!published ? null : (
           <span
             className="text-[12px] text-fg-subtle"
@@ -154,7 +163,7 @@ export function TopBar({
           </span>
         )}
         {state.publish === "failed" && published ? (
-          <button type="button" className="canvas-topbar-share" onClick={retry}>
+          <button type="button" className="canvas-topbar-share" onClick={retrySave}>
             Retry publish
           </button>
         ) : null}
@@ -174,7 +183,7 @@ export function TopBar({
             icon="refresh"
             label="Reload from server"
             onClick={() => {
-              void reload();
+              void reloadScene();
             }}
           />
         </div>
@@ -229,7 +238,7 @@ export function TopBar({
             icon="refresh"
             label="Reload from server (discard local edits)"
             onClick={() => {
-              void reload();
+              void reloadScene();
             }}
           />
         </div>
@@ -248,12 +257,14 @@ export function TopBar({
                 ? "The current version could not be loaded. Reload before editing again."
                 : "The save was not confirmed. Your local work remains here. Retry, or reload to check the server version."}
           </p>
-          {state.code === "reload_required" ? null : <IconAction icon="refresh" label="Retry save" onClick={retry} />}
+          {state.code === "reload_required" ? null : (
+            <IconAction icon="refresh" label="Retry save" onClick={retrySave} />
+          )}
           <IconAction
             icon="refresh"
             label="Reload from server"
             onClick={() => {
-              void reload();
+              void reloadScene();
             }}
           />
         </div>

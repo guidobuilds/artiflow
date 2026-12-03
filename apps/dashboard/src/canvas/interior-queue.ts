@@ -8,6 +8,12 @@ export const artboardHtmlDigestOf = (frame: SceneFrame | null): string | undefin
   return typeof value === "string" && value !== "" ? value : undefined;
 };
 
+export const interiorKeyOf = (frame: SceneFrame | null): string | null => {
+  const html = frame === null ? null : frameHtmlOf(frame);
+  if (frame === null || html === null) return null;
+  return `${frame.id}:${artboardHtmlDigestOf(frame) ?? html.length}`;
+};
+
 export const interiorFrameWritable = (frame: SceneFrame | null): frame is SceneFrame =>
   frame !== null && frameHtmlOf(frame) !== null;
 

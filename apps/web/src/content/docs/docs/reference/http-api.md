@@ -178,6 +178,43 @@ here instead of inferring them from a listing, which shows at most the last 100 
 shared with you answers `404 not_found` here, exactly like a missing one, even though its Markdown
 source is readable through `/document`.
 
+### Published canvas (dashboard route)
+
+`GET /api/artifacts/{artifactId}/published` returns the **published** version of a `canvas` or `deck`:
+the scene of its current revision, every artboard's HTML inline, and the access the caller holds. It is
+what the dashboard shows a reader who opens `/canvas/{artifactId}`; an editor keeps working on the draft
+through `/api/artifacts/{artifactId}/scene`. Read access is enough: the owner, an editor and a reader
+share all get `200`. The route takes the dashboard session cookie, or a bearer token that carries
+`artifacts:read`.
+
+```json
+{
+  "kind": "canvas",
+  "artifactId": "3f0f0b1e-2b6b-4a5e-9b7b-6a1c2d3e4f50",
+  "revisionId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  "revisionNumber": 4,
+  "access": "view",
+  "scene": { "formatVersion": 2, "frames": ["…"] }
+}
+```
+
+`kind` is `canvas` for a deck too: both are scenes. `access` is `edit`, `comment` or `view`. `?revision={revisionId}` reads an earlier revision of the same
+artifact instead of the current one. The response carries `Cache-Control: no-store`.
+
+| Status | Code                   | Cause                                                                    |
+| ------ | ---------------------- | ------------------------------------------------------------------------ |
+| `401`  | `unauthorized`         | No session, or the bearer token does not name an account                 |
+| `401`  | `insufficient_scope`   | The bearer token lacks `artifacts:read`                                  |
+| `404`  | `not_found`            | The artifact is unknown or not shared with you, or `revision` is unknown |
+| `409`  | `wrong_kind`           | The artifact is not a `canvas` or `deck`                                 |
+| `409`  | `no_current_revision`  | The artifact has never been published                                    |
+| `500`  | `artifact_unavailable` | The stored revision could not be read or parsed                          |
+
+`GET /api/share/{token}/published` is the same read for a public link, with no account. It serves the
+revision the link is pinned to, or the current one, and always reports `access: "view"`. Besides
+`no-store` it sends `X-Robots-Tag: noindex` and `X-Content-Type-Options: nosniff`. An unknown, revoked
+or malformed token answers `404 {"error":"not_found"}`.
+
 ## Raw bytes
 
 `GET /artifacts/{artifactId}/bytes` returns the artifact's bytes, base64-encoded, after the storage

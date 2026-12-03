@@ -4,6 +4,7 @@ import { Icon } from "@/components/ui/icon.tsx";
 import type { Scene, SceneNode } from "@artiflow/domain/scene";
 import type { Point } from "../hooks/useViewport.ts";
 import { locateNode } from "../scene-api.ts";
+import type { CanvasControls } from "../canvas-access.ts";
 
 export function useNodeRenderers({
   scene,
@@ -12,6 +13,7 @@ export function useNodeRenderers({
   setSelected,
   selectedNode,
   gestures,
+  controls,
 }: {
   scene: Scene;
   isSelected: (id: string) => boolean;
@@ -19,6 +21,7 @@ export function useNodeRenderers({
   setSelected: React.Dispatch<React.SetStateAction<string[]>>;
   selectedNode: SceneNode | null;
   gestures: StageGestures;
+  controls: CanvasControls;
 }) {
   const {
     startLayerDrag,
@@ -41,10 +44,10 @@ export function useNodeRenderers({
         tabIndex={0}
         aria-selected={isSelected(row.id)}
         className={`canvas-layer-row${isSelected(row.id) ? " canvas-layer-row-selected" : ""}`}
-        onPointerDown={(event) => startLayerDrag(event, row.id)}
-        onPointerMove={onLayerDragMove}
-        onPointerUp={endLayerDrag}
-        onPointerCancel={cancelLayerDrag}
+        onPointerDown={controls.layerReorder ? (event) => startLayerDrag(event, row.id) : undefined}
+        onPointerMove={controls.layerReorder ? onLayerDragMove : undefined}
+        onPointerUp={controls.layerReorder ? endLayerDrag : undefined}
+        onPointerCancel={controls.layerReorder ? cancelLayerDrag : undefined}
         onClick={(event) => {
           if (layerDragged.current) return;
           if (event.shiftKey) {
@@ -69,7 +72,7 @@ export function useNodeRenderers({
     );
   };
   const handles = (node: SceneNode) =>
-    selectedNode?.id === node.id ? (
+    controls.dragResize && selectedNode?.id === node.id ? (
       <>
         <span
           aria-hidden="true"

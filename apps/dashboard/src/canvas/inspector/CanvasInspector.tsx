@@ -6,9 +6,13 @@ import { ArtboardInspector } from "./ArtboardInspector.tsx";
 import { ElementInspector } from "./ElementInspector.tsx";
 import { TextInspector } from "./TextInspector.tsx";
 import { frameIsLocked, updateTextNode } from "../scene-api.ts";
+import type { CanvasControls } from "../canvas-access.ts";
 import { SceneAutosave } from "../scene-autosave.ts";
 
+const noop = (): void => {};
+
 export function CanvasInspector({
+  controls,
   inspectorShown,
   selectedNode,
   readOnly,
@@ -26,6 +30,7 @@ export function CanvasInspector({
   interior,
   edits,
 }: {
+  controls: CanvasControls;
   inspectorShown: boolean;
   selectedNode: SceneNode | null;
   readOnly: boolean;
@@ -41,10 +46,16 @@ export function CanvasInspector({
   toggleFrameLock: () => void;
   assignSelectionToPage: (id: string) => void;
   interior: InteriorSession;
-  edits: InteriorEdits;
+  edits?: InteriorEdits;
 }) {
-  const { interiorAppearanceNode, interiorAppearance, applyInteriorAppearance, interiorPanelNode, runInteriorExport } =
-    edits;
+  const editSource: Partial<InteriorEdits> = edits ?? {};
+  const {
+    interiorAppearanceNode = null,
+    interiorAppearance = null,
+    applyInteriorAppearance = noop,
+    interiorPanelNode = null,
+    runInteriorExport = noop,
+  } = editSource;
   const {
     interiorSnapshot,
     interiorEditing,
@@ -54,7 +65,7 @@ export function CanvasInspector({
     requestInteriorPatch,
     artboardFrame,
   } = interior;
-  return !inspectorShown ? null : selectedNode?.type === "text" ? (
+  return !inspectorShown || !controls.inspector ? null : selectedNode?.type === "text" ? (
     <TextInspector
       node={selectedNode}
       disabled={readOnly}

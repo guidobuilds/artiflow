@@ -10,6 +10,8 @@ import { FloatingPanel } from "@/components/ui/floating-panel.tsx";
 import { Kbd } from "@/components/ui/kbd.tsx";
 import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 
+import type { CanvasControls } from "../canvas-access.ts";
+
 export type CanvasUtility = "system" | "shortcuts";
 
 export const SHORTCUTS: { group: string; rows: [string, string][] }[] = [
@@ -69,6 +71,7 @@ function ShortcutsList() {
 }
 
 export function UtilityDock({
+  controls,
   open,
   onOpen,
   guidesKind,
@@ -78,6 +81,7 @@ export function UtilityDock({
   onToggleGuides,
   system,
 }: {
+  controls: CanvasControls;
   open: CanvasUtility | null;
   onOpen: (next: CanvasUtility | null) => void;
   guidesKind: string | null;
@@ -109,35 +113,39 @@ export function UtilityDock({
         </FloatingPanel>
       ) : null}
       <Toolbar label="Canvas utilities" floating>
-        <DropdownMenu
-          label="Alignment guides"
-          side="top"
-          trigger={<ToolbarButton label="Alignment guides" icon="grid" />}
-        >
-          <DropdownMenuLabel>Alignment guides</DropdownMenuLabel>
-          {GUIDE_KINDS.map((kind) => (
-            <DropdownMenuCheckboxItem
-              key={kind.id}
-              checked={(guidesKind ?? "") === kind.id}
-              disabled={readOnly}
-              onSelect={() => onChooseGuides(kind.id)}
-            >
-              {kind.label}
+        {!controls.guidesEdit ? null : (
+          <DropdownMenu
+            label="Alignment guides"
+            side="top"
+            trigger={<ToolbarButton label="Alignment guides" icon="grid" />}
+          >
+            <DropdownMenuLabel>Alignment guides</DropdownMenuLabel>
+            {GUIDE_KINDS.map((kind) => (
+              <DropdownMenuCheckboxItem
+                key={kind.id}
+                checked={(guidesKind ?? "") === kind.id}
+                disabled={readOnly}
+                onSelect={() => onChooseGuides(kind.id)}
+              >
+                {kind.label}
+              </DropdownMenuCheckboxItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem checked={guidesVisible} disabled={guidesKind === null} onSelect={onToggleGuides}>
+              Show guides
             </DropdownMenuCheckboxItem>
-          ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuCheckboxItem checked={guidesVisible} disabled={guidesKind === null} onSelect={onToggleGuides}>
-            Show guides
-          </DropdownMenuCheckboxItem>
-        </DropdownMenu>
-        <ToolbarButton
-          label="Design system"
-          icon="book"
-          data-utility="system"
-          pressed={open === "system"}
-          aria-expanded={open === "system"}
-          onClick={() => toggle("system")}
-        />
+          </DropdownMenu>
+        )}
+        {!controls.designSystemEdit ? null : (
+          <ToolbarButton
+            label="Design system"
+            icon="book"
+            data-utility="system"
+            pressed={open === "system"}
+            aria-expanded={open === "system"}
+            onClick={() => toggle("system")}
+          />
+        )}
         <ToolbarButton
           label="Keyboard shortcuts"
           icon="keyboard"

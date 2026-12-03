@@ -18,6 +18,19 @@ export const sceneDraftResponseSchema = z.object({
 });
 export type SceneDraftResponse = z.infer<typeof sceneDraftResponseSchema>;
 
+export const publishedSceneAccessSchema = z.enum(["edit", "comment", "view"]);
+export type PublishedSceneAccess = z.infer<typeof publishedSceneAccessSchema>;
+
+export const publishedSceneResponseSchema = z.object({
+  kind: z.literal("canvas"),
+  artifactId: z.string(),
+  revisionId: z.string().min(1),
+  revisionNumber: z.number().int().positive(),
+  access: publishedSceneAccessSchema,
+  scene: sceneEnvelopeSchema,
+});
+export type PublishedSceneResponse = z.infer<typeof publishedSceneResponseSchema>;
+
 export const saveSceneRequestSchema = z.object({
   scene: z.record(z.string(), z.unknown()),
   expectedSeq: z.number().int().nonnegative().optional(),
