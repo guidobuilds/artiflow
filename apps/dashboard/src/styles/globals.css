@@ -363,6 +363,7 @@
   color: var(--fg-muted);
   white-space: nowrap;
 }
+
 .editor-export {
   display: inline-flex;
   align-items: center;
@@ -1010,19 +1011,20 @@
   min-width: 0;
 }
 
-.comment-thread-pills {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 60px;
-  overflow: clip;
+.comment-thread-column {
+  position: relative;
+  min-width: 0;
 }
 
-.comment-thread-pills-layer {
-  position: relative;
-  height: 100%;
-  will-change: transform;
+.comment-thread-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  min-width: 0;
+}
+
+.comment-thread-slot-active {
+  z-index: 3;
 }
 
 .comment-thread-pill {
@@ -1093,14 +1095,6 @@
   color: var(--accent);
 }
 
-.comment-thread-dock-rail {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 64px;
-  right: 0;
-}
-
 .comment-thread-dock-slot {
   position: absolute;
   left: 0;
@@ -1110,9 +1104,10 @@
 .comment-thread-dock {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  width: 280px;
+  box-sizing: border-box;
+  width: 100%;
   max-width: 100%;
-  max-height: calc(100dvh - 24px);
+  max-height: calc(50dvh - 12px);
   border: 1px solid var(--line-strong);
   border-radius: 12px;
   background: var(--surface);
@@ -1146,9 +1141,17 @@
 
 .comment-thread-dock-meta {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.comment-thread-when {
+  flex: none;
+  font-size: 11px;
+  color: var(--fg-subtle);
+  white-space: nowrap;
 }
 
 .comment-thread-dock-foot {
@@ -1163,13 +1166,12 @@
 }
 
 .comment-thread-unplaced {
-  position: sticky;
-  top: 12px;
+  position: absolute;
+  left: 0;
+  right: 0;
   display: grid;
   gap: 8px;
-  width: 280px;
-  max-width: 100%;
-  max-height: calc(100dvh - 24px);
+  max-height: calc(50dvh - 12px);
   overflow: auto;
 }
 
@@ -1236,8 +1238,13 @@
 
 .comment-thread-reply-form {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.comment-thread-reply-form .comment-thread-input {
+  flex: 1 1 100%;
 }
 
 .comment-thread-input {

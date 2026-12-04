@@ -22,15 +22,7 @@ import {
   threadOrder,
   type ThreadPlacement,
 } from "@/comment-thread-layout.ts";
-import {
-  isChromeTarget,
-  isEditableTarget,
-  parseThreadHash,
-  resolveDeepLink,
-  shortcutFor,
-  stepThread,
-  threadHashUrl,
-} from "@/comment-thread-navigation.ts";
+import { parseThreadHash, resolveDeepLink, threadHashUrl } from "@/comment-thread-navigation.ts";
 import {
   browserCommentStorage,
   readCommentsVisible,
@@ -357,54 +349,12 @@ export default function CommentThreadMargin({
   );
   const order = useMemo(() => threadOrder(shown, anchors), [shown, anchors]);
   const activeThread = activeId === null ? null : (threads.find((thread) => thread.id === activeId) ?? null);
-  const dockOrder = activeThread !== null && !order.includes(activeThread.id) ? [...order, activeThread.id] : order;
-  const dockIndex = activeThread === null ? -1 : dockOrder.indexOf(activeThread.id);
-  const stepTo = (delta: number) => {
-    const next = dockOrder[dockIndex + delta];
-    if (next !== undefined) onActivate(next);
-  };
   const draftTop = draft === null ? 0 : draftPlacement(placements, draftAnchorTop, collapsed, minTop).top;
+  const columnTop = marginHeight(placements, PILL_GAP);
   const compact = useCompactViewport();
-  const showBar = compact || topControls !== undefined || (toggleHost !== null && chrome.togglePlacement === "inside");
-  const rootRef = useRef<HTMLElement>(null);
-  const live = useRef({ dockOrder, activeId, onActivate, draft, visible, status, threads });
-  live.current = { dockOrder, activeId, onActivate, draft, visible, status, threads };
+  const live = useRef({ activeId, onActivate, visible, threads });
+  live.current = { activeId, onActivate, visible, threads };
   const pendingLink = useRef(typeof window !== "undefined" && parseThreadHash(window.location.hash) !== null);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const current = live.current;
-      if (!current.visible) return;
-      const target = event.target;
-      const action = shortcutFor({
-        key: event.key,
-        altKey: event.altKey,
-        ctrlKey: event.ctrlKey,
-        metaKey: event.metaKey,
-        shiftKey: event.shiftKey,
-        defaultPrevented: event.defaultPrevented,
-        composing: event.isComposing,
-        inChrome: isChromeTarget(target),
-        editable: isEditableTarget(target),
-      });
-      if (action === null) return;
-      if (current.draft !== null && current.draft !== undefined) return;
-      if (action === "reply") {
-        const input = rootRef.current?.querySelector<HTMLInputElement>("[data-reply-input]");
-        if (input) {
-          event.preventDefault();
-          input.focus();
-        }
-        return;
-      }
-      const next = stepThread(current.dockOrder, current.activeId, action === "next" ? 1 : -1);
-      if (next !== null) {
-        event.preventDefault();
-        if (next !== current.activeId) current.onActivate(next);
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
   useEffect(() => {
     const onHashChange = () => {
       const current = live.current;
@@ -434,9 +384,11 @@ export default function CommentThreadMargin({
     if (next !== href) window.history.replaceState(window.history.state, "", next);
   }, [activeId]);
   const sheetOpen = compact && visible && status !== "error" && (draft !== null || activeThread !== null);
+  const firstThread = order[0] ?? null;
+  const showBar = compact || topControls !== undefined || (toggleHost !== null && chrome.togglePlacement === "inside");
   return (
     <section
-      ref={rootRef}
+      id="document-comments"
       className={["comment-thread-margin-root", visible ? "" : "comment-thread-margin-hidden", className ?? ""]
         .filter(Boolean)
         .join(" ")}
@@ -446,16 +398,8 @@ export default function CommentThreadMargin({
         <div className="comment-thread-bar">
           {topControls}
           {toggleHost !== null && chrome.togglePlacement === "inside" ? toggleControl : null}
-          {compact && visible && status !== "error" && dockOrder.length > 0 ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="min-h-11"
-              onClick={() => {
-                const first = stepThread(dockOrder, activeId, 1);
-                if (first !== null) onActivate(first);
-              }}
-            >
+          {compact && visible && status !== "error" && firstThread !== null ? (
+            <Button size="sm" variant="ghost" className="min-h-11" onClick={() => onActivate(firstThread)}>
               Open threads
             </Button>
           ) : null}
@@ -470,7 +414,7 @@ export default function CommentThreadMargin({
         id={label}
         className="comment-thread-margin"
         hidden={!visible}
-        style={visible ? { minHeight: marginHeight(placements, PILL_GAP) } : undefined}
+        style={visible ? { minHeight: columnTop } : undefined}
       >
         {visible ? (
           <>
@@ -489,37 +433,47 @@ export default function CommentThreadMargin({
               <p className="comment-thread-empty">Select text in the document to start a thread.</p>
             ) : null}
             {status !== "error" ? (
-              <div className="comment-thread-pills">
-                <div className="comment-thread-pills-layer" style={{ transform: `translateY(${layerOffset}px)` }}>
-                  {placed.map((thread) => {
-                    const placement = placementOf(placements, thread.id);
-                    if (!placement) return null;
+              <div className="comment-thread-column">
+                {placed.map((thread) => {
+                  const placement = placementOf(placements, thread.id);
+                  if (!placement) return null;
+                  const top = placement.top + layerOffset;
+                  if (thread.id === activeId) {
                     return (
-                      <ThreadPill
-                        key={thread.id}
-                        thread={thread}
-                        placement={placement}
-                        active={thread.id === activeId}
-                        onActivate={() => onActivate(thread.id === activeId ? null : thread.id)}
-                        onMeasure={onMeasure}
-                      />
+                      <div key={thread.id} className="comment-thread-slot comment-thread-slot-active" style={{ top }}>
+                        <CommentThreadCard
+                          thread={thread}
+                          canComment={canComment}
+                          onMeasure={(height) => onMeasure(thread.id, height)}
+                          onClose={() => onActivate(null)}
+                          onResolve={onResolve}
+                          onReply={onReply}
+                          onDelete={onDelete}
+                        />
+                      </div>
                     );
-                  })}
-                  {draft !== null && draft !== undefined ? (
-                    <span
-                      aria-hidden="true"
-                      className="comment-thread-pill comment-thread-pill-solo comment-thread-pill-draft"
-                      style={{ top: draftTop }}
-                    >
-                      <UserAvatar aria-hidden="true" image={draft.authorImage} />
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-            {status !== "error" && !compact ? (
-              <div className="comment-thread-dock-rail">
-                {draft !== null && draft !== undefined ? (
+                  }
+                  return (
+                    <ThreadPill
+                      key={thread.id}
+                      thread={thread}
+                      placement={{ ...placement, top }}
+                      active={false}
+                      onActivate={() => onActivate(thread.id === activeId ? null : thread.id)}
+                      onMeasure={onMeasure}
+                    />
+                  );
+                })}
+                {draft !== null ? (
+                  <span
+                    aria-hidden="true"
+                    className="comment-thread-pill comment-thread-pill-solo comment-thread-pill-draft"
+                    style={{ top: draftTop + layerOffset }}
+                  >
+                    <UserAvatar aria-hidden="true" image={draft.authorImage} />
+                  </span>
+                ) : null}
+                {draft !== null && !compact ? (
                   <DockSlot top={draftTop + layerOffset}>
                     <CommentComposer
                       draft={draft}
@@ -529,24 +483,14 @@ export default function CommentThreadMargin({
                       onCancel={onCancelDraft}
                     />
                   </DockSlot>
-                ) : activeThread !== null ? (
-                  <DockSlot top={(placementOf(placements, activeThread.id)?.top ?? 0) + layerOffset}>
-                    <CommentThreadCard
-                      key={activeThread.id}
-                      thread={activeThread}
-                      index={dockIndex}
-                      total={dockOrder.length}
-                      canComment={canComment}
-                      onPrevious={() => stepTo(-1)}
-                      onNext={() => stepTo(1)}
-                      onClose={() => onActivate(null)}
-                      onResolve={onResolve}
-                      onReply={onReply}
-                      onDelete={onDelete}
-                    />
-                  </DockSlot>
-                ) : unplaced.length > 0 ? (
-                  <div role="group" aria-label="No location" className="comment-thread-unplaced">
+                ) : null}
+                {unplaced.length > 0 && !compact ? (
+                  <div
+                    role="group"
+                    aria-label="No location"
+                    className="comment-thread-unplaced"
+                    style={{ top: columnTop + layerOffset }}
+                  >
                     <h3 className="comment-thread-unplaced-title">No location</h3>
                     {unplaced.map((thread) => (
                       <ThreadPill
@@ -567,7 +511,7 @@ export default function CommentThreadMargin({
       {chrome.togglePlacement === "floating" && toggleHost !== null ? createPortal(toggleControl, toggleHost) : null}
       {sheetOpen ? (
         <MobileSheet onBackdrop={() => (draft !== null ? onCancelDraft?.() : onActivate(null))}>
-          {draft !== null && draft !== undefined ? (
+          {draft !== null ? (
             <CommentComposer
               sheet
               republished={republished}
@@ -581,11 +525,7 @@ export default function CommentThreadMargin({
               sheet
               key={activeThread.id}
               thread={activeThread}
-              index={dockIndex}
-              total={dockOrder.length}
               canComment={canComment}
-              onPrevious={() => stepTo(-1)}
-              onNext={() => stepTo(1)}
               onClose={() => onActivate(null)}
               onResolve={onResolve}
               onReply={onReply}

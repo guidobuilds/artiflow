@@ -19,27 +19,28 @@ const navigation = readFileSync(new URL("../apps/dashboard/src/comment-thread-na
 const styles = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
 const layout = readFileSync(new URL("../apps/dashboard/src/comment-thread-layout.ts", import.meta.url), "utf8");
 
-test("the margin fills the column; pills sit in a layer and the dock rail beside it", () => {
+test("the margin fills the column and one positioned slot per thread carries the card", () => {
   assert.match(styles, /\.comment-thread-margin \{[^}]*width: 100%;/);
   assert.match(styles, /\.comment-thread-margin \{[^}]*position: relative;/);
   assert.match(styles, /\.comment-thread-pill \{[^}]*position: absolute;/);
-  assert.match(styles, /\.comment-thread-pills \{[^}]*position: absolute;[^}]*width: 60px;/);
-  assert.match(styles, /\.comment-thread-dock-rail \{[^}]*position: absolute;[^}]*right: 0;/);
-  for (const declaration of [
-    "width: 280px;",
-    "max-height: calc(100dvh - 24px);",
-    "grid-template-rows: auto minmax(0, 1fr) auto;",
-  ])
-    assert.equal(
-      styles.match(/\.comment-thread-dock \{[^}]*\}/)?.[0].includes(declaration),
-      true,
-      `the dock declares ${declaration}`,
-    );
+  assert.match(styles, /\.comment-thread-column \{[^}]*position: relative;/);
+  assert.match(styles, /\.comment-thread-slot \{[^}]*position: absolute;[^}]*left: 0;[^}]*right: 0;/);
+  assert.match(styles, /\.comment-thread-slot-active \{[^}]*z-index: 3;/);
+  assert.equal(styles.includes(".comment-thread-pills "), false, "threads no longer hide behind a 60px pill layer");
+  assert.equal(styles.includes(".comment-thread-dock-rail"), false, "the dock lives in the column, not beside it");
+  const dock = styles.match(/\.comment-thread-dock \{[^}]*\}/)?.[0] ?? "";
+  for (const declaration of ["width: 100%;", "max-height: calc(50dvh - 12px);"]) {
+    assert.equal(dock.includes(declaration), true, `the dock declares ${declaration}`);
+  }
+  assert.equal(
+    dock.includes("grid-template-rows: auto minmax(0, 1fr) auto;"),
+    true,
+    "the dock keeps head, body and foot",
+  );
   assert.match(styles, /\.comment-thread-dock-slot \{[^}]*position: absolute;/);
-  assert.doesNotMatch(styles.match(/\.comment-thread-dock \{[^}]*\}/)?.[0] ?? "", /sticky/);
+  assert.doesNotMatch(dock, /sticky/);
   assert.match(component, /<DockSlot top=\{draftTop \+ layerOffset\}>/);
   assert.match(styles, /\.comment-thread-dock-body \{[^}]*overflow: auto;/);
-  assert.match(component, /transform: `translateY\(\$\{layerOffset\}px\)`/);
 });
 
 test("opening a thread never moves the document", () => {
@@ -53,7 +54,7 @@ test("pill heights are measured and threads without a location form their own gr
   assert.match(component, /new ResizeObserver/);
   assert.match(component, /heights\[thread\.id\] \?\? measured\[thread\.id\]/);
   assert.match(component, /partitionPlaced\(shown, anchors\)/);
-  assert.match(component, /role="group" aria-label="No location"/);
+  assert.match(component, /role="group"\s+aria-label="No location"/);
   assert.match(component, /<h3 className="comment-thread-unplaced-title">No location<\/h3>/);
   assert.match(styles, /\.comment-thread-unplaced \.comment-thread-pill \{[^}]*position: relative;/);
   assert.match(styles, /\.comment-thread-unplaced \{[^}]*overflow: auto;/);
@@ -102,9 +103,17 @@ test("every pill state has a surface and the dock has header, body and footer", 
   );
   assert.match(component, /replies === 1 \? "reply" : "replies"/);
   assert.match(component, /<Icon name="check"/);
-  assert.match(card, /Thread \{index \+ 1\} of \{total\}/);
-  assert.match(card, /label="Previous thread" disabled=\{index === 0\}/);
-  assert.match(card, /label="Next thread" disabled=\{index === total - 1\}/);
+  assert.match(
+    card,
+    /navigation \? `Thread \$\{navigation\.index \+ 1\} of \$\{navigation\.total\}` : "Comment thread"/,
+  );
+  assert.match(card, /label="Previous thread"\s+disabled=\{navigation\.index === 0\}/);
+  assert.match(card, /label="Next thread"\s+disabled=\{navigation\.index === navigation\.total - 1\}/);
+  assert.equal(
+    component.includes("navigation="),
+    false,
+    "the margin places every thread, so it never pages through them",
+  );
   assert.match(card, /label="Close thread" onClick=\{onClose\}/);
   assert.match(card, /key=\{`\$\{thread\.id\}-body`\}/);
   assert.match(card, /<footer key=\{`\$\{thread\.id\}-footer`\} className="comment-thread-dock-foot">/);
@@ -155,15 +164,16 @@ test("narrow screens hide the pills and open the dock content in a bottom sheet"
   assert.match(surfaces, /Delete reply by/);
 });
 
-test("the margin owns the J, K and R shortcuts and the deep link hash once", () => {
-  assert.match(component, /shortcutFor\(/);
-  assert.match(component, /stepThread\(/);
-  assert.match(component, /\[data-reply-input\]/);
+test("the margin owns only the deep link hash and no keyboard shortcuts", () => {
+  for (const gone of ["shortcutFor", "stepThread", "isEditableTarget", "isChromeTarget"]) {
+    assert.equal(component.includes(gone), false, `the margin no longer uses ${gone}`);
+    assert.equal(navigation.includes(gone), false, `the navigation module no longer exports ${gone}`);
+  }
   assert.match(component, /addEventListener\("hashchange"/);
   assert.match(component, /replaceState\(/);
+  assert.equal(component.includes('addEventListener("keydown"'), false, "no thread shortcut listener survives");
   assert.equal(component.match(/event\.key === "Escape"/g), null);
   assert.equal(navigation.includes('"Escape"'), false, "Escape belongs to the shared dismiss stack, not the margin");
-  assert.equal(component.match(/addEventListener\("keydown"/g)?.length, 1);
 });
 
 test("the dock surfaces close through the shared dismiss stack at panel level", () => {
@@ -184,7 +194,7 @@ test("the dock surfaces close through the shared dismiss stack at panel level", 
 test("pills and the dock stay keyboard reachable with forty-four pixel targets", () => {
   assert.match(component, /<button\s+ref=\{pillRef\}\s+type="button"/);
   assert.match(component, /aria-expanded=\{active\}/);
-  assert.match(component, /shortcutFor\(/);
+  assert.match(component, /data-thread-id=\{thread\.id\}/);
   for (const surface of [card, composer]) assert.match(surface, /className="sr-only"[^>]*\n?\s*(?:htmlFor|children)/);
   assert.match(styles, /\.comment-thread-pill:focus-visible \{[^}]*outline: 2px solid/);
   const pillHeight = Number(/\.comment-thread-pill \{[^}]*height: (\d+)px/.exec(styles)?.[1] ?? "0");

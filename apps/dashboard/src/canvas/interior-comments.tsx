@@ -310,11 +310,13 @@ export function InteriorCommentLayer({
           <CommentThreadCard
             key={open.id}
             thread={{ ...open, stale: changed.has(open.id), staleLabel: INTERIOR_COMMENT_CHANGED }}
-            index={openIndex}
-            total={threads.length}
             canComment={canComment}
-            onPrevious={() => step(-1)}
-            onNext={() => step(1)}
+            navigation={{
+              index: openIndex,
+              total: threads.length,
+              onPrevious: () => step(-1),
+              onNext: () => step(1),
+            }}
             onClose={() => setOpenId(null)}
             onResolve={(thread, resolved) => void resolveThread(thread.id, resolved)}
             onReply={(thread, text) => void sendReply(thread.id, text)}
