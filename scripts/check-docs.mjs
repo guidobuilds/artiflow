@@ -6,14 +6,7 @@ import { fileURLToPath } from "node:url";
 const SCRIPT_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const KINDS_FILE = "packages/domain/src/kinds.ts";
 const TOOLS_FILE = "packages/mcp-server/src/server.ts";
-const DOC_ROOTS = [
-  "README.md",
-  "docs",
-  "skills",
-  "apps/web/src/content/docs",
-  "packages/plugin-core/skills",
-  "plugins/opencode",
-];
+const DOC_ROOTS = ["README.md", "docs", "skills", "apps/web/src/content/docs", "plugins/opencode"];
 
 const NUMBER_WORDS = {
   one: 1,

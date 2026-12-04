@@ -5,11 +5,12 @@ description: What Artiflow is and what it can and cannot do as a platform. Load 
 
 # Using Artiflow — the platform and its capabilities
 
-Artiflow is an MCP-first platform for self-contained artifacts — **Pages** (interactive HTML),
-**documents** (markdown), **Designs** (canvases) and **decks**: **agents write content through
-authenticated MCP tools**, and owners manage access — sharing, public links, deletion — from a
-browser dashboard. Content enters the platform through one door only (the MCP tools); everything else
-the platform does is reading, sharing, linking, editing and deleting.
+<!-- harness:mcp-only -->Artiflow is an MCP-first platform: **agents write content through authenticated
+
+MCP tools**, and owners manage access — sharing, public links, deletion — from a browser dashboard.<!-- /harness -->
+Artiflow holds self-contained artifacts — **Pages** (interactive HTML), **documents** (markdown),
+**Designs** (canvases) and **decks** — and everything it does beyond writing is reading, sharing,
+linking, editing and deleting.
 
 This skill maps what the platform offers. For how to do the work, load `creating-artifacts`; for what
 the tools accept and refuse, call `howto` (topics `artifacts`, `documents`, `scenes`,
@@ -17,15 +18,16 @@ the tools accept and refuse, call `howto` (topics `artifacts`, `documents`, `sce
 
 ## The capabilities
 
-**Create — MCP tools only.** Agents write through the `artifact_*`, `document_*` and `scene_*` tools
-the server registers, and nothing else writes artifact bytes: there is no upload form and no dashboard
-route that accepts them. The byte pipeline for a whole file is `artifact_start_upload`,
-`artifact_put_chunk` and `artifact_commit`, while `artifact_write` covers text the agent already
-holds; `artifact_get` reads revisions, `artifact_get_markdown` and `artifact_edit_lines` read and
-patch a markdown document by line, and the document tools read, edit, propose, publish and export it
-by block. Designs are read with `scene_outline` and `scene_read` and edited with `scene_apply`; a
-raster image is a separate `asset_upload`; comments are read and written with the comment tools.
-Which tool takes what, and what it refuses, is in the `howto` topics.
+**Create — tools only.** Agents write through the tools the server registers, and nothing else writes
+artifact bytes: there is no upload form and no dashboard route that accepts them. `artifact_write`
+covers text the agent already holds<!-- harness:mcp-only -->, and the byte pipeline for a whole file is
+`artifact_start_upload`, `artifact_put_chunk` and `artifact_commit`<!-- /harness -->; `artifact_get`
+reads revisions, `artifact_get_markdown` and `artifact_edit_lines` read and patch a markdown document
+by line, and the <!-- harness:mcp-only -->`document_*` <!-- /harness -->tools read, edit, propose,
+publish and export it by block. Designs are read with the scene outline and scene read tools and edited
+with the scene apply tool<!-- harness:mcp-only -->; a raster image is a separate `asset_upload`<!-- /harness -->;
+comments are read and written with the comment tools. Which tool takes what, and what it refuses, is in
+the `howto` topics.
 
 **Rename — never re-upload.** A title changes in one call without a new revision, so renaming never
 rewrites the bytes the person already saw.
@@ -62,22 +64,22 @@ most 200 links are listed per artifact.
 artifact stops resolving at once for the owner, recipients and public links, and unreferenced blobs
 are removed best-effort afterwards. A repeat delete returns `404`.
 
-**Auth — OAuth 2.1 with PKCE and browser consent.** Generic MCP clients self-register and
-authenticate through the standard "add server → Authenticate" flow; sign-in and consent in the
-browser are always required. Scopes: `artifacts:write` (the mutating tools), `artifacts:read` (the
-read tools) and `offline_access` (refresh tokens). Access tokens are 900-second JWTs sent as
-`Authorization: Bearer` on every `/mcp` request; a dashboard cookie alone is never accepted at the
-MCP endpoint. Refresh tokens rotate strictly, and replaying a refresh token revokes the whole token
-family.
+**Auth — OAuth 2.1 with PKCE and browser consent.** Sign-in and consent in the browser are always
+required.<!-- harness:mcp-only --> Generic MCP clients self-register and authenticate through the
+standard "add server → Authenticate" flow.<!-- /harness --> Scopes: `artifacts:write` (the mutating
+tools), `artifacts:read` (the read tools) and `offline_access` (refresh tokens). Access tokens are
+900-second JWTs sent as `Authorization: Bearer` on every request<!-- harness:mcp-only -->; a dashboard
+cookie alone is never accepted at the `/mcp` endpoint<!-- /harness -->. Refresh tokens rotate
+strictly, and replaying a refresh token revokes the whole token family.
 
 ## What the platform deliberately does not do
 
 An agent asked for any of these should say so and point to the dashboard or a different tool — not
 attempt a call:
 
-- **No list or search tool over MCP.** The MCP surface cannot enumerate artifacts; only the dashboard
-  library can. Agents must remember the ids from their own write replies.
-- **No MCP share, link or delete.** Sharing, links and deletion are dashboard-only; no tool exists.
+- **No list or search tool.** The tools cannot enumerate artifacts; only the dashboard library can.
+  Agents must remember the ids from their own write replies.
+- **No share, link or delete tool.** Sharing, links and deletion are dashboard-only; no tool exists.
 - **No cross-owner access.** Every tool is scoped to the authenticated owner; a foreign id is
   indistinguishable from a missing one.
 - **No partial or multi-file uploads.** An artifact is one document of one kind. There is no
@@ -104,7 +106,7 @@ attempt a call:
 
 ## How to behave
 
-- **Pick the door by intent.** Creating or updating content → the MCP tools (`creating-artifacts`).
+- **Pick the door by intent.** Creating or updating content → the tools (`creating-artifacts`).
   Sharing, links, deletion, browsing the library → tell the user it happens in the dashboard at
   `/library`.
 - **Respect the grant roles.** A shared-with-me artifact can be viewed by a reader, edited (markdown)

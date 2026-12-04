@@ -1,13 +1,15 @@
 ---
 name: creating-artifacts
 description: The working flow for Artiflow artifacts. Load before writing artifact content or calling an artifact_* MCP tool — it says when to open a Page, a Design (canvas or deck) or a markdown document, the numbered steps for each kind, which howto topic to read before the first write, and what to tell the person. The tool contract lives in the server's howto topics, not here.
+opencode:
+  description: The working flow for Artiflow artifacts. Load before writing artifact content or calling an artiflow_* tool — it says when to open a Page, a Design (canvas or deck) or a markdown document, the numbered steps for each kind, which howto topic to read before the first write, and what to tell the person. The tool contract lives in the server's howto topics, not here.
 ---
 
 # Creating Artiflow artifacts
 
 Two things are separate. The **flow** is how a request becomes a good artifact; the **contract** is
 what the tools accept, enforce and refuse. This skill is the flow. The contract is served by the
-`howto` MCP tool next to every tool description, so call `howto` with the topic a description names
+`howto` tool next to every tool description, so call `howto` with the topic a description names
 before the first write of that kind instead of guessing a shape, a cap or a refusal code.
 
 ## Which kind to open
@@ -38,9 +40,9 @@ so the person can ask for it instead, and say which one you opened.
 2. Compose the whole page before you call anything: markup, styles, script and assets in one file,
    with the assets inlined and a background you set yourself. The viewer's sandbox is described in
    that topic; every reference that needs the network will simply be missing.
-3. Write it in one call with `artifact_write` when the text is in your context. Stage it with
+3. Write it in one call with `artifact_write` when the text is in your context.<!-- harness:mcp-only --> Stage it with
    `artifact_start_upload`, `artifact_put_chunk` and `artifact_commit` only when it is a file on
-   disk, larger than one write, or binary.
+   disk, larger than one write, or binary.<!-- /harness -->
 4. Read it back once with `artifact_get` when the bytes matter, then report the link the write
    returned.
 5. To change a page later, run the same flow again with its `artifactId` and its current revision id,
