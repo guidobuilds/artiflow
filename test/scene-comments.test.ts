@@ -944,7 +944,13 @@ test("the agent surface keeps a comment on the tab whose draft it quotes", async
     assert.equal(refused.isError, true, `${label} with a tab on a canvas is a refusal`);
     assert.deepEqual(
       payloadOf(refused),
-      { error: "unknown_tab", message: "document_has_no_tabs", artifactId: CANVAS_ID, kind: "canvas" },
+      {
+        error: "unknown_tab",
+        message: "document_has_no_tabs",
+        artifactId: CANVAS_ID,
+        kind: "canvas",
+        guide: "refusal.unknown_tab",
+      },
       `${label} names the reason`,
     );
   }

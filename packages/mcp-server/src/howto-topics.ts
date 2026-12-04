@@ -11,6 +11,7 @@ import {
   MAX_SCENE_READ_NODES,
   REPLY_CONVENTIONS,
 } from "./constants.ts";
+import { REFUSAL_TOPIC_ENTRY } from "./refusal-guides.ts";
 
 export type HowtoTopic = { id: string; summary: string; body: string };
 
@@ -128,6 +129,11 @@ export const HOWTO_TOPICS: readonly HowtoTopic[] = [
     summary: "How every tool reply and refusal is shaped",
     body: replies,
   },
+];
+
+export const HOWTO_LISTING = [
+  ...HOWTO_TOPICS.map((entry) => ({ id: entry.id, summary: entry.summary })),
+  REFUSAL_TOPIC_ENTRY,
 ];
 
 export const HOWTO_INSTRUCTIONS = `Artiflow stores artifacts for the person you are working with. An artifact is a Page (self-contained HTML), a Design (a canvas scene of frames and nodes, or a deck) or a markdown document. Every tool description is a short contract of what the tool does, its key parameters, what it returns and the rules it depends on, and the howto tool holds those rules. Call howto with the topic a tool's description names before the first write of that kind.`;
