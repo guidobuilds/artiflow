@@ -36,7 +36,6 @@ test("every editor chrome, selection and comment action uses the shared noninter
   ].map((match) => [match[1], match[2]]);
   assert.deepEqual(actions, [
     ["history", '"Version history"'],
-    ["chat", '"Comments"'],
     ["plus", '"Add row"'],
     ["plus", '"Add column"'],
     ["trash", '"Delete row"'],
@@ -58,6 +57,9 @@ test("every editor chrome, selection and comment action uses the shared noninter
     1,
     "only the text-valued block type trigger bypasses IconAction",
   );
+  const control = read("../apps/dashboard/src/components/comments/comment-topbar-control.tsx");
+  assert.match(control, /<Icon name="chat" className="size-4" \/>/, "the topbar toggle keeps the chat glyph");
+  assert.match(control, /<Tooltip|title=\{visible \? "Hide comments" : "Show comments"\}/);
   const menu = read("../apps/dashboard/src/components/editor/selection-menu.tsx");
   assert.deepEqual(
     [...menu.matchAll(/<ToolbarButton\s+label="([^"]+)"/g)].map((match) => match[1]),

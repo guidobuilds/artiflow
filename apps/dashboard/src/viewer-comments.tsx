@@ -14,8 +14,14 @@ import {
   type ParentCommand,
 } from "@artiflow/domain/html-bridge";
 import { anchorOffsets } from "@/comment-thread-layout.ts";
-import { browserCommentStorage, readCommentsVisible, writeCommentsVisible } from "@/comment-visibility.ts";
+import {
+  browserCommentStorage,
+  openThreadCount,
+  readCommentsVisible,
+  writeCommentsVisible,
+} from "@/comment-visibility.ts";
 import CommentMarginRail from "@/components/comments/comment-margin-rail.tsx";
+import { CommentTopbarControl } from "@/components/comments/comment-topbar-control.tsx";
 import { attemptMutation } from "@/viewer-mutations.ts";
 import {
   CONFLICT_MESSAGE,
@@ -313,6 +319,26 @@ export function mountViewerComments(): void {
           render();
         }}
       >
+        <div className="comment-thread-bar comment-thread-viewer-bar">
+          <CommentTopbarControl
+            openCount={openThreadCount(config.threads)}
+            visible={state.visible}
+            onVisibleChange={(next) => {
+              state.visible = next;
+              if (!next) state.activeId = null;
+              writeCommentsVisible(storage, next);
+              repaintMarks();
+              render();
+            }}
+            showResolved={state.showResolved}
+            onShowResolvedChange={(next) => {
+              state.showResolved = next;
+              repaintMarks();
+              measure();
+            }}
+            controls="document-comments"
+          />
+        </div>
         <CommentThreadMargin
           threads={threadsWithStaleMarks()}
           anchors={state.geometry}
@@ -357,11 +383,6 @@ export function mountViewerComments(): void {
           }}
           republished={state.republished}
           showResolved={state.showResolved}
-          onShowResolvedChange={(next) => {
-            state.showResolved = next;
-            repaintMarks();
-            measure();
-          }}
         />
       </CommentMarginRail>,
     );
@@ -530,10 +551,23 @@ export function mountViewerCommentsInFrame(): void {
         toggleHost={toggleHost}
         republished={state.republished}
         showResolved={state.showResolved}
-        onShowResolvedChange={(next) => {
-          state.showResolved = next;
-          render();
-        }}
+        topControls={
+          <CommentTopbarControl
+            openCount={openThreadCount(config.threads)}
+            visible={state.visible}
+            onVisibleChange={(next) => {
+              state.visible = next;
+              if (!next) state.activeId = null;
+              render();
+            }}
+            showResolved={state.showResolved}
+            onShowResolvedChange={(next) => {
+              state.showResolved = next;
+              render();
+            }}
+            controls="document-comments"
+          />
+        }
         draft={
           state.draft === null
             ? null

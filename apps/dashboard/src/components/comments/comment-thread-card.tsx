@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { UserAvatar } from "@/components/ui/avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -24,14 +24,19 @@ function Author({ author }: { author: CommentAuthor }) {
   );
 }
 
-export type CommentThreadCardProps = {
-  thread: CommentThread;
+export type CommentThreadNavigation = {
   index: number;
   total: number;
+  onPrevious: () => void;
+  onNext: () => void;
+};
+
+export type CommentThreadCardProps = {
+  thread: CommentThread;
   canComment: boolean;
   sheet?: boolean;
-  onPrevious?: () => void;
-  onNext?: () => void;
+  navigation?: CommentThreadNavigation;
+  onMeasure?: (height: number) => void;
   onClose: () => void;
   onResolve?: (thread: CommentThread, resolved: boolean) => void;
   onReply?: (thread: CommentThread, body: string) => void;
@@ -41,12 +46,10 @@ export type CommentThreadCardProps = {
 
 export function CommentThreadCard({
   thread,
-  index,
-  total,
   canComment,
   sheet = false,
-  onPrevious,
-  onNext,
+  navigation,
+  onMeasure,
   onClose,
   onResolve,
   onReply,
@@ -58,28 +61,77 @@ export function CommentThreadCard({
   const stale = thread.stale === true;
   const resolved = thread.resolvedAt !== null;
   useDismissLayer(true, onClose, DISMISS_LEVEL.panel);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const report = useRef(onMeasure);
+  report.current = onMeasure;
+  useEffect(() => {
+    const element = rootRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const publish = (height: number) => report.current?.(height);
+    publish(element.offsetHeight);
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      publish(entry?.borderBoxSize?.[0]?.blockSize ?? element.offsetHeight);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const resolveAction =
+    canComment && onResolve ? (
+      <Button type="button" size="sm" onClick={() => onResolve(thread, nextResolvedState(thread))}>
+        {nextResolvedState(thread) ? "Resolve" : "Reopen"}
+      </Button>
+    ) : null;
+  const deleteAction =
+    canComment && thread.canDelete && onDelete ? (
+      <Button type="button" size="sm" variant="danger-ghost" onClick={() => onDelete(thread)}>
+        Delete
+      </Button>
+    ) : null;
+  const actions =
+    resolveAction === null && deleteAction === null ? null : (
+      <div className="comment-thread-actions">
+        {resolveAction}
+        {deleteAction}
+      </div>
+    );
   return (
     <div
+      ref={rootRef}
       className={[sheet ? "comment-thread-dock comment-thread-dock-sheet" : "comment-thread-dock", className ?? ""]
         .filter(Boolean)
         .join(" ")}
       role="region"
-      aria-label={`Thread ${index + 1} of ${total}`}
+      aria-label={navigation ? `Thread ${navigation.index + 1} of ${navigation.total}` : "Comment thread"}
     >
       <header className="comment-thread-dock-head">
         <h3 className="comment-thread-dock-title">
-          Thread {index + 1} of {total}
+          {navigation ? `Thread ${navigation.index + 1} of ${navigation.total}` : "Comment thread"}
         </h3>
         <span className="flex items-center gap-1">
-          <IconAction icon="left" label="Previous thread" disabled={index === 0} onClick={() => onPrevious?.()} />
-          <IconAction icon="right" label="Next thread" disabled={index === total - 1} onClick={() => onNext?.()} />
+          {navigation ? (
+            <>
+              <IconAction
+                icon="left"
+                label="Previous thread"
+                disabled={navigation.index === 0}
+                onClick={() => navigation.onPrevious()}
+              />
+              <IconAction
+                icon="right"
+                label="Next thread"
+                disabled={navigation.index === navigation.total - 1}
+                onClick={() => navigation.onNext()}
+              />
+            </>
+          ) : null}
           <IconAction icon="x" label="Close thread" onClick={onClose} />
         </span>
       </header>
       <div key={`${thread.id}-body`} className="comment-thread-dock-body">
         <div className="comment-thread-dock-meta">
           <Author author={thread.author} />
-          <time dateTime={thread.createdAt} className="text-[11px] text-fg-subtle">
+          <time dateTime={thread.createdAt} className="comment-thread-when">
             {when(thread.createdAt)}
           </time>
         </div>
@@ -117,32 +169,27 @@ export function CommentThreadCard({
             <label className="sr-only" htmlFor={`${replyId}-reply`}>
               Reply to {authorName(thread.author)}
             </label>
-            <input
+            <textarea
               id={`${replyId}-reply`}
               data-reply-input=""
+              rows={2}
               value={reply}
               data-comment-input={reply.trim() === "" ? "empty" : "typed"}
               onChange={(event) => setReply(event.target.value)}
               placeholder="Reply…"
               className="comment-thread-input"
             />
-            <Button type="submit" size="sm" disabled={!reply.trim()}>
-              Reply
-            </Button>
+            <div className="comment-thread-actions">
+              <Button type="submit" size="sm" disabled={!reply.trim()}>
+                Reply
+              </Button>
+              {resolveAction}
+              {deleteAction}
+            </div>
           </form>
-        ) : null}
-        <div className="comment-thread-actions">
-          {canComment && onResolve ? (
-            <Button size="sm" onClick={() => onResolve(thread, nextResolvedState(thread))}>
-              {nextResolvedState(thread) ? "Resolve" : "Reopen"}
-            </Button>
-          ) : null}
-          {canComment && thread.canDelete && onDelete ? (
-            <Button size="sm" variant="danger-ghost" onClick={() => onDelete(thread)}>
-              Delete
-            </Button>
-          ) : null}
-        </div>
+        ) : (
+          actions
+        )}
       </footer>
     </div>
   );

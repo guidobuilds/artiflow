@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  anchorIsStale,
   mapRenderedSelection,
   type CommentAnchor,
   renderedQuote,
@@ -17,8 +16,8 @@ import {
   resolveComment,
   type CommentEntry,
   type CommentThread,
-  textRangeAnchorOf,
 } from "@/comments-api.ts";
+import { commentThreadIsStale, type CommentBlockSpan } from "@/comment-anchor-ranges.ts";
 import { commentErrorMessage } from "./comment-errors.ts";
 import type { CommentDraft, CommentThread as MarginThread, ThreadReply } from "./comment-types.ts";
 import CommentThreadMargin from "./comment-thread-margin.tsx";
@@ -36,7 +35,7 @@ export type MarkdownCommentsProps = {
   visible: boolean;
   onVisibleChange: (visible: boolean) => void;
   showResolved: boolean;
-  onShowResolvedChange: (show: boolean) => void;
+  blocks?: readonly CommentBlockSpan[];
   anchorTops: Record<string, number>;
   activeId: string | null;
   onActivate: (id: string | null) => void;
@@ -64,7 +63,12 @@ const toReply = (entry: CommentEntry): ThreadReply => ({
   canDelete: entry.canDelete,
 });
 
-const toMarginThread = (thread: CommentThread, source: string, staleLabel: string): MarginThread => ({
+const toMarginThread = (
+  thread: CommentThread,
+  source: string,
+  blocks: readonly CommentBlockSpan[],
+  staleLabel: string,
+): MarginThread => ({
   id: thread.id,
   author: threadAuthor(thread),
   quotedText: thread.quotedText,
@@ -73,10 +77,7 @@ const toMarginThread = (thread: CommentThread, source: string, staleLabel: strin
   resolvedAt: thread.resolvedAt,
   canDelete: thread.canDelete,
   replies: thread.replies.map(toReply),
-  stale:
-    textRangeAnchorOf(thread.anchor) === null
-      ? false
-      : anchorIsStale(source, textRangeAnchorOf(thread.anchor)!, thread.quotedText),
+  stale: commentThreadIsStale(source, blocks, thread.anchor, thread.quotedText),
   staleLabel,
 });
 
@@ -90,7 +91,7 @@ export default function MarkdownComments({
   visible,
   onVisibleChange,
   showResolved,
-  onShowResolvedChange,
+  blocks = [],
   anchorTops,
   activeId,
   onActivate,
@@ -164,7 +165,7 @@ export default function MarkdownComments({
     }
     setBusy(false);
   };
-  const threads = list.comments.map((thread) => toMarginThread(thread, source, "Text changed"));
+  const threads = list.comments.map((thread) => toMarginThread(thread, source, blocks, "Text changed"));
   const blockedReason = draftBlockedReason(draft);
   const draftModel: CommentDraft | null =
     draft === null
@@ -235,7 +236,6 @@ export default function MarkdownComments({
       visible={visible}
       onVisibleChange={onVisibleChange}
       showResolved={showResolved}
-      onShowResolvedChange={onShowResolvedChange}
       heights={{}}
     />
   );
