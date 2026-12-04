@@ -67,7 +67,8 @@ import {
 import { commentAnchorSchema } from "@artiflow/contracts/comments";
 import { sceneArtboardIdentitiesOf } from "@artiflow/domain/scene-artboard";
 import { MCP_SERVER_INFO, type McpClaims } from "./claims.ts";
-import { HOWTO_INSTRUCTIONS, HOWTO_TOPICS } from "./howto-topics.ts";
+import { HOWTO_INSTRUCTIONS, HOWTO_LISTING, HOWTO_TOPICS } from "./howto-topics.ts";
+import { refusalTopicOf } from "./refusal-guides.ts";
 
 export { ARTIFACT_VIEWER_RESOURCE_URI } from "@artiflow/mcp-server/constants";
 import {
@@ -243,20 +244,21 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read the Artiflow rules",
         annotations: { readOnlyHint: true },
-        description: `List the Artiflow rule topics, or answer one topic's rules: pass topic for the topic a tool's description names. Without topic it returns { topics: [{ id, summary }] }; with a known topic { id, body }; an unknown topic refuses with unknown_topic and the valid ids. Requires ${readScope}.`,
+        description: `List the Artiflow rule topics, or answer one topic's rules: pass topic for the topic a tool's description names, or refusal.<code> with the code a refusal named. Without topic it returns { topics: [{ id, summary }] }; with a known topic { id, body }; an unknown topic refuses with unknown_topic and the valid ids. Requires ${readScope}.`,
         inputSchema: { topic: z.string().min(1).max(64).optional() },
       },
       async ({ topic }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        if (topic === undefined)
-          return reply({ topics: HOWTO_TOPICS.map((entry) => ({ id: entry.id, summary: entry.summary })) });
+        if (topic === undefined) return reply({ topics: HOWTO_LISTING });
         const found = HOWTO_TOPICS.find((entry) => entry.id === topic);
-        if (!found)
-          return refusal("unknown_topic", "unknown_topic: " + topic, {
-            topics: HOWTO_TOPICS.map((entry) => entry.id),
-          });
-        return reply({ id: found.id, body: found.body });
+        if (found !== undefined) return reply({ id: found.id, body: found.body });
+        const guide = refusalTopicOf(topic);
+        if (guide !== undefined) return reply(guide);
+        return refusal("unknown_topic", "unknown_topic: " + topic, {
+          topics: HOWTO_TOPICS.map((entry) => entry.id),
+          hint: "pass refusal.<code> with a code a refusal named, such as the guide a refusal carries",
+        });
       },
     );
 

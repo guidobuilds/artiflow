@@ -14,6 +14,7 @@
     "./server": "./src/server.ts",
     "./constants": "./src/constants.ts",
     "./recovery": "./src/recovery.ts",
+    "./refusal-guides": "./src/refusal-guides.ts",
     "./link-resolution": "./src/link-resolution.ts",
     "./comment-tools": "./src/comment-tools.ts",
     "./howto-topics": "./src/howto-topics.ts"
