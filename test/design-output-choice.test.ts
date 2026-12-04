@@ -135,7 +135,7 @@ test("a write that lost a concurrent commit refuses and names the read that reco
   assert.deepEqual(refusal.recovery, {
     tool: "artifact_get",
     arguments: { artifactId },
-    then: "Use the current revisionId as expectedRevisionId after merging your change into what you read.",
+    nextStep: "Use the current revisionId as expectedRevisionId after merging your change into what you read.",
     resend: false,
   });
   const fresh = await callTool("artifact_write", { text: "<p>v2</p>", title: "Living report" });

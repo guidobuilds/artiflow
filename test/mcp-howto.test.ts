@@ -7,6 +7,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
+import { REPLY_CONVENTIONS } from "@artiflow/mcp-server/constants";
 import { HOWTO_TOPICS } from "@artiflow/mcp-server/howto-topics";
 
 const MAX_DESCRIPTION_CHARS = 700;
@@ -59,10 +60,7 @@ test("every tool description stays a short contract and names the rules topic it
     if (tool.name === "howto") continue;
     const named = tool.description.match(/Rules: howto topic "([a-z-]+)"\.$/);
     assert.ok(named, `${tool.name} points at the rules topic it depends on`);
-    assert.ok(
-      TOPIC_IDS.includes(String(named[1])),
-      `${tool.name} names a topic that exists, got "${named[1]}"`,
-    );
+    assert.ok(TOPIC_IDS.includes(String(named[1])), `${tool.name} names a topic that exists, got "${named[1]}"`);
   }
 });
 
@@ -111,4 +109,12 @@ test("the server instructions tell a client where the rules live, short enough t
   for (const kind of ["Page", "Design", "markdown document"]) {
     assert.ok(text.includes(kind), `the instructions name the ${kind} output`);
   }
+});
+
+test("the replies topic carries the reply conventions every tool follows", () => {
+  const replies = HOWTO_TOPICS.find((topic) => topic.id === "replies");
+  assert.ok(replies, "the replies topic exists");
+  assert.equal(replies.body, REPLY_CONVENTIONS, "the topic is the single source of the reply conventions");
+  for (const field of ["provenance", "recovery", "nextStep", "versionState"])
+    assert.match(replies.body, new RegExp(field), `the replies topic explains ${field}`);
 });

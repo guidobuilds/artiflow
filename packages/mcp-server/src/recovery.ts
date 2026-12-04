@@ -1,10 +1,10 @@
 import type { Recovery } from "./constants.ts";
 
-const SEQUENCE_RECOVERY_THEN =
+const SEQUENCE_RECOVERY_STEP =
   "Re-read, rebuild the batch against what you read, and apply it with baseSeq set to the currentSeq of this refusal.";
-const REPLAY_RECOVERY_THEN = "Send the corrected batch with a new idempotencyKey and baseSeq set to currentSeq.";
-const ARTBOARD_RECOVERY_THEN = "Use the htmlSha256 it reports as htmlDigest and rebuild the element operations.";
-const REVISION_RECOVERY_THEN =
+const REPLAY_RECOVERY_STEP = "Send the corrected batch with a new idempotencyKey and baseSeq set to currentSeq.";
+const ARTBOARD_RECOVERY_STEP = "Use the htmlSha256 it reports as htmlDigest and rebuild the element operations.";
+const REVISION_RECOVERY_STEP =
   "Use the current revisionId as expectedRevisionId after merging your change into what you read.";
 
 const SEQUENCE_REFUSALS = new Set(["concurrent_edit", "sequence_required", "base_sequence_is_stale", "sequence_taken"]);
@@ -21,12 +21,14 @@ export type RecoveryRequest = {
 };
 
 const tabbed = (request: RecoveryRequest): Record<string, unknown> =>
-  request.tabId === undefined ? { artifactId: request.artifactId } : { artifactId: request.artifactId, tabId: request.tabId };
+  request.tabId === undefined
+    ? { artifactId: request.artifactId }
+    : { artifactId: request.artifactId, tabId: request.tabId };
 
-const recovery = (tool: string, args: Record<string, unknown>, then: string): Recovery => ({
+const recovery = (tool: string, args: Record<string, unknown>, nextStep: string): Recovery => ({
   tool,
   arguments: args,
-  then,
+  nextStep,
   resend: false,
 });
 
@@ -38,29 +40,26 @@ export const recoveryFor = (
   const is = (name: string): boolean => refusal.error === name || refusal.message === name;
   const named = (set: Set<string>): boolean =>
     set.has(refusal.error) || (refusal.message !== undefined && set.has(refusal.message));
-  if (named(REPLAY_REFUSALS)) return recovery(tool, {}, REPLAY_RECOVERY_THEN);
+  if (named(REPLAY_REFUSALS)) return recovery(tool, {}, REPLAY_RECOVERY_STEP);
   if (tool === "scene_apply") {
     if (named(SEQUENCE_REFUSALS))
-      return recovery("scene_outline", { artifactId: request.artifactId }, SEQUENCE_RECOVERY_THEN);
+      return recovery("scene_outline", { artifactId: request.artifactId }, SEQUENCE_RECOVERY_STEP);
     if (is("stale_artboard"))
       return recovery(
         "scene_read",
         request.frameId === undefined
           ? { artifactId: request.artifactId }
           : { artifactId: request.artifactId, frameId: request.frameId },
-        ARTBOARD_RECOVERY_THEN,
+        ARTBOARD_RECOVERY_STEP,
       );
     return undefined;
   }
   if (tool === "document_apply") {
-    if (named(SEQUENCE_REFUSALS))
-      return recovery("document_outline", tabbed(request), SEQUENCE_RECOVERY_THEN);
+    if (named(SEQUENCE_REFUSALS)) return recovery("document_outline", tabbed(request), SEQUENCE_RECOVERY_STEP);
     if (is("stale_block"))
       return recovery(
         "document_read",
-        request.blockId === undefined
-          ? tabbed(request)
-          : { ...tabbed(request), blockIds: [request.blockId] },
+        request.blockId === undefined ? tabbed(request) : { ...tabbed(request), blockIds: [request.blockId] },
         "Read the current text of that block and rebuild the operation against the hash and rev it reports.",
       );
     if (is("unknown_block"))
@@ -75,6 +74,6 @@ export const recoveryFor = (
     return undefined;
   }
   if (ARTIFACT_CAS_TOOLS.has(tool) && ARTIFACT_CAS_REFUSALS.has(refusal.error) && request.artifactId !== "")
-    return recovery("artifact_get", { artifactId: request.artifactId }, REVISION_RECOVERY_THEN);
+    return recovery("artifact_get", { artifactId: request.artifactId }, REVISION_RECOVERY_STEP);
   return undefined;
 };

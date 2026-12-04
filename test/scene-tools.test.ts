@@ -955,7 +955,8 @@ test("a stale baseSeq refuses with the current sequence and changes nothing", as
   assert.deepEqual(stale.recovery, {
     tool: "scene_outline",
     arguments: { artifactId: ARTIFACT },
-    then: "Re-read, rebuild the batch against what you read, and apply it with baseSeq set to the currentSeq of this refusal.",
+    nextStep:
+      "Re-read, rebuild the batch against what you read, and apply it with baseSeq set to the currentSeq of this refusal.",
     resend: false,
   });
   assert.equal(workspace.operations.length, 1, "a refused batch appends no row");
@@ -1150,7 +1151,7 @@ test("an artboard digest that moved refuses and names the read that recovers it"
   assert.deepEqual(failure.recovery, {
     tool: "scene_read",
     arguments: { artifactId: ARTIFACT, frameId: "board-a" },
-    then: "Use the htmlSha256 it reports as htmlDigest and rebuild the element operations.",
+    nextStep: "Use the htmlSha256 it reports as htmlDigest and rebuild the element operations.",
     resend: false,
   });
   const unread = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "board-a" }));

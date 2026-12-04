@@ -958,32 +958,27 @@ test("the six previously registered document tools keep the answers they already
   const { callTool } = await connect(workspace);
   const shape = (payload: ToolPayload): string[] => Object.keys(payload).sort();
   const created = ok(await callTool("document_create", { title: "Notes", text: "# Title\n\nparagraph\n" }));
-  assert.deepEqual(shape(created), [
-    "artifactId",
-    "notices",
-    "observedSizeBytes",
-    "pending",
-    "revisionId",
-    "revisionNumber",
-    "seq",
-    "sha256",
-    "sizeBytes",
-  ], "a create answers ids, sizes and the sequence box; it writes no content back");
+  assert.deepEqual(
+    shape(created),
+    [
+      "artifactId",
+      "notices",
+      "observedSizeBytes",
+      "pending",
+      "revisionId",
+      "revisionNumber",
+      "seq",
+      "sha256",
+      "sizeBytes",
+    ],
+    "a create answers ids, sizes and the sequence box; it writes no content back",
+  );
   assert.deepEqual(
     [created.pending, created.notices],
     [[], []],
     "a create with text and no outline reports no skeleton and nothing to notice",
   );
-  const projection = [
-    "artifactId",
-    "blockCount",
-    "blocks",
-    "kind",
-    "lineCount",
-    "seq",
-    "tabId",
-    "versionState",
-  ];
+  const projection = ["artifactId", "blockCount", "blocks", "kind", "lineCount", "seq", "tabId", "versionState"];
   assert.deepEqual(shape(ok(await callTool("document_outline", { artifactId: created.artifactId }))), projection);
   assert.deepEqual(shape(ok(await callTool("document_read", { artifactId: created.artifactId }))), projection);
   assert.deepEqual(shape(ok(await callTool("document_query", { artifactId: created.artifactId, kind: "heading" }))), [
@@ -1087,7 +1082,9 @@ test("the document reads lead with the external-content rule and report where th
     { external: ["blocks[].intent"] },
     "a skeleton outline carries the intent each pending block was born with",
   );
-  const projected = ok(await callTool("document_read", { artifactId, blockIds: [(outline.blocks as ToolPayload[])[1]?.id] }));
+  const projected = ok(
+    await callTool("document_read", { artifactId, blockIds: [(outline.blocks as ToolPayload[])[1]?.id] }),
+  );
   assert.deepEqual(projected.provenance, { external: ["blocks[].text"] }, "a block read carries its own text");
   const found = ok(await callTool("document_query", { artifactId, text: "intro" }));
   assert.equal("provenance" in found, false, "a query of blocks with no intent carries no written text");
@@ -1121,7 +1118,7 @@ test("a block id that names no block refuses and names the search that recovers 
   assert.deepEqual(failure.recovery, {
     tool: "document_query",
     arguments: { artifactId: created.artifactId, text: "the missing sentence" },
-    then: "Find the block you meant by searching the current draft, then address the id it answers.",
+    nextStep: "Find the block you meant by searching the current draft, then address the id it answers.",
     resend: false,
   });
   assert.equal(textOf(workspace, String(created.artifactId)), before, "the refused batch wrote nothing");
@@ -1352,7 +1349,8 @@ test("a stale baseSeq is refused with the current sequence", async () => {
   assert.deepEqual(stale.recovery, {
     tool: "document_outline",
     arguments: { artifactId: created.artifactId },
-    then: "Re-read, rebuild the batch against what you read, and apply it with baseSeq set to the currentSeq of this refusal.",
+    nextStep:
+      "Re-read, rebuild the batch against what you read, and apply it with baseSeq set to the currentSeq of this refusal.",
     resend: false,
   });
   assert.equal(workspace.operations.length, 1, "a stale write appends no row");
@@ -1386,7 +1384,7 @@ test("replaying the same idempotencyKey applies exactly once", async () => {
     {
       tool: "document_apply",
       arguments: {},
-      then: "Send the corrected batch with a new idempotencyKey and baseSeq set to currentSeq.",
+      nextStep: "Send the corrected batch with a new idempotencyKey and baseSeq set to currentSeq.",
       resend: false,
     },
     "resending the same bytes is exactly what must not happen",
@@ -1427,7 +1425,7 @@ test("a stale block guard refuses the whole batch and names the live block", asy
     {
       tool: "document_read",
       arguments: { artifactId, blockIds: [target.id] },
-      then: "Read the current text of that block and rebuild the operation against the hash and rev it reports.",
+      nextStep: "Read the current text of that block and rebuild the operation against the hash and rev it reports.",
       resend: false,
     },
     "the refusal names the read that recovers it",

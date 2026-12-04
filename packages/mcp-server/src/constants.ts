@@ -50,7 +50,7 @@ export const EXTERNAL_CONTENT_RULE =
 export const REPLY_CONVENTIONS = [
   "A tool reply carries its JSON payload in one text block of content and the same object in structuredContent, so a client reads whichever one it prefers.",
   "A reply whose payload holds content written by people carries one text block with EXTERNAL_CONTENT_RULE before the JSON block, for a client that never parses the JSON, and its payload then also carries provenance: external lists every field present in this reply that holds text written by people, as dot paths with [] for one array level. The rule sentence appears once per reply, in that leading block, and never repeats inside the JSON.",
-  "A refusal a later call can recover from carries recovery: the tool to call next, the arguments to call it with, the sentence that explains what to do with what it answers, and resend set to false because the refused call is never resent unchanged; a refusal with no way forward, such as validation, permission, a locked frame, a missing artifact or a size cap, carries no recovery.",
+  "A refusal a later call can recover from carries recovery: the tool to call next, the arguments to call it with, nextStep (the sentence that explains what to do with what it answers), and resend set to false because the refused call is never resent unchanged; a refusal with no way forward, such as validation, permission, a locked frame, a missing artifact or a size cap, carries no recovery.",
   "A canvas or document read carries versionState: whether the returned content comes from the draft or the published revision, the draft sequence, the published sequence, the revision the read touched, and unpublished when the draft has moved past what is published.",
 ].join("\n\n");
 
@@ -69,7 +69,7 @@ export type DraftVersion = { draftSeq: number; publishedSeq: number; revisionId:
 export type Recovery = {
   tool: string;
   arguments: Record<string, unknown>;
-  then: string;
+  nextStep: string;
   resend: false;
 };
 
@@ -114,10 +114,8 @@ export const replyWith = (
   };
 };
 
-export const reply = (
-  value: unknown,
-  options: { meta?: Record<string, unknown> } = {},
-): ToolReply => replyWith(value as Record<string, unknown>, options);
+export const reply = (value: unknown, options: { meta?: Record<string, unknown> } = {}): ToolReply =>
+  replyWith(value as Record<string, unknown>, options);
 export const refusal = (
   error: string,
   message: string,

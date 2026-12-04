@@ -9,6 +9,7 @@ import {
   MAX_OUTLINE_ITEMS,
   MAX_SCENE_READ_BYTES,
   MAX_SCENE_READ_NODES,
+  REPLY_CONVENTIONS,
 } from "./constants.ts";
 
 export type HowtoTopic = { id: string; summary: string; body: string };
@@ -87,7 +88,7 @@ A body is nonblank and the quote is bounded. Malformed anchors refuse with valid
 
 artifact_reply_comment answers a root with body only: replies carry no anchor and inherit their root's context, even if outdated, and replying to a reply refuses with nested_reply. artifact_resolve_comment sets resolvedAt on a markdown document's root comment and artifact_unresolve_comment clears it, and replies refuse with reply_is_not_root (status 400).`;
 
-const replies = `Reply conventions are documented here.`;
+const replies = REPLY_CONVENTIONS;
 
 export const HOWTO_TOPICS: readonly HowtoTopic[] = [
   {

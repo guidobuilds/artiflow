@@ -20,13 +20,21 @@ test("a refusal that names a sequence rejects the re-read of the same tool", () 
     assert.equal(scene?.tool, "scene_outline", `${error} re-reads the scene outline`);
     assert.deepEqual(scene?.arguments, { artifactId: "artifact-1" });
     assert.equal(scene?.resend, false, "the refused call is never resent unchanged");
-    assert.equal((scene?.then.length ?? 0) > 0, true, "the next step is explained");
+    assert.equal((scene?.nextStep.length ?? 0) > 0, true, "the next step is explained");
     const document = recoveryOf("document_apply", { error });
     assert.equal(document?.tool, "document_outline", `${error} re-reads the document outline`);
     assert.deepEqual(document?.arguments, { artifactId: "artifact-1" }, "the tab is named only when it was asked");
   }
-  const tabbed = recoveryOf("document_apply", { error: "concurrent_edit" }, { artifactId: "artifact-1", tabId: "tab-2" });
-  assert.deepEqual(tabbed?.arguments, { artifactId: "artifact-1", tabId: "tab-2" }, "a read of one tab recovers in that tab");
+  const tabbed = recoveryOf(
+    "document_apply",
+    { error: "concurrent_edit" },
+    { artifactId: "artifact-1", tabId: "tab-2" },
+  );
+  assert.deepEqual(
+    tabbed?.arguments,
+    { artifactId: "artifact-1", tabId: "tab-2" },
+    "a read of one tab recovers in that tab",
+  );
 });
 
 test("a sequence reason carried as the message of an invalid operation still recovers", () => {
@@ -43,9 +51,13 @@ test("a stale artboard recovers by reading the frame it named", () => {
   assert.equal(read?.tool, "scene_read");
   assert.deepEqual(read?.arguments, { artifactId: "artifact-1", frameId: "f1" });
   assert.equal(read?.resend, false);
-  assert.equal((read?.then ?? "").includes("htmlDigest"), true, "the next step says what to do with what it reads");
+  assert.equal((read?.nextStep ?? "").includes("htmlDigest"), true, "the next step says what to do with what it reads");
   const unnamed = recoveryOf("scene_apply", { error: "stale_artboard" });
-  assert.deepEqual(unnamed?.arguments, { artifactId: "artifact-1" }, "a batch that named no frame reads the whole scene");
+  assert.deepEqual(
+    unnamed?.arguments,
+    { artifactId: "artifact-1" },
+    "a batch that named no frame reads the whole scene",
+  );
 });
 
 test("a stale block recovers by reading that block, and an unknown one by searching for it", () => {
@@ -70,7 +82,7 @@ test("a mismatched replay recovers on the same tool with a new key and the curre
       assert.deepEqual(found, {
         tool,
         arguments: {},
-        then: "Send the corrected batch with a new idempotencyKey and baseSeq set to currentSeq.",
+        nextStep: "Send the corrected batch with a new idempotencyKey and baseSeq set to currentSeq.",
         resend: false,
       });
     }
@@ -93,7 +105,15 @@ test("a concurrent commit recovers by reading the artifact before writing again"
 });
 
 test("a refusal with no way forward carries no recovery", () => {
-  const dead = ["validation", "invalid_operation", "permission_denied", "not_found", "too_large", "wrong_kind", "frame_locked"];
+  const dead = [
+    "validation",
+    "invalid_operation",
+    "permission_denied",
+    "not_found",
+    "too_large",
+    "wrong_kind",
+    "frame_locked",
+  ];
   for (const error of dead)
     for (const tool of ["scene_apply", "document_apply", "artifact_write", "artifact_commit", "scene_read"])
       assert.equal(recoveryOf(tool, { error }), undefined, `${tool} on ${error} has no recovery`);
@@ -115,7 +135,12 @@ test("a refusal stays a text payload and only carries recovery when one exists",
   assert.equal("structuredContent" in plain, false, "a refusal is never validated against an output schema");
   const payload = jsonPayloadOf(plain);
   assert.deepEqual(payload, { error: "invalid_operation", message: "an_invalid_batch", opIndex: 2 });
-  const recovering = refusal("concurrent_edit", "a_stale_sequence", { currentSeq: 4 }, recoveryOf("document_apply", { error: "concurrent_edit" }));
+  const recovering = refusal(
+    "concurrent_edit",
+    "a_stale_sequence",
+    { currentSeq: 4 },
+    recoveryOf("document_apply", { error: "concurrent_edit" }),
+  );
   const recovered = jsonPayloadOf(recovering);
   assert.equal(recovering.isError, true);
   assert.equal("structuredContent" in recovering, false);
