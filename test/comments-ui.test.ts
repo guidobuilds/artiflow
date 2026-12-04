@@ -64,7 +64,11 @@ test("every editor chrome, selection and comment action uses the shared noninter
     "the selection bubble is the same Toolbar the canvas element bar renders",
   );
   assert.match(menu, /<Toolbar label="Selection actions"/, "the bubble keeps role=toolbar and its name");
-  assert.match(menu, /<ToolbarSeparator \/>/);
+  assert.match(
+    menu,
+    /\{canComment \? \(\s*<>\s*<ToolbarSeparator \/>\s*<CommentActionButton/,
+    "the separator only shows when Comment follows it",
+  );
   assert.match(menu, /<CommentActionButton showLabel onComment=\{onComment\} \/>/, "commenting shows its label");
   assert.match(
     sidebar,

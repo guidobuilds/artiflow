@@ -41,8 +41,12 @@ export function SelectionMenu({ editor, active, canComment, onComment }: Selecti
         pressed={active?.toggleCode === true}
         onClick={() => editor.chain().focus().toggleCode().run()}
       />
-      <ToolbarSeparator />
-      {canComment ? <CommentActionButton showLabel onComment={onComment} /> : null}
+      {canComment ? (
+        <>
+          <ToolbarSeparator />
+          <CommentActionButton showLabel onComment={onComment} />
+        </>
+      ) : null}
     </Toolbar>
   );
 }

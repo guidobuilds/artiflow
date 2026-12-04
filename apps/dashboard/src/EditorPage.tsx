@@ -907,12 +907,7 @@ function DocumentEditor({
         className={`editor-workspace ${historyOpen || suggestionsOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`}
       >
         <div className="editor-canvas" ref={canvasRef}>
-          <DocumentTabSwitcher
-            artifactId={initial.artifactId}
-            tabs={tabs}
-            activeTabId={tabId}
-            readOnly={readOnly}
-          />
+          <DocumentTabSwitcher artifactId={initial.artifactId} tabs={tabs} activeTabId={tabId} readOnly={readOnly} />
           {editor ? (
             <BubbleMenu
               editor={editor}
