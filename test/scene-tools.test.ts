@@ -33,6 +33,7 @@ import {
   type OperationRecord,
   type SnapshotRecord,
 } from "../apps/api/src/domain/documents/service.ts";
+import { RULE_BLOCK_TEXT, jsonPayloadOf, textBlocksOf } from "./mcp-reply.ts";
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");
 const OWNER = "user-1";
@@ -403,8 +404,7 @@ const connect = async (
   };
 };
 
-const payloadOf = (result: ToolResult): ToolPayload =>
-  JSON.parse(((result.content ?? []) as { text?: string }[])[0]?.text ?? "{}") as ToolPayload;
+const payloadOf = (result: ToolResult): ToolPayload => jsonPayloadOf(result) as ToolPayload;
 const ok = (result: ToolResult): ToolPayload => {
   assert.equal(result.isError ?? false, false, JSON.stringify(payloadOf(result)));
   return payloadOf(result);
@@ -493,7 +493,10 @@ test("the acceptance budget: a 200-node scene is inspected without reading it in
     "the scene holds two hundred nodes",
   );
   assert.equal((read.frame as ToolPayload).nodeCount, 20, "one frame, not the whole scene");
-  assert.ok(inspectedBytes <= 3072, `outline plus one read costs ${inspectedBytes} bytes, under the 3072 ceiling`);
+  assert.ok(
+    inspectedBytes <= 3584,
+    `outline plus one read costs ${inspectedBytes} bytes, under the 3584 ceiling that leaves room for the reply envelope`,
+  );
   assert.ok(
     inspectedBytes * 5 <= storedBytes,
     `${inspectedBytes} inspected bytes stay at least five times below the ${storedBytes} stored bytes`,

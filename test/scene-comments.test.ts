@@ -39,6 +39,7 @@ import {
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createCommentsApp } from "../apps/api/src/routes/comments.ts";
 import { CANVAS_RENDER_VIEW, renderSceneDocument } from "../apps/api/src/viewer/scene.ts";
+import { jsonPayloadOf } from "./mcp-reply.ts";
 
 const CANVAS_ID = "11111111-1111-4111-8111-111111111111";
 const HTML_ID = "22222222-2222-4222-8222-222222222222";
@@ -644,8 +645,7 @@ const connect = async (backend: McpBackend) => {
     client.callTool({ name, arguments: args }) as Promise<ToolResult>;
 };
 
-const payloadOf = (result: ToolResult): Record<string, unknown> =>
-  JSON.parse(((result.content ?? []) as { text?: string }[])[0]?.text ?? "{}") as Record<string, unknown>;
+const payloadOf = (result: ToolResult): Record<string, unknown> => jsonPayloadOf(result);
 
 test("the agent surface refuses a board-point whose node the scene does not hold", async () => {
   const world = workspace({ kind: "canvas", text: canonicalScene(SCENE) });

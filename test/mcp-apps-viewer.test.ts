@@ -13,6 +13,7 @@ import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { MCP_SERVER_INFO } from "../apps/api/src/mcp/mount.ts";
 import { WRAPPER_CSP } from "../apps/api/src/viewer/html.ts";
 import { mcpAppsViewerHtml, SCENE_DOCUMENT_CSP, viewerImageOrigin } from "@artiflow/mcp-apps/viewer";
+import { jsonPayloadOf } from "./mcp-reply.ts";
 
 const noopDb = {} as never;
 const noopDatabase = { db: noopDb } as unknown as Database;
@@ -509,7 +510,7 @@ test("artifact_get returns the artifact kind so the viewer routes instead of gue
     const result = await callTool("artifact_get", { artifactId: "artifact-1" });
     assert.equal(result.isError ?? false, false);
     assert.deepEqual(called, ["read"]);
-    const payload = JSON.parse((result.content as { text?: string }[])[0]?.text ?? "{}") as Record<string, unknown>;
+    const payload = jsonPayloadOf(result);
     assert.equal(payload.kind, kind, "artifact_get carries the stored kind verbatim");
     assert.deepEqual(payload, {
       artifactId: "artifact-1",

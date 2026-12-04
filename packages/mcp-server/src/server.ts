@@ -87,12 +87,13 @@ import {
   refusal as pkgRefusal,
   refusalOf as pkgRefusalOf,
   reply as pkgReply,
+  replyWith as pkgReplyWith,
+  type ToolReply,
   UUID_RE,
   VIEWER_RESOURCE_MIME,
   VIEWER_TOOL_META,
   WRITE_SCOPE,
 } from "@artiflow/mcp-server/constants";
-type ToolReply = { content: { type: "text"; text: string }[]; isError?: boolean };
 type Access = { ok: true; userId: string } | { ok: false; reply: ToolReply };
 type DocumentRefusal = {
   ok: false;
@@ -111,6 +112,7 @@ class RollbackReply extends McpRollback<ToolReply> {}
 
 const refusal = pkgRefusal;
 const reply = pkgReply;
+const replyWith = pkgReplyWith;
 const refusalOf = pkgRefusalOf;
 
 function decodeBase64(value: string): Uint8Array | undefined {
@@ -369,11 +371,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           sha256: observed,
           ...viewerLink(committed.value.artifactId),
         };
-        return {
-          content: [{ type: "text", text: JSON.stringify(value) }],
-          structuredContent: value,
-          _meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } },
-        };
+        return reply({ ...value }, { meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } } });
       },
     );
 
@@ -441,11 +439,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           sha256: digestOf(bytes),
           ...viewerLink(written.value.artifactId),
         };
-        return {
-          content: [{ type: "text", text: JSON.stringify(value) }],
-          structuredContent: value,
-          _meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } },
-        };
+        return reply(value, { meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } } });
       },
     );
 
@@ -549,7 +543,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             result.reason,
             result.currentRevisionId ? { currentRevisionId: result.currentRevisionId } : {},
           );
-        return reply(result.value);
+        return replyWith(result.value as unknown as Record<string, unknown>, { external: ["title"] });
       },
     );
 
@@ -700,6 +694,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
 
+    const provenanceSchema = z.object({ external: z.array(z.string()) });
     const documentIdSchema = z.string().min(1).max(100);
     const tabNote = ` Every document tool takes an optional tabId and addresses the main tab when it is omitted; document_tabs lists the tabs one document holds, and a tabId it does not hold refuses with unknown_tab.`;
     const tabIdSchema = z
@@ -985,7 +980,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             .sort((left, right) => left.ordinal - right.ordinal)
             .map((row) => ({ id: row.blockId, intent: row.intent ?? "" }));
         }
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return replyWith(value, { external: ["title"] });
       },
     );
     server.registerTool(
@@ -1261,7 +1256,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           deletedBlocks: applied.value.deletedBlocks,
           notices: applied.value.notices,
         };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply(value);
       },
     );
     server.registerTool(
@@ -1303,7 +1298,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           members: suggested.value.members,
           asOf: suggested.value.asOf,
         };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply(value);
       },
     );
     server.registerTool(
@@ -1326,6 +1321,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
               blocks: z.array(z.object({ blockId: z.string(), op: z.record(z.string(), z.unknown()) })),
             }),
           ),
+          provenance: provenanceSchema.optional(),
         },
       },
       async ({ artifactId, tabId, status }) => {
@@ -1345,7 +1341,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             blocks: entry.blocks.map((block) => ({ blockId: block.blockId, op: block.op })),
           })),
         };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return replyWith(value, { external: ["suggestions[].blocks[].op.markdown"] });
       },
     );
     server.registerTool(
@@ -1400,7 +1396,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           status: decided.value.status,
           applied: decided.value.applied,
         };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply(value);
       },
     );
     server.registerTool(
@@ -1423,8 +1419,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const published = await backend.documentPublish(access.userId, artifactId, tabId);
         if (!published.ok) return documentFailure(published, artifactId);
-        const value = { ...published.value, tabId: tabId ?? "main" };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply({ ...published.value, tabId: tabId ?? "main" });
       },
     );
     server.registerTool(
@@ -1448,17 +1443,20 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             maxBytes: MAX_ARTIFACT_BYTES,
             observedBytes: bytes.length,
           });
-        return reply({
-          artifactId,
-          tabId: tabId ?? "main",
-          name: `${exportFileStem(title)}.${documentExportExtension[format]}`,
-          mime: documentExportMime[format],
-          format,
-          bytes: bytes.length,
-          sha256: digestOf(bytes),
-          bytesBase64: Buffer.from(bytes).toString("base64"),
-          notes: [],
-        });
+        return replyWith(
+          {
+            artifactId,
+            tabId: tabId ?? "main",
+            name: `${exportFileStem(title)}.${documentExportExtension[format]}`,
+            mime: documentExportMime[format],
+            format,
+            bytes: bytes.length,
+            sha256: digestOf(bytes),
+            bytesBase64: Buffer.from(bytes).toString("base64"),
+            notes: [],
+          },
+          { external: ["name", "bytesBase64"] },
+        );
       },
     );
 
@@ -1492,8 +1490,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const listed = await backend.documentTabs(access.userId, artifactId);
         if (!listed.ok) return documentFailure(listed, artifactId);
-        const value = { artifactId, tabs: listed.value };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply({ artifactId, tabs: listed.value });
       },
     );
     server.registerTool(
@@ -1520,7 +1517,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           position,
         });
         if (!created.ok) return documentFailure(created, artifactId);
-        return { content: [{ type: "text", text: JSON.stringify(created.value) }], structuredContent: created.value };
+        return reply(created.value);
       },
     );
     server.registerTool(
@@ -1536,7 +1533,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const renamed = await backend.documentTabRename({ artifactId, ownerId: access.userId, tabId, name });
         if (!renamed.ok) return documentFailure(renamed, artifactId);
-        return { content: [{ type: "text", text: JSON.stringify(renamed.value) }], structuredContent: renamed.value };
+        return reply(renamed.value);
       },
     );
     server.registerTool(
@@ -1555,8 +1552,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const reordered = await backend.documentTabReorder({ artifactId, ownerId: access.userId, tabIds });
         if (!reordered.ok) return documentFailure(reordered, artifactId);
-        const value = { artifactId, tabs: reordered.value };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply({ artifactId, tabs: reordered.value });
       },
     );
     server.registerTool(
@@ -1595,7 +1591,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const outcome = await sceneOutlineOf(backend, { artifactId, ownerId: access.userId });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        return reply(outcome.value);
+        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+          external: ["frames[].name", "pages[].name", "delivery.notes"],
+        });
       },
     );
     server.registerTool(
@@ -1639,7 +1637,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const outcome = await sceneSystemOf(backend, { artifactId, ownerId: access.userId });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        return reply(outcome.value);
+        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+          external: ["tokens[].name", "components[].name", "components[].entries[]"],
+        });
       },
     );
     server.registerTool(
@@ -1663,7 +1663,15 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           elementId,
         });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        return reply(outcome.value);
+        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+          external: [
+            "frame.name",
+            "frame.html",
+            "frame.nodes[].text",
+            "canvas.nodes[].text",
+            "frame.elements.roots[].text",
+          ],
+        });
       },
     );
     server.registerTool(
@@ -1763,12 +1771,11 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             stored.reason,
             stored.maxBytes === undefined ? {} : { maxBytes: stored.maxBytes },
           );
-        const value = {
+        return reply({
           sha256: stored.value.sha256,
           sizeBytes: stored.value.sizeBytes,
           contentType: stored.value.contentType,
-        };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        });
       },
     );
 
@@ -1871,17 +1878,20 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             ? redactArtboardAnchor(anchor)
             : anchor;
         };
-        return reply({
-          comments: rows
-            .filter((row) => row.parentId === null)
+        return replyWith(
+          {
+            comments: rows
+              .filter((row) => row.parentId === null)
             .map((row) => ({
               ...serializeComment(row, undefined, redact),
               ...(scene === null ? {} : { orphaned: sceneAnchorIsOrphaned(scene, row.anchor) }),
-              replies: rows
-                .filter((child) => child.parentId === row.id)
-                .map((child) => ({ ...serializeComment(child, row.anchor, redact), replies: [] })),
-            })),
-        });
+                replies: rows
+                  .filter((child) => child.parentId === row.id)
+                  .map((child) => ({ ...serializeComment(child, row.anchor, redact), replies: [] })),
+              })),
+          },
+          { external: ["comments[].body", "comments[].anchor.quotedText", "comments[].anchor.textHint"] },
+        );
       },
     );
     server.registerTool(

@@ -58,6 +58,7 @@ import {
   reorderTabs,
   suggestOperations,
 } from "../apps/api/src/domain/documents/service.ts";
+import { RULE_BLOCK_TEXT, jsonPayloadOf, textBlocksOf } from "./mcp-reply.ts";
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");
 const OWNER = "user-1";
@@ -732,8 +733,7 @@ const connect = async (
   };
 };
 
-const payloadOf = (result: ToolResult): ToolPayload =>
-  JSON.parse(((result.content ?? []) as { text?: string }[])[0]?.text ?? "{}") as ToolPayload;
+const payloadOf = (result: ToolResult): ToolPayload => jsonPayloadOf(result) as ToolPayload;
 const ok = (result: ToolResult): ToolPayload => {
   assert.equal(result.isError ?? false, false, JSON.stringify(payloadOf(result)));
   return payloadOf(result);
@@ -968,7 +968,7 @@ test("the six previously registered document tools keep the answers they already
     "seq",
     "sha256",
     "sizeBytes",
-  ]);
+  ], "a create answers ids, sizes and the sequence box; it writes no content back");
   assert.deepEqual(
     [created.pending, created.notices],
     [[], []],
