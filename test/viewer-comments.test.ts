@@ -392,6 +392,13 @@ test("the share dialog offers the show-comments option and persists it with the 
   assert.match(client, /export const setLinkShowComments/);
   assert.match(client, /"PATCH"/);
   assert.match(client, /showComments: value\.showComments === true/, "the row defaults to off");
+  assert.match(
+    modal,
+    /const commentsOffered = kind === undefined \|\| !rendersScene\(kind\);/,
+    "a kind that renders a scene never offers the flag",
+  );
+  assert.match(modal, /\{publicOn && activeLink && commentsOffered \? \(/, "and the option stays hidden there");
+  assert.match(modal, /import \{ rendersScene \} from "@artiflow\/domain\/kinds";/);
 });
 
 test("parseThreadsResponse accepts a well-formed list and rejects anything else", () => {

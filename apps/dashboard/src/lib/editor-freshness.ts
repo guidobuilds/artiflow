@@ -17,6 +17,7 @@ export type DetailWire = {
   id: string;
   title?: string | null;
   revision: DetailRevision | null;
+  canEdit?: boolean;
   capabilities?: ArtifactCapabilities | null;
 };
 

@@ -340,7 +340,7 @@ test("the editor page binds the collaboration document and caret instead of auto
     /render: \(user: Record<string, unknown>\) => renderCursorMarkup\(presenceCursor\(presenceOf\(user\)\)\)/,
   );
   assert.match(page, /if \(collab !== null\) setState\(/);
-  assert.match(page, /if \(!editor \|\| collab !== null\) return;\n\s*const controller = new Autosave\(/);
+  assert.match(page, /if \(!editor \|\| collab !== null \|\| !canEdit\) return;\n\s*const controller = new Autosave\(/);
   assert.match(page, /if \(collab !== null \|\| !editor\) return;/);
 });
 

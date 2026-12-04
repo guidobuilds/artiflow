@@ -765,6 +765,41 @@ test("editor wiring keeps explicit discard confirmations, history and reader con
   }
 });
 
+test("a caller who may only read keeps the document and the comments, and loses every edit action", () => {
+  const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
+  assert.match(page, /const canEdit = detail\?\.canEdit === true;/, "the detail alone says who may edit");
+  assert.match(page, /const readOnly = !canEdit \|\| editRefused;/, "a caller who may not edit is read-only");
+  assert.match(page, /commentLocked: editRefused/, "and reading alone does not lock the comments");
+  assert.match(page, /<span className="editor-view-only">View only<\/span>/, "the save state gives way to View only");
+  assert.match(page, /if \(!editor \|\| collab !== null \|\| !canEdit\) return;/, "no autosave runs for a reader");
+  assert.match(
+    page,
+    /if \(document === null \|\| session.isPending \|\| detail === null \|\| !canEdit\) return;/,
+    "and no collaboration session opens",
+  );
+  assert.match(
+    page,
+    /\{readOnly \? null : \(\s*<IconAction\s+icon="history"\s+label=\{`Restore version/,
+    "restoring a version is not offered",
+  );
+  assert.match(page, /const comments = useArtifactComments\(\{/, "the comment panel still mounts for a reader");
+});
+
+test("the editor offers sharing only to a caller who can share, through the library's modal", () => {
+  const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
+  assert.match(page, /canShare=\{detail\.capabilities\?\.share === true\}/, "the capability decides, not the seat");
+  assert.match(
+    page,
+    /\{canShare \? <IconAction icon="users" label="Share…" onClick=\{\(\) => setShareOpen\(true\)\} \/> : null\}/,
+    "the top bar offers Share with the shared tooltip action",
+  );
+  assert.match(
+    page,
+    /<ShareModal\s+artifactId=\{initial\.artifactId\}\s+title=\{initial\.title\}\s+kind="markdown"/,
+    "and reuses the library modal, told which kind it describes",
+  );
+});
+
 test("GFM markdown round-trips document structure, including tasks, tables, links, images and fenced code", () => {
   const text =
     "# Title\n\n## Subheading\n\n**bold** *emphasis* ~~gone~~ [link](https://example.com) `inline`\n\n- one\n  - nested\n\n1. first\n2. second\n\n- [x] done\n- [ ] pending\n\n> quotation\n\n```ts\nconst x = 1;\n```\n\n| Name | Value |\n| --- | --- |\n| a | b |\n\n![alt](https://example.com/image.png)\n\n---\n";
