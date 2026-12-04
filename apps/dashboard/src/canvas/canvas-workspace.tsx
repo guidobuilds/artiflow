@@ -73,6 +73,7 @@ export type CanvasWorkspaceEditing = {
 export type CanvasWorkspaceProps = {
   readonly present?: string | null;
   readonly focus?: CanvasFocusRoute | null;
+  readonly publishedArtboards?: boolean;
   readonly controls: CanvasControls;
   readonly documentTitle: string;
   readonly revisionNumber: number | null;
@@ -101,6 +102,7 @@ export type CanvasWorkspaceProps = {
 export function CanvasWorkspace({
   present = null,
   focus = null,
+  publishedArtboards = false,
   controls,
   documentTitle,
   revisionNumber,
@@ -387,6 +389,7 @@ export function CanvasWorkspace({
             edits={edits}
             systemSignature={systemSignature}
             suppressedReload={editing?.suppressedReload}
+            publishedArtboards={publishedArtboards}
           />
           {marquee === null ? null : (
             <div
@@ -502,6 +505,7 @@ export function CanvasWorkspace({
           width={focusPlan.width}
           onWidth={setFocusWidth}
           onExit={closeFocus}
+          published={publishedArtboards}
         />
       )}
       {presentFrame === null || focusFrame !== null ? null : (
@@ -514,6 +518,7 @@ export function CanvasWorkspace({
           hasNext={presentIndex >= 0 && presentIndex < presentFrames.length - 1}
           onStep={stepPresent}
           onExit={closePresent}
+          published={publishedArtboards}
         />
       )}
       {panel === "delete" ? (

@@ -16,6 +16,7 @@ export type ArtifactCapabilities = { readonly share: boolean; readonly delete: b
 export type DetailWire = {
   id: string;
   title?: string | null;
+  kind?: string;
   revision: DetailRevision | null;
   canEdit?: boolean;
   capabilities?: ArtifactCapabilities | null;

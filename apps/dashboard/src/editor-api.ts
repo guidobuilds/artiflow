@@ -84,9 +84,11 @@ export const getArtifactDetail = (id: string) =>
   manageRequest<DetailWire>(path(id), "GET", (body) => {
     if (!record(body) || typeof body.id !== "string" || body.id === "") return null;
     const title = typeof body.title === "string" && body.title !== "" ? body.title : null;
+    const kind = typeof body.kind === "string" && body.kind !== "" ? body.kind : undefined;
     const capabilities = capabilitiesOf(body.capabilities);
     const canEdit = body.canEdit !== false;
-    if (body.revision === null) return { id: body.id, title, revision: null, canEdit, capabilities };
+    if (body.revision === null)
+      return { id: body.id, title, ...(kind === undefined ? {} : { kind }), revision: null, canEdit, capabilities };
     const revision = record(body.revision) ? body.revision : null;
     return revision &&
       typeof revision.id === "string" &&
@@ -98,6 +100,7 @@ export const getArtifactDetail = (id: string) =>
       ? {
           id: body.id,
           title,
+          ...(kind === undefined ? {} : { kind }),
           revision: {
             id: revision.id,
             revisionNumber: revision.revisionNumber,

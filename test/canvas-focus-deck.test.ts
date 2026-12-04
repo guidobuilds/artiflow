@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
 
 import { focusPlanOf } from "../apps/dashboard/src/canvas/canvas-focus.ts";
+import { sceneHandoffOf } from "../apps/dashboard/src/canvas/scene-surface.ts";
 import { deckFrameFallsBack, deckSlideOf, deckStepOf } from "../apps/dashboard/src/deck/deck-slides.ts";
 import { openSurfaceHref, ownArtifactOpenHref } from "../apps/dashboard/src/library-access.ts";
 import { canvasSearch, deckSearch, parseCanvasSearch, parseDeckSearch } from "../apps/dashboard/src/route-search.ts";
@@ -84,6 +85,25 @@ test("deck search and stepping keep a known slide and fall back to the first", (
   assert.equal(deckFrameFallsBack(slides, "two"), false);
   assert.equal(deckFrameFallsBack(slides, null), false);
   assert.equal(deckFrameFallsBack([], "missing"), false);
+});
+
+test("a deck on the canvas route and a canvas on the deck route hand off", () => {
+  const id = "5f1d6f4b-1b2e-4d7a-9d3f-6a2b8c0e1f22";
+  assert.equal(sceneHandoffOf("canvas", "deck", id), `/deck/${id}`);
+  assert.equal(sceneHandoffOf("deck", "canvas", id), `/canvas/${id}`);
+  assert.equal(sceneHandoffOf("canvas", "canvas", id), null);
+  assert.equal(sceneHandoffOf("deck", "deck", id), null);
+  assert.equal(sceneHandoffOf("canvas", "html", id), null);
+  assert.equal(sceneHandoffOf("deck", "markdown", id), null);
+  assert.equal(sceneHandoffOf("canvas", "deck", "a b"), "/deck/a%20b");
+  const canvas = source("../apps/dashboard/src/canvas/CanvasEditorPage.tsx");
+  const deck = source("../apps/dashboard/src/deck/DeckPage.tsx");
+  assert.match(canvas, /sceneHandoffOf\("canvas", kind, artifactId\)/);
+  assert.match(canvas, /to: "\/deck\/\$artifactId"/);
+  assert.match(canvas, /replace: true/);
+  assert.match(deck, /sceneHandoffOf\("deck", kind, artifactId\)/);
+  assert.match(deck, /to: "\/canvas\/\$artifactId"/);
+  assert.match(deck, /if \(handoff !== null\) return <DeckNotice text="Opening canvas…" busy \/>/);
 });
 
 test("a deck opens at /deck and is never sent to the canvas editor", () => {

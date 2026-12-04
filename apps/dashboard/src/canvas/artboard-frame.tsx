@@ -11,6 +11,7 @@ import {
   ARTBOARD_PREVIEW_LOADING,
   artboardPreviewKeyOf,
   artboardPreviews,
+  publishedArtboardPreviews,
   previewScheduleOf,
   type ArtboardPreviewState,
 } from "./artboard-preview.ts";
@@ -32,6 +33,7 @@ export function ArtboardCard({
   onInteriorReply,
   suppressed = false,
   viewportWidth,
+  published = false,
 }: {
   designId: string;
   frame: SceneFrame;
@@ -43,6 +45,7 @@ export function ArtboardCard({
   onInteriorReply?: (reply: InteriorBridgeReply) => void;
   suppressed?: boolean;
   viewportWidth?: number;
+  published?: boolean;
 }) {
   const key = artboardPreviewKeyOf(designId, frame, systemSignature);
   const incomingKey = suppressed ? null : key;
@@ -60,13 +63,14 @@ export function ArtboardCard({
   useEffect(() => {
     if (appliedKey === null) return;
     let cancelled = false;
-    void artboardPreviews.request(appliedKey, designId, frame.id).then((next) => {
+    const previews = published ? publishedArtboardPreviews : artboardPreviews;
+    void previews.request(appliedKey, designId, frame.id).then((next) => {
       if (!cancelled) setPreview(next);
     });
     return () => {
       cancelled = true;
     };
-  }, [appliedKey, designId, frame.id]);
+  }, [appliedKey, designId, frame.id, published]);
   const source = preview.status === "ready" ? preview.preview.html : "";
   const session = useMemo(() => ({ html: source, nonce: crypto.randomUUID() }), [source]);
   const srcDoc = useMemo(() => interiorDocumentOf(session.html, session.nonce), [session]);

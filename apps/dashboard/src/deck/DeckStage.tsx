@@ -72,6 +72,7 @@ export function DeckSlide({
           systemSignature={systemSignature}
           interactive
           textEditing={false}
+          published
         />
       ) : null}
     </div>

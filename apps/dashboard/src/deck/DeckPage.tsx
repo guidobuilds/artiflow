@@ -14,6 +14,7 @@ import { getPublishedScene, type PublishedScene } from "../canvas/scene-api.ts";
 import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { deckSearch } from "../route-search.ts";
+import { sceneHandoffOf } from "../canvas/scene-surface.ts";
 import { DeckSlide } from "./DeckStage.tsx";
 import { deckFrameFallsBack, deckSlideIndex, deckSlideOf, deckStepOf } from "./deck-slides.ts";
 
@@ -66,14 +67,26 @@ function DeckPresentation({
   published: PublishedScene;
 }) {
   const navigate = useNavigate();
-  const scene = published.scene;
-  const slides = scene.frames;
-  const slide = deckSlideOf(slides, frame);
-  const index = deckSlideIndex(slides, frame);
   const detail = useQuery({
     queryKey: queryKeys.artifact.detail(artifactId),
     queryFn: () => getArtifactDetail(artifactId),
   });
+  const kind = detail.data?.ok ? (detail.data.value.kind ?? "") : null;
+  const handoff = kind === null ? null : sceneHandoffOf("deck", kind, artifactId);
+  useEffect(() => {
+    if (handoff === null) return;
+    void navigate({
+      to: "/canvas/$artifactId",
+      params: { artifactId },
+      search: {},
+      replace: true,
+      resetScroll: false,
+    });
+  }, [artifactId, handoff, navigate]);
+  const scene = published.scene;
+  const slides = scene.frames;
+  const slide = deckSlideOf(slides, frame);
+  const index = deckSlideIndex(slides, frame);
   const title = (detail.data?.ok ? detail.data.value.title : null) ?? "Untitled deck";
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -145,6 +158,8 @@ function DeckPresentation({
   };
   const total = slides.length;
   const scale = slide === null ? 1 : presentScaleOf(box, slide);
+  if (detail.data === undefined) return <DeckNotice text="Loading deck…" busy />;
+  if (handoff !== null) return <DeckNotice text="Opening canvas…" busy />;
   return (
     <TooltipProvider>
       <section className="canvas-editor" aria-labelledby="deck-title">

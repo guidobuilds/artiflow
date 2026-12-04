@@ -19,6 +19,7 @@ export function PresentMode({
   hasNext,
   onStep,
   onExit,
+  published = false,
 }: {
   open: boolean;
   frame: SceneFrame;
@@ -28,6 +29,7 @@ export function PresentMode({
   hasNext: boolean;
   onStep: (delta: 1 | -1) => void;
   onExit: () => void;
+  published?: boolean;
 }) {
   const stage = useRef<HTMLDivElement | null>(null);
   const exit = useRef<HTMLButtonElement | null>(null);
@@ -81,6 +83,7 @@ export function PresentMode({
           systemSignature={systemSignature}
           interactive
           textEditing={false}
+          published={published}
         />
       </div>
       <div className="canvas-present-actions">

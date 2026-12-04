@@ -57,6 +57,9 @@ export type ArtboardPreviewRequester = (designId: string, frameId: string) => Pr
 export const loadArtboardPreview: ArtboardPreviewRequester = async (designId, frameId) =>
   artboardPreviewOf(await fetchArtboardPick(designId, frameId));
 
+export const loadPublishedArtboardPreview: ArtboardPreviewRequester = async (designId, frameId) =>
+  artboardPreviewOf(await fetchArtboardPick(designId, frameId, true));
+
 export type ArtboardPreviewCache = {
   readonly request: (key: string, designId: string, frameId: string) => Promise<ArtboardPreviewState>;
   readonly retained: () => number;
@@ -102,3 +105,5 @@ export const createArtboardPreviewCache = (
 };
 
 export const artboardPreviews = createArtboardPreviewCache();
+
+export const publishedArtboardPreviews = createArtboardPreviewCache(loadPublishedArtboardPreview);

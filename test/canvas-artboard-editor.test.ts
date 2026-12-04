@@ -111,7 +111,8 @@ test("a frame of nodes has no artboard preview", () => {
 
 test("the card asks the cache for its applied content key and never for a sequence", () => {
   const card = cardSource();
-  assert.match(card, /artboardPreviews\.request\(appliedKey, designId, frame\.id\)/);
+  assert.match(card, /previews\.request\(appliedKey, designId, frame\.id\)/);
+  assert.match(card, /published \? publishedArtboardPreviews : artboardPreviews/);
   assert.match(card, /previewScheduleOf\(appliedKey, incomingKey, held\)/);
   assert.doesNotMatch(card, /\bseq\b/, "the preview never sees the scene sequence");
   const stage = source("../apps/dashboard/src/canvas/stage/CanvasStage.tsx");

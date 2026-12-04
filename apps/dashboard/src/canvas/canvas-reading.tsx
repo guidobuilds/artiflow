@@ -131,6 +131,7 @@ export function ReadingCanvas({
           trackTextEdit={noSelection}
           endTextEdit={noSelection}
           commitOverrides={noScene}
+          publishedArtboards
         />
       </div>
     </TooltipProvider>

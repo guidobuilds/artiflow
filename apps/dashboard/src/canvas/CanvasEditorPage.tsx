@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { getArtifactDetail } from "../editor-api.ts";
+import { sceneHandoffOf } from "./scene-surface.ts";
 import { queryKeys } from "../query/keys.ts";
 import type { CanvasFocusRoute } from "./canvas-focus.ts";
 import { EditingCanvas } from "./canvas-editing.tsx";
@@ -39,6 +41,23 @@ function OpenedCanvas({
   present: string | null;
   focus: CanvasFocusRoute | null;
 }) {
+  const navigate = useNavigate();
+  const detail = useQuery({
+    queryKey: queryKeys.artifact.detail(artifactId),
+    queryFn: () => getArtifactDetail(artifactId),
+  });
+  const kind = detail.data?.ok ? (detail.data.value.kind ?? "") : null;
+  const handoff = kind === null ? null : sceneHandoffOf("canvas", kind, artifactId);
+  useEffect(() => {
+    if (handoff === null) return;
+    void navigate({
+      to: "/deck/$artifactId",
+      params: { artifactId },
+      search: {},
+      replace: true,
+      resetScroll: false,
+    });
+  }, [artifactId, handoff, navigate]);
   const decided = useRef<CanvasOpening | null>(null);
   const editorDecided = decided.current?.kind === "edit";
   const published = useQuery({
@@ -52,7 +71,8 @@ function OpenedCanvas({
   }, [published]);
   const opening = published.data === undefined ? decided.current : nextCanvasOpening(decided.current, published.data);
   if (decidedOpening(opening)) decided.current = opening;
-  if (opening === null) return <CanvasNotice text="Loading canvas…" busy />;
+  if (detail.data === undefined || opening === null) return <CanvasNotice text="Loading canvas…" busy />;
+  if (handoff !== null) return <CanvasNotice text="Opening deck…" busy />;
   if (opening.kind === "edit")
     return <DraftCanvas key={artifactId} artifactId={artifactId} present={present} focus={focus} />;
   if (opening.kind === "read")

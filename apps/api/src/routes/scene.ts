@@ -5,6 +5,7 @@ import { Hono, type Context } from "hono";
 import { diffSceneOperations } from "@artiflow/domain/scene-operations";
 import {
   frameSourceOf,
+  readScene,
   SCENE_MAX_ARTBOARD_HTML_BYTES,
   validateScene,
   type Scene,
@@ -34,6 +35,7 @@ import {
   type EditingOptions,
 } from "./editing.ts";
 import { publishedAccessOf, publishedSceneResponse, requireScene, type PublishedRevision } from "./published-scene.ts";
+import { getRevisionBytes } from "../adapters/storage/s3.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { isUuid } from "../http/index.ts";
 import type { McpBearerVerifier } from "../mcp/mount.ts";
@@ -335,10 +337,10 @@ export function createSceneApp(options: SceneOptions) {
     });
   };
 
-  app.get("/api/artifacts/:id/published", async (c) => {
+  const serveReadable = (c: Context, respond: (userId: string) => Promise<Response>): Promise<Response> => {
     if (c.req.raw.headers.has("authorization")) {
       const verifier = options.bearerVerifier;
-      if (verifier === undefined) return c.json({ error: "unauthorized" }, 401);
+      if (verifier === undefined) return Promise.resolve(c.json({ error: "unauthorized" }, 401));
       return verifier(c.req.raw, (_request, claims) => {
         if (!claims.userId) {
           c.header("www-authenticate", 'Bearer error="invalid_token"');
@@ -348,13 +350,95 @@ export function createSceneApp(options: SceneOptions) {
           c.header("www-authenticate", 'Bearer error="insufficient_scope", scope="artifacts:read"');
           return c.json({ error: "insufficient_scope" }, 401);
         }
-        return publishedOf(c, claims.userId);
+        return respond(claims.userId);
       });
     }
-    const userId = await sessionUserId(c);
-    if (!userId) return c.json({ error: "unauthorized" }, 401);
-    return publishedOf(c, userId);
-  });
+    return sessionUserId(c).then((userId) => (userId ? respond(userId) : c.json({ error: "unauthorized" }, 401)));
+  };
+
+  const artboardPickResponse = async (
+    c: Context,
+    input: { scene: Scene | SceneV2; frameId: string; artifactId: string; userId: string },
+  ): Promise<Response> => {
+    const frame = input.scene.frames.find((entry) => entry.id === input.frameId);
+    if (frame === undefined) return c.json({ error: "unknown_frame" }, 404);
+    const artboard = sceneArtboardOf(input.scene, frame.id);
+    const source = frameSourceOf(frame);
+    if (artboard === null && source === null) return c.json({ error: "not_an_artboard" }, 409);
+    const lookup = designLookupOf(input.scene.system);
+    const inlineOverrides =
+      artboard === null || frame.overrides === undefined
+        ? []
+        : appliedArtboardOverridesOf(
+            { html: artboard.html, overrides: frame.overrides as SceneArtboardOverrides },
+            sceneArtboardDigest,
+            lookup,
+          );
+    const content =
+      artboard === null
+        ? (
+            await resolveSceneArtboards(
+              { ...input.scene, frames: [frame] } as unknown as Scene,
+              input.userId,
+              artboardDepsOf({
+                db,
+                storage,
+                viewerId: input.userId,
+                origin: originOf(c.req.url),
+                maxBytes: cap,
+              }),
+            )
+          )[frame.id]
+        : { kind: "ready" as const, html: artboard.html, revisionNumber: null, origin: null };
+    if (content === undefined || content.kind !== "ready") return c.json({ error: "artboard_unavailable" }, 409);
+    const nonce = randomUUID();
+    c.header("cache-control", "no-store");
+    return c.json({
+      artifactId: input.artifactId,
+      frameId: frame.id,
+      revisionId: source === null ? null : source.revisionId,
+      htmlSha256: artboard === null ? null : artboard.sha256,
+      nonce,
+      html: artboardPickPage(
+        content,
+        artboard === null ? [] : inlineOverrides,
+        nonce,
+        designSystemStyleTag(input.scene.system),
+      ),
+    });
+  };
+
+  const publishedPickOf = async (c: Context, userId: string): Promise<Response> => {
+    const artifactId = c.req.param("id") ?? "";
+    if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
+    const row = await documentFor(db, userId, artifactId);
+    if (!row) return c.json({ error: "not_found" }, 404);
+    const wrongKind = requireScene(c, row);
+    if (wrongKind) return wrongKind;
+    const revision = await publishedRevisionOf(c, artifactId, row);
+    if (revision instanceof Response) return revision;
+    const read = await getRevisionBytes({
+      storage,
+      storageKey: revision.storageKey,
+      sha256: revision.sha256,
+      maxBytes: cap,
+    });
+    if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
+    const parsed = readScene(new TextDecoder().decode(read.value.bytes));
+    if (!parsed.ok) return c.json({ error: "artifact_unavailable" }, 500);
+    return artboardPickResponse(c, {
+      scene: parsed.value,
+      frameId: c.req.param("frameId") ?? "",
+      artifactId,
+      userId,
+    });
+  };
+
+  app.get("/api/artifacts/:id/published", (c) => serveReadable(c, (userId) => publishedOf(c, userId)));
+
+  app.get("/api/artifacts/:id/published/frames/:frameId/pick", (c) =>
+    serveReadable(c, (userId) => publishedPickOf(c, userId)),
+  );
 
   app.get("/api/artifacts/:id/frames/:frameId/pick", async (c) => {
     const gate = await docGate(c);
@@ -374,52 +458,11 @@ export function createSceneApp(options: SceneOptions) {
     if (!opened.ok) return unavailableDraft(c, opened);
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
-    const frameId = c.req.param("frameId") ?? "";
-    const frame = current.scene.frames.find((entry) => entry.id === frameId);
-    if (frame === undefined) return c.json({ error: "unknown_frame" }, 404);
-    const artboard = sceneArtboardOf(current.scene, frame.id);
-    const source = frameSourceOf(frame);
-    if (artboard === null && source === null) return c.json({ error: "not_an_artboard" }, 409);
-    const lookup = designLookupOf(current.scene.system);
-    const inlineOverrides =
-      artboard === null || frame.overrides === undefined
-        ? []
-        : appliedArtboardOverridesOf(
-            { html: artboard.html, overrides: frame.overrides as SceneArtboardOverrides },
-            sceneArtboardDigest,
-            lookup,
-          );
-    const content =
-      artboard === null
-        ? (
-            await resolveSceneArtboards(
-              { ...current.scene, frames: [frame] } as unknown as Scene,
-              gate.userId,
-              artboardDepsOf({
-                db,
-                storage,
-                viewerId: gate.userId,
-                origin: originOf(c.req.url),
-                maxBytes: cap,
-              }),
-            )
-          )[frame.id]
-        : { kind: "ready" as const, html: artboard.html, revisionNumber: null, origin: null };
-    if (content === undefined || content.kind !== "ready") return c.json({ error: "artboard_unavailable" }, 409);
-    const nonce = randomUUID();
-    c.header("cache-control", "no-store");
-    return c.json({
+    return artboardPickResponse(c, {
+      scene: current.scene,
+      frameId: c.req.param("frameId") ?? "",
       artifactId: row.id,
-      frameId: frame.id,
-      revisionId: source === null ? null : source.revisionId,
-      htmlSha256: artboard === null ? null : artboard.sha256,
-      nonce,
-      html: artboardPickPage(
-        content,
-        artboard === null ? [] : inlineOverrides,
-        nonce,
-        designSystemStyleTag(current.scene.system),
-      ),
+      userId: gate.userId,
     });
   });
 

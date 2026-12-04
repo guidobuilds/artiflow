@@ -24,11 +24,19 @@ export const parseArtboardPick = (body: unknown): ArtboardPick | null => {
   return { frameId: body.frameId, revisionId, htmlSha256, nonce: body.nonce, html: body.html };
 };
 
-export const fetchArtboardPick = async (designId: string, frameId: string): Promise<ArtboardPick | null> => {
-  const result = await manageRequest(
-    `/api/artifacts/${encodeURIComponent(designId)}/frames/${encodeURIComponent(frameId)}/pick`,
-    "GET",
-    parseArtboardPick,
-  );
+const pickPath = (designId: string, frameId: string, published: boolean): string => {
+  const id = encodeURIComponent(designId);
+  const frame = encodeURIComponent(frameId);
+  return published
+    ? `/api/artifacts/${id}/published/frames/${frame}/pick`
+    : `/api/artifacts/${id}/frames/${frame}/pick`;
+};
+
+export const fetchArtboardPick = async (
+  designId: string,
+  frameId: string,
+  published = false,
+): Promise<ArtboardPick | null> => {
+  const result = await manageRequest(pickPath(designId, frameId, published), "GET", parseArtboardPick);
   return result.ok ? result.value : null;
 };
