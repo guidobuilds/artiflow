@@ -424,14 +424,14 @@ test("a requested revision is served only when it belongs to this design", async
   assert.equal(stillPinned.body.includes("Checkout C"), false);
   assert.equal(stillPinned.body.includes("const refresh ="), false, "and the URL never reloads onto it");
 
-  const latestNow = await view(published, `/artifact/${ARTIFACT}`);
+  const latestNow = await view(published, `/artifact/${ARTIFACT}?view=canvas`);
   assert.ok(latestNow.body.includes("Checkout C"), "while the unpinned URL follows the new publication");
   assert.ok(latestNow.body.includes("const refresh ="), "and keeps polling it");
 });
 
 test("the design lists its versions so an older one can be reopened", async () => {
   const world = worldOf();
-  const page = await view(world, `/artifact/${ARTIFACT}`);
+  const page = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
   assert.equal(page.status, 200);
   assert.ok(page.body.includes("data-versions-open"), "the versions panel is offered");
   assert.ok(page.body.includes(`?revision=${OLD_REVISION}`), "with a link to the older publication");
@@ -441,7 +441,7 @@ test("the design lists its versions so an older one can be reopened", async () =
   single.revisions = single.revisions.slice(0, 1);
   assert.ok(page.body.includes('data-island="restore"'), "an editor can restore an older version from the latest view");
 
-  const bare = await view(single, `/artifact/${ARTIFACT}`);
+  const bare = await view(single, `/artifact/${ARTIFACT}?view=canvas`);
   assert.equal(bare.status, 200);
   assert.equal(bare.body.includes("data-versions-open"), false, "a design with one publication offers no history");
   assert.equal(bare.body.includes("You are looking at version"), false, "and carries no notice");
@@ -713,7 +713,7 @@ test("an artifact without history or a link keeps exactly the behaviour it had",
   const world = worldOf({ kind: "markdown", bytes: markdownBytes, revisionCount: 1 });
   world.revisions = world.revisions.slice(0, 1);
 
-  const page = await view(world, `/artifact/${ARTIFACT}`);
+  const page = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
   assert.equal(page.status, 200);
   assert.ok(page.body.includes("One paragraph."), "the document still renders");
   assert.equal(page.body.includes("vnotice"), false, "no revision notice is invented");
@@ -798,7 +798,7 @@ test("the versions panel says one older version in the singular and many in the 
   );
   world.revisions = [...older, ...world.revisions];
   world.artifact = { ...world.artifact, revisionCount: 26 };
-  const one = await view(world, `/artifact/${ARTIFACT}`);
+  const one = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
   assert.equal(one.status, 200);
   assert.ok(one.body.includes("1 older version is in the history"), "one hidden version is singular");
   assert.equal(one.body.includes("1 older versions"), false);
@@ -815,7 +815,7 @@ test("the versions panel says one older version in the singular and many in the 
     ...world.revisions,
   ];
   world.artifact = { ...world.artifact, revisionCount: 27 };
-  const two = await view(world, `/artifact/${ARTIFACT}`);
+  const two = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
   assert.ok(two.body.includes("2 older versions are in the history"), "two hidden versions are plural");
 });
 

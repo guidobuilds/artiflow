@@ -109,7 +109,9 @@ const viewerConfigOf = async (access: string): Promise<Record<string, unknown>> 
       storage,
     }),
   );
-  const page = await (await app.request(`/artifact/${ARTIFACT}`, { headers: { cookie: "s=1" } })).text();
+  const page = await (
+    await app.request(`/artifact/${ARTIFACT}?view=canvas`, { headers: { cookie: "s=1" } })
+  ).text();
   const island = /<script type="application\/json" id="viewer-comments-data">([\s\S]*?)<\/script>/.exec(page)?.[1];
   assert.ok(island !== undefined, "the owner page ships the comments config");
   return JSON.parse(island) as Record<string, unknown>;

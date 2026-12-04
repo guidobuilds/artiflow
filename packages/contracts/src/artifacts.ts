@@ -56,6 +56,7 @@ export const artifactDetailSchema = z.object({
   updatedAt: z.string(),
   observedSizeBytes: z.number().nullable(),
   revision: artifactRevisionRefSchema.nullable(),
+  canEdit: z.boolean().optional(),
   capabilities: artifactCapabilitiesSchema.optional(),
 });
 export type ArtifactDetail = z.infer<typeof artifactDetailSchema>;
