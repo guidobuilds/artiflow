@@ -1630,97 +1630,16 @@
   background: var(--accent);
   color: var(--accent-fg);
 }
-.canvas-comment-composer,
-.canvas-comment-thread {
+.canvas-comment-dock {
   position: absolute;
   pointer-events: auto;
   transform: scale(var(--canvas-interior-inverse, 1));
   transform-origin: 0 0;
 }
-.canvas-comment-panel {
-  width: 240px;
-  margin: 10px;
-  padding: 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--fg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
-}
-.canvas-comment-body,
-.canvas-comment-reply {
-  margin: 0 0 6px;
-  font:
-    400 12px/1.4 system-ui,
-    sans-serif;
-  white-space: pre-wrap;
-}
-.canvas-comment-reply {
-  padding-left: 8px;
-  border-left: 2px solid var(--line-strong);
-  color: var(--fg-muted);
-}
-.canvas-comment-state {
-  margin: 4px 0 8px;
-  color: var(--accent-text);
-  font:
-    600 11px/1.2 system-ui,
-    sans-serif;
-}
-.canvas-comment-input {
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
-  padding: 6px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--surface-2);
-  color: var(--fg);
-  font:
-    400 12px/1.4 system-ui,
-    sans-serif;
-}
-.canvas-comment-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 8px;
-}
-.canvas-comment-send,
-.canvas-comment-resolve {
-  padding: 4px 10px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: var(--accent);
-  color: var(--accent-fg);
-  font:
-    600 11px/1.2 system-ui,
-    sans-serif;
-  cursor: pointer;
-}
-.canvas-comment-cancel {
-  padding: 4px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--fg-muted);
-  font:
-    600 11px/1.2 system-ui,
-    sans-serif;
-  cursor: pointer;
-}
-.canvas-comment-send:disabled,
-.canvas-comment-resolve:disabled {
-  opacity: 0.5;
-  cursor: default;
+.canvas-comment-dock .comment-thread-dock {
+  max-height: var(--canvas-comment-max-h, none);
 }
 .canvas-comment-notice {
-  margin: 6px 0 0;
-  color: var(--accent-text);
-  font:
-    500 11px/1.3 system-ui,
-    sans-serif;
-}
-.canvas-comment-notice-floating {
   position: absolute;
   left: 0;
   bottom: 0;
@@ -1728,11 +1647,12 @@
   padding: 4px 8px;
   border-radius: 6px;
   background: var(--surface);
+  color: var(--accent-text);
+  font:
+    500 11px/1.3 system-ui,
+    sans-serif;
   transform: scale(var(--canvas-interior-inverse, 1));
   transform-origin: 0 100%;
-}
-.canvas-comment-reply-form {
-  margin-top: 6px;
 }
 .canvas-interior-hover,
 .canvas-interior-outline {

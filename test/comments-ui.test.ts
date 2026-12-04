@@ -11,6 +11,7 @@ import {
 } from "../apps/dashboard/src/comments-api.ts";
 import type { TextRangeAnchor } from "@artiflow/domain/comment-anchors";
 import { Autosave } from "../apps/dashboard/src/editor-autosave.ts";
+import { canvasTreeSource } from "./helpers/canvas-source.ts";
 import { toolbarGroups, blockTypes } from "../apps/dashboard/src/editor-markdown.ts";
 import {
   CONFLICT_MESSAGE,
@@ -446,4 +447,32 @@ test("reading comments and the comment permission no longer wait for the panel t
     "the editor passes its read-only state straight in",
   );
   assert.doesNotMatch(page, /setComments\b|onData=/, "the editor no longer mirrors the list in its own state");
+});
+
+test("the canvas draws its comments with the shared components", () => {
+  const layer = readFileSync("apps/dashboard/src/canvas/interior-comments.tsx", "utf8");
+  const helpers = readFileSync("apps/dashboard/src/canvas/interior-comments.ts", "utf8");
+  assert.match(
+    layer,
+    /import \{ CommentComposer \} from "@\/components\/comments\/comment-composer\.tsx";/,
+    "the canvas composes its comments with the shared composer",
+  );
+  assert.match(
+    layer,
+    /import \{ CommentThreadCard \} from "@\/components\/comments\/comment-thread-card\.tsx";/,
+    "and with the shared thread card",
+  );
+  assert.match(layer, /commentErrorMessage\(code\)/, "the shared message map replaced the local notice text");
+  assert.match(
+    layer,
+    /const \{ list, status, canComment \} = useArtifactComments\(\{/,
+    "the layer reads the shared comment cache entry and its permission",
+  );
+  assert.equal(layer.includes("<textarea"), false, "the composer brings the only comment field");
+  assert.equal(layer.includes("noticeOf"), false, "the local notice translation is gone");
+  assert.equal(canvasTreeSource().includes("commentsQuery"), false, "no canvas file queries comments on its own");
+  assert.match(helpers, /export const INTERIOR_COMMENT_UNAVAILABLE =/, "the canvas keeps its own anchor messages");
+  assert.match(helpers, /export const INTERIOR_COMMENT_CHANGED =/);
+  assert.equal(helpers.includes("INTERIOR_COMMENT_FAILED"), false, "the shared errors replaced the copied sentences");
+  assert.equal(helpers.includes("INTERIOR_COMMENT_CONFLICT"), false);
 });

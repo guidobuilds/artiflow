@@ -8,9 +8,11 @@ import {
 import type { InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 
 export const INTERIOR_COMMENT_CHANGED = "Element changed";
-export const INTERIOR_COMMENT_FAILED = "The server did not confirm the comment, so it is not shown as sent.";
-export const INTERIOR_COMMENT_CONFLICT = "The design changed since you opened it. Reload and try again.";
 export const INTERIOR_COMMENT_UNAVAILABLE = "This element is no longer on the artboard.";
+
+export const COMMENT_DOCK_WIDTH = 280;
+export const COMMENT_DOCK_HEIGHT = 220;
+export const COMMENT_DOCK_MARGIN = 8;
 
 export type InteriorCommentPlacement = { readonly x: number; readonly y: number };
 
@@ -73,6 +75,26 @@ export const interiorCommentAnchorAtOf = ({
   if (snapshot === null) return null;
   const node = anchorableElementOf(snapshot, point);
   return node === null ? null : interiorAnchorAtPointOf({ frameId, node, point });
+};
+
+export const commentDockAtOf = ({
+  at,
+  frameW,
+  frameH,
+  inverse,
+}: {
+  at: { x: number; y: number };
+  frameW: number;
+  frameH: number;
+  inverse: number;
+}): { x: number; y: number } => {
+  const margin = COMMENT_DOCK_MARGIN * inverse;
+  const right = Math.max(margin, frameW - COMMENT_DOCK_WIDTH * inverse - margin);
+  const bottom = Math.max(margin, frameH - COMMENT_DOCK_HEIGHT * inverse - margin);
+  return {
+    x: Math.min(Math.max(at.x, margin), right),
+    y: Math.min(Math.max(at.y, margin), bottom),
+  };
 };
 
 export const interiorCommentPinAtOf = (
