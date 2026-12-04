@@ -13,10 +13,13 @@ Two surfaces teach an agent, and each has one job:
   staged upload, the viewer's sandbox and CSP, and the exact anchor kinds live in
   `packages/mcp-server/src/howto-topics.ts` (`HOWTO_TOPICS`, `HOWTO_INSTRUCTIONS`; reply rules in
   `REPLY_CONVENTIONS`). It ships with the server, so every host that serves the tools also serves the
-  contract, and it stays correct when the tools change.
+  contract, and it stays correct when the tools change. A refusal names its own guide:
+  `packages/mcp-server/src/refusal-guides.ts` holds one `refusal.<code>` guide per code, listed with
+  the topics in `HOWTO_LISTING`.
 - **A skill is flow and judgement.** Which kind to choose, the steps for each kind, which `howto`
-  topic to read before the first write, what to tell the person and what never to say. A skill names
-  a topic instead of restating what that topic says, so the same fact is never written twice.
+  topic to read before the first write, what to tell the person and what never to say. A skill points
+  at a topic — `replies` for what a reply or refusal carries, `refusal.<code>` for one code — instead
+  of restating what that topic says, so the same fact is never written twice.
 
 `skills/creating-artifacts/SKILL.md` and `skills/using-artiflow/SKILL.md` follow that split; keep it
 when you edit them. The flow they teach is also served as `howto` topic `workflow`, for a host with no

@@ -9,12 +9,13 @@ import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { REPLY_CONVENTIONS } from "@artiflow/mcp-server/constants";
-import { HOWTO_INSTRUCTIONS, HOWTO_TOPICS, WORKFLOW_RULES } from "@artiflow/mcp-server/howto-topics";
+import { HOWTO_INSTRUCTIONS, HOWTO_LISTING, HOWTO_TOPICS, WORKFLOW_RULES } from "@artiflow/mcp-server/howto-topics";
 
 const MAX_DESCRIPTION_CHARS = 700;
 const MAX_DESCRIPTIONS_CHARS = 12_000;
 const MAX_INSTRUCTIONS_CHARS = 600;
 const TOPIC_IDS = HOWTO_TOPICS.map((topic) => topic.id);
+const LISTED_IDS = HOWTO_LISTING.map((topic) => topic.id);
 
 const noopDatabase = { db: {} } as unknown as Database;
 const noopStorage = {} as never;
@@ -80,11 +81,12 @@ test("howto lists every topic, answers a whole body per topic and refuses an unk
   const topics = listed.topics as { id: string; summary: string }[];
   assert.deepEqual(
     topics.map((topic) => topic.id),
-    TOPIC_IDS,
-    "the list carries every topic in order",
+    LISTED_IDS,
+    "the list carries every topic in order, then the refusal guide shape",
   );
   for (const topic of topics) {
     assert.ok(topic.summary.length > 0, `${topic.id} summarizes itself in the list`);
+    if (!TOPIC_IDS.includes(topic.id)) continue;
     const answer = await callTool("howto", { topic: topic.id });
     assert.equal(answer.isError ?? false, false, `${topic.id} answers without an error`);
     const body = payloadOf(answer);
@@ -95,8 +97,11 @@ test("howto lists every topic, answers a whole body per topic and refuses an unk
 
   const refused = await callTool("howto", { topic: "not-a-topic" });
   assert.equal(refused.isError, true, "an unknown topic is refused");
-  assert.equal(payloadOf(refused).error, "unknown_topic", "the refusal names its kind");
-  assert.deepEqual(payloadOf(refused).topics, TOPIC_IDS, "the refusal lists the valid ids");
+  const refusalBody = payloadOf(refused);
+  assert.equal(refusalBody.error, "unknown_topic", "the refusal names its kind");
+  assert.deepEqual(refusalBody.topics, TOPIC_IDS, "the refusal lists the valid ids");
+  assert.match(String(refusalBody.hint), /refusal\.<code>/, "the refusal says how to ask for a refusal guide");
+  assert.equal(refusalBody.guide, "refusal.unknown_topic", "the refusal carries the guide for its own code");
 });
 
 test("the server instructions tell a client where the rules live, short enough to ride along", async () => {
@@ -119,8 +124,15 @@ test("the replies topic carries the reply conventions every tool follows", () =>
   const replies = HOWTO_TOPICS.find((topic) => topic.id === "replies");
   assert.ok(replies, "the replies topic exists");
   assert.equal(replies.body, REPLY_CONVENTIONS, "the topic is the single source of the reply conventions");
-  for (const field of ["provenance", "recovery", "nextStep", "versionState"])
+  for (const field of ["provenance", "recovery", "nextStep", "versionState", "guide"])
     assert.match(replies.body, new RegExp(field), `the replies topic explains ${field}`);
+  assert.match(replies.body, /changed nothing/, "the topic says a refused call wrote nothing");
+  assert.match(replies.body, /that write wins/, "the topic says a landed edit wins over a forced one");
+  assert.match(
+    replies.body,
+    /before telling the person that something is published/,
+    "the topic says when to check versionState",
+  );
 });
 
 test("the workflow topic teaches the flow of each kind and the rules that go with it", () => {
@@ -131,6 +143,10 @@ test("the workflow topic teaches the flow of each kind and the rules that go wit
     assert.ok(workflow.body.includes(kind), `the workflow topic says how to work a ${kind}`);
   for (const id of ["artifacts", "scenes", "documents"])
     assert.ok(workflow.body.includes(`"${id}"`), `the workflow topic names topic ${id} as the contract to read`);
+  assert.ok(
+    workflow.body.includes("refusal.<code>"),
+    "the workflow topic sends a refusal to its own guide instead of restating the reply rules",
+  );
   assert.equal(WORKFLOW_RULES.length, 4, "the flow has four rules");
   for (const rule of WORKFLOW_RULES) assert.ok(workflow.body.includes(rule), `the topic carries the rule ${rule}`);
   assert.ok(
@@ -146,6 +162,10 @@ test("the creation skill teaches the flow and the same rules, and points at the 
   for (const id of ["artifacts", "documents", "scenes", "comments", "artboard-editing", "design-system"])
     assert.ok(text.includes(`\`${id}\``), `the skill names howto topic ${id}`);
   assert.match(text, /howto/, "the skill tells the agent where the contract lives");
+  assert.ok(
+    text.includes("refusal.<code>"),
+    "the skill points a refusal at its own guide instead of restating the reply rules",
+  );
 });
 
 test("the platform skill points at the contract instead of restating it", () => {

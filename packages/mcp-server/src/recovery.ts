@@ -1,11 +1,15 @@
 import type { Recovery } from "./constants.ts";
 
-const SEQUENCE_RECOVERY_STEP =
+export const SEQUENCE_RECOVERY_STEP =
   "Re-read, rebuild the batch against what you read, and apply it with baseSeq set to the currentSeq of this refusal.";
-const REPLAY_RECOVERY_STEP = "Send the corrected batch with a new idempotencyKey and baseSeq set to currentSeq.";
-const ARTBOARD_RECOVERY_STEP = "Use the htmlSha256 it reports as htmlDigest and rebuild the element operations.";
-const REVISION_RECOVERY_STEP =
+export const REPLAY_RECOVERY_STEP = "Send the corrected batch with a new idempotencyKey and baseSeq set to currentSeq.";
+export const ARTBOARD_RECOVERY_STEP = "Use the htmlSha256 it reports as htmlDigest and rebuild the element operations.";
+export const REVISION_RECOVERY_STEP =
   "Use the current revisionId as expectedRevisionId after merging your change into what you read.";
+export const STALE_BLOCK_RECOVERY_STEP =
+  "Read the current text of that block and rebuild the operation against the hash and rev it reports.";
+export const UNKNOWN_BLOCK_RECOVERY_STEP =
+  "Find the block you meant by searching the current draft, then address the id it answers.";
 
 const SEQUENCE_REFUSALS = new Set(["concurrent_edit", "sequence_required", "base_sequence_is_stale", "sequence_taken"]);
 const REPLAY_REFUSALS = new Set(["request_payload_mismatch", "replayed_rejection"]);
@@ -60,7 +64,7 @@ export const recoveryFor = (
       return recovery(
         "document_read",
         request.blockId === undefined ? tabbed(request) : { ...tabbed(request), blockIds: [request.blockId] },
-        "Read the current text of that block and rebuild the operation against the hash and rev it reports.",
+        STALE_BLOCK_RECOVERY_STEP,
       );
     if (is("unknown_block"))
       return recovery(
@@ -69,7 +73,7 @@ export const recoveryFor = (
           ...tabbed(request),
           ...(request.searchText === undefined ? {} : { text: request.searchText }),
         },
-        "Find the block you meant by searching the current draft, then address the id it answers.",
+        UNKNOWN_BLOCK_RECOVERY_STEP,
       );
     return undefined;
   }

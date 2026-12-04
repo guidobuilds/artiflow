@@ -66,9 +66,15 @@ revised.
 for a draft, a frame list or an image digest.
 
 A refusal is still a tool result, with `isError: true` and a JSON body of the form
-`{ "error": "<kind>", "message": "<reason>", …extra }`. Arguments that fail the declared schema
-never reach the handler: the protocol layer answers a JSON-RPC error instead, so a typed error is
-always about an argument the schema accepts but the operation rejects.
+`{ "error": "<kind>", "message": "<reason>", "guide": "refusal.<code>", …extra }`. Arguments that
+fail the declared schema never reach the handler: the protocol layer answers a JSON-RPC error instead,
+so a typed error is always about an argument the schema accepts but the operation rejects.
+
+A refused call changed nothing. The body names what was rejected, and `guide` names the `howto` topic
+that explains the code, so one `howto` call answers what to do next, for every code the tools emit:
+`howto` with `topic: "refusal.concurrent_edit"` returns the meaning of the code, when it happens and the
+fix. `recovery`, when it is present, adds the read that rebuilds the call. Send the whole corrected call
+again; never resend the same one and never retry blind.
 
 ## The 37 tools
 
@@ -110,14 +116,15 @@ always about an argument the schema accepts but the operation rejects.
 | `scene_read`                 | `artifacts:read`  | Read one frame, or the loose canvas nodes when `frameId` is omitted    |
 | `scene_apply`                | `artifacts:write` | Apply an atomic batch of scene operations                              |
 | `asset_upload`               | `artifacts:write` | Attach one raster image, stored once by its digest                     |
-| `howto`                      | `artifacts:read`  | List the rule topics, or answer one of them in full                    |
+| `howto`                      | `artifacts:read`  | List the rule topics and the refusal guides, or answer one in full     |
 
 ## `howto` — the rules on demand
 
 Every other tool's description is a short contract: what it does, its key parameters, what it returns
 and the topic of rules it depends on, written as `Rules: howto topic "scenes".`. The rules themselves —
 the invariants, the typed refusals, the caps and the order in which to read and write — live in eight
-topics, so a description stays bounded and a client pays for the rules only when it writes.
+topics, so a description stays bounded and a client pays for the rules only when it writes. The
+listing adds a ninth entry that explains the `refusal.<code>` shape rather than a topic of rules.
 
 | Topic              | Covers                                                                            |
 | ------------------ | --------------------------------------------------------------------------------- |
@@ -130,9 +137,11 @@ topics, so a description stays bounded and a client pays for the rules only when
 | `comments`         | threads, their anchors, replies and resolution                                    |
 | `replies`          | how every reply and refusal is shaped                                             |
 
-- `howto` — no arguments. Returns `{ topics: [{ id, summary }] }`, one entry per topic.
-  With `topic` it returns `{ id, body }` for that topic. A topic id the server does not document
-  refuses with `unknown_topic` and the list of valid ids. Read-only and `artifacts:read`.
+- `howto` — no arguments. Returns `{ topics: [{ id, summary }] }`, one entry per topic, plus one
+  entry that explains the `refusal.<code>` shape a refusal points at. With `topic` it returns
+  `{ id, body }` for that topic or for that refusal guide. A topic id the server does not document
+  refuses with `unknown_topic`, the list of valid topic ids and a hint on how to ask for a guide.
+  Read-only and `artifacts:read`.
 
 The endpoint's `initialize` result also carries `instructions`: a short paragraph naming the three
 outputs, telling a client to call `howto` with the topic a description it is about to use names
