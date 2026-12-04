@@ -74,6 +74,7 @@ const TOOL_NAMES = [
   "document_tab_rename",
   "document_tab_reorder",
   "document_tabs",
+  "howto",
   "scene_apply",
   "scene_outline",
   "scene_read",
@@ -576,6 +577,7 @@ toolTest("MCP comments list, add, reply and resolve roots without creating docum
     anchor: COMMENT_ANCHOR,
     body: "Root",
     resolvedAt: null,
+    tabId: "main",
     createdAt: roots[0]!.createdAt,
     replies: [],
   });
@@ -899,6 +901,7 @@ toolTest("artifact_update_metadata renames in place and no revision is created",
     title: "Renamed doc",
     currentRevisionId: String(committed.revisionId),
     revisionCount: 1,
+    provenance: { external: ["title"] },
   });
   const metadata = expectOk(await callTool(readToken, "artifact_get", { artifactId, metadataOnly: true }));
   assert.equal(metadata.title, "Renamed doc");

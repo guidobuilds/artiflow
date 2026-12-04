@@ -239,7 +239,13 @@ test("a markdown artifact renders formatted and escapes raw HTML", { skip: SKIP,
     "Markdown doc",
     "markdown",
   );
-  const reply = await read(`/artifact/${doc.id}`, {}, a);
+  const opened = await read(`/artifact/${doc.id}`, { redirect: "manual" }, a);
+  assert.deepEqual(
+    [opened.status, opened.headers.get("location")],
+    [302, `/edit/${doc.id}`],
+    "a signed-in reader of a markdown artifact lands in the app editor",
+  );
+  const reply = await read(`/artifact/${doc.id}?view=page`, {}, a);
   assert.equal(reply.status, 200);
   assert.equal(/allow-scripts/.test(reply.text), false, "rendered markdown needs no script");
   assert.equal(reply.text.includes("<iframe"), false, "the document is the page, not a nested frame");
@@ -368,6 +374,7 @@ test(
 const detailBaseline = async (
   artifactId: string,
   capabilities: { share: boolean; delete: boolean },
+  canEdit = false,
 ): Promise<string> => {
   const row = (
     await pool.query<{
@@ -396,7 +403,7 @@ const detailBaseline = async (
     row.updatedAt.toISOString(),
   )},"observedSizeBytes":${row.observedSizeBytes},"revision":{"id":${JSON.stringify(
     row.revisionId,
-  )},"revisionNumber":${row.revision},"sha256":${JSON.stringify(row.sha256)},"sizeBytes":${row.sizeBytes}},"capabilities":{"share":${capabilities.share},"delete":${capabilities.delete}}}`;
+  )},"revisionNumber":${row.revision},"sha256":${JSON.stringify(row.sha256)},"sizeBytes":${row.sizeBytes}},"canEdit":${canEdit},"capabilities":{"share":${capabilities.share},"delete":${capabilities.delete}}}`;
 };
 
 test(
@@ -418,8 +425,8 @@ test(
     const owned = await read(`/api/artifacts/${hostile.id}`, {}, a);
     assert.deepEqual(
       [owned.status, owned.text],
-      [200, await detailBaseline(hostile.id, { share: true, delete: false })],
-      "the owner's detail reports Share, and no Delete because this mount has no delete route",
+      [200, await detailBaseline(hostile.id, { share: true, delete: false }, true)],
+      "the owner's detail reports an edit seat and Share, and no Delete because this mount has no delete route",
     );
     const missing = await read(`/api/artifacts/${randomUUID()}`, {}, a);
     assert.deepEqual([missing.status, missing.text], [404, `{"error":"not_found"}`]);
@@ -436,11 +443,11 @@ test(
     );
     assert.equal(
       owned.text.replace(
-        '"capabilities":{"share":true,"delete":false}',
-        '"capabilities":{"share":false,"delete":false}',
+        '"canEdit":true,"capabilities":{"share":true,"delete":false}',
+        '"canEdit":false,"capabilities":{"share":false,"delete":false}',
       ),
       grantee.text,
-      "the capabilities are the only bytes the owner's answer and the grantee's differ in",
+      "the edit seat and the capabilities are the only bytes the owner's answer and the grantee's differ in",
     );
 
     const grantId = (
