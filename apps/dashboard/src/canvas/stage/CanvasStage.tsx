@@ -20,7 +20,6 @@ import { useArtifactComments } from "@/components/comments/use-artifact-comments
 import { usePointerHold } from "../hooks/usePointerHold.ts";
 import { ArtboardCard } from "../artboard-frame.tsx";
 import { frameIsInteractive, type ArtboardInteraction } from "../artboard-interaction.ts";
-import { sceneViewHref } from "@artiflow/domain/scene-link";
 import { SelectionOverlay, TextEditOverlay } from "./SelectionOverlay.tsx";
 import { InteriorCommentLayer, type InteriorCommentRequest } from "../interior-comments.tsx";
 import { ArtboardHeader } from "./ArtboardHeader.tsx";
@@ -52,7 +51,7 @@ export function CanvasStage({
   readOnly,
   page,
   pages,
-  viewerPath,
+  onFocus,
   onPresent,
   toggleInteraction,
   editScene,
@@ -84,7 +83,7 @@ export function CanvasStage({
   readOnly: boolean;
   page: ScenePage | null;
   pages: ScenePage[];
-  viewerPath: string;
+  onFocus: (frameId: string) => void;
   onPresent: (frameId: string) => void;
   toggleInteraction: (frameId: string) => void;
   editScene: (next: Scene) => void;
@@ -210,12 +209,7 @@ export function CanvasStage({
                     readOnly={readOnly}
                     pageId={entry.page ?? page?.id ?? ""}
                     pages={pages}
-                    focusHref={sceneViewHref(viewerPath, {
-                      view: "focus",
-                      frameId: entry.id,
-                      width: 390,
-                      page: null,
-                    })}
+                    onFocus={() => onFocus(entry.id)}
                     onInteract={() => toggleInteraction(entry.id)}
                     onPresent={() => onPresent(entry.id)}
                     onToggleLock={() => editScene(setFrameLocked(scene, entry.id, !frameIsLocked(entry)))}

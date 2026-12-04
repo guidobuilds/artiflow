@@ -223,7 +223,7 @@ test("R10 the page picks its container from the published answer, and the route 
   assert.match(opening, /return answer\.value\.access === "edit"\s*\? \{ kind: "edit" \}/, "edit opens the draft");
   assert.match(opening, /\{ kind: "read", access: answer\.value\.access, published: answer\.value \}/);
   const chosen = page.slice(page.indexOf("const opening ="), page.indexOf("function DraftCanvas"));
-  assert.match(chosen, /opening\.kind === "edit"\) return <DraftCanvas/, "edit renders the draft container");
+  assert.match(chosen, /opening\.kind === "edit"\)\s*return <DraftCanvas/, "edit renders the draft container");
   assert.match(chosen, /opening\.kind === "read"[\s\S]*<PublishedCanvas/, "read renders the published container");
   const publishedPanel = page.slice(page.indexOf("function PublishedCanvas"), page.indexOf("function CanvasNotice"));
   assert.match(publishedPanel, /<ReadingCanvas/, "read mode renders ReadingCanvas");

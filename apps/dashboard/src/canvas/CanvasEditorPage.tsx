@@ -5,6 +5,7 @@ import { TextLink } from "@/components/ui/text-link.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
+import type { CanvasFocusRoute } from "./canvas-focus.ts";
 import { EditingCanvas } from "./canvas-editing.tsx";
 import { nextCanvasOpening, type CanvasOpening } from "./canvas-opening.ts";
 import { ReadingCanvas } from "./canvas-reading.tsx";
@@ -17,17 +18,27 @@ export { ReadingCanvas } from "./canvas-reading.tsx";
 export default function CanvasEditorPage({
   artifactId,
   present = null,
+  focus = null,
 }: {
   artifactId: string;
   present?: string | null;
+  focus?: CanvasFocusRoute | null;
 }) {
-  return <OpenedCanvas key={artifactId} artifactId={artifactId} present={present} />;
+  return <OpenedCanvas key={artifactId} artifactId={artifactId} present={present} focus={focus} />;
 }
 
 const decidedOpening = (opening: CanvasOpening | null): boolean =>
   opening !== null && (opening.kind === "edit" || opening.kind === "read");
 
-function OpenedCanvas({ artifactId, present }: { artifactId: string; present: string | null }) {
+function OpenedCanvas({
+  artifactId,
+  present,
+  focus,
+}: {
+  artifactId: string;
+  present: string | null;
+  focus: CanvasFocusRoute | null;
+}) {
   const decided = useRef<CanvasOpening | null>(null);
   const editorDecided = decided.current?.kind === "edit";
   const published = useQuery({
@@ -42,7 +53,8 @@ function OpenedCanvas({ artifactId, present }: { artifactId: string; present: st
   const opening = published.data === undefined ? decided.current : nextCanvasOpening(decided.current, published.data);
   if (decidedOpening(opening)) decided.current = opening;
   if (opening === null) return <CanvasNotice text="Loading canvas…" busy />;
-  if (opening.kind === "edit") return <DraftCanvas key={artifactId} artifactId={artifactId} present={present} />;
+  if (opening.kind === "edit")
+    return <DraftCanvas key={artifactId} artifactId={artifactId} present={present} focus={focus} />;
   if (opening.kind === "read")
     return (
       <PublishedCanvas
@@ -51,6 +63,7 @@ function OpenedCanvas({ artifactId, present }: { artifactId: string; present: st
         published={opening.published}
         access={opening.access}
         present={present}
+        focus={focus}
       />
     );
   if (opening.kind === "missing") return <CanvasNotice text="This canvas does not exist or is not shared with you." />;
@@ -59,7 +72,15 @@ function OpenedCanvas({ artifactId, present }: { artifactId: string; present: st
   return <CanvasNotice text="Could not load this canvas." retry={retryPublished} />;
 }
 
-function DraftCanvas({ artifactId, present }: { artifactId: string; present: string | null }) {
+function DraftCanvas({
+  artifactId,
+  present,
+  focus,
+}: {
+  artifactId: string;
+  present: string | null;
+  focus: CanvasFocusRoute | null;
+}) {
   const scene = useQuery({
     queryKey: queryKeys.artifact.scene(artifactId),
     queryFn: () => getScene(artifactId),
@@ -89,6 +110,7 @@ function DraftCanvas({ artifactId, present }: { artifactId: string; present: str
             answer={answer}
             retryRemote={retryRemote}
             present={present}
+            focus={focus}
           />
         </div>
       </TooltipProvider>
@@ -117,11 +139,13 @@ function PublishedCanvas({
   published,
   access,
   present,
+  focus,
 }: {
   artifactId: string;
   published: PublishedScene;
   access: "comment" | "view";
   present: string | null;
+  focus: CanvasFocusRoute | null;
 }) {
   const detail = useQuery({
     queryKey: queryKeys.artifact.detail(artifactId),
@@ -139,6 +163,7 @@ function PublishedCanvas({
       capabilities={capabilities}
       access={access}
       present={present}
+      focus={focus}
     />
   );
 }

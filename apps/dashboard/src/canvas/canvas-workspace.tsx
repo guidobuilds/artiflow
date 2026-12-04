@@ -9,7 +9,8 @@ import DeleteModal from "../DeleteModal.tsx";
 import { canvasSearch } from "../route-search.ts";
 import ShareModal from "../ShareModal.tsx";
 import { invalidateLibrary } from "../query/library.ts";
-import { frameNodesOf, type Scene, type SceneFrame } from "@artiflow/domain/scene";
+import { frameNodesOf, type ArtboardViewportWidth, type Scene, type SceneFrame } from "@artiflow/domain/scene";
+import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
 import { interactionHeldOn, interactionToggle } from "./artboard-interaction.ts";
 import { designSystemSignatureOf } from "./artboard-preview.ts";
 import { interiorKeyOf } from "./interior-queue.ts";
@@ -23,7 +24,9 @@ import { TopBar } from "./chrome/TopBar.tsx";
 import { UtilityDock } from "./chrome/UtilityDock.tsx";
 import { ZoomControl } from "./chrome/ZoomControl.tsx";
 import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
+import { focusPlanOf, type CanvasFocusRoute } from "./canvas-focus.ts";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
+import { FocusMode } from "./stage/FocusMode.tsx";
 import { PresentMode } from "./stage/PresentMode.tsx";
 import { presentFrameOf, presentStepOf } from "./canvas-present.ts";
 import { InteractBanner } from "./stage/InteractBanner.tsx";
@@ -69,6 +72,7 @@ export type CanvasWorkspaceEditing = {
 
 export type CanvasWorkspaceProps = {
   readonly present?: string | null;
+  readonly focus?: CanvasFocusRoute | null;
   readonly controls: CanvasControls;
   readonly documentTitle: string;
   readonly revisionNumber: number | null;
@@ -96,6 +100,7 @@ export type CanvasWorkspaceProps = {
 
 export function CanvasWorkspace({
   present = null,
+  focus = null,
   controls,
   documentTitle,
   revisionNumber,
@@ -225,6 +230,51 @@ export function CanvasWorkspace({
       resetScroll: false,
     });
   }, [artifactId, navigate]);
+  const focusPlan = focusPlanOf(scene.frames, focus);
+  const focusFrame =
+    focusPlan.kind === "focus" ? (scene.frames.find((entry) => entry.id === focusPlan.frameId) ?? null) : null;
+  const openFocus = useCallback(
+    (frameId: string) => {
+      void navigate({
+        to: "/canvas/$artifactId",
+        params: { artifactId },
+        search: canvasSearch({
+          present: presentId,
+          view: "focus",
+          frame: frameId,
+          width: DEFAULT_ARTBOARD_VIEWPORT,
+        }),
+        resetScroll: false,
+      });
+    },
+    [artifactId, navigate, presentId],
+  );
+  const closeFocus = useCallback(() => {
+    void navigate({
+      to: "/canvas/$artifactId",
+      params: { artifactId },
+      search: canvasSearch(presentId),
+      resetScroll: false,
+    });
+  }, [artifactId, navigate, presentId]);
+  const setFocusWidth = useCallback(
+    (width: ArtboardViewportWidth) => {
+      if (focusPlan.kind !== "focus") return;
+      void navigate({
+        to: "/canvas/$artifactId",
+        params: { artifactId },
+        search: canvasSearch({
+          present: presentId,
+          view: "focus",
+          frame: focusPlan.frameId,
+          width,
+        }),
+        replace: true,
+        resetScroll: false,
+      });
+    },
+    [artifactId, focusPlan, navigate, presentId],
+  );
   const stepPresent = useCallback(
     (delta: 1 | -1) => {
       const next = presentStepOf(presentFrames, presentId, delta);
@@ -235,6 +285,9 @@ export function CanvasWorkspace({
   useEffect(() => {
     if (presentId !== null && presentFrame === null) closePresent();
   }, [presentId, presentFrame, closePresent]);
+  useEffect(() => {
+    if (focus !== null && focusPlan.kind === "canvas") closeFocus();
+  }, [focus, focusPlan.kind, closeFocus]);
   const { interiorSelectedBox = null, interiorAppearanceNode = null } = edits ?? {};
   const { interiorSelection, clearInteriorSelection } = interior;
   const inspectorTarget =
@@ -318,7 +371,7 @@ export function CanvasWorkspace({
             readOnly={controls.editLocked}
             page={page}
             pages={pages}
-            viewerPath={viewerHref}
+            onFocus={openFocus}
             onPresent={openPresent}
             toggleInteraction={toggleInteraction}
             editScene={editScene}
@@ -440,7 +493,18 @@ export function CanvasWorkspace({
       {panel === "share" ? (
         <ShareModal artifactId={artifactId} title={documentTitle} kind="canvas" onClose={() => setPanel(null)} />
       ) : null}
-      {presentFrame === null ? null : (
+      {focusFrame === null || focusPlan.kind !== "focus" ? null : (
+        <FocusMode
+          open
+          frame={focusFrame}
+          designId={artifactId}
+          systemSignature={systemSignature}
+          width={focusPlan.width}
+          onWidth={setFocusWidth}
+          onExit={closeFocus}
+        />
+      )}
+      {presentFrame === null || focusFrame !== null ? null : (
         <PresentMode
           open
           frame={presentFrame}

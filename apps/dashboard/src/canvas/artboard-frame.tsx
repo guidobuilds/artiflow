@@ -31,6 +31,7 @@ export function ArtboardCard({
   interiorChannel,
   onInteriorReply,
   suppressed = false,
+  viewportWidth,
 }: {
   designId: string;
   frame: SceneFrame;
@@ -41,6 +42,7 @@ export function ArtboardCard({
   interiorChannel?: RefObject<InteriorBridgeChannel | null>;
   onInteriorReply?: (reply: InteriorBridgeReply) => void;
   suppressed?: boolean;
+  viewportWidth?: number;
 }) {
   const key = artboardPreviewKeyOf(designId, frame, systemSignature);
   const incomingKey = suppressed ? null : key;
@@ -191,7 +193,7 @@ export function ArtboardCard({
           referrerPolicy="no-referrer"
           loading="lazy"
           tabIndex={live ? 0 : -1}
-          style={{ width: frame.w, height: frame.h }}
+          style={{ width: viewportWidth ?? frame.w, height: frame.h }}
           srcDoc={srcDoc}
         />
       ) : (

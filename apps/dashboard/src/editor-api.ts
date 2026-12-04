@@ -140,7 +140,7 @@ export async function openArtifact(
     target.assign(artifact.viewerHref);
     return;
   }
-  if (surface === "canvas") {
+  if (surface === "canvas" || surface === "deck") {
     target.assign(href);
     return;
   }

@@ -1711,8 +1711,8 @@ test("the canvas route is gated by the registry and leaves the markdown route un
         /params: \{\s*parse: \(params\) => \(ARTIFACT_ID\.test\(params\.artifactId\) \? params : false\),\s*\}/g,
       ) ?? []
     ).length,
-    2,
-    "a non-UUID segment must not mount either editor",
+    3,
+    "a non-UUID segment must not mount the canvas, the deck or the editor",
   );
   assert.match(router, /<CanvasEditorPage artifactId=/);
   assert.match(router, /<EditorPage artifactId=/);
@@ -1724,8 +1724,10 @@ test("the canvas route is gated by the registry and leaves the markdown route un
   const access = source("../apps/dashboard/src/library-access.ts");
   assert.match(access, /openSurfaceOf = \(kind: string\): OpenSurface =>/);
   assert.match(access, /editsSceneInApp\(kind\) \? "canvas"/);
+  assert.match(access, /presentsSlides\(kind\) \? "deck"/);
   assert.match(access, /editsDocumentInApp\(kind\) \? "editor" : "viewer"/);
   assert.match(access, /\/canvas\/\$\{encodeURIComponent\(id\)\}/);
+  assert.match(access, /\/deck\/\$\{encodeURIComponent\(id\)\}/);
   assert.match(access, /\/edit\/\$\{encodeURIComponent\(id\)\}/);
 });
 

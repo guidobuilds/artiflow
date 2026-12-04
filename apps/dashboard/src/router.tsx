@@ -10,6 +10,8 @@ import {
   type SearchSchemaInput,
 } from "@tanstack/react-router";
 
+import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
+
 import { Button } from "@/components/ui/button.tsx";
 import AccountPage from "./AccountPage.tsx";
 import AdminAccessPage from "./AdminAccessPage.tsx";
@@ -18,6 +20,8 @@ import AdminPasswordPolicyPage from "./AdminPasswordPolicyPage.tsx";
 import AdminSsoPage from "./AdminSsoPage.tsx";
 import AdminUsersPage from "./AdminUsersPage.tsx";
 import CanvasEditorPage from "./canvas/CanvasEditorPage.tsx";
+import type { CanvasFocusRoute } from "./canvas/canvas-focus.ts";
+import DeckPage from "./deck/DeckPage.tsx";
 import ConsentPage from "./ConsentPage.tsx";
 import { getDocument } from "./editor-api.ts";
 import EditorPage from "./EditorPage.tsx";
@@ -32,10 +36,12 @@ import { signedOutRedirect } from "./route-guards.ts";
 import {
   parseAdminUsersSearch,
   parseCanvasSearch,
+  parseDeckSearch,
   parseEditorSearch,
   parseLibrarySearch,
   type AdminUsersSearchParams,
   type CanvasSearchParams,
+  type DeckSearchParams,
   type EditorSearchParams,
   type LibrarySearchParams,
 } from "./route-search.ts";
@@ -47,6 +53,7 @@ const ARTIFACT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{1
 const validateLibrarySearch = (search: LibrarySearchParams & SearchSchemaInput) => parseLibrarySearch(search);
 const validateAdminUsersSearch = (search: AdminUsersSearchParams & SearchSchemaInput) => parseAdminUsersSearch(search);
 const validateCanvasSearch = (search: CanvasSearchParams & SearchSchemaInput) => parseCanvasSearch(search);
+const validateDeckSearch = (search: DeckSearchParams & SearchSchemaInput) => parseDeckSearch(search);
 const validateEditorSearch = (search: EditorSearchParams & SearchSchemaInput) => parseEditorSearch(search);
 
 function fragmentOf(hash: string): string {
@@ -131,10 +138,25 @@ function EditorRoute() {
   return <EditorPage artifactId={artifactId} />;
 }
 
+function focusOf(search: {
+  view?: "focus";
+  frame?: string;
+  width?: CanvasFocusRoute["width"];
+}): CanvasFocusRoute | null {
+  if (search.view !== "focus" || search.frame === undefined) return null;
+  return { frame: search.frame, width: search.width ?? DEFAULT_ARTBOARD_VIEWPORT };
+}
+
 function CanvasRoute() {
   const { artifactId } = canvasRoute.useParams();
-  const { present } = canvasRoute.useSearch();
-  return <CanvasEditorPage artifactId={artifactId} present={present ?? null} />;
+  const search = canvasRoute.useSearch();
+  return <CanvasEditorPage artifactId={artifactId} present={search.present ?? null} focus={focusOf(search)} />;
+}
+
+function DeckRoute() {
+  const { artifactId } = deckRoute.useParams();
+  const { frame } = deckRoute.useSearch();
+  return <DeckPage artifactId={artifactId} frame={frame ?? null} />;
 }
 
 async function prefetchDocument({
@@ -147,6 +169,19 @@ async function prefetchDocument({
   await context.queryClient.prefetchQuery({
     queryKey: queryKeys.artifact.document(params.artifactId),
     queryFn: () => getDocument(params.artifactId),
+  });
+}
+
+async function prefetchDeck({
+  context,
+  params,
+}: {
+  context: { queryClient: QueryClient };
+  params: { artifactId: string };
+}) {
+  await context.queryClient.prefetchQuery({
+    queryKey: queryKeys.artifact.published(params.artifactId),
+    queryFn: () => getPublishedScene(params.artifactId),
   });
 }
 
@@ -287,6 +322,18 @@ const canvasRoute = createRoute({
   component: CanvasRoute,
 });
 
+const deckRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/deck/$artifactId",
+  validateSearch: validateDeckSearch,
+  beforeLoad: requireSession,
+  loader: prefetchDeck,
+  params: {
+    parse: (params) => (ARTIFACT_ID.test(params.artifactId) ? params : false),
+  },
+  component: DeckRoute,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   libraryRoute,
@@ -303,6 +350,7 @@ const routeTree = rootRoute.addChildren([
   adminInvitationsRoute,
   editorRoute,
   canvasRoute,
+  deckRoute,
 ]);
 
 export const router = createRouter({

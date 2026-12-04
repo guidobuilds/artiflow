@@ -54,10 +54,10 @@ test("the canvas route carries the presented artboard in its search", () => {
     /const validateCanvasSearch = \(search: CanvasSearchParams & SearchSchemaInput\) => parseCanvasSearch\(search\);/,
   );
   assert.match(ROUTER, /path: "\/canvas\/\$artifactId",\s*validateSearch: validateCanvasSearch,/);
-  assert.match(ROUTER, /const \{ present \} = canvasRoute\.useSearch\(\);/);
+  assert.match(ROUTER, /const search = canvasRoute\.useSearch\(\);/);
   assert.match(
     ROUTER,
-    /<CanvasEditorPage artifactId=\{artifactId\} present=\{present \?\? null\} \/>/,
+    /<CanvasEditorPage artifactId=\{artifactId\} present=\{search\.present \?\? null\} focus=\{focusOf\(search\)\} \/>/,
     "a reload of that URL opens the presentation again",
   );
 });
@@ -66,7 +66,8 @@ test("Play presents in the editor and never leaves for the old viewer", () => {
   const page = canvasEditorSource();
   assert.equal(page.includes('view: "play"'), false, "no canvas file links to the viewer's play mode");
   assert.equal(page.includes("playHref"), false);
-  assert.match(page, /view: "focus"/, "Focus keeps its own link");
+  assert.match(page, /view: "focus"/, "Focus stays a canvas search value");
+  assert.equal(page.includes("focusHref"), false, "Focus is no longer a link out of the app");
   assert.match(HEADER, /<ToolbarButton label="Play" showLabel className="h-7 min-w-7 px-2" onClick=\{onPresent\} \/>/);
   assert.match(page, /onPresent=\{openPresent\}/);
   assert.match(
