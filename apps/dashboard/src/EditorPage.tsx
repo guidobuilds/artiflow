@@ -64,6 +64,7 @@ import { SelectionMenu, selectionCommentShortcut } from "./components/editor/sel
 import { DISMISS_LEVEL } from "./components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "./components/ui/use-dismiss-layer.ts";
 import MarkdownComments, { type CommentSelection } from "./components/comments/markdown-comments.tsx";
+import CommentMarginRail from "./components/comments/comment-margin-rail.tsx";
 import { useArtifactComments } from "./components/comments/use-artifact-comments.ts";
 import { revealCommentsForHash } from "./comment-thread-navigation.ts";
 import { browserCommentStorage, readCommentsVisible, writeCommentsVisible } from "./comment-visibility.ts";
@@ -294,6 +295,11 @@ function DocumentEditor({
   );
   const [showResolved, setShowResolved] = useState(false);
   const [activeThread, setActiveThread] = useState<string | null>(null);
+  const revealComments = useCallback((next: boolean) => {
+    setCommentsVisible(next);
+    writeCommentsVisible(commentStorage.current, next);
+    if (!next) setActiveThread(null);
+  }, []);
   const [anchorTops, setAnchorTops] = useState<Record<string, number>>({});
   const canvasRef = useRef<HTMLDivElement>(null);
   const markers = useRef<{ source: string; data: CommentList }>({ source: initial.text, data: comments.list });
@@ -733,12 +739,7 @@ function DocumentEditor({
             label="Comments"
             aria-expanded={commentsVisible}
             aria-controls="document-comments"
-            onClick={() => {
-              const next = !commentsVisible;
-              setCommentsVisible(next);
-              writeCommentsVisible(commentStorage.current, next);
-              if (!next) setActiveThread(null);
-            }}
+            onClick={() => revealComments(!commentsVisible)}
           />
         </nav>
       </header>
@@ -936,6 +937,31 @@ function DocumentEditor({
             </BubbleMenu>
           ) : null}
           <EditorContent editor={editor} />
+          <CommentMarginRail visible={commentsVisible} onVisibleChange={revealComments} className="editor-docs-rail">
+            {commentsVisible ? (
+              <div className="editor-comments-column">
+                <MarkdownComments
+                  artifactId={initial.artifactId}
+                  source={state.text}
+                  revisionId={state.revisionId}
+                  saved={
+                    collab !== null || (!state.dirty && state.status !== "restoring" && state.status !== "conflict")
+                  }
+                  selection={commentSelection}
+                  readOnly={readOnly}
+                  visible={commentsVisible}
+                  onVisibleChange={revealComments}
+                  showResolved={showResolved}
+                  onShowResolvedChange={setShowResolved}
+                  anchorTops={anchorTops}
+                  activeId={activeThread}
+                  onActivate={setActiveThread}
+                  onFocusAnchor={markAnchor}
+                  onSelectionConsumed={() => setCommentSelection(null)}
+                />
+              </div>
+            ) : null}
+          </CommentMarginRail>
         </div>
         {historyOpen ? (
           <aside
@@ -985,30 +1011,6 @@ function DocumentEditor({
             readOnly={readOnly}
             onClose={() => setSuggestionsOpen(false)}
           />
-        ) : null}
-        {commentsVisible ? (
-          <div className="editor-comments-column">
-            <MarkdownComments
-              artifactId={initial.artifactId}
-              source={state.text}
-              revisionId={state.revisionId}
-              saved={collab !== null || (!state.dirty && state.status !== "restoring" && state.status !== "conflict")}
-              selection={commentSelection}
-              readOnly={readOnly}
-              visible={commentsVisible}
-              onVisibleChange={(next) => {
-                setCommentsVisible(next);
-                if (!next) setActiveThread(null);
-              }}
-              showResolved={showResolved}
-              onShowResolvedChange={setShowResolved}
-              anchorTops={anchorTops}
-              activeId={activeThread}
-              onActivate={setActiveThread}
-              onFocusAnchor={markAnchor}
-              onSelectionConsumed={() => setCommentSelection(null)}
-            />
-          </div>
         ) : null}
       </div>
     </section>
