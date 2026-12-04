@@ -317,6 +317,16 @@
   opacity: 0.35;
   cursor: default;
 }
+.editor-view-only {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding: 0 16px;
+  border-right: 1px solid var(--line);
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--fg-subtle);
+}
 .editor-save-state {
   display: flex;
   align-items: center;

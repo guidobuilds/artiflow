@@ -5,7 +5,13 @@ import { test } from "node:test";
 
 import { Hono } from "hono";
 
-import { ARTIFACT_KINDS, rendersScene, type ArtifactKind } from "@artiflow/domain/kinds";
+import {
+  ARTIFACT_KINDS,
+  editsDocumentInApp,
+  editsSceneInApp,
+  rendersScene,
+  type ArtifactKind,
+} from "@artiflow/domain/kinds";
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 
 import {
@@ -300,9 +306,11 @@ const cellOf = async (seat: Seat, kind: ArtifactKind, grant: string | null = acc
         ...(seat === "bearer" ? { bearerVerifier: BEARER } : {}),
       }),
     );
+  const query =
+    seat === "embed" ? "?embed=1" : seat === "bearer" ? "" : editsSceneInApp(kind) || editsDocumentInApp(kind) ? "?view=canvas" : "";
   const response = isPublic(seat)
     ? await app.request(`/share/${TOKEN}`)
-    : await app.request(`/artifact/${ARTIFACT_ID}${seat === "embed" ? "?embed=1" : ""}`, {
+    : await app.request(`/artifact/${ARTIFACT_ID}${query}`, {
         headers: seat === "bearer" ? { authorization: "Bearer one" } : { cookie: "session=one" },
       });
   const page = await response.text();

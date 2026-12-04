@@ -17,5 +17,17 @@ export const libraryRowAccess = (input: { kind: string; owner?: string }): Libra
   };
 };
 
+export type OpenSurface = "canvas" | "editor" | "viewer";
+
+export const openSurfaceOf = (kind: string): OpenSurface =>
+  editsSceneInApp(kind) ? "canvas" : editsDocumentInApp(kind) ? "editor" : "viewer";
+
+export const openSurfaceHref = (kind: string, id: string): string | null => {
+  const surface = openSurfaceOf(kind);
+  if (surface === "canvas") return `/canvas/${encodeURIComponent(id)}`;
+  if (surface === "editor") return `/edit/${encodeURIComponent(id)}`;
+  return null;
+};
+
 export const ownArtifactOpenHref = (kind: string, id: string): string =>
-  editsSceneInApp(kind) ? `/canvas/${encodeURIComponent(id)}` : `/artifact/${encodeURIComponent(id)}`;
+  openSurfaceHref(kind, id) ?? `/artifact/${encodeURIComponent(id)}`;

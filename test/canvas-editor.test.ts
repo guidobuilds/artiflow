@@ -1718,10 +1718,15 @@ test("the canvas route is gated by the registry and leaves the markdown route un
   assert.match(router, /<EditorPage artifactId=/);
   assert.doesNotMatch(router, /kind === "canvas"/);
   const library = source("../apps/dashboard/src/LibraryPage.tsx");
-  assert.match(library, /editsSceneInApp\(artifact\.kind\)/);
-  assert.match(library, /openCanvas\(artifact, window\.location\)/);
   assert.match(library, /openArtifact\(artifact, window\.location\)/);
+  assert.doesNotMatch(library, /editsSceneInApp|openCanvas\(/, "the row no longer picks the surface itself");
   assert.doesNotMatch(library, /kind === "canvas"/);
+  const access = source("../apps/dashboard/src/library-access.ts");
+  assert.match(access, /openSurfaceOf = \(kind: string\): OpenSurface =>/);
+  assert.match(access, /editsSceneInApp\(kind\) \? "canvas"/);
+  assert.match(access, /editsDocumentInApp\(kind\) \? "editor" : "viewer"/);
+  assert.match(access, /\/canvas\/\$\{encodeURIComponent\(id\)\}/);
+  assert.match(access, /\/edit\/\$\{encodeURIComponent\(id\)\}/);
 });
 
 test("the undo history keeps fifty snapshots, drops the oldest and empties redo on a new edit", async () => {

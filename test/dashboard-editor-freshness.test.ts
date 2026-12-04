@@ -289,6 +289,7 @@ test("the dashboard projection drops the wire kind, so the editor's loaded kind 
   const detail: DetailWire = {
     id: "art-1",
     revision: { id: "rev-7", revisionNumber: 7, sha256: "bytes-G", sizeBytes: 21 },
+    canEdit: true,
   };
   assert.deepEqual(metadataFromDetail(detail, "markdown"), {
     artifactId: "art-1",
@@ -298,7 +299,7 @@ test("the dashboard projection drops the wire kind, so the editor's loaded kind 
     sha256: "bytes-G",
     sizeBytes: 21,
   });
-  assert.equal(metadataFromDetail({ id: "art-1", revision: null }, "markdown"), null);
+  assert.equal(metadataFromDetail({ id: "art-1", revision: null, canEdit: false }, "markdown"), null);
   assert.equal("kind" in detail, false);
 });
 

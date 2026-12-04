@@ -35,6 +35,7 @@ test("every editor chrome, selection and comment action uses the shared noninter
     ...(page + sidebar + card + composer).matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g),
   ].map((match) => [match[1], match[2]]);
   assert.deepEqual(actions, [
+    ["users", '"Share…"'],
     ["history", '"Version history"'],
     ["plus", '"Add row"'],
     ["plus", '"Add column"'],
@@ -340,11 +341,7 @@ test("a tab asks for its own comment list and stamps the tab on a new root", asy
     );
     assert.deepEqual(
       calls.map(({ path: requested }) => requested),
-      [
-        "/api/artifacts/doc/comments?tab=metrics",
-        "/api/artifacts/doc/comments",
-        "/api/artifacts/doc/comments",
-      ],
+      ["/api/artifacts/doc/comments?tab=metrics", "/api/artifacts/doc/comments", "/api/artifacts/doc/comments"],
       "only a named tab adds the query, so the main tab keeps the old request",
     );
     assert.deepEqual(
@@ -494,20 +491,21 @@ test("reading comments and the comment permission no longer wait for the panel t
   );
   assert.match(
     page,
-    /useArtifactComments\(\{[\s\S]*?commentLocked: readOnly/,
-    "the editor passes its read-only state straight in",
+    /useArtifactComments\(\{[\s\S]*?commentLocked: editRefused/,
+    "a caller who may only read keeps commenting, and only a refused edit locks the panel",
+  );
+  assert.match(
+    page,
+    /const readOnly = !canEdit \|\| editRefused;/,
+    "permission and refusal both make the editor read-only",
   );
   assert.doesNotMatch(page, /setComments\b|onData=/, "the editor no longer mirrors the list in its own state");
   assert.match(
     page,
-    /useArtifactComments\(\{[\s\S]*?tabId,[\s\S]*?commentLocked: readOnly/,
+    /useArtifactComments\(\{[\s\S]*?tabId,[\s\S]*?commentLocked: editRefused/,
     "the column reads the comments of the tab the editor is showing",
   );
-  assert.match(
-    page,
-    /<MarkdownComments[\s\S]*?tabId=\{tabId\}/,
-    "and writes every new root on that same tab",
-  );
+  assert.match(page, /<MarkdownComments[\s\S]*?tabId=\{tabId\}/, "and writes every new root on that same tab");
 });
 
 test("the canvas draws its comments with the shared components", () => {

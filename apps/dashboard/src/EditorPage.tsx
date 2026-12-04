@@ -56,6 +56,7 @@ import { blockTypes, currentBlockType, toolbarGroups, markdownExtensions } from 
 import { listTabs, type TabSummary } from "./tabs-api.ts";
 import { DEFAULT_TAB_ID } from "./viewer-tabs.ts";
 import { DocumentTabSwitcher, ExportMenu } from "./components/editor/document-tabs.tsx";
+import ShareModal from "./ShareModal.tsx";
 import { PendingBlocks } from "./components/editor/pending-blocks.ts";
 import { SUGGESTION_META, SuggestionMarks } from "./components/editor/suggestion-marks.ts";
 import { suggestionWidget } from "./components/editor/suggestion-widget.ts";
@@ -171,6 +172,12 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     queryKey: queryKeys.artifact.tabs(artifactId),
     queryFn: () => listTabs(artifactId),
   });
+  const detailQuery = useQuery({
+    queryKey: queryKeys.artifact.detail(artifactId),
+    queryFn: () => getArtifactDetail(artifactId),
+  });
+  const detail = detailQuery.data?.ok ? detailQuery.data.value : null;
+  const canEdit = detail?.canEdit === true;
   const tabs = tabsQuery.data?.ok ? tabsQuery.data.value.tabs : [];
   const result = documentQuery.data;
   const document = result?.ok ? result.value : null;
@@ -185,7 +192,8 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
       : "";
   const [collab, setCollab] = useState<{ tabId: string; outcome: CollabOutcome } | null>(null);
   const session = useSession();
-  const collabTarget = document === null || switched ? null : tabId;
+  const readOnlyViewer = detail !== null && !canEdit;
+  const collabTarget = document === null || switched || !canEdit ? null : tabId;
   useEffect(() => {
     if (collabTarget === null || session.isPending) return;
     let cancelled = false;
@@ -221,11 +229,15 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
       opened?.destroy();
     };
   }, [artifactId, collabTarget, session.isPending, session.data]);
-  const ready = document !== null && !switched && collab !== null && collab.tabId === tabId;
+  const ready =
+    document !== null &&
+    !switched &&
+    detail !== null &&
+    (readOnlyViewer || (collab !== null && collab.tabId === tabId));
   return (
     <TooltipProvider>
       <div className="min-w-0 flex-1">
-        {document === null ? (
+        {document === null || detail === null ? (
           <section className="p-7" aria-busy={!error}>
             <TextLink href="/library">Back to library</TextLink>
             <p role={error ? "alert" : "status"} className="mt-6">
@@ -239,6 +251,8 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
             initial={document}
             tabId={tabId}
             tabs={tabs}
+            canEdit={canEdit}
+            canShare={detail.capabilities?.share === true}
             collab={collab !== null && collab.outcome.ok ? collab.outcome.session : null}
             fallback={collab !== null && !collab.outcome.ok ? collab.outcome.fallback : null}
             ready={ready}
@@ -255,6 +269,8 @@ function DocumentShell({
   initial,
   tabId,
   tabs,
+  canEdit,
+  canShare,
   collab,
   fallback,
   ready,
@@ -262,6 +278,8 @@ function DocumentShell({
   initial: Document;
   tabId: string;
   tabs: readonly TabSummary[];
+  canEdit: boolean;
+  canShare: boolean;
   collab: CollabSession | null;
   fallback: CollabFallback | null;
   ready: boolean;
@@ -273,6 +291,7 @@ function DocumentShell({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [reported, setReported] = useState<EditorChrome | null>(null);
   const revealComments = useCallback((next: boolean) => {
     setCommentsVisible(next);
@@ -301,11 +320,16 @@ function DocumentShell({
           <h1 id="editor-title">{initial.title}</h1>
           <span className="editor-topbar-version">v{revisionNumber}</span>
         </div>
-        <span role="status" aria-live="polite" className="editor-save-state" data-state={status}>
-          <span aria-hidden="true">•</span>
-          {labels[status]}
-        </span>
+        {canEdit ? (
+          <span role="status" aria-live="polite" className="editor-save-state" data-state={status}>
+            <span aria-hidden="true">•</span>
+            {labels[status]}
+          </span>
+        ) : (
+          <span className="editor-view-only">View only</span>
+        )}
         <nav aria-label="Document actions" className="editor-topbar-actions">
+          {canShare ? <IconAction icon="users" label="Share…" onClick={() => setShareOpen(true)} /> : null}
           <ExportMenu artifactId={initial.artifactId} tabId={tabId} />
           <SuggestionToggle
             artifactId={initial.artifactId}
@@ -342,6 +366,7 @@ function DocumentShell({
           initial={initial}
           tabId={tabId}
           tabs={tabs}
+          canEdit={canEdit}
           collab={collab}
           fallback={fallback}
           commentsVisible={commentsVisible}
@@ -358,6 +383,14 @@ function DocumentShell({
           <p role="status">Loading document…</p>
         </div>
       )}
+      {shareOpen ? (
+        <ShareModal
+          artifactId={initial.artifactId}
+          title={initial.title}
+          kind="markdown"
+          onClose={() => setShareOpen(false)}
+        />
+      ) : null}
     </section>
   );
 }
@@ -366,6 +399,7 @@ function DocumentEditor({
   initial,
   tabId,
   tabs,
+  canEdit,
   collab,
   fallback,
   commentsVisible,
@@ -380,6 +414,7 @@ function DocumentEditor({
   initial: Document;
   tabId: string;
   tabs: readonly TabSummary[];
+  canEdit: boolean;
   collab: CollabSession | null;
   fallback: CollabFallback | null;
   commentsVisible: boolean;
@@ -428,16 +463,17 @@ function DocumentEditor({
   const historyLoading = historyQuery.isFetching;
   const [pendingVersion, setPendingVersion] = useState<number | null>(null);
   const freshness = useRef<EditorFreshness | null>(null);
-  const readOnly =
+  const editRefused =
     state.status === "readonly" ||
     state.status === "conflict" ||
     state.status === "restoring" ||
     state.code === "reload_required";
+  const readOnly = !canEdit || editRefused;
   const comments = useArtifactComments({
     artifactId: initial.artifactId,
     revisionId: state.revisionId,
     tabId,
-    commentLocked: readOnly,
+    commentLocked: editRefused,
   });
   const [activeThread, setActiveThread] = useState<string | null>(null);
   useEffect(() => {
@@ -590,7 +626,7 @@ function DocumentEditor({
     editor.view.dispatch(editor.state.tr.setMeta(SUGGESTION_META, true));
   }, [editor, suggestionBlocks]);
   useEffect(() => {
-    if (!editor || collab !== null) return;
+    if (!editor || collab !== null || !canEdit) return;
     const controller = new Autosave(
       initial,
       documentSaver(initial.artifactId, tabId),
@@ -604,7 +640,7 @@ function DocumentEditor({
       controller.dispose();
       session.current = null;
     };
-  }, [collab, editor, initial, tabId, refreshDocument]);
+  }, [canEdit, collab, editor, initial, tabId, refreshDocument]);
   useEffect(() => {
     if (collab !== null || !editor) return;
     let cancelled = false;
@@ -1100,14 +1136,18 @@ function DocumentEditor({
                   <time dateTime={revision.createdAt} className="mt-1 block text-xs text-fg-muted">
                     {new Date(revision.createdAt).toLocaleString()}
                   </time>
-                  <IconAction
-                    icon="history"
-                    label={`Restore version ${revision.revisionNumber}`}
-                    disabled={busy || readOnly || state.code === "reload_required" || revision.id === state.revisionId}
-                    onClick={() => {
-                      void restore(revision);
-                    }}
-                  />
+                  {readOnly ? null : (
+                    <IconAction
+                      icon="history"
+                      label={`Restore version ${revision.revisionNumber}`}
+                      disabled={
+                        busy || readOnly || state.code === "reload_required" || revision.id === state.revisionId
+                      }
+                      onClick={() => {
+                        void restore(revision);
+                      }}
+                    />
+                  )}
                 </li>
               ))}
             </ol>

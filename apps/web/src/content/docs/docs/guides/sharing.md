@@ -11,8 +11,10 @@ owner.
 
 ## Open the share dialog
 
-In the library, open the row menu (**⋯**) on an artifact you own and choose **Share…**. The dialog has
-two halves: people who can read the artifact, and general access.
+In the library, open the row menu (**⋯**) on an artifact you own and choose **Share…**. The Markdown
+editor offers the same action as **Share…** in its top bar, so a document you are editing can be shared
+without going back to the library. The dialog has two halves: people who can read the artifact, and
+general access.
 
 ## Invite a person
 

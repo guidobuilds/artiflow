@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { rendersScene } from "@artiflow/domain/kinds";
 
 import {
   HIDDEN_REVEAL,
@@ -32,12 +33,15 @@ import { invalidateLinkList, invalidateShareList, shareRows } from "./query/shar
 export default function ShareModal({
   artifactId,
   title,
+  kind,
   onClose,
 }: {
   artifactId: string;
   title: string;
+  kind?: string;
   onClose: () => void;
 }) {
+  const commentsOffered = kind === undefined || !rendersScene(kind);
   const toast = useToast();
   const client = useQueryClient();
   const owner = useSessionUser();
@@ -313,7 +317,7 @@ export default function ShareModal({
             </p>
           ) : null}
 
-          {publicOn && activeLink ? (
+          {publicOn && activeLink && commentsOffered ? (
             <label className="flex min-h-11 items-center gap-2.5 text-[13px] text-fg-muted">
               <input
                 type="checkbox"

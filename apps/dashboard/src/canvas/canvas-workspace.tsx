@@ -438,7 +438,7 @@ export function CanvasWorkspace({
         />
       </div>
       {panel === "share" ? (
-        <ShareModal artifactId={artifactId} title={documentTitle} onClose={() => setPanel(null)} />
+        <ShareModal artifactId={artifactId} title={documentTitle} kind="canvas" onClose={() => setPanel(null)} />
       ) : null}
       {presentFrame === null ? null : (
         <PresentMode
