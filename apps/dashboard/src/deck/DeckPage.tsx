@@ -15,6 +15,7 @@ import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { deckSearch } from "../route-search.ts";
 import { sceneHandoffOf } from "../canvas/scene-surface.ts";
+import { SceneCommentChrome, SceneComments } from "../canvas/scene-comments.tsx";
 import { DeckSlide } from "./DeckStage.tsx";
 import { deckFrameFallsBack, deckSlideIndex, deckSlideOf, deckStepOf } from "./deck-slides.ts";
 
@@ -176,45 +177,54 @@ function DeckPresentation({
             <span id="deck-title">{title}</span>
           </h1>
         </header>
-        <div ref={stage} className={presented ? "deck-stage deck-stage-presented" : "deck-stage"}>
-          {slide === null ? (
-            <p className="deck-empty" role="status">
-              This deck has no slides yet.
-            </p>
-          ) : (
-            <div
-              className="deck-fit"
-              style={{ width: slide.w, height: slide.h, transform: `translate(-50%, -50%) scale(${scale})` }}
-            >
-              <DeckSlide scene={scene} frame={slide} designId={artifactId} systemSignature={systemSignature} />
-            </div>
-          )}
-          {total === 0 ? null : (
-            <div className="canvas-present-actions">
-              <button type="button" className="canvas-present-button" disabled={index <= 0} onClick={() => step(-1)}>
-                Previous
-              </button>
-              <p className="deck-counter" aria-live="polite">
-                {index + 1} / {total}
+        <SceneComments
+          artifactId={artifactId}
+          revisionId={published.revisionId}
+          scene={scene}
+          kind="deck"
+          layoutKey={`${scale}:${slide?.id ?? ""}`}
+        >
+          <div ref={stage} className={presented ? "deck-stage deck-stage-presented" : "deck-stage"}>
+            {slide === null ? (
+              <p className="deck-empty" role="status">
+                This deck has no slides yet.
               </p>
-              <button
-                type="button"
-                className="canvas-present-button"
-                disabled={index < 0 || index >= total - 1}
-                onClick={() => step(1)}
+            ) : (
+              <div
+                className="deck-fit"
+                style={{ width: slide.w, height: slide.h, transform: `translate(-50%, -50%) scale(${scale})` }}
               >
-                Next
-              </button>
-              <button
-                type="button"
-                className="canvas-present-button canvas-present-exit"
-                onClick={presented ? exitPresent : enterPresent}
-              >
-                {presented ? "Exit presentation" : "Present"}
-              </button>
-            </div>
-          )}
-        </div>
+                <DeckSlide scene={scene} frame={slide} designId={artifactId} systemSignature={systemSignature} />
+              </div>
+            )}
+            {total === 0 ? null : (
+              <div className="canvas-present-actions">
+                <button type="button" className="canvas-present-button" disabled={index <= 0} onClick={() => step(-1)}>
+                  Previous
+                </button>
+                <p className="deck-counter" aria-live="polite">
+                  {index + 1} / {total}
+                </p>
+                <button
+                  type="button"
+                  className="canvas-present-button"
+                  disabled={index < 0 || index >= total - 1}
+                  onClick={() => step(1)}
+                >
+                  Next
+                </button>
+                <button
+                  type="button"
+                  className="canvas-present-button canvas-present-exit"
+                  onClick={presented ? exitPresent : enterPresent}
+                >
+                  {presented ? "Exit presentation" : "Present"}
+                </button>
+              </div>
+            )}
+            <SceneCommentChrome />
+          </div>
+        </SceneComments>
       </section>
     </TooltipProvider>
   );

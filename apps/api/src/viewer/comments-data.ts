@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { anchorIsStale, isSceneAnchor, sceneAnchorIsOrphaned } from "@artiflow/domain/comment-anchors";
-import { frameNodesOf, sceneSubtree, type Scene, type SceneV2 } from "@artiflow/domain/scene";
+import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 
 export const bridgeNonce = (artifactId: string, sha256: string): string =>
   createHash("sha256").update(`comments:${artifactId}:${sha256}`).digest("hex").slice(0, 32);
@@ -182,46 +182,13 @@ export function viewerCommentsConfig(input: {
   };
 }
 
-export type SceneThreadPin = {
-  id: string;
-  number: number;
-  frameId: string;
-  nodeId: string;
-  left: number;
-  top: number;
-};
-
-export type SceneThreadOrphan = { id: string; number: number };
-
-export type SceneThreadPlacement = { pins: SceneThreadPin[]; orphans: SceneThreadOrphan[] };
-
-export function sceneThreadPlacement(
-  scene: Scene | SceneV2,
-  threads: readonly { id: string; anchor?: unknown }[],
-): SceneThreadPlacement {
-  const pins: SceneThreadPin[] = [];
-  const orphans: SceneThreadOrphan[] = [];
-  threads.forEach((thread, index) => {
-    const anchor = isSceneAnchor(thread.anchor) ? thread.anchor : null;
-    if (anchor === null) return;
-    const number = index + 1;
-    const frameId = anchor.kind === "board-point" ? anchor.boardId : anchor.slideId;
-    const frame = sceneSubtree(scene, frameId);
-    const node = frame === null ? undefined : frameNodesOf(frame).find((candidate) => candidate.id === anchor.nodeId);
-    if (frame === null || node === undefined) {
-      orphans.push({ id: thread.id, number });
-      return;
-    }
-    pins.push({
-      id: thread.id,
-      number,
-      frameId: frame.id,
-      nodeId: node.id,
-      left: node.x + anchor.x * node.w,
-      top: node.y + anchor.y * node.h,
-    });
-  });
-  return { pins, orphans };
-}
+export {
+  sceneThreadPlacement,
+  sceneOrphanLine,
+  SCENE_ORPHAN_TITLE,
+  type SceneThreadPin,
+  type SceneThreadOrphan,
+  type SceneThreadPlacement,
+} from "@artiflow/domain/scene-thread-placement";
 
 export { bridgePins, type BridgePin } from "@artiflow/domain/html-bridge";

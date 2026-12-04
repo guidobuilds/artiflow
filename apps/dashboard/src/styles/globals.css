@@ -1706,6 +1706,118 @@
 .canvas-comment-dock .comment-thread-dock {
   max-height: var(--canvas-comment-max-h, none);
 }
+.scene-comment-pin {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  place-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 999px;
+  background: #ff6a2b;
+  color: #170b05;
+  font:
+    600 11px/1 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.scene-comment-pin:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+.scene-comment-marker {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.scene-comment-catcher {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: color-mix(in srgb, #ff6a2b 8%, transparent);
+  cursor: crosshair;
+  pointer-events: auto;
+}
+.scene-comment-tools {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 6;
+}
+.scene-comment-toggle {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--fg);
+  font:
+    500 12px/1 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.scene-comment-toggle[aria-pressed="true"] {
+  border-color: #ff6a2b;
+  background: #ff6a2b;
+  color: #170b05;
+}
+.scene-comment-orphans {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 6;
+  max-width: min(420px, calc(100% - 24px));
+  max-height: 26%;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.scene-comment-orphans-title {
+  margin: 0 0 4px;
+  color: #ff8a55;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.scene-comment-orphans ul {
+  margin: 0;
+  padding-left: 16px;
+}
+.scene-comment-orphans button {
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.scene-comment-notice {
+  position: absolute;
+  left: 12px;
+  bottom: 64px;
+  z-index: 6;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: 12px;
+}
+.scene-comment-dock {
+  pointer-events: auto;
+}
 .canvas-comment-notice {
   position: absolute;
   left: 0;

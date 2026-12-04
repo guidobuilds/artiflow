@@ -3,6 +3,7 @@ import { useMemo, useRef, type RefObject } from "react";
 import { frameNodesOf, type Scene, type SceneFrame } from "@artiflow/domain/scene";
 
 import { ArtboardCard } from "../canvas/artboard-frame.tsx";
+import { FrameScenePins } from "../canvas/scene-comments.tsx";
 import { canvasControlsOf } from "../canvas/canvas-access.ts";
 import { frameCarriesInlineArtboard } from "../canvas/scene-api.ts";
 import type { StageGestures } from "../canvas/hooks/useStageGestures.ts";
@@ -75,6 +76,7 @@ export function DeckSlide({
           published
         />
       ) : null}
+      <FrameScenePins frame={frame} />
     </div>
   );
 }
