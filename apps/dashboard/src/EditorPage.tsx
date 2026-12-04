@@ -3,15 +3,14 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useSearch } from "@tanstack/react-router";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
-import { Extension } from "@tiptap/core";
+import { Extension, type Editor } from "@tiptap/core";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { Icon, IconAction } from "@/components/ui/icon.tsx";
 import { Logo } from "@/components/ui/logo.tsx";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip.tsx";
-import { Menu, MenuItem } from "@/components/ui/menu.tsx";
+import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import {
   commentDecorations,
   commentThreadAtPosition,
@@ -52,10 +51,11 @@ import {
 import { useHeldQuery } from "./query/held.ts";
 import { queryKeys } from "./query/keys.ts";
 import { useSession } from "./query/session.ts";
-import { blockTypes, currentBlockType, toolbarGroups, markdownExtensions } from "./editor-markdown.ts";
+import { currentBlockType, toolbarGroups, markdownExtensions } from "./editor-markdown.ts";
 import { listTabs, type TabSummary } from "./tabs-api.ts";
 import { DEFAULT_TAB_ID } from "./viewer-tabs.ts";
 import { DocumentTabSwitcher, ExportMenu } from "./components/editor/document-tabs.tsx";
+import { DocumentFormattingToolbar } from "./components/editor/formatting-toolbar.tsx";
 import ShareModal from "./ShareModal.tsx";
 import { PendingBlocks } from "./components/editor/pending-blocks.ts";
 import { SUGGESTION_META, SuggestionMarks } from "./components/editor/suggestion-marks.ts";
@@ -264,6 +264,8 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
 }
 
 type EditorChrome = { revisionNumber: number; status: SaveState["status"]; code?: string; openThreads: number };
+type EditorLive = { editor: Editor | null; readOnly: boolean };
+const NO_EDITOR: EditorLive = { editor: null, readOnly: false };
 
 function DocumentShell({
   initial,
@@ -293,6 +295,7 @@ function DocumentShell({
   const [showResolved, setShowResolved] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [reported, setReported] = useState<EditorChrome | null>(null);
+  const [live, setLive] = useState<EditorLive>(NO_EDITOR);
   const revealComments = useCallback((next: boolean) => {
     setCommentsVisible(next);
     writeCommentsVisible(commentStorage.current, next);
@@ -306,6 +309,8 @@ function DocumentShell({
   }, []);
   const revisionNumber = reported?.revisionNumber ?? initial.revisionNumber;
   const status = reported?.status ?? (collab === null ? "saved" : "live");
+  const panelOpen = historyOpen || suggestionsOpen;
+  const frame = `editor-chrome ${panelOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`;
   return (
     <section aria-labelledby="editor-title" className="document-editor">
       <header className="editor-topbar">
@@ -360,12 +365,22 @@ function DocumentShell({
           />
         </nav>
       </header>
+      <DocumentFormattingToolbar editor={live.editor} readOnly={!ready || !canEdit || live.readOnly} />
+      <div className={frame}>
+        <div className="editor-chrome-page">
+          <DocumentTabSwitcher
+            artifactId={initial.artifactId}
+            tabs={tabs}
+            activeTabId={tabId}
+            readOnly={!canEdit || live.readOnly}
+          />
+        </div>
+      </div>
       {ready ? (
         <DocumentEditor
           key={`${initial.artifactId}:${tabId}`}
           initial={initial}
           tabId={tabId}
-          tabs={tabs}
           canEdit={canEdit}
           collab={collab}
           fallback={fallback}
@@ -377,6 +392,7 @@ function DocumentShell({
           suggestionsOpen={suggestionsOpen}
           onSuggestionsOpen={setSuggestionsOpen}
           onState={setReported}
+          onLive={setLive}
         />
       ) : (
         <div className="p-7" aria-busy="true">
@@ -398,7 +414,6 @@ function DocumentShell({
 function DocumentEditor({
   initial,
   tabId,
-  tabs,
   canEdit,
   collab,
   fallback,
@@ -410,10 +425,10 @@ function DocumentEditor({
   suggestionsOpen,
   onSuggestionsOpen: setSuggestionsOpen,
   onState,
+  onLive,
 }: {
   initial: Document;
   tabId: string;
-  tabs: readonly TabSummary[];
   canEdit: boolean;
   collab: CollabSession | null;
   fallback: CollabFallback | null;
@@ -425,6 +440,7 @@ function DocumentEditor({
   suggestionsOpen: boolean;
   onSuggestionsOpen: (next: boolean) => void;
   onState: (next: EditorChrome) => void;
+  onLive: (next: EditorLive) => void;
 }) {
   const session = useRef<Autosave | null>(null);
   const [state, setState] = useState<SaveState>({
@@ -716,6 +732,10 @@ function DocumentEditor({
     editor?.setEditable(!readOnly, false);
   }, [editor, readOnly]);
   useEffect(() => {
+    onLive({ editor, readOnly });
+  }, [editor, onLive, readOnly]);
+  useEffect(() => () => onLive(NO_EDITOR), [onLive]);
+  useEffect(() => {
     if (readOnly) editor?.commands.setMeta(SELECTION_MENU_KEY, "hide");
   }, [editor, readOnly]);
   useEffect(() => {
@@ -884,105 +904,8 @@ function DocumentEditor({
       window.removeEventListener("scroll", frame, true);
     };
   }, [measureAnchors]);
-  const blocked = readOnly || !editor;
   return (
     <>
-      <div role="toolbar" aria-label="Document formatting" className="editor-formatting">
-        {toolbarGroups.map((group) => (
-          <div role="group" aria-label={group.label} className="editor-formatting-group" key={group.label}>
-            {group.entries.map((entry) =>
-              entry.command === "blockType" ? (
-                <Tooltip key={entry.command} disableHoverableContent>
-                  <Menu
-                    label="Block type"
-                    trigger={
-                      <TooltipTrigger asChild>
-                        <button type="button" className="editor-block-type" aria-label="Block type" disabled={blocked}>
-                          <span>{active?.blockType ?? "Paragraph"}</span>
-                          <Icon name="chev" />
-                        </button>
-                      </TooltipTrigger>
-                    }
-                  >
-                    {blockTypes.map((block) => (
-                      <MenuItem
-                        key={block.label}
-                        icon={block.icon}
-                        checked={active?.blockType === block.label}
-                        disabled={blocked}
-                        onClick={() => {
-                          if (editor && !readOnly) block.run(editor.chain().focus(), "").run();
-                        }}
-                      >
-                        {block.label}
-                      </MenuItem>
-                    ))}
-                  </Menu>
-                  <TooltipContent>Block type</TooltipContent>
-                </Tooltip>
-              ) : (
-                <IconAction
-                  key={entry.command}
-                  icon={entry.icon}
-                  label={entry.label}
-                  disabled={blocked}
-                  aria-pressed={entry.active ? !!active?.[entry.command] : undefined}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => {
-                    if (!editor || readOnly) return;
-                    let url = "";
-                    if (entry.command === "setLink" || entry.command === "setImage") {
-                      const value = window.prompt(
-                        entry.command === "setLink" ? "Link URL (empty to remove)" : "Image URL",
-                        entry.command === "setLink" ? (editor.getAttributes("link").href ?? "https://") : "https://",
-                      );
-                      if (value === null) return;
-                      url = value;
-                      if (entry.command === "setImage" && !url.trim()) return;
-                    }
-                    if (entry.command === "setLink" && url === "") editor.chain().focus().unsetLink().run();
-                    else entry.run(editor.chain().focus(), url).run();
-                  }}
-                />
-              ),
-            )}
-          </div>
-        ))}
-        {active?.insertTable ? (
-          <div role="group" aria-label="Table actions" className="editor-formatting-group">
-            <IconAction
-              icon="plus"
-              label="Add row"
-              disabled={blocked}
-              onClick={() => editor?.chain().focus().addRowAfter().run()}
-            />
-            <IconAction
-              icon="plus"
-              label="Add column"
-              disabled={blocked}
-              onClick={() => editor?.chain().focus().addColumnAfter().run()}
-            />
-            <IconAction
-              icon="trash"
-              label="Delete row"
-              disabled={blocked}
-              onClick={() => editor?.chain().focus().deleteRow().run()}
-            />
-            <IconAction
-              icon="trash"
-              label="Delete column"
-              disabled={blocked}
-              onClick={() => editor?.chain().focus().deleteColumn().run()}
-            />
-            <IconAction
-              icon="trash"
-              label="Delete table"
-              disabled={blocked}
-              onClick={() => editor?.chain().focus().deleteTable().run()}
-            />
-          </div>
-        ) : null}
-      </div>
       {notice !== null ? (
         <div role={notice.reason === "refused" ? "alert" : "status"} className="editor-notice">
           <p className={notice.reason === "refused" ? undefined : "text-fg-muted"}>{notice.message}</p>
@@ -1052,7 +975,6 @@ function DocumentEditor({
         className={`editor-workspace ${historyOpen || suggestionsOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`}
       >
         <div className="editor-canvas" ref={canvasRef}>
-          <DocumentTabSwitcher artifactId={initial.artifactId} tabs={tabs} activeTabId={tabId} readOnly={readOnly} />
           {editor ? (
             <BubbleMenu
               editor={editor}

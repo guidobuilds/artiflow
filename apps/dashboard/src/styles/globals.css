@@ -690,6 +690,29 @@
 .editor-workspace.editor-panel-open {
   grid-template-columns: minmax(0, 1fr) 320px;
 }
+.editor-chrome {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.editor-chrome.editor-panel-open {
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+.editor-chrome-page {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 72ch) 28px;
+  justify-content: center;
+  column-gap: 0;
+  padding: clamp(44px, 7vh, 88px) clamp(24px, 6vw, 88px) 0;
+}
+.editor-chrome.editor-margin-open .editor-chrome-page {
+  grid-template-columns: minmax(0, 72ch) 300px;
+  column-gap: 24px;
+}
+.editor-chrome.editor-panel-open.editor-margin-open .editor-chrome-page {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
 .editor-canvas {
   position: relative;
   min-width: 0;
@@ -697,7 +720,7 @@
   grid-template-columns: minmax(0, 72ch) 28px;
   justify-content: center;
   column-gap: 0;
-  padding: clamp(44px, 7vh, 88px) clamp(24px, 6vw, 88px) 120px;
+  padding: 0 clamp(24px, 6vw, 88px) 120px;
 }
 .editor-workspace.editor-margin-open .editor-canvas {
   grid-template-columns: minmax(0, 72ch) 300px;
@@ -2523,6 +2546,20 @@
   .editor-workspace.editor-panel-open.editor-margin-open .editor-canvas {
     grid-template-columns: minmax(0, 1fr);
     column-gap: 0;
+  }
+
+  .editor-chrome.editor-panel-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .editor-chrome.editor-margin-open .editor-chrome-page,
+  .editor-chrome.editor-panel-open.editor-margin-open .editor-chrome-page {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+
+  .editor-chrome-page {
+    padding-inline: 24px;
   }
 
   .editor-docs-rail {
