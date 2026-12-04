@@ -59,6 +59,7 @@ import {
   type SceneOperation,
   type SceneViolation,
 } from "@artiflow/domain/scene-operations";
+import { COMMENT_MAIN_TAB } from "@artiflow/domain/comment-tabs";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
@@ -68,7 +69,7 @@ import { blockAnchorUpgradesOf } from "../comments/block-anchors.ts";
 
 export const FREEZE_OPERATION_THRESHOLD = 100;
 export const FREEZE_INTERVAL_MS = 600_000;
-export const MAIN_TAB_ID = "main";
+export const MAIN_TAB_ID = COMMENT_MAIN_TAB;
 const TAB_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 export const isTabId = (value: unknown): value is string => typeof value === "string" && TAB_ID.test(value);

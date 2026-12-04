@@ -103,7 +103,7 @@ test("the share dialog and the comment column query by artifact and invalidate a
   const column = source("../apps/dashboard/src/components/comments/use-artifact-comments.ts");
   assert.match(
     column,
-    /useQuery\(\{[\s\S]*commentsQuery\(artifactId, revisionId \?\? ""\)/,
+    /useQuery\(\{[\s\S]*commentsQuery\(artifactId, revisionId \?\? "", tabId\)/,
     "the comment column still reads the shared per-revision cache entry",
   );
   assert.match(column, /invalidateComments\(client, artifactId\)/);

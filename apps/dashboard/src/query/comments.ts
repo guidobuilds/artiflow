@@ -4,10 +4,10 @@ import type { ManageResult } from "../auth-client.ts";
 import { listComments, type CommentList } from "../comments-api.ts";
 import { queryKeys } from "./keys.ts";
 
-export const commentsQuery = (artifactId: string, revisionId: string) =>
+export const commentsQuery = (artifactId: string, revisionId: string, tabId?: string) =>
   queryOptions({
-    queryKey: queryKeys.artifact.comments(artifactId, revisionId),
-    queryFn: () => listComments(artifactId),
+    queryKey: queryKeys.artifact.comments(artifactId, revisionId, tabId),
+    queryFn: () => listComments(artifactId, tabId),
     placeholderData: keepPreviousData,
   });
 

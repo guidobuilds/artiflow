@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { ARTIFACT_KINDS, acceptsTextOperations } from "@artiflow/domain/kinds";
+import { ARTIFACT_KINDS, acceptsTextOperations, rendersInlineMarkdown } from "@artiflow/domain/kinds";
+import { commentTabOf, commentsOnTab, storedCommentTab } from "@artiflow/domain/comment-tabs";
 import { applyLineOps, decodeMarkdownText, joinLines, toLines, type LineOp } from "@artiflow/domain/markdown";
 import {
   BLOCK_KINDS,
@@ -1966,6 +1967,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       userId: string,
       parentId: string | null,
       anchor: AnyCommentAnchor | null,
+      tabId: string | null,
       revisionId: string | null,
       body: string,
     ): Promise<ToolReply> => {
@@ -1974,6 +1976,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         authorId: userId,
         parentId,
         anchor,
+        tabId,
         revisionId,
         body,
       });
@@ -1986,15 +1989,19 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "List comment threads",
         annotations: { readOnlyHint: true },
-        description: `List an owned document's roots with ordered nested replies, including anchors, bodies and resolution timestamps. Authors come back as { id, name, image }. Requires ${readScope}. Rules: howto topic "comments".`,
-        inputSchema: { artifactId: artifactIdSchema },
+        description: `List an owned document's roots with ordered nested replies, including anchors, bodies and resolution timestamps. Each markdown root carries the tabId it belongs to, and an optional tabId answers only the threads of that document tab. Authors come back as { id, name, image }. Requires ${readScope}. Rules: howto topic "comments".`,
+        inputSchema: { artifactId: artifactIdSchema, tabId: tabIdSchema },
       },
-      async ({ artifactId }) => {
+      async ({ artifactId, tabId }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
         const gate = await commentGate(undefined, access.userId, artifactId);
         if ("content" in gate) return gate;
-        const rows = await listComments(undefined, artifactId, false);
+        const markdown = rendersInlineMarkdown(gate.kind);
+        if (tabId !== undefined && !markdown)
+          return refusal("unknown_tab", "document_has_no_tabs", { artifactId, kind: gate.kind });
+        const allRows = await listComments(undefined, artifactId, false);
+        const rows = tabId === undefined ? allRows : commentsOnTab(allRows, tabId);
         const scene = acceptsSceneAnchors(gate.kind) ? await currentSceneOf(access.userId, artifactId) : null;
         const identities = scene === null ? {} : sceneArtboardIdentitiesOf(scene);
         const readable = new Map<string, boolean>();
@@ -2026,6 +2033,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
               .filter((row) => row.parentId === null)
             .map((row) => ({
               ...serializeComment(row, undefined, redact),
+              tabId: markdown ? commentTabOf(row) : null,
               ...(scene === null ? {} : { orphaned: sceneAnchorIsOrphaned(scene, row.anchor) }),
                 replies: rows
                   .filter((child) => child.parentId === row.id)
@@ -2040,14 +2048,15 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_add_comment",
       {
         title: "Comment on a document anchor",
-        description: `Add a root comment to an owned document at a discriminated anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point. Body is nonblank and at most ${MAX_COMMENT_BODY} characters, quote at most ${MAX_COMMENT_QUOTE}. Returns the created root. Requires ${scope}. Rules: howto topic "comments".`,
+        description: `Add a root comment to an owned document at a discriminated anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point. A markdown document accepts an optional tabId from document_tabs, defaulting to the main tab, and its anchors are read against that tab's draft. Body is nonblank and at most ${MAX_COMMENT_BODY} characters, quote at most ${MAX_COMMENT_QUOTE}. Returns the created root. Requires ${scope}. Rules: howto topic "comments".`,
         inputSchema: {
           artifactId: artifactIdSchema,
           anchor: commentAnchorSchema,
           body: z.string(),
+          tabId: tabIdSchema,
         },
       },
-      async ({ artifactId, anchor, body }) => {
+      async ({ artifactId, anchor, body, tabId }) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
         return mutateComment(access.userId, artifactId, async (client, doc) => {
@@ -2057,12 +2066,17 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             return refusal("unsupported_anchor_kind", "unsupported_anchor_kind", {
               acceptedKinds: anchorKindsForDocument(doc.kind),
             });
+          const tab = storedCommentTab(tabId);
+          if (tabId !== undefined && !rendersInlineMarkdown(doc.kind))
+            return refusal("unknown_tab", "document_has_no_tabs", { artifactId, kind: doc.kind });
+          const onTab = tab === null ? null : await openDocument(access.userId, artifactId, tabId);
+          if (onTab !== null && "content" in onTab) return onTab;
           const revision = await currentRevision(client, artifactId, true);
           if (!revision) return refusal("not_found", "revision_not_found");
           if (anchor.kind === "block") {
-            const opened = await openDocument(access.userId, artifactId);
+            const opened = onTab ?? (await openDocument(access.userId, artifactId));
             if ("content" in opened) return opened;
-            const aligned = await alignedBlocks(access.userId, artifactId, opened.text);
+            const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
             if ("content" in aligned) return aligned;
             const named = aligned.pairs.find((entry) => entry.row.blockId === anchor.blockId);
             if (named === undefined || !blockAnchorIsCurrent(named.block.content, anchor))
@@ -2074,11 +2088,22 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           if (anchor.kind === "text-range") {
             if (Array.from(anchor.quotedText).length > MAX_COMMENT_QUOTE)
               return refusal("too_large", "comment_quote_exceeds_cap", { maxCharacters: MAX_COMMENT_QUOTE });
-            const read = await getRevisionBytes({ storageKey: revision.storageKey, maxBytes: MAX_ARTIFACT_BYTES });
-            if (!read.ok) return refusalOf(read);
-            const decoded = decodeMarkdownText(read.value.bytes);
-            if (!decoded.ok) return refusal("not_valid_utf8_markdown", "stored markdown bytes are not valid UTF-8");
-            const selected = anchorText(decoded.text, anchor);
+            const source =
+              onTab === null
+                ? await (async (): Promise<string | ToolReply> => {
+                    const read = await getRevisionBytes({
+                      storageKey: revision.storageKey,
+                      maxBytes: MAX_ARTIFACT_BYTES,
+                    });
+                    if (!read.ok) return refusalOf(read);
+                    const decoded = decodeMarkdownText(read.value.bytes);
+                    if (!decoded.ok)
+                      return refusal("not_valid_utf8_markdown", "stored markdown bytes are not valid UTF-8");
+                    return decoded.text;
+                  })()
+                : onTab.text;
+            if (typeof source !== "string") return source;
+            const selected = anchorText(source, anchor);
             if (selected === null) return refusal("validation", "invalid_anchor");
             if (selected !== anchor.quotedText) return refusal("anchor_mismatch", "anchor_mismatch");
           }
@@ -2128,7 +2153,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
                 });
             }
           }
-          return insertStored(client, artifactId, access.userId, null, anchor, revision.id, body);
+          return insertStored(client, artifactId, access.userId, null, anchor, tab, revision.id, body);
         });
       },
     );
@@ -2148,7 +2173,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           const parent = await findStored(client, artifactId, commentId);
           if (!("id" in parent)) return parent;
           if (parent.parentId !== null) return refusal("nested_reply", "nested_reply", { status: 400 });
-          return insertStored(client, artifactId, access.userId, parent.id, null, null, body);
+          return insertStored(client, artifactId, access.userId, parent.id, null, null, null, body);
         });
       },
     );

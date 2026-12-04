@@ -297,15 +297,64 @@ const row = {
 test("thread parsing preserves server permissions, source anchors and ordered replies", () => {
   const payload = {
     canComment: false,
-    comments: [{ ...row, quotedText: "Hello", replies: [{ ...row, anchor: null, quotedText: "", id: "reply" }] }],
+    comments: [
+      {
+        ...row,
+        quotedText: "Hello",
+        tabId: "main",
+        replies: [{ ...row, anchor: null, quotedText: "", id: "reply" }],
+      },
+    ],
   };
   assert.deepEqual(parseComments(payload), payload);
+  assert.equal(
+    parseComments({ ...payload, comments: [{ ...payload.comments[0], tabId: undefined }] })?.comments[0]?.tabId,
+    null,
+    "a thread from before tabs parses as the main tab",
+  );
   assert.equal(parseComments({ comments: payload.comments }), null);
   assert.equal(
     parseComments({ ...payload, comments: [{ ...row, replies: [{ ...row, canDelete: undefined }] }] }),
     null,
   );
   assert.equal(parseComments({ ...payload, comments: [{ ...row, anchor: null, replies: [] }] }), null);
+});
+test("a tab asks for its own comment list and stamps the tab on a new root", async () => {
+  const original = globalThis.fetch;
+  const calls: { path: string; init: RequestInit }[] = [];
+  globalThis.fetch = async (input, init = {}) => {
+    calls.push({ path: String(input), init });
+    return new Response(
+      JSON.stringify(init.method === "GET" ? { canComment: true, comments: [] } : { id: "comment" }),
+      { status: 200 },
+    );
+  };
+  try {
+    assert.equal((await listComments("doc", "metrics")).ok, true, "a tab listing answers");
+    assert.equal((await listComments("doc")).ok, true, "the main listing stays the plain endpoint");
+    assert.equal(
+      (await createComment("doc", { anchor, body: "Thought", expectedRevisionId: "revision-one", tabId: "metrics" }))
+        .ok,
+      true,
+      "a tab root is created",
+    );
+    assert.deepEqual(
+      calls.map(({ path: requested }) => requested),
+      [
+        "/api/artifacts/doc/comments?tab=metrics",
+        "/api/artifacts/doc/comments",
+        "/api/artifacts/doc/comments",
+      ],
+      "only a named tab adds the query, so the main tab keeps the old request",
+    );
+    assert.deepEqual(
+      JSON.parse(String(calls[2]?.init.body)),
+      { anchor, body: "Thought", expectedRevisionId: "revision-one", tabId: "metrics" },
+      "the root carries the tab it was written on",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 test("comment requests use only comments endpoints and JSON; forbidden remains authoritative; autosave unaffected", async () => {
   const original = globalThis.fetch;
@@ -449,6 +498,16 @@ test("reading comments and the comment permission no longer wait for the panel t
     "the editor passes its read-only state straight in",
   );
   assert.doesNotMatch(page, /setComments\b|onData=/, "the editor no longer mirrors the list in its own state");
+  assert.match(
+    page,
+    /useArtifactComments\(\{[\s\S]*?tabId,[\s\S]*?commentLocked: readOnly/,
+    "the column reads the comments of the tab the editor is showing",
+  );
+  assert.match(
+    page,
+    /<MarkdownComments[\s\S]*?tabId=\{tabId\}/,
+    "and writes every new root on that same tab",
+  );
 });
 
 test("the canvas draws its comments with the shared components", () => {

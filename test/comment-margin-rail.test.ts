@@ -34,8 +34,13 @@ test("the topbar toggle and the rail chevron share one state and one persistence
   );
   assert.match(
     page,
-    /<CommentTopbarControl\s+openCount=\{openThreadCount\(comments\.list\.comments\)\}\s+visible=\{commentsVisible\}\s+onVisibleChange=\{revealComments\}/,
+    /<CommentTopbarControl\s+openCount=\{reported\?\.openThreads \?\? 0\}\s+visible=\{commentsVisible\}\s+onVisibleChange=\{revealComments\}/,
     "the topbar button routes through it",
+  );
+  assert.match(
+    page,
+    /openThreads: openThreadCount\(comments\.list\.comments\)/,
+    "the tab editor reports its open count to the shell",
   );
   const control = read("../apps/dashboard/src/components/comments/comment-topbar-control.tsx");
   assert.match(control, /onClick=\{\(\) => onVisibleChange\(!visible\)\}/);

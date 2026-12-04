@@ -37,6 +37,7 @@ const threadOf = (id: string, anchor: AnyCommentAnchor): CommentThread => ({
   authorId: "user-1",
   author: { id: "user-1", name: "Ana", image: null },
   anchor,
+  tabId: null,
   quotedText: "quotedText" in anchor ? anchor.quotedText : "",
   body: `body ${id}`,
   resolvedAt: null,

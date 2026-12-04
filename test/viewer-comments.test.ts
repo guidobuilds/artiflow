@@ -305,7 +305,7 @@ test("the shared viewer loads comments for a reader but refuses writes", () => {
   );
   assert.match(
     prepare,
-    /list: threads \? \(\) => listComments\(db, artifactId, true\) : async \(\) => \[\]/,
+    /list: threads\s*\?\s*async \(\) => commentsOnTab\(await listComments\(db, artifactId, true\), MAIN_TAB_ID\)\s*:\s*async \(\) => \[\]/,
     "the threads are read for a served page and never for an embed, whose permissions do not need them",
   );
   assert.match(prepare, /sessionLoad\(input\.db, request\.viewerId, input\.artifact, !input\.embed\)/);
@@ -376,7 +376,7 @@ test("the public viewer only reads comments while the link option is on", () => 
     /if \(!request\.showComments \|\| viewerFor\(artifact\.kind\) === "scene"\) return \{ kind: "none" \}/,
     "no option, no plan: the rows are never read",
   );
-  assert.match(prepare, /const rows = await listComments\(input\.db, artifactId, true\)/);
+  assert.match(prepare, /const rows = commentsOnTab\(await listComments\(input\.db, artifactId, true\), MAIN_TAB_ID\)/);
   assert.match(prepare, /canComment: false/);
   assert.match(prepare, /comments: `\/share\/\$\{token\}\/comments`/);
   const sharing = read("../apps/api/src/routes/sharing.ts");

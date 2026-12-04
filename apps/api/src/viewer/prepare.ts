@@ -11,9 +11,11 @@ import {
 } from "@artiflow/domain/comment-anchors";
 import { interiorAnchorNeedsRedactionOf } from "@artiflow/domain/interior-anchors";
 import { viewerFor } from "@artiflow/domain/kinds";
+import { commentsOnTab } from "@artiflow/domain/comment-tabs";
 import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 
 import { commentDocument, listComments } from "../adapters/postgres/comments-repo.ts";
+import { MAIN_TAB_ID } from "../domain/documents/service.ts";
 import type { AppDb } from "../adapters/postgres/db/client.ts";
 import { viewerActionsAssets, viewerCommentsAssets } from "./assets.ts";
 import { artboardIdentitiesOf } from "./render-scene.ts";
@@ -122,7 +124,9 @@ async function sessionLoad(
       seen.access = shared === undefined ? null : (shared.access ?? null);
       return shared;
     },
-    list: threads ? () => listComments(db, artifactId, true) : async () => [],
+    list: threads
+      ? async () => commentsOnTab(await listComments(db, artifactId, true), MAIN_TAB_ID)
+      : async () => [],
     onError: (error) => console.error(`[viewer] comments degraded for ${artifactId}`, error),
   });
   return { loaded, access: seen.access };
@@ -231,7 +235,7 @@ async function publicCommentsPlan(input: ViewerPreparation, request: PublicReque
   const { id: artifactId, sha256 } = artifact;
   const { token } = request;
   const nonce = bridgeNonce(artifactId, sha256);
-  const rows = await listComments(input.db, artifactId, true);
+  const rows = commentsOnTab(await listComments(input.db, artifactId, true), MAIN_TAB_ID);
   const config = viewerCommentsConfig({
     artifactId,
     ...(source === null ? { mode: "element" as const, bridgeNonce: nonce } : {}),
