@@ -82,10 +82,40 @@ test("fixed toolbar exposes the exact ordered groups and labeled commands", () =
     ],
   );
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  assert.ok(page.indexOf('aria-label="Document formatting"') < page.indexOf("className={`editor-workspace"));
-  assert.match(page, /toolbarGroups\.map/);
-  assert.match(page, /aria-pressed=\{entry\.active \? !!active\?\.\[entry\.command\] : undefined\}/);
+  const toolbar = readFileSync(
+    new URL("../apps/dashboard/src/components/editor/formatting-toolbar.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(page.indexOf("<DocumentFormattingToolbar") < page.indexOf("className={`editor-workspace"));
+  assert.match(toolbar, /<div role="toolbar" aria-label="Document formatting" className="editor-formatting">/);
+  assert.match(toolbar, /toolbarGroups\.map/);
+  assert.match(toolbar, /aria-pressed=\{entry\.active \? !!active\?\.\[entry\.command\] : undefined\}/);
+  assert.doesNotMatch(toolbar, /insertOpen|pointerBlock|setGutter|insertMenuPosition|editor-insert/);
   assert.doesNotMatch(page, /insertOpen|pointerBlock|setGutter|insertMenuPosition|editor-insert/);
+});
+
+test("the formatting toolbar and the tab list outlive a tab switch because the shell owns them", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const page = read("apps/dashboard/src/EditorPage.tsx");
+  const toolbar = read("apps/dashboard/src/components/editor/formatting-toolbar.tsx");
+  const shell = page.slice(page.indexOf("function DocumentShell"), page.indexOf("function DocumentEditor"));
+  assert.ok(
+    shell.indexOf("<DocumentFormattingToolbar") < shell.indexOf("{ready ? ("),
+    "the toolbar renders above the per-tab branch, so loading never replaces it",
+  );
+  assert.match(shell, /<DocumentFormattingToolbar editor=\{live\.editor\} readOnly=\{!ready \|\| !canEdit \|\| live\.readOnly\} \/>/);
+  const keyed = page.slice(page.indexOf("function DocumentEditor"));
+  assert.doesNotMatch(keyed, /role="toolbar"/, "the keyed editor no longer redraws the toolbar");
+  assert.match(keyed, /useEffect\(\(\) => \(\) => onLive\(NO_EDITOR\), \[onLive\]\)/, "an unmounting editor reports no editor");
+  assert.match(keyed, /onLive\(\{ editor, readOnly \}\)/);
+  assert.match(toolbar, /\{ editor: Editor \| null; readOnly: boolean \}/);
+  assert.match(toolbar, /const blocked = readOnly \|\| !editor \|\| editor\.isDestroyed;/, "no editor disables every control");
+  assert.match(shell, /\{ready \? \(\s*<DocumentEditor\s+key=\{`\$\{initial\.artifactId\}:\$\{tabId\}`\}/);
+  assert.match(shell, /<p role="status">Loading document…<\/p>/);
+  assert.ok(
+    shell.indexOf('<p role="status">Loading document…</p>') > shell.indexOf("{ready ? ("),
+    "only the canvas area falls back to the loading status",
+  );
 });
 
 test("toolbar active predicates follow marks, lists, link and table selections", () => {

@@ -23,6 +23,7 @@ import {
 test("every editor chrome, selection and comment action uses the shared noninteractive tooltip", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
   const page = read("../apps/dashboard/src/EditorPage.tsx");
+  const toolbar = read("../apps/dashboard/src/components/editor/formatting-toolbar.tsx");
   const sidebar = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
   const card = read("../apps/dashboard/src/components/comments/comment-thread-card.tsx");
   const composer = read("../apps/dashboard/src/components/comments/comment-composer.tsx");
@@ -34,7 +35,10 @@ test("every editor chrome, selection and comment action uses the shared noninter
   const actions = [
     ...(page + sidebar + card + composer).matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g),
   ].map((match) => [match[1], match[2]]);
-  assert.deepEqual(actions, [
+  const toolbarActions = [
+    ...toolbar.matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g),
+  ].map((match) => [match[1], match[2]]);
+  assert.deepEqual([...actions.slice(0, 2), ...toolbarActions, ...actions.slice(2)], [
     ["users", '"Share…"'],
     ["history", '"Version history"'],
     ["plus", '"Add row"'],
@@ -54,7 +58,7 @@ test("every editor chrome, selection and comment action uses the shared noninter
     ["x", '"Cancel comment"'],
   ]);
   assert.equal(
-    [...page.matchAll(/<button\b/g)].length,
+    [...(page + toolbar).matchAll(/<button\b/g)].length,
     1,
     "only the text-valued block type trigger bypasses IconAction",
   );
@@ -79,7 +83,7 @@ test("every editor chrome, selection and comment action uses the shared noninter
     /<button\s+ref=\{pillRef\}\s+type="button"/,
     "only the pill is a native button so keyboard focus works; every icon action keeps the shared tooltip",
   );
-  assert.match(page, /icon=\{entry\.icon\}\s+label=\{entry\.label\}/, "every toolbar entry uses the shared tooltip");
+  assert.match(toolbar, /icon=\{entry\.icon\}\s+label=\{entry\.label\}/, "every toolbar entry uses the shared tooltip");
   assert.deepEqual(
     toolbarGroups.flatMap((g) => g.entries.map((e) => e.label)),
     [
@@ -103,9 +107,9 @@ test("every editor chrome, selection and comment action uses the shared noninter
     blockTypes.map((e) => e.label),
     ["Paragraph", "Heading 1", "Heading 2", "Heading 3", "Quote", "Code block"],
   );
-  assert.match(page, /<TooltipContent>Block type<\/TooltipContent>/);
+  assert.match(toolbar, /<TooltipContent>Block type<\/TooltipContent>/);
   assert.match(
-    page,
+    toolbar,
     /<MenuItem[^]*?icon=\{block\.icon\}[^]*?>\s*\{block\.label\}\s*<\/MenuItem>/,
     "dropdown options have visible names and icons",
   );
