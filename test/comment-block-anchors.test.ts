@@ -37,6 +37,7 @@ const artifactId = "11111111-1111-4111-8111-111111111111";
 const caller = "22222222-2222-4222-8222-222222222222";
 const threadId = "44444444-4444-4444-8444-444444444444";
 const revisionId = "55555555-5555-4555-8555-555555555555";
+const metricsRevisionId = "77777777-7777-4777-8777-777777777777";
 const origin = "https://app.test";
 const now = new Date("2026-11-21T12:00:00.000Z");
 const text = "# Doc\n\nAlpha block.\n\nBeta block.\n";
@@ -170,32 +171,48 @@ const threadOf = (anchor: unknown, tabId: string | null = null): CommentRow => (
 type World = {
   doc: { id: string; ownerId: string; kind: string; access: string; deletedAt: Date | null };
   revision: { id: string; storageKey: string; sha256: string };
+  revisions: readonly { id: string }[];
   comments: CommentRow[];
 };
 
 const worldOf = (comments: CommentRow[]): World => ({
   doc: { id: artifactId, ownerId: caller, kind: "markdown", access: "owner", deletedAt: null },
   revision: { id: revisionId, storageKey: "artifacts/one", sha256: textDigest },
+  revisions: [{ id: revisionId }, { id: metricsRevisionId }],
   comments,
 });
 
 type SelectNode = Promise<unknown[]> & {
   leftJoin: (joined: unknown) => SelectNode;
   innerJoin: (joined: unknown) => SelectNode;
-  where: () => SelectNode;
+  where: (clause?: unknown) => SelectNode;
   orderBy: () => SelectNode;
   limit: () => SelectNode;
   for: () => SelectNode;
   $dynamic: () => SelectNode;
 };
 
+const boundValues = (clause: unknown): string[] => {
+  const found: string[] = [];
+  const walk = (node: unknown): void => {
+    if (node === null || typeof node !== "object") return;
+    const value = (node as { value?: unknown }).value;
+    if (typeof value === "string") found.push(value);
+    for (const child of (node as { queryChunks?: readonly unknown[] }).queryChunks ?? []) walk(child);
+  };
+  walk(clause);
+  return found;
+};
+
 function fakeDatabase(world: World) {
   const select = () => ({
     from: (table: unknown): SelectNode => {
       const joins = new Set<unknown>();
+      let bound: readonly string[] = [];
       const read = (): unknown[] => {
         if (table === artifacts && joins.has(artifactShares)) return [{ ...world.doc }];
         if (table === artifacts && joins.has(artifactRevisions)) return [{ ...world.revision }];
+        if (table === artifactRevisions) return world.revisions.filter((row) => bound.includes(row.id));
         if (table === artifactComments) return [...world.comments];
         return [];
       };
@@ -208,7 +225,10 @@ function fakeDatabase(world: World) {
           joins.add(joined);
           return node;
         },
-        where: () => node,
+        where: (clause?: unknown) => {
+          bound = boundValues(clause);
+          return node;
+        },
         orderBy: () => node,
         limit: () => node,
         for: () => node,
@@ -237,7 +257,7 @@ function fakeDatabase(world: World) {
   return db as unknown as Database["db"];
 }
 
-type TabState = { draft: DraftRecord | null; blocks: BlockRecord[] };
+type TabState = { draft: DraftRecord | null; blocks: BlockRecord[]; revisionId?: string };
 type StoreState = {
   draft: DraftRecord | null;
   blocks: BlockRecord[];
@@ -276,7 +296,7 @@ function fakeStore(state: StoreState, comments: { id: string; anchor: unknown }[
         name: tabId,
         position,
         publishedSeq: 0,
-        currentRevisionId: null,
+        currentRevisionId: state.tabs?.[tabId]?.revisionId ?? null,
       }));
     },
     async insertDraftIfAbsent(record) {
@@ -489,6 +509,7 @@ const metricsStore = (): DocumentStore =>
         metricas: {
           draft: draftOf(metricsText, "metricas"),
           blocks: [blockRow("b_ventas", 3, 3, "metricas"), blockRow("b_costos", 5, 5, "metricas")],
+          revisionId: metricsRevisionId,
         },
       },
     },
@@ -513,13 +534,21 @@ const ventas: TextRangeAnchor = {
 
 test("a text range is validated against the draft of the tab it names", async () => {
   const accepted = worldOf([]);
-  const created = await post(accepted, metricsStore(), { anchor: ventas, tabId: "metricas" });
+  const created = await post(accepted, metricsStore(), {
+    anchor: ventas,
+    tabId: "metricas",
+    expectedRevisionId: metricsRevisionId,
+  });
   assert.equal(created.status, 201, "text that lives on that tab is a valid quote there");
   assert.equal(accepted.comments[0]?.tabId, "metricas", "the root keeps the tab it was written on");
   assert.deepEqual(accepted.comments[0]?.anchor, ventas);
 
   const refused = worldOf([]);
-  const mismatched = await post(refused, metricsStore(), { anchor: { ...ventas, quotedText: "Alpha" }, tabId: "metricas" });
+  const mismatched = await post(refused, metricsStore(), {
+    anchor: { ...ventas, quotedText: "Alpha" },
+    tabId: "metricas",
+    expectedRevisionId: metricsRevisionId,
+  });
   assert.equal(mismatched.status, 400);
   assert.deepEqual(await mismatched.json(), { error: "anchor_mismatch" });
   assert.deepEqual(refused.comments, [], "a refused anchor stores nothing");
@@ -540,7 +569,11 @@ test("the main tab keeps validating a text range against the revision bytes", as
 test("a block anchor of another tab is accepted and lists against that tab", async () => {
   const ventasBlock: BlockAnchor = { kind: "block", blockId: "b_ventas", offset: 0, quotedText: "Ventas" };
   const world = worldOf([]);
-  const created = await post(world, metricsStore(), { anchor: ventasBlock, tabId: "metricas" });
+  const created = await post(world, metricsStore(), {
+    anchor: ventasBlock,
+    tabId: "metricas",
+    expectedRevisionId: metricsRevisionId,
+  });
   assert.equal(created.status, 201);
   assert.deepEqual(world.comments[0]?.anchor, ventasBlock, "a block of that tab is a live block there");
   assert.equal(world.comments[0]?.tabId, "metricas");
@@ -559,4 +592,37 @@ test("a block anchor of another tab is accepted and lists against that tab", asy
     endLine: 3,
     endCol: 7,
   });
+});
+
+test("a root on another tab compares its revision with that tab rather than with main", async () => {
+  const accepted = worldOf([]);
+  const created = await post(accepted, metricsStore(), {
+    anchor: ventas,
+    tabId: "metricas",
+    expectedRevisionId: metricsRevisionId,
+  });
+  assert.equal(created.status, 201, "the revision the tab served to the page is the one it holds");
+  assert.equal(accepted.comments[0]?.tabId, "metricas");
+
+  const stale = worldOf([]);
+  const conflict = await post(stale, metricsStore(), {
+    anchor: ventas,
+    tabId: "metricas",
+    expectedRevisionId: revisionId,
+  });
+  assert.equal(conflict.status, 409, "main's revision never stands for another tab's");
+  assert.deepEqual(await conflict.json(), { error: "revision_conflict" });
+  assert.deepEqual(stale.comments, [], "a refused revision stores nothing");
+});
+
+test("the main tab keeps comparing the artifact's current revision", async () => {
+  const range = { kind: "text-range", startLine: 3, startCol: 1, endLine: 3, endCol: 6, quotedText: "Alpha" };
+  const accepted = worldOf([]);
+  const created = await post(accepted, metricsStore(), { anchor: range, expectedRevisionId: revisionId });
+  assert.equal(created.status, 201);
+  assert.equal(accepted.comments[0]?.tabId, null, "a root with no tab belongs to the main tab");
+
+  const conflict = await post(worldOf([]), metricsStore(), { anchor: range, expectedRevisionId: metricsRevisionId });
+  assert.equal(conflict.status, 409, "another tab's revision is not main's revision");
+  assert.deepEqual(await conflict.json(), { error: "revision_conflict" });
 });

@@ -229,7 +229,7 @@ export default function MarkdownComments({
       onRetry={() => {
         void refresh();
       }}
-      status={error && status !== "ready" ? "error" : status}
+      status={status}
       canComment={canComment}
       draft={draftModel}
       draftAnchorTop={draft?.anchorTop ?? 0}

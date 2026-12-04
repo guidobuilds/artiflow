@@ -50,6 +50,7 @@ import {
   openDraft,
   type DocumentStore,
 } from "../domain/documents/service.ts";
+import { tabHeadRevisionOf } from "../domain/revisions.ts";
 import { blockAnchorRefusalOf, resolvedBlockAnchorOf, type BlockSpan } from "../domain/comments/block-anchors.ts";
 import { interiorAnchorNeedsRedactionOf, interiorAnchorRefusalOf } from "@artiflow/domain/interior-anchors";
 import { artboardIdentitiesOf } from "../viewer/render-scene.ts";
@@ -183,8 +184,7 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
       const resolved = tab === null || block === undefined ? null : resolvedBlockAnchorOf(tab.text, block, anchor);
       return resolved === null ? { anchor, orphaned: true } : { anchor: { ...anchor, ...resolved }, orphaned: false };
     };
-    const wireOf = (anchor: unknown, tabId: string): unknown =>
-      blockStateOf(anchor, tabId)?.anchor ?? anchorOf(anchor);
+    const wireOf = (anchor: unknown, tabId: string): unknown => blockStateOf(anchor, tabId)?.anchor ?? anchorOf(anchor);
     const orphanedOf = (anchor: unknown, tabId: string): boolean | undefined =>
       blockStateOf(anchor, tabId)?.orphaned ?? (scene === null ? undefined : sceneAnchorIsOrphaned(scene, anchor));
     const serialize = (row: Row) => ({
@@ -322,7 +322,13 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
       if (parentId === null) {
         const expectedRevisionId = typeof body.expectedRevisionId === "string" ? body.expectedRevisionId.trim() : "";
         if (expectedRevisionId === "") return c.json({ error: "expected_revision_required" }, 400);
-        if (expectedRevisionId !== revision.id) return c.json({ error: "revision_conflict" }, 409);
+        const head =
+          anchorTabId === undefined
+            ? revision.id
+            : ((await tabHeadRevisionOf({ db, documents, artifactId: doc.id, tabId: anchorTabId }))?.revisionId ??
+              null);
+        if (head === null) return c.json({ error: "no_current_revision" }, 409);
+        if (expectedRevisionId !== head) return c.json({ error: "revision_conflict" }, 409);
       }
       const inserted = await insertComment(client, {
         artifactId: doc.id,
