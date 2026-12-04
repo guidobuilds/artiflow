@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 
 import DeleteModal from "../DeleteModal.tsx";
+import { canvasSearch } from "../route-search.ts";
 import ShareModal from "../ShareModal.tsx";
 import { invalidateLibrary } from "../query/library.ts";
 import { frameNodesOf, type Scene, type SceneFrame } from "@artiflow/domain/scene";
@@ -22,6 +24,8 @@ import { UtilityDock } from "./chrome/UtilityDock.tsx";
 import { ZoomControl } from "./chrome/ZoomControl.tsx";
 import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
+import { PresentMode } from "./stage/PresentMode.tsx";
+import { presentFrameOf, presentStepOf } from "./canvas-present.ts";
 import { InteractBanner } from "./stage/InteractBanner.tsx";
 import { useNodeRenderers } from "./stage/useNodeRenderers.tsx";
 import { canvasSceneViewOf, type CanvasView } from "./hooks/useCanvasView.ts";
@@ -64,6 +68,7 @@ export type CanvasWorkspaceEditing = {
 };
 
 export type CanvasWorkspaceProps = {
+  readonly present?: string | null;
   readonly controls: CanvasControls;
   readonly documentTitle: string;
   readonly revisionNumber: number | null;
@@ -90,6 +95,7 @@ export type CanvasWorkspaceProps = {
 };
 
 export function CanvasWorkspace({
+  present = null,
   controls,
   documentTitle,
   revisionNumber,
@@ -190,6 +196,45 @@ export function CanvasWorkspace({
     scene.frames.filter((entry) => (entry.page ?? pageHome) === id).length +
     (scene.nodes ?? []).filter((entry) => (entry.page ?? pageHome) === id).length;
   const viewerHref = `/artifact/${encodeURIComponent(artifactId)}`;
+  const navigate = useNavigate();
+  const presentId = present === null || present === "" ? null : present;
+  const presentFrame = presentFrameOf(scene.frames, presentId);
+  const homePageId = pages[0]?.id ?? null;
+  const presentPageId = presentFrame === null ? null : (presentFrame.page ?? homePageId);
+  const presentFrames = useMemo(
+    () => (presentPageId === null ? [] : scene.frames.filter((entry) => (entry.page ?? homePageId) === presentPageId)),
+    [scene.frames, presentPageId, homePageId],
+  );
+  const presentIndex = presentFrame === null ? -1 : presentFrames.findIndex((entry) => entry.id === presentFrame.id);
+  const openPresent = useCallback(
+    (frameId: string) => {
+      void navigate({
+        to: "/canvas/$artifactId",
+        params: { artifactId },
+        search: canvasSearch(frameId),
+        resetScroll: false,
+      });
+    },
+    [artifactId, navigate],
+  );
+  const closePresent = useCallback(() => {
+    void navigate({
+      to: "/canvas/$artifactId",
+      params: { artifactId },
+      search: canvasSearch(null),
+      resetScroll: false,
+    });
+  }, [artifactId, navigate]);
+  const stepPresent = useCallback(
+    (delta: 1 | -1) => {
+      const next = presentStepOf(presentFrames, presentId, delta);
+      if (next !== null) openPresent(next);
+    },
+    [openPresent, presentFrames, presentId],
+  );
+  useEffect(() => {
+    if (presentId !== null && presentFrame === null) closePresent();
+  }, [presentId, presentFrame, closePresent]);
   const { interiorSelectedBox = null, interiorAppearanceNode = null } = edits ?? {};
   const { interiorSelection, clearInteriorSelection } = interior;
   const inspectorTarget =
@@ -274,6 +319,7 @@ export function CanvasWorkspace({
             page={page}
             pages={pages}
             viewerPath={viewerHref}
+            onPresent={openPresent}
             toggleInteraction={toggleInteraction}
             editScene={editScene}
             showFrame={showFrame}
@@ -394,6 +440,18 @@ export function CanvasWorkspace({
       {panel === "share" ? (
         <ShareModal artifactId={artifactId} title={documentTitle} onClose={() => setPanel(null)} />
       ) : null}
+      {presentFrame === null ? null : (
+        <PresentMode
+          open
+          frame={presentFrame}
+          designId={artifactId}
+          systemSignature={systemSignature}
+          hasPrevious={presentIndex > 0}
+          hasNext={presentIndex >= 0 && presentIndex < presentFrames.length - 1}
+          onStep={stepPresent}
+          onExit={closePresent}
+        />
+      )}
       {panel === "delete" ? (
         <DeleteModal
           artifact={{ id: artifactId, title: documentTitle, kind: "canvas" }}

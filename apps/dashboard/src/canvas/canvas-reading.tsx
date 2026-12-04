@@ -28,6 +28,7 @@ export function ReadingCanvas({
   revisionId,
   capabilities,
   access = "view",
+  present = null,
 }: {
   artifactId: string;
   scene: Scene;
@@ -36,6 +37,7 @@ export function ReadingCanvas({
   revisionId: string | null;
   capabilities: Parameters<typeof canvasActionsOf>[0];
   access?: Exclude<CanvasAccess, "edit">;
+  present?: string | null;
 }) {
   const canvas = useCanvasView({ firstFrame: scene.frames[0]?.id ?? null });
   const { pages, page, frames, frame, visibleNotes } = canvasSceneViewOf(scene, canvas.activePage, canvas.activeFrame);
@@ -103,6 +105,7 @@ export function ReadingCanvas({
     <TooltipProvider>
       <div className="min-w-0 flex-1">
         <CanvasWorkspace
+          present={present}
           controls={controls}
           documentTitle={documentTitle}
           revisionNumber={revisionNumber}

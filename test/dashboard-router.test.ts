@@ -80,7 +80,7 @@ test("every path the entry dispatched still mounts the same screen", () => {
   assert.match(router, /<LibraryPage filter=\{filter\} kind=\{kind\} \/>/);
   assert.match(router, /<AdminUsersPage filter=\{search\} \/>/);
   assert.match(router, /<EditorPage artifactId=\{artifactId\} \/>/);
-  assert.match(router, /<CanvasEditorPage artifactId=\{artifactId\} \/>/);
+  assert.match(router, /<CanvasEditorPage artifactId=\{artifactId\} present=\{present \?\? null\} \/>/);
 });
 
 test("the consent and login screens forward the raw signed oauth query", () => {
@@ -158,7 +158,11 @@ test("the detail routes prefetch their read on intent", () => {
     "only an editor also prefetches the draft",
   );
   assert.match(router, /path: "\/edit\/\$artifactId",\s*beforeLoad: requireSession,\s*loader: prefetchDocument,/);
-  assert.match(router, /path: "\/canvas\/\$artifactId",\s*beforeLoad: requireSession,\s*loader: prefetchScene,/);
+  assert.match(
+    router,
+    /path: "\/canvas\/\$artifactId",\s*validateSearch: validateCanvasSearch,\s*beforeLoad: requireSession,\s*loader: prefetchScene,/,
+    "the canvas route validates its search and still prefetches the published read",
+  );
 });
 
 test("the dashboard leaves tanstack's default search round-trip to the unsigned routes", () => {

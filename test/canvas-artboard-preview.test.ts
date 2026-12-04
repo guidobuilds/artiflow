@@ -252,5 +252,5 @@ test("the card still composes the same iframe document for a preview it reuses",
   assert.match(card, /data-artboard-preview=\{preview\.status\}/);
   const header = source("../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx");
   assert.match(header, /<HeaderLink label="Focus"/);
-  assert.match(header, /<HeaderLink label="Play"/);
+  assert.match(header, /<ToolbarButton label="Play"/);
 });

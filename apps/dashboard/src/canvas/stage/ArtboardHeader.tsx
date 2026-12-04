@@ -43,8 +43,8 @@ export function ArtboardHeader({
   pageId,
   pages,
   focusHref,
-  playHref,
   onInteract,
+  onPresent,
   onToggleLock,
   onMoveToPage,
   onExport,
@@ -62,8 +62,8 @@ export function ArtboardHeader({
   pageId: string;
   pages: readonly Pick<ScenePage, "id" | "name">[];
   focusHref: string;
-  playHref: string;
   onInteract: () => void;
+  onPresent: () => void;
   onToggleLock: () => void;
   onMoveToPage: (pageId: string) => void;
   onExport: () => void;
@@ -96,7 +96,7 @@ export function ArtboardHeader({
           onClick={onInteract}
         />
         <HeaderLink label="Focus" hint="Open this artboard alone" href={focusHref} />
-        <HeaderLink label="Play" hint="Present this artboard" href={playHref} />
+        <ToolbarButton label="Play" showLabel className="h-7 min-w-7 px-2" onClick={onPresent} />
         <DropdownMenu
           label={`More for ${name}`}
           align="end"
