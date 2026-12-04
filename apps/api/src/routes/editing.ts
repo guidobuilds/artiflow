@@ -7,7 +7,7 @@ import type { AppDb, Database } from "../adapters/postgres/db/client.ts";
 
 import { getRevisionBytes, putRevisionBytes, newRevisionStorageKey } from "../adapters/storage/s3.ts";
 import { setRevisionCas, type RevisionInput } from "../domain/commits.ts";
-import { revisionHistory, revisionRow } from "../domain/revisions.ts";
+import { revisionHistory, revisionRow, tabHeadRevisionOf } from "../domain/revisions.ts";
 import { editsDocumentInApp, rendersScene } from "@artiflow/domain/kinds";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { diffDocumentOperations } from "@artiflow/domain/document-operations";
@@ -192,8 +192,7 @@ export function createEditingApp(options: EditingOptions) {
       return row.revisionId !== null && row.revisionNumber !== null
         ? { revisionId: row.revisionId, revisionNumber: row.revisionNumber }
         : null;
-    const head = tab.currentRevisionId === null ? undefined : await revisionRow(db, artifactId, tab.currentRevisionId);
-    return head === undefined ? null : { revisionId: head.id, revisionNumber: head.revisionNumber };
+    return tabHeadRevisionOf({ db, documents, artifactId, tabId, tab });
   };
   const revisionContent = (kind: string, bytes: Uint8Array): { text: string } | { scene: Scene | SceneV2 } | null => {
     if (rendersScene(kind)) {

@@ -535,3 +535,18 @@ test("the canvas draws its comments with the shared components", () => {
   assert.equal(helpers.includes("INTERIOR_COMMENT_FAILED"), false, "the shared errors replaced the copied sentences");
   assert.equal(helpers.includes("INTERIOR_COMMENT_CONFLICT"), false);
 });
+
+test("a failed comment mutation keeps the inline message instead of the load-error panel", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const editor = read("../apps/dashboard/src/components/comments/markdown-comments.tsx");
+  const margin = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
+  assert.match(
+    editor,
+    /status=\{status\}/,
+    "the margin answers the comment list status, so an empty list stays empty rather than failed",
+  );
+  assert.doesNotMatch(editor, /status=\{[^}\n]*error[^}\n]*\}/, "a mutation error never becomes a load failure");
+  assert.match(editor, /publishError=\{error \|\| null\}/, "a mutation error keeps the inline message path");
+  assert.match(margin, /Could not load comments\./, "the load-error panel still exists for a real load failure");
+  assert.match(margin, /publishError/, "and the inline message is still drawn beside it");
+});

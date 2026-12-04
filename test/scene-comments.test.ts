@@ -235,6 +235,7 @@ function commentsDatabase(world: CommentWorld): Database {
       const read = (): unknown[] => {
         if (table === artifacts && joins.has(artifactShares)) return [{ ...world.doc }];
         if (table === artifacts && joins.has(artifactRevisions)) return [{ ...world.revision }];
+        if (table === artifactRevisions) return [{ ...world.revision }];
         if (table === artifactComments) return [...world.comments];
         return [];
       };
@@ -998,7 +999,19 @@ test("an interior anchor names its frame and element, reads back unchanged and g
   assert.deepEqual(body.comments[0]?.anchor, INTERIOR_ANCHOR, "the element path, digest and point survive");
   assert.deepEqual(
     Object.keys(body.comments[0] ?? {}).sort(),
-    ["anchor", "author", "authorId", "body", "canDelete", "createdAt", "id", "orphaned", "replies", "resolvedAt", "tabId"],
+    [
+      "anchor",
+      "author",
+      "authorId",
+      "body",
+      "canDelete",
+      "createdAt",
+      "id",
+      "orphaned",
+      "replies",
+      "resolvedAt",
+      "tabId",
+    ],
     "the interior thread is a normal thread",
   );
 });
@@ -1131,7 +1144,19 @@ test("an interior anchor whose frame is gone is redacted instead of exposed", as
   );
   assert.deepEqual(
     Object.keys(thread ?? {}).sort(),
-    ["anchor", "author", "authorId", "body", "canDelete", "createdAt", "id", "orphaned", "replies", "resolvedAt", "tabId"],
+    [
+      "anchor",
+      "author",
+      "authorId",
+      "body",
+      "canDelete",
+      "createdAt",
+      "id",
+      "orphaned",
+      "replies",
+      "resolvedAt",
+      "tabId",
+    ],
     "a redacted interior thread is still a normal thread",
   );
 });
