@@ -53,6 +53,7 @@ export function CanvasStage({
   page,
   pages,
   viewerPath,
+  onPresent,
   toggleInteraction,
   editScene,
   showFrame,
@@ -84,6 +85,7 @@ export function CanvasStage({
   page: ScenePage | null;
   pages: ScenePage[];
   viewerPath: string;
+  onPresent: (frameId: string) => void;
   toggleInteraction: (frameId: string) => void;
   editScene: (next: Scene) => void;
   showFrame: (id: string) => void;
@@ -214,13 +216,8 @@ export function CanvasStage({
                       width: 390,
                       page: null,
                     })}
-                    playHref={sceneViewHref(viewerPath, {
-                      view: "play",
-                      frameId: entry.id,
-                      width: 390,
-                      page: null,
-                    })}
                     onInteract={() => toggleInteraction(entry.id)}
+                    onPresent={() => onPresent(entry.id)}
                     onToggleLock={() => editScene(setFrameLocked(scene, entry.id, !frameIsLocked(entry)))}
                     onMoveToPage={(pageId) => editScene(assignFramePage(scene, entry.id, pageId))}
                     onExport={() => {

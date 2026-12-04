@@ -14,14 +14,20 @@ import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
 
 export { ReadingCanvas } from "./canvas-reading.tsx";
 
-export default function CanvasEditorPage({ artifactId }: { artifactId: string }) {
-  return <OpenedCanvas key={artifactId} artifactId={artifactId} />;
+export default function CanvasEditorPage({
+  artifactId,
+  present = null,
+}: {
+  artifactId: string;
+  present?: string | null;
+}) {
+  return <OpenedCanvas key={artifactId} artifactId={artifactId} present={present} />;
 }
 
 const decidedOpening = (opening: CanvasOpening | null): boolean =>
   opening !== null && (opening.kind === "edit" || opening.kind === "read");
 
-function OpenedCanvas({ artifactId }: { artifactId: string }) {
+function OpenedCanvas({ artifactId, present }: { artifactId: string; present: string | null }) {
   const decided = useRef<CanvasOpening | null>(null);
   const editorDecided = decided.current?.kind === "edit";
   const published = useQuery({
@@ -36,10 +42,16 @@ function OpenedCanvas({ artifactId }: { artifactId: string }) {
   const opening = published.data === undefined ? decided.current : nextCanvasOpening(decided.current, published.data);
   if (decidedOpening(opening)) decided.current = opening;
   if (opening === null) return <CanvasNotice text="Loading canvas…" busy />;
-  if (opening.kind === "edit") return <DraftCanvas key={artifactId} artifactId={artifactId} />;
+  if (opening.kind === "edit") return <DraftCanvas key={artifactId} artifactId={artifactId} present={present} />;
   if (opening.kind === "read")
     return (
-      <PublishedCanvas key={artifactId} artifactId={artifactId} published={opening.published} access={opening.access} />
+      <PublishedCanvas
+        key={artifactId}
+        artifactId={artifactId}
+        published={opening.published}
+        access={opening.access}
+        present={present}
+      />
     );
   if (opening.kind === "missing") return <CanvasNotice text="This canvas does not exist or is not shared with you." />;
   if (opening.kind === "wrong_kind")
@@ -47,7 +59,7 @@ function OpenedCanvas({ artifactId }: { artifactId: string }) {
   return <CanvasNotice text="Could not load this canvas." retry={retryPublished} />;
 }
 
-function DraftCanvas({ artifactId }: { artifactId: string }) {
+function DraftCanvas({ artifactId, present }: { artifactId: string; present: string | null }) {
   const scene = useQuery({
     queryKey: queryKeys.artifact.scene(artifactId),
     queryFn: () => getScene(artifactId),
@@ -70,7 +82,14 @@ function DraftCanvas({ artifactId }: { artifactId: string }) {
     return (
       <TooltipProvider>
         <div className="min-w-0 flex-1">
-          <EditingCanvas key={artifactId} access="edit" initial={opened} answer={answer} retryRemote={retryRemote} />
+          <EditingCanvas
+            key={artifactId}
+            access="edit"
+            initial={opened}
+            answer={answer}
+            retryRemote={retryRemote}
+            present={present}
+          />
         </div>
       </TooltipProvider>
     );
@@ -97,10 +116,12 @@ function PublishedCanvas({
   artifactId,
   published,
   access,
+  present,
 }: {
   artifactId: string;
   published: PublishedScene;
   access: "comment" | "view";
+  present: string | null;
 }) {
   const detail = useQuery({
     queryKey: queryKeys.artifact.detail(artifactId),
@@ -117,6 +138,7 @@ function PublishedCanvas({
       revisionId={published.revisionId}
       capabilities={capabilities}
       access={access}
+      present={present}
     />
   );
 }

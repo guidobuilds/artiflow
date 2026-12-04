@@ -34,11 +34,13 @@ export function EditingCanvas({
   initial,
   answer,
   retryRemote,
+  present = null,
 }: {
   access: CanvasAccess;
   initial: SceneDraft;
   answer: SceneRefetchAnswer;
   retryRemote: () => void;
+  present?: string | null;
 }) {
   const { session, state } = useSceneSession({ initial });
   const canvas = useCanvasView({ firstFrame: initial.scene.frames[0]?.id ?? null });
@@ -287,6 +289,7 @@ export function EditingCanvas({
   });
   return (
     <CanvasWorkspace
+      present={present}
       controls={controls}
       documentTitle={documentTitle}
       revisionNumber={revisionNumber}

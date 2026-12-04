@@ -25,6 +25,9 @@ export const FIRST_ADMIN_USERS_FILTER: AdminUserFilter = {
   method: null,
 };
 
+export type CanvasSearch = { present?: string };
+export type CanvasSearchParams = Partial<CanvasSearch>;
+
 function memberOf<T extends string>(values: readonly T[], value: unknown): T | null {
   return typeof value === "string" && (values as readonly string[]).includes(value) ? (value as T) : null;
 }
@@ -39,6 +42,11 @@ export function parseLibrarySearch(search: Record<string, unknown>): LibrarySear
     filter: memberOf(LIBRARY_FILTERS, search.filter) ?? "all",
     kind: memberOf(LIBRARY_KINDS, search.kind) ?? "all",
   };
+}
+
+export function parseCanvasSearch(search: Record<string, unknown>): CanvasSearch {
+  const present = typeof search.present === "string" ? search.present.trim() : "";
+  return present === "" ? {} : { present };
 }
 
 export function parseAdminUsersSearch(search: Record<string, unknown>): AdminUserFilter {
@@ -56,6 +64,10 @@ export function librarySearch(filter: LibraryFilter, kind: LibraryKindFilter = "
   if (filter !== "all") search.filter = filter;
   if (kind !== "all") search.kind = kind;
   return search;
+}
+
+export function canvasSearch(present: string | null): CanvasSearchParams {
+  return present === null ? {} : { present };
 }
 
 export function adminUsersSearch(filter: AdminUserFilter): AdminUsersSearchParams {
