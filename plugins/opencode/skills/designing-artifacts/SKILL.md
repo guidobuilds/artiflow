@@ -73,7 +73,9 @@ for the change instead of starting over.
     `interior-point` for a thread on an element inside an artboard.
 11. Publish means the person can open it: a batch answers `publish` and every canvas read answers
     `versionState`, so check both, and say when a change is still only a draft instead of claiming it is
-    live. Topic `replies` holds what those fields mean.
+    live. A `pending` publish is not yours to force: never rewrite the Design with `artiflow_write`, wait
+    in a loop or send filler batches to get a snapshot; tell the person the change is saved as a draft.
+    Topic `replies` holds what those fields mean.
 12. Deliver the handoff: mark each artboard `approved` or `exploratory`, set the start frame and the notes
     with `set_scene_delivery`, then read `artiflow_scene_outline` and report the handoff it answers — the tally,
     the start frame and the summary. Topic `scenes` holds the fields and the refusals.
