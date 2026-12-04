@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { instanceUrl, viewerUrl } from "@artiflow/plugin-core/core";
 
-for (const name of ["creating-artifacts", "using-artiflow"]) {
-  test(`bundled ${name} is canonical byte-for-byte`, async () => {
-    const text = await readFile(new URL(`../packages/plugin-core/skills/${name}/SKILL.md`, import.meta.url));
-    assert.ok(text.length > 0);
-  });
-}
 test("options take priority and normalize trailing slashes", () => {
   assert.equal(
     instanceUrl({ url: "https://artifacts.example///" }, "https://other.example"),

@@ -2,7 +2,7 @@
   "name": "@artiflow/plugin-core",
   "version": "0.1.0",
   "private": true,
-  "description": "Harness-agnostic plugin runtime for Artiflow: OAuth client, associations, artifact tools mapping, skills base, and the conformance kit.",
+  "description": "Harness-agnostic plugin runtime for Artiflow: OAuth client, associations, artifact tools mapping, howto topics, and the conformance kit.",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
@@ -12,7 +12,7 @@
     "./auth": "./src/auth.ts",
     "./conformance": "./src/conformance.ts",
     "./core": "./src/core.ts",
-    "./skills": "./src/skills.ts",
+    "./howto": "./src/howto.ts",
     "./tools": "./src/tools.ts",
     "./write-kind": "./src/write-kind.ts"
   },

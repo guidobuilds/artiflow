@@ -5,6 +5,7 @@ import { viewerUrl } from "@artiflow/plugin-core/core";
 import { Associated } from "./associated-rpc.ts";
 import { Associations } from "@artiflow/plugin-core/associations";
 import { configUrl, optionalInstanceUrl, type UrlSources } from "./instance.ts";
+import { howtoAnswer, howtoDescription } from "./howto.ts";
 import { setupCommand, setupRequiredMessage } from "./setup-command.ts";
 import { skillFilePath } from "./skill-files.ts";
 import { toolDefinitions } from "./tool-definitions.ts";
@@ -84,6 +85,16 @@ export default Plugin.define({
     const registeredTools = await ctx.tool.transform((editor) => {
       editor.namespace({ name: "artiflow", description: "Artiflow instance tools and viewer links" });
       const string = { type: "string" };
+      const nativeTools = [...toolDefinitions.map((definition) => definition.name), "howto", "viewer_url"];
+      editor.add({
+        name: "howto",
+        description: howtoDescription,
+        options: { namespace: "artiflow" },
+        input: { type: "object", properties: { topic: { ...string, minLength: 1, maxLength: 64 } }, required: [] },
+        async execute(input) {
+          return howtoAnswer((input as { topic?: string }).topic, nativeTools);
+        },
+      });
       for (const definition of toolDefinitions)
         editor.add({
           name: definition.name,

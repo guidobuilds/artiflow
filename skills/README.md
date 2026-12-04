@@ -1,9 +1,8 @@
 # Artiflow agent skills
 
 The canonical skill content lives in this directory and is the **single source
-of truth** for every harness integration. Harness-specific adapters (OpenCode
-plugin, Claude Desktop MCPB, Cursor plugin) package or copy this content; they
-never fork it.
+of truth** for every harness integration. Harness-specific copies (the OpenCode
+plugin today) are generated from it by `bun run skills:build`; they never fork it.
 
 | Skill                                                        | Purpose                                                                                                                                                                                                                       |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -15,6 +14,34 @@ never fork it.
 [`writing-product-docs/SKILL.md`](writing-product-docs/SKILL.md) teaches maintainers how to write
 and review the product documentation on the website. It is not packaged into a harness: it edits
 `apps/web/src/content/docs/docs/`, not an artifact through MCP.
+
+## Harness copies are generated
+
+`bun run skills:build` writes the copy a harness needs from the canonical skill.
+Today that is the OpenCode plugin:
+
+| Harness         | Generated copy                                                                                           |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| OpenCode plugin | `plugins/opencode/skills/creating-artifacts/SKILL.md`, `plugins/opencode/skills/using-artiflow/SKILL.md` |
+
+The generator renames the MCP tool surface to the harness's own tool names and
+drops every passage that only the MCP surface may carry. Canonical text that
+only MCP serves is wrapped in a marker block:
+
+```markdown
+<!-- harness:mcp-only -->
+
+Text the harness copies never see.
+<!-- /harness -->
+```
+
+Wrap a whole table row when the row is MCP-only, so the remaining table stays
+valid. `plugins/opencode/skills/opencode-large-artifacts/` is plugin-only and
+hand-written; the generator never touches it.
+
+`bun run skills:build --check` exits non-zero when a copy drifted from its
+canonical skill, or when canonical text only the MCP surface may carry is left
+unmarked.
 
 ## Installing into a harness
 
@@ -33,16 +60,20 @@ conventional directory. Copy (or symlink) the two folders as a unit.
 
 Two rules for every installer:
 
-1. Copy the folders verbatim; never edit skill content per harness. Harness
-   differences belong in the installer or the plugin manifest.
+1. Copy the folders verbatim; never edit skill content per harness. The OpenCode
+   plugin is the one exception: its copies are generated, so regenerate them with
+   `bun run skills:build` instead of copying.
 2. Skills teach behavior only. They never embed an instance URL, credentials,
    or tool-call short-circuits — the MCP server owns the domain logic (L0).
    Instance configuration is harness config, not skill content.
 
 ## Keeping content canonical
 
-- Fix skills here, then re-run the per-harness install (copy step) — treat any
-  harness-local copy as build output.
+- Fix skills here, then run `bun run skills:build`. The OpenCode copies are build
+  output: `bun run skills:build --check` fails until they are regenerated.
 - When a tool changes (`artifact_*` surface, limits, errors), update
-  `creating-artifacts` in the same change; the skill is the agent-facing
-  contract mirror of `packages/mcp-server/src/server.ts`.
+  `creating-artifacts` and the matching `howto` topic in the same change;
+  `packages/mcp-server/src/server.ts` and
+  `packages/mcp-server/src/howto-topics.ts` are the agent-facing contract the
+  skills mirror, and the OpenCode plugin serves those topics natively as
+  `artiflow_howto`.
