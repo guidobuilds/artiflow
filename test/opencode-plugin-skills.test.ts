@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { HOWTO_TOPICS } from "@artiflow/mcp-server/howto-topics";
 import plugin from "../plugins/opencode/src/index.ts";
 import { skillFilePath } from "../plugins/opencode/src/skill-files.ts";
 import { toolDefinitions } from "../plugins/opencode/src/tool-definitions.ts";
@@ -154,9 +155,9 @@ test("the canonical root skills keep their MCP-consumer content untouched", () =
     assert.match(canonical, /\bMCP\b/, `root skill ${name} is still written for MCP consumers`);
   }
   assert.match(
-    readFileSync(rootSkill("creating-artifacts"), "utf8"),
+    HOWTO_TOPICS.find((topic) => topic.id === "artifacts")?.body ?? "",
     /ui:\/\/artiflow\/artifact-viewer/,
-    "the canonical creation skill keeps its MCP Apps resource",
+    "the canonical creation skill moved its MCP Apps resource into the howto topic that carries it",
   );
 });
 

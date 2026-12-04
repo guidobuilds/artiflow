@@ -116,12 +116,13 @@ always about an argument the schema accepts but the operation rejects.
 
 Every other tool's description is a short contract: what it does, its key parameters, what it returns
 and the topic of rules it depends on, written as `Rules: howto topic "scenes".`. The rules themselves —
-the invariants, the typed refusals, the caps and the order in which to read and write — live in seven
+the invariants, the typed refusals, the caps and the order in which to read and write — live in eight
 topics, so a description stays bounded and a client pays for the rules only when it writes.
 
 | Topic              | Covers                                                                            |
 | ------------------ | --------------------------------------------------------------------------------- |
-| `artifacts`        | the three kinds, writing texts, staged uploads, viewer links, rename, assets      |
+| `workflow`         | the working flow for each kind, and the four rules that keep the work honest      |
+| `artifacts`        | the four kinds, writing texts, staged uploads, viewer links, rename, assets       |
 | `documents`        | reading, `document_apply`, suggestions, publishing, export and tabs of a document |
 | `scenes`           | the scene model, `scene_outline`, `scene_read`, batches, pages and delivery marks |
 | `artboard-editing` | element edits inside one inline artboard, digests and their refusals              |
@@ -134,8 +135,9 @@ topics, so a description stays bounded and a client pays for the rules only when
   refuses with `unknown_topic` and the list of valid ids. Read-only and `artifacts:read`.
 
 The endpoint's `initialize` result also carries `instructions`: a short paragraph naming the three
-outputs and telling a client to call `howto` with the topic a description it is about to use names,
-before the first write of that kind.
+outputs, telling a client to call `howto` with the topic a description it is about to use names
+before the first write of that kind, and sending a host with no skill installed to the `workflow`
+topic first.
 
 ## Staged transfer tools
 

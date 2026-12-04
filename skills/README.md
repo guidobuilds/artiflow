@@ -1,14 +1,31 @@
 # Artiflow agent skills
 
-The canonical skill content lives in this directory and is the **single source
-of truth** for every harness integration. Harness-specific adapters (OpenCode
-plugin, Claude Desktop MCPB, Cursor plugin) package or copy this content; they
-never fork it.
+The canonical skill content lives in this directory and is the **single source of truth** for every
+harness integration. Harness-specific adapters (OpenCode plugin, Claude Desktop MCPB, Cursor plugin)
+package or copy this content; they never fork it. Those harness copies are generated output
+(GUI-1073): do not edit a copy to fix a skill.
 
-| Skill                                                        | Purpose                                                                                                                                                                                                                       |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`creating-artifacts/SKILL.md`](creating-artifacts/SKILL.md) | Creation procedure: artifact kinds, the viewer sandbox and CSP, the staged upload flow, markdown line editing, comments, revisions, limits, typed errors. Load before writing artifact content or calling `artifact_*` tools. |
-| [`using-artiflow/SKILL.md`](using-artiflow/SKILL.md)         | Platform capability map: what Artiflow can and cannot do (sharing, links, auth, scopes). Load when deciding how to fulfil a request that involves the platform.                                                               |
+## What a skill carries, and what it does not
+
+Two surfaces teach an agent, and each has one job:
+
+- **`howto` on the MCP server is the contract.** Payload shapes, fields, caps, refusal codes, the
+  staged upload, the viewer's sandbox and CSP, and the exact anchor kinds live in
+  `packages/mcp-server/src/howto-topics.ts` (`HOWTO_TOPICS`, `HOWTO_INSTRUCTIONS`; reply rules in
+  `REPLY_CONVENTIONS`). It ships with the server, so every host that serves the tools also serves the
+  contract, and it stays correct when the tools change.
+- **A skill is flow and judgement.** Which kind to choose, the steps for each kind, which `howto`
+  topic to read before the first write, what to tell the person and what never to say. A skill names
+  a topic instead of restating what that topic says, so the same fact is never written twice.
+
+`skills/creating-artifacts/SKILL.md` and `skills/using-artiflow/SKILL.md` follow that split; keep it
+when you edit them. The flow they teach is also served as `howto` topic `workflow`, for a host with no
+skill installed.
+
+| Skill                                                        | Purpose                                                                                                                                                                                                             |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`creating-artifacts/SKILL.md`](creating-artifacts/SKILL.md) | Working flow: which kind to open (Page, Design, deck, document), the numbered steps per kind, the `howto` topic to read before each first write, and what to tell the person. Load before writing artifact content. |
+| [`using-artiflow/SKILL.md`](using-artiflow/SKILL.md)         | Platform capability map: what Artiflow can and cannot do (sharing, links, auth, scopes, library, deletion). Load when deciding how to fulfil a request that involves the platform.                                  |
 
 ### Repository-only skill
 
@@ -43,6 +60,7 @@ Two rules for every installer:
 
 - Fix skills here, then re-run the per-harness install (copy step) — treat any
   harness-local copy as build output.
-- When a tool changes (`artifact_*` surface, limits, errors), update
-  `creating-artifacts` in the same change; the skill is the agent-facing
-  contract mirror of `packages/mcp-server/src/server.ts`.
+- When a tool changes (`artifact_*` surface, limits, errors), fix the `howto` topic in
+  `packages/mcp-server/src/howto-topics.ts`; the skill follows only if the flow changed.
+- When the flow changes, update `skills/creating-artifacts/SKILL.md` and `howto` topic `workflow`
+  together: the four flow rules are asserted to be identical in both.

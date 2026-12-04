@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -8,7 +9,7 @@ import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { REPLY_CONVENTIONS } from "@artiflow/mcp-server/constants";
-import { HOWTO_TOPICS } from "@artiflow/mcp-server/howto-topics";
+import { HOWTO_INSTRUCTIONS, HOWTO_TOPICS, WORKFLOW_RULES } from "@artiflow/mcp-server/howto-topics";
 
 const MAX_DESCRIPTION_CHARS = 700;
 const MAX_DESCRIPTIONS_CHARS = 12_000;
@@ -17,6 +18,9 @@ const TOPIC_IDS = HOWTO_TOPICS.map((topic) => topic.id);
 
 const noopDatabase = { db: {} } as unknown as Database;
 const noopStorage = {} as never;
+
+const skillText = (name: string): string =>
+  readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), "utf8");
 
 type Tool = { name: string; description?: string };
 
@@ -117,4 +121,43 @@ test("the replies topic carries the reply conventions every tool follows", () =>
   assert.equal(replies.body, REPLY_CONVENTIONS, "the topic is the single source of the reply conventions");
   for (const field of ["provenance", "recovery", "nextStep", "versionState"])
     assert.match(replies.body, new RegExp(field), `the replies topic explains ${field}`);
+});
+
+test("the workflow topic teaches the flow of each kind and the rules that go with it", () => {
+  const workflow = HOWTO_TOPICS.find((topic) => topic.id === "workflow");
+  assert.ok(workflow, "the workflow topic exists, so a host with no skill installed learns the flow");
+  assert.equal(TOPIC_IDS[0], "workflow", "the list opens with the topic a host reads first");
+  for (const kind of ["Page", "Design", "deck", "markdown document"])
+    assert.ok(workflow.body.includes(kind), `the workflow topic says how to work a ${kind}`);
+  for (const id of ["artifacts", "scenes", "documents"])
+    assert.ok(workflow.body.includes(`"${id}"`), `the workflow topic names topic ${id} as the contract to read`);
+  assert.equal(WORKFLOW_RULES.length, 4, "the flow has four rules");
+  for (const rule of WORKFLOW_RULES) assert.ok(workflow.body.includes(rule), `the topic carries the rule ${rule}`);
+  assert.ok(
+    HOWTO_INSTRUCTIONS.includes('"workflow"'),
+    "the instructions send a host with no skill installed to the workflow topic",
+  );
+});
+
+test("the creation skill teaches the flow and the same rules, and points at the contract", () => {
+  const text = skillText("creating-artifacts");
+  for (const rule of WORKFLOW_RULES)
+    assert.ok(text.includes(rule), `the skill and the workflow topic carry the same wording, missing ${rule}`);
+  for (const id of ["artifacts", "documents", "scenes", "comments", "artboard-editing", "design-system"])
+    assert.ok(text.includes(`\`${id}\``), `the skill names howto topic ${id}`);
+  assert.match(text, /howto/, "the skill tells the agent where the contract lives");
+});
+
+test("the platform skill points at the contract instead of restating it", () => {
+  const text = skillText("using-artiflow");
+  const artifacts = HOWTO_TOPICS.find((topic) => topic.id === "artifacts");
+  assert.ok(artifacts, "the artifacts topic exists");
+  assert.match(text, /howto/, "the platform skill sends the agent to howto");
+  assert.doesNotMatch(text, /default-src 'none'/, "the CSP text lives in the artifacts topic, not in the skill");
+  assert.match(artifacts.body, /default-src 'none'/, "the artifacts topic carries the CSP a page is written against");
+  assert.match(
+    artifacts.body,
+    /ui:\/\/artiflow\/artifact-viewer/,
+    "the artifacts topic carries the MCP Apps preview contract",
+  );
 });
