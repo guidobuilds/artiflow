@@ -469,6 +469,7 @@ export function CanvasWorkspace({
             systemSignature={systemSignature}
             suppressedReload={editing?.suppressedReload}
             publishedArtboards={publishedArtboards}
+            publishedRevision={route.revision}
           />
           {marquee === null ? null : (
             <div
@@ -585,6 +586,7 @@ export function CanvasWorkspace({
           onWidth={setFocusWidth}
           onExit={closeFocus}
           published={publishedArtboards}
+          publishedRevision={route.revision}
         />
       )}
       {presentFrame === null || focusFrame !== null ? null : (
@@ -598,6 +600,7 @@ export function CanvasWorkspace({
           onStep={stepPresent}
           onExit={closePresent}
           published={publishedArtboards}
+          publishedRevision={route.revision}
           width={route.width}
         />
       )}

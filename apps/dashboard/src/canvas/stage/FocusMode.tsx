@@ -26,6 +26,7 @@ export function FocusMode({
   onWidth,
   onExit,
   published = false,
+  publishedRevision = null,
 }: {
   open: boolean;
   frame: SceneFrame;
@@ -35,6 +36,7 @@ export function FocusMode({
   onWidth: (width: ArtboardViewportWidth) => void;
   onExit: () => void;
   published?: boolean;
+  publishedRevision?: string | null;
 }) {
   const stage = useRef<HTMLDivElement | null>(null);
   const exit = useRef<HTMLButtonElement | null>(null);
@@ -87,6 +89,7 @@ export function FocusMode({
             textEditing={false}
             viewportWidth={boxWidth}
             published={published}
+            publishedRevision={publishedRevision}
           />
         )}
       </div>

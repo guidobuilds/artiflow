@@ -216,7 +216,13 @@ function DeckPresentation({
                 className="deck-fit"
                 style={{ width: slide.w, height: slide.h, transform: `translate(-50%, -50%) scale(${scale})` }}
               >
-                <DeckSlide scene={scene} frame={slide} designId={artifactId} systemSignature={systemSignature} />
+                <DeckSlide
+                  scene={scene}
+                  frame={slide}
+                  designId={artifactId}
+                  systemSignature={systemSignature}
+                  publishedRevision={revision}
+                />
               </div>
             )}
             {total === 0 ? null : (

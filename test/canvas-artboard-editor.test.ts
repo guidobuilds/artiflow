@@ -111,7 +111,7 @@ test("a frame of nodes has no artboard preview", () => {
 
 test("the card asks the cache for its applied content key and never for a sequence", () => {
   const card = cardSource();
-  assert.match(card, /previews\.request\(appliedKey, designId, frame\.id\)/);
+  assert.match(card, /previews\.request\(appliedKey, designId, frame\.id, pinnedRevision\)/);
   assert.match(card, /published \? publishedArtboardPreviews : artboardPreviews/);
   assert.match(card, /previewScheduleOf\(appliedKey, incomingKey, held\)/);
   assert.doesNotMatch(card, /\bseq\b/, "the preview never sees the scene sequence");
@@ -128,7 +128,7 @@ test("the design system is signed once per scene, not once per artboard", () => 
   );
   const card = cardSource();
   assert.doesNotMatch(card, /designSystemSignatureOf/, "a card never serializes the shared system");
-  assert.match(card, /artboardPreviewKeyOf\(designId, frame, systemSignature\)/);
+  assert.match(card, /artboardPreviewKeyOf\(designId, frame, systemSignature, pinnedRevision\)/);
 });
 
 test("the preview is the sealed page of the pick endpoint", async () => {

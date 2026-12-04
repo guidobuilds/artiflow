@@ -45,11 +45,13 @@ export function DeckSlide({
   frame,
   designId,
   systemSignature,
+  publishedRevision = null,
 }: {
   scene: Scene;
   frame: SceneFrame;
   designId: string;
   systemSignature: string;
+  publishedRevision?: string | null;
 }) {
   const dragged = useRef(false);
   const gestures = useMemo(() => quietGestures(dragged), []);
@@ -74,6 +76,7 @@ export function DeckSlide({
           interactive
           textEditing={false}
           published
+          publishedRevision={publishedRevision}
         />
       ) : null}
       <FrameScenePins frame={frame} />

@@ -26,6 +26,7 @@ export function PresentMode({
   onExit,
   published = false,
   width,
+  publishedRevision = null,
 }: {
   open: boolean;
   frame: SceneFrame;
@@ -37,6 +38,7 @@ export function PresentMode({
   onExit: () => void;
   published?: boolean;
   width?: ArtboardViewportWidth;
+  publishedRevision?: string | null;
 }) {
   const stage = useRef<HTMLDivElement | null>(null);
   const exit = useRef<HTMLButtonElement | null>(null);
@@ -94,6 +96,7 @@ export function PresentMode({
           textEditing={false}
           viewportWidth={boxWidth}
           published={published}
+          publishedRevision={publishedRevision}
         />
       </div>
       <div className="canvas-present-actions">

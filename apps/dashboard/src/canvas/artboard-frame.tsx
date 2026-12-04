@@ -48,6 +48,7 @@ export function ArtboardCard({
   suppressed = false,
   viewportWidth,
   published = false,
+  publishedRevision = null,
 }: {
   designId: string;
   frame: SceneFrame;
@@ -60,8 +61,10 @@ export function ArtboardCard({
   suppressed?: boolean;
   viewportWidth?: number;
   published?: boolean;
+  publishedRevision?: string | null;
 }) {
-  const key = artboardPreviewKeyOf(designId, frame, systemSignature);
+  const pinnedRevision = published ? publishedRevision : null;
+  const key = artboardPreviewKeyOf(designId, frame, systemSignature, pinnedRevision);
   const incomingKey = suppressed ? null : key;
   const [appliedKey, setAppliedKey] = useState<string | null>(incomingKey);
   const [preview, setPreview] = useState<ArtboardPreviewState>(ARTBOARD_PREVIEW_LOADING);
@@ -78,13 +81,13 @@ export function ArtboardCard({
     if (appliedKey === null) return;
     let cancelled = false;
     const previews = published ? publishedArtboardPreviews : artboardPreviews;
-    void previews.request(appliedKey, designId, frame.id).then((next) => {
+    void previews.request(appliedKey, designId, frame.id, pinnedRevision).then((next) => {
       if (!cancelled) setPreview(next);
     });
     return () => {
       cancelled = true;
     };
-  }, [appliedKey, designId, frame.id, published]);
+  }, [appliedKey, designId, frame.id, pinnedRevision, published]);
   const source = preview.status === "ready" ? preview.preview.html : "";
   const session = useMemo(() => ({ html: source, nonce: crypto.randomUUID() }), [source]);
   const srcDoc = useMemo(() => {

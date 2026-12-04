@@ -4,6 +4,8 @@ import { test } from "node:test";
 
 import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
 
+import { artboardPickPath } from "../apps/dashboard/src/canvas/artboard-source.ts";
+import { artboardPreviewKeyOf } from "../apps/dashboard/src/canvas/artboard-preview.ts";
 import { canvasAddressOf, frameCenterPan } from "../apps/dashboard/src/canvas/canvas-address.ts";
 import {
   canvasSearch,
@@ -17,6 +19,7 @@ import {
   viewingRevisionLabel,
 } from "../apps/dashboard/src/revisions/revision-access.ts";
 import { editorHref, editorLinkLabel } from "../apps/api/src/viewer/revisions.ts";
+import type { SceneFrame } from "@artiflow/domain/scene";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -97,6 +100,35 @@ test("restore is offered to an editor looking at another revision, and never to 
   assert.match(chrome, /viewingRevisionLabel\(pinned\.number\)/);
   assert.match(chrome, /aria-label="Revisions"/);
   assert.equal(chrome.includes("canEdit === true &&"), false, "the button is not gated by a second inline rule");
+});
+
+test("a pinned revision is part of the published pick URL and the preview cache key", () => {
+  const id = "5f1d6f4b-1b2e-4d7a-9d3f-6a2b8c0e1f22";
+  const revision = "11111111-1111-4111-8111-111111111111";
+  assert.equal(
+    artboardPickPath(id, "home", true, revision),
+    `/api/artifacts/${id}/published/frames/home/pick?revision=${revision}`,
+  );
+  assert.equal(artboardPickPath(id, "home", true), `/api/artifacts/${id}/published/frames/home/pick`);
+  assert.equal(artboardPickPath(id, "home", true, null), `/api/artifacts/${id}/published/frames/home/pick`);
+  assert.equal(
+    artboardPickPath(id, "home", false, revision),
+    `/api/artifacts/${id}/frames/home/pick`,
+    "an editor draft pick never pins a revision",
+  );
+  const frame = { id: "home", name: "Home", x: 0, y: 0, w: 10, h: 10, nodes: [], html: "<p>Home</p>" } as SceneFrame;
+  const current = artboardPreviewKeyOf(id, frame, "system");
+  const pinned = artboardPreviewKeyOf(id, frame, "system", revision);
+  assert.notEqual(current, pinned);
+  assert.equal(artboardPreviewKeyOf(id, frame, "system", null), current);
+  const card = source("../apps/dashboard/src/canvas/artboard-frame.tsx");
+  const deck = source("../apps/dashboard/src/deck/DeckStage.tsx");
+  const focus = source("../apps/dashboard/src/canvas/stage/FocusMode.tsx");
+  const play = source("../apps/dashboard/src/canvas/stage/PresentMode.tsx");
+  assert.match(card, /publishedRevision/);
+  assert.match(deck, /publishedRevision=\{publishedRevision\}/);
+  assert.match(focus, /publishedRevision=\{publishedRevision\}/);
+  assert.match(play, /publishedRevision=\{publishedRevision\}/);
 });
 
 test("the old viewer sends a deck to /deck and labels that link as a deck", () => {

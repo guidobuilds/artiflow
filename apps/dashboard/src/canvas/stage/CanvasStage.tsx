@@ -69,6 +69,7 @@ export function CanvasStage({
   systemSignature,
   suppressedReload,
   publishedArtboards = false,
+  publishedRevision = null,
 }: {
   controls: CanvasControls;
   hasSurface: boolean;
@@ -102,6 +103,7 @@ export function CanvasStage({
   systemSignature: string;
   suppressedReload?: (frame: SceneFrame) => boolean;
   publishedArtboards?: boolean;
+  publishedRevision?: string | null;
 }) {
   const editSource: Partial<InteriorEdits> = edits ?? {};
   const {
@@ -247,6 +249,7 @@ export function CanvasStage({
                       onInteriorReply={onInteriorReply}
                       suppressed={suppressedReload?.(entry) ?? false}
                       published={publishedArtboards}
+                      publishedRevision={publishedRevision}
                     />
                   )}
                   <FrameScenePins frame={entry} />

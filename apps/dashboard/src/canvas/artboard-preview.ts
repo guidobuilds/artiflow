@@ -30,11 +30,18 @@ export const designSystemSignatureOf = (system: DesignSystem | undefined): strin
     designComponentsOf(system).map((component) => [component.id, component.name, component.entries]),
   ]);
 
-export const artboardPreviewKeyOf = (designId: string, frame: SceneFrame, systemSignature = ""): string | null => {
+export const artboardPreviewKeyOf = (
+  designId: string,
+  frame: SceneFrame,
+  systemSignature = "",
+  revisionId: string | null = null,
+): string | null => {
   const html = frameHtmlOf(frame);
   if (html === null) return null;
   const content = artboardHtmlDigestOf(frame) ?? contentHash(html);
-  return JSON.stringify([designId, frame.id, content, overridesSignatureOf(frame), systemSignature]);
+  const parts = [designId, frame.id, content, overridesSignatureOf(frame), systemSignature];
+  if (revisionId !== null && revisionId !== "") parts.push(revisionId);
+  return JSON.stringify(parts);
 };
 
 export type PreviewSchedule = { readonly applied: string | null; readonly restart: boolean };
@@ -52,16 +59,25 @@ export const artboardPreviewOf = (pick: ArtboardPick | null): ArtboardPreviewSta
         preview: { html: pick.html, htmlSha256: pick.htmlSha256, revisionId: pick.revisionId },
       };
 
-export type ArtboardPreviewRequester = (designId: string, frameId: string) => Promise<ArtboardPreviewState>;
+export type ArtboardPreviewRequester = (
+  designId: string,
+  frameId: string,
+  revisionId?: string | null,
+) => Promise<ArtboardPreviewState>;
 
 export const loadArtboardPreview: ArtboardPreviewRequester = async (designId, frameId) =>
   artboardPreviewOf(await fetchArtboardPick(designId, frameId));
 
-export const loadPublishedArtboardPreview: ArtboardPreviewRequester = async (designId, frameId) =>
-  artboardPreviewOf(await fetchArtboardPick(designId, frameId, true));
+export const loadPublishedArtboardPreview: ArtboardPreviewRequester = async (designId, frameId, revisionId) =>
+  artboardPreviewOf(await fetchArtboardPick(designId, frameId, true, revisionId));
 
 export type ArtboardPreviewCache = {
-  readonly request: (key: string, designId: string, frameId: string) => Promise<ArtboardPreviewState>;
+  readonly request: (
+    key: string,
+    designId: string,
+    frameId: string,
+    revisionId?: string | null,
+  ) => Promise<ArtboardPreviewState>;
   readonly retained: () => number;
 };
 
@@ -79,7 +95,12 @@ export const createArtboardPreviewCache = (
       settled.delete(oldest);
     }
   };
-  const request = (key: string, designId: string, frameId: string): Promise<ArtboardPreviewState> => {
+  const request = (
+    key: string,
+    designId: string,
+    frameId: string,
+    revisionId?: string | null,
+  ): Promise<ArtboardPreviewState> => {
     const known = settled.get(key);
     if (known !== undefined) {
       retain(key, known);
@@ -87,7 +108,7 @@ export const createArtboardPreviewCache = (
     }
     const running = inFlight.get(key);
     if (running !== undefined) return running;
-    const next = requester(designId, frameId).then(
+    const next = requester(designId, frameId, revisionId).then(
       (state) => {
         inFlight.delete(key);
         if (state.status === "ready") retain(key, state);
