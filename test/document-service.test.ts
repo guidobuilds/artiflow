@@ -1882,6 +1882,11 @@ test("the same identity with a different batch refuses with a typed error and wr
   assert.equal(replay.ok, false, "a different payload under the same identity is not a replay");
   if (replay.ok) return;
   assert.deepEqual([replay.kind, replay.reason], ["operation_rejected", "request_payload_mismatch"]);
+  assert.equal(
+    replay.currentSeq,
+    1,
+    "the refusal reports the live draft sequence, not the base the first batch was sent with",
+  );
   assert.equal(seeded.operations.length, 1, "the refused batch appends no operation");
   assert.equal(draftOf(seeded, "a1").seq, 1, "the draft stays where the accepted batch left it");
 });

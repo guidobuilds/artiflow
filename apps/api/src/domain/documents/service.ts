@@ -1348,16 +1348,18 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
   if (!Array.isArray(ops) || ops.length === 0) return fail("validation", "operations_required");
   const tabId = tabIdOf(input);
   const fingerprint = input.payloadFingerprint ?? operationDigest(ops);
+  const liveSeqOr = async (fallback: number): Promise<number> =>
+    (await store.readDraft(artifactId, tabId))?.seq ?? fallback;
   const existing = await store.readOperation(artifactId, idempotencyKey);
   if (existing) {
     if (existing.result !== "applied")
-      return fail("operation_rejected", "replayed_rejection", { currentSeq: existing.baseSeq });
+      return fail("operation_rejected", "replayed_rejection", { currentSeq: await liveSeqOr(existing.seq) });
     const recorded = existing.payloadDigest ?? null;
     const matches =
       recorded === null ? operationDigest(existing.ops) === operationDigest(ops) : recorded === fingerprint;
     return matches
       ? ok(replayOf(existing))
-      : fail("operation_rejected", "request_payload_mismatch", { currentSeq: existing.baseSeq });
+      : fail("operation_rejected", "request_payload_mismatch", { currentSeq: await liveSeqOr(existing.seq) });
   }
   const opened = await openDraft({ store, storage, artifactId, tabId, now: input.now });
   if (!opened.ok) return opened;
@@ -1420,7 +1422,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     if (raced)
       return raced.result === "applied"
         ? ok(replayOf(raced))
-        : fail("operation_rejected", "replayed_rejection", { currentSeq: raced.baseSeq });
+        : fail("operation_rejected", "replayed_rejection", { currentSeq: await liveSeqOr(raced.seq) });
     const current = await store.readDraft(artifactId, tabId);
     return fail("concurrent_edit", "sequence_taken", { currentSeq: current?.seq ?? draft.seq });
   }
