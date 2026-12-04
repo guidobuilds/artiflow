@@ -183,8 +183,7 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
       const resolved = tab === null || block === undefined ? null : resolvedBlockAnchorOf(tab.text, block, anchor);
       return resolved === null ? { anchor, orphaned: true } : { anchor: { ...anchor, ...resolved }, orphaned: false };
     };
-    const wireOf = (anchor: unknown, tabId: string): unknown =>
-      blockStateOf(anchor, tabId)?.anchor ?? anchorOf(anchor);
+    const wireOf = (anchor: unknown, tabId: string): unknown => blockStateOf(anchor, tabId)?.anchor ?? anchorOf(anchor);
     const orphanedOf = (anchor: unknown, tabId: string): boolean | undefined =>
       blockStateOf(anchor, tabId)?.orphaned ?? (scene === null ? undefined : sceneAnchorIsOrphaned(scene, anchor));
     const serialize = (row: Row) => ({

@@ -519,7 +519,10 @@ test("a text range is validated against the draft of the tab it names", async ()
   assert.deepEqual(accepted.comments[0]?.anchor, ventas);
 
   const refused = worldOf([]);
-  const mismatched = await post(refused, metricsStore(), { anchor: { ...ventas, quotedText: "Alpha" }, tabId: "metricas" });
+  const mismatched = await post(refused, metricsStore(), {
+    anchor: { ...ventas, quotedText: "Alpha" },
+    tabId: "metricas",
+  });
   assert.equal(mismatched.status, 400);
   assert.deepEqual(await mismatched.json(), { error: "anchor_mismatch" });
   assert.deepEqual(refused.comments, [], "a refused anchor stores nothing");
