@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 
 import { artifactRevisions } from "../adapters/postgres/db/artifact-schema.ts";
 import type { AppDb } from "../adapters/postgres/db/client.ts";
+import type { DocumentStore, TabRecord } from "./documents/service.ts";
 
 export const REVISION_HISTORY_LIMIT = 200;
 
@@ -35,6 +36,24 @@ export async function revisionRow(db: AppDb, artifactId: string, revisionId: str
       .from(artifactRevisions)
       .where(and(eq(artifactRevisions.id, revisionId), eq(artifactRevisions.artifactId, artifactId)))
   )[0];
+}
+
+export type TabHead = { revisionId: string; revisionNumber: number };
+
+export async function tabHeadRevisionOf(input: {
+  db: AppDb;
+  documents: DocumentStore;
+  artifactId: string;
+  tabId: string;
+  tab?: TabRecord | null;
+}): Promise<TabHead | null> {
+  const tab =
+    input.tab === undefined
+      ? (((await input.documents.readTabs?.(input.artifactId)) ?? []).find((row) => row.tabId === input.tabId) ?? null)
+      : input.tab;
+  if (tab === null || tab.currentRevisionId === null) return null;
+  const head = await revisionRow(input.db, input.artifactId, tab.currentRevisionId);
+  return head === undefined ? null : { revisionId: head.id, revisionNumber: head.revisionNumber };
 }
 
 export async function revisionHistory(

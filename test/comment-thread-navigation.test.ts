@@ -1,56 +1,16 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
   formatThreadHash,
-  isChromeTarget,
-  isEditableTarget,
   parseThreadHash,
   resolveDeepLink,
   revealCommentsForHash,
-  shortcutFor,
-  stepThread,
   threadHashUrl,
 } from "../apps/dashboard/src/comment-thread-navigation.ts";
 
-test("J, K, R and Escape map to actions and any modifier cancels them", () => {
-  assert.equal(shortcutFor({ key: "j", editable: false }), "next");
-  assert.equal(shortcutFor({ key: "K", editable: false }), "previous");
-  assert.equal(shortcutFor({ key: "r", editable: false }), "reply");
-  assert.equal(shortcutFor({ key: "Escape", editable: false }), "close");
-  assert.equal(shortcutFor({ key: "x", editable: false }), null);
-  for (const modifier of ["metaKey", "ctrlKey", "altKey", "shiftKey"] as const)
-    assert.equal(shortcutFor({ key: "j", editable: false, [modifier]: true }), null);
-  assert.equal(shortcutFor({ key: "j", editable: false, defaultPrevented: true }), null);
-});
-
-test("typing surfaces ignore letters and Escape unless the focus is inside the comments", () => {
-  assert.equal(shortcutFor({ key: "j", editable: true }), null);
-  assert.equal(shortcutFor({ key: "r", editable: true, insideComments: true }), null);
-  assert.equal(shortcutFor({ key: "Escape", editable: true }), null);
-  assert.equal(shortcutFor({ key: "Escape", editable: true, insideComments: true }), "close");
-});
-
-test("editable targets cover form fields, contenteditable and their descendants", () => {
-  assert.equal(isEditableTarget({ tagName: "INPUT" }), true);
-  assert.equal(isEditableTarget({ tagName: "TEXTAREA" }), true);
-  assert.equal(isEditableTarget({ tagName: "DIV", isContentEditable: true }), true);
-  assert.equal(isEditableTarget({ tagName: "P", closest: () => ({}) }), true);
-  assert.equal(isEditableTarget({ tagName: "BUTTON", closest: () => null }), false);
-  assert.equal(isEditableTarget(null), false);
-});
-
-test("stepping clamps at both ends and starts from the edges when nothing is open", () => {
-  const order = ["a", "b", "c"];
-  assert.equal(stepThread(order, "a", 1), "b");
-  assert.equal(stepThread(order, "c", 1), "c");
-  assert.equal(stepThread(order, "a", -1), "a");
-  assert.equal(stepThread(order, "c", -1), "b");
-  assert.equal(stepThread(order, null, 1), "a");
-  assert.equal(stepThread(order, null, -1), "c");
-  assert.equal(stepThread(order, "gone", 1), "a");
-  assert.equal(stepThread([], "a", 1), null);
-});
+const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("thread hashes round-trip and reject anything else", () => {
   assert.equal(parseThreadHash("#c-123e4567-e89b"), "123e4567-e89b");
@@ -73,12 +33,6 @@ test("the hash url keeps the path and query, replaces a thread hash and spares o
   assert.equal(threadHashUrl("https://x.test/p", null), "https://x.test/p");
 });
 
-test("an IME composition never triggers a thread shortcut", () => {
-  assert.equal(shortcutFor({ key: "j", editable: false, composing: true }), null);
-  assert.equal(shortcutFor({ key: "Escape", editable: true, insideComments: true, composing: true }), null);
-  assert.equal(shortcutFor({ key: "r", editable: false, composing: false }), "reply");
-});
-
 test("a thread link reveals the comments column even when the reader hid it", () => {
   assert.equal(revealCommentsForHash(true, ""), true);
   assert.equal(revealCommentsForHash(false, ""), false);
@@ -93,17 +47,12 @@ test("a thread id round-trips through the hash whatever characters it carries", 
   }
 });
 
-test("chrome controls and other surfaces keep their own keys", () => {
-  const inChrome = { key: "j", editable: false, inChrome: true };
-  assert.equal(shortcutFor(inChrome), null);
-  assert.equal(shortcutFor({ ...inChrome, key: "k" }), null);
-  assert.equal(shortcutFor({ ...inChrome, key: "r" }), null);
-  assert.equal(shortcutFor({ key: "Escape", editable: false, inChrome: true }), null);
-  assert.equal(shortcutFor({ key: "Escape", editable: false }), "close");
-  assert.equal(shortcutFor({ key: "Escape", editable: true, insideComments: true, inChrome: true }), "close");
-  assert.equal(
-    isChromeTarget({ tagName: "BUTTON", closest: (selector: string) => (selector.includes("button") ? {} : null) }),
-    true,
-  );
-  assert.equal(isChromeTarget({ tagName: "P", closest: () => null }), false);
+test("the rail keeps no J/K stepping and no keybindings of its own", () => {
+  const margin = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
+  const navigation = read("../apps/dashboard/src/comment-thread-navigation.ts");
+  for (const gone of ["shortcutFor", "stepThread", "isEditableTarget", "isChromeTarget"])
+    assert.equal(navigation.includes(gone), false, `${gone} belonged to the removed rail navigation`);
+  assert.equal(margin.includes("comment-thread-pills"), false, "thread pills no longer live in a fixed-width column");
+  assert.equal(margin.includes("onPrevious"), false, "the margin never steps to another thread");
+  assert.equal(margin.includes("onNext"), false, "the margin never steps to another thread");
 });

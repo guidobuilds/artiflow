@@ -12,12 +12,13 @@ export type CommentEntry = {
   createdAt: string;
   canDelete: boolean;
 };
-export type CommentThread = CommentEntry & { anchor: AnyCommentAnchor; replies: CommentEntry[] };
+export type CommentThread = CommentEntry & { anchor: AnyCommentAnchor; replies: CommentEntry[]; tabId: string | null };
 export type CommentList = { canComment: boolean; comments: CommentThread[] };
 export type TextRangeCommentAnchor = TextRangeAnchor;
 export type TextRangeCommentThread = CommentThread & { anchor: TextRangeAnchor };
 export type NewComment =
-  { anchor: AnyCommentAnchor; body: string; expectedRevisionId: string } | { body: string; parentId: string };
+  | { anchor: AnyCommentAnchor; body: string; expectedRevisionId: string; tabId?: string }
+  | { body: string; parentId: string };
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const anchorOf = (value: unknown): AnyCommentAnchor | null =>
   anchorShapeIsValid(value) ? (value as AnyCommentAnchor) : null;
@@ -94,14 +95,16 @@ export function parseComments(value: unknown): CommentList | null {
     const root = entry(row);
     if (!root?.anchor || !record(row) || !Array.isArray(row.replies)) return null;
     const replies = row.replies.map(entry);
-    return replies.every((reply) => reply !== null) ? { ...root, anchor: root.anchor, replies } : null;
+    if (!replies.every((reply) => reply !== null)) return null;
+    return { ...root, anchor: root.anchor, replies, tabId: typeof row.tabId === "string" ? row.tabId : null };
   });
   return comments.every((row) => row !== null) ? { canComment: value.canComment, comments } : null;
 }
 const path = (id: string) => `/api/artifacts/${encodeURIComponent(id)}/comments`;
 const confirmed = (value: unknown): string | null =>
   record(value) && typeof value.id === "string" && value.id !== "" ? value.id : null;
-export const listComments = (id: string) => manageRequest(path(id), "GET", parseComments);
+export const listComments = (id: string, tabId?: string) =>
+  manageRequest(tabId === undefined ? path(id) : `${path(id)}?tab=${encodeURIComponent(tabId)}`, "GET", parseComments);
 export const createComment = (id: string, body: NewComment) => manageRequest(path(id), "POST", confirmed, body);
 export const resolveComment = (id: string, commentId: string, resolve: boolean) =>
   manageRequest(`${path(id)}/${encodeURIComponent(commentId)}/${resolve ? "resolve" : "unresolve"}`, "POST", confirmed);

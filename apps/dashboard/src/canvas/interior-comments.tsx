@@ -1,16 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 
 import type { InteriorPointAnchor } from "@artiflow/domain/comment-anchors";
 import type { InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 
-import { createComment, resolveComment } from "../comments-api.ts";
-import { commentsQuery, invalidateComments } from "../query/comments.ts";
+import { CommentComposer } from "@/components/comments/comment-composer.tsx";
+import { CommentThreadCard } from "@/components/comments/comment-thread-card.tsx";
+import { commentErrorMessage } from "@/components/comments/comment-errors.ts";
+import { useArtifactComments } from "@/components/comments/use-artifact-comments.ts";
+import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
+import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
+
+import { createComment, deleteComment, resolveComment, type CommentThread } from "../comments-api.ts";
+import { invalidateComments } from "../query/comments.ts";
 import {
   INTERIOR_COMMENT_CHANGED,
-  INTERIOR_COMMENT_CONFLICT,
-  INTERIOR_COMMENT_FAILED,
   INTERIOR_COMMENT_UNAVAILABLE,
+  commentDockAtOf,
   interiorCommentAnchorAtOf,
   interiorCommentChangedOf,
   interiorCommentPinAtOf,
@@ -19,8 +25,10 @@ import {
   interiorCommentThreadsOf,
 } from "./interior-comments.ts";
 
-const noticeOf = (code: string): string =>
-  code === "revision_conflict" ? INTERIOR_COMMENT_CONFLICT : INTERIOR_COMMENT_FAILED;
+export type InteriorCommentRequest = {
+  readonly serial: number;
+  readonly point: { readonly x: number; readonly y: number };
+};
 
 type LayerProps = {
   readonly artifactId: string;
@@ -33,6 +41,7 @@ type LayerProps = {
   readonly snapshot: InteriorSnapshot | null;
   readonly savedDigest: string | null;
   readonly readOnly: boolean;
+  readonly request: InteriorCommentRequest | null;
   readonly onRequestSnapshot: () => void;
 };
 
@@ -47,16 +56,16 @@ export function InteriorCommentLayer({
   snapshot,
   savedDigest,
   readOnly,
+  request,
   onRequestSnapshot,
 }: LayerProps) {
   const client = useQueryClient();
-  const comments = useQuery(commentsQuery(artifactId, revisionId));
-  const list = comments.data?.ok === true ? comments.data.value : null;
-  const canComment = list?.canComment === true;
-  const threads = useMemo(
-    () => (list === null ? [] : interiorCommentThreadsOf(list.comments, frameId)),
-    [list, frameId],
-  );
+  const { list, status, canComment } = useArtifactComments({
+    artifactId,
+    revisionId,
+    commentLocked: readOnly,
+  });
+  const threads = useMemo(() => interiorCommentThreadsOf<CommentThread>(list.comments, frameId), [list, frameId]);
   const openThreads = useMemo(() => threads.filter((thread) => thread.resolvedAt === null), [threads]);
   const pins = interiorCommentPinsOf({ snapshot, frameId, threads: openThreads });
   const changed = useMemo(
@@ -66,24 +75,52 @@ export function InteriorCommentLayer({
   const [mode, setMode] = useState(false);
   const [draft, setDraft] = useState<InteriorPointAnchor | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [body, setBody] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const resolving = useRef(new Set<string>());
-  const inverse = scale > 0 && Number.isFinite(scale) ? 1 / scale : 1;
+  const handledRequest = useRef(0);
+  const dock = useRef<HTMLDivElement>(null);
+  const unit = scale > 0 && Number.isFinite(scale) ? scale : 1;
+  const inverse = 1 / unit;
   const open = threads.find((thread) => thread.id === openId) ?? null;
   const draftAt = draft === null ? null : interiorCommentPinAtOf(snapshot, draft);
   const openAt = open === null ? null : interiorCommentPinAtOf(snapshot, open.anchor);
 
+  useDismissLayer(mode, () => setMode(false), DISMISS_LEVEL.interaction);
   useEffect(() => {
-    if (!mode) setDraft(null);
-  }, [mode]);
+    setMode(false);
+    setDraft(null);
+    setOpenId(null);
+    setNotice(null);
+  }, [frameId]);
+  useEffect(() => {
+    if (request === null || request.serial <= handledRequest.current) return;
+    if (snapshot === null) return;
+    handledRequest.current = request.serial;
+    const anchor = interiorCommentAnchorAtOf({ snapshot, frameId, point: request.point });
+    if (anchor === null) {
+      setNotice(INTERIOR_COMMENT_UNAVAILABLE);
+      return;
+    }
+    setNotice(null);
+    setOpenId(null);
+    setDraft(anchor);
+  }, [frameId, request, snapshot]);
+  useEffect(() => {
+    if (openId === null) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && dock.current?.contains(event.target) === true) return;
+      setOpenId(null);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [openId]);
   useEffect(() => {
     if (!canComment || snapshot !== null) return;
     onRequestSnapshot();
   }, [canComment, onRequestSnapshot, snapshot]);
   useEffect(() => {
-    if (!canComment || list === null) return;
+    if (!canComment || status === "loading" || status === "error") return;
     for (const id of interiorCommentResolveOf({ snapshot, frameId, threads, savedDigest })) {
       if (resolving.current.has(id)) continue;
       resolving.current.add(id);
@@ -92,10 +129,13 @@ export function InteriorCommentLayer({
         else resolving.current.delete(id);
       });
     }
-  }, [artifactId, canComment, client, frameId, list, savedDigest, snapshot, threads]);
+  }, [artifactId, canComment, client, frameId, savedDigest, snapshot, status, threads]);
 
   if (!canComment) return null;
 
+  const fail = (code: string) => {
+    setNotice(commentErrorMessage(code));
+  };
   const create = async (anchor: InteriorPointAnchor, text: string, parentId?: string): Promise<boolean> => {
     if (text.trim() === "" || busy) return false;
     setBusy(true);
@@ -106,36 +146,52 @@ export function InteriorCommentLayer({
     );
     setBusy(false);
     if (!result.ok) {
-      setNotice(noticeOf(result.code));
+      fail(result.code);
       return false;
     }
     await invalidateComments(client, artifactId);
     return true;
   };
-  const sendDraft = async () => {
+  const sendDraft = async (text: string) => {
     if (draft === null) return;
-    if (await create(draft, body)) {
-      setBody("");
+    if (await create(draft, text)) {
       setDraft(null);
       setMode(false);
     }
   };
-  const sendReply = async () => {
-    if (open === null) return;
-    if (await create(open.anchor, body, open.id)) setBody("");
+  const sendReply = async (id: string, text: string) => {
+    const thread = threads.find((candidate) => candidate.id === id);
+    if (thread === undefined) return;
+    await create(thread.anchor, text, thread.id);
   };
-  const resolve = async (id: string) => {
+  const resolveThread = async (id: string, resolved: boolean) => {
     setBusy(true);
     setNotice(null);
-    const result = await resolveComment(artifactId, id, true);
+    const result = await resolveComment(artifactId, id, resolved);
     setBusy(false);
     if (!result.ok) {
-      setNotice(noticeOf(result.code));
+      fail(result.code);
       return;
     }
-    setOpenId(null);
-    setBody("");
     await invalidateComments(client, artifactId);
+  };
+  const removeThread = async (id: string, entryId: string | undefined) => {
+    setBusy(true);
+    setNotice(null);
+    const result = await deleteComment(artifactId, entryId ?? id);
+    setBusy(false);
+    if (!result.ok) {
+      fail(result.code);
+      return;
+    }
+    if (entryId === undefined) setOpenId(null);
+    await invalidateComments(client, artifactId);
+  };
+  const step = (delta: number) => {
+    const index = threads.findIndex((thread) => thread.id === openId);
+    if (index === -1) return;
+    const next = threads[(index + delta + threads.length) % threads.length];
+    if (next !== undefined) setOpenId(next.id);
   };
   const pick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!mode || snapshot === null) return;
@@ -154,54 +210,23 @@ export function InteriorCommentLayer({
       return;
     }
     setNotice(null);
-    setBody("");
     setOpenId(null);
     setDraft(anchor);
   };
-  const composer = (at: { x: number; y: number } | null, onSend: () => void, onCancel: () => void) =>
-    at === null ? null : (
-      <div className="canvas-comment-composer" style={{ left: at.x, top: at.y }} data-interior-comment-composer="">
-        <form
-          className="canvas-comment-panel"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => event.stopPropagation()}
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSend();
-          }}
-        >
-          <textarea
-            aria-label="Comment"
-            className="canvas-comment-input"
-            rows={3}
-            value={body}
-            onChange={(event) => setBody(event.target.value)}
-            placeholder={draft === null ? "Reply to this thread" : "Comment on this element"}
-          />
-          {notice === null ? null : (
-            <p className="canvas-comment-notice" role="status">
-              {notice}
-            </p>
-          )}
-          <div className="canvas-comment-actions">
-            <button type="submit" className="canvas-comment-send" disabled={busy || readOnly || body.trim() === ""}>
-              Comment
-            </button>
-            <button
-              type="button"
-              className="canvas-comment-cancel"
-              onClick={() => {
-                setBody("");
-                setNotice(null);
-                onCancel();
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      </div>
-    );
+  const dockAt = (at: { x: number; y: number } | null): { x: number; y: number } | null =>
+    at === null ? null : commentDockAtOf({ at, frameW, frameH, inverse });
+  const dockStyle = (at: { x: number; y: number }): React.CSSProperties =>
+    ({
+      left: at.x,
+      top: at.y,
+      "--canvas-comment-max-h": `${Math.max(frameH * unit - 2 * 8, 120)}px`,
+    }) as React.CSSProperties;
+  const draftPosition = dockAt(draftAt);
+  const openPosition = dockAt(openAt);
+  const openIndex = Math.max(
+    0,
+    threads.findIndex((thread) => thread.id === openId),
+  );
 
   return (
     <div
@@ -257,7 +282,6 @@ export function InteriorCommentLayer({
             onClick={(event) => {
               event.stopPropagation();
               setNotice(null);
-              setBody("");
               setDraft(null);
               setMode(false);
               setOpenId(pin.id);
@@ -267,67 +291,41 @@ export function InteriorCommentLayer({
           </button>
         </div>
       ))}
-      {draftAt === null ? null : composer(draftAt, sendDraft, () => setDraft(null))}
-      {open === null ? null : (
-        <div className="canvas-comment-thread" style={openAt === null ? undefined : { left: openAt.x, top: openAt.y }}>
-          <div
-            className="canvas-comment-panel"
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <p className="canvas-comment-body">{open.body}</p>
-            {open.replies.map((entry) => (
-              <p key={entry.id} className="canvas-comment-reply">
-                {entry.body}
-              </p>
-            ))}
-            {changed.has(open.id) ? (
-              <p className="canvas-comment-state" role="status">
-                {INTERIOR_COMMENT_CHANGED}
-              </p>
-            ) : null}
-            <form
-              className="canvas-comment-reply-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void sendReply();
-              }}
-            >
-              <textarea
-                aria-label="Reply"
-                className="canvas-comment-input"
-                rows={2}
-                value={body}
-                onChange={(event) => setBody(event.target.value)}
-                placeholder="Reply to this thread"
-              />
-              {notice === null ? null : (
-                <p className="canvas-comment-notice" role="status">
-                  {notice}
-                </p>
-              )}
-              <button type="submit" className="canvas-comment-send" disabled={busy || readOnly || body.trim() === ""}>
-                Reply
-              </button>
-            </form>
-            <div className="canvas-comment-actions">
-              <button
-                type="button"
-                className="canvas-comment-resolve"
-                disabled={busy || readOnly}
-                onClick={() => void resolve(open.id)}
-              >
-                Resolve
-              </button>
-              <button type="button" className="canvas-comment-cancel" onClick={() => setOpenId(null)}>
-                Close
-              </button>
-            </div>
-          </div>
+      {draft === null || draftPosition === null ? null : (
+        <div ref={dock} className="canvas-comment-dock" style={dockStyle(draftPosition)}>
+          <CommentComposer
+            key={`draft:${draft.nodeId}:${draft.point.x}:${draft.point.y}`}
+            draft={{ quotedText: draft.tag, body: "", busy, error: notice }}
+            autoFocus
+            onSubmit={(text) => void sendDraft(text)}
+            onCancel={() => {
+              setNotice(null);
+              setDraft(null);
+            }}
+          />
+        </div>
+      )}
+      {open === null || openPosition === null ? null : (
+        <div ref={dock} className="canvas-comment-dock" style={dockStyle(openPosition)}>
+          <CommentThreadCard
+            key={open.id}
+            thread={{ ...open, stale: changed.has(open.id), staleLabel: INTERIOR_COMMENT_CHANGED }}
+            canComment={canComment}
+            navigation={{
+              index: openIndex,
+              total: threads.length,
+              onPrevious: () => step(-1),
+              onNext: () => step(1),
+            }}
+            onClose={() => setOpenId(null)}
+            onResolve={(thread, resolved) => void resolveThread(thread.id, resolved)}
+            onReply={(thread, text) => void sendReply(thread.id, text)}
+            onDelete={(thread, reply) => void removeThread(thread.id, reply?.id)}
+          />
         </div>
       )}
       {notice !== null && draft === null && open === null ? (
-        <p className="canvas-comment-notice canvas-comment-notice-floating" role="status">
+        <p className="canvas-comment-notice" role="status">
           {notice}
         </p>
       ) : null}

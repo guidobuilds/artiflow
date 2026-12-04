@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { compileFunction } from "node:vm";
 import { Editor } from "@tiptap/core";
 import { history } from "@tiptap/pm/history";
+import { placeableThreadsOf } from "../apps/dashboard/src/comment-anchor-ranges.ts";
 import {
   anchorText,
   mapRenderedSelection,
@@ -81,10 +82,51 @@ test("fixed toolbar exposes the exact ordered groups and labeled commands", () =
     ],
   );
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  assert.ok(page.indexOf('aria-label="Document formatting"') < page.indexOf("className={`editor-workspace"));
-  assert.match(page, /toolbarGroups\.map/);
-  assert.match(page, /aria-pressed=\{entry\.active \? !!active\?\.\[entry\.command\] : undefined\}/);
+  const toolbar = readFileSync(
+    new URL("../apps/dashboard/src/components/editor/formatting-toolbar.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(page.indexOf("<DocumentFormattingToolbar") < page.indexOf("className={`editor-workspace"));
+  assert.match(toolbar, /<div role="toolbar" aria-label="Document formatting" className="editor-formatting">/);
+  assert.match(toolbar, /toolbarGroups\.map/);
+  assert.match(toolbar, /aria-pressed=\{entry\.active \? !!active\?\.\[entry\.command\] : undefined\}/);
+  assert.doesNotMatch(toolbar, /insertOpen|pointerBlock|setGutter|insertMenuPosition|editor-insert/);
   assert.doesNotMatch(page, /insertOpen|pointerBlock|setGutter|insertMenuPosition|editor-insert/);
+});
+
+test("the formatting toolbar and the tab list outlive a tab switch because the shell owns them", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const page = read("apps/dashboard/src/EditorPage.tsx");
+  const toolbar = read("apps/dashboard/src/components/editor/formatting-toolbar.tsx");
+  const shell = page.slice(page.indexOf("function DocumentShell"), page.indexOf("function DocumentEditor"));
+  assert.ok(
+    shell.indexOf("<DocumentFormattingToolbar") < shell.indexOf("{ready ? ("),
+    "the toolbar renders above the per-tab branch, so loading never replaces it",
+  );
+  assert.match(
+    shell,
+    /<DocumentFormattingToolbar editor=\{live\.editor\} readOnly=\{!ready \|\| !canEdit \|\| live\.readOnly\} \/>/,
+  );
+  const keyed = page.slice(page.indexOf("function DocumentEditor"));
+  assert.doesNotMatch(keyed, /role="toolbar"/, "the keyed editor no longer redraws the toolbar");
+  assert.match(
+    keyed,
+    /useEffect\(\(\) => \(\) => onLive\(NO_EDITOR\), \[onLive\]\)/,
+    "an unmounting editor reports no editor",
+  );
+  assert.match(keyed, /onLive\(\{ editor, readOnly \}\)/);
+  assert.match(toolbar, /\{ editor: Editor \| null; readOnly: boolean \}/);
+  assert.match(
+    toolbar,
+    /const blocked = readOnly \|\| !editor \|\| editor\.isDestroyed;/,
+    "no editor disables every control",
+  );
+  assert.match(shell, /\{ready \? \(\s*<DocumentEditor\s+key=\{`\$\{initial\.artifactId\}:\$\{tabId\}`\}/);
+  assert.match(shell, /<p role="status">Loading document…<\/p>/);
+  assert.ok(
+    shell.indexOf('<p role="status">Loading document…</p>') > shell.indexOf("{ready ? ("),
+    "only the canvas area falls back to the loading status",
+  );
 });
 
 test("toolbar active predicates follow marks, lists, link and table selections", () => {
@@ -131,6 +173,9 @@ import {
   restoreRevision,
   openArtifact,
 } from "../apps/dashboard/src/editor-api.ts";
+import { SELECTION_MENU_KEY } from "../apps/dashboard/src/components/editor/selection-menu-key.ts";
+import { EditorState, Plugin } from "@tiptap/pm/state";
+import { Schema } from "@tiptap/pm/model";
 
 test("block dropdown options match the installed schema and current selection", () => {
   assert.ok("blockTypes" in insertMenu, "shared block dropdown contract exists");
@@ -226,7 +271,50 @@ test("toolbar wraps in flow on theme tokens; selection bubble remains independen
   assert.match(css, /\.editor-icon\[aria-pressed="true"\][^}]*background: var\(--selected\)/);
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(page, /<BubbleMenu\s+editor=\{editor\}/);
-  assert.match(page, /aria-label="Selection actions"/);
+  assert.match(page, /<SelectionMenu[^]*?canComment=\{comments\.canComment\}/);
+  const menu = readFileSync(
+    new URL("../apps/dashboard/src/components/editor/selection-menu.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(menu, /<Toolbar label="Selection actions" className="selection-bubble"/);
+});
+
+test("the selection menu hides through its own plugin key and closes on the dismiss stack", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const page = read("../apps/dashboard/src/EditorPage.tsx");
+  const menu = read("../apps/dashboard/src/components/editor/selection-menu.tsx");
+  assert.doesNotMatch(page, /setMeta\("bubbleMenu"/, "the default bubble menu key never reached the plugin");
+  assert.match(page, /pluginKey=\{SELECTION_MENU_KEY\}/);
+  assert.match(page, /useDismissLayer\(menuOpen, hideSelectionMenu, DISMISS_LEVEL\.selection\)/);
+  assert.doesNotMatch(page, /event\.key === "Escape"/, "Escape belongs to the dismiss stack, not a window listener");
+  assert.match(page, /onShow: \(\) => setMenuOpen\(true\)/);
+  assert.match(page, /onHide: \(\) => setMenuOpen\(false\)/);
+  assert.match(page, /selectionCommentShortcut\(\(\) => commentShortcut\.current\(\)\)/);
+  assert.match(menu, /<CommentActionButton showLabel onComment=\{onComment\}/);
+  const start = page.slice(page.indexOf("const startComment"), page.indexOf("commentShortcut.current = startComment"));
+  assert.match(start, /if \(!editor \|\| readOnly \|\| !comments\.canComment\) return false/);
+  assert.match(start, /revealComments\(true\)/, "commenting reveals the shelf through the persisted preference");
+  const shell = page.slice(page.indexOf("function DocumentShell"), page.indexOf("function DocumentEditor"));
+  assert.match(
+    shell,
+    /setCommentsVisible\(next\);\s*writeCommentsVisible\(commentStorage\.current, next\);/,
+    "revealing the shelf still records the preference",
+  );
+  assert.match(start, /hideSelectionMenu\(\)/);
+  assert.doesNotMatch(start, /commentsVisible|onData/, "commenting never waits for the panel to exist");
+  assert.match(menu, /export const SELECTION_COMMENT_SHORTCUT = "Mod-Alt-m"/);
+  const schema = new Schema({ nodes: { doc: { content: "text*" }, text: {} } });
+  const state = EditorState.create({ schema, plugins: [new Plugin({ key: SELECTION_MENU_KEY })] });
+  assert.equal(
+    state.tr.setMeta(SELECTION_MENU_KEY, "hide").getMeta(SELECTION_MENU_KEY),
+    "hide",
+    "the bubble menu transaction handler reads exactly this meta",
+  );
+  assert.equal(
+    state.tr.setMeta(SELECTION_MENU_KEY, "hide").getMeta("bubbleMenu"),
+    undefined,
+    "the old string key is what silently hid nothing",
+  );
 });
 
 const doc = {
@@ -463,7 +551,7 @@ test("comment decoration and bubble dismissal transactions never dirty or schedu
   try {
     editor.view.dispatch(editor.state.tr.setMeta("commentMarkers", true));
     editor.commands.setTextSelection({ from: 1, to: 6 });
-    editor.commands.setMeta("bubbleMenu", "hide");
+    editor.commands.setMeta(SELECTION_MENU_KEY, "hide");
     editor.view.dispatch(editor.state.tr.setMeta("commentMarkers", true));
     t.mock.timers.tick(AUTOSAVE_MS + 1);
     await flush();
@@ -516,14 +604,14 @@ test("canvas comment handlers navigate without editing; plain clicks, modified E
       "commentThreadAtPosition",
       "selectThread",
       "Element",
-      "textRangeThreadsOf",
+      "placeableThreadsOf",
     ])(
       () => ranges,
-      { current: { data: { comments: threads } } },
+      { current: { source: initial.text, blocks: [], data: { comments: threads } } },
       commentThreadAtPosition,
       (id: string) => selected.push(id),
       class {},
-      (entries: { anchor?: { kind?: string } }[]) => entries.filter((entry) => entry.anchor?.kind === "text-range"),
+      placeableThreadsOf,
     );
   const handleClick = instantiate(click[2]!);
   const handleKeyDown = instantiate(key[2]!);
@@ -721,6 +809,51 @@ test("editor wiring keeps explicit discard confirmations, history and reader con
       /openArtifact\(artifact, window\.location\)/,
     );
   }
+});
+
+test("a caller who may only read keeps the document and the comments, and loses every edit action", () => {
+  const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
+  assert.match(page, /const canEdit = detail\?\.canEdit === true;/, "the detail alone says who may edit");
+  assert.match(page, /const readOnly = !canEdit \|\| editRefused;/, "a caller who may not edit is read-only");
+  assert.match(page, /commentLocked: editRefused/, "and reading alone does not lock the comments");
+  assert.match(page, /<span className="editor-view-only">View only<\/span>/, "the save state gives way to View only");
+  assert.match(page, /if \(!editor \|\| collab !== null \|\| !canEdit\) return;/, "no autosave runs for a reader");
+  assert.match(
+    page,
+    /const collabTarget = document === null \|\| switched \|\| !canEdit \? null : tabId;/,
+    "and no collaboration session opens",
+  );
+  assert.match(
+    page,
+    /if \(collabTarget === null \|\| session.isPending\) return;/,
+    "the effect bails without a target",
+  );
+  assert.match(
+    page,
+    /readOnlyViewer \|\| \(collab !== null && collab\.tabId === tabId\)/,
+    "a reader renders without a session",
+  );
+  assert.match(
+    page,
+    /\{readOnly \? null : \(\s*<IconAction\s+icon="history"\s+label=\{`Restore version/,
+    "restoring a version is not offered",
+  );
+  assert.match(page, /const comments = useArtifactComments\(\{/, "the comment panel still mounts for a reader");
+});
+
+test("the editor offers sharing only to a caller who can share, through the library's modal", () => {
+  const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
+  assert.match(page, /canShare=\{detail\.capabilities\?\.share === true\}/, "the capability decides, not the seat");
+  assert.match(
+    page,
+    /\{canShare \? <IconAction icon="users" label="Share…" onClick=\{\(\) => setShareOpen\(true\)\} \/> : null\}/,
+    "the top bar offers Share with the shared tooltip action",
+  );
+  assert.match(
+    page,
+    /<ShareModal\s+artifactId=\{initial\.artifactId\}\s+title=\{initial\.title\}\s+kind="markdown"/,
+    "and reuses the library modal, told which kind it describes",
+  );
 });
 
 test("GFM markdown round-trips document structure, including tasks, tables, links, images and fenced code", () => {

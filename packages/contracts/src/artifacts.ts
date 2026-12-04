@@ -56,6 +56,7 @@ export const artifactDetailSchema = z.object({
   updatedAt: z.string(),
   observedSizeBytes: z.number().nullable(),
   revision: artifactRevisionRefSchema.nullable(),
+  canEdit: z.boolean().optional(),
   capabilities: artifactCapabilitiesSchema.optional(),
 });
 export type ArtifactDetail = z.infer<typeof artifactDetailSchema>;
@@ -161,6 +162,7 @@ export const ARTIFACT_TOOL_NAMES = [
   "scene_read",
   "scene_apply",
   "asset_upload",
+  "howto",
 ] as const;
 export type ArtifactToolName = (typeof ARTIFACT_TOOL_NAMES)[number];
 

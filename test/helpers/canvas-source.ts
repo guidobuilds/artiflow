@@ -38,3 +38,20 @@ export const canvasEditorSource = (): string =>
   canvasEditorFiles()
     .map((path) => readFileSync(path, "utf8"))
     .join("\n");
+
+export const canvasTreeFiles = (): string[] => sourcesUnder(CANVAS_ROOT);
+
+export const canvasTreeSource = (): string =>
+  canvasTreeFiles()
+    .map((path) => readFileSync(path, "utf8"))
+    .join("\n");
+
+export const canvasCommentFiles = (): string[] => [
+  join(CANVAS_ROOT, "interior-comments.tsx"),
+  join(CANVAS_ROOT, "interior-comments.ts"),
+];
+
+export const canvasCommentSource = (): string =>
+  canvasCommentFiles()
+    .map((path) => readFileSync(path, "utf8"))
+    .join("\n");

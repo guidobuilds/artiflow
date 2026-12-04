@@ -290,7 +290,8 @@ const ownerPageFor = async (kind: string): Promise<{ status: number; page: strin
       storage: storageOf(bytes),
     }),
   );
-  const response = await app.request(`/artifact/${ARTIFACT}`, { headers: { cookie: "s=1" } });
+  const query = kind === "html" ? "" : "?view=canvas";
+  const response = await app.request(`/artifact/${ARTIFACT}${query}`, { headers: { cookie: "s=1" } });
   return { status: response.status, page: await response.text(), robots: response.headers.get("x-robots-tag") };
 };
 
@@ -346,6 +347,7 @@ test("the owner meta route is unchanged and carries no comments flag", async () 
   const body = (await response.json()) as Record<string, unknown>;
   assert.equal(response.status, 200);
   assert.deepEqual(Object.keys(body).sort(), [
+    "canEdit",
     "capabilities",
     "createdAt",
     "id",

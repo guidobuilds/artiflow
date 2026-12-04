@@ -112,6 +112,36 @@ test("a Design with no artboards still names itself and opens a space", async ()
   assert.match(page, /class="scene-empty"/, "the space renders a state, not an error");
 });
 
+test("a write that lost a concurrent commit refuses and names the read that recovers it", async () => {
+  const base = recordingBackend([]);
+  const stale: Backend = {
+    ...base,
+    writeArtifact: async (input: Parameters<Backend["writeArtifact"]>[0]) =>
+      input.artifactId === undefined
+        ? (base.writeArtifact(input) as never)
+        : ({ ok: false, kind: "concurrent_commit", reason: "expected_revision_is_stale" } as never),
+  } as unknown as Backend;
+  const { callTool } = await connect(stale);
+  const artifactId = "9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a";
+  const result = await callTool("artifact_write", {
+    text: "<p>v2</p>",
+    artifactId,
+    expectedRevisionId: "rev-1",
+    title: "Living report",
+  });
+  assert.equal(result.isError, true, "a lost commit is a refusal, not a quiet overwrite");
+  const refusal = JSON.parse(result.content.at(-1)?.text ?? "{}") as Record<string, unknown>;
+  assert.equal(refusal.error, "concurrent_commit");
+  assert.deepEqual(refusal.recovery, {
+    tool: "artifact_get",
+    arguments: { artifactId },
+    nextStep: "Use the current revisionId as expectedRevisionId after merging your change into what you read.",
+    resend: false,
+  });
+  const fresh = await callTool("artifact_write", { text: "<p>v2</p>", title: "Living report" });
+  assert.equal(fresh.isError ?? false, false, "a creation that names no artifact has no revision to read first");
+});
+
 test("the reply omits the link when the instance origin is unknown", async () => {
   const { callTool } = await connect(recordingBackend([]), { packageOnly: true });
   const payload = payloadOf(await callTool("artifact_write", { text: "<p>page</p>" }));

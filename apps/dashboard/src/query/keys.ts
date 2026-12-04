@@ -30,10 +30,13 @@ export const queryKeys = {
     byId: (artifactId: string) => [...artifact, artifactId] as const,
     shares: (artifactId: string) => [...artifact, artifactId, "shares"] as const,
     links: (artifactId: string) => [...artifact, artifactId, "links"] as const,
-    comments: (artifactId: string, revisionId?: string) =>
-      revisionId === undefined
-        ? ([...artifact, artifactId, "comments"] as const)
-        : ([...artifact, artifactId, "comments", revisionId] as const),
+    comments: (artifactId: string, revisionId?: string, tabId?: string) => {
+      const base = [...artifact, artifactId, "comments"] as const;
+      if (revisionId === undefined) return base;
+      return tabId === undefined || tabId === DEFAULT_TAB_ID
+        ? ([...base, revisionId] as const)
+        : ([...base, revisionId, tabId] as const);
+    },
     document: (artifactId: string, tabId?: string) =>
       tabId === undefined || tabId === DEFAULT_TAB_ID
         ? ([...artifact, artifactId, "document"] as const)

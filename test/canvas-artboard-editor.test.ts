@@ -167,14 +167,15 @@ test("the preview takes the width and height of its own frame", () => {
   assert.match(card, /height: frame\.h/);
 });
 
-test("the artboard header offers Focus and Play links", () => {
+test("the artboard header offers Focus as a link and Play as a presentation in the app", () => {
   const page = canvasEditorSource();
   assert.match(page, /view: "focus"/);
-  assert.match(page, /view: "play"/);
   assert.match(page, /sceneViewHref\(viewerPath/);
+  assert.equal(page.includes('view: "play"'), false, "Play never leaves the editor for the old viewer");
+  assert.equal(page.includes("playHref"), false, "the header takes no viewer play link");
   const header = source("../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx");
   assert.match(header, /<HeaderLink label="Focus"/);
-  assert.match(header, /<HeaderLink label="Play"/);
+  assert.match(header, /<ToolbarButton label="Play" showLabel className="h-7 min-w-7 px-2" onClick=\{onPresent\} \/>/);
 });
 
 test("the card lays no bar over the artboard HTML", () => {

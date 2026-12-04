@@ -16,6 +16,7 @@ import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
+import { jsonPayloadOf } from "./mcp-reply.ts";
 
 const DESIGN = "11111111-1111-4111-8111-111111111111";
 const SOURCE = "22222222-2222-4222-8222-222222222222";
@@ -70,6 +71,7 @@ const ROWS: McpCommentRow[] = [
     anchor,
     body: "Change the label",
     parentId: null,
+    tabId: null,
     resolvedAt: null,
     createdAt: NOW,
   },
@@ -81,6 +83,7 @@ const ROWS: McpCommentRow[] = [
     anchor: null,
     body: "Also the icon",
     parentId: "thread-artboard",
+    tabId: null,
     resolvedAt: null,
     createdAt: NOW,
   },
@@ -134,8 +137,7 @@ function backendFor(source: SourceKind, activeScene: Scene = scene) {
 }
 
 type ToolResult = { isError?: boolean; content?: unknown };
-const payloadOf = (result: ToolResult): Record<string, unknown> =>
-  JSON.parse(((result.content ?? []) as { text?: string }[])[0]?.text ?? "{}") as Record<string, unknown>;
+const payloadOf = (result: ToolResult): Record<string, unknown> => jsonPayloadOf(result);
 
 const connect = async (
   backend: McpBackend,

@@ -13,6 +13,7 @@ import {
   type SceneV2,
 } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
+import { editsDocumentInApp, editsSceneInApp } from "@artiflow/domain/kinds";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
@@ -165,7 +166,14 @@ const revisionOf = (bytes: Uint8Array): Revision => ({
   sizeBytes: bytes.length,
 });
 
-type Probe = { status: number; body: string; csp: string | null; contentType: string | null; queries: number };
+type Probe = {
+  status: number;
+  body: string;
+  csp: string | null;
+  contentType: string | null;
+  location: string | null;
+  queries: number;
+};
 
 const ownerView = async (input: {
   bytes: Uint8Array;
@@ -195,7 +203,9 @@ const ownerView = async (input: {
       storage: storageWith(input.bytes),
     }),
   );
-  const response = await app.request(`/artifact/${ARTIFACT_ID}${input.query ?? ""}`, {
+  const pageQuery =
+    input.query ?? (editsSceneInApp(input.kind) || editsDocumentInApp(input.kind) ? "?view=canvas" : "");
+  const response = await app.request(`/artifact/${ARTIFACT_ID}${pageQuery}`, {
     headers: { cookie: "session=one" },
   });
   return {
@@ -203,6 +213,7 @@ const ownerView = async (input: {
     body: await response.text(),
     csp: response.headers.get("content-security-policy"),
     contentType: response.headers.get("content-type"),
+    location: response.headers.get("location"),
     queries,
   };
 };
@@ -244,6 +255,7 @@ const shareView = async (input: {
     body: await response.text(),
     csp: response.headers.get("content-security-policy"),
     contentType: response.headers.get("content-type"),
+    location: response.headers.get("location"),
     queries,
   };
 };
@@ -383,6 +395,40 @@ test("PRESERVE: the public comments endpoint still hides the threads of a link w
     assert.deepEqual(JSON.parse(hidden.body), { error: "not_found" }, `${kind} names the public not-found`);
     assert.equal(hidden.body, unknown.body, `${kind} answers the body an unknown token gets`);
     assert.deepEqual(hidden.headers, unknown.headers, `${kind} answers the headers an unknown token gets`);
+  }
+});
+
+test("a plain link to a design or a document is sent to the surface that edits it", async () => {
+  const design = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "" });
+  assert.deepEqual(
+    [design.status, design.location],
+    [302, `/canvas/${ARTIFACT_ID}`],
+    "a design lands on its canvas rather than on the legacy page",
+  );
+  const document = await ownerView({ bytes: SCENE_BYTES, kind: "markdown", query: "" });
+  assert.deepEqual(
+    [document.status, document.location],
+    [302, `/edit/${ARTIFACT_ID}`],
+    "a markdown page lands on its editor",
+  );
+  assert.equal(design.queries, 1, "the redirect reads the artifact once and serves no page");
+});
+
+test("an html page, a deck and every viewer parameter keep the page they had", async () => {
+  const html = await ownerView({ bytes: new TextEncoder().encode(HTML_SOURCE), kind: "html", query: "" });
+  assert.deepEqual([html.status, html.location], [200, null], "a page is still served");
+  const deck = await ownerView({ bytes: SCENE_BYTES, kind: "deck", query: "" });
+  assert.deepEqual([deck.status, deck.location], [200, null], "a deck is still served");
+  for (const query of [
+    "?embed=1",
+    "?view=canvas",
+    "?view=focus",
+    "?frame=home",
+    `?page=${FIXTURE_PAGE.id}`,
+    "?width=1280",
+  ]) {
+    const kept = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query });
+    assert.deepEqual([kept.status, kept.location], [200, null], `${query} keeps the addressed page`);
   }
 });
 

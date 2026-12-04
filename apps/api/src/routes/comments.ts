@@ -42,10 +42,20 @@ import {
   sceneAnchorRefusal,
 } from "@artiflow/domain/comment-anchors";
 import type { Scene, SceneV2 } from "@artiflow/domain/scene";
-import { ensureBlocks, drizzleDocumentStore, openDraft, type DocumentStore } from "../domain/documents/service.ts";
+import {
+  ensureBlocks,
+  drizzleDocumentStore,
+  isTabId,
+  MAIN_TAB_ID,
+  openDraft,
+  type DocumentStore,
+} from "../domain/documents/service.ts";
+import { tabHeadRevisionOf } from "../domain/revisions.ts";
 import { blockAnchorRefusalOf, resolvedBlockAnchorOf, type BlockSpan } from "../domain/comments/block-anchors.ts";
 import { interiorAnchorNeedsRedactionOf, interiorAnchorRefusalOf } from "@artiflow/domain/interior-anchors";
 import { artboardIdentitiesOf } from "../viewer/render-scene.ts";
+import { commentTabOf, commentsOnTab, storedCommentTab } from "@artiflow/domain/comment-tabs";
+import { rendersInlineMarkdown } from "@artiflow/domain/kinds";
 
 type Options = {
   database: Database;
@@ -69,15 +79,38 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
     const opened = await openDraft({ store: documents, storage, artifactId });
     return opened.ok ? opened.value.scene : null;
   };
-  const currentMarkdown = async (artifactId: string): Promise<{ text: string; blocks: BlockSpan[] } | null> => {
-    const opened = await openDraft({ store: documents, storage, artifactId });
+  const currentMarkdown = async (
+    artifactId: string,
+    tabId?: string,
+  ): Promise<{ text: string; blocks: BlockSpan[] } | null> => {
+    const opened = await openDraft({ store: documents, storage, artifactId, tabId });
     if (!opened.ok || opened.value.scene !== null) return null;
-    const ensured = await ensureBlocks({ store: documents, artifactId });
+    const ensured = await ensureBlocks({ store: documents, artifactId, tabId });
     if (!ensured.ok) return null;
     const blocks = ensured.value
       .filter((row) => row.deletedAt === null)
       .map((row) => ({ blockId: row.blockId, line: row.line, endLine: row.endLine }));
     return { text: opened.value.text, blocks };
+  };
+  const revisedTextOf = async (
+    revision: NonNullable<Awaited<ReturnType<typeof currentRevision>>>,
+  ): Promise<string | null> => {
+    const read = await getRevisionBytes({
+      storage,
+      storageKey: revision.storageKey,
+      sha256: revision.sha256,
+      maxBytes: MAX_ARTIFACT_BYTES,
+    });
+    if (!read.ok) return null;
+    const decoded = decodeMarkdownText(read.value.bytes);
+    return decoded.ok ? decoded.text : null;
+  };
+  const tabScopeOf = async (doc: Doc, raw: unknown): Promise<string | null | undefined> => {
+    if (raw === undefined) return null;
+    if (!rendersInlineMarkdown(doc.kind) || !isTabId(raw)) return undefined;
+    if (raw === MAIN_TAB_ID) return raw;
+    const tabs = (await documents.readTabs?.(doc.id)) ?? [];
+    return tabs.some((tab) => tab.tabId === raw) ? raw : undefined;
   };
   const guard = (c: Context): Response | null => {
     if (principal) return null;
@@ -103,7 +136,11 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
     const result = await gate(c, db);
     if (result instanceof Response) return result;
     const { doc, userId } = result;
-    const rows = await listComments(db, doc.id, true);
+    const requestedTab = await tabScopeOf(doc, c.req.query("tab"));
+    if (requestedTab === undefined) return c.json({ error: "unknown_tab" }, 400);
+    const markdown = rendersInlineMarkdown(doc.kind);
+    const allRows = await listComments(db, doc.id, true);
+    const rows = requestedTab === null || !markdown ? allRows : commentsOnTab(allRows, requestedTab);
     const scene = acceptsSceneAnchors(doc.kind) ? await currentScene(doc.id) : null;
     const identities = scene === null ? {} : artboardIdentitiesOf(scene);
     const readable = new Map<string, boolean>();
@@ -133,38 +170,41 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
         ? redactArtboardAnchor(anchor)
         : anchor;
     };
-    const markdown =
-      anchorKindAllowed(doc.kind, "block") && rows.some((row) => isBlockAnchor(row.anchor))
-        ? await currentMarkdown(doc.id)
-        : null;
-    const blockStateOf = (anchor: unknown): { anchor: unknown; orphaned: boolean } | null => {
+    const roots = rows.filter((row) => row.parentId === null);
+    const tabMarkdown = new Map<string, { text: string; blocks: BlockSpan[] } | null>();
+    if (anchorKindAllowed(doc.kind, "block")) {
+      const anchoredTabs = roots.filter((row) => isBlockAnchor(row.anchor)).map((row) => commentTabOf(row));
+      for (const tabId of new Set(anchoredTabs))
+        tabMarkdown.set(tabId, await currentMarkdown(doc.id, tabId === MAIN_TAB_ID ? undefined : tabId));
+    }
+    const blockStateOf = (anchor: unknown, tabId: string): { anchor: unknown; orphaned: boolean } | null => {
       if (!isBlockAnchor(anchor)) return null;
-      const block = markdown?.blocks.find((candidate) => candidate.blockId === anchor.blockId);
-      const resolved =
-        markdown === null || block === undefined ? null : resolvedBlockAnchorOf(markdown.text, block, anchor);
+      const tab = tabMarkdown.get(tabId) ?? null;
+      const block = tab?.blocks.find((candidate) => candidate.blockId === anchor.blockId);
+      const resolved = tab === null || block === undefined ? null : resolvedBlockAnchorOf(tab.text, block, anchor);
       return resolved === null ? { anchor, orphaned: true } : { anchor: { ...anchor, ...resolved }, orphaned: false };
     };
-    const wireOf = (anchor: unknown): unknown => blockStateOf(anchor)?.anchor ?? anchorOf(anchor);
-    const orphanedOf = (anchor: unknown): boolean | undefined =>
-      blockStateOf(anchor)?.orphaned ?? (scene === null ? undefined : sceneAnchorIsOrphaned(scene, anchor));
+    const wireOf = (anchor: unknown, tabId: string): unknown => blockStateOf(anchor, tabId)?.anchor ?? anchorOf(anchor);
+    const orphanedOf = (anchor: unknown, tabId: string): boolean | undefined =>
+      blockStateOf(anchor, tabId)?.orphaned ?? (scene === null ? undefined : sceneAnchorIsOrphaned(scene, anchor));
     const serialize = (row: Row) => ({
       id: row.id,
       authorId: row.authorId,
       author: { id: row.authorId, name: row.authorName ?? "", image: row.authorImage ?? null },
-      anchor: (wireOf(row.anchor) ?? null) as CommentAnchorWire | null,
+      anchor: (wireOf(row.anchor, commentTabOf(row)) ?? null) as CommentAnchorWire | null,
       body: row.body,
       resolvedAt: row.resolvedAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
       canDelete: doc.ownerId === userId || row.authorId === userId,
     });
-    const roots = rows.filter((row) => row.parentId === null);
     const visibleRoots = canComment(doc) ? roots : roots.filter((row) => !isInteriorAnchor(row.anchor));
     return c.json({
       canComment: canComment(doc),
       comments: visibleRoots.map((row) => {
-        const orphaned = orphanedOf(row.anchor);
+        const orphaned = orphanedOf(row.anchor, commentTabOf(row));
         return {
           ...serialize(row),
+          tabId: markdown ? commentTabOf(row) : null,
           ...(orphaned === undefined ? {} : { orphaned }),
           replies: rows.filter((reply) => reply.parentId === row.id).map(serialize),
         };
@@ -194,6 +234,7 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
         anchor?: unknown;
         body?: unknown;
         parentId?: string | null;
+        tabId?: unknown;
         expectedRevisionId?: unknown;
       } | null;
       if (typeof body?.body !== "string" || !body.body.trim()) return c.json({ error: "body_required" }, 400);
@@ -202,6 +243,10 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
       if (parentId !== null && !isUuid(parentId)) return c.json({ error: "comment_not_found" }, 404);
       if (parentId === null && body.anchor === undefined) return c.json({ error: "root_requires_anchor" }, 400);
       if (parentId !== null && body.anchor !== undefined) return c.json({ error: "reply_has_no_anchor" }, 400);
+      if (parentId !== null && body.tabId !== undefined) return c.json({ error: "reply_has_no_tab" }, 400);
+      const requestedTab = await tabScopeOf(doc, body.tabId);
+      if (requestedTab === undefined) return c.json({ error: "unknown_tab" }, 400);
+      const anchorTabId = requestedTab === null || requestedTab === MAIN_TAB_ID ? undefined : requestedTab;
       const rawAnchor = body.anchor;
       const parsedAnchor = rawAnchor === undefined ? null : commentAnchorSchema.safeParse(rawAnchor);
       if (parsedAnchor && !parsedAnchor.success) {
@@ -224,22 +269,18 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
       if (!revision) return c.json({ error: "no_current_revision" }, 409);
       const anchor = parsedAnchor ? parsedAnchor.data : null;
       if (anchor?.kind === "text-range") {
-        const read = await getRevisionBytes({
-          storage,
-          storageKey: revision.storageKey,
-          sha256: revision.sha256,
-          maxBytes: MAX_ARTIFACT_BYTES,
-        });
-        if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
-        const decoded = decodeMarkdownText(read.value.bytes);
-        if (!decoded.ok) return c.json({ error: "artifact_unavailable" }, 500);
-        const selected = anchorText(decoded.text, anchor);
+        const text =
+          anchorTabId === undefined
+            ? await revisedTextOf(revision)
+            : ((await currentMarkdown(doc.id, anchorTabId))?.text ?? null);
+        if (text === null) return c.json({ error: "artifact_unavailable" }, 500);
+        const selected = anchorText(text, anchor);
         if (selected === null) return c.json({ error: "invalid_anchor" }, 400);
         if (Array.from(anchor.quotedText).length > MAX_COMMENT_QUOTE) return c.json({ error: "too_large" }, 413);
         if (selected !== anchor.quotedText) return c.json({ error: "anchor_mismatch" }, 400);
       }
       if (anchor?.kind === "block") {
-        const markdown = await currentMarkdown(doc.id);
+        const markdown = await currentMarkdown(doc.id, anchorTabId);
         if (markdown === null) return c.json({ error: "artifact_unavailable" }, 500);
         if (blockAnchorRefusalOf(markdown.text, markdown.blocks, anchor) !== null)
           return c.json({ error: "unknown_block" }, 400);
@@ -281,13 +322,20 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
       if (parentId === null) {
         const expectedRevisionId = typeof body.expectedRevisionId === "string" ? body.expectedRevisionId.trim() : "";
         if (expectedRevisionId === "") return c.json({ error: "expected_revision_required" }, 400);
-        if (expectedRevisionId !== revision.id) return c.json({ error: "revision_conflict" }, 409);
+        const head =
+          anchorTabId === undefined
+            ? revision.id
+            : ((await tabHeadRevisionOf({ db, documents, artifactId: doc.id, tabId: anchorTabId }))?.revisionId ??
+              null);
+        if (head === null) return c.json({ error: "no_current_revision" }, 409);
+        if (expectedRevisionId !== head) return c.json({ error: "revision_conflict" }, 409);
       }
       const inserted = await insertComment(client, {
         artifactId: doc.id,
         authorId: userId,
         parentId,
         anchor,
+        tabId: storedCommentTab(requestedTab),
         revisionId: parentId === null ? revision.id : null,
         body: body.body,
       });

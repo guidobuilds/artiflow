@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { Hono } from "hono";
 
 import { artifactDetailSchema } from "@artiflow/contracts/artifacts";
-import { artifacts, artifactRevisions } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
+import { artifacts, artifactRevisions, artifactShares } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
@@ -16,7 +16,10 @@ const REV = "55555555-5555-4555-8555-555555555555";
 const ORIGIN = "http://localhost";
 const JSONH = { origin: ORIGIN, "content-type": "application/json" };
 
-type Held = { ownerId: string; shared: boolean; deletedAt: Date | null; ops: string[] };
+type Held = { ownerId: string; shared: boolean; deletedAt: Date | null; ops: string[]; role?: string };
+
+const DETAIL_READ = "read:artifactRevisions+artifacts";
+const ACCESS_READ = "read:artifactRevisions+artifactShares+artifacts";
 
 const held = (patch: Partial<Held> = {}): Held => ({
   ownerId: OWNER,
@@ -29,6 +32,7 @@ const held = (patch: Partial<Held> = {}): Held => ({
 const NAMES = new Map<unknown, string>([
   [artifacts, "artifacts"],
   [artifactRevisions, "artifactRevisions"],
+  [artifactShares, "artifactShares"],
 ]);
 
 const tableName = (table: unknown, operation: string): string => {
@@ -58,6 +62,23 @@ const readable = (owner: Held, viewer: string): boolean =>
   owner.deletedAt === null && (owner.ownerId === viewer || owner.shared);
 
 const rowsFor = (owner: Held, viewer: string, tables: ReadonlySet<string>): unknown[] => {
+  if (tables.has("artifactShares") && tables.has("artifactRevisions") && tables.has("artifacts"))
+    return readable(owner, viewer)
+      ? [
+          {
+            id: ID,
+            ownerId: owner.ownerId,
+            kind: "canvas",
+            title: "Landing page",
+            revisionId: REV,
+            revisionNumber: 1,
+            storageKey: "revisions/one",
+            sha256: "a".repeat(64),
+            publishedSeq: 1,
+            access: owner.ownerId === viewer ? "owner" : (owner.role ?? "viewer"),
+          },
+        ]
+      : [];
   if (tables.has("artifactRevisions") && tables.has("artifacts"))
     return readable(owner, viewer) ? [detailRow(owner)] : [];
   if (tables.has("artifacts")) return owner.ownerId === viewer && owner.deletedAt === null ? [{ id: ID }] : [];
@@ -175,15 +196,19 @@ const capabilitiesOf = (reply: { status: number; json: unknown }) => {
   return parsed.capabilities;
 };
 
+const canEditOf = (reply: { status: number; json: unknown }): boolean | undefined =>
+  artifactDetailSchema.parse(reply.json).canEdit;
+
 test("B1 the owner's design reports Share and Delete from its own detail", async () => {
   const { at, owner } = harness();
   const reply = await at("GET", `/api/artifacts/${ID}`);
   assert.equal(reply.status, 200);
   assert.deepEqual(capabilitiesOf(reply), { share: true, delete: true });
+  assert.equal(canEditOf(reply), true, "the owner is told the design can be edited");
   assert.deepEqual(
     owner.ops,
-    [`read:artifactRevisions+artifacts`],
-    "one read of the design answers the detail, with no owned listing, ordering or page cut",
+    [DETAIL_READ, ACCESS_READ],
+    "the detail is one read, and the same row answers what this person may do, with no listing, ordering or page cut",
   );
 });
 
@@ -191,6 +216,15 @@ test("B2 a reader of the same design is granted neither capability", async () =>
   const { at } = harness({ userId: READER, held: held({ shared: true }) });
   const reply = await at("GET", `/api/artifacts/${ID}`);
   assert.equal(reply.status, 200, "the reader keeps reading a design shared with them");
+  assert.deepEqual(capabilitiesOf(reply), { share: false, delete: false });
+  assert.equal(canEditOf(reply), false, "a reader only reads");
+});
+
+test("B2b a granted editor is told the design can be edited, and keeps no owner capability", async () => {
+  const { at } = harness({ userId: READER, held: held({ shared: true, role: "editor" }) });
+  const reply = await at("GET", `/api/artifacts/${ID}`);
+  assert.equal(reply.status, 200);
+  assert.equal(canEditOf(reply), true, "the write rule, not the listing, decides the editor");
   assert.deepEqual(capabilitiesOf(reply), { share: false, delete: false });
 });
 
@@ -206,7 +240,7 @@ test("B4 the server still refuses a delete the interface should never have offer
   assert.deepEqual(capabilitiesOf(detail), { share: false, delete: false }, "the interface is told to hide Delete");
   const removed = await at("DELETE", `/api/artifacts/${ID}`);
   assert.deepEqual([removed.status, removed.json], [404, { error: "not_found" }], "and the delete is refused anyway");
-  assert.deepEqual(owner.ops, ["read:artifactRevisions+artifacts", "read:artifacts"], "only ownership was checked");
+  assert.deepEqual(owner.ops, [DETAIL_READ, ACCESS_READ, "read:artifacts"], "only ownership was checked");
   assert.equal(owner.deletedAt, null, "nothing was deleted");
 });
 

@@ -40,6 +40,11 @@ const refused = (c: Context, refusal: SceneRefusalBody): Response =>
 const emptyToUndefined = (value: string | undefined): string | undefined =>
   value === undefined || value.length === 0 ? undefined : value;
 
+const withoutReplyConventions = <T extends { versionState?: unknown }>(value: T): Omit<T, "versionState"> => {
+  const { versionState: _omitted, ...rest } = value;
+  return rest;
+};
+
 const nodeIdsOf = (value: string | undefined): string[] | undefined => {
   if (value === undefined) return undefined;
   const ids = value.split(",").filter((id) => id.length > 0);
@@ -71,7 +76,7 @@ export function createSceneV1App({ database, storage }: Options): Hono {
     if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
     const outcome = await sceneOutlineOf(backend, { artifactId, ownerId: principal.userId });
     if (!outcome.ok) return refused(c, outcome.refusal);
-    return c.json(outcome.value, 200);
+    return c.json(withoutReplyConventions(outcome.value), 200);
   });
 
   app.get("/api/artifacts/:id/scene/read", async (c: Context) => {
@@ -104,7 +109,7 @@ export function createSceneV1App({ database, storage }: Options): Hono {
       elementId: parsed.data.elementId,
     });
     if (!outcome.ok) return refused(c, outcome.refusal);
-    return c.json(outcome.value, 200);
+    return c.json(withoutReplyConventions(outcome.value), 200);
   });
 
   app.post("/api/artifacts/:id/scene/apply", async (c: Context) => {

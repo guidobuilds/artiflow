@@ -1,3 +1,5 @@
+import { useRef, useState } from "react";
+
 import type { InteriorEdits } from "../hooks/useInteriorEdits.ts";
 import type { StageGestures } from "../hooks/useStageGestures.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
@@ -13,12 +15,14 @@ import {
   type SurfacePlacement,
 } from "@artiflow/domain/scene";
 import type { Point } from "../hooks/useViewport.ts";
+import { useInteriorCommentShortcut } from "../hooks/useInteriorCommentShortcut.ts";
+import { useArtifactComments } from "@/components/comments/use-artifact-comments.ts";
 import { usePointerHold } from "../hooks/usePointerHold.ts";
 import { ArtboardCard } from "../artboard-frame.tsx";
 import { frameIsInteractive, type ArtboardInteraction } from "../artboard-interaction.ts";
 import { sceneViewHref } from "@artiflow/domain/scene-link";
 import { SelectionOverlay, TextEditOverlay } from "./SelectionOverlay.tsx";
-import { InteriorCommentLayer } from "../interior-comments.tsx";
+import { InteriorCommentLayer, type InteriorCommentRequest } from "../interior-comments.tsx";
 import { ArtboardHeader } from "./ArtboardHeader.tsx";
 import { ElementBar } from "./ElementBar.tsx";
 import {
@@ -49,6 +53,7 @@ export function CanvasStage({
   page,
   pages,
   viewerPath,
+  onPresent,
   toggleInteraction,
   editScene,
   showFrame,
@@ -80,6 +85,7 @@ export function CanvasStage({
   page: ScenePage | null;
   pages: ScenePage[];
   viewerPath: string;
+  onPresent: (frameId: string) => void;
   toggleInteraction: (frameId: string) => void;
   editScene: (next: Scene) => void;
   showFrame: (id: string) => void;
@@ -134,6 +140,22 @@ export function CanvasStage({
     beginTextEdit,
   } = interior;
   const held = usePointerHold();
+  const comments = useArtifactComments({ artifactId, revisionId, commentLocked: readOnly });
+  const commentSerial = useRef(0);
+  const [commentRequest, setCommentRequest] = useState<InteriorCommentRequest | null>(null);
+  const commentBox = interiorSelectedBox === null ? null : interiorSelectedBox.hit.box;
+  const requestComment = () => {
+    if (commentBox === null) return;
+    commentSerial.current += 1;
+    setCommentRequest({
+      serial: commentSerial.current,
+      point: { x: commentBox.x + commentBox.width / 2, y: commentBox.y + commentBox.height / 2 },
+    });
+  };
+  useInteriorCommentShortcut({
+    enabled: controls.elementBar && comments.canComment && commentBox !== null && !textEditingHere,
+    onComment: requestComment,
+  });
   return (
     <div
       className="canvas-stage"
@@ -194,13 +216,8 @@ export function CanvasStage({
                       width: 390,
                       page: null,
                     })}
-                    playHref={sceneViewHref(viewerPath, {
-                      view: "play",
-                      frameId: entry.id,
-                      width: 390,
-                      page: null,
-                    })}
                     onInteract={() => toggleInteraction(entry.id)}
+                    onPresent={() => onPresent(entry.id)}
                     onToggleLock={() => editScene(setFrameLocked(scene, entry.id, !frameIsLocked(entry)))}
                     onMoveToPage={(pageId) => editScene(assignFramePage(scene, entry.id, pageId))}
                     onExport={() => {
@@ -253,6 +270,7 @@ export function CanvasStage({
               snapshot={interior.interiorSnapshotFrame === artboardFrame.id ? interiorSnapshot : null}
               savedDigest={interior.interiorSavedDigest}
               readOnly={readOnly}
+              request={commentRequest}
               onRequestSnapshot={interior.requestInteriorSnapshot}
             />
           )}
@@ -283,8 +301,10 @@ export function CanvasStage({
                   )}
                   onSelectParent={selectInteriorParent}
                   onEditText={() => beginTextEdit(interiorSelectedBox.hit)}
+                  canComment={comments.canComment}
                   onInsert={applyInteriorInsert}
                   onStructure={applyInteriorStructure}
+                  onComment={requestComment}
                 />
               )}
             </SelectionOverlay>

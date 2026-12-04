@@ -17,6 +17,7 @@ import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
 import { listComments } from "../adapters/postgres/comments-repo.ts";
 import { revisionRow } from "../domain/revisions.ts";
+import { MAIN_TAB_ID } from "../domain/documents/service.ts";
 import type { Storage } from "../adapters/storage/client.ts";
 import { originOf } from "../viewer/artifact.ts";
 import { missingTargetPage, NOT_FOUND_HEADERS, NOT_FOUND_PAGE } from "../viewer/chrome/theme.ts";
@@ -27,6 +28,7 @@ import { htmlView } from "../viewer/views/html.ts";
 import { markdownView, renderMarkdownFragment } from "../viewer/views/markdown.ts";
 import { renderViewOf, sceneView } from "../viewer/views/scene.ts";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
+import { commentTabOf, commentsOnTab } from "@artiflow/domain/comment-tabs";
 import { frameNodesOf, readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
 import { rendersInlineMarkdown, rendersScene, viewerFor } from "@artiflow/domain/kinds";
@@ -483,7 +485,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     const pinned = typeof row?.pinnedRevisionId === "string" && row.pinnedRevisionId !== "";
     if (!row || pinned || !row.showComments || viewerFor(row.kind) === "scene")
       return c.json({ error: "not_found" }, 404, publicHeaders);
-    const rows = await listComments(db, row.artifactId, true);
+    const rows = commentsOnTab(await listComments(db, row.artifactId, true), MAIN_TAB_ID);
     const serialize = (comment: (typeof rows)[number]) => ({
       id: comment.id,
       authorId: comment.authorId,
@@ -500,6 +502,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
           .filter((comment) => comment.parentId === null)
           .map((comment) => ({
             ...serialize(comment),
+            tabId: commentTabOf(comment),
             replies: rows.filter((reply) => reply.parentId === comment.id).map(serialize),
           })),
       },

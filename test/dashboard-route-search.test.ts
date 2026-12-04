@@ -6,8 +6,10 @@ import { queryKeys, type UserDirectoryFilter } from "../apps/dashboard/src/query
 import {
   FIRST_ADMIN_USERS_FILTER,
   adminUsersSearch,
+  editorTabSearch,
   librarySearch,
   parseAdminUsersSearch,
+  parseEditorSearch,
   parseLibrarySearch,
 } from "../apps/dashboard/src/route-search.ts";
 
@@ -138,4 +140,29 @@ test("the library reads the route filter and navigates when the filter changes",
   assert.match(library, /void navigate\(\{ to: "\/", search: librarySearch\(next, kind\) \}\);/);
   assert.match(library, /void navigate\(\{ to: "\/", search: librarySearch\(filter, next\) \}\);/);
   assert.match(library, /onFilter=\{selectFilter\}/);
+});
+
+test("the editor tab is validated route search and the main tab stays off the URL", () => {
+  assert.deepEqual(parseEditorSearch({}), {});
+  assert.deepEqual(parseEditorSearch({ tab: "notes" }), { tab: "notes" });
+  assert.deepEqual(parseEditorSearch({ tab: "notes-2" }), { tab: "notes-2" });
+  for (const bogus of ["", "Main", "under score", 3, null, true, ["notes"]]) {
+    assert.deepEqual(parseEditorSearch({ tab: bogus }), {}, JSON.stringify(bogus));
+  }
+  assert.deepEqual(editorTabSearch("main"), {}, "the main tab is the absence of a tab parameter");
+  assert.deepEqual(editorTabSearch("notes"), { tab: "notes" });
+  assert.deepEqual(editorTabSearch("Not A Tab"), {});
+  assert.deepEqual(parseEditorSearch(editorTabSearch("notes")), { tab: "notes" });
+
+  const router = read(ROUTER);
+  assert.match(
+    router,
+    /const validateEditorSearch = \(search: EditorSearchParams & SearchSchemaInput\) => parseEditorSearch\(search\);/,
+  );
+  assert.match(router, /path: "\/edit\/\$artifactId",[\s\S]*?validateSearch: validateEditorSearch,/);
+
+  const page = read(`${SRC}/EditorPage.tsx`);
+  assert.doesNotMatch(page, /tabFromSearch|window\.location\.search/, "the editor no longer reads the ambient URL");
+  assert.match(page, /const \{ tab \} = useSearch\(\{ from: "\/edit\/\$artifactId" \}\);/);
+  assert.match(page, /const tabId = tab \?\? DEFAULT_TAB_ID;/);
 });

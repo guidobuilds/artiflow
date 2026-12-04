@@ -49,7 +49,7 @@ import {
   type SceneFrame,
 } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
-import { canvasEditorSource } from "./helpers/canvas-source.ts";
+import { canvasCommentSource, canvasEditorSource } from "./helpers/canvas-source.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -1263,7 +1263,7 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /removeNode\(/);
   assert.match(page, /updateTextNode\(/);
   assert.match(page, /fitScale\(/);
-  assert.match(page, /aria-label="Design pages"/);
+  assert.match(page, /label="Design pages"/);
   assert.match(page, /aria-label="Canvas zoom"/);
   assert.match(page, /event\.key === "ArrowRight"/);
   assert.match(page, /event\.key === "ArrowLeft"/);
@@ -1535,6 +1535,8 @@ test("a shift click on the canvas adds to the selection instead of starting a na
 test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom corner and a shortcuts button", () => {
   const page = canvasPage();
   const css = source("../apps/dashboard/src/styles/globals.css");
+  const switcher = source("../apps/dashboard/src/components/ui/page-switcher.tsx");
+  const pagesPanel = source("../apps/dashboard/src/canvas/chrome/PagesPanel.tsx");
 
   const topbar = between(page, '<header className="canvas-topbar">', "</header>");
   assert.match(topbar, /aria-label="Back to library"/, "the artiflow mark goes back to the library");
@@ -1557,38 +1559,39 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
 
   assert.doesNotMatch(page, /className="canvas-frames"/, "the frames row under the canvas is gone");
   assert.doesNotMatch(page, /className="canvas-layers-column"/, "layers no longer have a column of their own");
-  assert.equal(
-    (page.match(/<nav aria-label="Design pages"/g) ?? []).length,
-    1,
-    "the pages panel is the only page list on the canvas",
-  );
+  assert.equal((page.match(/<PageSwitcher\b/g) ?? []).length, 1, "the pages panel is the only page list on the canvas");
   assert.doesNotMatch(page, /className="canvas-pages"/, "the horizontal page bar and its scrollbar are gone");
   assert.doesNotMatch(page, /aria-label="Frames"/, "no frames list survives beside the pages panel");
-  const panel = between(page, '<nav aria-label="Design pages"', "</nav>");
-  assert.match(panel, /onClick=\{\(\) => onShow\(entry\.id\)\}/, "a page row switches the active page");
+  const panel = between(page, "<PageSwitcher", "</PageSwitcher>");
+  assert.match(pagesPanel, /className="canvas-pages-panel"/, "the canvas keeps its floating corner");
+  assert.match(panel, /label="Design pages"/, "the canvas calls the shared switcher by its own label");
+  assert.match(pagesPanel, /onSelect=\{onShow\}/, "a page row switches the active page");
   assert.match(page, /onShow=\{showPage\}/);
-  assert.match(panel, /aria-current=\{current \? "true" : undefined\}/, "the active page is marked");
-  assert.match(panel, /label="New page"/, "the panel creates a page");
-  assert.match(panel, /label="Page actions"/, "every page row carries its own actions menu");
-  assert.doesNotMatch(panel, /\{current \? \(\s*<ToolbarButton/, "the menu is not reserved for the active page");
-  for (const item of ["Rename", "Move up", "Move down", "Delete page"])
-    assert.match(panel, new RegExp(`>\\s*${item}\\s*<`), `the page menu offers ${item}`);
-  assert.match(panel, /disabled=\{readOnly \|\| reason !== null\}/, "removal is disabled with a reason");
-  assert.match(panel, /<p className="canvas-page-menu-note">\{reason\}<\/p>/, "the menu says why it cannot delete");
+  assert.match(switcher, /aria-current=\{current \? "page" : undefined\}/, "the active page is marked");
+  assert.match(pagesPanel, /createLabel="New page"/, "the panel creates a page");
+  assert.match(
+    switcher,
+    /aria-label=\{`Actions for \$\{item\.name\}`\}/,
+    "every page row carries its own actions menu",
+  );
+  for (const item of ["Rename", "Move up", "Move down", "Delete"])
+    assert.match(switcher, new RegExp(`>\\s*${item}\\s*<`), `the page menu offers ${item}`);
+  assert.match(switcher, /disabled=\{blocked !== null\}/, "removal is disabled with a reason");
+  assert.match(switcher, /<p className="page-switcher-note">\{blocked\}<\/p>/, "the menu says why it cannot delete");
   assert.match(page, /"A design keeps at least one page\."/);
   assert.match(page, /"Move or delete what is on this page first\."/);
   assert.match(
-    panel,
-    /onDoubleClick=\{\(\) => \{\s*if \(!readOnly\) setRenaming\(entry\.id\);/,
+    switcher,
+    /onDoubleClick=\{\(\) => \{\s*if \(readOnly \|\| onRename === undefined\) return;\s*setRenaming\(item\.id\);/,
     "double click renames in place",
   );
-  const rename = between(page, "function PageRename(", "\n}\n");
+  const rename = between(switcher, "function PageRename(", "\n}\n");
   assert.match(
     rename,
-    /useDismissLayer\(true, \(\) => onDone\(null\), DISMISS_LEVEL\.rename\)/,
+    /useDismissLayer\(true, \(\) => settle\(null\), DISMISS_LEVEL\.rename\)/,
     "Esc cancels the rename",
   );
-  assert.match(rename, /if \(event\.key !== "Enter"\) return;[\s\S]*onDone\(value\)/, "Enter confirms it");
+  assert.match(rename, /if \(event\.key !== "Enter"\) return;[\s\S]*settle\(value\)/, "Enter confirms it");
   assert.doesNotMatch(panel, /aria-label="Move selection to page"|Lock artboard/, "lock and move live on the artboard");
   assert.doesNotMatch(panel, /Alignment guides|guideLines/, "guides leave the pages panel for the view controls");
   const dock = between(page, "export function UtilityDock(", "\n}\n");
@@ -1628,16 +1631,25 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
   assert.match(panel, /aria-expanded=\{layersOpen\}/, "the layers section folds");
   assert.match(page, /looseRowList\.map\(layerRow\)/, "the canvas-level nodes get their own group");
   assert.doesNotMatch(panel, /frames\.map\(/, "the panel never lists every frame");
-  const head = between(panel, '<div className="canvas-pages-head">', "</div>");
-  assert.match(head, /label="New page"/, "the header keeps only the pages title, the count and the new page action");
+  const head = between(switcher, '<div className="page-switcher-head">', "</div>");
+  assert.match(
+    head,
+    /label=\{createLabel\}/,
+    "the header keeps only the pages title, the count and the new page action",
+  );
   assert.equal(head.includes("<select"), false, "the header carries no control of its own");
   assert.match(
     css,
-    /\.canvas-pages-panel \{[^}]*top: 12px;[^}]*left: 12px;[^}]*flex-direction: column;/,
-    "the panel replaces the frames chip in the same top-left corner and stacks vertically",
+    /\.canvas-pages-panel \{[^}]*top: 12px;[^}]*left: 12px;[^}]*max-height:/,
+    "the panel replaces the frames chip in the same top-left corner",
+  );
+  assert.match(
+    css,
+    /\.page-switcher-panel \{[^}]*flex-direction: column;/,
+    "the shared panel stacks its head, list and footer",
   );
   assert.doesNotMatch(
-    between(css, '.canvas-page-line[data-active="true"] {', "}"),
+    between(css, '.page-switcher-option[data-active="true"] {', "}"),
     /accent/,
     "the active page is neutral; the accent stays with the canvas selection",
   );
@@ -1706,10 +1718,15 @@ test("the canvas route is gated by the registry and leaves the markdown route un
   assert.match(router, /<EditorPage artifactId=/);
   assert.doesNotMatch(router, /kind === "canvas"/);
   const library = source("../apps/dashboard/src/LibraryPage.tsx");
-  assert.match(library, /editsSceneInApp\(artifact\.kind\)/);
-  assert.match(library, /openCanvas\(artifact, window\.location\)/);
   assert.match(library, /openArtifact\(artifact, window\.location\)/);
+  assert.doesNotMatch(library, /editsSceneInApp|openCanvas\(/, "the row no longer picks the surface itself");
   assert.doesNotMatch(library, /kind === "canvas"/);
+  const access = source("../apps/dashboard/src/library-access.ts");
+  assert.match(access, /openSurfaceOf = \(kind: string\): OpenSurface =>/);
+  assert.match(access, /editsSceneInApp\(kind\) \? "canvas"/);
+  assert.match(access, /editsDocumentInApp\(kind\) \? "editor" : "viewer"/);
+  assert.match(access, /\/canvas\/\$\{encodeURIComponent\(id\)\}/);
+  assert.match(access, /\/edit\/\$\{encodeURIComponent\(id\)\}/);
 });
 
 test("the undo history keeps fifty snapshots, drops the oldest and empties redo on a new edit", async () => {
@@ -2489,4 +2506,51 @@ test("a replay that reports an older sequence or a newer head never moves the co
   } finally {
     session.dispose();
   }
+});
+
+test("the element bar comments the element it is showing", () => {
+  const page = canvasEditorSource();
+  const bar = between(page, "export function ElementBar(", "\n}\n");
+  assert.match(bar, /canComment\?: boolean;/, "the bar takes the comment permission from the stage");
+  assert.match(bar, /onComment\?: \(\) => void;/, "and reports the request upwards");
+  assert.match(
+    bar,
+    /\{canComment === true && onComment !== undefined \? \(\s*<>\s*<ToolbarSeparator \/>\s*<CommentActionButton showLabel onComment=\{onComment\} \/>/,
+    "the separator and the labelled Comment action appear together or not at all",
+  );
+  assert.equal((bar.match(/<CommentActionButton\b/g) ?? []).length, 1, "one comment action");
+  assert.equal(bar.includes('label="Comment"'), false, "the shared action owns its own label and shortcut");
+  const stage = between(page, "export function CanvasStage(", "\n}\n");
+  assert.match(
+    stage,
+    /const comments = useArtifactComments\(\{ artifactId, revisionId, commentLocked: readOnly \}\);/,
+    "the stage reads the same comment cache entry as the layer",
+  );
+  assert.match(
+    stage,
+    /setCommentRequest\(\{\s*serial: commentSerial\.current,\s*point: \{ x: commentBox\.x \+ commentBox\.width \/ 2, y: commentBox\.y \+ commentBox\.height \/ 2 \},\s*\}\);/,
+    "a request names the middle of the selected element in frame coordinates",
+  );
+  assert.match(stage, /request=\{commentRequest\}/, "the layer receives the request it acts on");
+  assert.match(stage, /canComment=\{comments\.canComment\}/, "the bar follows the comment permission");
+  assert.match(stage, /onComment=\{requestComment\}/, "and asks for a comment on its own element");
+  assert.match(
+    stage,
+    /enabled: controls\.elementBar && comments\.canComment && commentBox !== null && !textEditingHere,/,
+    "the shortcut answers only for an editable, commentable element",
+  );
+  const shortcut = readFileSync(
+    new URL("../apps/dashboard/src/canvas/hooks/useInteriorCommentShortcut.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(shortcut, /event\.code !== "KeyM"/, "Option+M types µ on macOS, so the shortcut reads the physical key");
+  const layer = canvasCommentSource();
+  assert.match(layer, /handledRequest\.current = request\.serial;/, "the layer acts once per request");
+  assert.match(layer, /if \(snapshot === null\) return;/, "and waits for the snapshot instead of dropping the request");
+  assert.match(layer, /setNotice\(INTERIOR_COMMENT_UNAVAILABLE\);/, "an element that is gone says so");
+  assert.match(
+    layer,
+    /at === null \? null : commentDockAtOf\(\{ at, frameW, frameH, inverse \}\)/,
+    "the dock is clamped against the artboard size and the zoom",
+  );
 });

@@ -305,7 +305,7 @@ test("the shared viewer loads comments for a reader but refuses writes", () => {
   );
   assert.match(
     prepare,
-    /list: threads \? \(\) => listComments\(db, artifactId, true\) : async \(\) => \[\]/,
+    /list: threads\s*\?\s*async \(\) => commentsOnTab\(await listComments\(db, artifactId, true\), MAIN_TAB_ID\)\s*:\s*async \(\) => \[\]/,
     "the threads are read for a served page and never for an embed, whose permissions do not need them",
   );
   assert.match(prepare, /sessionLoad\(input\.db, request\.viewerId, input\.artifact, !input\.embed\)/);
@@ -376,7 +376,7 @@ test("the public viewer only reads comments while the link option is on", () => 
     /if \(!request\.showComments \|\| viewerFor\(artifact\.kind\) === "scene"\) return \{ kind: "none" \}/,
     "no option, no plan: the rows are never read",
   );
-  assert.match(prepare, /const rows = await listComments\(input\.db, artifactId, true\)/);
+  assert.match(prepare, /const rows = commentsOnTab\(await listComments\(input\.db, artifactId, true\), MAIN_TAB_ID\)/);
   assert.match(prepare, /canComment: false/);
   assert.match(prepare, /comments: `\/share\/\$\{token\}\/comments`/);
   const sharing = read("../apps/api/src/routes/sharing.ts");
@@ -392,6 +392,13 @@ test("the share dialog offers the show-comments option and persists it with the 
   assert.match(client, /export const setLinkShowComments/);
   assert.match(client, /"PATCH"/);
   assert.match(client, /showComments: value\.showComments === true/, "the row defaults to off");
+  assert.match(
+    modal,
+    /const commentsOffered = kind === undefined \|\| !rendersScene\(kind\);/,
+    "a kind that renders a scene never offers the flag",
+  );
+  assert.match(modal, /\{publicOn && activeLink && commentsOffered \? \(/, "and the option stays hidden there");
+  assert.match(modal, /import \{ rendersScene \} from "@artiflow\/domain\/kinds";/);
 });
 
 test("parseThreadsResponse accepts a well-formed list and rejects anything else", () => {
@@ -462,28 +469,40 @@ test("hiding the comments panel never leaves the restoring control inside the ho
     }
 });
 
-test("both viewer mounts own a toggle surface outside the comments host (structural pin)", () => {
+test("the document viewer keeps its comments host for the rail, the framed viewer keeps a floating surface", () => {
   const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
   const margin = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
   assert.equal(
     (viewer.match(/const toggleHost = viewerToggleHost\(shell\);/g) ?? []).length,
-    2,
-    "each mount creates its own floating surface",
+    1,
+    "only the framed artifact viewer needs a floating surface",
   );
-  assert.equal(
-    (viewer.match(/host\.style\.display = chrome\.hostDisplay;/g) ?? []).length,
-    2,
-    "both mounts hide the host through the shared policy",
-  );
-  assert.equal(viewer.includes('host.style.display = state.visible ? "block" : "none"'), false);
   assert.equal(
     (viewer.match(/toggleHost=\{toggleHost\}/g) ?? []).length,
-    2,
-    "both mounts hand the surface to the margin",
+    1,
+    "only the framed artifact viewer hands the surface to the margin",
   );
+  assert.match(viewer, /<CommentMarginRail/);
+  assert.equal(
+    (viewer.match(/host\.style\.display = chrome\.hostDisplay;/g) ?? []).length,
+    1,
+    "the framed mount still hides the host through the shared policy",
+  );
+  assert.match(
+    viewer,
+    /host\.style\.display = "block";/,
+    "the document host stays mounted so the rail can collapse on its own",
+  );
+  assert.equal(viewer.includes('host.style.display = state.visible ? "block" : "none"'), false);
   assert.match(viewer, /shell\.append\(node\)/, "the surface is a sibling of #viewer-comments, never a child");
   assert.match(viewer, /node\.dataset\.commentsToggle = "";/);
   assert.match(margin, /createPortal\(toggleControl, toggleHost\)/);
+});
+
+test("the document viewer reads and writes the shared comment visibility preference", () => {
+  const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
+  assert.match(viewer, /visible: readCommentsVisible\(storage\)/);
+  assert.match(viewer, /writeCommentsVisible\(storage, next\)/);
 });
 
 test("viewportAnchor places a pin relative to the visible frame, negative above the viewport", () => {

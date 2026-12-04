@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearch } from "@tanstack/react-router";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
-import { Extension } from "@tiptap/core";
+import { Extension, type Editor } from "@tiptap/core";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { Icon, IconAction } from "@/components/ui/icon.tsx";
 import { Logo } from "@/components/ui/logo.tsx";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip.tsx";
-import { Menu, MenuItem } from "@/components/ui/menu.tsx";
+import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import {
   commentDecorations,
   commentThreadAtPosition,
@@ -18,7 +18,8 @@ import {
   sourceBlockSpan,
 } from "@artiflow/domain/comment-anchors";
 import { MARKDOWN_DOC_FIELD } from "@artiflow/domain/markdown-doc";
-import { textRangeThreadsOf, type CommentList } from "./comments-api.ts";
+import type { CommentList } from "./comments-api.ts";
+import { placeableThreadsOf } from "./comment-anchor-ranges.ts";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import type { PollerVisibility } from "@artiflow/sdk/poll";
 import {
@@ -50,18 +51,32 @@ import {
 import { useHeldQuery } from "./query/held.ts";
 import { queryKeys } from "./query/keys.ts";
 import { useSession } from "./query/session.ts";
-import { blockTypes, currentBlockType, toolbarGroups, markdownExtensions } from "./editor-markdown.ts";
+import { currentBlockType, toolbarGroups, markdownExtensions } from "./editor-markdown.ts";
 import { listTabs, type TabSummary } from "./tabs-api.ts";
-import { tabFromSearch } from "./viewer-tabs.ts";
-import { DocumentTabs, ExportMenu } from "./components/editor/document-tabs.tsx";
+import { DEFAULT_TAB_ID } from "./viewer-tabs.ts";
+import { DocumentTabSwitcher, ExportMenu } from "./components/editor/document-tabs.tsx";
+import { DocumentFormattingToolbar } from "./components/editor/formatting-toolbar.tsx";
+import ShareModal from "./ShareModal.tsx";
 import { PendingBlocks } from "./components/editor/pending-blocks.ts";
 import { SUGGESTION_META, SuggestionMarks } from "./components/editor/suggestion-marks.ts";
 import { suggestionWidget } from "./components/editor/suggestion-widget.ts";
 import { documentView, type DocumentViewBlock } from "./suggestions-api.ts";
 import DocumentSuggestions, { SuggestionToggle } from "./components/editor/document-suggestions.tsx";
+import { SELECTION_MENU_KEY } from "./components/editor/selection-menu-key.ts";
+import { SelectionMenu, selectionCommentShortcut } from "./components/editor/selection-menu.tsx";
+import { DISMISS_LEVEL } from "./components/ui/dismiss-stack.ts";
+import { useDismissLayer } from "./components/ui/use-dismiss-layer.ts";
 import MarkdownComments, { type CommentSelection } from "./components/comments/markdown-comments.tsx";
+import CommentMarginRail from "./components/comments/comment-margin-rail.tsx";
+import { CommentTopbarControl } from "./components/comments/comment-topbar-control.tsx";
+import { useArtifactComments } from "./components/comments/use-artifact-comments.ts";
 import { revealCommentsForHash } from "./comment-thread-navigation.ts";
-import { browserCommentStorage, readCommentsVisible, writeCommentsVisible } from "./comment-visibility.ts";
+import {
+  browserCommentStorage,
+  openThreadCount,
+  readCommentsVisible,
+  writeCommentsVisible,
+} from "./comment-visibility.ts";
 
 const labels = {
   saved: "Saved",
@@ -146,18 +161,27 @@ const readRemoteText = (artifactId: string, kind: Document["kind"], tabId: strin
   });
 
 export default function EditorPage({ artifactId }: { artifactId: string }) {
-  const tabId = tabFromSearch(window.location.search);
+  const { tab } = useSearch({ from: "/edit/$artifactId" });
+  const tabId = tab ?? DEFAULT_TAB_ID;
   const documentQuery = useQuery({
     queryKey: queryKeys.artifact.document(artifactId, tabId),
     queryFn: () => getDocument(artifactId, tabId),
+    placeholderData: keepPreviousData,
   });
   const tabsQuery = useQuery({
     queryKey: queryKeys.artifact.tabs(artifactId),
     queryFn: () => listTabs(artifactId),
   });
+  const detailQuery = useQuery({
+    queryKey: queryKeys.artifact.detail(artifactId),
+    queryFn: () => getArtifactDetail(artifactId),
+  });
+  const detail = detailQuery.data?.ok ? detailQuery.data.value : null;
+  const canEdit = detail?.canEdit === true;
   const tabs = tabsQuery.data?.ok ? tabsQuery.data.value.tabs : [];
   const result = documentQuery.data;
   const document = result?.ok ? result.value : null;
+  const switched = documentQuery.isPlaceholderData;
   const error =
     result && !result.ok
       ? result.code === "wrong_kind"
@@ -166,10 +190,12 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
           ? "Read-only: this document is not available for editing."
           : "Could not load this document."
       : "";
-  const [collab, setCollab] = useState<CollabOutcome | null>(null);
+  const [collab, setCollab] = useState<{ tabId: string; outcome: CollabOutcome } | null>(null);
   const session = useSession();
+  const readOnlyViewer = detail !== null && !canEdit;
+  const collabTarget = document === null || switched || !canEdit ? null : tabId;
   useEffect(() => {
-    if (document === null || session.isPending) return;
+    if (collabTarget === null || session.isPending) return;
     let cancelled = false;
     let opened: CollabSession | null = null;
     const unavailable: CollabOutcome = {
@@ -180,11 +206,12 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     const openedSession =
       user === null
         ? Promise.resolve(unavailable)
-        : openCollabSession({ artifactId, tabId, origin: window.location.origin, user });
+        : openCollabSession({ artifactId, tabId: collabTarget, origin: window.location.origin, user });
+    const resolved = (outcome: CollabOutcome) => ({ tabId: collabTarget, outcome });
     void openedSession
       .then((outcome) => {
         if (!outcome.ok) {
-          setCollab(outcome);
+          setCollab(resolved(outcome));
           return;
         }
         if (cancelled) {
@@ -192,29 +219,25 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
           return;
         }
         opened = outcome.session;
-        setCollab(outcome);
+        setCollab(resolved(outcome));
       })
       .catch(() => {
-        if (!cancelled) setCollab(unavailable);
+        if (!cancelled) setCollab(resolved(unavailable));
       });
     return () => {
       cancelled = true;
       opened?.destroy();
     };
-  }, [artifactId, tabId, document, session.isPending, session.data]);
+  }, [artifactId, collabTarget, session.isPending, session.data]);
+  const ready =
+    document !== null &&
+    !switched &&
+    detail !== null &&
+    (readOnlyViewer || (collab !== null && collab.tabId === tabId));
   return (
     <TooltipProvider>
       <div className="min-w-0 flex-1">
-        {document !== null && collab !== null ? (
-          <DocumentEditor
-            key={`${artifactId}:${tabId}`}
-            initial={document}
-            tabId={tabId}
-            tabs={tabs}
-            collab={collab.ok ? collab.session : null}
-            fallback={collab.ok ? null : collab.fallback}
-          />
-        ) : (
+        {document === null || detail === null ? (
           <section className="p-7" aria-busy={!error}>
             <TextLink href="/library">Back to library</TextLink>
             <p role={error ? "alert" : "status"} className="mt-6">
@@ -222,24 +245,202 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
             </p>
             {error ? <TextLink href={`/artifact/${encodeURIComponent(artifactId)}`}>Open viewer</TextLink> : null}
           </section>
+        ) : (
+          <DocumentShell
+            key={artifactId}
+            initial={document}
+            tabId={tabId}
+            tabs={tabs}
+            canEdit={canEdit}
+            canShare={detail.capabilities?.share === true}
+            collab={collab !== null && collab.outcome.ok ? collab.outcome.session : null}
+            fallback={collab !== null && !collab.outcome.ok ? collab.outcome.fallback : null}
+            ready={ready}
+          />
         )}
       </div>
     </TooltipProvider>
   );
 }
 
-function DocumentEditor({
+type EditorChrome = { revisionNumber: number; status: SaveState["status"]; code?: string; openThreads: number };
+type EditorLive = { editor: Editor | null; readOnly: boolean };
+const NO_EDITOR: EditorLive = { editor: null, readOnly: false };
+
+function DocumentShell({
   initial,
   tabId,
   tabs,
+  canEdit,
+  canShare,
   collab,
   fallback,
+  ready,
 }: {
   initial: Document;
   tabId: string;
   tabs: readonly TabSummary[];
+  canEdit: boolean;
+  canShare: boolean;
   collab: CollabSession | null;
   fallback: CollabFallback | null;
+  ready: boolean;
+}) {
+  const commentStorage = useRef(browserCommentStorage());
+  const [commentsVisible, setCommentsVisible] = useState(() =>
+    revealCommentsForHash(readCommentsVisible(commentStorage.current), window.location.hash),
+  );
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [showResolved, setShowResolved] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [reported, setReported] = useState<EditorChrome | null>(null);
+  const [live, setLive] = useState<EditorLive>(NO_EDITOR);
+  const revealComments = useCallback((next: boolean) => {
+    setCommentsVisible(next);
+    writeCommentsVisible(commentStorage.current, next);
+  }, []);
+  useEffect(() => {
+    const reveal = () => {
+      if (revealCommentsForHash(false, window.location.hash)) setCommentsVisible(true);
+    };
+    window.addEventListener("hashchange", reveal);
+    return () => window.removeEventListener("hashchange", reveal);
+  }, []);
+  const revisionNumber = reported?.revisionNumber ?? initial.revisionNumber;
+  const status = reported?.status ?? (collab === null ? "saved" : "live");
+  const panelOpen = historyOpen || suggestionsOpen;
+  const frame = `editor-chrome ${panelOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`;
+  return (
+    <section aria-labelledby="editor-title" className="document-editor">
+      <header className="editor-topbar">
+        <a className="editor-topbar-back" href="/library" aria-label="Back to library">
+          <Icon name="left" />
+        </a>
+        <div className="editor-topbar-brand">
+          <Logo withWordmark={false} aria-hidden="true" />
+          <span>artiflow</span>
+        </div>
+        <div className="editor-topbar-title">
+          <h1 id="editor-title">{initial.title}</h1>
+          <span className="editor-topbar-version">v{revisionNumber}</span>
+        </div>
+        {canEdit ? (
+          <span role="status" aria-live="polite" className="editor-save-state" data-state={status}>
+            <span aria-hidden="true">•</span>
+            {labels[status]}
+          </span>
+        ) : (
+          <span className="editor-view-only">View only</span>
+        )}
+        <nav aria-label="Document actions" className="editor-topbar-actions">
+          {canShare ? <IconAction icon="users" label="Share…" onClick={() => setShareOpen(true)} /> : null}
+          <ExportMenu artifactId={initial.artifactId} tabId={tabId} />
+          <SuggestionToggle
+            artifactId={initial.artifactId}
+            tabId={tabId}
+            open={suggestionsOpen}
+            onOpenChange={(next) => {
+              setSuggestionsOpen(next);
+              if (next) setHistoryOpen(false);
+            }}
+          />
+          <IconAction
+            icon="history"
+            label="Version history"
+            aria-expanded={historyOpen}
+            aria-controls="version-history"
+            onClick={() => {
+              setHistoryOpen(!historyOpen);
+              if (!historyOpen) setSuggestionsOpen(false);
+            }}
+          />
+          <CommentTopbarControl
+            openCount={reported?.openThreads ?? 0}
+            visible={commentsVisible}
+            onVisibleChange={revealComments}
+            showResolved={showResolved}
+            onShowResolvedChange={setShowResolved}
+            controls="document-comments"
+          />
+        </nav>
+      </header>
+      <DocumentFormattingToolbar editor={live.editor} readOnly={!ready || !canEdit || live.readOnly} />
+      <div className={frame}>
+        <div className="editor-chrome-page">
+          <DocumentTabSwitcher
+            artifactId={initial.artifactId}
+            tabs={tabs}
+            activeTabId={tabId}
+            readOnly={!canEdit || live.readOnly}
+          />
+        </div>
+      </div>
+      {ready ? (
+        <DocumentEditor
+          key={`${initial.artifactId}:${tabId}`}
+          initial={initial}
+          tabId={tabId}
+          canEdit={canEdit}
+          collab={collab}
+          fallback={fallback}
+          commentsVisible={commentsVisible}
+          revealComments={revealComments}
+          showResolved={showResolved}
+          historyOpen={historyOpen}
+          onHistoryOpen={setHistoryOpen}
+          suggestionsOpen={suggestionsOpen}
+          onSuggestionsOpen={setSuggestionsOpen}
+          onState={setReported}
+          onLive={setLive}
+        />
+      ) : (
+        <div className="p-7" aria-busy="true">
+          <p role="status">Loading document…</p>
+        </div>
+      )}
+      {shareOpen ? (
+        <ShareModal
+          artifactId={initial.artifactId}
+          title={initial.title}
+          kind="markdown"
+          onClose={() => setShareOpen(false)}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function DocumentEditor({
+  initial,
+  tabId,
+  canEdit,
+  collab,
+  fallback,
+  commentsVisible,
+  revealComments,
+  showResolved,
+  historyOpen,
+  onHistoryOpen: setHistoryOpen,
+  suggestionsOpen,
+  onSuggestionsOpen: setSuggestionsOpen,
+  onState,
+  onLive,
+}: {
+  initial: Document;
+  tabId: string;
+  canEdit: boolean;
+  collab: CollabSession | null;
+  fallback: CollabFallback | null;
+  commentsVisible: boolean;
+  revealComments: (next: boolean) => void;
+  showResolved: boolean;
+  historyOpen: boolean;
+  onHistoryOpen: (next: boolean) => void;
+  suggestionsOpen: boolean;
+  onSuggestionsOpen: (next: boolean) => void;
+  onState: (next: EditorChrome) => void;
+  onLive: (next: EditorLive) => void;
 }) {
   const session = useRef<Autosave | null>(null);
   const [state, setState] = useState<SaveState>({
@@ -254,6 +455,11 @@ function DocumentEditor({
     queryFn: () => documentView(initial.artifactId, tabId),
   });
   const suggestionBlocks = suggestionView.data?.ok ? suggestionView.data.value.blocks : EMPTY_SUGGESTION_BLOCKS;
+  const commentBlocks = suggestionBlocks.map((block) => ({
+    blockId: block.id,
+    line: block.line,
+    endLine: block.endLine,
+  }));
   const suggestionMarkers = useRef<readonly DocumentViewBlock[]>(suggestionBlocks);
   suggestionMarkers.current = suggestionBlocks;
   const historyQuery = useQuery({
@@ -273,21 +479,39 @@ function DocumentEditor({
   const historyLoading = historyQuery.isFetching;
   const [pendingVersion, setPendingVersion] = useState<number | null>(null);
   const freshness = useRef<EditorFreshness | null>(null);
-  const commentStorage = useRef(browserCommentStorage());
-  const [commentsVisible, setCommentsVisible] = useState(() =>
-    revealCommentsForHash(readCommentsVisible(commentStorage.current), window.location.hash),
-  );
-  const [showResolved, setShowResolved] = useState(false);
+  const editRefused =
+    state.status === "readonly" ||
+    state.status === "conflict" ||
+    state.status === "restoring" ||
+    state.code === "reload_required";
+  const readOnly = !canEdit || editRefused;
+  const comments = useArtifactComments({
+    artifactId: initial.artifactId,
+    revisionId: state.revisionId,
+    tabId,
+    commentLocked: editRefused,
+  });
   const [activeThread, setActiveThread] = useState<string | null>(null);
+  useEffect(() => {
+    if (!commentsVisible) setActiveThread(null);
+  }, [commentsVisible]);
   const [anchorTops, setAnchorTops] = useState<Record<string, number>>({});
   const canvasRef = useRef<HTMLDivElement>(null);
-  const [comments, setComments] = useState<CommentList>({ canComment: false, comments: [] });
-  const markers = useRef<{ source: string; data: CommentList }>({ source: initial.text, data: comments });
-  markers.current = { source: state.text, data: comments };
+  const markers = useRef<{
+    source: string;
+    data: CommentList;
+    blocks: readonly { blockId: string; line: number; endLine: number }[];
+  }>({
+    source: initial.text,
+    data: comments.list,
+    blocks: [],
+  });
+  markers.current = { source: state.text, data: comments.list, blocks: commentBlocks };
   const dismissed = useRef(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const commentShortcut = useRef<() => boolean>(() => false);
+  const commentSerial = useRef(0);
   const [commentSelection, setCommentSelection] = useState<CommentSelection | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const refreshDocument = useCallback(() => {
     setHistoryError("");
     void client.invalidateQueries({ queryKey: queryKeys.artifact.revisions(initial.artifactId) });
@@ -300,14 +524,14 @@ function DocumentEditor({
   const live = useRef({ visible: commentsVisible, showResolved, active: activeThread });
   live.current = { visible: commentsVisible, showResolved, active: activeThread };
   const resolvedIds = useRef(new Set<string>());
-  resolvedIds.current = new Set(comments.comments.filter((thread) => thread.resolvedAt !== null).map((t) => t.id));
+  resolvedIds.current = new Set(comments.list.comments.filter((thread) => thread.resolvedAt !== null).map((t) => t.id));
   const markerRanges = (editorState: EditorState) => {
     const runs: { text: string; from: number }[] = [];
     editorState.doc.descendants((node, from) => {
       if (node.isText) runs.push({ text: node.text!, from });
     });
     if (!live.current.visible) return [];
-    const threads = textRangeThreadsOf(markers.current.data.comments)
+    const threads = placeableThreadsOf(markers.current.source, markers.current.blocks, markers.current.data.comments)
       .filter((thread) => live.current.showResolved || thread.resolvedAt === null)
       .map((thread) => ({ id: thread.id, anchor: thread.anchor, quotedText: thread.quotedText }));
     return commentDecorations(markers.current.source, threads, runs);
@@ -319,6 +543,7 @@ function DocumentEditor({
         : [...markdownExtensions.filter((extension) => extension.name !== "undoRedo"), ...collabExtensions(collab)]),
       PendingBlocks,
       SuggestionMarks.configure({ blocks: () => suggestionMarkers.current, widget: suggestionWidget }),
+      selectionCommentShortcut(() => commentShortcut.current()),
       Extension.create({
         name: "commentMarkers",
         addProseMirrorPlugins: () => [
@@ -344,9 +569,14 @@ function DocumentEditor({
                 ),
               handleClick: (view, position, event) => {
                 const ranges = markerRanges(view.state);
-                let id = commentThreadAtPosition(position, ranges, textRangeThreadsOf(markers.current.data.comments));
+                const threads = placeableThreadsOf(
+                  markers.current.source,
+                  markers.current.blocks,
+                  markers.current.data.comments,
+                );
+                let id = commentThreadAtPosition(position, ranges, threads);
                 if (!id && event.target instanceof Element && event.target.closest("[data-comment-id]"))
-                  id = commentThreadAtPosition(position - 1, ranges, textRangeThreadsOf(markers.current.data.comments));
+                  id = commentThreadAtPosition(position - 1, ranges, threads);
                 if (id) selectThread(id);
                 return false;
               },
@@ -364,7 +594,7 @@ function DocumentEditor({
                 const id = commentThreadAtPosition(
                   view.state.selection.from,
                   markerRanges(view.state),
-                  textRangeThreadsOf(markers.current.data.comments),
+                  placeableThreadsOf(markers.current.source, markers.current.blocks, markers.current.data.comments),
                 );
                 if (!id) return false;
                 selectThread(id);
@@ -412,7 +642,7 @@ function DocumentEditor({
     editor.view.dispatch(editor.state.tr.setMeta(SUGGESTION_META, true));
   }, [editor, suggestionBlocks]);
   useEffect(() => {
-    if (!editor || collab !== null) return;
+    if (!editor || collab !== null || !canEdit) return;
     const controller = new Autosave(
       initial,
       documentSaver(initial.artifactId, tabId),
@@ -426,7 +656,7 @@ function DocumentEditor({
       controller.dispose();
       session.current = null;
     };
-  }, [collab, editor, initial, tabId, refreshDocument]);
+  }, [canEdit, collab, editor, initial, tabId, refreshDocument]);
   useEffect(() => {
     if (collab !== null || !editor) return;
     let cancelled = false;
@@ -490,16 +720,23 @@ function DocumentEditor({
     } catch {}
   };
   const busy = state.status === "saving" || state.status === "restoring";
-  const readOnly =
-    state.status === "readonly" ||
-    state.status === "conflict" ||
-    state.status === "restoring" ||
-    state.code === "reload_required";
+  useEffect(() => {
+    onState({
+      revisionNumber: state.revisionNumber,
+      status: state.status,
+      code: state.code,
+      openThreads: openThreadCount(comments.list.comments),
+    });
+  }, [onState, state.revisionNumber, state.status, state.code, comments.list.comments]);
   useEffect(() => {
     editor?.setEditable(!readOnly, false);
   }, [editor, readOnly]);
   useEffect(() => {
-    if (readOnly) editor?.commands.setMeta("bubbleMenu", "hide");
+    onLive({ editor, readOnly });
+  }, [editor, onLive, readOnly]);
+  useEffect(() => () => onLive(NO_EDITOR), [onLive]);
+  useEffect(() => {
+    if (readOnly) editor?.commands.setMeta(SELECTION_MENU_KEY, "hide");
   }, [editor, readOnly]);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
@@ -577,33 +814,20 @@ function DocumentEditor({
   useEffect(() => {
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(markerKey, true));
   }, [editor, comments, state.text, commentsVisible, showResolved, activeThread]);
+  const hideSelectionMenu = useCallback(() => {
+    dismissed.current = true;
+    editor?.commands.setMeta(SELECTION_MENU_KEY, "hide");
+  }, [editor]);
+  useDismissLayer(menuOpen, hideSelectionMenu, DISMISS_LEVEL.selection);
   useEffect(() => {
-    const reveal = () => {
-      if (revealCommentsForHash(false, window.location.hash)) setCommentsVisible(true);
-    };
-    window.addEventListener("hashchange", reveal);
-    return () => window.removeEventListener("hashchange", reveal);
-  }, []);
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        dismissed.current = true;
-        editor?.commands.setMeta("bubbleMenu", "hide");
-      }
-    };
     const outside = (event: PointerEvent) => {
       if (!(event.target instanceof Element)) return;
       if (event.target.closest(".selection-bubble, .markdown-editor, .editor-formatting")) return;
-      dismissed.current = true;
-      editor?.commands.setMeta("bubbleMenu", "hide");
+      hideSelectionMenu();
     };
-    window.addEventListener("keydown", close);
     window.addEventListener("pointerdown", outside);
-    return () => {
-      window.removeEventListener("keydown", close);
-      window.removeEventListener("pointerdown", outside);
-    };
-  }, [editor]);
+    return () => window.removeEventListener("pointerdown", outside);
+  }, [hideSelectionMenu]);
   const markAnchor = (id: string) => {
     const nodes = editor?.view.dom.querySelectorAll<HTMLElement>("[data-comment-id]");
     const matches = Array.from(nodes ?? []).filter((node) => node.dataset.commentId === id);
@@ -627,6 +851,26 @@ function DocumentEditor({
     const shelf = canvas?.parentElement?.querySelector<HTMLElement>(".comment-thread-margin") ?? canvas;
     return shelf?.getBoundingClientRect().top ?? 0;
   };
+  const startComment = (): boolean => {
+    if (!editor || readOnly || !comments.canComment) return false;
+    const { from, to } = editor.state.selection;
+    if (editor.state.doc.textBetween(from, to).trim() === "") return false;
+    const position = editor.view.coordsAtPos(to);
+    const startBlock = editor.state.doc.resolve(from).index(0);
+    const endBlock = editor.state.doc.resolve(Math.max(from, to - 1)).index(0);
+    const span = sourceBlockSpan(state.text, startBlock, endBlock);
+    commentSerial.current += 1;
+    setCommentSelection({
+      text: editor.state.doc.textBetween(from, to, "\n"),
+      span,
+      serial: commentSerial.current,
+      top: Math.max(0, position.top - commentShelfTop()),
+    });
+    revealComments(true);
+    hideSelectionMenu();
+    return true;
+  };
+  commentShortcut.current = startComment;
   const measureAnchors = useCallback(() => {
     const view = editor?.view;
     const canvas = canvasRef.current;
@@ -642,7 +886,7 @@ function DocumentEditor({
   }, [editor]);
   useEffect(() => {
     measureAnchors();
-  }, [measureAnchors, comments, state.text, commentsVisible, showResolved]);
+  }, [measureAnchors, comments.list, state.text, commentsVisible, showResolved]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -660,159 +904,8 @@ function DocumentEditor({
       window.removeEventListener("scroll", frame, true);
     };
   }, [measureAnchors]);
-  const blocked = readOnly || !editor;
   return (
-    <section aria-labelledby="editor-title" className="document-editor">
-      <header className="editor-topbar">
-        <a className="editor-topbar-back" href="/library" aria-label="Back to library">
-          <Icon name="left" />
-        </a>
-        <div className="editor-topbar-brand">
-          <Logo withWordmark={false} aria-hidden="true" />
-          <span>artiflow</span>
-        </div>
-        <div className="editor-topbar-title">
-          <h1 id="editor-title">{initial.title}</h1>
-          <span className="editor-topbar-version">v{state.revisionNumber}</span>
-        </div>
-        <span role="status" aria-live="polite" className="editor-save-state" data-state={state.status}>
-          <span aria-hidden="true">•</span>
-          {labels[state.status]}
-        </span>
-        <nav aria-label="Document actions" className="editor-topbar-actions">
-          <SuggestionToggle
-            artifactId={initial.artifactId}
-            tabId={tabId}
-            open={suggestionsOpen}
-            onOpenChange={(next) => {
-              setSuggestionsOpen(next);
-              if (next) setHistoryOpen(false);
-            }}
-          />
-          <IconAction
-            icon="history"
-            label="Version history"
-            aria-expanded={historyOpen}
-            aria-controls="version-history"
-            onClick={() => {
-              setHistoryOpen(!historyOpen);
-              if (!historyOpen) setSuggestionsOpen(false);
-            }}
-          />
-          <IconAction
-            icon="chat"
-            label="Comments"
-            aria-expanded={commentsVisible}
-            aria-controls="document-comments"
-            onClick={() => {
-              const next = !commentsVisible;
-              setCommentsVisible(next);
-              writeCommentsVisible(commentStorage.current, next);
-              if (!next) setActiveThread(null);
-            }}
-          />
-        </nav>
-      </header>
-      <div className="editor-tabbar">
-        <DocumentTabs artifactId={initial.artifactId} tabs={tabs} activeTabId={tabId} />
-        <ExportMenu artifactId={initial.artifactId} tabId={tabId} />
-      </div>
-      <div role="toolbar" aria-label="Document formatting" className="editor-formatting">
-        {toolbarGroups.map((group) => (
-          <div role="group" aria-label={group.label} className="editor-formatting-group" key={group.label}>
-            {group.entries.map((entry) =>
-              entry.command === "blockType" ? (
-                <Tooltip key={entry.command} disableHoverableContent>
-                  <Menu
-                    label="Block type"
-                    trigger={
-                      <TooltipTrigger asChild>
-                        <button type="button" className="editor-block-type" aria-label="Block type" disabled={blocked}>
-                          <span>{active?.blockType ?? "Paragraph"}</span>
-                          <Icon name="chev" />
-                        </button>
-                      </TooltipTrigger>
-                    }
-                  >
-                    {blockTypes.map((block) => (
-                      <MenuItem
-                        key={block.label}
-                        icon={block.icon}
-                        checked={active?.blockType === block.label}
-                        disabled={blocked}
-                        onClick={() => {
-                          if (editor && !readOnly) block.run(editor.chain().focus(), "").run();
-                        }}
-                      >
-                        {block.label}
-                      </MenuItem>
-                    ))}
-                  </Menu>
-                  <TooltipContent>Block type</TooltipContent>
-                </Tooltip>
-              ) : (
-                <IconAction
-                  key={entry.command}
-                  icon={entry.icon}
-                  label={entry.label}
-                  disabled={blocked}
-                  aria-pressed={entry.active ? !!active?.[entry.command] : undefined}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => {
-                    if (!editor || readOnly) return;
-                    let url = "";
-                    if (entry.command === "setLink" || entry.command === "setImage") {
-                      const value = window.prompt(
-                        entry.command === "setLink" ? "Link URL (empty to remove)" : "Image URL",
-                        entry.command === "setLink" ? (editor.getAttributes("link").href ?? "https://") : "https://",
-                      );
-                      if (value === null) return;
-                      url = value;
-                      if (entry.command === "setImage" && !url.trim()) return;
-                    }
-                    if (entry.command === "setLink" && url === "") editor.chain().focus().unsetLink().run();
-                    else entry.run(editor.chain().focus(), url).run();
-                  }}
-                />
-              ),
-            )}
-          </div>
-        ))}
-        {active?.insertTable ? (
-          <div role="group" aria-label="Table actions" className="editor-formatting-group">
-            <IconAction
-              icon="plus"
-              label="Add row"
-              disabled={blocked}
-              onClick={() => editor?.chain().focus().addRowAfter().run()}
-            />
-            <IconAction
-              icon="plus"
-              label="Add column"
-              disabled={blocked}
-              onClick={() => editor?.chain().focus().addColumnAfter().run()}
-            />
-            <IconAction
-              icon="trash"
-              label="Delete row"
-              disabled={blocked}
-              onClick={() => editor?.chain().focus().deleteRow().run()}
-            />
-            <IconAction
-              icon="trash"
-              label="Delete column"
-              disabled={blocked}
-              onClick={() => editor?.chain().focus().deleteColumn().run()}
-            />
-            <IconAction
-              icon="trash"
-              label="Delete table"
-              disabled={blocked}
-              onClick={() => editor?.chain().focus().deleteTable().run()}
-            />
-          </div>
-        ) : null}
-      </div>
+    <>
       {notice !== null ? (
         <div role={notice.reason === "refused" ? "alert" : "status"} className="editor-notice">
           <p className={notice.reason === "refused" ? undefined : "text-fg-muted"}>{notice.message}</p>
@@ -885,6 +978,7 @@ function DocumentEditor({
           {editor ? (
             <BubbleMenu
               editor={editor}
+              pluginKey={SELECTION_MENU_KEY}
               shouldShow={({ from, to, view, state }) =>
                 selectionMenuVisible(
                   editor.isEditable && !readOnly && view.hasFocus() && !!state.doc.textBetween(from, to).trim(),
@@ -893,63 +987,48 @@ function DocumentEditor({
                   dismissed.current,
                 )
               }
-              options={{ placement: "top", offset: 10 }}
+              options={{
+                placement: "top",
+                offset: 10,
+                onShow: () => setMenuOpen(true),
+                onHide: () => setMenuOpen(false),
+              }}
             >
-              <div
-                role="toolbar"
-                aria-label="Selection actions"
-                className="selection-bubble"
-                onMouseDown={(event) => event.preventDefault()}
-              >
-                <IconAction
-                  icon="bold"
-                  label="Bold"
-                  aria-pressed={!!active?.toggleBold}
-                  onClick={() => editor.chain().focus().toggleBold().run()}
-                />
-                <IconAction
-                  icon="italic"
-                  label="Italic"
-                  aria-pressed={!!active?.toggleItalic}
-                  onClick={() => editor.chain().focus().toggleItalic().run()}
-                />
-                <IconAction
-                  icon="strike"
-                  label="Strikethrough"
-                  aria-pressed={!!active?.toggleStrike}
-                  onClick={() => editor.chain().focus().toggleStrike().run()}
-                />
-                <IconAction
-                  icon="code"
-                  label="Inline code"
-                  aria-pressed={!!active?.toggleCode}
-                  onClick={() => editor.chain().focus().toggleCode().run()}
-                />
-                {comments.canComment ? (
-                  <IconAction
-                    icon="chat"
-                    label="Comment"
-                    onClick={() => {
-                      const { from, to } = editor.state.selection;
-                      const position = editor.view.coordsAtPos(to);
-                      const startBlock = editor.state.doc.resolve(from).index(0);
-                      const endBlock = editor.state.doc.resolve(Math.max(from, to - 1)).index(0);
-                      const span = sourceBlockSpan(state.text, startBlock, endBlock);
-                      setCommentSelection((previous) => ({
-                        text: editor.state.doc.textBetween(from, to, "\n"),
-                        span,
-                        serial: (previous?.serial ?? 0) + 1,
-                        top: Math.max(0, position.top - commentShelfTop()),
-                      }));
-                      dismissed.current = true;
-                      editor.commands.setMeta("bubbleMenu", "hide");
-                    }}
-                  />
-                ) : null}
-              </div>
+              <SelectionMenu
+                editor={editor}
+                active={active}
+                canComment={comments.canComment}
+                onComment={startComment}
+              />
             </BubbleMenu>
           ) : null}
           <EditorContent editor={editor} />
+          <CommentMarginRail visible={commentsVisible} onVisibleChange={revealComments} className="editor-docs-rail">
+            {commentsVisible ? (
+              <div className="editor-comments-column">
+                <MarkdownComments
+                  artifactId={initial.artifactId}
+                  source={state.text}
+                  tabId={tabId}
+                  revisionId={state.revisionId}
+                  saved={
+                    collab !== null || (!state.dirty && state.status !== "restoring" && state.status !== "conflict")
+                  }
+                  selection={commentSelection}
+                  readOnly={readOnly}
+                  visible={commentsVisible}
+                  onVisibleChange={revealComments}
+                  showResolved={showResolved}
+                  blocks={commentBlocks}
+                  anchorTops={anchorTops}
+                  activeId={activeThread}
+                  onActivate={setActiveThread}
+                  onFocusAnchor={markAnchor}
+                  onSelectionConsumed={() => setCommentSelection(null)}
+                />
+              </div>
+            ) : null}
+          </CommentMarginRail>
         </div>
         {historyOpen ? (
           <aside
@@ -979,14 +1058,18 @@ function DocumentEditor({
                   <time dateTime={revision.createdAt} className="mt-1 block text-xs text-fg-muted">
                     {new Date(revision.createdAt).toLocaleString()}
                   </time>
-                  <IconAction
-                    icon="history"
-                    label={`Restore version ${revision.revisionNumber}`}
-                    disabled={busy || readOnly || state.code === "reload_required" || revision.id === state.revisionId}
-                    onClick={() => {
-                      void restore(revision);
-                    }}
-                  />
+                  {readOnly ? null : (
+                    <IconAction
+                      icon="history"
+                      label={`Restore version ${revision.revisionNumber}`}
+                      disabled={
+                        busy || readOnly || state.code === "reload_required" || revision.id === state.revisionId
+                      }
+                      onClick={() => {
+                        void restore(revision);
+                      }}
+                    />
+                  )}
                 </li>
               ))}
             </ol>
@@ -1000,31 +1083,7 @@ function DocumentEditor({
             onClose={() => setSuggestionsOpen(false)}
           />
         ) : null}
-        {commentsVisible ? (
-          <div className="editor-comments-column">
-            <MarkdownComments
-              artifactId={initial.artifactId}
-              source={state.text}
-              revisionId={state.revisionId}
-              saved={collab !== null || (!state.dirty && state.status !== "restoring" && state.status !== "conflict")}
-              selection={commentSelection}
-              readOnly={readOnly}
-              visible={commentsVisible}
-              onVisibleChange={(next) => {
-                setCommentsVisible(next);
-                if (!next) setActiveThread(null);
-              }}
-              showResolved={showResolved}
-              onShowResolvedChange={setShowResolved}
-              anchorTops={anchorTops}
-              activeId={activeThread}
-              onActivate={setActiveThread}
-              onData={setComments}
-              onFocusAnchor={markAnchor}
-            />
-          </div>
-        ) : null}
       </div>
-    </section>
+    </>
   );
 }

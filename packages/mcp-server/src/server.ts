@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { ARTIFACT_KINDS, acceptsTextOperations } from "@artiflow/domain/kinds";
+import { ARTIFACT_KINDS, acceptsTextOperations, rendersInlineMarkdown, rendersScene } from "@artiflow/domain/kinds";
+import { commentTabOf, commentsOnTab, storedCommentTab } from "@artiflow/domain/comment-tabs";
 import { applyLineOps, decodeMarkdownText, joinLines, toLines, type LineOp } from "@artiflow/domain/markdown";
 import {
   BLOCK_KINDS,
@@ -25,6 +26,7 @@ import {
   type McpCommentDocument,
   type McpCommentRow,
   type McpDocumentBlockRow,
+  type McpDocumentState,
   type McpExecutor,
   type McpRevisionInput,
   type McpSuggestionBlock,
@@ -65,6 +67,7 @@ import {
 import { commentAnchorSchema } from "@artiflow/contracts/comments";
 import { sceneArtboardIdentitiesOf } from "@artiflow/domain/scene-artboard";
 import { MCP_SERVER_INFO, type McpClaims } from "./claims.ts";
+import { HOWTO_INSTRUCTIONS, HOWTO_TOPICS } from "./howto-topics.ts";
 
 export { ARTIFACT_VIEWER_RESOURCE_URI } from "@artiflow/mcp-server/constants";
 import {
@@ -81,18 +84,21 @@ import {
   MAX_MCP_ASSET_BYTES,
   MAX_OUTLINE_INTENT_CHARS,
   MAX_OUTLINE_ITEMS,
-  MAX_SCENE_READ_BYTES,
-  MAX_SCENE_READ_NODES,
   digestOf,
   refusal as pkgRefusal,
   refusalOf as pkgRefusalOf,
   reply as pkgReply,
+  replyWith as pkgReplyWith,
+  type ToolReply,
+  type VersionState,
+  versionStateOf as pkgVersionStateOf,
   UUID_RE,
   VIEWER_RESOURCE_MIME,
   VIEWER_TOOL_META,
   WRITE_SCOPE,
 } from "@artiflow/mcp-server/constants";
-type ToolReply = { content: { type: "text"; text: string }[]; isError?: boolean };
+import { recoveryFor, type RecoveryRequest } from "./recovery.ts";
+type DraftVersionState = VersionState;
 type Access = { ok: true; userId: string } | { ok: false; reply: ToolReply };
 type DocumentRefusal = {
   ok: false;
@@ -111,6 +117,8 @@ class RollbackReply extends McpRollback<ToolReply> {}
 
 const refusal = pkgRefusal;
 const reply = pkgReply;
+const replyWith = pkgReplyWith;
+const versionStateOf = pkgVersionStateOf;
 const refusalOf = pkgRefusalOf;
 
 function decodeBase64(value: string): Uint8Array | undefined {
@@ -159,6 +167,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     getCurrentState,
     selectReadRevision,
     setRevisionCas,
+    documentVersion,
     commentDocument,
     findComment: backendFindComment,
     currentRevision,
@@ -173,8 +182,28 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     const url = options.viewerUrl?.(artifactId);
     return url === undefined ? {} : { url };
   };
+  const draftStateOf = (opened: {
+    seq: number;
+    publishedSeq?: number;
+    revisionId?: string | null;
+  }): DraftVersionState =>
+    pkgVersionStateOf({
+      content: "draft",
+      draftSeq: opened.seq,
+      publishedSeq: opened.publishedSeq ?? opened.seq,
+      revisionId: opened.revisionId ?? null,
+    });
+  const versionStateFor = async (
+    userId: string,
+    artifactId: string,
+    content: "draft" | "published",
+    tabId?: string,
+  ): Promise<DraftVersionState | undefined> => {
+    const version = await documentVersion(userId, artifactId, tabId);
+    return version.ok ? pkgVersionStateOf({ content, ...version.value }) : undefined;
+  };
   return (claims) => {
-    const server = new McpServer(MCP_SERVER_INFO);
+    const server = new McpServer(MCP_SERVER_INFO, { instructions: HOWTO_INSTRUCTIONS });
     server.registerResource(
       "artifact-viewer",
       ARTIFACT_VIEWER_RESOURCE_URI,
@@ -210,10 +239,32 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     };
 
     server.registerTool(
+      "howto",
+      {
+        title: "Read the Artiflow rules",
+        annotations: { readOnlyHint: true },
+        description: `List the Artiflow rule topics, or answer one topic's rules: pass topic for the topic a tool's description names. Without topic it returns { topics: [{ id, summary }] }; with a known topic { id, body }; an unknown topic refuses with unknown_topic and the valid ids. Requires ${readScope}.`,
+        inputSchema: { topic: z.string().min(1).max(64).optional() },
+      },
+      async ({ topic }) => {
+        const access = allow(readScope);
+        if (!access.ok) return access.reply;
+        if (topic === undefined)
+          return reply({ topics: HOWTO_TOPICS.map((entry) => ({ id: entry.id, summary: entry.summary })) });
+        const found = HOWTO_TOPICS.find((entry) => entry.id === topic);
+        if (!found)
+          return refusal("unknown_topic", "unknown_topic: " + topic, {
+            topics: HOWTO_TOPICS.map((entry) => entry.id),
+          });
+        return reply({ id: found.id, body: found.body });
+      },
+    );
+
+    server.registerTool(
       "artifact_start_upload",
       {
         title: "Start an artifact upload",
-        description: `Open a bounded staging upload for the authenticated owner. Declares the final decoded size and its sha256; the whole-artifact digest is verified at commit. Re-sending the same uploadId with the same declaration is idempotent. The artifact kind is chosen at artifact_commit: pass kind "markdown" there to create a markdown document (default "html").`,
+        description: `Open a bounded staging upload for the authenticated owner: uploadId, the final decoded size and its sha256. Re-sending the same uploadId with the same declaration is idempotent. Returns the open upload. Requires ${scope}. Continue with artifact_put_chunk. Rules: howto topic "artifacts".`,
         inputSchema: {
           declaredSizeBytes: z.number().int().min(1).max(MAX_ARTIFACT_BYTES),
           declaredSha256: z.string().regex(HEX_SHA256),
@@ -246,7 +297,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_put_chunk",
       {
         title: "Stage one artifact chunk",
-        description: `Stage one base64-encoded chunk (at most ${MAX_CHUNK_BYTES} decoded bytes, indices 0..${MAX_CHUNK_INDEX}). The server decodes the bytes and computes their sha256 itself; a byte-identical retry is idempotent and different bytes for an already staged index are a conflict.`,
+        description: `Stage one base64-encoded chunk of an open upload at index 0..${MAX_CHUNK_INDEX}, at most ${MAX_CHUNK_BYTES} decoded bytes each. The server decodes the bytes and computes their sha256 itself. Returns the staged index. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           uploadId: z.string().min(1).max(100),
           chunkIndex: z.number().int().min(0).max(MAX_CHUNK_INDEX),
@@ -282,7 +333,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_commit",
       {
         title: "Commit a staged upload",
-        description: `Verify every staged chunk, recompute the whole-artifact sha256 and commit the upload as a new artifact or, with expectedRevisionId, as a compare-and-set revision. artifactId is optional and must be a canonical lowercase uuid when supplied. A digest mismatch stores no artifact row; staging keys may remain until a later cleanup unit. kind selects the artifact type and commits the choice: "html" (default) is a Page, a self-contained HTML page such as a report, dashboard, demo or tool the person uses directly in its viewer; "canvas" is a Design, a JSON scene of frames and nodes the person compares and refines in its own canvas space, so give it a title and a scene scene_apply can address; "markdown" is a document readable and line-edited over MCP, and its bytes must be valid UTF-8 text. The reply carries url, the link that opens the committed artifact's viewer, so a client without an inline preview can still open what it just created. artifact_commit ONLY finalizes a staged chunk stream; when the content already exists in your context as text, prefer the one-call artifact_write.`,
+        description: `Verify every staged chunk and commit the upload as a new artifact or, with expectedRevisionId, a compare-and-set revision. kind selects the output and commits the choice: "html" (default) is a Page, a self-contained HTML page the person uses in its viewer; "canvas" is a Design, a JSON scene of frames the person refines in its own canvas space; "markdown" is a document edited over MCP. Returns artifactId, revisionId and url, the link that opens the artifact's viewer. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           uploadId: z.string().min(1).max(100),
           artifactId: z.string().min(1).max(100).optional(),
@@ -359,6 +410,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             committed.kind,
             committed.reason,
             "currentRevisionId" in committed ? { currentRevisionId: committed.currentRevisionId } : {},
+            recoveryFor("artifact_commit", { error: committed.kind }, { artifactId: input.artifactId ?? "" }),
           );
         const value = {
           artifactId: committed.value.artifactId,
@@ -369,11 +421,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           sha256: observed,
           ...viewerLink(committed.value.artifactId),
         };
-        return {
-          content: [{ type: "text", text: JSON.stringify(value) }],
-          structuredContent: value,
-          _meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } },
-        };
+        return reply({ ...value }, { meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } } });
       },
     );
 
@@ -381,7 +429,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_write",
       {
         title: "Write a whole text artifact in one call",
-        description: `Create a new artifact (or, with artifactId plus expectedRevisionId, a compare-and-set revision) from content you already hold as text: pass the full UTF-8 document. kind commits the output the person asked for: "html" (default) is a Page, a self-contained HTML page such as a report, dashboard, demo or tool the person uses directly in its viewer; "canvas" is a Design, a JSON scene of frames and nodes the person compares and refines in its own canvas space, so give it a title and a scene scene_apply can address; "markdown" is a document readable with artifact_get_markdown and editable with artifact_edit_lines. Say plainly which one you are opening, and if the request does not decide it, choose the one that fits and name the other. The reply carries url, the link that opens the created artifact's viewer, so a client without an inline preview can still open what it just created. One call, no staging: the server computes the sha256 itself. Content over ${Math.floor(MAX_CHUNK_BYTES / 1024)} KiB decoded, or any binary artifact, goes through artifact_start_upload / artifact_put_chunk / artifact_commit instead (requires disk access).`,
+        description: `Create an artifact from text you already hold, or with artifactId plus expectedRevisionId commit a compare-and-set revision. kind commits the output the person asked for: "html" (default) is a Page the person uses in its viewer, "canvas" is a Design of frames the person refines in its own canvas space, "markdown" is a document edited over MCP. One call, no staging: the server computes the sha256 itself. Returns artifactId, revisionId and url, the viewer link. Content over ${Math.floor(MAX_CHUNK_BYTES / 1024)} KiB decoded or any binary artifact goes through the upload tools. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           text: z.string().min(1),
           kind: z.enum(ARTIFACT_KINDS).optional(),
@@ -431,6 +479,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             written.kind,
             written.reason,
             "currentRevisionId" in written ? { currentRevisionId: written.currentRevisionId } : {},
+            recoveryFor("artifact_write", { error: written.kind }, { artifactId: input.artifactId ?? "" }),
           );
         const value = {
           artifactId: written.value.artifactId,
@@ -441,11 +490,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           sha256: digestOf(bytes),
           ...viewerLink(written.value.artifactId),
         };
-        return {
-          content: [{ type: "text", text: JSON.stringify(value) }],
-          structuredContent: value,
-          _meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } },
-        };
+        return reply(value, { meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } } });
       },
     );
 
@@ -454,7 +499,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read one artifact revision",
         annotations: { readOnlyHint: true },
-        description: `Return one owned artifact revision as base64: the current revision when revisionId is omitted, or exactly that pinned revision. Requires ${readScope}; bytes are re-read from storage, capped and re-hashed against the revision digest, so tampered or missing bytes are typed errors rather than content. kind reports the artifact type ("html" or "markdown") so a viewer can route the bytes without guessing. metadataOnly returns the revision row's metadata instead: no bytes, no storage read and no integrity claim about them.`,
+        description: `Return one artifact revision as base64: the current revision when revisionId is omitted, or exactly that pinned revision, with kind so a viewer can route the bytes. metadataOnly answers the revision row's metadata instead of bytes. Requires ${readScope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           artifactId: z.string().min(1).max(100),
           revisionId: z.string().min(1).max(100).optional(),
@@ -469,6 +514,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (row.deletedAt) return refusal("gone", "artifact_deleted", { artifactId: input.artifactId });
         if (!row.id || !row.sha256 || !row.storageKey || row.revisionNumber === null || row.sizeBytes === null)
           return refusal("not_found", "revision_not_found", { artifactId: input.artifactId });
+        const drafted = input.revisionId === undefined && (rendersScene(row.kind) || acceptsTextOperations(row.kind));
         if (input.metadataOnly) {
           const metadata: ArtifactMetadata = artifactMetadataSchema.parse({
             artifactId: input.artifactId,
@@ -479,18 +525,25 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             sizeBytes: row.sizeBytes,
             title: row.title,
           });
-          return { content: [{ type: "text", text: JSON.stringify(metadata) }], structuredContent: metadata };
+          const version = drafted ? await versionStateFor(access.userId, input.artifactId, "published") : undefined;
+          return replyWith(metadata as unknown as Record<string, unknown>, {
+            external: ["title"],
+            ...(version === undefined ? {} : { version }),
+          });
         }
         const read = await getRevisionBytes({ storageKey: row.storageKey as string, maxBytes: MAX_ARTIFACT_BYTES });
         if (!read.ok) return refusalOf(read);
-        return reply({
+        const envelope = {
           artifactId: input.artifactId,
           revisionId: row.id,
           kind: row.kind,
           sha256: row.sha256,
           sizeBytes: read.value.sizeBytes,
           contentBase64: Buffer.from(read.value.bytes).toString("base64"),
-        });
+        };
+        if (!drafted) return { content: [{ type: "text", text: JSON.stringify(envelope) }] };
+        const version = await versionStateFor(access.userId, input.artifactId, "published");
+        return replyWith(envelope, { external: ["contentBase64"], ...(version === undefined ? {} : { version }) });
       },
     );
 
@@ -499,7 +552,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Resume an artifact from its link",
         annotations: { readOnlyHint: true },
-        description: `Turn a link a person pasted into this conversation back into a usable reference: the artifact, the revision it pins, and the artboard and page it names, with their names. Link may be the absolute viewer URL or the /artifact/<id> path with its frame, page, view, width and revision query. A link whose artboard, page or revision no longer exists answers with missing set and opens nothing instead. Requires ${readScope}. Continue with artifact_get for the bytes, scene_outline or scene_read for the Design body, using the artifactId and revisionId returned here.`,
+        description: `Turn a viewer link a person pasted back into a usable reference: the artifact, the revision it pins, and the artboard and page it names. link takes the absolute viewer URL or the /artifact/<id> path with its query. Returns artifactId, revisionId, frame, page and missing. Requires ${readScope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           link: z.string().min(1).max(ARTIFACT_LINK_MAX_LENGTH),
         },
@@ -513,9 +566,11 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         );
         if (!outcome.ok) {
           const { error, message, ...extra } = outcome.refusal;
-          return refusal(error, message, extra);
+          return refusal(error, message, extra, recoveryFor("artifact_resolve_link", { error }, { artifactId: "" }));
         }
-        return reply(outcome.value);
+        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+          external: ["title", "target.frame.name", "target.page.name"],
+        });
       },
     );
 
@@ -523,7 +578,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_update_metadata",
       {
         title: "Rename an artifact",
-        description: `Change one owned artifact's title in a single operation: no upload, no chunks, no new revision — the current revision, its bytes and its sha256 stay exactly as they are. Requires ${scope}. Pass expectedRevisionId to refuse when a concurrent commit moved the pointer; omit it to rename regardless. The reply carries the persisted title plus the untouched revision pointer and count, so a caller can verify that no revision was created.`,
+        description: `Change one artifact's title without creating a revision: the current revision, its bytes and its sha256 stay exactly as they are. expectedRevisionId refuses when a concurrent commit moved the pointer; omit it to rename regardless. Returns the title, the revision pointer and the revision count. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           artifactId: z.string().min(1).max(100),
           title: z.string().min(1).max(200),
@@ -549,7 +604,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             result.reason,
             result.currentRevisionId ? { currentRevisionId: result.currentRevisionId } : {},
           );
-        return reply(result.value);
+        return replyWith(result.value as unknown as Record<string, unknown>, { external: ["title"] });
       },
     );
 
@@ -583,7 +638,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read a markdown document as numbered lines",
         annotations: { readOnlyHint: true },
-        description: `Return one owned markdown artifact as 1-indexed lines: the full document, or the window [from,to] with the edges clamped to the document. Requires ${readScope}; non-markdown artifacts and non-UTF-8 bytes are typed refusals, never decoded content.`,
+        description: `Return one markdown artifact as 1-indexed lines: the full document, or the window [from,to] with the edges clamped to the document. Returns the lines. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: z.string().min(1).max(100),
           from: z.number().int().min(1).optional(),
@@ -599,14 +654,18 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const from = Math.max(1, input.from ?? 1);
         const to = Math.min(lines.length, input.to ?? lines.length);
         if (from > to) return refusal("validation", "empty_line_window", { lineCount: lines.length, from, to });
-        return reply({
-          artifactId: input.artifactId,
-          revisionId: loaded.revisionId,
-          lineCount: lines.length,
-          from,
-          to,
-          lines: lines.slice(from - 1, to),
-        });
+        const version = await versionStateFor(access.userId, input.artifactId, "published");
+        return replyWith(
+          {
+            artifactId: input.artifactId,
+            revisionId: loaded.revisionId,
+            lineCount: lines.length,
+            from,
+            to,
+            lines: lines.slice(from - 1, to),
+          },
+          { external: ["lines[]"], ...(version === undefined ? {} : { version }) },
+        );
       },
     );
 
@@ -631,7 +690,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_edit_lines",
       {
         title: "Edit a markdown document with line patch operations",
-        description: `Apply bounded line operations (replace/insert/delete, 1-indexed, ranges inclusive) to one owned markdown artifact and commit the result as a new revision. Each op may carry expect: the exact current lines that must match, or the whole call refuses with the live window. expectedRevisionId is required; a stale pointer is a concurrent_edit refusal carrying the current revision id.`,
+        description: `Apply bounded line operations (replace/insert/delete, 1-indexed, ranges inclusive) to one markdown artifact and commit the result as a new revision. expectedRevisionId is required. Returns the new revisionId, revisionNumber and lineCount. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: z.string().min(1).max(100),
           expectedRevisionId: z.string().min(1).max(100),
@@ -700,8 +759,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
 
+    const provenanceSchema = z.object({ external: z.array(z.string()) });
     const documentIdSchema = z.string().min(1).max(100);
-    const tabNote = ` Every document tool takes an optional tabId and addresses the main tab when it is omitted; document_tabs lists the tabs one document holds, and a tabId it does not hold refuses with unknown_tab.`;
     const tabIdSchema = z
       .string()
       .regex(/^[a-z0-9][a-z0-9_-]{0,31}$/)
@@ -709,7 +768,11 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       .describe(
         "Optional tab of the document, defaulting to the main tab. Any tab other than main accepts a tab id from document_tabs; an id the document does not hold refuses with unknown_tab.",
       );
-    const documentFailure = (failure: DocumentRefusal, artifactId?: string): ToolReply => {
+    const documentFailure = (
+      failure: DocumentRefusal,
+      artifactId?: string,
+      context?: { tool: string; request: RecoveryRequest },
+    ): ToolReply => {
       const detail: Record<string, unknown> = artifactId === undefined ? {} : { artifactId };
       if (failure.artifactKind !== undefined) detail.kind = failure.artifactKind;
       if (failure.currentSeq !== undefined) detail.currentSeq = failure.currentSeq;
@@ -719,13 +782,37 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       if (failure.currentRev !== undefined) detail.currentRev = failure.currentRev;
       if (failure.nearest !== undefined) detail.nearest = failure.nearest;
       const error = failure.kind === "operation_rejected" ? "invalid_operation" : failure.kind;
-      return refusal(error, failure.reason, detail);
+      return refusal(
+        error,
+        failure.reason,
+        detail,
+        context === undefined
+          ? undefined
+          : recoveryFor(context.tool, { error, message: failure.reason, ...detail }, context.request),
+      );
+    };
+    const searchTextOf = (ops: readonly unknown[], opIndex: number | undefined): string | undefined => {
+      const op = ops[opIndex ?? 0];
+      if (typeof op !== "object" || op === null) return undefined;
+      const record = op as Record<string, unknown>;
+      for (const key of ["markdown", "text", "find"])
+        if (typeof record[key] === "string" && (record[key] as string).length > 0)
+          return (record[key] as string).slice(0, 200);
+      return undefined;
+    };
+    const editedFrameId = (ops: readonly unknown[]): string | undefined => {
+      for (const op of ops)
+        if (typeof op === "object" && op !== null) {
+          const record = op as Record<string, unknown>;
+          if (record.op === "edit_artboard" && typeof record.frameId === "string") return record.frameId;
+        }
+      return undefined;
     };
     const openDocument = async (
       userId: string,
       artifactId: string,
       tabId?: string,
-    ): Promise<{ kind: string; seq: number; text: string } | ToolReply> => {
+    ): Promise<McpDocumentState | ToolReply> => {
       const opened = await backend.documentOpen(userId, artifactId, tabId);
       return opened.ok ? opened.value : documentFailure(opened, artifactId);
     };
@@ -906,7 +993,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_create",
       {
         title: "Create a markdown document",
-        description: `Create a markdown document inside the product in one call: no upload, no chunking, no file on disk. kind defaults to "markdown" and must name a kind whose agent write mode is text operations, so a kind edited as a whole document refuses with wrong_kind and belongs on artifact_write. When text is omitted the document starts as "# <title>" so the published title keeps matching the request. outline is the alternative to text for a document that is born as a skeleton: up to ${MAX_OUTLINE_ITEMS} sections of 1-${MAX_OUTLINE_INTENT_CHARS} characters, one line each, written as a "# <title>" heading plus one "${PENDING_MARKER} <intent>" block per section, separated by blank lines. Those blocks are indexed with kind pending and meta intent, so document_outline and document_read report their intent and a replace_block on that id turns the skeleton into content, answering a pending_ended notice. text and outline are exclusive. Returns the artifact identity shape artifact_write returns plus seq, the sequence document_apply accepts as baseSeq, pending: the created skeleton blocks with their stable id and intent, and notices, always empty for a creation.`,
+        description: `Create a markdown document inside the product in one call: no upload, no chunking, no file on disk. text or outline builds the first content. Returns the artifact identity, seq as the baseSeq document_apply takes, the pending skeleton blocks and the notices. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           title: z.string().min(1).max(200),
           kind: z.enum(ARTIFACT_KINDS).optional(),
@@ -985,7 +1072,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             .sort((left, right) => left.ordinal - right.ordinal)
             .map((row) => ({ id: row.blockId, intent: row.intent ?? "" }));
         }
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return replyWith(value, { external: ["title"] });
       },
     );
     server.registerTool(
@@ -993,7 +1080,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Outline a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Return the block index of one owned markdown document's current draft: one entry per heading, paragraph, list item, code fence, table or pending skeleton with its stable id, kind, line, endLine, hash and rev, plus level for headings and intent for a pending block. Never the text, so a large document costs one line per block. Requires ${readScope}. The ids are what document_read and document_query accept, and they survive an edit to another block; document_diff answers its own computed ids for each sequence. seq is the draft sequence document_apply accepts as baseSeq. A draft that has no block index yet gets one on this call; an index that disagrees with the text refuses with block_index_out_of_sync and both counts instead of answering ids nobody can resolve.${tabNote}`,
+        description: `Return the block index of one markdown document's current draft: one entry per block with its stable id, kind, line, endLine, hash and rev, never the text, plus seq as the baseSeq document_apply takes. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema },
       },
       async ({ artifactId, tabId }) => {
@@ -1003,15 +1090,19 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if ("content" in opened) return opened;
         const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
         if ("content" in aligned) return aligned;
-        return reply({
-          artifactId,
-          tabId: tabId ?? "main",
-          kind: opened.kind,
-          seq: opened.seq,
-          lineCount: toLines(opened.text).length,
-          blockCount: aligned.pairs.length,
-          blocks: aligned.pairs.map(indexedEntry),
-        });
+        return replyWith(
+          {
+            artifactId,
+            tabId: tabId ?? "main",
+            kind: opened.kind,
+            seq: opened.seq,
+            versionState: draftStateOf(opened),
+            lineCount: toLines(opened.text).length,
+            blockCount: aligned.pairs.length,
+            blocks: aligned.pairs.map(indexedEntry),
+          },
+          { external: ["blocks[].intent"] },
+        );
       },
     );
     server.registerTool(
@@ -1019,7 +1110,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read a window of a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Read a bounded window of one owned markdown document. With no arguments it answers the outline projection (one entry per block, never the text), which carries intent for a pending skeleton block. blockIds reads at most ${MAX_DOCUMENT_READ_BLOCKS} complete blocks by stable id; from/to reads at most ${MAX_DOCUMENT_READ_LINES} numbered lines, clamped to the document. Both are capped at ${MAX_DOCUMENT_READ_BYTES} bytes, and neither may be combined with the other. Requires ${readScope}; ids come from document_outline or document_query and an id the draft no longer holds answers unknown_block with the nearest live blocks. includeSuggestions folds every open suggestion into the text of the blocks it targets, as an ins mark around the proposed text and a del mark around the current one, both carrying the suggestionId in their s attribute; it applies to blockIds reads only and leaves every other projection untouched, so the plain read is byte-identical to the draft.${tabNote}`,
+        description: `Read a bounded window of one markdown document: no arguments answers the outline projection, blockIds reads complete blocks by stable id and from/to numbered lines. Returns blocks or lines with their ids, hashes and revision guards. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1054,29 +1145,37 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
               maxBytes: MAX_DOCUMENT_READ_BYTES,
               observedBytes,
             });
-          return reply({
-            artifactId,
-            tabId: tabId ?? "main",
-            kind: opened.kind,
-            seq: opened.seq,
-            lineCount: lines.length,
-            from: start,
-            to: end,
-            lines: window,
-          });
+          return replyWith(
+            {
+              artifactId,
+              tabId: tabId ?? "main",
+              kind: opened.kind,
+              seq: opened.seq,
+              versionState: draftStateOf(opened),
+              lineCount: lines.length,
+              from: start,
+              to: end,
+              lines: window,
+            },
+            { external: ["lines[]"] },
+          );
         }
         const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
         if ("content" in aligned) return aligned;
         if (blockIds === undefined)
-          return reply({
-            artifactId,
-            tabId: tabId ?? "main",
-            kind: opened.kind,
-            seq: opened.seq,
-            lineCount: toLines(opened.text).length,
-            blockCount: aligned.pairs.length,
-            blocks: aligned.pairs.map(projectionEntry),
-          });
+          return replyWith(
+            {
+              artifactId,
+              tabId: tabId ?? "main",
+              kind: opened.kind,
+              seq: opened.seq,
+              versionState: draftStateOf(opened),
+              lineCount: toLines(opened.text).length,
+              blockCount: aligned.pairs.length,
+              blocks: aligned.pairs.map(projectionEntry),
+            },
+            { external: ["blocks[].intent"] },
+          );
         let proposals: Map<string, McpSuggestionBlock[]> = new Map();
         if (blockIds !== undefined && includeSuggestions === true) {
           const loaded = await openProposals(access.userId, artifactId, tabId);
@@ -1109,7 +1208,17 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             maxBytes: MAX_DOCUMENT_READ_BYTES,
             observedBytes,
           });
-        return reply({ artifactId, kind: opened.kind, seq: opened.seq, blocks: window, sizeBytes: observedBytes });
+        return replyWith(
+          {
+            artifactId,
+            kind: opened.kind,
+            seq: opened.seq,
+            versionState: draftStateOf(opened),
+            blocks: window,
+            sizeBytes: observedBytes,
+          },
+          { external: ["blocks[].text"] },
+        );
       },
     );
     server.registerTool(
@@ -1117,7 +1226,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Find blocks in a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Find blocks in one owned markdown document by case-insensitive text substring, by kind, or both, answering stable ids and line numbers only. Requires ${readScope}. At most ${MAX_DOCUMENT_QUERY_RESULTS} matches are returned and truncated reports the rest; every id is accepted by document_read.${tabNote}`,
+        description: `Find blocks in one markdown document by case-insensitive text substring, by kind, or both. Returns stable ids and line numbers only, with truncated when more matches exist. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1141,14 +1250,18 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           .filter(({ block }) => needle === undefined || block.content.toLowerCase().includes(needle))
           .map(stableEntry);
         const bounded = matches.slice(0, limit ?? MAX_DOCUMENT_QUERY_RESULTS);
-        return reply({
-          artifactId,
-          tabId: tabId ?? "main",
-          seq: opened.seq,
-          matchCount: matches.length,
-          truncated: matches.length > bounded.length,
-          matches: bounded,
-        });
+        return replyWith(
+          {
+            artifactId,
+            tabId: tabId ?? "main",
+            seq: opened.seq,
+            versionState: draftStateOf(opened),
+            matchCount: matches.length,
+            truncated: matches.length > bounded.length,
+            matches: bounded,
+          },
+          { external: ["matches[].intent"] },
+        );
       },
     );
     server.registerTool(
@@ -1156,7 +1269,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Diff two sequences of a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Compare one owned markdown document at two sequences and report, per block, whether it was added, removed, changed or moved — ids, lines and the previous id of a changed block only, never the text. Requires ${readScope}. fromSeq is the sequence you last read; toSeq defaults to the current draft sequence, so an edit made by another author shows up without reading the document. A sequence that is ahead of the draft refuses with the current sequence.${tabNote}`,
+        description: `Compare one markdown document at two sequences and report, per block, whether it was added, removed, changed or moved. Returns ids, lines and the previous id of a changed block, never the text. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1183,11 +1296,17 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if ("content" in after) return after;
         const changes = diffBlocks(before.blocks, after.blocks);
         const bounded = changes.slice(0, MAX_DOCUMENT_DIFF_ENTRIES);
-        return reply({
+        return replyWith({
           artifactId,
           tabId: tabId ?? "main",
           fromSeq,
           toSeq: target,
+          versionState: versionStateOf({
+            content: "draft",
+            draftSeq: opened.seq,
+            publishedSeq: opened.publishedSeq ?? opened.seq,
+            revisionId: opened.revisionId ?? null,
+          }),
           changeCount: changes.length,
           truncated: changes.length > bounded.length,
           changes: bounded,
@@ -1198,7 +1317,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_apply",
       {
         title: "Apply operations to a markdown document",
-        description: `Apply a batch of typed operations to one owned markdown document in one atomic call, instead of resending the document. Requires ${scope}. baseSeq is the sequence you read; a stale one refuses with concurrent_edit and the current sequence, and nothing is written, except for a fully guarded batch: when every operation is a block operation carrying ifHash, the guards alone decide and the batch applies on the current text even though baseSeq advanced, so two agents editing different blocks of one document never collide. idempotencyKey names the operation: the same key with the same batch replays the stored outcome without applying it twice, and reusing it with a different batch refuses with request_payload_mismatch and writes nothing. Operations: replace_text (find/replace, optional all and expectedOccurrences), insert_text (at an optional 1-indexed line/column), delete_range (start/end, end exclusive), append_blocks (with an optional blockId to insert after that block) and replace_document. Four more address one block by the stable id document_read, document_outline and document_query report and never by line: replace_block (blockId, markdown, optional ifHash and ifRev) keeps the block id and replaces its whole text, insert_blocks (exactly one of beforeBlockId or afterBlockId, markdown) inserts new blocks beside it, delete_block (blockId, optional ifHash and ifRev) removes it, and move_block (blockId plus exactly one of beforeBlockId or afterBlockId, optional ifHash and ifRev) moves it and keeps its id. ifHash and ifRev guard one block: a guard that no longer matches the live block refuses the whole batch with stale_block, the opIndex, blockId, currentHash and currentRev and writes nothing. A blockId that is not one live block refuses with unknown_block, the opIndex and up to three nearest live blocks with their line, hash and rev. Block ids name blocks that exist before the batch, resolved against it in order: an id minted by an earlier operation of the same batch is not addressable, and replace_document discards the block ids of the text it replaces. Inserted blocks are written as given; markdown of the inserted text is trimmed of surrounding blank lines and ends with a newline. A batch is all-or-nothing: a failing operation refuses with invalid_operation, its opIndex, the named reason and the unchanged document. The reply carries the new sequence and how many operations this call applied, plus blocks: one entry per block whose hash this batch changed or minted, with its id, line, endLine, hash and rev, and deletedBlocks: the ids this batch retired. A batch that changes no block answers two empty arrays. notices carries pending_ended with the ids of the skeleton blocks this batch replaced or deleted, and stays empty when the batch touched no pending block. The accepted batch also snapshots the document when 100 operations or ten minutes are due. The reply separates the two steps: seq is the sequence this batch was stored at, publishedSeq is the last published one, and publish is "published" when this call froze a snapshot, "pending" while one is not due yet, and "failed" when the draft was stored but the snapshot could not be written, with publishFailure naming the cause; revisionId names the revision the viewer shows.${tabNote}`,
+        description: `Apply a batch of typed operations to one markdown document in one atomic call instead of resending it: replace_text, insert_text, delete_range, append_blocks, replace_document and the four block operations replace_block, insert_blocks, delete_block and move_block, guarded by ifHash and ifRev. baseSeq is the sequence you read and idempotencyKey names the operation. Returns the new seq, the changed and deleted blocks, the notices and the publish state. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1244,7 +1363,18 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           ops: input.ops as DocumentOperation[],
           tabId: input.tabId,
         });
-        if (!applied.ok) return documentFailure(applied, input.artifactId);
+        if (!applied.ok)
+          return documentFailure(applied, input.artifactId, {
+            tool: "document_apply",
+            request: {
+              artifactId: input.artifactId,
+              ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+              ...(applied.blockId === undefined ? {} : { blockId: applied.blockId }),
+              ...(searchTextOf(input.ops, applied.opIndex) === undefined
+                ? {}
+                : { searchText: searchTextOf(input.ops, applied.opIndex) }),
+            },
+          });
         const value = {
           artifactId: input.artifactId,
           tabId: input.tabId ?? "main",
@@ -1261,14 +1391,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           deletedBlocks: applied.value.deletedBlocks,
           notices: applied.value.notices,
         };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply(value);
       },
     );
     server.registerTool(
       "document_suggest",
       {
         title: "Propose operations on a markdown document",
-        description: `Store a proposal against one owned markdown document without touching its text or its sequence. Requires ${scope}. ops is ordered and takes the four block operations document_apply accepts, each with its ifHash: replace_block (blockId, markdown), insert_blocks (beforeBlockId or afterBlockId, markdown) where ifHash guards the anchor block, delete_block (blockId) and move_block (blockId plus beforeBlockId or afterBlockId). Every op must carry a non-empty ifHash; an op that is not a block operation refuses with invalid_operation and suggestion_op_is_not_a_block_operation, a missing guard refuses with suggestion_op_needs_if_hash, and a guard that no longer matches the live block refuses with stale_block and writes nothing. The reply carries suggestionId, status open, asOf, the digest of the guarded blocks this proposal was drafted against, and members, the block ids it was drafted on. document_read with includeSuggestions projects the proposal as an ins and a del mark carrying that suggestionId, and the draft keeps its own text until document_decide accepts it.${tabNote}`,
+        description: `Store a proposal against one markdown document without touching its text or its sequence: ops takes the four block operations document_apply accepts, each with its ifHash. Returns suggestionId, status open, asOf and members. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1303,7 +1433,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           members: suggested.value.members,
           asOf: suggested.value.asOf,
         };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply(value);
       },
     );
     server.registerTool(
@@ -1311,7 +1441,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "List suggestions on a markdown document",
         annotations: { readOnlyHint: true },
-        description: `List the proposals stored against one owned markdown document, oldest first, without touching its text. Requires ${readScope}. status filters to open, accepted, rejected or withdrawn and is omitted for every suggestion. Each entry carries its id, status, author, createdAt and the asOf digest document_suggest reported, plus blocks: the guarded block operations it proposes, in the order it proposed them, so a client can render them exactly as document_read does with includeSuggestions.${tabNote}`,
+        description: `List the proposals stored against one markdown document, oldest first, without touching its text. status filters to open, accepted, rejected or withdrawn. Returns each suggestion with its id, status, author, createdAt, asOf and guarded blocks. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema, status: suggestionStatus.optional() },
         outputSchema: {
           artifactId: z.string(),
@@ -1326,6 +1456,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
               blocks: z.array(z.object({ blockId: z.string(), op: z.record(z.string(), z.unknown()) })),
             }),
           ),
+          provenance: provenanceSchema.optional(),
         },
       },
       async ({ artifactId, tabId, status }) => {
@@ -1345,14 +1476,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             blocks: entry.blocks.map((block) => ({ blockId: block.blockId, op: block.op })),
           })),
         };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return replyWith(value, { external: ["suggestions[].blocks[].op.markdown"] });
       },
     );
     server.registerTool(
       "document_decide",
       {
         title: "Decide a suggestion on a markdown document",
-        description: `Accept, reject or withdraw one stored suggestion. Requires ${scope}. Reject and withdraw only change its status and never touch the draft. Accept applies the proposed operations through the same guarded batch document_apply uses: because every op carries its ifHash, a block that changed since the proposal refuses with stale_block, its blockId, currentHash and currentRev, and leaves both the draft and the suggestion untouched and open. A suggestion that is no longer open refuses with suggestion_is_not_open; asOf, when sent, must equal the digest document_suggest reported or the call refuses with stale_suggestion. An accepted suggestion answers status accepted and applied with the sequence, the changed blocks, the deleted block ids and the notices, so a block that ended a pending skeleton still reports pending_ended.${tabNote}`,
+        description: `Accept, reject or withdraw one stored suggestion. Accept applies its operations through the same guarded batch document_apply uses. Returns the decided status and, for an accept, the applied sequence, blocks, deletedBlocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           suggestionId: z.string().min(1).max(100),
           tabId: tabIdSchema,
@@ -1400,14 +1531,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           status: decided.value.status,
           applied: decided.value.applied,
         };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply(value);
       },
     );
     server.registerTool(
       "document_publish",
       {
         title: "Publish a markdown document",
-        description: `Snapshot one owned markdown document's current draft and move the published pointer to it in one transaction, so the viewer and the public link serve the edits made with document_apply right away. Requires ${scope}. Publishing always freezes, whatever the operation count and however little time passed since the last snapshot. A draft with no pending operations refuses with nothing_to_publish and the reason no_pending_operations, because publishing nothing is not a publish. The reply carries the published revision id and the sequence it covers, seqFrom through seqTo. Each tab publishes on its own, so document_publish freezes the tab it names and leaves the others where they were.${tabNote}`,
+        description: `Snapshot one markdown document's current draft and move the published pointer to it in one transaction, so the viewer and the public link serve the edits made with document_apply right away. Returns the published revisionId and the sequence it covers, seqFrom through seqTo. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema },
         outputSchema: {
           artifactId: z.string(),
@@ -1423,8 +1554,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const published = await backend.documentPublish(access.userId, artifactId, tabId);
         if (!published.ok) return documentFailure(published, artifactId);
-        const value = { ...published.value, tabId: tabId ?? "main" };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply({ ...published.value, tabId: tabId ?? "main" });
       },
     );
     server.registerTool(
@@ -1432,7 +1562,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Export a markdown document as a file",
         annotations: { readOnlyHint: true },
-        description: `Hand back one owned markdown document's current draft as a file in the format you name: markdown, text, html, docx or pdf. Requires ${readScope}. The reply carries the file name, the format's mime type, the byte count, the sha256 of the exact bytes and those bytes base64 encoded, so a host writes the file without a second read. Every format omits the pending skeleton blocks that document_read reports, because an unresolved skeleton is a placeholder and not document content: markdown answers the draft text as stored with those blocks removed, text renders that markdown as plain text, html is one self-contained document with its styles embedded and no external asset, and docx and pdf draw headings, paragraphs, bullet and ordered lists, code blocks, blockquotes and tables. notes is reserved and always empty. A render above the artifact cap refuses with too_large and both the cap and the observed size.${tabNote}`,
+        description: `Hand back one markdown document's current draft as a file in the format you name: markdown, text, html, docx or pdf. Returns the file name, mime type, byte count, sha256 and the bytes base64 encoded. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema, format: documentExportFormatSchema },
       },
       async ({ artifactId, tabId, format }) => {
@@ -1448,17 +1578,20 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             maxBytes: MAX_ARTIFACT_BYTES,
             observedBytes: bytes.length,
           });
-        return reply({
-          artifactId,
-          tabId: tabId ?? "main",
-          name: `${exportFileStem(title)}.${documentExportExtension[format]}`,
-          mime: documentExportMime[format],
-          format,
-          bytes: bytes.length,
-          sha256: digestOf(bytes),
-          bytesBase64: Buffer.from(bytes).toString("base64"),
-          notes: [],
-        });
+        return replyWith(
+          {
+            artifactId,
+            tabId: tabId ?? "main",
+            name: `${exportFileStem(title)}.${documentExportExtension[format]}`,
+            mime: documentExportMime[format],
+            format,
+            bytes: bytes.length,
+            sha256: digestOf(bytes),
+            bytesBase64: Buffer.from(bytes).toString("base64"),
+            notes: [],
+          },
+          { external: ["name", "bytesBase64"] },
+        );
       },
     );
 
@@ -1483,7 +1616,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "List the tabs of a markdown document",
         annotations: { readOnlyHint: true },
-        description: `List the tabs one owned markdown document holds, ordered by position. Requires ${readScope}. Every tab carries its tabId, name, position, publishedSeq and currentRevisionId, which is null for a tab that never published. The main tab always exists and is what every document tool addresses when tabId is omitted; document_tab_create, document_tab_rename, document_tab_reorder and document_tab_delete manage the others. Any artifact kind that is not a markdown document refuses with wrong_kind.`,
+        description: `List the tabs one markdown document holds, ordered by position: each tab's tabId, name, position, publishedSeq and currentRevisionId. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: { artifactId: documentIdSchema },
         outputSchema: { artifactId: z.string(), tabs: z.array(tabSchema) },
       },
@@ -1492,15 +1625,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const listed = await backend.documentTabs(access.userId, artifactId);
         if (!listed.ok) return documentFailure(listed, artifactId);
-        const value = { artifactId, tabs: listed.value };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply({ artifactId, tabs: listed.value });
       },
     );
     server.registerTool(
       "document_tab_create",
       {
         title: "Create a tab on a markdown document",
-        description: `Create one tab on an owned markdown document and answer it with an empty draft, sequence 0 and no published revision. Requires ${scope}. tabId names the tab every other document tool then takes; the main tab is created with the document and is never created again, so a tabId already in use refuses with tab_exists. position places the tab among the others and is appended last when omitted; a negative or fractional position refuses with tab_position_invalid. A name that trims to nothing or exceeds 120 characters refuses with tab_name_invalid. Creating a tab touches no other tab: the document keeps its text, sequence and published revision.`,
+        description: `Create one tab on a markdown document and answer it with an empty draft, sequence 0 and no published revision: tabId names the tab every other document tool then takes, position places it among the others. Returns the created tab. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdRequired,
@@ -1520,14 +1652,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           position,
         });
         if (!created.ok) return documentFailure(created, artifactId);
-        return { content: [{ type: "text", text: JSON.stringify(created.value) }], structuredContent: created.value };
+        return reply(created.value);
       },
     );
     server.registerTool(
       "document_tab_rename",
       {
         title: "Rename a tab of a markdown document",
-        description: `Rename one tab of an owned markdown document, the main tab included, and answer the tab with its new name. Requires ${scope}. Only the name changes: the tab keeps its id, position, draft sequence and published revision. A name that trims to nothing or exceeds 120 characters refuses with tab_name_invalid, and a tabId the document does not hold refuses with unknown_tab.`,
+        description: `Rename one tab of a markdown document, the main tab included, and answer the tab with its new name. Only the name changes: the tab keeps its id, position, draft sequence and published revision. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdRequired, name: tabName },
         outputSchema: tabSchema,
       },
@@ -1536,14 +1668,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const renamed = await backend.documentTabRename({ artifactId, ownerId: access.userId, tabId, name });
         if (!renamed.ok) return documentFailure(renamed, artifactId);
-        return { content: [{ type: "text", text: JSON.stringify(renamed.value) }], structuredContent: renamed.value };
+        return reply(renamed.value);
       },
     );
     server.registerTool(
       "document_tab_reorder",
       {
         title: "Reorder the tabs of a markdown document",
-        description: `Set the order of every tab of an owned markdown document and answer them in that order. Requires ${scope}. tabIds must name every tab the document holds exactly once, so a list that misses a tab, repeats one or names one that does not exist refuses with tab_list_mismatch and changes nothing. Positions are rewritten from 0 in the order given; no tab content, sequence or published revision changes.`,
+        description: `Set the order of every tab of a markdown document and answer them in that order: tabIds must name every tab the document holds exactly once. Returns the tabs in their new order. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabIds: z.array(tabIdRequired).min(1).max(50),
@@ -1555,15 +1687,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const reordered = await backend.documentTabReorder({ artifactId, ownerId: access.userId, tabIds });
         if (!reordered.ok) return documentFailure(reordered, artifactId);
-        const value = { artifactId, tabs: reordered.value };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply({ artifactId, tabs: reordered.value });
       },
     );
     server.registerTool(
       "document_tab_delete",
       {
         title: "Delete a tab of a markdown document",
-        description: `Delete one tab of an owned markdown document together with its draft, pending operations and tab-scoped revisions; the stored revision objects it held are removed as well. Requires ${scope}. The reply names the artifact and the deleted tab. The main tab is fixed and refuses with main_tab_is_fixed, and a document never loses its last tab, so that refuses with last_tab_is_fixed; a tabId the document does not hold refuses with unknown_tab and removes nothing.`,
+        description: `Delete one tab of a markdown document together with its draft, pending operations and tab-scoped revisions. Returns the artifactId and the deleted tab. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdRequired },
         outputSchema: { artifactId: z.string(), tabId: z.string() },
       },
@@ -1572,13 +1703,21 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const deleted = await backend.documentTabDelete({ artifactId, ownerId: access.userId, tabId });
         if (!deleted.ok) return documentFailure(deleted, artifactId);
-        return { content: [{ type: "text", text: JSON.stringify(deleted.value) }], structuredContent: deleted.value };
+        return reply(deleted.value);
       },
     );
 
-    const sceneRefusalOf = (body: SceneRefusalBody): ToolReply => {
+    const sceneRefusalOf = (
+      body: SceneRefusalBody,
+      context?: { tool: string; request: RecoveryRequest },
+    ): ToolReply => {
       const { error, message, ...extra } = body;
-      return refusal(error, message, extra);
+      return refusal(
+        error,
+        message,
+        extra,
+        context === undefined ? undefined : recoveryFor(context.tool, { error, message, ...extra }, context.request),
+      );
     };
     const currentSceneOf = (userId: string, artifactId: string): Promise<Scene | SceneV2 | null> =>
       sceneCurrentOf(backend, userId, artifactId);
@@ -1587,7 +1726,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Outline a canvas scene",
         annotations: { readOnlyHint: true },
-        description: `Return the frame index of one owned canvas's current draft: one entry per frame with its id, name, node count, bbox and delivery mark, plus htmlBytes for an artboard whose HTML travels inside the scene, the scene format version, the number of loose canvas-level nodes, the design pages with their frame and note counts, the guides spec, and — once the design marks a delivery — the handoff with its start frame, notes, the tally of approved, exploratory and undecided frames and the portable summary text the export embeds, plus the draft sequence — never the node bodies or the artboard HTML itself, so a canvas with hundreds of nodes costs one line per frame. Requires ${readScope}. The frame ids are what scene_read accepts; looseNodeCount is the size of the canvas level scene_read answers without a frameId; htmlBytes is what scene_read can deliver with includeHtml; any artifact kind that is not a canvas refuses with wrong_kind.`,
+        description: `Return the frame index of one canvas's current draft: one entry per frame with its id, name, node count, bbox and delivery mark, plus the pages, the guides, the scene version, the loose node count and the handoff once a delivery is marked. Requires ${readScope}. Rules: howto topic "scenes".`,
         inputSchema: sceneOutlineInput.shape,
       },
       async ({ artifactId }) => {
@@ -1595,7 +1734,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const outcome = await sceneOutlineOf(backend, { artifactId, ownerId: access.userId });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        return reply(outcome.value);
+        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+          external: ["frames[].name", "pages[].name", "delivery.notes"],
+        });
       },
     );
     server.registerTool(
@@ -1603,7 +1744,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Render a canvas or deck for the host viewer",
         annotations: { readOnlyHint: true },
-        description: `Render one owned canvas or deck's current draft as a complete HTML document, the same document the instance's own viewer serves: a canvas arrives as one surface with its frames, a frame index and a fit control, a deck as one slide at a time with back, forward and the slide list, so a host draws the design instead of the scene JSON. Requires ${readScope}. The document names a single image origin, the instance's own, and an image the artifact does not own draws as a placeholder, so nothing else is ever fetched. Read it with artifact_get when the bytes matter; any artifact kind that is not a canvas or a deck refuses with wrong_kind.`,
+        description: `Render one canvas or deck's current draft as a complete HTML document, the same document the instance's own viewer serves: a canvas as one surface with its frames and a fit control, a deck as one slide at a time. Requires ${readScope}. Rules: howto topic "scenes".`,
         inputSchema: { artifactId: documentIdSchema },
       },
       async ({ artifactId }) => {
@@ -1631,7 +1772,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read a canvas design system",
         annotations: { readOnlyHint: true },
-        description: `Read one owned Design's design system: the colour, font-size and spacing tokens with the values they resolve to, the CSS variables the sealed bridge declares inside every artboard, and each named component with the element locators and styles it applies plus the ids and names of the proposals that apply it, so a change to the common definition can be judged before it is made. Requires ${readScope}. A Design with no system answers empty lists, and any artifact kind that is not a canvas refuses with wrong_kind. The tokens and components this answers are what set_system writes and what apply_component binds, so a new artboard created for the same Design can be styled with the system instead of inventing new colours and sizes.`,
+        description: `Read one Design's design system: the colour, font-size and spacing tokens with the values they resolve to, the CSS variables the sealed bridge declares inside every artboard, and each named component with its locators, styles and the proposals that apply it. Requires ${readScope}. Rules: howto topic "design-system".`,
         inputSchema: sceneSystemInput.shape,
       },
       async ({ artifactId }) => {
@@ -1639,7 +1780,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const outcome = await sceneSystemOf(backend, { artifactId, ownerId: access.userId });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        return reply(outcome.value);
+        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+          external: ["tokens[].name", "components[].name", "components[].entries[]"],
+        });
       },
     );
     server.registerTool(
@@ -1647,7 +1790,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read one canvas frame or the canvas level",
         annotations: { readOnlyHint: true },
-        description: `Read one frame of one owned canvas's current draft — its id, name, geometry, bbox, nodes and delivery mark — or, with no frameId, the canvas level: the loose nodes that belong to no frame, answered as canvas { nodeCount, nodes }. Both narrow to nodeIds when given. Requires ${readScope}. An artboard frame never returns its whole HTML by default: it answers mode, htmlSha256 and htmlBytes instead, and the html itself only when it fits the read window or includeHtml is true; includeHtml:false always omits it. Set includeElements to read the element tree of that inline artboard instead: the node ids edit_artboard addresses, each element's tag, text, attributes and content digest, with no geometry, because a box comes from the browser that laid the document out; elementId narrows the same read to one subtree, and a tree over the read window refuses with too_large so the read is narrowed instead of truncated. A v1 artboard answers its source { artifactId, revisionId, mode } and sourceState instead. One read returns at most ${MAX_SCENE_READ_NODES} nodes and at most ${MAX_SCENE_READ_BYTES} bytes of frame or canvas JSON; a wider request refuses with too_large and its named reason instead of truncating, so narrow it with nodeIds or read another frame. An id the scene does not hold refuses with unknown_frame or unknown_node, and any artifact kind that is not a canvas refuses with wrong_kind.`,
+        description: `Read one frame of one canvas's current draft — id, name, geometry, bbox, nodes, delivery mark — or, with no frameId, the loose canvas-level nodes; nodeIds narrows either read. includeElements answers an inline artboard's element tree instead. Returns the frame or canvas JSON. Requires ${readScope}. Rules: howto topic "scenes".`,
         inputSchema: sceneReadInput.shape,
       },
       async ({ artifactId, frameId, nodeIds, includeHtml, includeElements, elementId }) => {
@@ -1663,14 +1806,22 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           elementId,
         });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        return reply(outcome.value);
+        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+          external: [
+            "frame.name",
+            "frame.html",
+            "frame.nodes[].text",
+            "canvas.nodes[].text",
+            "frame.elements.roots[].text",
+          ],
+        });
       },
     );
     server.registerTool(
       "scene_apply",
       {
         title: "Apply operations to a canvas scene",
-        description: `Apply a batch of id-addressed operations to one owned canvas in one atomic call, instead of resending the scene. Requires ${scope}. baseSeq is the draft sequence you read; a stale one refuses with concurrent_edit and the current sequence, and nothing is written. idempotencyKey names the operation: the same key with the same batch replays the stored outcome without applying it twice, and reusing it with a different batch refuses with request_payload_mismatch and writes nothing. Operations: add_frame, update_frame, edit_artboard, remove_frame, add_node, update_node, move_node, reorder_node, remove_node, add_canvas_node, update_canvas_node, move_canvas_node, reorder_canvas_node, remove_canvas_node, add_page, update_page, remove_page, reorder_page, set_system, set_scene_delivery, apply_component, remove_component and replace_scene (the escape hatch that replaces the whole scene). Delivery marks what the handoff carries: a frame takes an optional delivery of "approved" or "exploratory" through add_frame or an update_frame props.delivery, null clears it, and set_scene_delivery stores the scene handoff — startFrameId, the frame the reviewer opens first, and notes — or removes it with null; a startFrameId the scene does not hold refuses with invalid_delivery and names it, one that names a frame with no mark refuses with delivery_start_frame_unmarked, and clearing the mark of the start frame refuses the same way, so a start is never silently replaced by another proposal; scene_outline reads back every mark. Three of them carry the Design's shared system: set_system stores the whole token and component set, or removes it with null; apply_component binds one named component preset to an artboard frame — including an artboard whose HTML travels inside the scene, which stores the html digest on its overrides — and remove_component unbinds it. A component is a named preset of element locators and styles, never shared markup: the sealed bridge applies it inside every artboard that names it, an element edit stored on one proposal wins over the preset for the style properties it sets and keeps the rest of the preset for that element, so changing the preset reaches every instance and still updates the properties a local edit does not fix. A token value inside a style is written as {"token":"<id>"} and resolves when the artboard renders, so changing the token reaches every proposal that references it without touching the source HTML, and removing a token strips the references it leaves behind. scene_system reads the whole system and where each component is used. edit_artboard edits the elements inside one inline artboard instead of resending its HTML: it takes the frameId, the htmlDigest the read reported as htmlSha256, and a batch of element operations — patch (inline-style and text), content, tag, insert, duplicate, remove and move — addressed by the node ids scene_read reports, and it stores the bytes the editor's own serializer would produce for the same batch. Its refusals are typed: invalid_artboard_operation carries the artboard reason, the index of the failing element operation and the node it named; stale_artboard carries the currentHtmlDigest, because the HTML changed since it was read and the right move is to read again instead of guessing; invalid_html_digest refuses a digest that is not a sha256; artboard_html_too_large refuses a result over the per-artboard cap; frame_locked refuses a change to a locked artboard; and a v1 scene, a frame with nodes, or an artboard whose HTML travels in a source revision refuses with legacy_format, artboard_html_conflict or unsupported_artboard_source. A batch that changes no byte reports the same digest and leaves the stored HTML exactly as it was, so re-sending it is safe, and one failing element operation refuses the whole call without writing the draft or freezing a snapshot. The eight frame operations address a node inside one frame; the five canvas operations address a loose node that belongs to no frame, and they are the only way to create, move, restack or delete that canvas level; the page operations group frames and notes into design pages without moving geometry. A frame carries an optional page and an optional locked flag: while locked is true, moving or removing it, or moving or removing one of its nodes, refuses with frame_locked, while text, fill and style updates stay allowed. A frame is either an artboard with html (plus mode "fixed" or "fluid") or a frame with nodes, never both: add_frame and update_frame take html and mode only on a v2 scene, a frame with html that also carries nodes refuses with artboard_html_conflict, html on a v1 scene refuses with legacy_format, and an html that is empty, not UTF-8 or over the per-artboard or per-scene cap refuses with invalid_artboard_html, artboard_html_too_large or artboard_total_too_large; props.page moves an artboard between pages, remove_page refuses a page that still holds frames or notes with page_not_empty and refuses the last page of a v2 Design with last_page. An artboard frame takes an optional isInteractive boolean that marks it as meant to be used, not only looked at: absent reads as false, the viewer still offers Play on every artboard, and a non-boolean or a flag on a frame with nodes refuses with invalid_interactivity. A loose canvas node carries an optional page and an optional annotation (kind title or note, with the frame ids a title explains), so notes live on the canvas level and never inside a frame. A batch is all-or-nothing: a failing operation refuses with invalid_operation, its opIndex, the named reason and the unchanged scene. The reply carries the new sequence, how many operations applied, the computed box of every touched frame node so the result can be judged without pixels, the violations the scene engine reports, and whether this call froze a snapshot: published reports whether it froze one and revisionId names it. The reply separates the two steps: seq is the sequence this batch was stored at, publishedSeq is the last published one, and publish is "published" when this call froze a snapshot, "pending" while one is not due, and "failed" when the draft was stored but the snapshot could not be written, with publishFailure naming the cause. A loose canvas node is reported in no box, because a box is absolute scene geometry inside a named frame; read the canvas level with scene_read and no frameId to see one.`,
+        description: `Apply a batch of id-addressed operations to one canvas in one atomic call instead of resending the scene: frames, nodes, canvas nodes, pages, edit_artboard, set_scene_delivery, set_system, apply_component, remove_component and replace_scene. baseSeq is the draft sequence you read and idempotencyKey names the operation. Returns the new seq, the computed boxes, the violations and the publish state. Requires ${scope}. Rules: howto topic "scenes".`,
         inputSchema: sceneApplyInput.shape,
         outputSchema: {
           artifactId: z.string(),
@@ -1710,9 +1861,15 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             ops: input.ops as SceneOperation[],
           },
         );
-        if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        const value = { ...outcome.value, ...viewerLink(input.artifactId) };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        if (!outcome.ok)
+          return sceneRefusalOf(outcome.refusal, {
+            tool: "scene_apply",
+            request: {
+              artifactId: input.artifactId,
+              ...(editedFrameId(input.ops) === undefined ? {} : { frameId: editedFrameId(input.ops) }),
+            },
+          });
+        return reply({ ...outcome.value, ...viewerLink(input.artifactId) });
       },
     );
 
@@ -1720,7 +1877,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "asset_upload",
       {
         title: "Attach one raster asset to an artifact",
-        description: `Store one raster image once, by its content address, and reference it from one owned artifact: the reply's sha256 is the digest a canvas scene's image node names. Requires ${scope}. contentType must be image/png, image/jpeg, image/webp or image/gif; svg is refused on purpose. contentBase64 decodes to at most ${MAX_MCP_ASSET_BYTES} bytes (${Math.floor(MAX_MCP_ASSET_BYTES / 1024)} KiB), the largest asset the MCP request body can carry in one call: a bigger payload refuses with too_large and its maxBytes, so downscale the image instead of sending it. The server decodes and hashes the bytes itself, so re-sending identical bytes answers the same digest and stores no second object.`,
+        description: `Store one raster image once, by its content address, and reference it from one owned artifact: the reply's sha256 is the digest a canvas scene's image node names. contentBase64 decodes to at most ${MAX_MCP_ASSET_BYTES} bytes, the largest asset the request body can carry in one call. Returns the sha256 and the byte count. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           artifactId: z.string().min(1).max(100),
           contentType: z.string().min(1).max(200),
@@ -1763,12 +1920,11 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             stored.reason,
             stored.maxBytes === undefined ? {} : { maxBytes: stored.maxBytes },
           );
-        const value = {
+        return reply({
           sha256: stored.value.sha256,
           sizeBytes: stored.value.sizeBytes,
           contentType: stored.value.contentType,
-        };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        });
       },
     );
 
@@ -1817,6 +1973,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       userId: string,
       parentId: string | null,
       anchor: AnyCommentAnchor | null,
+      tabId: string | null,
       revisionId: string | null,
       body: string,
     ): Promise<ToolReply> => {
@@ -1825,6 +1982,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         authorId: userId,
         parentId,
         anchor,
+        tabId,
         revisionId,
         body,
       });
@@ -1837,15 +1995,19 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "List comment threads",
         annotations: { readOnlyHint: true },
-        description: `List an owned document's roots with ordered nested replies, including anchors, bodies and resolution timestamps. Requires ${readScope}; comments create no document revisions. Authors are returned as { id, name, image } and never expose email addresses. A canvas thread also carries orphaned, true when the node its anchor names is no longer in the current scene.`,
-        inputSchema: { artifactId: artifactIdSchema },
+        description: `List an owned document's roots with ordered nested replies, including anchors, bodies and resolution timestamps. Each markdown root carries the tabId it belongs to, and an optional tabId answers only the threads of that document tab. Authors come back as { id, name, image }. Requires ${readScope}. Rules: howto topic "comments".`,
+        inputSchema: { artifactId: artifactIdSchema, tabId: tabIdSchema },
       },
-      async ({ artifactId }) => {
+      async ({ artifactId, tabId }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
         const gate = await commentGate(undefined, access.userId, artifactId);
         if ("content" in gate) return gate;
-        const rows = await listComments(undefined, artifactId, false);
+        const markdown = rendersInlineMarkdown(gate.kind);
+        if (tabId !== undefined && !markdown)
+          return refusal("unknown_tab", "document_has_no_tabs", { artifactId, kind: gate.kind });
+        const allRows = await listComments(undefined, artifactId, false);
+        const rows = tabId === undefined ? allRows : commentsOnTab(allRows, tabId);
         const scene = acceptsSceneAnchors(gate.kind) ? await currentSceneOf(access.userId, artifactId) : null;
         const identities = scene === null ? {} : sceneArtboardIdentitiesOf(scene);
         const readable = new Map<string, boolean>();
@@ -1871,31 +2033,36 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             ? redactArtboardAnchor(anchor)
             : anchor;
         };
-        return reply({
-          comments: rows
-            .filter((row) => row.parentId === null)
-            .map((row) => ({
-              ...serializeComment(row, undefined, redact),
-              ...(scene === null ? {} : { orphaned: sceneAnchorIsOrphaned(scene, row.anchor) }),
-              replies: rows
-                .filter((child) => child.parentId === row.id)
-                .map((child) => ({ ...serializeComment(child, row.anchor, redact), replies: [] })),
-            })),
-        });
+        return replyWith(
+          {
+            comments: rows
+              .filter((row) => row.parentId === null)
+              .map((row) => ({
+                ...serializeComment(row, undefined, redact),
+                tabId: markdown ? commentTabOf(row) : null,
+                ...(scene === null ? {} : { orphaned: sceneAnchorIsOrphaned(scene, row.anchor) }),
+                replies: rows
+                  .filter((child) => child.parentId === row.id)
+                  .map((child) => ({ ...serializeComment(child, row.anchor, redact), replies: [] })),
+              })),
+          },
+          { external: ["comments[].body", "comments[].anchor.quotedText", "comments[].anchor.textHint"] },
+        );
       },
     );
     server.registerTool(
       "artifact_add_comment",
       {
         title: "Comment on a document anchor",
-        description: `Add a root comment to an owned document at a discriminated anchor. Requires ${scope}. Markdown accepts { kind: 'text-range', startLine, startCol, endLine, endCol, quotedText } with 1-indexed UTF-16 columns, end-exclusive, and quotedText matching the CURRENT source exactly, or { kind: 'block', blockId, offset, quotedText } with offset counted inside that block's own content; html accepts { kind: 'element', selector, point: { x, y } in 0..1, textHint (max 120 chars), viewportWidth } and { kind: 'page-point', x in 0..1, y in pixels, viewportWidth }; a canvas accepts { kind: 'board-point', boardId, nodeId, x, y } with x and y normalized 0..1 inside that node, so the pin survives the node moving or resizing, { kind: 'artboard-point', boardId, revisionId, selector, textHint, x, y } for a change request inside a live artboard, accepted only while the frame still pins that source revision (unknown_frame, unknown_source, revision_mismatch, source_unavailable), and { kind: 'interior-point', frameId, nodeId, tag, digest, point: { x, y } } for a thread on an element inside a live artboard, where tag is the element tag, digest is the element content the thread saw and point is a ratio of that element box: a unique digest elsewhere is a move, the same tag on the route with another digest reports target_changed, and a different tag on the route with no matching digest anywhere resolves the thread automatically (it stays as resolved history). Nonblank body: at most ${MAX_COMMENT_BODY} Unicode characters; quote: at most ${MAX_COMMENT_QUOTE}. Refuses malformed anchors with validation, an anchor the document kind does not accept with unsupported_anchor_kind, a node the current scene does not hold with unknown_node, changed quotes with anchor_mismatch, and a block the current draft does not hold or a quote missing from that offset with unknown_block.`,
+        description: `Add a root comment to an owned document at a discriminated anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point. A markdown document accepts an optional tabId from document_tabs, defaulting to the main tab, and its anchors are read against that tab's draft. Body is nonblank and at most ${MAX_COMMENT_BODY} characters, quote at most ${MAX_COMMENT_QUOTE}. Returns the created root. Requires ${scope}. Rules: howto topic "comments".`,
         inputSchema: {
           artifactId: artifactIdSchema,
           anchor: commentAnchorSchema,
           body: z.string(),
+          tabId: tabIdSchema,
         },
       },
-      async ({ artifactId, anchor, body }) => {
+      async ({ artifactId, anchor, body, tabId }) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
         return mutateComment(access.userId, artifactId, async (client, doc) => {
@@ -1905,12 +2072,17 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             return refusal("unsupported_anchor_kind", "unsupported_anchor_kind", {
               acceptedKinds: anchorKindsForDocument(doc.kind),
             });
+          const tab = storedCommentTab(tabId);
+          if (tabId !== undefined && !rendersInlineMarkdown(doc.kind))
+            return refusal("unknown_tab", "document_has_no_tabs", { artifactId, kind: doc.kind });
+          const onTab = tab === null ? null : await openDocument(access.userId, artifactId, tabId);
+          if (onTab !== null && "content" in onTab) return onTab;
           const revision = await currentRevision(client, artifactId, true);
           if (!revision) return refusal("not_found", "revision_not_found");
           if (anchor.kind === "block") {
-            const opened = await openDocument(access.userId, artifactId);
+            const opened = onTab ?? (await openDocument(access.userId, artifactId));
             if ("content" in opened) return opened;
-            const aligned = await alignedBlocks(access.userId, artifactId, opened.text);
+            const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
             if ("content" in aligned) return aligned;
             const named = aligned.pairs.find((entry) => entry.row.blockId === anchor.blockId);
             if (named === undefined || !blockAnchorIsCurrent(named.block.content, anchor))
@@ -1922,11 +2094,22 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           if (anchor.kind === "text-range") {
             if (Array.from(anchor.quotedText).length > MAX_COMMENT_QUOTE)
               return refusal("too_large", "comment_quote_exceeds_cap", { maxCharacters: MAX_COMMENT_QUOTE });
-            const read = await getRevisionBytes({ storageKey: revision.storageKey, maxBytes: MAX_ARTIFACT_BYTES });
-            if (!read.ok) return refusalOf(read);
-            const decoded = decodeMarkdownText(read.value.bytes);
-            if (!decoded.ok) return refusal("not_valid_utf8_markdown", "stored markdown bytes are not valid UTF-8");
-            const selected = anchorText(decoded.text, anchor);
+            const source =
+              onTab === null
+                ? await (async (): Promise<string | ToolReply> => {
+                    const read = await getRevisionBytes({
+                      storageKey: revision.storageKey,
+                      maxBytes: MAX_ARTIFACT_BYTES,
+                    });
+                    if (!read.ok) return refusalOf(read);
+                    const decoded = decodeMarkdownText(read.value.bytes);
+                    if (!decoded.ok)
+                      return refusal("not_valid_utf8_markdown", "stored markdown bytes are not valid UTF-8");
+                    return decoded.text;
+                  })()
+                : onTab.text;
+            if (typeof source !== "string") return source;
+            const selected = anchorText(source, anchor);
             if (selected === null) return refusal("validation", "invalid_anchor");
             if (selected !== anchor.quotedText) return refusal("anchor_mismatch", "anchor_mismatch");
           }
@@ -1976,7 +2159,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
                 });
             }
           }
-          return insertStored(client, artifactId, access.userId, null, anchor, revision.id, body);
+          return insertStored(client, artifactId, access.userId, null, anchor, tab, revision.id, body);
         });
       },
     );
@@ -1984,7 +2167,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_reply_comment",
       {
         title: "Reply to a comment thread",
-        description: `Reply to an owned document's root comment with body only (nonblank, at most ${MAX_COMMENT_BODY} Unicode characters). Requires ${scope}. Replies carry no anchor and inherit their root's context, even if outdated; replying to a reply refuses with nested_reply.`,
+        description: `Reply to an owned document's root comment with body only, nonblank and at most ${MAX_COMMENT_BODY} characters. Returns the reply. Requires ${scope}. Rules: howto topic "comments".`,
         inputSchema: { artifactId: artifactIdSchema, commentId: commentIdSchema, body: z.string() },
       },
       async ({ artifactId, commentId, body }) => {
@@ -1996,7 +2179,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           const parent = await findStored(client, artifactId, commentId);
           if (!("id" in parent)) return parent;
           if (parent.parentId !== null) return refusal("nested_reply", "nested_reply", { status: 400 });
-          return insertStored(client, artifactId, access.userId, parent.id, null, null, body);
+          return insertStored(client, artifactId, access.userId, parent.id, null, null, null, body);
         });
       },
     );
@@ -2005,7 +2188,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         `artifact_${operation}_comment`,
         {
           title: `${operation === "resolve" ? "Resolve" : "Unresolve"} a markdown comment thread`,
-          description: `Set or clear resolvedAt on an owned markdown document's root comment. Requires ${scope}. Replies refuse with reply_is_not_root (status 400).`,
+          description: `Set or clear resolvedAt on an owned markdown document's root comment: resolve marks the thread resolved and unresolve reopens it. Returns the comment id. Requires ${scope}. Rules: howto topic "comments".`,
           inputSchema: { artifactId: artifactIdSchema, commentId: commentIdSchema },
         },
         async ({ artifactId, commentId }) => {

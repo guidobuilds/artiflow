@@ -31,8 +31,12 @@ import { queryKeys } from "./query/keys.ts";
 import { signedOutRedirect } from "./route-guards.ts";
 import {
   parseAdminUsersSearch,
+  parseCanvasSearch,
+  parseEditorSearch,
   parseLibrarySearch,
   type AdminUsersSearchParams,
+  type CanvasSearchParams,
+  type EditorSearchParams,
   type LibrarySearchParams,
 } from "./route-search.ts";
 import { canvasOpeningOf } from "./canvas/canvas-opening.ts";
@@ -42,6 +46,8 @@ const ARTIFACT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{1
 
 const validateLibrarySearch = (search: LibrarySearchParams & SearchSchemaInput) => parseLibrarySearch(search);
 const validateAdminUsersSearch = (search: AdminUsersSearchParams & SearchSchemaInput) => parseAdminUsersSearch(search);
+const validateCanvasSearch = (search: CanvasSearchParams & SearchSchemaInput) => parseCanvasSearch(search);
+const validateEditorSearch = (search: EditorSearchParams & SearchSchemaInput) => parseEditorSearch(search);
 
 function fragmentOf(hash: string): string {
   return hash === "" ? "" : `#${hash}`;
@@ -127,7 +133,8 @@ function EditorRoute() {
 
 function CanvasRoute() {
   const { artifactId } = canvasRoute.useParams();
-  return <CanvasEditorPage artifactId={artifactId} />;
+  const { present } = canvasRoute.useSearch();
+  return <CanvasEditorPage artifactId={artifactId} present={present ?? null} />;
 }
 
 async function prefetchDocument({
@@ -261,6 +268,7 @@ const editorRoute = createRoute({
   path: "/edit/$artifactId",
   beforeLoad: requireSession,
   loader: prefetchDocument,
+  validateSearch: validateEditorSearch,
   params: {
     parse: (params) => (ARTIFACT_ID.test(params.artifactId) ? params : false),
   },
@@ -270,6 +278,7 @@ const editorRoute = createRoute({
 const canvasRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/canvas/$artifactId",
+  validateSearch: validateCanvasSearch,
   beforeLoad: requireSession,
   loader: prefetchScene,
   params: {

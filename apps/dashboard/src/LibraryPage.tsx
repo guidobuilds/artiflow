@@ -27,9 +27,8 @@ import {
 import { Card, CardGrid, FileTile } from "@/components/ui/card.tsx";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
 import { cn } from "@/lib/utils.ts";
-import { editsSceneInApp, iconFor, labelFor, pluralFor, type KindIcon } from "@artiflow/domain/kinds";
+import { iconFor, labelFor, pluralFor, type KindIcon } from "@artiflow/domain/kinds";
 import { openArtifact } from "./editor-api.ts";
-import { openCanvas } from "./canvas/scene-api.ts";
 import ShareModal from "./ShareModal.tsx";
 import DeleteModal from "./DeleteModal.tsx";
 import CommandPalette from "./CommandPalette.tsx";
@@ -162,10 +161,6 @@ export default function LibraryPage({
     else groups.push({ label, rows: [row] });
   }
   const open = (artifact: ArtifactSummary) => {
-    if (editsSceneInApp(artifact.kind)) {
-      void openCanvas(artifact, window.location);
-      return;
-    }
     void openArtifact(artifact, window.location);
   };
 
@@ -537,7 +532,12 @@ export default function LibraryPage({
       ) : null}
       {exampleOpen ? <ExampleDialog onClose={() => setExampleOpen(false)} /> : null}
       {active?.panel === "share" ? (
-        <ShareModal artifactId={active.artifact.id} title={active.artifact.title} onClose={() => setActive(null)} />
+        <ShareModal
+          artifactId={active.artifact.id}
+          title={active.artifact.title}
+          kind={active.artifact.kind}
+          onClose={() => setActive(null)}
+        />
       ) : null}
       {active?.panel === "delete" ? (
         <DeleteModal

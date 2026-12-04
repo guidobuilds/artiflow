@@ -157,6 +157,7 @@ databaseTest("legacy line/column comments migrate into text-range anchors withou
     "resolvedAt",
     "resolvedBy",
     "revisionId",
+    "tabId",
     "updatedAt",
   ]);
 

@@ -65,6 +65,7 @@ export async function insertComment(
     authorId: string;
     parentId: string | null;
     anchor: AnyCommentAnchor | null;
+    tabId: string | null;
     revisionId: string | null;
     body: string;
   },

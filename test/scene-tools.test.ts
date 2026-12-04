@@ -14,6 +14,7 @@ import { MAX_SCENE_READ_BYTES, MAX_SCENE_READ_NODES } from "@artiflow/mcp-server
 import type {
   McpBackend,
   McpDocumentDraft,
+  McpDraftVersion,
   McpResult,
   McpSceneApplied,
   McpSceneApplyInput,
@@ -33,6 +34,7 @@ import {
   type OperationRecord,
   type SnapshotRecord,
 } from "../apps/api/src/domain/documents/service.ts";
+import { RULE_BLOCK_TEXT, jsonPayloadOf, textBlocksOf } from "./mcp-reply.ts";
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");
 const OWNER = "user-1";
@@ -326,7 +328,27 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
         ok: true,
-        value: { artifactId, kind: described.value.kind, seq: opened.value.seq, text: opened.value.text },
+        value: {
+          artifactId,
+          kind: described.value.kind,
+          seq: opened.value.seq,
+          publishedSeq: artifacts.get(artifactId)?.publishedSeq ?? opened.value.seq,
+          text: opened.value.text,
+        },
+      };
+    },
+    documentVersion: async (ownerId: string, artifactId: string): Promise<McpResult<McpDraftVersion>> => {
+      const described = gate(ownerId, artifactId);
+      if (!described.ok) return described;
+      const artifact = artifacts.get(artifactId);
+      const draft = drafts.get(artifactId);
+      return {
+        ok: true,
+        value: {
+          draftSeq: draft?.seq ?? artifact?.publishedSeq ?? 0,
+          publishedSeq: artifact?.publishedSeq ?? 0,
+          revisionId: artifact?.currentRevisionId ?? null,
+        },
       };
     },
     sceneApply: async (input: McpSceneApplyInput): Promise<McpResult<McpSceneApplied>> => {
@@ -403,8 +425,7 @@ const connect = async (
   };
 };
 
-const payloadOf = (result: ToolResult): ToolPayload =>
-  JSON.parse(((result.content ?? []) as { text?: string }[])[0]?.text ?? "{}") as ToolPayload;
+const payloadOf = (result: ToolResult): ToolPayload => jsonPayloadOf(result) as ToolPayload;
 const ok = (result: ToolResult): ToolPayload => {
   assert.equal(result.isError ?? false, false, JSON.stringify(payloadOf(result)));
   return payloadOf(result);
@@ -493,7 +514,10 @@ test("the acceptance budget: a 200-node scene is inspected without reading it in
     "the scene holds two hundred nodes",
   );
   assert.equal((read.frame as ToolPayload).nodeCount, 20, "one frame, not the whole scene");
-  assert.ok(inspectedBytes <= 3072, `outline plus one read costs ${inspectedBytes} bytes, under the 3072 ceiling`);
+  assert.ok(
+    inspectedBytes <= 3584,
+    `outline plus one read costs ${inspectedBytes} bytes, under the 3584 ceiling that leaves room for the reply envelope`,
+  );
   assert.ok(
     inspectedBytes * 5 <= storedBytes,
     `${inspectedBytes} inspected bytes stay at least five times below the ${storedBytes} stored bytes`,
@@ -928,6 +952,13 @@ test("a stale baseSeq refuses with the current sequence and changes nothing", as
   );
   assert.equal(stale.message, "base_sequence_is_stale");
   assert.equal(stale.currentSeq, 1, "the refusal carries the sequence to rebase on");
+  assert.deepEqual(stale.recovery, {
+    tool: "scene_outline",
+    arguments: { artifactId: ARTIFACT },
+    nextStep:
+      "Re-read, rebuild the batch against what you read, and apply it with baseSeq set to the currentSeq of this refusal.",
+    resend: false,
+  });
   assert.equal(workspace.operations.length, 1, "a refused batch appends no row");
   assert.equal(canonicalScene(workspace.sceneOfDraft()), sceneBefore, "the scene is untouched");
   const outline = ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
@@ -946,6 +977,7 @@ test("an idempotency replay answers once and applies once", async () => {
   const first = ok(await callTool("scene_apply", input));
   const replay = ok(await callTool("scene_apply", input));
   assert.equal(first.replayed, false);
+  assert.equal("recovery" in replay, false, "a clean replay is a confirmation, not a refusal to recover from");
   assert.equal(replay.replayed, true, "the replay says it replayed");
   assert.deepEqual(
     [replay.seq, replay.applied, replay.boxes],
@@ -1015,6 +1047,117 @@ test("crossing the freeze threshold publishes and the outline still reads the dr
   assert.equal(nodes[0]?.x, FREEZE_OPERATION_THRESHOLD % 80, "the read sees the last edit made after the freeze");
 });
 
+test("a canvas that moved past its published revision says so in every read", async () => {
+  const workspace = canvasWorkspace({ text: canvasText([HOME()]) });
+  const { callTool } = await connect(workspace.backend);
+  let seq = 0;
+  for (let index = 1; index <= FREEZE_OPERATION_THRESHOLD; index += 1) {
+    const applied = ok(
+      await callTool("scene_apply", {
+        artifactId: ARTIFACT,
+        baseSeq: seq,
+        idempotencyKey: `frozen-${index}`,
+        ops: [{ op: "move_node", id: "n1", x: index % 80, y: 0 }],
+      }),
+    );
+    seq = Number(applied.seq);
+  }
+  const atPublish = ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
+  assert.deepEqual(
+    atPublish.versionState,
+    {
+      content: "draft",
+      draftSeq: FREEZE_OPERATION_THRESHOLD,
+      publishedSeq: FREEZE_OPERATION_THRESHOLD,
+      revisionId: "revision-2",
+      unpublished: false,
+    },
+    "the outline reads the draft, and the freeze published exactly that sequence",
+  );
+  ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: seq,
+      idempotencyKey: "after-freeze",
+      ops: [{ op: "move_node", id: "n1", x: 77, y: 12 }],
+    }),
+  );
+  const moved = {
+    content: "draft",
+    draftSeq: FREEZE_OPERATION_THRESHOLD + 1,
+    publishedSeq: FREEZE_OPERATION_THRESHOLD,
+    revisionId: "revision-2",
+    unpublished: true,
+  };
+  assert.deepEqual(ok(await callTool("scene_outline", { artifactId: ARTIFACT })).versionState, moved);
+  assert.deepEqual(
+    ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "f1" })).versionState,
+    moved,
+    "a frame read reports the same draft against the same published revision",
+  );
+  assert.deepEqual(ok(await callTool("scene_read", { artifactId: ARTIFACT })).versionState, moved);
+});
+
+test("the scene reads lead with the external-content rule and a confirmation carries none", async () => {
+  const workspace = canvasWorkspace({ text: canvasText([HOME()]) });
+  const { callTool } = await connect(workspace.backend);
+  const outline = await callTool("scene_outline", { artifactId: ARTIFACT });
+  assert.equal(textBlocksOf(outline.content)[1], RULE_BLOCK_TEXT, "the rule follows the JSON block a client parses");
+  assert.deepEqual(ok(outline).provenance, { external: ["frames[].name", "pages[].name"] });
+  const frame = await callTool("scene_read", { artifactId: ARTIFACT, frameId: "f1" });
+  assert.equal(textBlocksOf(frame.content)[1], RULE_BLOCK_TEXT);
+  assert.deepEqual(ok(frame).provenance, { external: ["frame.name"] });
+  const applied = await callTool("scene_apply", {
+    artifactId: ARTIFACT,
+    baseSeq: 0,
+    idempotencyKey: "plain-confirmation",
+    ops: [{ op: "move_node", id: "n1", x: 10, y: 10 }],
+  });
+  const confirmation = ok(applied);
+  assert.equal(textBlocksOf(applied.content).length, 1, "a confirmation is one JSON block and nothing else");
+  assert.equal("provenance" in confirmation, false, "a sequence and a box hold no text written by people");
+  assert.equal("versionState" in confirmation, false, "a write reports the sequence it stored, not a version state");
+});
+
+test("an artboard digest that moved refuses and names the read that recovers it", async () => {
+  const workspace = canvasWorkspace({ text: artboardText() });
+  const backend: McpBackend = {
+    ...workspace.backend,
+    sceneApply: async () => ({
+      ok: false,
+      kind: "stale_artboard",
+      reason: "artboard_html_moved",
+      currentHtmlDigest: sceneArtboardDigest(SOURCE_PAGE_HTML),
+    }),
+  };
+  const { callTool } = await connect(backend);
+  const failure = refused(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "stale-board",
+      ops: [
+        {
+          op: "edit_artboard",
+          frameId: "board-a",
+          htmlDigest: "0".repeat(64),
+          ops: [{ kind: "patch", nodeId: "card", ops: [{ kind: "inline-style", name: "color", value: "#101010" }] }],
+        },
+      ],
+    }),
+    "stale_artboard",
+  );
+  assert.equal(failure.currentHtmlDigest, sceneArtboardDigest(SOURCE_PAGE_HTML), "the live digest travels");
+  assert.deepEqual(failure.recovery, {
+    tool: "scene_read",
+    arguments: { artifactId: ARTIFACT, frameId: "board-a" },
+    nextStep: "Use the htmlSha256 it reports as htmlDigest and rebuild the element operations.",
+    resend: false,
+  });
+  const unread = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "board-a" }));
+  assert.equal((unread.frame as ToolPayload).htmlSha256, failure.currentHtmlDigest, "and that read answers it");
+});
+
 test("an agent creates a loose canvas node and reads it back without a frameId", async () => {
   const workspace = canvasWorkspace({ text: canvasText([HOME()]) });
   const { callTool } = await connect(workspace.backend);
@@ -1031,7 +1174,7 @@ test("an agent creates a loose canvas node and reads it back without a frameId",
   assert.deepEqual(applied.boxes, [], "a loose node has no frame, so the batch reports no box for it");
   assert.deepEqual(applied.violations, []);
   const read = ok(await callTool("scene_read", { artifactId: ARTIFACT }));
-  assert.deepEqual(Object.keys(read).sort(), ["artifactId", "canvas", "revisionId", "seq"]);
+  assert.deepEqual(Object.keys(read).sort(), ["artifactId", "canvas", "revisionId", "seq", "versionState"]);
   assert.equal(read.artifactId, ARTIFACT);
   assert.equal(read.revisionId, "revision-1");
   assert.equal(read.seq, 1, "the loose read follows the draft");
@@ -1170,8 +1313,10 @@ test("a scene with no loose nodes keeps every reply scene tools answered before"
     "looseNodeCount",
     "pageCount",
     "pages",
+    "provenance",
     "revisionId",
     "seq",
+    "versionState",
   ]);
   assert.equal(outline.looseNodeCount, 0, "a frame-only scene reports no loose node");
   assert.deepEqual(Object.keys((outline.frames as ToolPayload[])[0] as ToolPayload).sort(), [
@@ -1183,7 +1328,14 @@ test("a scene with no loose nodes keeps every reply scene tools answered before"
   const empty = ok(await callTool("scene_read", { artifactId: ARTIFACT }));
   assert.deepEqual(empty.canvas, { nodeCount: 0, nodes: [] }, "a frame-only scene answers an empty loose level");
   const read = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "f1" }));
-  assert.deepEqual(Object.keys(read).sort(), ["artifactId", "frame", "revisionId", "seq"]);
+  assert.deepEqual(Object.keys(read).sort(), [
+    "artifactId",
+    "frame",
+    "provenance",
+    "revisionId",
+    "seq",
+    "versionState",
+  ]);
   assert.deepEqual(Object.keys(read.frame as ToolPayload).sort(), [
     "bbox",
     "h",
@@ -1507,6 +1659,11 @@ test("MCP refuses a locked artboard move and keeps the scene unchanged", async (
     ops: [{ op: "move_node", id: "n1", x: 9, y: 9 }],
   });
   assert.equal(refusedMove.isError, true);
+  assert.equal(
+    "recovery" in jsonPayloadOf(refusedMove),
+    false,
+    "a locked artboard is a decision to unlock, not a read to repeat",
+  );
   const after = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "f1" }));
   const node = ((after.frame as ToolPayload).nodes as ToolPayload[])[0] as ToolPayload;
   assert.deepEqual({ x: node.x, y: node.y }, { x: 0, y: 0 }, "the refused move changed nothing");

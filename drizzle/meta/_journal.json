@@ -211,6 +211,13 @@
       "when": 1796246427852,
       "tag": "0029_outstanding_gauntlet",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796379394305,
+      "tag": "0030_goofy_pixie",
+      "breakpoints": true
     }
   ]
 }

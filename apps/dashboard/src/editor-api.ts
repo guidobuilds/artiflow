@@ -1,6 +1,7 @@
-import { editsDocumentInApp, editsSceneInApp, isArtifactKind, type ArtifactKind } from "@artiflow/domain/kinds";
+import { editsDocumentInApp, isArtifactKind, type ArtifactKind } from "@artiflow/domain/kinds";
 
 import { manageRequest, type LocationTarget } from "./auth-client.ts";
+import { openSurfaceHref, openSurfaceOf } from "./library-access.ts";
 import type { ArtifactCapabilities, DetailWire } from "./lib/editor-freshness.ts";
 
 export type Document = {
@@ -84,7 +85,8 @@ export const getArtifactDetail = (id: string) =>
     if (!record(body) || typeof body.id !== "string" || body.id === "") return null;
     const title = typeof body.title === "string" && body.title !== "" ? body.title : null;
     const capabilities = capabilitiesOf(body.capabilities);
-    if (body.revision === null) return { id: body.id, title, revision: null, capabilities };
+    const canEdit = body.canEdit !== false;
+    if (body.revision === null) return { id: body.id, title, revision: null, canEdit, capabilities };
     const revision = record(body.revision) ? body.revision : null;
     return revision &&
       typeof revision.id === "string" &&
@@ -102,6 +104,7 @@ export const getArtifactDetail = (id: string) =>
             sha256: revision.sha256,
             sizeBytes: revision.sizeBytes,
           },
+          canEdit,
           capabilities,
         }
       : null;
@@ -131,10 +134,16 @@ export async function openArtifact(
   artifact: { id: string; viewerHref: string; kind: string },
   target: LocationTarget,
 ): Promise<void> {
-  if (editsSceneInApp(artifact.kind)) {
-    target.assign(`/canvas/${encodeURIComponent(artifact.id)}`);
+  const surface = openSurfaceOf(artifact.kind);
+  const href = openSurfaceHref(artifact.kind, artifact.id);
+  if (surface === "viewer" || href === null) {
+    target.assign(artifact.viewerHref);
+    return;
+  }
+  if (surface === "canvas") {
+    target.assign(href);
     return;
   }
   const document = await getDocument(artifact.id);
-  target.assign(document.ok ? `/edit/${encodeURIComponent(artifact.id)}` : artifact.viewerHref);
+  target.assign(document.ok ? href : artifact.viewerHref);
 }

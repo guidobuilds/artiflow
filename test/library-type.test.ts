@@ -4,7 +4,12 @@ import { test } from "node:test";
 
 import { ARTIFACT_KINDS, editsDocumentInApp, editsSceneInApp, labelFor } from "../packages/domain/src/kinds.ts";
 import { LIBRARY_KINDS, librarySearch, parseLibrarySearch } from "../apps/dashboard/src/route-search.ts";
-import { libraryRowAccess, ownArtifactOpenHref } from "../apps/dashboard/src/library-access.ts";
+import {
+  libraryRowAccess,
+  openSurfaceHref,
+  openSurfaceOf,
+  ownArtifactOpenHref,
+} from "../apps/dashboard/src/library-access.ts";
 import { openArtifact } from "../apps/dashboard/src/editor-api.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -61,6 +66,26 @@ test("a Design opens its canvas and a Page opens its viewer", async () => {
   assert.deepEqual(visited, [`/canvas/${DESIGN}`, `/artifact/${PAGE}`]);
 });
 
+test("one helper names the surface each kind opens, so every opener agrees", () => {
+  assert.deepEqual(
+    ARTIFACT_KINDS.map((kind) => [kind, openSurfaceOf(kind)]),
+    [
+      ["html", "viewer"],
+      ["markdown", "editor"],
+      ["canvas", "canvas"],
+      ["deck", "viewer"],
+    ],
+    "only a kind the app edits gets an in-app surface",
+  );
+  assert.equal(openSurfaceHref("canvas", DESIGN), `/canvas/${DESIGN}`);
+  assert.equal(openSurfaceHref("markdown", PAGE), `/edit/${PAGE}`);
+  for (const kind of ["deck", "html", "unknown"])
+    assert.equal(openSurfaceHref(kind, PAGE), null, `${kind} has no in-app surface`);
+  assert.equal(ownArtifactOpenHref("deck", PAGE), `/artifact/${PAGE}`);
+  assert.equal(ownArtifactOpenHref("html", PAGE), `/artifact/${PAGE}`);
+  assert.equal(ownArtifactOpenHref("unknown", PAGE), `/artifact/${PAGE}`);
+});
+
 test("a row shared with the reader offers no owner action and no editor", () => {
   const shared = libraryRowAccess({ kind: "canvas", owner: "ada@example.com" });
   assert.deepEqual(shared, { canShare: false, canDelete: false, canEdit: false, ownerLabel: "ada@example.com" });
@@ -102,7 +127,7 @@ test("the library lists the caller's own rows and only shared rows someone grant
 test("creating from an example opens the canvas for a Design and the viewer for a Page", () => {
   assert.equal(ownArtifactOpenHref("canvas", DESIGN), `/canvas/${DESIGN}`);
   assert.equal(ownArtifactOpenHref("html", PAGE), `/artifact/${PAGE}`);
-  assert.equal(ownArtifactOpenHref("markdown", PAGE), `/artifact/${PAGE}`);
+  assert.equal(ownArtifactOpenHref("markdown", PAGE), `/edit/${PAGE}`);
   const dialog = source(`${SRC}/ExampleDialog.tsx`);
   assert.match(dialog, /exampleCatalog\(\)/);
   assert.match(dialog, /createExampleArtifact\(chosen\)/);

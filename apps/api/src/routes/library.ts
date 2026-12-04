@@ -51,6 +51,8 @@ import { acceptsSceneAnchors } from "@artiflow/domain/comment-anchors";
 import {
   acceptsTextOperations,
   rendersInlineMarkdown,
+  editsDocumentInApp,
+  editsSceneInApp,
   rendersScene,
   viewerFor,
   wireNameFor,
@@ -201,6 +203,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
         ? { id: row.revisionId, revisionNumber: row.revisionNumber, sha256: row.sha256, sizeBytes: row.sizeBytes }
         : null;
     const mine = row.ownerId === userId;
+    const editor = await documentFor(db, userId, row.id);
     return c.json({
       id: row.id,
       title: row.title,
@@ -209,6 +212,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       updatedAt: row.updatedAt.toISOString(),
       observedSizeBytes: row.observedSizeBytes,
       revision,
+      canEdit: editor !== undefined && canEdit(editor),
       capabilities: { share: mine, delete: mine && options.deletion !== undefined },
     } satisfies ArtifactDetail);
   });
@@ -232,6 +236,8 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     if (!row) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
     if (!row.storageKey || !row.sha256 || row.revisionNumber === null || row.revisionId === null)
       return c.json({ error: "no_current_revision" }, 409);
+    const appHref = appSurfaceHref(c, row, transport, requestedRevisionId);
+    if (appHref !== null) return c.redirect(appHref, 302);
     const currentId = row.revisionId;
     const artifactHref = `/artifact/${encodeURIComponent(artifactId)}`;
     const pinnedRow =
@@ -350,6 +356,23 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     const value = c.req.query("revision");
     if (value === undefined || value === "") return { invalid: false, id: undefined };
     return isUuid(value) ? { invalid: false, id: value } : { invalid: true };
+  };
+
+  const VIEWER_PARAMS = ["embed", "revision", "frame", "page", "view", "width"];
+  const appSurfaceHref = (
+    c: Context,
+    row: { id?: string; kind?: string },
+    transport: "session" | "bearer",
+    requestedRevisionId?: string,
+  ): string | null => {
+    if (transport !== "session" || requestedRevisionId !== undefined) return null;
+    if (row.id === undefined || row.kind === undefined) return null;
+    const search = new URL(c.req.url).searchParams;
+    if (VIEWER_PARAMS.some((name) => search.has(name))) return null;
+    const id = encodeURIComponent(row.id);
+    if (editsSceneInApp(row.kind)) return `/canvas/${id}`;
+    if (editsDocumentInApp(row.kind)) return `/edit/${id}`;
+    return null;
   };
 
   app.get("/artifact/:id", async (c) => {

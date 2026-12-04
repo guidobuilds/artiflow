@@ -11,6 +11,7 @@ import {
 } from "../apps/dashboard/src/comments-api.ts";
 import type { TextRangeAnchor } from "@artiflow/domain/comment-anchors";
 import { Autosave } from "../apps/dashboard/src/editor-autosave.ts";
+import { canvasTreeSource } from "./helpers/canvas-source.ts";
 import { toolbarGroups, blockTypes } from "../apps/dashboard/src/editor-markdown.ts";
 import {
   CONFLICT_MESSAGE,
@@ -22,50 +23,70 @@ import {
 test("every editor chrome, selection and comment action uses the shared noninteractive tooltip", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
   const page = read("../apps/dashboard/src/EditorPage.tsx");
+  const toolbar = read("../apps/dashboard/src/components/editor/formatting-toolbar.tsx");
   const sidebar = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
+  const card = read("../apps/dashboard/src/components/comments/comment-thread-card.tsx");
+  const composer = read("../apps/dashboard/src/components/comments/comment-composer.tsx");
   assert.doesNotMatch(
     sidebar,
     /<IconAction\s+icon="trash"\s+label=\{root/,
     "the shared margin replaced the old sidebar actions",
   );
-  const actions = [...(page + sidebar).matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g)].map(
+  const actions = [
+    ...(page + sidebar + card + composer).matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g),
+  ].map((match) => [match[1], match[2]]);
+  const toolbarActions = [...toolbar.matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g)].map(
     (match) => [match[1], match[2]],
   );
-  assert.deepEqual(actions, [
-    ["history", '"Version history"'],
-    ["chat", '"Comments"'],
-    ["plus", '"Add row"'],
-    ["plus", '"Add column"'],
-    ["trash", '"Delete row"'],
-    ["trash", '"Delete column"'],
-    ["trash", '"Delete table"'],
-    ["refresh", '"Reload from server (discard local edits)"'],
-    ["refresh", '"Retry save"'],
-    ["down", '"Reload from server"'],
-    ["bold", '"Bold"'],
-    ["italic", '"Italic"'],
-    ["strike", '"Strikethrough"'],
-    ["code", '"Inline code"'],
-    ["chat", '"Comment"'],
-    ["refresh", '"Retry history"'],
-    ["history", "{`Restore version ${revision.revisionNumber}"],
-    ["left", '"Previous thread"'],
-    ["right", '"Next thread"'],
-    ["x", '"Close thread"'],
-    ["trash", "{`Delete reply by ${authorName(entry.author)}"],
-    ["x", '"Cancel comment"'],
-  ]);
+  assert.deepEqual(
+    [...actions.slice(0, 2), ...toolbarActions, ...actions.slice(2)],
+    [
+      ["users", '"Share…"'],
+      ["history", '"Version history"'],
+      ["plus", '"Add row"'],
+      ["plus", '"Add column"'],
+      ["trash", '"Delete row"'],
+      ["trash", '"Delete column"'],
+      ["trash", '"Delete table"'],
+      ["refresh", '"Reload from server (discard local edits)"'],
+      ["refresh", '"Retry save"'],
+      ["down", '"Reload from server"'],
+      ["refresh", '"Retry history"'],
+      ["history", "{`Restore version ${revision.revisionNumber}"],
+      ["left", '"Previous thread"'],
+      ["right", '"Next thread"'],
+      ["x", '"Close thread"'],
+      ["trash", "{`Delete reply by ${authorName(entry.author)}"],
+      ["x", '"Cancel comment"'],
+    ],
+  );
   assert.equal(
-    [...page.matchAll(/<button\b/g)].length,
+    [...(page + toolbar).matchAll(/<button\b/g)].length,
     1,
     "only the text-valued block type trigger bypasses IconAction",
   );
+  const control = read("../apps/dashboard/src/components/comments/comment-topbar-control.tsx");
+  assert.match(control, /<Icon name="chat" className="size-4" \/>/, "the topbar toggle keeps the chat glyph");
+  assert.match(control, /<Tooltip|title=\{visible \? "Hide comments" : "Show comments"\}/);
+  const menu = read("../apps/dashboard/src/components/editor/selection-menu.tsx");
+  assert.deepEqual(
+    [...menu.matchAll(/<ToolbarButton\s+label="([^"]+)"/g)].map((match) => match[1]),
+    ["Bold", "Italic", "Strikethrough", "Inline code"],
+    "the selection bubble is the same Toolbar the canvas element bar renders",
+  );
+  assert.match(menu, /<Toolbar label="Selection actions"/, "the bubble keeps role=toolbar and its name");
+  assert.match(
+    menu,
+    /\{canComment \? \(\s*<>\s*<ToolbarSeparator \/>\s*<CommentActionButton/,
+    "the separator only shows when Comment follows it",
+  );
+  assert.match(menu, /<CommentActionButton showLabel onComment=\{onComment\} \/>/, "commenting shows its label");
   assert.match(
     sidebar,
     /<button\s+ref=\{pillRef\}\s+type="button"/,
     "only the pill is a native button so keyboard focus works; every icon action keeps the shared tooltip",
   );
-  assert.match(page, /icon=\{entry\.icon\}\s+label=\{entry\.label\}/, "every toolbar entry uses the shared tooltip");
+  assert.match(toolbar, /icon=\{entry\.icon\}\s+label=\{entry\.label\}/, "every toolbar entry uses the shared tooltip");
   assert.deepEqual(
     toolbarGroups.flatMap((g) => g.entries.map((e) => e.label)),
     [
@@ -89,9 +110,9 @@ test("every editor chrome, selection and comment action uses the shared noninter
     blockTypes.map((e) => e.label),
     ["Paragraph", "Heading 1", "Heading 2", "Heading 3", "Quote", "Code block"],
   );
-  assert.match(page, /<TooltipContent>Block type<\/TooltipContent>/);
+  assert.match(toolbar, /<TooltipContent>Block type<\/TooltipContent>/);
   assert.match(
-    page,
+    toolbar,
     /<MenuItem[^]*?icon=\{block\.icon\}[^]*?>\s*\{block\.label\}\s*<\/MenuItem>/,
     "dropdown options have visible names and icons",
   );
@@ -173,7 +194,11 @@ test("the editor highlights follow the thread state and hide with the margin", (
   assert.match(page, /writeCommentsVisible\(commentStorage\.current, next\)/);
   assert.match(styles, /\.comment-marker-active \{/);
   assert.match(styles, /\.comment-marker-stale \{[^}]*border-bottom: 1px dotted var\(--fg-subtle\)/);
-  assert.match(styles, /\.editor-workspace\.editor-margin-open \{\s*grid-template-columns: minmax\(0, 1fr\) 360px;/);
+  assert.match(
+    styles,
+    /\.editor-workspace\.editor-margin-open \.editor-canvas \{[^}]*grid-template-columns: minmax\(0, 72ch\) 300px;/,
+  );
+  assert.match(styles, /\.editor-workspace\.editor-margin-open \.editor-canvas \{[^}]*column-gap: 24px;/);
   assert.equal(
     readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8").includes("CommentSidebar"),
     false,
@@ -187,7 +212,7 @@ test("anchor positions recompute on resize, scroll, content and font load", () =
   assert.match(page, /canvas\.addEventListener\("scroll", frame\)/);
   assert.match(page, /window\.addEventListener\("resize", frame\)/);
   assert.match(page, /document\.fonts\?\.ready\.then\(frame\)/);
-  assert.match(page, /\[measureAnchors, comments, state\.text, commentsVisible, showResolved\]/);
+  assert.match(page, /\[measureAnchors, comments\.list, state\.text, commentsVisible, showResolved\]/);
 });
 
 test("the viewer island advertises a typed draft on the shell the poller reads", () => {
@@ -235,12 +260,16 @@ test("the draft panel says the artifact was republished while the draft was open
     new URL("../apps/dashboard/src/components/comments/comment-thread-margin.tsx", import.meta.url),
     "utf8",
   );
+  const composer = readFileSync(
+    new URL("../apps/dashboard/src/components/comments/comment-composer.tsx", import.meta.url),
+    "utf8",
+  );
   const viewer = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
   assert.equal(republishedSince({ dataset: {} }), false, "a page that was never republished says nothing");
   assert.equal(republishedSince({ dataset: { revisionStale: "4" } }), true, "the poller's mark is what is read");
-  assert.match(margin, /republished\?: boolean/, "the margin takes it as an optional prop");
-  assert.match(margin, /republished while your draft was open/, "and says what happened");
-  assert.match(margin, /role="status"/, "the line is announced, not just painted");
+  assert.match(composer, /republished\?: boolean/, "the composer takes it as an optional prop");
+  assert.match(composer, /republished while your draft was open/, "and says what happened");
+  assert.match(composer, /role="status"/, "the line is announced, not just painted");
   assert.equal([...margin.matchAll(/republished=\{republished\}/g)].length, 2, "both draft panels receive it");
   assert.match(viewer, /republishedSince\(shell\)/, "the island reads the mark the poller writes");
   assert.equal(
@@ -276,15 +305,60 @@ const row = {
 test("thread parsing preserves server permissions, source anchors and ordered replies", () => {
   const payload = {
     canComment: false,
-    comments: [{ ...row, quotedText: "Hello", replies: [{ ...row, anchor: null, quotedText: "", id: "reply" }] }],
+    comments: [
+      {
+        ...row,
+        quotedText: "Hello",
+        tabId: "main",
+        replies: [{ ...row, anchor: null, quotedText: "", id: "reply" }],
+      },
+    ],
   };
   assert.deepEqual(parseComments(payload), payload);
+  assert.equal(
+    parseComments({ ...payload, comments: [{ ...payload.comments[0], tabId: undefined }] })?.comments[0]?.tabId,
+    null,
+    "a thread from before tabs parses as the main tab",
+  );
   assert.equal(parseComments({ comments: payload.comments }), null);
   assert.equal(
     parseComments({ ...payload, comments: [{ ...row, replies: [{ ...row, canDelete: undefined }] }] }),
     null,
   );
   assert.equal(parseComments({ ...payload, comments: [{ ...row, anchor: null, replies: [] }] }), null);
+});
+test("a tab asks for its own comment list and stamps the tab on a new root", async () => {
+  const original = globalThis.fetch;
+  const calls: { path: string; init: RequestInit }[] = [];
+  globalThis.fetch = async (input, init = {}) => {
+    calls.push({ path: String(input), init });
+    return new Response(
+      JSON.stringify(init.method === "GET" ? { canComment: true, comments: [] } : { id: "comment" }),
+      { status: 200 },
+    );
+  };
+  try {
+    assert.equal((await listComments("doc", "metrics")).ok, true, "a tab listing answers");
+    assert.equal((await listComments("doc")).ok, true, "the main listing stays the plain endpoint");
+    assert.equal(
+      (await createComment("doc", { anchor, body: "Thought", expectedRevisionId: "revision-one", tabId: "metrics" }))
+        .ok,
+      true,
+      "a tab root is created",
+    );
+    assert.deepEqual(
+      calls.map(({ path: requested }) => requested),
+      ["/api/artifacts/doc/comments?tab=metrics", "/api/artifacts/doc/comments", "/api/artifacts/doc/comments"],
+      "only a named tab adds the query, so the main tab keeps the old request",
+    );
+    assert.deepEqual(
+      JSON.parse(String(calls[2]?.init.body)),
+      { anchor, body: "Thought", expectedRevisionId: "revision-one", tabId: "metrics" },
+      "the root carries the tab it was written on",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 test("comment requests use only comments endpoints and JSON; forbidden remains authoritative; autosave unaffected", async () => {
   const original = globalThis.fetch;
@@ -390,9 +464,96 @@ test("the editor submits the revision it was saved against and explains a confli
     /expectedRevisionId/,
     "a reply still names no revision",
   );
+  const errors = readFileSync(
+    new URL("../apps/dashboard/src/components/comments/comment-errors.ts", import.meta.url),
+    "utf8",
+  );
   assert.match(
-    editor,
+    errors,
     /code === "revision_conflict" \|\| code === "expected_revision_required"\s*\?\s*CONFLICT_MESSAGE/,
     "a conflict is explained rather than answered with the generic retry line",
   );
+  assert.match(
+    editor,
+    /setError\(commentErrorMessage\(result\.code\)\)/,
+    "the editor words every failure through the one shared mapper",
+  );
+  const sync = readFileSync(new URL("../apps/dashboard/src/viewer-thread-sync.ts", import.meta.url), "utf8");
+  assert.match(sync, /export \{ CONFLICT_MESSAGE \} from "\.\/components\/comments\/comment-errors\.ts"/);
+  assert.equal(
+    (editor + errors + sync).match(/This artifact changed since this page loaded/g)?.length,
+    1,
+    "the conflict sentence is written once, not copied per surface",
+  );
+});
+
+test("reading comments and the comment permission no longer wait for the panel to be visible", () => {
+  const page = readFileSync("apps/dashboard/src/EditorPage.tsx", "utf8");
+  const column = readFileSync("apps/dashboard/src/components/comments/use-artifact-comments.ts", "utf8");
+  assert.doesNotMatch(column, /commentsVisible|visible/, "the panel's visibility gates nothing in the comment data");
+  assert.match(
+    column,
+    /canComment: list\.canComment && !commentLocked/,
+    "the permission rides on the lock, not on the panel",
+  );
+  assert.match(
+    page,
+    /useArtifactComments\(\{[\s\S]*?commentLocked: editRefused/,
+    "a caller who may only read keeps commenting, and only a refused edit locks the panel",
+  );
+  assert.match(
+    page,
+    /const readOnly = !canEdit \|\| editRefused;/,
+    "permission and refusal both make the editor read-only",
+  );
+  assert.doesNotMatch(page, /setComments\b|onData=/, "the editor no longer mirrors the list in its own state");
+  assert.match(
+    page,
+    /useArtifactComments\(\{[\s\S]*?tabId,[\s\S]*?commentLocked: editRefused/,
+    "the column reads the comments of the tab the editor is showing",
+  );
+  assert.match(page, /<MarkdownComments[\s\S]*?tabId=\{tabId\}/, "and writes every new root on that same tab");
+});
+
+test("the canvas draws its comments with the shared components", () => {
+  const layer = readFileSync("apps/dashboard/src/canvas/interior-comments.tsx", "utf8");
+  const helpers = readFileSync("apps/dashboard/src/canvas/interior-comments.ts", "utf8");
+  assert.match(
+    layer,
+    /import \{ CommentComposer \} from "@\/components\/comments\/comment-composer\.tsx";/,
+    "the canvas composes its comments with the shared composer",
+  );
+  assert.match(
+    layer,
+    /import \{ CommentThreadCard \} from "@\/components\/comments\/comment-thread-card\.tsx";/,
+    "and with the shared thread card",
+  );
+  assert.match(layer, /commentErrorMessage\(code\)/, "the shared message map replaced the local notice text");
+  assert.match(
+    layer,
+    /const \{ list, status, canComment \} = useArtifactComments\(\{/,
+    "the layer reads the shared comment cache entry and its permission",
+  );
+  assert.equal(layer.includes("<textarea"), false, "the composer brings the only comment field");
+  assert.equal(layer.includes("noticeOf"), false, "the local notice translation is gone");
+  assert.equal(canvasTreeSource().includes("commentsQuery"), false, "no canvas file queries comments on its own");
+  assert.match(helpers, /export const INTERIOR_COMMENT_UNAVAILABLE =/, "the canvas keeps its own anchor messages");
+  assert.match(helpers, /export const INTERIOR_COMMENT_CHANGED =/);
+  assert.equal(helpers.includes("INTERIOR_COMMENT_FAILED"), false, "the shared errors replaced the copied sentences");
+  assert.equal(helpers.includes("INTERIOR_COMMENT_CONFLICT"), false);
+});
+
+test("a failed comment mutation keeps the inline message instead of the load-error panel", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const editor = read("../apps/dashboard/src/components/comments/markdown-comments.tsx");
+  const margin = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
+  assert.match(
+    editor,
+    /status=\{status\}/,
+    "the margin answers the comment list status, so an empty list stays empty rather than failed",
+  );
+  assert.doesNotMatch(editor, /status=\{[^}\n]*error[^}\n]*\}/, "a mutation error never becomes a load failure");
+  assert.match(editor, /publishError=\{error \|\| null\}/, "a mutation error keeps the inline message path");
+  assert.match(margin, /Could not load comments\./, "the load-error panel still exists for a real load failure");
+  assert.match(margin, /publishError/, "and the inline message is still drawn beside it");
 });
