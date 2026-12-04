@@ -67,6 +67,7 @@ export type CommentThreadMarginProps = {
   showResolved?: boolean;
   onShowResolvedChange?: (show: boolean) => void;
   draftAnchorTop?: number;
+  autoFocusDraft?: boolean;
   minTop?: number;
   layerOffset?: number;
   heights?: Record<string, number>;
@@ -293,6 +294,7 @@ export default function CommentThreadMargin({
   showResolved: showResolvedProp,
   onShowResolvedChange,
   draftAnchorTop = 0,
+  autoFocusDraft = false,
   minTop = 0,
   layerOffset = 0,
   heights = {},
@@ -539,6 +541,7 @@ export default function CommentThreadMargin({
                     <CommentComposer
                       draft={draft}
                       republished={republished}
+                      autoFocus={autoFocusDraft}
                       onSubmit={onSubmitDraft}
                       onCancel={onCancelDraft}
                     />
@@ -586,6 +589,7 @@ export default function CommentThreadMargin({
               sheet
               republished={republished}
               draft={draft}
+              autoFocus={autoFocusDraft}
               onSubmit={onSubmitDraft}
               onCancel={onCancelDraft}
             />

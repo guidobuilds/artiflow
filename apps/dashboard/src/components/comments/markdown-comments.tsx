@@ -41,6 +41,7 @@ export type MarkdownCommentsProps = {
   activeId: string | null;
   onActivate: (id: string | null) => void;
   onFocusAnchor: (id: string) => void;
+  onSelectionConsumed?: () => void;
 };
 
 type Draft = {
@@ -94,6 +95,7 @@ export default function MarkdownComments({
   activeId,
   onActivate,
   onFocusAnchor,
+  onSelectionConsumed,
 }: MarkdownCommentsProps) {
   const {
     list,
@@ -113,6 +115,8 @@ export default function MarkdownComments({
   const announcedSelection = useRef<number | null>(null);
   const activateCallback = useRef(onActivate);
   activateCallback.current = onActivate;
+  const consumeCallback = useRef(onSelectionConsumed);
+  consumeCallback.current = onSelectionConsumed;
   useEffect(() => {
     if (status === "loading" || status === "error") return;
     setError("");
@@ -136,6 +140,7 @@ export default function MarkdownComments({
   useEffect(() => {
     if (selection === null || !canComment) return;
     begin(selection.text, selection.span, selection.top);
+    consumeCallback.current?.();
     if (announcedSelection.current !== selection.serial) {
       announcedSelection.current = selection.serial;
       activateCallback.current(null);
@@ -225,6 +230,7 @@ export default function MarkdownComments({
       draftAnchorTop={draft?.anchorTop ?? 0}
       onSubmitDraft={submitDraft}
       onCancelDraft={() => setDraft(null)}
+      autoFocusDraft
       publishError={error || null}
       visible={visible}
       onVisibleChange={onVisibleChange}
