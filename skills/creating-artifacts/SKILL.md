@@ -1,12 +1,14 @@
 ---
 name: creating-artifacts
 description: How to create, update and develop Artiflow artifacts. Load before writing any artifact content or calling an artifact_* MCP tool — it covers the artifact kinds (html pages, markdown documents, canvases and decks), the viewer's sandbox and CSP, the staged upload flow, markdown line editing, comments, revision updates, limits, and typed errors.
+opencode:
+  description: How to create, update and develop Artiflow artifacts. Load before writing any artifact content or calling an artiflow_* tool — it covers the artifact kinds (html pages, markdown documents, canvases and decks), the viewer's sandbox and CSP, file writes, markdown line editing, comments, revision updates, limits, and typed errors.
 ---
 
 # Creating Artiflow artifacts
 
-An Artiflow artifact's kind is chosen when the artifact is created
-(via `artifact_write` or `artifact_commit`):
+An Artiflow artifact's kind is chosen when the artifact is created<!-- harness:mcp-only -->
+(via `artifact_write` or `artifact_commit`)<!-- /harness -->:
 
 - **`html` (default)** — a **Page**: one complete, self-contained HTML document:
   the whole page — markup, styles, scripts, assets — lives in a single file. Use it
@@ -28,11 +30,13 @@ Both creation tools return `url`, the link that opens the artifact's viewer, so
 always report it next to the ids; a Design opens through the same route and needs
 a `title` so its canvas space has a name even before the first frame exists.
 
-Every kind enters the platform only through the MCP tools. This skill is the
+Every kind enters the platform only through the <!-- harness:mcp-only -->MCP <!-- /harness -->tools. This skill is the
 creation procedure: how to author for the viewer's sandbox (HTML) or as a
 document (markdown), how to ship the bytes, how to edit later, and how to
 comment. For what the platform itself can and cannot do (sharing, links,
 dashboard, auth), load `using-artiflow`.
+
+<!-- harness:mcp-only -->
 
 ## Inline preview in MCP Apps hosts
 
@@ -50,6 +54,7 @@ the instance's own, and the artifact's own sandbox and CSP rules (the section
 below) apply unchanged inside that inline preview. Hosts without MCP Apps
 support see the plain JSON text content exactly as before — nothing changes for
 them, and no extra call is needed.
+<!-- /harness -->
 
 ## The viewer decides what you may write
 
@@ -83,6 +88,8 @@ What that means for the page you write:
 Write the page the way you would any polished handcrafted page — deliberate
 palette, type, spacing — then verify it needs nothing from the network and nothing
 from storage.
+
+<!-- harness:mcp-only -->
 
 ## Choose the ingestion path: one call or a chunk stream
 
@@ -148,6 +155,8 @@ Use this staged stream when shipping bytes from disk; the one-call
    with what you sent. Bytes are re-read from storage and re-hashed server-side,
    so a match proves the roundtrip.
 
+<!-- /harness -->
+
 ## Canvas and deck — design a scene
 
 `canvas` and `deck` are the two design kinds: a versioned JSON scene of frames and nodes instead of
@@ -195,9 +204,15 @@ Rules the server enforces, refusing the whole scene when one fails:
   Never put a `/` in an id.
 - `layout`, `constraints`, `componentId` and unknown node types are refused, not ignored.
 - absolute geometry only: there is no auto-layout, so place everything yourself on an 8px scale.
+
+<!-- harness:mcp-only -->
+
 - an `image` node carries an `assetId` and no bytes: upload first with `asset_upload`
   (`contentType`, `contentBase64`; raster only, about 1.5 MiB of raw bytes per call) and use the
   `sha256` it returns. An asset the artifact does not reference renders as a placeholder.
+
+<!-- /harness -->
+
 - limits: 200 frames, 2000 nodes, one frame level deep; `artifact_write` takes at most 1 MiB of text.
 
 ### Live artboards — a frame that shows a published Page
@@ -305,6 +320,8 @@ batch of independent ops); always pass `expect` on replaces and deletes; after a
 `concurrent_edit` refusal, re-read the document — never retry with a stale
 revision id.
 
+<!-- harness:mcp-only -->
+
 ## Documents v2 — stable blocks, pendings, proposals, tabs and export
 
 A document is also a sequence of **blocks**, and the block tools edit one block by
@@ -355,6 +372,8 @@ its stable id instead of by a line range:
   and the base64 bytes, so a host writes the file without a second read. Every
   format omits the unresolved pending skeleton blocks.
 
+<!-- /harness -->
+
 ## Comments — read and write on markdown documents
 
 People comment on documents from the dashboard; agents can too (owner
@@ -384,9 +403,14 @@ or from the user.
 - **Markdown document** → run `artifact_edit_lines` (see above): line patches,
   one revision per call, no re-upload. This is the expected path for every
   content change on a document.
+
+<!-- harness:mcp-only -->
+
 - **HTML artifact** → run the same upload flow and pass `artifactId` +
   `expectedRevisionId` on commit; the artifact keeps its id and gains a
   revision.
+
+<!-- /harness -->
 
 If someone changed it since your read, the compare-and-set fails instead of
 clobbering their revision (`concurrent_edit` on markdown, `concurrent_commit`
@@ -395,40 +419,43 @@ the edit. Never update by guessing an id.
 
 ## Hard limits
 
-| Limit                     | Value                                                                                                          |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Artifact size             | 16 MiB (16 777 216 bytes) **decoded**, embedded assets included; base64 overhead does not count toward the cap |
-| `artifact_write` text cap | 1 MiB (1 048 576 bytes) decoded; larger or binary content uses the staged upload flow                          |
-| Chunk size                | 1 MiB (1 048 576 bytes) decoded                                                                                |
-| Chunks per upload         | 16 (indices 0..15)                                                                                             |
-| Staging TTL               | 60 minutes after `artifact_start_upload`; start over after expiry                                              |
-| Title                     | optional, at most 200 characters — set a real, specific name                                                   |
+| Limit                                      | Value                                                                                                                           |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Artifact size                              | 16 MiB (16 777 216 bytes) **decoded**, embedded assets included; base64 overhead does not count toward the cap                  |
+| `artifact_write` text cap                  | 1 MiB (1 048 576 bytes) decoded<!-- harness:mcp-only -->; larger or binary content uses the staged upload flow<!-- /harness --> |
+| <!-- harness:mcp-only -->Chunk size        | 1 MiB (1 048 576 bytes) decoded <!-- /harness -->                                                                               |
+| <!-- harness:mcp-only -->Chunks per upload | 16 (indices 0..15) <!-- /harness -->                                                                                            |
+| <!-- harness:mcp-only -->Staging TTL       | 60 minutes after `artifact_start_upload`; start over after expiry <!-- /harness -->                                             |
+| Title                                      | optional, at most 200 characters — set a real, specific name                                                                    |
 
 ## Errors are typed — react to the kind, don't retry blindly
 
 Errors arrive as `isError: true` replies with a machine-readable `error` kind:
 
-| `error`                   | Meaning                                                                           | What to do                                                                         |
-| ------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `insufficient_scope`      | Token lacks the required scope (named in the reply)                               | Re-authenticate requesting that scope; never retry with the same token             |
-| `invalid_artifact_id`     | `artifactId` is not a canonical lowercase UUID                                    | Generate a UUID and commit again                                                   |
-| `digest_mismatch`         | Assembled bytes don't match `declaredSha256`                                      | Nothing was stored. Recompute the digest over the exact bytes and restart the flow |
-| `conflict`                | Staged bytes disagree (per-chunk or `staged_size_mismatch`)                       | Restart the upload with a fresh `uploadId`                                         |
-| `chunk_unavailable`       | A staged chunk is missing in storage                                              | Restart the upload                                                                 |
-| `too_large`               | Assembled size exceeds the cap                                                    | Split or slim the document — the reply names `maxBytes`                            |
-| `not_found`               | Artifact invisible to this owner (foreign, absent, or no such revision)           | Stop: do not retry; confirm the id with the user                                   |
-| `gone`                    | Artifact was soft-deleted                                                         | It stays deleted; tell the user                                                    |
-| `wrong_kind`              | The tool only works on markdown and the artifact is HTML (or the kind mismatches) | Use the HTML tools for pages; never decode an HTML artifact as a document          |
-| `not_valid_utf8_markdown` | Markdown commit received non-UTF-8 bytes                                          | Nothing was stored; send clean UTF-8 text                                          |
-| `kind_mismatch`           | Update supplied a `kind` different from the artifact's                            | Commit without `kind`, or match the artifact's kind                                |
-| `concurrent_edit`         | The document changed since your read (stale revision id)                          | Re-read with `artifact_get_markdown` and re-apply your edit                        |
-| `expectation_mismatch`    | An op's `expect` lines don't match the document                                   | The reply carries the live window; re-anchor your ops to it                        |
-| `validation`              | Input failed schema or base64 checks                                              | Fix the input; nothing was stored                                                  |
+| `error`                                      | Meaning                                                                           | What to do                                                                                          |
+| -------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `insufficient_scope`                         | Token lacks the required scope (named in the reply)                               | Re-authenticate requesting that scope; never retry with the same token                              |
+| `invalid_artifact_id`                        | `artifactId` is not a canonical lowercase UUID                                    | Generate a UUID and commit again                                                                    |
+| <!-- harness:mcp-only -->`digest_mismatch`   | Assembled bytes don't match `declaredSha256`                                      | Nothing was stored. Recompute the digest over the exact bytes and restart the flow<!-- /harness --> |
+| <!-- harness:mcp-only -->`conflict`          | Staged bytes disagree (per-chunk or `staged_size_mismatch`)                       | Restart the upload with a fresh `uploadId` <!-- /harness -->                                        |
+| <!-- harness:mcp-only -->`chunk_unavailable` | A staged chunk is missing in storage                                              | Restart the upload <!-- /harness -->                                                                |
+| `too_large`                                  | Assembled size exceeds the cap                                                    | Split or slim the document — the reply names `maxBytes`                                             |
+| `not_found`                                  | Artifact invisible to this owner (foreign, absent, or no such revision)           | Stop: do not retry; confirm the id with the user                                                    |
+| `gone`                                       | Artifact was soft-deleted                                                         | It stays deleted; tell the user                                                                     |
+| `wrong_kind`                                 | The tool only works on markdown and the artifact is HTML (or the kind mismatches) | Use the HTML tools for pages; never decode an HTML artifact as a document                           |
+| `not_valid_utf8_markdown`                    | Markdown commit received non-UTF-8 bytes                                          | Nothing was stored; send clean UTF-8 text                                                           |
+| `kind_mismatch`                              | Update supplied a `kind` different from the artifact's                            | Commit without `kind`, or match the artifact's kind                                                 |
+| `concurrent_edit`                            | The document changed since your read (stale revision id)                          | Re-read with `artifact_get_markdown` and re-apply your edit                                         |
+| `expectation_mismatch`                       | An op's `expect` lines don't match the document                                   | The reply carries the live window; re-anchor your ops to it                                         |
+| `validation`                                 | Input failed schema or base64 checks                                              | Fix the input; nothing was stored                                                                   |
+
+<!-- harness:mcp-only -->
 
 Idempotency makes retries safe only where stated: same `uploadId` + same
 declaration for `start_upload`, byte-identical chunks for `put_chunk`. For
 `commit`, a retry after an unclear failure may create a duplicate artifact —
 prefer confirming the first attempt with `artifact_get` before re-committing.
+<!-- /harness -->
 
 ## How to behave
 
