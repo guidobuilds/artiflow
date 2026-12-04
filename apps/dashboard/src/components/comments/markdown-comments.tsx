@@ -35,7 +35,6 @@ export type MarkdownCommentsProps = {
   visible: boolean;
   onVisibleChange: (visible: boolean) => void;
   showResolved: boolean;
-  onShowResolvedChange: (show: boolean) => void;
   blocks?: readonly CommentBlockSpan[];
   anchorTops: Record<string, number>;
   activeId: string | null;
@@ -92,7 +91,6 @@ export default function MarkdownComments({
   visible,
   onVisibleChange,
   showResolved,
-  onShowResolvedChange,
   blocks = [],
   anchorTops,
   activeId,
@@ -238,7 +236,6 @@ export default function MarkdownComments({
       visible={visible}
       onVisibleChange={onVisibleChange}
       showResolved={showResolved}
-      onShowResolvedChange={onShowResolvedChange}
       heights={{}}
     />
   );

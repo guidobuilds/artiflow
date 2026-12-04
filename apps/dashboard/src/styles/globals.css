@@ -339,6 +339,30 @@
   margin-left: auto;
   padding: 0 10px;
 }
+
+.editor-comments-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
+
+.editor-comments-toggle {
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.editor-comments-resolved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
 .editor-export {
   display: inline-flex;
   align-items: center;
@@ -877,6 +901,9 @@
   }
   .editor-topbar-actions {
     padding-inline: 6px;
+  }
+  .editor-comments-resolved span {
+    display: none;
   }
   .editor-topbar-title h1 {
     max-width: none;

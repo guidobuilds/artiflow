@@ -66,10 +66,12 @@ import { DISMISS_LEVEL } from "./components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "./components/ui/use-dismiss-layer.ts";
 import MarkdownComments, { type CommentSelection } from "./components/comments/markdown-comments.tsx";
 import CommentMarginRail from "./components/comments/comment-margin-rail.tsx";
+import { CommentTopbarControl } from "./components/comments/comment-topbar-control.tsx";
 import { useArtifactComments } from "./components/comments/use-artifact-comments.ts";
 import { revealCommentsForHash } from "./comment-thread-navigation.ts";
 import {
   browserCommentStorage,
+  openThreadCount,
   readCommentsVisible,
   writeCommentsVisible,
 } from "./comment-visibility.ts";
@@ -757,12 +759,13 @@ function DocumentEditor({
               if (!historyOpen) setSuggestionsOpen(false);
             }}
           />
-          <IconAction
-            icon="chat"
-            label="Comments"
-            aria-expanded={commentsVisible}
-            aria-controls="document-comments"
-            onClick={() => revealComments(!commentsVisible)}
+          <CommentTopbarControl
+            openCount={openThreadCount(comments.list.comments)}
+            visible={commentsVisible}
+            onVisibleChange={revealComments}
+            showResolved={showResolved}
+            onShowResolvedChange={setShowResolved}
+            controls="document-comments"
           />
         </nav>
       </header>
@@ -975,7 +978,6 @@ function DocumentEditor({
                   visible={commentsVisible}
                   onVisibleChange={revealComments}
                   showResolved={showResolved}
-                  onShowResolvedChange={setShowResolved}
                   blocks={commentBlocks}
                   anchorTops={anchorTops}
                   activeId={activeThread}

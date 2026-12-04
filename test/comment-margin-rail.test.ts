@@ -32,7 +32,14 @@ test("the topbar toggle and the rail chevron share one state and one persistence
     1,
     "a single writer keeps both controls in sync",
   );
-  assert.match(page, /onClick=\{\(\) => revealComments\(!commentsVisible\)\}/, "the topbar button routes through it");
+  assert.match(
+    page,
+    /<CommentTopbarControl\s+openCount=\{openThreadCount\(comments\.list\.comments\)\}\s+visible=\{commentsVisible\}\s+onVisibleChange=\{revealComments\}/,
+    "the topbar button routes through it",
+  );
+  const control = read("../apps/dashboard/src/components/comments/comment-topbar-control.tsx");
+  assert.match(control, /onClick=\{\(\) => onVisibleChange\(!visible\)\}/);
+  assert.equal(control.includes("localStorage"), false, "the control stays a controlled component");
 });
 
 test("the chevron is one round button that is reachable and labelled in both states", () => {

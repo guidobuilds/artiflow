@@ -59,16 +59,32 @@ test("pill heights are measured and threads without a location form their own gr
   assert.match(styles, /\.comment-thread-unplaced \{[^}]*overflow: auto;/);
 });
 
-test("the bar toggles visibility, counts open threads and hides resolved ones by default", () => {
-  assert.match(component, /aria-pressed=\{visible\}/);
-  assert.match(component, /aria-controls=\{label\}/);
-  assert.match(component, /\{visible \? "Hide comments" : "Show comments"\}/);
-  assert.match(component, /openThreadCount\(threads\)/);
-  assert.match(component, /\[resolvedState, setResolvedState\] = useState\(false\)/);
-  assert.match(component, /const showResolved = showResolvedProp \?\? resolvedState;/);
-  assert.match(component, /Show resolved/);
+test("the top bar owns the toggle and the resolved switch; the rail only reads both", () => {
+  const control = readFileSync(
+    new URL("../apps/dashboard/src/components/comments/comment-topbar-control.tsx", import.meta.url),
+    "utf8",
+  );
+  const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
+  assert.match(control, /aria-pressed=\{visible\}/);
+  assert.match(control, /aria-controls=\{controls\}/);
+  assert.match(control, /title=\{visible \? "Hide comments" : "Show comments"\}/);
+  assert.match(control, /openCount === 1 \? "1 open" : `\$\{openCount\} open`/);
+  assert.match(control, /onClick=\{\(\) => onVisibleChange\(!visible\)\}/);
+  assert.match(control, /Show resolved/);
+  assert.match(control, /disabled=\{!visible\}/);
+  assert.match(control, /onCheckedChange=\{onShowResolvedChange\}/);
+  assert.match(
+    page,
+    /<CommentTopbarControl\s+openCount=\{openThreadCount\(comments\.list\.comments\)\}\s+visible=\{commentsVisible\}\s+onVisibleChange=\{revealComments\}/,
+    "the editor top bar renders the shared control",
+  );
+  assert.match(page, /showResolved=\{showResolved\}\s+onShowResolvedChange=\{setShowResolved\}/);
+  assert.match(component, /showBar = compact \|\| topControls !== undefined \|\|/);
+  assert.equal(component.includes("Show resolved"), false, "the switch moved to the top bar");
+  assert.equal(component.includes("openThreadCount"), false, "the count moved to the top bar");
   assert.equal(component.includes("readCommentsVisible(store)"), true);
   assert.equal(component.includes("writeCommentsVisible(store, next)"), true);
+  assert.match(component, /visibleThreads\(threads, showResolved\)/);
 });
 
 test("every pill state has a surface and the dock has header, body and footer", () => {

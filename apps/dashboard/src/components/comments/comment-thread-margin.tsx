@@ -33,7 +33,6 @@ import {
 } from "@/comment-thread-navigation.ts";
 import {
   browserCommentStorage,
-  openThreadCount,
   readCommentsVisible,
   visibleThreads,
   writeCommentsVisible,
@@ -65,7 +64,7 @@ export type CommentThreadMarginProps = {
   onVisibleChange?: (visible: boolean) => void;
   toggleHost?: HTMLElement | null;
   showResolved?: boolean;
-  onShowResolvedChange?: (show: boolean) => void;
+  topControls?: ReactNode;
   draftAnchorTop?: number;
   autoFocusDraft?: boolean;
   minTop?: number;
@@ -292,7 +291,7 @@ export default function CommentThreadMargin({
   onVisibleChange,
   toggleHost = null,
   showResolved: showResolvedProp,
-  onShowResolvedChange,
+  topControls,
   draftAnchorTop = 0,
   autoFocusDraft = false,
   minTop = 0,
@@ -303,9 +302,8 @@ export default function CommentThreadMargin({
 }: CommentThreadMarginProps) {
   const store = storage === undefined ? browserCommentStorage() : storage;
   const [visibleState, setVisibleState] = useState(() => readCommentsVisible(store));
-  const [resolvedState, setResolvedState] = useState(false);
   const visible = visibleProp ?? visibleState;
-  const showResolved = showResolvedProp ?? resolvedState;
+  const showResolved = showResolvedProp ?? false;
   const label = useId();
   const collapsed = measuredHeight?.collapsed ?? PILL_HEIGHT;
   const setVisible = (next: boolean) => {
@@ -313,10 +311,6 @@ export default function CommentThreadMargin({
     onVisibleChange?.(next);
     writeCommentsVisible(store, next);
     if (!next) onActivate(null);
-  };
-  const setShowResolved = (next: boolean) => {
-    setResolvedState(next);
-    onShowResolvedChange?.(next);
   };
   const toggle = () => setVisible(!visible);
   const chrome = commentsVisibilityChrome(visible, toggleHost !== null);
@@ -370,8 +364,8 @@ export default function CommentThreadMargin({
     if (next !== undefined) onActivate(next);
   };
   const draftTop = draft === null ? 0 : draftPlacement(placements, draftAnchorTop, collapsed, minTop).top;
-  const openCount = openThreadCount(threads);
   const compact = useCompactViewport();
+  const showBar = compact || topControls !== undefined || (toggleHost !== null && chrome.togglePlacement === "inside");
   const rootRef = useRef<HTMLElement>(null);
   const live = useRef({ dockOrder, activeId, onActivate, draft, visible, status, threads });
   live.current = { dockOrder, activeId, onActivate, draft, visible, status, threads };
@@ -448,36 +442,25 @@ export default function CommentThreadMargin({
         .join(" ")}
       aria-label="Comments"
     >
-      <div className="comment-thread-bar">
-        {chrome.togglePlacement === "inside" ? toggleControl : null}
-        <span className="text-[11.5px] text-fg-subtle" aria-live="polite">
-          {openCount} open
-        </span>
-        {compact && visible && status !== "error" && dockOrder.length > 0 ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="min-h-11"
-            onClick={() => {
-              const first = stepThread(dockOrder, activeId, 1);
-              if (first !== null) onActivate(first);
-            }}
-          >
-            Open threads
-          </Button>
-        ) : null}
-        {visible ? (
-          <label className="flex min-h-11 items-center gap-2 text-[11.5px] text-fg-muted">
-            <input
-              type="checkbox"
-              checked={showResolved}
-              onChange={(event) => setShowResolved(event.target.checked)}
-              className="size-4"
-            />
-            Show resolved
-          </label>
-        ) : null}
-      </div>
+      {showBar ? (
+        <div className="comment-thread-bar">
+          {topControls}
+          {toggleHost !== null && chrome.togglePlacement === "inside" ? toggleControl : null}
+          {compact && visible && status !== "error" && dockOrder.length > 0 ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="min-h-11"
+              onClick={() => {
+                const first = stepThread(dockOrder, activeId, 1);
+                if (first !== null) onActivate(first);
+              }}
+            >
+              Open threads
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {visible && publishError ? (
         <p role="alert" className="comment-thread-alert">
           {publishError}
