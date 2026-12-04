@@ -192,6 +192,34 @@ test("the creation skill teaches the flow and the same rules, and points at the 
   );
 });
 
+test("the design skill sequences the Design flow and sends every refusal to its guide", () => {
+  const text = skillText("designing-artifacts");
+  for (const id of ["scenes", "artboard-editing", "design-system", "comments", "artifacts", "replies"])
+    assert.ok(text.includes(`\`${id}\``), `the Design skill names howto topic ${id}`);
+  for (const code of [
+    "frame_locked",
+    "concurrent_edit",
+    "invalid_delivery",
+    "source_unavailable",
+    "link_target_not_visible",
+  ])
+    assert.ok(text.includes(`\`${code}\``), `the Design skill names the ${code} refusal and sends it to its guide`);
+  assert.ok(text.includes("refusal.<code>"), "the Design skill points a refusal at its own guide");
+  assert.match(text, /designing-artifacts/, "the skill carries the name it is registered under");
+  assert.doesNotMatch(text, /\bdefault-src\b/, "the sandbox policy stays in the artifacts topic");
+  assert.doesNotMatch(
+    text,
+    /max \d|at most \d/,
+    "a cap is read from the topic instead of copied into the skill as a number",
+  );
+});
+
+test("the creation skill hands the Design flow over instead of repeating it", () => {
+  const text = skillText("creating-artifacts");
+  assert.ok(text.includes("designing-artifacts"), "the creation skill links the Design skill");
+  assert.doesNotMatch(text, /scene_outline/, "the Design steps live in one skill, not in two");
+});
+
 test("the platform skill points at the contract instead of restating it", () => {
   const text = skillText("using-artiflow");
   const artifacts = HOWTO_TOPICS.find((topic) => topic.id === "artifacts");

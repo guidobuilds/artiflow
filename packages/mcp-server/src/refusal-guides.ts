@@ -49,6 +49,12 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
     fix: "Re-read the id from the call or the list that answered it; a foreign row reads as not_found on purpose.",
   },
   {
+    code: "link_target_not_visible",
+    meaning: "The viewer link resolves to nothing this person is allowed to open.",
+    when: "artifact_resolve_link parsed the link and the row is missing, foreign or soft-deleted, so the answer carries not_found with this reason.",
+    fix: "Report it and ask for the link again, and never open a different artifact in its place because the frame or the page no longer exists.",
+  },
+  {
     code: "gone",
     meaning: "The artifact exists but is soft-deleted.",
     when: "The artifact was deleted after you read it or after the link was made.",
@@ -251,6 +257,12 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
     meaning: "The stored canvas bytes are not a valid scene.",
     when: "A scene tool opened an artifact whose scene JSON fails the format; path names the failure.",
     fix: "Do not rewrite the scene to repair it: report the artifactId and the path to the person.",
+  },
+  {
+    code: "invalid_guides",
+    meaning: "The guides object a scene write carried is not a valid alignment spec.",
+    when: "A write or replace_scene sent guides whose kind is not columns, rows or grid, whose count is missing, fractional or over the limit, a negative gutter or margin, or a colour that is not text; property names the field.",
+    fix: "Send the guides again with the named property corrected, or omit guides: nothing else in the write is applied.",
   },
   {
     code: "unknown_frame",

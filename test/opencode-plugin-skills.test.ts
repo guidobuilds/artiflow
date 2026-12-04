@@ -19,7 +19,7 @@ const pluginSkill = (name: string) => join(packageRoot, "skills", name, "SKILL.m
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const generator = join(repositoryRoot, "scripts", "build-harness-skills.mjs");
 
-const SKILLS = ["creating-artifacts", "using-artiflow", "opencode-large-artifacts"];
+const SKILLS = ["creating-artifacts", "designing-artifacts", "using-artiflow", "opencode-large-artifacts"];
 const NATIVE_TOOLS = [
   ...toolDefinitions.map((definition) => `artiflow_${definition.name}`),
   "artiflow_howto",
@@ -139,6 +139,17 @@ for (const name of SKILLS) {
 
 for (const [name, expected] of [
   ["creating-artifacts", NATIVE_TOOLS],
+  [
+    "designing-artifacts",
+    [
+      "artiflow_howto",
+      "artiflow_write",
+      "artiflow_scene_outline",
+      "artiflow_scene_apply",
+      "artiflow_scene_read",
+      "artiflow_scene_system",
+    ],
+  ],
   ["using-artiflow", NATIVE_TOOLS],
   ["opencode-large-artifacts", ["artiflow_write", "artiflow_write_file", "artiflow_viewer_url"]],
 ] as const)

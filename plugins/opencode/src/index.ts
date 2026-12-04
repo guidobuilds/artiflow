@@ -67,7 +67,7 @@ export default Plugin.define({
       "config.url": () => configUrl(sources),
     });
     const skills = await Promise.all(
-      ["creating-artifacts", "using-artiflow", "opencode-large-artifacts"].map(async (name) => {
+      ["creating-artifacts", "designing-artifacts", "using-artiflow", "opencode-large-artifacts"].map(async (name) => {
         const path = skillFilePath(import.meta.url, name);
         const content = await readFile(path, "utf8");
         return {

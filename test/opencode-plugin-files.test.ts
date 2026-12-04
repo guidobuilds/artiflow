@@ -156,7 +156,7 @@ test("server registers supplementary guidance and write_file without modifying c
     new URL("../plugins/opencode/skills/opencode-large-artifacts/SKILL.md", import.meta.url),
     "utf8",
   );
-  assert.match(source, /\["creating-artifacts", "using-artiflow", "opencode-large-artifacts"\]/);
+  assert.match(source, /\["creating-artifacts", "designing-artifacts", "using-artiflow", "opencode-large-artifacts"\]/);
   assert.match(source, /for \(const skill of skills\) editor.add\(skill\)/);
   assert.match(source, /for \(const definition of toolDefinitions\)/);
   assert.match(

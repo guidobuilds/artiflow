@@ -46,11 +46,11 @@ are rejected.
   consent when needed. `artiflow_howto` serves the same rule topics as the MCP
   server's `howto` tool, written for these tool names, with every tool this
   plugin does not serve listed as unavailable at the end of the topic body.
-- **Skills** — `creating-artifacts`, `using-artiflow` and
+- **Skills** — `creating-artifacts`, `designing-artifacts`, `using-artiflow` and
   `opencode-large-artifacts`, bundled and scoped to these tools. No manual install.
-  `creating-artifacts` and `using-artiflow` are generated from the canonical
-  `skills/` directory by `bun run skills:build`; edit the canonical skill, never
-  the copy under `plugins/opencode/skills/`.
+  `creating-artifacts`, `designing-artifacts` and `using-artiflow` are generated
+  from the canonical `skills/` directory by `bun run skills:build`; edit the
+  canonical skill, never the copy under `plugins/opencode/skills/`.
 - **`/artiflow` panel** — in OpenCode Desktop: artifact library and viewer with
   OAuth sign-in.
 
