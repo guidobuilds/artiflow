@@ -175,7 +175,11 @@ test("the editor highlights follow the thread state and hide with the margin", (
   assert.match(page, /writeCommentsVisible\(commentStorage\.current, next\)/);
   assert.match(styles, /\.comment-marker-active \{/);
   assert.match(styles, /\.comment-marker-stale \{[^}]*border-bottom: 1px dotted var\(--fg-subtle\)/);
-  assert.match(styles, /\.editor-workspace\.editor-margin-open \{\s*grid-template-columns: minmax\(0, 1fr\) 360px;/);
+  assert.match(
+    styles,
+    /\.editor-workspace\.editor-margin-open \.editor-canvas \{[^}]*grid-template-columns: minmax\(0, 72ch\) 300px;/,
+  );
+  assert.match(styles, /\.editor-workspace\.editor-margin-open \.editor-canvas \{[^}]*column-gap: 24px;/);
   assert.equal(
     readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8").includes("CommentSidebar"),
     false,

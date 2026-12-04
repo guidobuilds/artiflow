@@ -196,7 +196,8 @@ test("with history and comments both open, narrow screens stack them in one colu
   const narrow = styles.slice(styles.lastIndexOf("@media (max-width: 800px)"));
   assert.match(
     narrow,
-    /\.editor-workspace\.editor-panel-open\.editor-margin-open \{[^}]*grid-template-columns: minmax\(0, 1fr\);/,
+    /\.editor-workspace\.editor-margin-open \.editor-canvas,\s*\.editor-workspace\.editor-panel-open\.editor-margin-open \.editor-canvas \{[^}]*grid-template-columns: minmax\(0, 1fr\);/,
   );
-  assert.match(narrow, /\.editor-comments-column \{[^}]*grid-column: 1;[^}]*grid-row: 3;/);
+  assert.match(narrow, /\.editor-docs-rail \{\s*grid-column: 1;/);
+  assert.match(narrow, /\.editor-comments-column \{[^}]*padding: 4px 12px;/);
 });

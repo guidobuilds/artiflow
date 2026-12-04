@@ -462,28 +462,40 @@ test("hiding the comments panel never leaves the restoring control inside the ho
     }
 });
 
-test("both viewer mounts own a toggle surface outside the comments host (structural pin)", () => {
+test("the document viewer keeps its comments host for the rail, the framed viewer keeps a floating surface", () => {
   const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
   const margin = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
   assert.equal(
     (viewer.match(/const toggleHost = viewerToggleHost\(shell\);/g) ?? []).length,
-    2,
-    "each mount creates its own floating surface",
+    1,
+    "only the framed artifact viewer needs a floating surface",
   );
-  assert.equal(
-    (viewer.match(/host\.style\.display = chrome\.hostDisplay;/g) ?? []).length,
-    2,
-    "both mounts hide the host through the shared policy",
-  );
-  assert.equal(viewer.includes('host.style.display = state.visible ? "block" : "none"'), false);
   assert.equal(
     (viewer.match(/toggleHost=\{toggleHost\}/g) ?? []).length,
-    2,
-    "both mounts hand the surface to the margin",
+    1,
+    "only the framed artifact viewer hands the surface to the margin",
   );
+  assert.match(viewer, /<CommentMarginRail/);
+  assert.equal(
+    (viewer.match(/host\.style\.display = chrome\.hostDisplay;/g) ?? []).length,
+    1,
+    "the framed mount still hides the host through the shared policy",
+  );
+  assert.match(
+    viewer,
+    /host\.style\.display = "block";/,
+    "the document host stays mounted so the rail can collapse on its own",
+  );
+  assert.equal(viewer.includes('host.style.display = state.visible ? "block" : "none"'), false);
   assert.match(viewer, /shell\.append\(node\)/, "the surface is a sibling of #viewer-comments, never a child");
   assert.match(viewer, /node\.dataset\.commentsToggle = "";/);
   assert.match(margin, /createPortal\(toggleControl, toggleHost\)/);
+});
+
+test("the document viewer reads and writes the shared comment visibility preference", () => {
+  const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
+  assert.match(viewer, /visible: readCommentsVisible\(storage\)/);
+  assert.match(viewer, /writeCommentsVisible\(storage, next\)/);
 });
 
 test("viewportAnchor places a pin relative to the visible frame, negative above the viewport", () => {
