@@ -4,7 +4,14 @@ import { test } from "node:test";
 import type { InteriorPointAnchor } from "@artiflow/domain/comment-anchors";
 import { interiorNodeDigestOf, interiorNodesOf } from "@artiflow/domain/interior-anchors";
 import type { InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
-import { interiorCommentResolveOf, interiorSnapshotTrustedOf } from "../apps/dashboard/src/canvas/interior-comments.ts";
+import {
+  COMMENT_DOCK_HEIGHT,
+  COMMENT_DOCK_MARGIN,
+  COMMENT_DOCK_WIDTH,
+  commentDockAtOf,
+  interiorCommentResolveOf,
+  interiorSnapshotTrustedOf,
+} from "../apps/dashboard/src/canvas/interior-comments.ts";
 
 const frameId = "frame-home";
 
@@ -246,5 +253,35 @@ test("a saved external change registers the first settled snapshot and resolves 
     interiorCommentResolveOf({ snapshot: gone, frameId, threads: [thread(target)], savedDigest }),
     ["thread-1"],
     "the reload resolves the disappeared element in the same load",
+  );
+});
+
+test("the comment dock clamps inside the artboard at any zoom", () => {
+  const frameW = 400;
+  const frameH = 300;
+  assert.deepEqual(
+    commentDockAtOf({ at: { x: 200, y: 200 }, frameW, frameH, inverse: 1 }),
+    { x: frameW - COMMENT_DOCK_WIDTH - COMMENT_DOCK_MARGIN, y: frameH - COMMENT_DOCK_HEIGHT - COMMENT_DOCK_MARGIN },
+    "a dock asked past the bottom right corner stops inside the artboard",
+  );
+  assert.deepEqual(
+    commentDockAtOf({ at: { x: -40, y: -40 }, frameW, frameH, inverse: 1 }),
+    { x: COMMENT_DOCK_MARGIN, y: COMMENT_DOCK_MARGIN },
+    "and past the top left corner it stops at the margin",
+  );
+  assert.deepEqual(
+    commentDockAtOf({ at: { x: 100, y: 40 }, frameW, frameH, inverse: 1 }),
+    { x: 100, y: 40 },
+    "a dock with room around it stays where the element is",
+  );
+  assert.deepEqual(
+    commentDockAtOf({ at: { x: 1000, y: 1000 }, frameW, frameH, inverse: 0.5 }),
+    { x: frameW - COMMENT_DOCK_WIDTH / 2 - 4, y: frameH - COMMENT_DOCK_HEIGHT / 2 - 4 },
+    "zooming in halves the frame space the screen-sized dock reserves",
+  );
+  assert.deepEqual(
+    commentDockAtOf({ at: { x: 10, y: 10 }, frameW: 100, frameH: 100, inverse: 1 }),
+    { x: COMMENT_DOCK_MARGIN, y: COMMENT_DOCK_MARGIN },
+    "a dock wider than the artboard pins to the margin instead of going negative",
   );
 });

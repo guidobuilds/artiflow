@@ -9,7 +9,7 @@ import {
   selectionLeavesInteraction,
   type ArtboardInteraction,
 } from "../apps/dashboard/src/canvas/artboard-interaction.ts";
-import { canvasEditorSource } from "./helpers/canvas-source.ts";
+import { canvasCommentSource, canvasEditorSource, canvasTreeSource } from "./helpers/canvas-source.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -202,4 +202,42 @@ test("Escape leaves the mode before it clears anything else", () => {
     /useDismissLayer\(\s*selected\.length > 0 \|\| marquee !== null \|\| \(artboardSelected !== null && interiorSelection === null\),\s*clearSelection,\s*DISMISS_LEVEL\.selection,\s*\);/,
   );
   assert.equal(pageSource.includes('event.key === "Escape"'), false, "the stack is the only Escape owner");
+});
+
+test("commenting from an element closes in the order the layers stack", () => {
+  const layer = canvasCommentSource();
+  const card = source("../apps/dashboard/src/components/comments/comment-thread-card.tsx");
+  const composer = source("../apps/dashboard/src/components/comments/comment-composer.tsx");
+  assert.match(card, /useDismissLayer\(true, onClose, DISMISS_LEVEL\.panel\);/, "the open thread closes first");
+  assert.match(
+    composer,
+    /useDismissLayer\(onCancel !== undefined, \(\) => onCancel\?\.\(\), DISMISS_LEVEL\.panel\);/,
+    "and the draft above it closes first too",
+  );
+  assert.match(
+    layer,
+    /useDismissLayer\(mode, \(\) => setMode\(false\), DISMISS_LEVEL\.interaction\);/,
+    "comment mode sits under both panels and over the selection",
+  );
+  assert.equal(layer.includes('event.key === "Escape"'), false, "the canvas never reads Escape itself");
+  assert.equal(
+    canvasTreeSource().includes('event.key === "Escape"'),
+    false,
+    "the stack stays the only Escape owner anywhere in the canvas",
+  );
+  assert.match(
+    layer,
+    /useEffect\(\(\) => \{\s*setMode\(false\);\s*setDraft\(null\);\s*setOpenId\(null\);\s*setNotice\(null\);\s*\}, \[frameId\]\);\s*\n/,
+    "another artboard drops the mode, the draft and the open thread",
+  );
+  assert.match(
+    layer,
+    /const outside = \(event: PointerEvent\) => \{\s*if \(event.target instanceof Node && dock\.current\?\.contains\(event\.target\) === true\) return;\s*setOpenId\(null\);/,
+    "a press outside the dock closes the thread",
+  );
+  assert.match(
+    layer,
+    /useEffect\(\(\) => \{\s*if \(openId === null\) return;/,
+    "and that press handler only exists while a thread is open",
+  );
 });

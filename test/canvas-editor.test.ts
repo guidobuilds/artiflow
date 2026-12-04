@@ -49,7 +49,7 @@ import {
   type SceneFrame,
 } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
-import { canvasEditorSource } from "./helpers/canvas-source.ts";
+import { canvasCommentSource, canvasEditorSource } from "./helpers/canvas-source.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -2497,4 +2497,50 @@ test("a replay that reports an older sequence or a newer head never moves the co
   } finally {
     session.dispose();
   }
+});
+
+test("the element bar comments the element it is showing", () => {
+  const page = canvasEditorSource();
+  const bar = between(page, "export function ElementBar(", "\n}\n");
+  assert.match(bar, /canComment\?: boolean;/, "the bar takes the comment permission from the stage");
+  assert.match(bar, /onComment\?: \(\) => void;/, "and reports the request upwards");
+  assert.match(
+    bar,
+    /\{canComment === true && onComment !== undefined \? \(\s*<>\s*<ToolbarSeparator \/>\s*<CommentActionButton showLabel onComment=\{onComment\} \/>/,
+    "the separator and the labelled Comment action appear together or not at all",
+  );
+  assert.equal((bar.match(/<CommentActionButton\b/g) ?? []).length, 1, "one comment action");
+  assert.equal(bar.includes('label="Comment"'), false, "the shared action owns its own label and shortcut");
+  const stage = between(page, "export function CanvasStage(", "\n}\n");
+  assert.match(
+    stage,
+    /const comments = useArtifactComments\(\{ artifactId, revisionId, commentLocked: readOnly \}\);/,
+    "the stage reads the same comment cache entry as the layer",
+  );
+  assert.match(
+    stage,
+    /setCommentRequest\(\{\s*serial: commentSerial\.current,\s*point: \{ x: commentBox\.x \+ commentBox\.width \/ 2, y: commentBox\.y \+ commentBox\.height \/ 2 \},\s*\}\);/,
+    "a request names the middle of the selected element in frame coordinates",
+  );
+  assert.match(stage, /request=\{commentRequest\}/, "the layer receives the request it acts on");
+  assert.match(stage, /canComment=\{comments\.canComment\}/, "the bar follows the comment permission");
+  assert.match(stage, /onComment=\{requestComment\}/, "and asks for a comment on its own element");
+  assert.match(
+    stage,
+    /enabled: controls\.elementBar && comments\.canComment && commentBox !== null && !textEditingHere,/,
+    "the shortcut answers only for an editable, commentable element",
+  );
+  const layer = canvasCommentSource();
+  assert.match(
+    layer,
+    /handledRequest\.current = request\.serial;/,
+    "the layer acts once per request",
+  );
+  assert.match(layer, /if \(snapshot === null\) return;/, "and waits for the snapshot instead of dropping the request");
+  assert.match(layer, /setNotice\(INTERIOR_COMMENT_UNAVAILABLE\);/, "an element that is gone says so");
+  assert.match(
+    layer,
+    /at === null \? null : commentDockAtOf\(\{ at, frameW, frameH, inverse \}\)/,
+    "the dock is clamped against the artboard size and the zoom",
+  );
 });
