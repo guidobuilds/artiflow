@@ -9,6 +9,7 @@ import {
   ARTIFACT_KINDS,
   editsDocumentInApp,
   editsSceneInApp,
+  presentsSlides,
   rendersScene,
   type ArtifactKind,
 } from "@artiflow/domain/kinds";
@@ -311,7 +312,7 @@ const cellOf = async (seat: Seat, kind: ArtifactKind, grant: string | null = acc
       ? "?embed=1"
       : seat === "bearer"
         ? ""
-        : editsSceneInApp(kind) || editsDocumentInApp(kind)
+        : editsSceneInApp(kind) || editsDocumentInApp(kind) || presentsSlides(kind)
           ? "?view=canvas"
           : "";
   const response = isPublic(seat)

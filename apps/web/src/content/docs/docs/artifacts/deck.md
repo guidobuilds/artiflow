@@ -5,8 +5,9 @@ description: What a deck artifact is, how its slides work, how it is presented, 
 
 A deck is a versioned scene of frames and nodes with an order and a way to present it: the frames are
 slides, in array order. It is the shape a [canvas](/docs/artifacts/canvas/) used before artboards started
-carrying their own HTML, and it stays its own format: a deck slide holds nodes, while a Design artboard
-holds a document.
+carrying their own HTML, and it stays its own format: a deck slide holds nodes, an inline artboard, or
+both. A signed-in open goes to `/deck/<artifactId>`, one slide at a time. A public link, an embed and a
+pinned revision stay on the viewer.
 
 ## What is different from a canvas
 

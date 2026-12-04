@@ -402,7 +402,7 @@ test("the scene gate is the registry viewer, and a deck is a scene", () => {
   );
   for (const kind of ARTIFACT_KINDS) assert.equal(rendersScene(kind), viewerFor(kind) === "scene", kind);
   for (const kind of ["", "pptx", UNKNOWN_KIND]) assert.equal(rendersScene(kind), false, JSON.stringify(kind));
-  assert.equal(editsSceneInApp("deck"), false, "a deck is presented and edited by an agent, not in the app yet");
+  assert.equal(editsSceneInApp("deck"), false, "a deck is presented in the app, never opened as an editor");
 });
 
 test("the contracts kind enum stays pinned to the registry plus unknown", () => {

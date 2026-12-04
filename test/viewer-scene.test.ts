@@ -13,7 +13,7 @@ import {
   type SceneV2,
 } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
-import { editsDocumentInApp, editsSceneInApp } from "@artiflow/domain/kinds";
+import { editsDocumentInApp, editsSceneInApp, presentsSlides } from "@artiflow/domain/kinds";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
@@ -204,7 +204,8 @@ const ownerView = async (input: {
     }),
   );
   const pageQuery =
-    input.query ?? (editsSceneInApp(input.kind) || editsDocumentInApp(input.kind) ? "?view=canvas" : "");
+    input.query ??
+    (editsSceneInApp(input.kind) || editsDocumentInApp(input.kind) || presentsSlides(input.kind) ? "?view=canvas" : "");
   const response = await app.request(`/artifact/${ARTIFACT_ID}${pageQuery}`, {
     headers: { cookie: "session=one" },
   });
@@ -418,18 +419,25 @@ test("an html page, a deck and every viewer parameter keep the page they had", a
   const html = await ownerView({ bytes: new TextEncoder().encode(HTML_SOURCE), kind: "html", query: "" });
   assert.deepEqual([html.status, html.location], [200, null], "a page is still served");
   const deck = await ownerView({ bytes: SCENE_BYTES, kind: "deck", query: "" });
-  assert.deepEqual([deck.status, deck.location], [200, null], "a deck is still served");
-  for (const query of [
-    "?embed=1",
-    "?view=canvas",
-    "?view=focus",
-    "?frame=home",
-    `?page=${FIXTURE_PAGE.id}`,
-    "?width=1280",
-  ]) {
+  assert.deepEqual(
+    [deck.status, deck.location],
+    [302, `/deck/${ARTIFACT_ID}`],
+    "a plain session request for a deck goes to the app",
+  );
+  const queries = ["?embed=1", "?view=canvas", "?view=focus", "?frame=home", `?page=${FIXTURE_PAGE.id}`, "?width=1280"];
+  for (const query of queries) {
     const kept = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query });
     assert.deepEqual([kept.status, kept.location], [200, null], `${query} keeps the addressed page`);
+    const deckKept = await ownerView({ bytes: SCENE_BYTES, kind: "deck", query });
+    assert.deepEqual([deckKept.status, deckKept.location], [200, null], `${query} keeps the deck page`);
   }
+  const pinned = await ownerView({
+    bytes: SCENE_BYTES,
+    kind: "deck",
+    query: "?revision=11111111-1111-4111-8111-111111111111",
+  });
+  assert.notEqual(pinned.status, 302, "a pinned revision is not sent to the app");
+  assert.equal(pinned.location, null);
 });
 
 test("the owner viewer of a canvas serves the rendered scene inside the one sandboxed frame", async () => {

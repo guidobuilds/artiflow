@@ -1,5 +1,5 @@
 import type { RevisionSummary } from "../domain/revisions.ts";
-import { editsDocumentInApp, rendersScene } from "@artiflow/domain/kinds";
+import { editsDocumentInApp, editsSceneInApp } from "@artiflow/domain/kinds";
 
 import type { ViewerBanner, ViewerBannerLink, ViewerVersion, ViewerVersions } from "./model.ts";
 
@@ -20,7 +20,7 @@ export const compareHref = (input: {
 };
 
 export const editorHref = (artifactId: string, kind: string): string | null => {
-  if (rendersScene(kind)) return `/canvas/${encodeURIComponent(artifactId)}`;
+  if (editsSceneInApp(kind)) return `/canvas/${encodeURIComponent(artifactId)}`;
   if (editsDocumentInApp(kind)) return `/edit/${encodeURIComponent(artifactId)}`;
   return null;
 };

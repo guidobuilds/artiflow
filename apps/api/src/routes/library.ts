@@ -53,6 +53,7 @@ import {
   rendersInlineMarkdown,
   editsDocumentInApp,
   editsSceneInApp,
+  presentsSlides,
   rendersScene,
   viewerFor,
   wireNameFor,
@@ -371,6 +372,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     if (VIEWER_PARAMS.some((name) => search.has(name))) return null;
     const id = encodeURIComponent(row.id);
     if (editsSceneInApp(row.kind)) return `/canvas/${id}`;
+    if (presentsSlides(row.kind)) return `/deck/${id}`;
     if (editsDocumentInApp(row.kind)) return `/edit/${id}`;
     return null;
   };
