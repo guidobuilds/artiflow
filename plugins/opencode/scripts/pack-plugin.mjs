@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SKILLS = ["creating-artifacts", "using-artiflow", "opencode-large-artifacts"];
+const SKILLS = ["creating-artifacts", "designing-artifacts", "using-artiflow", "opencode-large-artifacts"];
 const FORBIDDEN = [
   { pattern: /\bMCP\b/, label: "MCP" },
   { pattern: /ui:\/\//, label: "MCP Apps resource" },

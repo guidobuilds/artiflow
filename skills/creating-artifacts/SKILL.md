@@ -50,17 +50,8 @@ so the person can ask for it instead, and say which one you opened.
 
 ## A Design or a deck, in order
 
-1. Read `howto` topic `scenes`; read `artboard-editing` before an element edit inside an artboard and
-   `design-system` before design tokens or components.
-2. Decide the frames the person needs to compare and name them, because a person navigates by name.
-   A frame either holds nodes or shows a published Page as a live artboard, never both.
-3. Create it with one write whose text is the first scene: `artifact_write` with the kind, one page
-   and the first frames, in the shape topic `scenes` shows.
-4. Then read the outline with `scene_outline` to confirm what landed.
-5. Refine with `scene_apply` batches addressed by frame and node id instead of republishing the
-   scene.
-6. Point at what matters when you report: the frame the person should open first, and what to compare.
-7. A deck is the same work with the slides named in the order they should be presented.
+The Design flow has its own skill: load [`designing-artifacts`](../designing-artifacts/SKILL.md) before
+creating or changing a Design or a deck, and it carries the steps from the first scene to the handoff.
 
 ## A markdown document, in order
 

@@ -20,14 +20,15 @@ Two surfaces teach an agent, and each has one job:
   at a topic — `replies` for what a reply or refusal carries, `refusal.<code>` for one code — instead
   of restating what that topic says, so the same fact is never written twice.
 
-`skills/creating-artifacts/SKILL.md` and `skills/using-artiflow/SKILL.md` follow that split; keep it
-when you edit them. The flow they teach is also served as `howto` topic `workflow`, for a host with no
-skill installed.
+`skills/creating-artifacts/SKILL.md`, `skills/designing-artifacts/SKILL.md` and
+`skills/using-artiflow/SKILL.md` follow that split; keep it when you edit them. The flow they teach is
+also served as `howto` topic `workflow`, for a host with no skill installed.
 
-| Skill                                                        | Purpose                                                                                                                                                                                                             |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`creating-artifacts/SKILL.md`](creating-artifacts/SKILL.md) | Working flow: which kind to open (Page, Design, deck, document), the numbered steps per kind, the `howto` topic to read before each first write, and what to tell the person. Load before writing artifact content. |
-| [`using-artiflow/SKILL.md`](using-artiflow/SKILL.md)         | Platform capability map: what Artiflow can and cannot do (sharing, links, auth, scopes, library, deletion). Load when deciding how to fulfil a request that involves the platform.                                  |
+| Skill                                                          | Purpose                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`creating-artifacts/SKILL.md`](creating-artifacts/SKILL.md)   | Working flow: which kind to open (Page, Design, deck, document), the numbered steps per kind, the `howto` topic to read before each first write, and what to tell the person. Load before writing artifact content.                                                                      |
+| [`designing-artifacts/SKILL.md`](designing-artifacts/SKILL.md) | Design flow: Page versus Design, the numbered steps from the first scene to the delivered handoff (artboards, variants, element edits, design system, change requests, publishing, handoff), and the `howto` topic each step reads. Load before creating or changing a Design or a deck. |
+| [`using-artiflow/SKILL.md`](using-artiflow/SKILL.md)           | Platform capability map: what Artiflow can and cannot do (sharing, links, auth, scopes, library, deletion). Load when deciding how to fulfil a request that involves the platform.                                                                                                       |
 
 ### Repository-only skill
 
@@ -40,9 +41,9 @@ and review the product documentation on the website. It is not packaged into a h
 `bun run skills:build` writes the copy a harness needs from the canonical skill. Today that is the
 OpenCode plugin:
 
-| Harness         | Generated copy                                                                                           |
-| --------------- | -------------------------------------------------------------------------------------------------------- |
-| OpenCode plugin | `plugins/opencode/skills/creating-artifacts/SKILL.md`, `plugins/opencode/skills/using-artiflow/SKILL.md` |
+| Harness         | Generated copy                                                                                                                                                   |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenCode plugin | `plugins/opencode/skills/creating-artifacts/SKILL.md`, `plugins/opencode/skills/designing-artifacts/SKILL.md`, `plugins/opencode/skills/using-artiflow/SKILL.md` |
 
 The generator renames the MCP tool surface to the harness's own tool names — `artifact_write` becomes
 `artiflow_write` — and drops every passage that only the MCP surface may carry. Canonical text that
@@ -66,7 +67,7 @@ canonical text only the MCP surface may carry is left unmarked.
 ## Installing into a harness
 
 Skills are plain `SKILL.md` folders; every harness below discovers them from a
-conventional directory. Copy (or symlink) the two folders as a unit.
+conventional directory. Copy (or symlink) the canonical folders as a unit.
 
 | Harness                     | Install location                                                                                                        | How                                                                                                        |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |

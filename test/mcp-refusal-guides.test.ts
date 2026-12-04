@@ -23,6 +23,7 @@ const MAX_GUIDE_BODY_CHARS = 900;
 const REMAPPED_REASONS: Record<string, string> = { operation_rejected: "invalid_operation" };
 const REASON_CODES_CARRIED_IN_A_MESSAGE = [
   "frame_locked",
+  "link_target_not_visible",
   "page_not_empty",
   "stale_block",
   "stale_suggestion",

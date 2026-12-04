@@ -17,7 +17,7 @@ const manifest = JSON.parse(readFileSync(join(packageDirectory, "package.json"),
   files: string[];
 };
 
-const SKILLS = ["creating-artifacts", "using-artiflow", "opencode-large-artifacts"];
+const SKILLS = ["creating-artifacts", "designing-artifacts", "using-artiflow", "opencode-large-artifacts"];
 
 before(async () => {
   const bundle = (name: string) => existsSync(join(packageDirectory, "dist", name));

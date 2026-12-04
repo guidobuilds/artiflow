@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,7 +16,7 @@ import {
 
 const SCRIPT_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
-const SKILLS = ["creating-artifacts", "using-artiflow"];
+const SKILLS = ["creating-artifacts", "designing-artifacts", "using-artiflow"];
 
 const HARNESSES = [
   {
@@ -191,6 +191,7 @@ async function main() {
     return;
   }
   for (const entry of drifted) {
+    await mkdir(path.dirname(entry.target), { recursive: true });
     await writeFile(entry.target, entry.content);
     console.log(`build-harness-skills: wrote ${path.relative(options.root, entry.target)}`);
   }
