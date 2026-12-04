@@ -1,12 +1,6 @@
 import { useEffect, useRef } from "react";
 
-export function useInteriorCommentShortcut({
-  enabled,
-  onComment,
-}: {
-  enabled: boolean;
-  onComment: () => void;
-}): void {
+export function useInteriorCommentShortcut({ enabled, onComment }: { enabled: boolean; onComment: () => void }): void {
   const latest = useRef(onComment);
   latest.current = onComment;
   useEffect(() => {
@@ -14,7 +8,7 @@ export function useInteriorCommentShortcut({
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       if (!(event.metaKey || event.ctrlKey) || !event.altKey || event.shiftKey) return;
-      if (event.key.toLowerCase() !== "m") return;
+      if (event.code !== "KeyM") return;
       const target = event.target;
       if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]")) return;
       event.preventDefault();

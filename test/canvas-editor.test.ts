@@ -1559,11 +1559,7 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
 
   assert.doesNotMatch(page, /className="canvas-frames"/, "the frames row under the canvas is gone");
   assert.doesNotMatch(page, /className="canvas-layers-column"/, "layers no longer have a column of their own");
-  assert.equal(
-    (page.match(/<PageSwitcher\b/g) ?? []).length,
-    1,
-    "the pages panel is the only page list on the canvas",
-  );
+  assert.equal((page.match(/<PageSwitcher\b/g) ?? []).length, 1, "the pages panel is the only page list on the canvas");
   assert.doesNotMatch(page, /className="canvas-pages"/, "the horizontal page bar and its scrollbar are gone");
   assert.doesNotMatch(page, /aria-label="Frames"/, "no frames list survives beside the pages panel");
   const panel = between(page, "<PageSwitcher", "</PageSwitcher>");
@@ -1573,7 +1569,11 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
   assert.match(page, /onShow=\{showPage\}/);
   assert.match(switcher, /aria-current=\{current \? "page" : undefined\}/, "the active page is marked");
   assert.match(pagesPanel, /createLabel="New page"/, "the panel creates a page");
-  assert.match(switcher, /aria-label=\{`Actions for \$\{item\.name\}`\}/, "every page row carries its own actions menu");
+  assert.match(
+    switcher,
+    /aria-label=\{`Actions for \$\{item\.name\}`\}/,
+    "every page row carries its own actions menu",
+  );
   for (const item of ["Rename", "Move up", "Move down", "Delete"])
     assert.match(switcher, new RegExp(`>\\s*${item}\\s*<`), `the page menu offers ${item}`);
   assert.match(switcher, /disabled=\{blocked !== null\}/, "removal is disabled with a reason");
@@ -1632,7 +1632,11 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
   assert.match(page, /looseRowList\.map\(layerRow\)/, "the canvas-level nodes get their own group");
   assert.doesNotMatch(panel, /frames\.map\(/, "the panel never lists every frame");
   const head = between(switcher, '<div className="page-switcher-head">', "</div>");
-  assert.match(head, /label=\{createLabel\}/, "the header keeps only the pages title, the count and the new page action");
+  assert.match(
+    head,
+    /label=\{createLabel\}/,
+    "the header keeps only the pages title, the count and the new page action",
+  );
   assert.equal(head.includes("<select"), false, "the header carries no control of its own");
   assert.match(
     css,
@@ -2530,12 +2534,13 @@ test("the element bar comments the element it is showing", () => {
     /enabled: controls\.elementBar && comments\.canComment && commentBox !== null && !textEditingHere,/,
     "the shortcut answers only for an editable, commentable element",
   );
-  const layer = canvasCommentSource();
-  assert.match(
-    layer,
-    /handledRequest\.current = request\.serial;/,
-    "the layer acts once per request",
+  const shortcut = readFileSync(
+    new URL("../apps/dashboard/src/canvas/hooks/useInteriorCommentShortcut.ts", import.meta.url),
+    "utf8",
   );
+  assert.match(shortcut, /event\.code !== "KeyM"/, "Option+M types µ on macOS, so the shortcut reads the physical key");
+  const layer = canvasCommentSource();
+  assert.match(layer, /handledRequest\.current = request\.serial;/, "the layer acts once per request");
   assert.match(layer, /if \(snapshot === null\) return;/, "and waits for the snapshot instead of dropping the request");
   assert.match(layer, /setNotice\(INTERIOR_COMMENT_UNAVAILABLE\);/, "an element that is gone says so");
   assert.match(
