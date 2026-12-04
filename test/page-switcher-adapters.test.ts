@@ -32,7 +32,11 @@ test("the document tabs are the shared switcher, pinned the same way inside the 
     shell.indexOf("<DocumentTabSwitcher") < shell.indexOf("{ready ? ("),
     "the tab list renders above the per-tab branch, so loading never removes it",
   );
-  assert.match(shell, /<DocumentTabSwitcher\s+artifactId=\{initial\.artifactId\}/, "tabs sit on the page, not in a bar");
+  assert.match(
+    shell,
+    /<DocumentTabSwitcher\s+artifactId=\{initial\.artifactId\}/,
+    "tabs sit on the page, not in a bar",
+  );
   assert.match(
     shell,
     /readOnly=\{!canEdit \|\| live\.readOnly\}/,
@@ -46,7 +50,11 @@ test("export moves to the document actions while the tab rules stay with the tab
   const editor = editorPage();
   const page = documentTabs();
   const actions = between(editor, '<nav aria-label="Document actions" className="editor-topbar-actions">', "</nav>");
-  assert.match(actions, /<ExportMenu artifactId=\{initial\.artifactId\} tabId=\{tabId\} \/>/, "export is a document action");
+  assert.match(
+    actions,
+    /<ExportMenu artifactId=\{initial\.artifactId\} tabId=\{tabId\} \/>/,
+    "export is a document action",
+  );
   assert.doesNotMatch(
     between(editor, '<div className="editor-canvas" ref={canvasRef}>', "<BubbleMenu"),
     /ExportMenu/,

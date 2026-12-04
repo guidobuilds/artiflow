@@ -35,28 +35,31 @@ test("every editor chrome, selection and comment action uses the shared noninter
   const actions = [
     ...(page + sidebar + card + composer).matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g),
   ].map((match) => [match[1], match[2]]);
-  const toolbarActions = [
-    ...toolbar.matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g),
-  ].map((match) => [match[1], match[2]]);
-  assert.deepEqual([...actions.slice(0, 2), ...toolbarActions, ...actions.slice(2)], [
-    ["users", '"Share…"'],
-    ["history", '"Version history"'],
-    ["plus", '"Add row"'],
-    ["plus", '"Add column"'],
-    ["trash", '"Delete row"'],
-    ["trash", '"Delete column"'],
-    ["trash", '"Delete table"'],
-    ["refresh", '"Reload from server (discard local edits)"'],
-    ["refresh", '"Retry save"'],
-    ["down", '"Reload from server"'],
-    ["refresh", '"Retry history"'],
-    ["history", "{`Restore version ${revision.revisionNumber}"],
-    ["left", '"Previous thread"'],
-    ["right", '"Next thread"'],
-    ["x", '"Close thread"'],
-    ["trash", "{`Delete reply by ${authorName(entry.author)}"],
-    ["x", '"Cancel comment"'],
-  ]);
+  const toolbarActions = [...toolbar.matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g)].map(
+    (match) => [match[1], match[2]],
+  );
+  assert.deepEqual(
+    [...actions.slice(0, 2), ...toolbarActions, ...actions.slice(2)],
+    [
+      ["users", '"Share…"'],
+      ["history", '"Version history"'],
+      ["plus", '"Add row"'],
+      ["plus", '"Add column"'],
+      ["trash", '"Delete row"'],
+      ["trash", '"Delete column"'],
+      ["trash", '"Delete table"'],
+      ["refresh", '"Reload from server (discard local edits)"'],
+      ["refresh", '"Retry save"'],
+      ["down", '"Reload from server"'],
+      ["refresh", '"Retry history"'],
+      ["history", "{`Restore version ${revision.revisionNumber}"],
+      ["left", '"Previous thread"'],
+      ["right", '"Next thread"'],
+      ["x", '"Close thread"'],
+      ["trash", "{`Delete reply by ${authorName(entry.author)}"],
+      ["x", '"Cancel comment"'],
+    ],
+  );
   assert.equal(
     [...(page + toolbar).matchAll(/<button\b/g)].length,
     1,

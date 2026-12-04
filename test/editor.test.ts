@@ -103,13 +103,24 @@ test("the formatting toolbar and the tab list outlive a tab switch because the s
     shell.indexOf("<DocumentFormattingToolbar") < shell.indexOf("{ready ? ("),
     "the toolbar renders above the per-tab branch, so loading never replaces it",
   );
-  assert.match(shell, /<DocumentFormattingToolbar editor=\{live\.editor\} readOnly=\{!ready \|\| !canEdit \|\| live\.readOnly\} \/>/);
+  assert.match(
+    shell,
+    /<DocumentFormattingToolbar editor=\{live\.editor\} readOnly=\{!ready \|\| !canEdit \|\| live\.readOnly\} \/>/,
+  );
   const keyed = page.slice(page.indexOf("function DocumentEditor"));
   assert.doesNotMatch(keyed, /role="toolbar"/, "the keyed editor no longer redraws the toolbar");
-  assert.match(keyed, /useEffect\(\(\) => \(\) => onLive\(NO_EDITOR\), \[onLive\]\)/, "an unmounting editor reports no editor");
+  assert.match(
+    keyed,
+    /useEffect\(\(\) => \(\) => onLive\(NO_EDITOR\), \[onLive\]\)/,
+    "an unmounting editor reports no editor",
+  );
   assert.match(keyed, /onLive\(\{ editor, readOnly \}\)/);
   assert.match(toolbar, /\{ editor: Editor \| null; readOnly: boolean \}/);
-  assert.match(toolbar, /const blocked = readOnly \|\| !editor \|\| editor\.isDestroyed;/, "no editor disables every control");
+  assert.match(
+    toolbar,
+    /const blocked = readOnly \|\| !editor \|\| editor\.isDestroyed;/,
+    "no editor disables every control",
+  );
   assert.match(shell, /\{ready \? \(\s*<DocumentEditor\s+key=\{`\$\{initial\.artifactId\}:\$\{tabId\}`\}/);
   assert.match(shell, /<p role="status">Loading document…<\/p>/);
   assert.ok(
