@@ -37,4 +37,3 @@ test("the rule sentence is short, single, and never repeated in the JSON", () =>
   const payload = jsonPayloadOf(replyWith({ title: "Notes" }, { external: ["title"] }));
   assert.equal(JSON.stringify(payload).includes(EXTERNAL_CONTENT_RULE), false, "the rule lives in the block");
 });
-

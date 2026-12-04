@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-  COMMENT_MAIN_TAB,
-  commentTabOf,
-  commentsOnTab,
-  storedCommentTab,
-} from "@artiflow/domain/comment-tabs";
+import { COMMENT_MAIN_TAB, commentTabOf, commentsOnTab, storedCommentTab } from "@artiflow/domain/comment-tabs";
 
 const root = (tabId: string | null) => ({ id: `root-${tabId ?? "main"}`, parentId: null, tabId });
 const reply = (parentId: string, tabId: string | null = null) => ({ id: `${parentId}-reply`, parentId, tabId });
@@ -42,7 +37,11 @@ test("one tab answers its own roots and every reply that hangs from them", () =>
 });
 
 test("a root stored before tabs existed reads as the main tab", () => {
-  const legacy = { id: "root-legacy", parentId: null } as unknown as { id: string; parentId: string | null; tabId: string | null };
+  const legacy = { id: "root-legacy", parentId: null } as unknown as {
+    id: string;
+    parentId: string | null;
+    tabId: string | null;
+  };
   assert.deepEqual(
     commentsOnTab([legacy], null).length,
     1,

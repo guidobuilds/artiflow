@@ -203,7 +203,8 @@ const ownerView = async (input: {
       storage: storageWith(input.bytes),
     }),
   );
-  const pageQuery = input.query ?? (editsSceneInApp(input.kind) || editsDocumentInApp(input.kind) ? "?view=canvas" : "");
+  const pageQuery =
+    input.query ?? (editsSceneInApp(input.kind) || editsDocumentInApp(input.kind) ? "?view=canvas" : "");
   const response = await app.request(`/artifact/${ARTIFACT_ID}${pageQuery}`, {
     headers: { cookie: "session=one" },
   });
@@ -418,7 +419,14 @@ test("an html page, a deck and every viewer parameter keep the page they had", a
   assert.deepEqual([html.status, html.location], [200, null], "a page is still served");
   const deck = await ownerView({ bytes: SCENE_BYTES, kind: "deck", query: "" });
   assert.deepEqual([deck.status, deck.location], [200, null], "a deck is still served");
-  for (const query of ["?embed=1", "?view=canvas", "?view=focus", "?frame=home", `?page=${FIXTURE_PAGE.id}`, "?width=1280"]) {
+  for (const query of [
+    "?embed=1",
+    "?view=canvas",
+    "?view=focus",
+    "?frame=home",
+    `?page=${FIXTURE_PAGE.id}`,
+    "?width=1280",
+  ]) {
     const kept = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query });
     assert.deepEqual([kept.status, kept.location], [200, null], `${query} keeps the addressed page`);
   }

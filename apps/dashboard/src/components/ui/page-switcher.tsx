@@ -164,13 +164,7 @@ export function PageSwitcher({
   const showCreate = !readOnly && onCreate !== undefined;
 
   const rows = (
-    <div
-      ref={listRef}
-      role="listbox"
-      aria-label={label}
-      className="page-switcher-list"
-      onKeyDown={onListKeyDown}
-    >
+    <div ref={listRef} role="listbox" aria-label={label} className="page-switcher-list" onKeyDown={onListKeyDown}>
       {items.map((item, index) => {
         const current = item.id === activeId;
         const blocked = removeBlocked?.(item.id) ?? null;
@@ -222,11 +216,7 @@ export function PageSwitcher({
                   )}
                   {onMove === undefined ? null : (
                     <>
-                      <DropdownMenuItem
-                        icon="chev-up"
-                        disabled={index === 0}
-                        onSelect={() => onMove(item.id, -1)}
-                      >
+                      <DropdownMenuItem icon="chev-up" disabled={index === 0} onSelect={() => onMove(item.id, -1)}>
                         Move up
                       </DropdownMenuItem>
                       <DropdownMenuItem

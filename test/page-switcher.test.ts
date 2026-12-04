@@ -53,7 +53,11 @@ test("the switcher picks the dismiss level it belongs to instead of listening fo
   const page = switcher();
   assert.match(page, /useDismissLayer\(popoverOpen, closeList, DISMISS_LEVEL\.popover\)/);
   assert.match(page, /useDismissLayer\(true, \(\) => settle\(null\), DISMISS_LEVEL\.rename\)/);
-  assert.doesNotMatch(page, /addEventListener\("keydown"|event\.key === "Escape"/, "the shared dismiss stack owns Escape");
+  assert.doesNotMatch(
+    page,
+    /addEventListener\("keydown"|event\.key === "Escape"/,
+    "the shared dismiss stack owns Escape",
+  );
 });
 
 test("pinning moves the same list from a pill to the page, and reads are read-only", () => {

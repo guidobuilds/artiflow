@@ -18,4 +18,3 @@ test("versionState compares the draft sequence with the published one", () => {
   assert.equal(unpublished.revisionId, null, "a document that was never published names no revision");
   assert.equal(unpublished.unpublished, true);
 });
-

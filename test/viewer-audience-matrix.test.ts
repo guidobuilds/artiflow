@@ -307,7 +307,13 @@ const cellOf = async (seat: Seat, kind: ArtifactKind, grant: string | null = acc
       }),
     );
   const query =
-    seat === "embed" ? "?embed=1" : seat === "bearer" ? "" : editsSceneInApp(kind) || editsDocumentInApp(kind) ? "?view=canvas" : "";
+    seat === "embed"
+      ? "?embed=1"
+      : seat === "bearer"
+        ? ""
+        : editsSceneInApp(kind) || editsDocumentInApp(kind)
+          ? "?view=canvas"
+          : "";
   const response = isPublic(seat)
     ? await app.request(`/share/${TOKEN}`)
     : await app.request(`/artifact/${ARTIFACT_ID}${query}`, {

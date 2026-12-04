@@ -4,11 +4,7 @@ import { test } from "node:test";
 import { Hono } from "hono";
 
 import { artifactDetailSchema } from "@artiflow/contracts/artifacts";
-import {
-  artifacts,
-  artifactRevisions,
-  artifactShares,
-} from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
+import { artifacts, artifactRevisions, artifactShares } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";

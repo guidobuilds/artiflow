@@ -226,10 +226,7 @@ export const artifactComments = pgTable(
     index("artifactComments_artifactId_idx").on(table.artifactId),
     index("artifactComments_parentId_idx").on(table.parentId),
     index("artifactComments_artifactId_tabId_idx").on(table.artifactId, table.tabId),
-    check(
-      "artifactComments_tabId_check",
-      sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`,
-    ),
+    check("artifactComments_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
     check(
       "artifactComments_reply_tab_check",
       sql`${sql.identifier("parentId")} is null or ${sql.identifier("tabId")} is null`,

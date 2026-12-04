@@ -33,9 +33,9 @@ Every call is re-authorized inside the tool, so a transport that accepted the to
 word: a token without a subject is refused with `invalid_token`, and a token missing the scope the
 tool needs is refused with `insufficient_scope` naming that scope.
 
-| Scope             | Tools                                                                                                                                                                                                                                                                      |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `artifacts:write` | the twenty-one mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, tab, scene and asset write                                                                                                                                 |
+| Scope             | Tools                                                                                                                                                                                                                                                                               |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `artifacts:write` | the twenty-one mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, tab, scene and asset write                                                                                                                                          |
 | `artifacts:read`  | `howto`, `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `scene_outline`, `scene_system`, `scene_read` |
 
 The token's subject **is** the owner. No tool accepts an owner or user id, and every artifact,
@@ -119,15 +119,15 @@ and the topic of rules it depends on, written as `Rules: howto topic "scenes".`.
 the invariants, the typed refusals, the caps and the order in which to read and write — live in seven
 topics, so a description stays bounded and a client pays for the rules only when it writes.
 
-| Topic              | Covers                                                                              |
-| ------------------ | ----------------------------------------------------------------------------------- |
-| `artifacts`        | the three kinds, writing texts, staged uploads, viewer links, rename, assets        |
-| `documents`        | reading, `document_apply`, suggestions, publishing, export and tabs of a document    |
+| Topic              | Covers                                                                            |
+| ------------------ | --------------------------------------------------------------------------------- |
+| `artifacts`        | the three kinds, writing texts, staged uploads, viewer links, rename, assets      |
+| `documents`        | reading, `document_apply`, suggestions, publishing, export and tabs of a document |
 | `scenes`           | the scene model, `scene_outline`, `scene_read`, batches, pages and delivery marks |
-| `artboard-editing` | element edits inside one inline artboard, digests and their refusals                |
-| `design-system`    | tokens, components and their use across the artboards of one Design                 |
-| `comments`         | threads, their anchors, replies and resolution                                      |
-| `replies`          | how every reply and refusal is shaped                                               |
+| `artboard-editing` | element edits inside one inline artboard, digests and their refusals              |
+| `design-system`    | tokens, components and their use across the artboards of one Design               |
+| `comments`         | threads, their anchors, replies and resolution                                    |
+| `replies`          | how every reply and refusal is shaped                                             |
 
 - `howto` — no arguments. Returns `{ topics: [{ id, summary }] }`, one entry per topic.
   With `topic` it returns `{ id, body }` for that topic. A topic id the server does not document

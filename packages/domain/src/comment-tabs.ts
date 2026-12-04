@@ -5,8 +5,7 @@ export type TabbedCommentRow = { id: string; parentId: string | null; tabId: str
 export const storedCommentTab = (tabId: string | null | undefined, mainTab = COMMENT_MAIN_TAB): string | null =>
   tabId === null || tabId === undefined || tabId === mainTab ? null : tabId;
 
-export const commentTabOf = (row: { tabId: string | null }, mainTab = COMMENT_MAIN_TAB): string =>
-  row.tabId ?? mainTab;
+export const commentTabOf = (row: { tabId: string | null }, mainTab = COMMENT_MAIN_TAB): string => row.tabId ?? mainTab;
 
 export const commentsOnTab = <T extends TabbedCommentRow>(
   rows: readonly T[],

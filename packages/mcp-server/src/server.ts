@@ -1250,15 +1250,18 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           .filter(({ block }) => needle === undefined || block.content.toLowerCase().includes(needle))
           .map(stableEntry);
         const bounded = matches.slice(0, limit ?? MAX_DOCUMENT_QUERY_RESULTS);
-        return replyWith({
-          artifactId,
-          tabId: tabId ?? "main",
-          seq: opened.seq,
-          versionState: draftStateOf(opened),
-          matchCount: matches.length,
-          truncated: matches.length > bounded.length,
-          matches: bounded,
-        }, { external: ["matches[].intent"] });
+        return replyWith(
+          {
+            artifactId,
+            tabId: tabId ?? "main",
+            seq: opened.seq,
+            versionState: draftStateOf(opened),
+            matchCount: matches.length,
+            truncated: matches.length > bounded.length,
+            matches: bounded,
+          },
+          { external: ["matches[].intent"] },
+        );
       },
     );
     server.registerTool(
@@ -1704,7 +1707,10 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
 
-    const sceneRefusalOf = (body: SceneRefusalBody, context?: { tool: string; request: RecoveryRequest }): ToolReply => {
+    const sceneRefusalOf = (
+      body: SceneRefusalBody,
+      context?: { tool: string; request: RecoveryRequest },
+    ): ToolReply => {
       const { error, message, ...extra } = body;
       return refusal(
         error,
@@ -2031,10 +2037,10 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           {
             comments: rows
               .filter((row) => row.parentId === null)
-            .map((row) => ({
-              ...serializeComment(row, undefined, redact),
-              tabId: markdown ? commentTabOf(row) : null,
-              ...(scene === null ? {} : { orphaned: sceneAnchorIsOrphaned(scene, row.anchor) }),
+              .map((row) => ({
+                ...serializeComment(row, undefined, redact),
+                tabId: markdown ? commentTabOf(row) : null,
+                ...(scene === null ? {} : { orphaned: sceneAnchorIsOrphaned(scene, row.anchor) }),
                 replies: rows
                   .filter((child) => child.parentId === row.id)
                   .map((child) => ({ ...serializeComment(child, row.anchor, redact), replies: [] })),
@@ -2182,7 +2188,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         `artifact_${operation}_comment`,
         {
           title: `${operation === "resolve" ? "Resolve" : "Unresolve"} a markdown comment thread`,
-        description: `Set or clear resolvedAt on an owned markdown document's root comment: resolve marks the thread resolved and unresolve reopens it. Returns the comment id. Requires ${scope}. Rules: howto topic "comments".`,
+          description: `Set or clear resolvedAt on an owned markdown document's root comment: resolve marks the thread resolved and unresolve reopens it. Returns the comment id. Requires ${scope}. Rules: howto topic "comments".`,
           inputSchema: { artifactId: artifactIdSchema, commentId: commentIdSchema },
         },
         async ({ artifactId, commentId }) => {

@@ -124,9 +124,7 @@ async function sessionLoad(
       seen.access = shared === undefined ? null : (shared.access ?? null);
       return shared;
     },
-    list: threads
-      ? async () => commentsOnTab(await listComments(db, artifactId, true), MAIN_TAB_ID)
-      : async () => [],
+    list: threads ? async () => commentsOnTab(await listComments(db, artifactId, true), MAIN_TAB_ID) : async () => [],
     onError: (error) => console.error(`[viewer] comments degraded for ${artifactId}`, error),
   });
   return { loaded, access: seen.access };
