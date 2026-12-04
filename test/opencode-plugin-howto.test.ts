@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HOWTO_TOPICS } from "@artiflow/mcp-server/howto-topics";
+import { HOWTO_LISTING } from "@artiflow/mcp-server/howto-topics";
 import { howtoAnswer } from "../plugins/opencode/src/howto.ts";
 import { toolDefinitions } from "../plugins/opencode/src/tool-definitions.ts";
 
@@ -10,8 +10,12 @@ function answer(topic?: string) {
   return JSON.parse(howtoAnswer(topic, nativeTools).content);
 }
 
-test("howto without a topic lists every rule topic", () => {
-  assert.deepEqual(answer(), { topics: HOWTO_TOPICS.map((entry) => ({ id: entry.id, summary: entry.summary })) });
+test("howto without a topic lists every rule topic and the refusal guide", () => {
+  assert.deepEqual(answer(), { topics: HOWTO_LISTING });
+  assert.deepEqual(
+    answer().topics.map((entry: { id: string }) => entry.id),
+    HOWTO_LISTING.map((entry) => entry.id),
+  );
 });
 
 test("howto answers a known topic with the rules written for this plugin", () => {
@@ -24,18 +28,37 @@ test("howto answers a known topic with the rules written for this plugin", () =>
 
 test("howto says which tools this plugin does not serve", () => {
   const reply = answer("artifacts");
-  const unavailable = reply.body.slice(reply.body.indexOf("Unavailable in the Artiflow plugin:"));
-  assert.match(unavailable, /`artifact_start_upload`/, "the staged upload tools are listed as unavailable");
-  assert.match(unavailable, /`asset_upload`/);
-  assert.doesNotMatch(unavailable, /`artiflow_write`/, "a served tool is not listed as unavailable");
-  assert.match(unavailable, /Use the Artiflow dashboard/);
+  const note = reply.body.slice(reply.body.indexOf("Tools named above that this plugin does not serve:"));
+  assert.match(note, /`artifact_start_upload`/, "the staged upload tools are listed as unavailable");
+  assert.match(note, /`asset_upload`/);
+  assert.doesNotMatch(note, /`artiflow_write`/, "a served tool is not listed as unavailable");
+});
+
+test("howto answers a refusal guide for a code this plugin surfaces", () => {
+  const reply = answer("refusal.invalid_title");
+  assert.equal(reply.id, "refusal.invalid_title");
+  assert.match(reply.body, /invalid_title/);
+  assert.match(reply.body, /resend the whole corrected call/);
+});
+
+test("howto flags the tools a refusal guide names but this plugin does not serve", () => {
+  const reply = answer("refusal.chunk_unavailable");
+  assert.match(reply.body, /Tools named above that this plugin does not serve:/);
+  assert.match(reply.body, /`artifact_put_chunk`|`artifact_start_upload`/);
 });
 
 test("howto refuses an unknown topic and returns the valid ids", () => {
   assert.deepEqual(answer("nope"), {
     error: "unknown_topic",
     message: "unknown_topic: nope",
-    topics: HOWTO_TOPICS.map((entry) => entry.id),
+    topics: HOWTO_LISTING.filter((entry) => entry.id !== "refusal.<code>").map((entry) => entry.id),
+    hint: "pass refusal.<code> with a code a refusal named, such as the guide a refusal carries",
+  });
+  assert.deepEqual(answer("refusal.not_a_code"), {
+    error: "unknown_topic",
+    message: "unknown_topic: refusal.not_a_code",
+    topics: HOWTO_LISTING.filter((entry) => entry.id !== "refusal.<code>").map((entry) => entry.id),
+    hint: "pass refusal.<code> with a code a refusal named, such as the guide a refusal carries",
   });
 });
 
