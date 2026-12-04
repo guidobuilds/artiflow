@@ -59,12 +59,18 @@ A grant is `reader`, `commenter` or `editor`. The dashboard invitation creates a
 
 ## URLs
 
-| URL                                                   | Serves                                                |
-| ----------------------------------------------------- | ----------------------------------------------------- |
-| `https://artifacts.example.com/`                      | Library: artifacts you own plus those shared with you |
-| `https://artifacts.example.com/artifact/<artifactId>` | Viewer for the owner or an invited account            |
-| `https://artifacts.example.com/share/<token>`         | Public link, no session required                      |
-| `https://artifacts.example.com/edit/<artifactId>`     | Markdown editor for the owner or an editor grant      |
+| URL                                                   | Serves                                                           |
+| ----------------------------------------------------- | ---------------------------------------------------------------- |
+| `https://artifacts.example.com/`                      | Library: artifacts you own plus those shared with you            |
+| `https://artifacts.example.com/artifact/<artifactId>` | Viewer: serves a page or a deck, and redirects the two app kinds |
+| `https://artifacts.example.com/share/<token>`         | Public link, no session required                                 |
+| `https://artifacts.example.com/edit/<artifactId>`     | Markdown editor for the owner or an editor grant                 |
+| `https://artifacts.example.com/canvas/<artifactId>`   | Canvas space for the owner or an editor grant                    |
+
+`/artifact/<id>` serves a page or a deck. A design or a markdown page sent there answers `302` to
+`/canvas/<id>` or `/edit/<id>` instead of rendering, because both kinds are read and edited on their own
+surface. A link that already names what to show keeps the viewer page: `embed=1`, `revision=<id>`,
+`view=`, `frame=`, `page=` or `width=`.
 
 `/artifact/<id>` accepts an `embed=1` query that serves the document alone: no bar, no comments host,
 config or bundle, no bridge or pins, and no owner management. A public link ignores the query and always

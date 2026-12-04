@@ -11,9 +11,17 @@ Markdown, the agent for everything.
 ## Open the editor
 
 In the library, choose **Open** on a Markdown artifact, or go to
-`https://artifacts.example.com/edit/<artifactId>`. HTML artifacts never open in the editor: their
-**Open** action goes to the viewer, and the dashboard answers an editor URL for one with "HTML
-artifacts use the viewer, not the markdown editor."
+`https://artifacts.example.com/edit/<artifactId>`. A plain `/artifact/<artifactId>` link to a Markdown
+artifact redirects there. HTML artifacts never open in the editor: their **Open** action goes to the
+viewer, and the dashboard answers an editor URL for one with "HTML artifacts use the viewer, not the
+markdown editor."
+
+## Read without editing
+
+A `reader` or a `commenter` grant opens the same document and sees **View only** where a writer sees the
+save state. Nothing saves and no live session opens in that mode, **restore** is not offered, and the
+selection menu offers only **Comment**. The owner and an `editor` grant get the editor unchanged, with
+**Share…** in the top bar when the artifact is theirs.
 
 ## Autosave
 

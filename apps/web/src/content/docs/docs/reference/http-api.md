@@ -165,18 +165,22 @@ kinds (`html`, `markdown`, `canvas`, `deck`).
     "sha256": "0b1e...c9a",
     "sizeBytes": 132
   },
+  "canEdit": true,
   "capabilities": { "share": true, "delete": true }
 }
 ```
 
 `revision` is `null` when the artifact has no current revision.
 
+`canEdit` answers whether this account may write the artifact: `true` for the owner and for a grant
+carrying the `editor` role, `false` for a `reader` or a `commenter`. It is `false` when the account holds
+no grant on the artifact at all, which is also when the detail answers `404 not_found`.
+
 `capabilities` answers, for the account reading this artifact, which management actions the server will
 accept: `share` and `delete` are `true` for the owner and `false` for an account the artifact was shared
 with, and `delete` stays `false` where the server was built without the delete route. A client reads them
-here instead of inferring them from a listing, which shows at most the last 100 artifacts you own. Detail is owner-only: an artifact
-shared with you answers `404 not_found` here, exactly like a missing one, even though its Markdown
-source is readable through `/document`.
+here instead of inferring them from a listing, which shows at most the last 100 artifacts you own. The
+detail answers for the owner and for every granted account, exactly like the artifact's bytes.
 
 ### Published canvas (dashboard route)
 
@@ -772,6 +776,12 @@ Two viewer URLs are not part of `/api/v1` but are what you hand to a person:
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `$ARTIFLOW_ORIGIN/artifact/{artifactId}` | A dashboard session, **or** a bearer token with `artifacts:read` (`?embed=1` drops the viewer bar) |
 | `$ARTIFLOW_ORIGIN/share/{token}`         | None; the token is the whole credential, and the page is `noindex`                                 |
+
+A plain `/artifact/{artifactId}` for a `canvas` or a `markdown` artifact answers `302` to
+`/canvas/{artifactId}` or `/edit/{artifactId}` when the request carries a dashboard session and no
+pinned revision. A bearer request, and a request naming `embed`, `revision`, `frame`, `page`, `view` or
+`width`, is served the viewer page exactly as before. An `html` or a `deck` artifact is always served
+the viewer page.
 
 On `/artifact/{artifactId}`, sending an `Authorization` header disables the cookie fallback: an
 unverifiable token gets the `401` challenge envelope above, and a verified token without
