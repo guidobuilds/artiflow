@@ -25,6 +25,7 @@ import {
   type McpCommentDocument,
   type McpCommentRow,
   type McpDocumentBlockRow,
+  type McpDocumentState,
   type McpExecutor,
   type McpRevisionInput,
   type McpSuggestionBlock,
@@ -86,12 +87,17 @@ import {
   refusal as pkgRefusal,
   refusalOf as pkgRefusalOf,
   reply as pkgReply,
+  replyWith as pkgReplyWith,
+  type ToolReply,
+  type VersionState,
+  versionStateOf as pkgVersionStateOf,
   UUID_RE,
   VIEWER_RESOURCE_MIME,
   VIEWER_TOOL_META,
   WRITE_SCOPE,
 } from "@artiflow/mcp-server/constants";
-type ToolReply = { content: { type: "text"; text: string }[]; isError?: boolean };
+import { recoveryFor, type RecoveryRequest } from "./recovery.ts";
+type DraftVersionState = VersionState;
 type Access = { ok: true; userId: string } | { ok: false; reply: ToolReply };
 type DocumentRefusal = {
   ok: false;
@@ -110,6 +116,8 @@ class RollbackReply extends McpRollback<ToolReply> {}
 
 const refusal = pkgRefusal;
 const reply = pkgReply;
+const replyWith = pkgReplyWith;
+const versionStateOf = pkgVersionStateOf;
 const refusalOf = pkgRefusalOf;
 
 function decodeBase64(value: string): Uint8Array | undefined {
@@ -158,6 +166,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     getCurrentState,
     selectReadRevision,
     setRevisionCas,
+    documentVersion,
     commentDocument,
     findComment: backendFindComment,
     currentRevision,
@@ -171,6 +180,26 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
   const viewerLink = (artifactId: string): { url?: string } => {
     const url = options.viewerUrl?.(artifactId);
     return url === undefined ? {} : { url };
+  };
+  const draftStateOf = (opened: {
+    seq: number;
+    publishedSeq?: number;
+    revisionId?: string | null;
+  }): DraftVersionState =>
+    pkgVersionStateOf({
+      content: "draft",
+      draftSeq: opened.seq,
+      publishedSeq: opened.publishedSeq ?? opened.seq,
+      revisionId: opened.revisionId ?? null,
+    });
+  const versionStateFor = async (
+    userId: string,
+    artifactId: string,
+    content: "draft" | "published",
+    tabId?: string,
+  ): Promise<DraftVersionState | undefined> => {
+    const version = await documentVersion(userId, artifactId, tabId);
+    return version.ok ? pkgVersionStateOf({ content, ...version.value }) : undefined;
   };
   return (claims) => {
     const server = new McpServer(MCP_SERVER_INFO, { instructions: HOWTO_INSTRUCTIONS });
@@ -380,6 +409,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             committed.kind,
             committed.reason,
             "currentRevisionId" in committed ? { currentRevisionId: committed.currentRevisionId } : {},
+            recoveryFor("artifact_commit", { error: committed.kind }, { artifactId: input.artifactId ?? "" }),
           );
         const value = {
           artifactId: committed.value.artifactId,
@@ -390,11 +420,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           sha256: observed,
           ...viewerLink(committed.value.artifactId),
         };
-        return {
-          content: [{ type: "text", text: JSON.stringify(value) }],
-          structuredContent: value,
-          _meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } },
-        };
+        return reply({ ...value }, { meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } } });
       },
     );
 
@@ -452,6 +478,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             written.kind,
             written.reason,
             "currentRevisionId" in written ? { currentRevisionId: written.currentRevisionId } : {},
+            recoveryFor("artifact_write", { error: written.kind }, { artifactId: input.artifactId ?? "" }),
           );
         const value = {
           artifactId: written.value.artifactId,
@@ -462,11 +489,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           sha256: digestOf(bytes),
           ...viewerLink(written.value.artifactId),
         };
-        return {
-          content: [{ type: "text", text: JSON.stringify(value) }],
-          structuredContent: value,
-          _meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } },
-        };
+        return reply(value, { meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } } });
       },
     );
 
@@ -500,18 +523,26 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             sizeBytes: row.sizeBytes,
             title: row.title,
           });
-          return { content: [{ type: "text", text: JSON.stringify(metadata) }], structuredContent: metadata };
+          const version = await versionStateFor(access.userId, input.artifactId, "published");
+          return replyWith(metadata as unknown as Record<string, unknown>, {
+            external: ["title"],
+            ...(version === undefined ? {} : { version }),
+          });
         }
         const read = await getRevisionBytes({ storageKey: row.storageKey as string, maxBytes: MAX_ARTIFACT_BYTES });
         if (!read.ok) return refusalOf(read);
-        return reply({
-          artifactId: input.artifactId,
-          revisionId: row.id,
-          kind: row.kind,
-          sha256: row.sha256,
-          sizeBytes: read.value.sizeBytes,
-          contentBase64: Buffer.from(read.value.bytes).toString("base64"),
-        });
+        const version = await versionStateFor(access.userId, input.artifactId, "published");
+        return replyWith(
+          {
+            artifactId: input.artifactId,
+            revisionId: row.id,
+            kind: row.kind,
+            sha256: row.sha256,
+            sizeBytes: read.value.sizeBytes,
+            contentBase64: Buffer.from(read.value.bytes).toString("base64"),
+          },
+          { external: ["contentBase64"], ...(version === undefined ? {} : { version }) },
+        );
       },
     );
 
@@ -534,9 +565,11 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         );
         if (!outcome.ok) {
           const { error, message, ...extra } = outcome.refusal;
-          return refusal(error, message, extra);
+          return refusal(error, message, extra, recoveryFor("artifact_resolve_link", { error }, { artifactId: "" }));
         }
-        return reply(outcome.value);
+        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+          external: ["title", "target.frame.name", "target.page.name"],
+        });
       },
     );
 
@@ -570,7 +603,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             result.reason,
             result.currentRevisionId ? { currentRevisionId: result.currentRevisionId } : {},
           );
-        return reply(result.value);
+        return replyWith(result.value as unknown as Record<string, unknown>, { external: ["title"] });
       },
     );
 
@@ -620,14 +653,18 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const from = Math.max(1, input.from ?? 1);
         const to = Math.min(lines.length, input.to ?? lines.length);
         if (from > to) return refusal("validation", "empty_line_window", { lineCount: lines.length, from, to });
-        return reply({
-          artifactId: input.artifactId,
-          revisionId: loaded.revisionId,
-          lineCount: lines.length,
-          from,
-          to,
-          lines: lines.slice(from - 1, to),
-        });
+        const version = await versionStateFor(access.userId, input.artifactId, "published");
+        return replyWith(
+          {
+            artifactId: input.artifactId,
+            revisionId: loaded.revisionId,
+            lineCount: lines.length,
+            from,
+            to,
+            lines: lines.slice(from - 1, to),
+          },
+          { external: ["lines[]"], ...(version === undefined ? {} : { version }) },
+        );
       },
     );
 
@@ -721,6 +758,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
 
+    const provenanceSchema = z.object({ external: z.array(z.string()) });
     const documentIdSchema = z.string().min(1).max(100);
     const tabIdSchema = z
       .string()
@@ -729,7 +767,11 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       .describe(
         "Optional tab of the document, defaulting to the main tab. Any tab other than main accepts a tab id from document_tabs; an id the document does not hold refuses with unknown_tab.",
       );
-    const documentFailure = (failure: DocumentRefusal, artifactId?: string): ToolReply => {
+    const documentFailure = (
+      failure: DocumentRefusal,
+      artifactId?: string,
+      context?: { tool: string; request: RecoveryRequest },
+    ): ToolReply => {
       const detail: Record<string, unknown> = artifactId === undefined ? {} : { artifactId };
       if (failure.artifactKind !== undefined) detail.kind = failure.artifactKind;
       if (failure.currentSeq !== undefined) detail.currentSeq = failure.currentSeq;
@@ -739,13 +781,37 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       if (failure.currentRev !== undefined) detail.currentRev = failure.currentRev;
       if (failure.nearest !== undefined) detail.nearest = failure.nearest;
       const error = failure.kind === "operation_rejected" ? "invalid_operation" : failure.kind;
-      return refusal(error, failure.reason, detail);
+      return refusal(
+        error,
+        failure.reason,
+        detail,
+        context === undefined
+          ? undefined
+          : recoveryFor(context.tool, { error, message: failure.reason, ...detail }, context.request),
+      );
+    };
+    const searchTextOf = (ops: readonly unknown[], opIndex: number | undefined): string | undefined => {
+      const op = ops[opIndex ?? 0];
+      if (typeof op !== "object" || op === null) return undefined;
+      const record = op as Record<string, unknown>;
+      for (const key of ["markdown", "text", "find"])
+        if (typeof record[key] === "string" && (record[key] as string).length > 0)
+          return (record[key] as string).slice(0, 200);
+      return undefined;
+    };
+    const editedFrameId = (ops: readonly unknown[]): string | undefined => {
+      for (const op of ops)
+        if (typeof op === "object" && op !== null) {
+          const record = op as Record<string, unknown>;
+          if (record.op === "edit_artboard" && typeof record.frameId === "string") return record.frameId;
+        }
+      return undefined;
     };
     const openDocument = async (
       userId: string,
       artifactId: string,
       tabId?: string,
-    ): Promise<{ kind: string; seq: number; text: string } | ToolReply> => {
+    ): Promise<McpDocumentState | ToolReply> => {
       const opened = await backend.documentOpen(userId, artifactId, tabId);
       return opened.ok ? opened.value : documentFailure(opened, artifactId);
     };
@@ -1005,7 +1071,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             .sort((left, right) => left.ordinal - right.ordinal)
             .map((row) => ({ id: row.blockId, intent: row.intent ?? "" }));
         }
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return replyWith(value, { external: ["title"] });
       },
     );
     server.registerTool(
@@ -1023,15 +1089,19 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if ("content" in opened) return opened;
         const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
         if ("content" in aligned) return aligned;
-        return reply({
-          artifactId,
-          tabId: tabId ?? "main",
-          kind: opened.kind,
-          seq: opened.seq,
-          lineCount: toLines(opened.text).length,
-          blockCount: aligned.pairs.length,
-          blocks: aligned.pairs.map(indexedEntry),
-        });
+        return replyWith(
+          {
+            artifactId,
+            tabId: tabId ?? "main",
+            kind: opened.kind,
+            seq: opened.seq,
+            versionState: draftStateOf(opened),
+            lineCount: toLines(opened.text).length,
+            blockCount: aligned.pairs.length,
+            blocks: aligned.pairs.map(indexedEntry),
+          },
+          { external: ["blocks[].intent"] },
+        );
       },
     );
     server.registerTool(
@@ -1074,29 +1144,37 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
               maxBytes: MAX_DOCUMENT_READ_BYTES,
               observedBytes,
             });
-          return reply({
-            artifactId,
-            tabId: tabId ?? "main",
-            kind: opened.kind,
-            seq: opened.seq,
-            lineCount: lines.length,
-            from: start,
-            to: end,
-            lines: window,
-          });
+          return replyWith(
+            {
+              artifactId,
+              tabId: tabId ?? "main",
+              kind: opened.kind,
+              seq: opened.seq,
+              versionState: draftStateOf(opened),
+              lineCount: lines.length,
+              from: start,
+              to: end,
+              lines: window,
+            },
+            { external: ["lines[]"] },
+          );
         }
         const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
         if ("content" in aligned) return aligned;
         if (blockIds === undefined)
-          return reply({
-            artifactId,
-            tabId: tabId ?? "main",
-            kind: opened.kind,
-            seq: opened.seq,
-            lineCount: toLines(opened.text).length,
-            blockCount: aligned.pairs.length,
-            blocks: aligned.pairs.map(projectionEntry),
-          });
+          return replyWith(
+            {
+              artifactId,
+              tabId: tabId ?? "main",
+              kind: opened.kind,
+              seq: opened.seq,
+              versionState: draftStateOf(opened),
+              lineCount: toLines(opened.text).length,
+              blockCount: aligned.pairs.length,
+              blocks: aligned.pairs.map(projectionEntry),
+            },
+            { external: ["blocks[].intent"] },
+          );
         let proposals: Map<string, McpSuggestionBlock[]> = new Map();
         if (blockIds !== undefined && includeSuggestions === true) {
           const loaded = await openProposals(access.userId, artifactId, tabId);
@@ -1129,7 +1207,17 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             maxBytes: MAX_DOCUMENT_READ_BYTES,
             observedBytes,
           });
-        return reply({ artifactId, kind: opened.kind, seq: opened.seq, blocks: window, sizeBytes: observedBytes });
+        return replyWith(
+          {
+            artifactId,
+            kind: opened.kind,
+            seq: opened.seq,
+            versionState: draftStateOf(opened),
+            blocks: window,
+            sizeBytes: observedBytes,
+          },
+          { external: ["blocks[].text"] },
+        );
       },
     );
     server.registerTool(
@@ -1161,14 +1249,15 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           .filter(({ block }) => needle === undefined || block.content.toLowerCase().includes(needle))
           .map(stableEntry);
         const bounded = matches.slice(0, limit ?? MAX_DOCUMENT_QUERY_RESULTS);
-        return reply({
+        return replyWith({
           artifactId,
           tabId: tabId ?? "main",
           seq: opened.seq,
+          versionState: draftStateOf(opened),
           matchCount: matches.length,
           truncated: matches.length > bounded.length,
           matches: bounded,
-        });
+        }, { external: ["matches[].intent"] });
       },
     );
     server.registerTool(
@@ -1203,11 +1292,17 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if ("content" in after) return after;
         const changes = diffBlocks(before.blocks, after.blocks);
         const bounded = changes.slice(0, MAX_DOCUMENT_DIFF_ENTRIES);
-        return reply({
+        return replyWith({
           artifactId,
           tabId: tabId ?? "main",
           fromSeq,
           toSeq: target,
+          versionState: versionStateOf({
+            content: "draft",
+            draftSeq: opened.seq,
+            publishedSeq: opened.publishedSeq ?? opened.seq,
+            revisionId: opened.revisionId ?? null,
+          }),
           changeCount: changes.length,
           truncated: changes.length > bounded.length,
           changes: bounded,
@@ -1264,7 +1359,18 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           ops: input.ops as DocumentOperation[],
           tabId: input.tabId,
         });
-        if (!applied.ok) return documentFailure(applied, input.artifactId);
+        if (!applied.ok)
+          return documentFailure(applied, input.artifactId, {
+            tool: "document_apply",
+            request: {
+              artifactId: input.artifactId,
+              ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+              ...(applied.blockId === undefined ? {} : { blockId: applied.blockId }),
+              ...(searchTextOf(input.ops, applied.opIndex) === undefined
+                ? {}
+                : { searchText: searchTextOf(input.ops, applied.opIndex) }),
+            },
+          });
         const value = {
           artifactId: input.artifactId,
           tabId: input.tabId ?? "main",
@@ -1281,7 +1387,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           deletedBlocks: applied.value.deletedBlocks,
           notices: applied.value.notices,
         };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply(value);
       },
     );
     server.registerTool(
@@ -1323,7 +1429,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           members: suggested.value.members,
           asOf: suggested.value.asOf,
         };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply(value);
       },
     );
     server.registerTool(
@@ -1346,6 +1452,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
               blocks: z.array(z.object({ blockId: z.string(), op: z.record(z.string(), z.unknown()) })),
             }),
           ),
+          provenance: provenanceSchema.optional(),
         },
       },
       async ({ artifactId, tabId, status }) => {
@@ -1365,7 +1472,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             blocks: entry.blocks.map((block) => ({ blockId: block.blockId, op: block.op })),
           })),
         };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return replyWith(value, { external: ["suggestions[].blocks[].op.markdown"] });
       },
     );
     server.registerTool(
@@ -1420,7 +1527,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           status: decided.value.status,
           applied: decided.value.applied,
         };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply(value);
       },
     );
     server.registerTool(
@@ -1443,8 +1550,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const published = await backend.documentPublish(access.userId, artifactId, tabId);
         if (!published.ok) return documentFailure(published, artifactId);
-        const value = { ...published.value, tabId: tabId ?? "main" };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply({ ...published.value, tabId: tabId ?? "main" });
       },
     );
     server.registerTool(
@@ -1468,17 +1574,20 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             maxBytes: MAX_ARTIFACT_BYTES,
             observedBytes: bytes.length,
           });
-        return reply({
-          artifactId,
-          tabId: tabId ?? "main",
-          name: `${exportFileStem(title)}.${documentExportExtension[format]}`,
-          mime: documentExportMime[format],
-          format,
-          bytes: bytes.length,
-          sha256: digestOf(bytes),
-          bytesBase64: Buffer.from(bytes).toString("base64"),
-          notes: [],
-        });
+        return replyWith(
+          {
+            artifactId,
+            tabId: tabId ?? "main",
+            name: `${exportFileStem(title)}.${documentExportExtension[format]}`,
+            mime: documentExportMime[format],
+            format,
+            bytes: bytes.length,
+            sha256: digestOf(bytes),
+            bytesBase64: Buffer.from(bytes).toString("base64"),
+            notes: [],
+          },
+          { external: ["name", "bytesBase64"] },
+        );
       },
     );
 
@@ -1512,8 +1621,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const listed = await backend.documentTabs(access.userId, artifactId);
         if (!listed.ok) return documentFailure(listed, artifactId);
-        const value = { artifactId, tabs: listed.value };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply({ artifactId, tabs: listed.value });
       },
     );
     server.registerTool(
@@ -1540,7 +1648,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           position,
         });
         if (!created.ok) return documentFailure(created, artifactId);
-        return { content: [{ type: "text", text: JSON.stringify(created.value) }], structuredContent: created.value };
+        return reply(created.value);
       },
     );
     server.registerTool(
@@ -1556,7 +1664,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const renamed = await backend.documentTabRename({ artifactId, ownerId: access.userId, tabId, name });
         if (!renamed.ok) return documentFailure(renamed, artifactId);
-        return { content: [{ type: "text", text: JSON.stringify(renamed.value) }], structuredContent: renamed.value };
+        return reply(renamed.value);
       },
     );
     server.registerTool(
@@ -1575,8 +1683,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const reordered = await backend.documentTabReorder({ artifactId, ownerId: access.userId, tabIds });
         if (!reordered.ok) return documentFailure(reordered, artifactId);
-        const value = { artifactId, tabs: reordered.value };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        return reply({ artifactId, tabs: reordered.value });
       },
     );
     server.registerTool(
@@ -1592,13 +1699,18 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const deleted = await backend.documentTabDelete({ artifactId, ownerId: access.userId, tabId });
         if (!deleted.ok) return documentFailure(deleted, artifactId);
-        return { content: [{ type: "text", text: JSON.stringify(deleted.value) }], structuredContent: deleted.value };
+        return reply(deleted.value);
       },
     );
 
-    const sceneRefusalOf = (body: SceneRefusalBody): ToolReply => {
+    const sceneRefusalOf = (body: SceneRefusalBody, context?: { tool: string; request: RecoveryRequest }): ToolReply => {
       const { error, message, ...extra } = body;
-      return refusal(error, message, extra);
+      return refusal(
+        error,
+        message,
+        extra,
+        context === undefined ? undefined : recoveryFor(context.tool, { error, message, ...extra }, context.request),
+      );
     };
     const currentSceneOf = (userId: string, artifactId: string): Promise<Scene | SceneV2 | null> =>
       sceneCurrentOf(backend, userId, artifactId);
@@ -1615,7 +1727,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const outcome = await sceneOutlineOf(backend, { artifactId, ownerId: access.userId });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        return reply(outcome.value);
+        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+          external: ["frames[].name", "pages[].name", "delivery.notes"],
+        });
       },
     );
     server.registerTool(
@@ -1659,7 +1773,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const outcome = await sceneSystemOf(backend, { artifactId, ownerId: access.userId });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        return reply(outcome.value);
+        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+          external: ["tokens[].name", "components[].name", "components[].entries[]"],
+        });
       },
     );
     server.registerTool(
@@ -1683,7 +1799,15 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           elementId,
         });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        return reply(outcome.value);
+        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+          external: [
+            "frame.name",
+            "frame.html",
+            "frame.nodes[].text",
+            "canvas.nodes[].text",
+            "frame.elements.roots[].text",
+          ],
+        });
       },
     );
     server.registerTool(
@@ -1730,9 +1854,15 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             ops: input.ops as SceneOperation[],
           },
         );
-        if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        const value = { ...outcome.value, ...viewerLink(input.artifactId) };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        if (!outcome.ok)
+          return sceneRefusalOf(outcome.refusal, {
+            tool: "scene_apply",
+            request: {
+              artifactId: input.artifactId,
+              ...(editedFrameId(input.ops) === undefined ? {} : { frameId: editedFrameId(input.ops) }),
+            },
+          });
+        return reply({ ...outcome.value, ...viewerLink(input.artifactId) });
       },
     );
 
@@ -1783,12 +1913,11 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             stored.reason,
             stored.maxBytes === undefined ? {} : { maxBytes: stored.maxBytes },
           );
-        const value = {
+        return reply({
           sha256: stored.value.sha256,
           sizeBytes: stored.value.sizeBytes,
           contentType: stored.value.contentType,
-        };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        });
       },
     );
 
@@ -1891,17 +2020,20 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             ? redactArtboardAnchor(anchor)
             : anchor;
         };
-        return reply({
-          comments: rows
-            .filter((row) => row.parentId === null)
+        return replyWith(
+          {
+            comments: rows
+              .filter((row) => row.parentId === null)
             .map((row) => ({
               ...serializeComment(row, undefined, redact),
               ...(scene === null ? {} : { orphaned: sceneAnchorIsOrphaned(scene, row.anchor) }),
-              replies: rows
-                .filter((child) => child.parentId === row.id)
-                .map((child) => ({ ...serializeComment(child, row.anchor, redact), replies: [] })),
-            })),
-        });
+                replies: rows
+                  .filter((child) => child.parentId === row.id)
+                  .map((child) => ({ ...serializeComment(child, row.anchor, redact), replies: [] })),
+              })),
+          },
+          { external: ["comments[].body", "comments[].anchor.quotedText", "comments[].anchor.textHint"] },
+        );
       },
     );
     server.registerTool(

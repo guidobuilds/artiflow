@@ -27,6 +27,7 @@ import type { AppConfig } from "../apps/api/src/config.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createAssetsApp, type AssetsOptions } from "../apps/api/src/routes/assets.ts";
+import { jsonPayloadOf } from "./mcp-reply.ts";
 
 const ORIGIN = "http://127.0.0.1:5173";
 const OWNER_ID = "user-owner";
@@ -413,8 +414,7 @@ test("the upload gate asks for the same owner-or-share access the document save 
 
 type ToolResult = { isError?: boolean; content?: { text?: string }[]; structuredContent?: Record<string, unknown> };
 
-const toolPayload = (result: ToolResult): Record<string, unknown> =>
-  JSON.parse(result.content?.[0]?.text ?? "{}") as Record<string, unknown>;
+const toolPayload = (result: ToolResult): Record<string, unknown> => jsonPayloadOf(result);
 
 const toolset = async (state: World, scopes: string[] = ["artifacts:write"]) => {
   const server = createArtifactTools({ backend: createMcpBackend(databaseOf(state), storageOf(state)) })({

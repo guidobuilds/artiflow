@@ -9,6 +9,7 @@ import { ARTIFACT_TOOL_NAMES } from "@artiflow/contracts/artifacts";
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
+import { jsonPayloadOf } from "./mcp-reply.ts";
 
 const OWNER = "user-owner";
 const DESIGN = "8f0e2b7a-4c1d-4f6e-9a3b-1c5d7e9f0a12";
@@ -78,8 +79,7 @@ const backendOf = (
   }) as unknown as McpBackend;
 
 type ToolResult = { isError?: boolean; content?: { text?: string }[] };
-const payload = (result: ToolResult): Record<string, unknown> =>
-  JSON.parse(result.content?.[0]?.text ?? "{}") as Record<string, unknown>;
+const payload = (result: ToolResult): Record<string, unknown> => jsonPayloadOf(result);
 
 const toolset = async (
   rows: { canvas?: Row | null; page?: Row | null },
