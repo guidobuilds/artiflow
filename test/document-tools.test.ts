@@ -1273,6 +1273,12 @@ test("a stale baseSeq is refused with the current sequence", async () => {
     "concurrent_edit",
   );
   assert.equal(stale.currentSeq, 1);
+  assert.deepEqual(stale.recovery, {
+    tool: "document_outline",
+    arguments: { artifactId: created.artifactId },
+    then: "Re-read, rebuild the batch against what you read, and apply it with baseSeq set to the currentSeq of this refusal.",
+    resend: false,
+  });
   assert.equal(workspace.operations.length, 1, "a stale write appends no row");
   assert.equal(seqOf(workspace, String(created.artifactId)), 1);
 });
@@ -1294,6 +1300,22 @@ test("replaying the same idempotencyKey applies exactly once", async () => {
   assert.equal(replay.seq, 1);
   assert.equal(workspace.operations.length, 1, "the replay appends no row");
   assert.equal(textOf(workspace, String(created.artifactId)).match(/## Once/g)?.length, 1, "applied exactly once");
+  const reused = refused(
+    await callTool("document_apply", { ...args, ops: [{ op: "append_blocks", text: "## Twice" }] }),
+    "invalid_operation",
+  );
+  assert.equal(reused.message, "request_payload_mismatch", "the reused key names why the batch was refused");
+  assert.deepEqual(
+    reused.recovery,
+    {
+      tool: "document_apply",
+      arguments: {},
+      then: "Send the corrected batch with a new idempotencyKey and baseSeq set to currentSeq.",
+      resend: false,
+    },
+    "resending the same bytes is exactly what must not happen",
+  );
+  assert.equal(textOf(workspace, String(created.artifactId)).includes("## Twice"), false, "and nothing was written");
 });
 
 test("a stale block guard refuses the whole batch and names the live block", async () => {
@@ -1324,6 +1346,16 @@ test("a stale block guard refuses the whole batch and names the live block", asy
   assert.equal(failure.blockId, target.id);
   assert.equal(failure.currentHash, target.hash, "the caller learns the live hash");
   assert.equal(failure.currentRev, target.rev, "and the live revision");
+  assert.deepEqual(
+    failure.recovery,
+    {
+      tool: "document_read",
+      arguments: { artifactId, blockIds: [target.id] },
+      then: "Read the current text of that block and rebuild the operation against the hash and rev it reports.",
+      resend: false,
+    },
+    "the refusal names the read that recovers it",
+  );
   assert.equal(textOf(workspace, artifactId), before, "nothing was written, not even the later operation");
   assert.equal(seqOf(workspace, artifactId), 0, "the sequence is unchanged");
 
@@ -1861,6 +1893,7 @@ test("an invalid outline refuses with validation and creates nothing", async () 
     "validation",
   );
   assert.equal(crowded.message, "outline_exceeds_the_section_cap", "more than twenty sections is refused");
+  assert.equal("recovery" in crowded, false, "a schema refusal has no call that would succeed unchanged");
   const split = refused(
     await callTool("document_create", { title: "Spec", outline: [{ intent: "two\nlines" }] }),
     "validation",

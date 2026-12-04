@@ -931,6 +931,12 @@ test("a stale baseSeq refuses with the current sequence and changes nothing", as
   );
   assert.equal(stale.message, "base_sequence_is_stale");
   assert.equal(stale.currentSeq, 1, "the refusal carries the sequence to rebase on");
+  assert.deepEqual(stale.recovery, {
+    tool: "scene_outline",
+    arguments: { artifactId: ARTIFACT },
+    then: "Re-read, rebuild the batch against what you read, and apply it with baseSeq set to the currentSeq of this refusal.",
+    resend: false,
+  });
   assert.equal(workspace.operations.length, 1, "a refused batch appends no row");
   assert.equal(canonicalScene(workspace.sceneOfDraft()), sceneBefore, "the scene is untouched");
   const outline = ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
@@ -949,6 +955,7 @@ test("an idempotency replay answers once and applies once", async () => {
   const first = ok(await callTool("scene_apply", input));
   const replay = ok(await callTool("scene_apply", input));
   assert.equal(first.replayed, false);
+  assert.equal("recovery" in replay, false, "a clean replay is a confirmation, not a refusal to recover from");
   assert.equal(replay.replayed, true, "the replay says it replayed");
   assert.deepEqual(
     [replay.seq, replay.applied, replay.boxes],
@@ -1510,6 +1517,11 @@ test("MCP refuses a locked artboard move and keeps the scene unchanged", async (
     ops: [{ op: "move_node", id: "n1", x: 9, y: 9 }],
   });
   assert.equal(refusedMove.isError, true);
+  assert.equal(
+    "recovery" in jsonPayloadOf(refusedMove),
+    false,
+    "a locked artboard is a decision to unlock, not a read to repeat",
+  );
   const after = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "f1" }));
   const node = ((after.frame as ToolPayload).nodes as ToolPayload[])[0] as ToolPayload;
   assert.deepEqual({ x: node.x, y: node.y }, { x: 0, y: 0 }, "the refused move changed nothing");

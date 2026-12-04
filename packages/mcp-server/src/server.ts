@@ -25,6 +25,7 @@ import {
   type McpCommentDocument,
   type McpCommentRow,
   type McpDocumentBlockRow,
+  type McpDocumentState,
   type McpExecutor,
   type McpRevisionInput,
   type McpSuggestionBlock,
@@ -94,6 +95,7 @@ import {
   VIEWER_TOOL_META,
   WRITE_SCOPE,
 } from "@artiflow/mcp-server/constants";
+import { recoveryFor, type RecoveryRequest } from "./recovery.ts";
 type Access = { ok: true; userId: string } | { ok: false; reply: ToolReply };
 type DocumentRefusal = {
   ok: false;
@@ -361,6 +363,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             committed.kind,
             committed.reason,
             "currentRevisionId" in committed ? { currentRevisionId: committed.currentRevisionId } : {},
+            recoveryFor("artifact_commit", { error: committed.kind }, { artifactId: input.artifactId ?? "" }),
           );
         const value = {
           artifactId: committed.value.artifactId,
@@ -429,6 +432,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             written.kind,
             written.reason,
             "currentRevisionId" in written ? { currentRevisionId: written.currentRevisionId } : {},
+            recoveryFor("artifact_write", { error: written.kind }, { artifactId: input.artifactId ?? "" }),
           );
         const value = {
           artifactId: written.value.artifactId,
@@ -507,9 +511,11 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         );
         if (!outcome.ok) {
           const { error, message, ...extra } = outcome.refusal;
-          return refusal(error, message, extra);
+          return refusal(error, message, extra, recoveryFor("artifact_resolve_link", { error }, { artifactId: "" }));
         }
-        return reply(outcome.value);
+        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+          external: ["title", "target.frame.name", "target.page.name"],
+        });
       },
     );
 
@@ -704,7 +710,11 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       .describe(
         "Optional tab of the document, defaulting to the main tab. Any tab other than main accepts a tab id from document_tabs; an id the document does not hold refuses with unknown_tab.",
       );
-    const documentFailure = (failure: DocumentRefusal, artifactId?: string): ToolReply => {
+    const documentFailure = (
+      failure: DocumentRefusal,
+      artifactId?: string,
+      context?: { tool: string; request: RecoveryRequest },
+    ): ToolReply => {
       const detail: Record<string, unknown> = artifactId === undefined ? {} : { artifactId };
       if (failure.artifactKind !== undefined) detail.kind = failure.artifactKind;
       if (failure.currentSeq !== undefined) detail.currentSeq = failure.currentSeq;
@@ -714,13 +724,37 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       if (failure.currentRev !== undefined) detail.currentRev = failure.currentRev;
       if (failure.nearest !== undefined) detail.nearest = failure.nearest;
       const error = failure.kind === "operation_rejected" ? "invalid_operation" : failure.kind;
-      return refusal(error, failure.reason, detail);
+      return refusal(
+        error,
+        failure.reason,
+        detail,
+        context === undefined
+          ? undefined
+          : recoveryFor(context.tool, { error, message: failure.reason, ...detail }, context.request),
+      );
+    };
+    const searchTextOf = (ops: readonly unknown[], opIndex: number | undefined): string | undefined => {
+      const op = ops[opIndex ?? 0];
+      if (typeof op !== "object" || op === null) return undefined;
+      const record = op as Record<string, unknown>;
+      for (const key of ["markdown", "text", "find"])
+        if (typeof record[key] === "string" && (record[key] as string).length > 0)
+          return (record[key] as string).slice(0, 200);
+      return undefined;
+    };
+    const editedFrameId = (ops: readonly unknown[]): string | undefined => {
+      for (const op of ops)
+        if (typeof op === "object" && op !== null) {
+          const record = op as Record<string, unknown>;
+          if (record.op === "edit_artboard" && typeof record.frameId === "string") return record.frameId;
+        }
+      return undefined;
     };
     const openDocument = async (
       userId: string,
       artifactId: string,
       tabId?: string,
-    ): Promise<{ kind: string; seq: number; text: string } | ToolReply> => {
+    ): Promise<McpDocumentState | ToolReply> => {
       const opened = await backend.documentOpen(userId, artifactId, tabId);
       return opened.ok ? opened.value : documentFailure(opened, artifactId);
     };
@@ -1239,7 +1273,18 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           ops: input.ops as DocumentOperation[],
           tabId: input.tabId,
         });
-        if (!applied.ok) return documentFailure(applied, input.artifactId);
+        if (!applied.ok)
+          return documentFailure(applied, input.artifactId, {
+            tool: "document_apply",
+            request: {
+              artifactId: input.artifactId,
+              ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+              ...(applied.blockId === undefined ? {} : { blockId: applied.blockId }),
+              ...(searchTextOf(input.ops, applied.opIndex) === undefined
+                ? {}
+                : { searchText: searchTextOf(input.ops, applied.opIndex) }),
+            },
+          });
         const value = {
           artifactId: input.artifactId,
           tabId: input.tabId ?? "main",
@@ -1568,13 +1613,18 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const deleted = await backend.documentTabDelete({ artifactId, ownerId: access.userId, tabId });
         if (!deleted.ok) return documentFailure(deleted, artifactId);
-        return { content: [{ type: "text", text: JSON.stringify(deleted.value) }], structuredContent: deleted.value };
+        return reply(deleted.value);
       },
     );
 
-    const sceneRefusalOf = (body: SceneRefusalBody): ToolReply => {
+    const sceneRefusalOf = (body: SceneRefusalBody, context?: { tool: string; request: RecoveryRequest }): ToolReply => {
       const { error, message, ...extra } = body;
-      return refusal(error, message, extra);
+      return refusal(
+        error,
+        message,
+        extra,
+        context === undefined ? undefined : recoveryFor(context.tool, { error, message, ...extra }, context.request),
+      );
     };
     const currentSceneOf = (userId: string, artifactId: string): Promise<Scene | SceneV2 | null> =>
       sceneCurrentOf(backend, userId, artifactId);
@@ -1718,9 +1768,15 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             ops: input.ops as SceneOperation[],
           },
         );
-        if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        const value = { ...outcome.value, ...viewerLink(input.artifactId) };
-        return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+        if (!outcome.ok)
+          return sceneRefusalOf(outcome.refusal, {
+            tool: "scene_apply",
+            request: {
+              artifactId: input.artifactId,
+              ...(editedFrameId(input.ops) === undefined ? {} : { frameId: editedFrameId(input.ops) }),
+            },
+          });
+        return reply({ ...outcome.value, ...viewerLink(input.artifactId) });
       },
     );
 
