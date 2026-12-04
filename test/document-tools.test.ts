@@ -974,7 +974,16 @@ test("the six previously registered document tools keep the answers they already
     [[], []],
     "a create with text and no outline reports no skeleton and nothing to notice",
   );
-  const projection = ["artifactId", "blockCount", "blocks", "kind", "lineCount", "seq", "tabId"];
+  const projection = [
+    "artifactId",
+    "blockCount",
+    "blocks",
+    "kind",
+    "lineCount",
+    "seq",
+    "tabId",
+    "versionState",
+  ];
   assert.deepEqual(shape(ok(await callTool("document_outline", { artifactId: created.artifactId }))), projection);
   assert.deepEqual(shape(ok(await callTool("document_read", { artifactId: created.artifactId }))), projection);
   assert.deepEqual(shape(ok(await callTool("document_query", { artifactId: created.artifactId, kind: "heading" }))), [
@@ -984,6 +993,7 @@ test("the six previously registered document tools keep the answers they already
     "seq",
     "tabId",
     "truncated",
+    "versionState",
   ]);
   assert.deepEqual(shape(ok(await callTool("document_diff", { artifactId: created.artifactId, fromSeq: 0 }))), [
     "artifactId",
@@ -993,6 +1003,7 @@ test("the six previously registered document tools keep the answers they already
     "tabId",
     "toSeq",
     "truncated",
+    "versionState",
   ]);
   assert.deepEqual(
     shape(
@@ -1050,6 +1061,71 @@ test("a windowed read returns only the requested blocks or range and a far small
   assert.equal(projection.blocks instanceof Array, true, "the default answer is the outline projection");
   assert.equal(Object.keys(projection).includes("lines"), false);
   assert.equal(JSON.stringify(projection).length * 10 < text.length, true);
+});
+
+test("the document reads lead with the external-content rule and report where the draft stands", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Guide", text: GUIDE }));
+  const artifactId = String(created.artifactId);
+  const range = await callTool("document_read", { artifactId, from: 1, to: 2 });
+  assert.equal(textBlocksOf(range.content)[0], RULE_BLOCK_TEXT, "the rule is the first block a host reads");
+  const lines = ok(range);
+  assert.deepEqual(lines.provenance, { external: ["lines[]"] });
+  assert.deepEqual(lines.versionState, {
+    content: "draft",
+    draftSeq: 0,
+    publishedSeq: 0,
+    revisionId: null,
+    unpublished: false,
+  });
+  const outline = ok(await callTool("document_outline", { artifactId }));
+  assert.equal("provenance" in outline, false, "an outline of blocks with no intent carries no written text");
+  const skeleton = ok(await callTool("document_create", { title: "Spec", outline: [{ intent: "Intro" }] }));
+  assert.deepEqual(
+    ok(await callTool("document_outline", { artifactId: skeleton.artifactId })).provenance,
+    { external: ["blocks[].intent"] },
+    "a skeleton outline carries the intent each pending block was born with",
+  );
+  const projected = ok(await callTool("document_read", { artifactId, blockIds: [(outline.blocks as ToolPayload[])[1]?.id] }));
+  assert.deepEqual(projected.provenance, { external: ["blocks[].text"] }, "a block read carries its own text");
+  const found = ok(await callTool("document_query", { artifactId, text: "intro" }));
+  assert.equal("provenance" in found, false, "a query of blocks with no intent carries no written text");
+  const applied = await callTool("document_apply", {
+    artifactId,
+    baseSeq: 0,
+    idempotencyKey: "plain-confirmation",
+    ops: [{ op: "append_blocks", text: "## More" }],
+  });
+  const confirmation = ok(applied);
+  assert.equal(textBlocksOf(applied.content).length, 1, "a confirmation is one JSON block and nothing else");
+  assert.equal("provenance" in confirmation, false, "a sequence and two arrays hold no text written by people");
+  assert.equal("versionState" in confirmation, false, "a write reports the sequences it stored itself");
+});
+
+test("a block id that names no block refuses and names the search that recovers it", async () => {
+  const workspace = fakeWorkspace();
+  const { callTool } = await connect(workspace);
+  const created = ok(await callTool("document_create", { title: "Notes", text: GUIDE }));
+  const before = textOf(workspace, String(created.artifactId));
+  const failure = refused(
+    await callTool("document_apply", {
+      artifactId: created.artifactId,
+      baseSeq: 0,
+      idempotencyKey: "unknown-block",
+      ops: [{ op: "replace_block", blockId: "b_missing", markdown: "the missing sentence" }],
+    }),
+    "invalid_operation",
+  );
+  assert.equal(failure.message, "unknown_block");
+  assert.deepEqual(failure.recovery, {
+    tool: "document_query",
+    arguments: { artifactId: created.artifactId, text: "the missing sentence" },
+    then: "Find the block you meant by searching the current draft, then address the id it answers.",
+    resend: false,
+  });
+  assert.equal(textOf(workspace, String(created.artifactId)), before, "the refused batch wrote nothing");
+  assert.equal(seqOf(workspace, String(created.artifactId)), 0);
 });
 
 test("document_outline and document_query return ids that document_read accepts", async () => {

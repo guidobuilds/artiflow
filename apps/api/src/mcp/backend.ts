@@ -12,6 +12,7 @@ import {
   type McpDocumentBlockRow,
   type McpDocumentDecideInput,
   type McpDocumentDraft,
+  type McpDraftVersion,
   type McpDocumentSource,
   type McpDocumentState,
   type McpDocumentSuggestInput,
@@ -68,6 +69,7 @@ import {
   drizzleDocumentStore,
   ensureBlocks,
   listSuggestions,
+  MAIN_TAB_ID,
   openDraft,
   publish,
   renameTab,
@@ -92,6 +94,15 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
   const db = database.db;
   const documents = drizzleDocumentStore(database);
   const executorOf = (executor: McpExecutor): AppDb | AppTx => (executor ?? db) as AppDb;
+  const versionOf = async (
+    artifactId: string,
+    tabId: string | undefined,
+    publishedSeq: number,
+  ): Promise<{ publishedSeq: number; revisionId: string | null }> => {
+    const tabs = (await documents.readTabs?.(artifactId)) ?? [];
+    const tab = tabs.find((candidate) => candidate.tabId === (tabId ?? MAIN_TAB_ID));
+    return { publishedSeq, revisionId: tab?.currentRevisionId ?? null };
+  };
   const ownedState = async (ownerId: string, artifactId: string) => {
     const state = await getCurrentState(db, artifactId, ownerId);
     if (!state.ok) return { ok: false as const, kind: state.kind, reason: state.reason };
@@ -221,6 +232,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
           kind: described.value.kind,
           seq: opened.value.seq,
           text: opened.value.text,
+          ...(await versionOf(artifactId, tabId, opened.value.publishedSeq)),
         },
       };
     },
@@ -240,7 +252,35 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
         ok: true,
-        value: { artifactId, kind: state.value.kind, seq: opened.value.seq, text: opened.value.text },
+        value: {
+          artifactId,
+          kind: state.value.kind,
+          seq: opened.value.seq,
+          text: opened.value.text,
+          ...(await versionOf(artifactId, tabId, opened.value.publishedSeq)),
+        },
+      };
+    },
+    documentVersion: async (
+      ownerId: string,
+      artifactId: string,
+      tabId?: string,
+    ): Promise<McpResult<McpDraftVersion>> => {
+      const state = await ownedState(ownerId, artifactId);
+      if (!state.ok) return state;
+      const artifact = await documents.readArtifact(artifactId);
+      if (artifact === null) return { ok: false, kind: "not_found", reason: "artifact_not_found" };
+      const tabs = (await documents.readTabs?.(artifactId)) ?? [];
+      const tab = tabs.find((candidate) => candidate.tabId === (tabId ?? MAIN_TAB_ID));
+      const draft = await documents.readDraft(artifactId, tabId);
+      const publishedSeq = tab?.publishedSeq ?? artifact.publishedSeq;
+      return {
+        ok: true,
+        value: {
+          draftSeq: draft?.seq ?? publishedSeq,
+          publishedSeq,
+          revisionId: tab?.currentRevisionId ?? artifact.currentRevisionId,
+        },
       };
     },
     documentSource: async (

@@ -90,12 +90,15 @@ import {
   reply as pkgReply,
   replyWith as pkgReplyWith,
   type ToolReply,
+  type VersionState,
+  versionStateOf as pkgVersionStateOf,
   UUID_RE,
   VIEWER_RESOURCE_MIME,
   VIEWER_TOOL_META,
   WRITE_SCOPE,
 } from "@artiflow/mcp-server/constants";
 import { recoveryFor, type RecoveryRequest } from "./recovery.ts";
+type DraftVersionState = VersionState;
 type Access = { ok: true; userId: string } | { ok: false; reply: ToolReply };
 type DocumentRefusal = {
   ok: false;
@@ -115,6 +118,7 @@ class RollbackReply extends McpRollback<ToolReply> {}
 const refusal = pkgRefusal;
 const reply = pkgReply;
 const replyWith = pkgReplyWith;
+const versionStateOf = pkgVersionStateOf;
 const refusalOf = pkgRefusalOf;
 
 function decodeBase64(value: string): Uint8Array | undefined {
@@ -163,6 +167,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     getCurrentState,
     selectReadRevision,
     setRevisionCas,
+    documentVersion,
     commentDocument,
     findComment: backendFindComment,
     currentRevision,
@@ -176,6 +181,26 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
   const viewerLink = (artifactId: string): { url?: string } => {
     const url = options.viewerUrl?.(artifactId);
     return url === undefined ? {} : { url };
+  };
+  const draftStateOf = (opened: {
+    seq: number;
+    publishedSeq?: number;
+    revisionId?: string | null;
+  }): DraftVersionState =>
+    pkgVersionStateOf({
+      content: "draft",
+      draftSeq: opened.seq,
+      publishedSeq: opened.publishedSeq ?? opened.seq,
+      revisionId: opened.revisionId ?? null,
+    });
+  const versionStateFor = async (
+    userId: string,
+    artifactId: string,
+    content: "draft" | "published",
+    tabId?: string,
+  ): Promise<DraftVersionState | undefined> => {
+    const version = await documentVersion(userId, artifactId, tabId);
+    return version.ok ? pkgVersionStateOf({ content, ...version.value }) : undefined;
   };
   return (claims) => {
     const server = new McpServer(MCP_SERVER_INFO);
@@ -477,18 +502,26 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             sizeBytes: row.sizeBytes,
             title: row.title,
           });
-          return { content: [{ type: "text", text: JSON.stringify(metadata) }], structuredContent: metadata };
+          const version = await versionStateFor(access.userId, input.artifactId, "published");
+          return replyWith(metadata as unknown as Record<string, unknown>, {
+            external: ["title"],
+            ...(version === undefined ? {} : { version }),
+          });
         }
         const read = await getRevisionBytes({ storageKey: row.storageKey as string, maxBytes: MAX_ARTIFACT_BYTES });
         if (!read.ok) return refusalOf(read);
-        return reply({
-          artifactId: input.artifactId,
-          revisionId: row.id,
-          kind: row.kind,
-          sha256: row.sha256,
-          sizeBytes: read.value.sizeBytes,
-          contentBase64: Buffer.from(read.value.bytes).toString("base64"),
-        });
+        const version = await versionStateFor(access.userId, input.artifactId, "published");
+        return replyWith(
+          {
+            artifactId: input.artifactId,
+            revisionId: row.id,
+            kind: row.kind,
+            sha256: row.sha256,
+            sizeBytes: read.value.sizeBytes,
+            contentBase64: Buffer.from(read.value.bytes).toString("base64"),
+          },
+          { external: ["contentBase64"], ...(version === undefined ? {} : { version }) },
+        );
       },
     );
 
@@ -599,14 +632,18 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const from = Math.max(1, input.from ?? 1);
         const to = Math.min(lines.length, input.to ?? lines.length);
         if (from > to) return refusal("validation", "empty_line_window", { lineCount: lines.length, from, to });
-        return reply({
-          artifactId: input.artifactId,
-          revisionId: loaded.revisionId,
-          lineCount: lines.length,
-          from,
-          to,
-          lines: lines.slice(from - 1, to),
-        });
+        const version = await versionStateFor(access.userId, input.artifactId, "published");
+        return replyWith(
+          {
+            artifactId: input.artifactId,
+            revisionId: loaded.revisionId,
+            lineCount: lines.length,
+            from,
+            to,
+            lines: lines.slice(from - 1, to),
+          },
+          { external: ["lines[]"], ...(version === undefined ? {} : { version }) },
+        );
       },
     );
 
@@ -1032,15 +1069,19 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if ("content" in opened) return opened;
         const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
         if ("content" in aligned) return aligned;
-        return reply({
-          artifactId,
-          tabId: tabId ?? "main",
-          kind: opened.kind,
-          seq: opened.seq,
-          lineCount: toLines(opened.text).length,
-          blockCount: aligned.pairs.length,
-          blocks: aligned.pairs.map(indexedEntry),
-        });
+        return replyWith(
+          {
+            artifactId,
+            tabId: tabId ?? "main",
+            kind: opened.kind,
+            seq: opened.seq,
+            versionState: draftStateOf(opened),
+            lineCount: toLines(opened.text).length,
+            blockCount: aligned.pairs.length,
+            blocks: aligned.pairs.map(indexedEntry),
+          },
+          { external: ["blocks[].intent"] },
+        );
       },
     );
     server.registerTool(
@@ -1083,29 +1124,37 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
               maxBytes: MAX_DOCUMENT_READ_BYTES,
               observedBytes,
             });
-          return reply({
-            artifactId,
-            tabId: tabId ?? "main",
-            kind: opened.kind,
-            seq: opened.seq,
-            lineCount: lines.length,
-            from: start,
-            to: end,
-            lines: window,
-          });
+          return replyWith(
+            {
+              artifactId,
+              tabId: tabId ?? "main",
+              kind: opened.kind,
+              seq: opened.seq,
+              versionState: draftStateOf(opened),
+              lineCount: lines.length,
+              from: start,
+              to: end,
+              lines: window,
+            },
+            { external: ["lines[]"] },
+          );
         }
         const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
         if ("content" in aligned) return aligned;
         if (blockIds === undefined)
-          return reply({
-            artifactId,
-            tabId: tabId ?? "main",
-            kind: opened.kind,
-            seq: opened.seq,
-            lineCount: toLines(opened.text).length,
-            blockCount: aligned.pairs.length,
-            blocks: aligned.pairs.map(projectionEntry),
-          });
+          return replyWith(
+            {
+              artifactId,
+              tabId: tabId ?? "main",
+              kind: opened.kind,
+              seq: opened.seq,
+              versionState: draftStateOf(opened),
+              lineCount: toLines(opened.text).length,
+              blockCount: aligned.pairs.length,
+              blocks: aligned.pairs.map(projectionEntry),
+            },
+            { external: ["blocks[].intent"] },
+          );
         let proposals: Map<string, McpSuggestionBlock[]> = new Map();
         if (blockIds !== undefined && includeSuggestions === true) {
           const loaded = await openProposals(access.userId, artifactId, tabId);
@@ -1138,7 +1187,17 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             maxBytes: MAX_DOCUMENT_READ_BYTES,
             observedBytes,
           });
-        return reply({ artifactId, kind: opened.kind, seq: opened.seq, blocks: window, sizeBytes: observedBytes });
+        return replyWith(
+          {
+            artifactId,
+            kind: opened.kind,
+            seq: opened.seq,
+            versionState: draftStateOf(opened),
+            blocks: window,
+            sizeBytes: observedBytes,
+          },
+          { external: ["blocks[].text"] },
+        );
       },
     );
     server.registerTool(
@@ -1170,14 +1229,15 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           .filter(({ block }) => needle === undefined || block.content.toLowerCase().includes(needle))
           .map(stableEntry);
         const bounded = matches.slice(0, limit ?? MAX_DOCUMENT_QUERY_RESULTS);
-        return reply({
+        return replyWith({
           artifactId,
           tabId: tabId ?? "main",
           seq: opened.seq,
+          versionState: draftStateOf(opened),
           matchCount: matches.length,
           truncated: matches.length > bounded.length,
           matches: bounded,
-        });
+        }, { external: ["matches[].intent"] });
       },
     );
     server.registerTool(
@@ -1212,11 +1272,17 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if ("content" in after) return after;
         const changes = diffBlocks(before.blocks, after.blocks);
         const bounded = changes.slice(0, MAX_DOCUMENT_DIFF_ENTRIES);
-        return reply({
+        return replyWith({
           artifactId,
           tabId: tabId ?? "main",
           fromSeq,
           toSeq: target,
+          versionState: versionStateOf({
+            content: "draft",
+            draftSeq: opened.seq,
+            publishedSeq: opened.publishedSeq ?? opened.seq,
+            revisionId: opened.revisionId ?? null,
+          }),
           changeCount: changes.length,
           truncated: changes.length > bounded.length,
           changes: bounded,

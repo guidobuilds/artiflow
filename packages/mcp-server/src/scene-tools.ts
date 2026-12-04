@@ -53,6 +53,7 @@ import {
 } from "@artiflow/domain/scene-delivery";
 import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/domain/scene-operations";
 import type { McpBackend, McpDocumentAuthorKind, McpArtboardState, McpPublishState } from "./ports.ts";
+import { versionStateOf, type VersionState } from "./constants.ts";
 
 export const MAX_SCENE_READ_NODES = 200;
 export const MAX_SCENE_READ_BYTES = 65_536;
@@ -289,7 +290,13 @@ export type SceneOutcome<T> = { ok: true; value: T } | { ok: false; refusal: Sce
 
 export type SceneToolPorts = Pick<McpBackend, "selectReadRevision" | "documentDraft" | "sceneApply" | "artboardStates">;
 
-export type LoadedScene = { revisionId: string; kind: string; seq: number; scene: Scene | SceneV2 };
+export type LoadedScene = {
+  revisionId: string;
+  kind: string;
+  seq: number;
+  publishedSeq: number;
+  scene: Scene | SceneV2;
+};
 
 type SceneFailure = {
   kind: string;
@@ -348,7 +355,13 @@ export async function loadScene(
     };
   return {
     ok: true,
-    value: { revisionId: row.id, kind: row.kind, seq: draft.value.seq, scene: parsed.value },
+    value: {
+      revisionId: row.id,
+      kind: row.kind,
+      seq: draft.value.seq,
+      publishedSeq: draft.value.publishedSeq ?? draft.value.seq,
+      scene: parsed.value,
+    },
   };
 }
 
@@ -394,6 +407,7 @@ export type SceneOutlineValue = {
   artifactId: string;
   revisionId: string;
   seq: number;
+  versionState: VersionState;
   formatVersion: number;
   frameCount: number;
   looseNodeCount: number;
@@ -412,7 +426,7 @@ export async function sceneOutlineOf(
 ): Promise<SceneOutcome<SceneOutlineValue>> {
   const loaded = await loadScene(ports, input.ownerId, input.artifactId);
   if (!loaded.ok) return loaded;
-  const { revisionId, seq, scene } = loaded.value;
+  const { revisionId, seq, publishedSeq, scene } = loaded.value;
   const frames = sceneOutline(scene);
   const summary = deliverySummary(scene);
   const handoff = includedDeliveryFrames(scene).length > 0 || scene.delivery !== undefined;
@@ -426,6 +440,7 @@ export async function sceneOutlineOf(
       artifactId: input.artifactId,
       revisionId,
       seq,
+      versionState: versionStateOf({ content: "draft", draftSeq: seq, publishedSeq, revisionId }),
       formatVersion: scene.formatVersion,
       frameCount: frames.length,
       looseNodeCount: notes.length,
@@ -484,8 +499,20 @@ export type SceneFrameRead = {
 };
 
 export type SceneReadValue =
-  | { artifactId: string; revisionId: string; seq: number; canvas: { nodeCount: number; nodes: SceneNode[] } }
-  | { artifactId: string; revisionId: string; seq: number; frame: SceneFrameRead };
+  | {
+      artifactId: string;
+      revisionId: string;
+      seq: number;
+      versionState: VersionState;
+      canvas: { nodeCount: number; nodes: SceneNode[] };
+    }
+  | {
+      artifactId: string;
+      revisionId: string;
+      seq: number;
+      versionState: VersionState;
+      frame: SceneFrameRead;
+    };
 
 export type SceneReadRequest = {
   artifactId: string;
@@ -504,7 +531,8 @@ export async function sceneReadOf(
   const loaded = await loadScene(ports, input.ownerId, input.artifactId);
   if (!loaded.ok) return loaded;
   const artifactId = input.artifactId;
-  const { revisionId, seq, scene } = loaded.value;
+  const { revisionId, seq, publishedSeq, scene } = loaded.value;
+  const versionState = versionStateOf({ content: "draft", draftSeq: seq, publishedSeq, revisionId });
   const wanted = input.nodeIds === undefined ? undefined : new Set(input.nodeIds);
   if (input.frameId === undefined) {
     if (input.includeElements === true || input.elementId !== undefined)
@@ -532,7 +560,7 @@ export async function sceneReadOf(
           observedBytes: canvasBytes,
         },
       };
-    return { ok: true, value: { artifactId, revisionId, seq, canvas } };
+    return { ok: true, value: { artifactId, revisionId, seq, versionState, canvas } };
   }
   const frame = sceneSubtree(scene, input.frameId);
   const entry = sceneOutline(scene).find((candidate) => candidate.id === input.frameId);
@@ -633,6 +661,7 @@ export async function sceneReadOf(
       artifactId,
       revisionId,
       seq,
+      versionState,
       frame: withHtml && artboard !== null ? { ...projected, html: artboard.html } : projected,
     },
   };

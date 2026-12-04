@@ -151,7 +151,14 @@ export type McpDocumentCreated = {
   sha256: string;
   seq: number;
 };
-export type McpDocumentState = { artifactId: string; kind: string; seq: number; text: string };
+export type McpDocumentState = {
+  artifactId: string;
+  kind: string;
+  seq: number;
+  text: string;
+  publishedSeq?: number;
+  revisionId?: string | null;
+};
 export type McpDocumentBlockRow = {
   blockId: string;
   kind: string;
@@ -338,6 +345,8 @@ export type McpArtboardState = {
   currentRevisionNumber: number | null;
 };
 
+export type McpDraftVersion = { draftSeq: number; publishedSeq: number; revisionId: string | null };
+
 export type McpBackend = {
   caps: McpCaps;
   createUpload(input: McpCreateUploadInput): Promise<McpResult<McpUploadRow>>;
@@ -385,6 +394,7 @@ export type McpBackend = {
   commentTransaction<T>(run: (executor: McpExecutor) => Promise<T>): Promise<T>;
   documentCreate(input: McpDocumentCreateInput): Promise<McpResult<McpDocumentCreated>>;
   documentOpen(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentState>>;
+  documentVersion(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDraftVersion>>;
   documentDraft(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentDraft>>;
   documentTextAt(ownerId: string, artifactId: string, seq: number, tabId?: string): Promise<McpResult<McpDocumentText>>;
   documentBlocks(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentBlockRow[]>>;

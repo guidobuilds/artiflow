@@ -505,6 +505,10 @@ test("artifact_get returns the artifact kind so the viewer routes instead of gue
         };
       },
       getRevisionBytes: async () => ({ ok: true, value: { bytes, sizeBytes: bytes.length } }),
+      documentVersion: async () => ({
+        ok: true,
+        value: { draftSeq: 1, publishedSeq: 1, revisionId: "rev-1" },
+      }),
     } as unknown as Parameters<typeof createArtifactTools>[0]["backend"];
     const { callTool } = await connect({ userId: "user-1", scopes: ["artifacts:write"] }, backend);
     const result = await callTool("artifact_get", { artifactId: "artifact-1" });
@@ -519,8 +523,35 @@ test("artifact_get returns the artifact kind so the viewer routes instead of gue
       sha256: digest(bytes),
       sizeBytes: bytes.length,
       contentBase64: base64(kind === "markdown" ? "# Notes\n" : "<p>page</p>"),
+      provenance: { external: ["contentBase64"] },
+      versionState: { content: "published", draftSeq: 1, publishedSeq: 1, revisionId: "rev-1", unpublished: false },
     });
   }
+});
+
+test("artifact_get reports the published revision the viewer serves even when the draft moved on", async () => {
+  const bytes = new TextEncoder().encode("# Notes\n");
+  const backend = {
+    ...createMcpBackend(noopDatabase as never, noopStorage as never),
+    selectReadRevision: async () => ({
+      id: "rev-1",
+      revisionNumber: 1,
+      storageKey: "revisions/rev-1",
+      sha256: digest(bytes),
+      sizeBytes: bytes.length,
+      deletedAt: null,
+      kind: "markdown",
+    }),
+    getRevisionBytes: async () => ({ ok: true, value: { bytes, sizeBytes: bytes.length } }),
+    documentVersion: async () => ({ ok: true, value: { draftSeq: 4, publishedSeq: 1, revisionId: "rev-1" } }),
+  } as unknown as Parameters<typeof createArtifactTools>[0]["backend"];
+  const { callTool } = await connect({ userId: "user-1", scopes: ["artifacts:write"] }, backend);
+  const payload = jsonPayloadOf(await callTool("artifact_get", { artifactId: "artifact-1" }));
+  assert.deepEqual(
+    payload.versionState,
+    { content: "published", draftSeq: 4, publishedSeq: 1, revisionId: "rev-1", unpublished: true },
+    "the viewer shows the published bytes while three edits wait as a draft",
+  );
 });
 
 test("a markdown artifact stays inert text when its body carries a script tag", async () => {
