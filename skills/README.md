@@ -96,6 +96,12 @@ Two rules for every installer:
   `packages/mcp-server/src/howto-topics.ts`; the skill follows only if the flow changed, and the
   OpenCode plugin serves those topics natively as `artiflow_howto`.
 - When the flow changes, update `skills/creating-artifacts/SKILL.md` and `howto` topic `workflow`
-  together: the four flow rules are asserted to be identical in both.
+  together: the five flow rules are asserted to be identical in both.
 - When a passage names a tool only the MCP server serves, wrap it in the marker block; leave a
   passage that a `howto` topic owns alone, because both surfaces serve the topics.
+- A canonical `description` that names `MCP` or an `artifact_*` tool needs its own `opencode:`
+  frontmatter block with a `description`, because the description ships on both surfaces and the
+  generator refuses the copy without it.
+- Name a tool the plugin also serves under the same name (`scene_outline`, `scene_read`,
+  `scene_apply`, `scene_system`) plainly in the canonical skill; the generator renames it to its
+  `artiflow_` form in the copy, like every `artifact_*` name.

@@ -26,8 +26,8 @@ artifact bytes: there is no upload form and no dashboard route that accepts them
 covers text the agent already holds; `artiflow_get`
 reads revisions, `artiflow_get_markdown` and `artiflow_edit_lines` read and patch a markdown document
 by line, and the tools read, edit, propose,
-publish and export it by block. Designs are read with the scene outline and scene read tools and edited
-with the scene apply tool;
+publish and export it by block. Designs are created by `artiflow_write` and then read with
+`artiflow_scene_outline` and `artiflow_scene_read` and edited with `artiflow_scene_apply`;
 comments are read and written with the comment tools. Which tool takes what, and what it refuses, is in
 the `howto` topics.
 

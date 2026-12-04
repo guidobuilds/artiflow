@@ -3,6 +3,8 @@ export const mcpOnlyClose = "<!-- /harness -->";
 
 const toolNameSource = "\\b(?:artifact|document|asset)_[a-z][a-z0-9_]*\\b";
 
+const bareToolNames = ["scene_outline", "scene_read", "scene_apply", "scene_system"] as const;
+
 export const harnessForbidden = [
   { pattern: /\bMCP\b/, label: "MCP" },
   { pattern: /ui:\/\//, label: "an MCP Apps resource" },
@@ -14,6 +16,7 @@ export const harnessForbidden = [
 export function toolNameMap(nativeNames: readonly string[]): Record<string, string> {
   const map: Record<string, string> = {};
   for (const name of nativeNames) map[`artifact_${name}`] = `artiflow_${name}`;
+  for (const name of bareToolNames) if (nativeNames.includes(name)) map[name] = `artiflow_${name}`;
   return map;
 }
 

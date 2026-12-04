@@ -187,6 +187,14 @@ test("the generator refuses an unmarked canonical passage that only one surface 
   assert.equal(runGenerator("--check").status, 0, "the generator restores a clean tree");
 });
 
+test("a tool the plugin serves under the same name is still renamed in the plugin copies", () => {
+  const copy = readFileSync(pluginSkill("creating-artifacts"), "utf8");
+  for (const name of ["scene_outline", "scene_apply"]) {
+    assert.ok(copy.includes(`artiflow_${name}`), `the plugin copy names ${name} the way the plugin serves it`);
+    assert.doesNotMatch(copy, new RegExp(`\\b${name}\\b`), `${name} never leaks into the copy unrenamed`);
+  }
+});
+
 test("the canonical root skills keep their MCP-consumer content untouched", () => {
   for (const name of ["creating-artifacts", "using-artiflow"]) {
     const canonical = readFileSync(rootSkill(name), "utf8");

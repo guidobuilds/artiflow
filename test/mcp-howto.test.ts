@@ -9,7 +9,14 @@ import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { REPLY_CONVENTIONS } from "@artiflow/mcp-server/constants";
-import { HOWTO_INSTRUCTIONS, HOWTO_LISTING, HOWTO_TOPICS, WORKFLOW_RULES } from "@artiflow/mcp-server/howto-topics";
+import { validateSceneV2 } from "@artiflow/domain/scene";
+import {
+  EXAMPLE_SCENE,
+  HOWTO_INSTRUCTIONS,
+  HOWTO_LISTING,
+  HOWTO_TOPICS,
+  WORKFLOW_RULES,
+} from "@artiflow/mcp-server/howto-topics";
 
 const MAX_DESCRIPTION_CHARS = 700;
 const MAX_DESCRIPTIONS_CHARS = 12_000;
@@ -135,6 +142,23 @@ test("the replies topic carries the reply conventions every tool follows", () =>
   );
 });
 
+test("the scenes topic says how a Design is born, with an example the validator accepts", () => {
+  const scenes = HOWTO_TOPICS.find((topic) => topic.id === "scenes");
+  assert.ok(scenes, "the scenes topic exists");
+  assert.match(
+    scenes.body,
+    /artifact_write with kind "canvas" or "deck"/,
+    "the topic says a new Design or deck is one artifact_write carrying the scene",
+  );
+  assert.ok(scenes.body.includes(EXAMPLE_SCENE), "the topic carries the example scene verbatim");
+  const parsed = validateSceneV2(JSON.parse(EXAMPLE_SCENE));
+  if (!parsed.ok) assert.fail(`the example scene passes the scene validator: ${JSON.stringify(parsed)}`);
+  assert.equal(parsed.value.frames.length, 1, "the example holds one frame");
+  const raw = JSON.parse(EXAMPLE_SCENE) as { frames: { nodes?: { type?: string }[] }[] };
+  assert.equal(raw.frames[0]?.nodes?.length, 1, "the example holds one node");
+  assert.equal(raw.frames[0]?.nodes?.[0]?.type, "text", "the example's node is the text one");
+});
+
 test("the workflow topic teaches the flow of each kind and the rules that go with it", () => {
   const workflow = HOWTO_TOPICS.find((topic) => topic.id === "workflow");
   assert.ok(workflow, "the workflow topic exists, so a host with no skill installed learns the flow");
@@ -147,7 +171,7 @@ test("the workflow topic teaches the flow of each kind and the rules that go wit
     workflow.body.includes("refusal.<code>"),
     "the workflow topic sends a refusal to its own guide instead of restating the reply rules",
   );
-  assert.equal(WORKFLOW_RULES.length, 4, "the flow has four rules");
+  assert.equal(WORKFLOW_RULES.length, 5, "the flow has five rules");
   for (const rule of WORKFLOW_RULES) assert.ok(workflow.body.includes(rule), `the topic carries the rule ${rule}`);
   assert.ok(
     HOWTO_INSTRUCTIONS.includes('"workflow"'),
