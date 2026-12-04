@@ -1,17 +1,18 @@
 ---
 title: MCP tool reference
-description: All 36 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All 37 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 sidebar:
   order: 8
 ---
 
-Artiflow registers **36** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **37** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
 Fourteen tools move artifact bytes, resolve or label an artifact, sixteen work on a Markdown document in
 place — the draft, its tabs, its stored edit proposals and its download — four on a canvas scene, one
-draws a canvas or deck for a host viewer, and one stores an image by its digest.
+draws a canvas or deck for a host viewer, one stores an image by its digest, and one answers the
+rules every other tool depends on, on demand.
 
 Configuration, consent and per-client setup are in [Connect an agent](/docs/connect/mcp/).
 
@@ -35,7 +36,7 @@ tool needs is refused with `insufficient_scope` naming that scope.
 | Scope             | Tools                                                                                                                                                                                                                                                                      |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `artifacts:write` | the twenty-one mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, tab, scene and asset write                                                                                                                                 |
-| `artifacts:read`  | `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `scene_outline`, `scene_system`, `scene_read` |
+| `artifacts:read`  | `howto`, `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `scene_outline`, `scene_system`, `scene_read` |
 
 The token's subject **is** the owner. No tool accepts an owner or user id, and every artifact,
 upload and comment is resolved inside that owner's scope; a foreign row reads as `not_found`
@@ -69,7 +70,7 @@ A refusal is still a tool result, with `isError: true` and a JSON body of the fo
 never reach the handler: the protocol layer answers a JSON-RPC error instead, so a typed error is
 always about an argument the schema accepts but the operation rejects.
 
-## The 36 tools
+## The 37 tools
 
 | Tool                         | Scope             | What it does                                                           |
 | ---------------------------- | ----------------- | ---------------------------------------------------------------------- |
@@ -109,6 +110,32 @@ always about an argument the schema accepts but the operation rejects.
 | `scene_read`                 | `artifacts:read`  | Read one frame, or the loose canvas nodes when `frameId` is omitted    |
 | `scene_apply`                | `artifacts:write` | Apply an atomic batch of scene operations                              |
 | `asset_upload`               | `artifacts:write` | Attach one raster image, stored once by its digest                     |
+| `howto`                      | `artifacts:read`  | List the rule topics, or answer one of them in full                    |
+
+## `howto` — the rules on demand
+
+Every other tool's description is a short contract: what it does, its key parameters, what it returns
+and the topic of rules it depends on, written as `Rules: howto topic "scenes".`. The rules themselves —
+the invariants, the typed refusals, the caps and the order in which to read and write — live in seven
+topics, so a description stays bounded and a client pays for the rules only when it writes.
+
+| Topic              | Covers                                                                              |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| `artifacts`        | the three kinds, writing texts, staged uploads, viewer links, rename, assets        |
+| `documents`        | reading, `document_apply`, suggestions, publishing, export and tabs of a document    |
+| `scenes`           | the scene model, `scene_outline`, `scene_read`, batches, pages and delivery marks |
+| `artboard-editing` | element edits inside one inline artboard, digests and their refusals                |
+| `design-system`    | tokens, components and their use across the artboards of one Design                 |
+| `comments`         | threads, their anchors, replies and resolution                                      |
+| `replies`          | how every reply and refusal is shaped                                               |
+
+- `howto` — no arguments. Returns `{ topics: [{ id, summary }] }`, one entry per topic.
+  With `topic` it returns `{ id, body }` for that topic. A topic id the server does not document
+  refuses with `unknown_topic` and the list of valid ids. Read-only and `artifacts:read`.
+
+The endpoint's `initialize` result also carries `instructions`: a short paragraph naming the three
+outputs and telling a client to call `howto` with the topic a description it is about to use names,
+before the first write of that kind.
 
 ## Staged transfer tools
 
@@ -1452,6 +1479,7 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | `comment_not_found`        | unknown or foreign `commentId`                                                                        |
 | `nested_reply`             | replied to a reply                                                                                    |
 | `reply_is_not_root`        | resolved or reopened a reply                                                                          |
+| `unknown_topic`            | `howto` with a topic id the server does not document                                                  |
 | `storage`                  | a storage write failed; retry the chunk or the commit                                                 |
 | `error`                    | an unexpected transaction failure; not retryable as a conflict                                        |
 

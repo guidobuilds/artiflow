@@ -161,6 +161,7 @@ export const ARTIFACT_TOOL_NAMES = [
   "scene_read",
   "scene_apply",
   "asset_upload",
+  "howto",
 ] as const;
 export type ArtifactToolName = (typeof ARTIFACT_TOOL_NAMES)[number];
 

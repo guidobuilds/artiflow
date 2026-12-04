@@ -92,7 +92,7 @@ test("resources/read serves the viewer as an mcp-app HTML document", async () =>
   assert.ok((meta?.csp?.frameDomains ?? []).length > 0, "nested artifact iframes need an explicit frame domain");
 });
 
-test("only the fifteen read tools declare readOnlyHint", async () => {
+test("only the sixteen read tools declare readOnlyHint", async () => {
   const { tools } = await connect();
   const readOnly = tools
     .filter((tool) => (tool as { annotations?: { readOnlyHint?: boolean } }).annotations?.readOnlyHint === true)
@@ -111,12 +111,13 @@ test("only the fifteen read tools declare readOnlyHint", async () => {
     "document_read",
     "document_suggestions",
     "document_tabs",
+    "howto",
     "scene_outline",
     "scene_read",
     "scene_system",
   ]);
   const others = tools.filter((tool) => !readOnly.includes(tool.name)).map((tool) => tool.name);
-  assert.equal(others.length, 21, "the registry holds thirty-six tools: fifteen reads and twenty-one writers");
+  assert.equal(others.length, 21, "the registry holds thirty-seven tools: sixteen reads and twenty-one writers");
   assert.ok(others.includes("asset_upload"), "the asset upload writes, so it is one of the twenty-one");
   assert.ok(others.includes("scene_apply"), "scene_apply writes, so it is one of the twenty-one");
   assert.ok(others.includes("document_suggest"), "a proposal writes, so it is one of the twenty-one");
