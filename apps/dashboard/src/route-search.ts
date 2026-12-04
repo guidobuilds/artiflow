@@ -1,11 +1,14 @@
 import type { AdminRole, AdminUserFilter, AdminUserMethod, AdminUserStatus } from "./admin-users-client.ts";
 import { ARTIFACT_KINDS, type ArtifactKind } from "@artiflow/domain/kinds";
+import { DEFAULT_TAB_ID, isTabId } from "./viewer-tabs.ts";
 
 export type LibraryFilter = "all" | "mine" | "shared";
 export type LibraryKindFilter = "all" | ArtifactKind;
 export type LibrarySearch = { filter: LibraryFilter; kind: LibraryKindFilter };
 export type LibrarySearchParams = Partial<LibrarySearch>;
 export type AdminUsersSearchParams = Partial<AdminUserFilter>;
+export type EditorSearch = { tab?: string };
+export type EditorSearchParams = EditorSearch;
 
 export const LIBRARY_FILTERS = ["all", "mine", "shared"] as const satisfies readonly LibraryFilter[];
 export const LIBRARY_KINDS = ["all", ...ARTIFACT_KINDS] as const satisfies readonly LibraryKindFilter[];
@@ -49,6 +52,14 @@ export function parseAdminUsersSearch(search: Record<string, unknown>): AdminUse
     status: memberOf(ADMIN_STATUSES, search.status),
     method: memberOf(ADMIN_METHODS, search.method),
   };
+}
+
+export function parseEditorSearch(search: Record<string, unknown>): EditorSearch {
+  return typeof search.tab === "string" && isTabId(search.tab) ? { tab: search.tab } : {};
+}
+
+export function editorTabSearch(tabId: string): EditorSearchParams {
+  return isTabId(tabId) && tabId !== DEFAULT_TAB_ID ? { tab: tabId } : {};
 }
 
 export function librarySearch(filter: LibraryFilter, kind: LibraryKindFilter = "all"): LibrarySearchParams {

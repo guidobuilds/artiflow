@@ -251,8 +251,13 @@ test("the selection menu hides through its own plugin key and closes on the dism
   assert.match(menu, /<CommentActionButton showLabel onComment=\{onComment\}/);
   const start = page.slice(page.indexOf("const startComment"), page.indexOf("commentShortcut.current = startComment"));
   assert.match(start, /if \(!editor \|\| readOnly \|\| !comments\.canComment\) return false/);
-  assert.match(start, /setCommentsVisible\(true\)/);
-  assert.match(start, /writeCommentsVisible\(commentStorage\.current, true\)/);
+  assert.match(start, /revealComments\(true\)/, "commenting reveals the shelf through the persisted preference");
+  const shell = page.slice(page.indexOf("function DocumentShell"), page.indexOf("function DocumentEditor"));
+  assert.match(
+    shell,
+    /setCommentsVisible\(next\);\s*writeCommentsVisible\(commentStorage\.current, next\);/,
+    "revealing the shelf still records the preference",
+  );
   assert.match(start, /hideSelectionMenu\(\)/);
   assert.doesNotMatch(start, /commentsVisible|onData/, "commenting never waits for the panel to exist");
   assert.match(menu, /export const SELECTION_COMMENT_SHORTCUT = "Mod-Alt-m"/);

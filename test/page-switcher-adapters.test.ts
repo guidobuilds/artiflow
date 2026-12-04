@@ -80,3 +80,18 @@ test("the stylesheet drops the old tab bar and canvas page rows for the shared s
     "the canvas keeps its floating corner",
   );
 });
+
+test("switching tabs navigates the router instead of reloading the page", () => {
+  const page = documentTabs();
+  assert.doesNotMatch(page, /window\.location\.assign\(withTab/, "a tab switch is never a page load");
+  assert.doesNotMatch(page, /window\.location\.search/, "the switcher reads no ambient query string");
+  assert.match(page, /const navigate = useNavigate\(\);/);
+  assert.match(
+    page,
+    /void navigate\(\{ to: "\/edit\/\$artifactId", params: \{ artifactId \}, search: editorTabSearch\(tabId\) \}\);/,
+  );
+  assert.equal((page.match(/openTab\(/g) ?? []).length, 3, "creating, selecting and deleting-to-main all route");
+  assert.match(page, /await refresh\(\);\s*openTab\(draft\.tabId\);/, "a new tab is listed before it opens");
+  assert.equal((page.match(/window\.location\.assign\(/g) ?? []).length, 1, "only the export download leaves the app");
+  assert.match(page, /window\.location\.assign\(exportUrl\(artifactId, offering\.format, tabId\)\)/);
+});

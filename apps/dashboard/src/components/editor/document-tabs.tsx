@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 
 import type { ManageResult } from "@/auth-client.ts";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
@@ -8,6 +9,7 @@ import { Icon } from "@/components/ui/icon.tsx";
 import { Menu, MenuItem } from "@/components/ui/menu.tsx";
 import { PageSwitcher, type PageSwitcherItem } from "@/components/ui/page-switcher.tsx";
 import { queryKeys } from "@/query/keys.ts";
+import { editorTabSearch } from "@/route-search.ts";
 import { createTab, deleteTab, renameTab, reorderTabs, tabMessage } from "@/tabs-api.ts";
 import {
   canDeleteTab,
@@ -18,7 +20,6 @@ import {
   newTabId,
   orderAfterMove,
   tabLabel,
-  withTab,
   type DocumentTab,
   type ExportFormat,
 } from "@/viewer-tabs.ts";
@@ -95,6 +96,7 @@ export function DocumentTabSwitcher({
   readOnly: boolean;
 }) {
   const client = useQueryClient();
+  const navigate = useNavigate();
   const [deleting, setDeleting] = useState<DocumentTab | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -107,6 +109,10 @@ export function DocumentTabSwitcher({
   }, [pendingRenameId]);
 
   const refresh = () => client.invalidateQueries({ queryKey: queryKeys.artifact.tabs(artifactId) });
+
+  const openTab = (tabId: string) => {
+    void navigate({ to: "/edit/$artifactId", params: { artifactId }, search: editorTabSearch(tabId) });
+  };
 
   const run = async (mutate: () => Promise<ManageResult<unknown>>, settle: () => void) => {
     setBusy(true);
@@ -135,7 +141,8 @@ export function DocumentTabSwitcher({
       return;
     }
     rememberRenameRequest(draft.tabId);
-    window.location.assign(withTab(window.location.search, draft.tabId));
+    await refresh();
+    openTab(draft.tabId);
   };
 
   const order = tabs.map((tab) => tab.tabId);
@@ -165,7 +172,7 @@ export function DocumentTabSwitcher({
         activeId={activeTabId}
         onSelect={(tabId) => {
           if (tabId === activeTabId) return;
-          window.location.assign(withTab(window.location.search, tabId));
+          openTab(tabId);
         }}
         onCreate={() => void create()}
         createLabel="New tab"
@@ -208,8 +215,7 @@ export function DocumentTabSwitcher({
             void run(
               () => deleteTab(artifactId, deleting.tabId),
               () => {
-                if (deleting.tabId === activeTabId)
-                  window.location.assign(withTab(window.location.search, DEFAULT_TAB_ID));
+                if (deleting.tabId === activeTabId) openTab(DEFAULT_TAB_ID);
               },
             )
           }
