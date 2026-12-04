@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import { Hono } from "hono";
@@ -39,12 +40,15 @@ const revisionId = "55555555-5555-4555-8555-555555555555";
 const origin = "https://app.test";
 const now = new Date("2026-11-21T12:00:00.000Z");
 const text = "# Doc\n\nAlpha block.\n\nBeta block.\n";
+const metricsText = "# Métricas\n\nVentas crecen.\n\nCostos bajan.\n";
+const textBytes = new TextEncoder().encode(text);
+const textDigest = createHash("sha256").update(textBytes).digest("hex");
 const alpha: BlockAnchor = { kind: "block", blockId: "b_alpha", offset: 0, quotedText: "Alpha" };
 const beta: BlockAnchor = { kind: "block", blockId: "b_beta", offset: 5, quotedText: "block" };
 
-const blockRow = (blockId: string, line: number, endLine = line): BlockRecord => ({
+const blockRow = (blockId: string, line: number, endLine = line, tabId = "main"): BlockRecord => ({
   artifactId,
-  tabId: "main",
+  tabId,
   blockId,
   kind: "paragraph",
   ordinal: line,
@@ -137,6 +141,7 @@ type CommentRow = {
   authorImage: string | null;
   parentId: string | null;
   anchor: unknown;
+  tabId: string | null;
   revisionId: string | null;
   resolvedBy: string | null;
   body: string;
@@ -145,7 +150,7 @@ type CommentRow = {
   updatedAt: Date;
 };
 
-const threadOf = (anchor: unknown): CommentRow => ({
+const threadOf = (anchor: unknown, tabId: string | null = null): CommentRow => ({
   id: threadId,
   artifactId,
   authorId: caller,
@@ -153,6 +158,7 @@ const threadOf = (anchor: unknown): CommentRow => ({
   authorImage: null,
   parentId: null,
   anchor,
+  tabId,
   revisionId,
   resolvedBy: null,
   body: "a thread",
@@ -169,7 +175,7 @@ type World = {
 
 const worldOf = (comments: CommentRow[]): World => ({
   doc: { id: artifactId, ownerId: caller, kind: "markdown", access: "owner", deletedAt: null },
-  revision: { id: revisionId, storageKey: "revisions/one", sha256: "a".repeat(64) },
+  revision: { id: revisionId, storageKey: "artifacts/one", sha256: textDigest },
   comments,
 });
 
@@ -212,10 +218,10 @@ function fakeDatabase(world: World) {
     },
   });
   const insert = () => ({
-    values: (values: { anchor: unknown; body: string }) => ({
+    values: (values: { anchor: unknown; body: string; tabId?: string | null }) => ({
       returning: (): Promise<unknown[]> => {
         world.comments.push({
-          ...threadOf(values.anchor),
+          ...threadOf(values.anchor, values.tabId ?? null),
           id: "66666666-6666-4666-8666-666666666666",
           body: values.body,
         });
@@ -231,7 +237,20 @@ function fakeDatabase(world: World) {
   return db as unknown as Database["db"];
 }
 
-type StoreState = { draft: DraftRecord | null; blocks: BlockRecord[]; operations: OperationRecord[] };
+type TabState = { draft: DraftRecord | null; blocks: BlockRecord[] };
+type StoreState = {
+  draft: DraftRecord | null;
+  blocks: BlockRecord[];
+  operations: OperationRecord[];
+  tabs?: Record<string, TabState>;
+};
+
+const MAIN = "main";
+
+const tabStateOf = (state: StoreState, tabId?: string): TabState | undefined => {
+  if (tabId === undefined || tabId === MAIN) return state;
+  return state.tabs?.[tabId];
+};
 
 function fakeStore(state: StoreState, comments: { id: string; anchor: unknown }[]): DocumentStore {
   return {
@@ -246,21 +265,36 @@ function fakeStore(state: StoreState, comments: { id: string; anchor: unknown }[
         latestSnapshot: null,
       };
     },
-    async readDraft(id) {
-      return id === artifactId ? state.draft : null;
+    async readDraft(id, tabId) {
+      if (id !== artifactId) return null;
+      return tabStateOf(state, tabId)?.draft ?? null;
+    },
+    async readTabs() {
+      return [MAIN, ...Object.keys(state.tabs ?? {}).filter((tabId) => tabId !== MAIN)].map((tabId, position) => ({
+        artifactId,
+        tabId,
+        name: tabId,
+        position,
+        publishedSeq: 0,
+        currentRevisionId: null,
+      }));
     },
     async insertDraftIfAbsent(record) {
-      state.draft = record;
+      const tab = tabStateOf(state, record.tabId);
+      if (tab === undefined) return record;
+      tab.draft = record;
       return record;
     },
     async readOperation(_id, idempotencyKey) {
       return state.operations.find((row) => row.idempotencyKey === idempotencyKey) ?? null;
     },
-    async readBlocks() {
-      return [...state.blocks];
+    async readBlocks(_id, tabId) {
+      return [...(tabStateOf(state, tabId)?.blocks ?? [])];
     },
-    async insertBlocks({ blocks }) {
-      state.blocks = [...blocks];
+    async insertBlocks({ tabId, blocks }) {
+      const tab = tabStateOf(state, tabId);
+      if (tab === undefined) return { inserted: false };
+      tab.blocks = [...blocks];
       return { inserted: true };
     },
     async readSnapshotAtOrBefore() {
@@ -287,9 +321,9 @@ function fakeStore(state: StoreState, comments: { id: string; anchor: unknown }[
   };
 }
 
-const draftOf = (content: string): DraftRecord => ({
+const draftOf = (content: string, tabId = MAIN): DraftRecord => ({
   artifactId,
-  tabId: "main",
+  tabId,
   seq: 1,
   formatVersion: 1,
   state: { text: content },
@@ -356,6 +390,22 @@ test("a save upgrades a text-range anchor that lands inside exactly one live blo
   });
 });
 
+const fakeStorage = {
+  bucket: "test",
+  client: {
+    send: async (command: object) => {
+      if (command.constructor.name === "HeadObjectCommand") return { ContentLength: textBytes.length };
+      return {
+        Body: (async function* () {
+          yield textBytes;
+        })(),
+      };
+    },
+  },
+  checkBucket: async () => {},
+  destroy: () => {},
+};
+
 const appFor = (world: World, store: DocumentStore): Hono => {
   const app = new Hono();
   app.route(
@@ -363,7 +413,7 @@ const appFor = (world: World, store: DocumentStore): Hono => {
     createCommentsApp({
       database: { db: fakeDatabase(world) } as unknown as Database,
       auth: { api: { getSession: async () => ({ user: { id: caller } }) } } as never,
-      storage: {} as never,
+      storage: fakeStorage as never,
       publicOrigin: origin,
       principal: true,
       documentStore: store,
@@ -427,4 +477,86 @@ test("a text-range comment on a markdown artifact still lists its own coordinate
   const listed = (await response.json()) as { comments: { anchor: unknown; orphaned?: boolean }[] };
   assert.deepEqual(listed.comments[0]?.anchor, range);
   assert.equal(listed.comments[0]?.orphaned, undefined, "a text range is never reported as an unanchored block");
+});
+
+const metricsStore = (): DocumentStore =>
+  fakeStore(
+    {
+      draft: draftOf(text),
+      blocks: [blockRow("b_alpha", 3), blockRow("b_beta", 5)],
+      operations: [],
+      tabs: {
+        metricas: {
+          draft: draftOf(metricsText, "metricas"),
+          blocks: [blockRow("b_ventas", 3, 3, "metricas"), blockRow("b_costos", 5, 5, "metricas")],
+        },
+      },
+    },
+    [],
+  );
+
+const post = async (world: World, store: DocumentStore, payload: unknown): Promise<Response> =>
+  appFor(world, store).request(commentsPath, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ body: "una nota", expectedRevisionId: revisionId, ...(payload as object) }),
+  });
+
+const ventas: TextRangeAnchor = {
+  kind: "text-range",
+  startLine: 3,
+  startCol: 1,
+  endLine: 3,
+  endCol: 7,
+  quotedText: "Ventas",
+};
+
+test("a text range is validated against the draft of the tab it names", async () => {
+  const accepted = worldOf([]);
+  const created = await post(accepted, metricsStore(), { anchor: ventas, tabId: "metricas" });
+  assert.equal(created.status, 201, "text that lives on that tab is a valid quote there");
+  assert.equal(accepted.comments[0]?.tabId, "metricas", "the root keeps the tab it was written on");
+  assert.deepEqual(accepted.comments[0]?.anchor, ventas);
+
+  const refused = worldOf([]);
+  const mismatched = await post(refused, metricsStore(), { anchor: { ...ventas, quotedText: "Alpha" }, tabId: "metricas" });
+  assert.equal(mismatched.status, 400);
+  assert.deepEqual(await mismatched.json(), { error: "anchor_mismatch" });
+  assert.deepEqual(refused.comments, [], "a refused anchor stores nothing");
+});
+
+test("the main tab keeps validating a text range against the revision bytes", async () => {
+  const mainWorld = worldOf([]);
+  const range = { kind: "text-range", startLine: 3, startCol: 1, endLine: 3, endCol: 6, quotedText: "Alpha" };
+  const accepted = await post(mainWorld, metricsStore(), { anchor: range });
+  assert.equal(accepted.status, 201);
+  assert.equal(mainWorld.comments[0]?.tabId, null, "a root with no tab belongs to the main tab");
+
+  const foreign = await post(worldOf([]), metricsStore(), { anchor: ventas });
+  assert.equal(foreign.status, 400);
+  assert.deepEqual(await foreign.json(), { error: "anchor_mismatch" }, "text from another tab is not main text");
+});
+
+test("a block anchor of another tab is accepted and lists against that tab", async () => {
+  const ventasBlock: BlockAnchor = { kind: "block", blockId: "b_ventas", offset: 0, quotedText: "Ventas" };
+  const world = worldOf([]);
+  const created = await post(world, metricsStore(), { anchor: ventasBlock, tabId: "metricas" });
+  assert.equal(created.status, 201);
+  assert.deepEqual(world.comments[0]?.anchor, ventasBlock, "a block of that tab is a live block there");
+  assert.equal(world.comments[0]?.tabId, "metricas");
+
+  const root = threadOf(ventasBlock, "metricas");
+  const response = await appFor(worldOf([root]), metricsStore()).request(commentsPath, { headers });
+  const listed = (await response.json()) as {
+    comments: { tabId: string; anchor: unknown; orphaned?: boolean }[];
+  };
+  assert.equal(listed.comments[0]?.tabId, "metricas");
+  assert.equal(listed.comments[0]?.orphaned, false, "the block lives on that tab rather than on the main tab");
+  assert.deepEqual(listed.comments[0]?.anchor, {
+    ...ventasBlock,
+    startLine: 3,
+    startCol: 1,
+    endLine: 3,
+    endCol: 7,
+  });
 });

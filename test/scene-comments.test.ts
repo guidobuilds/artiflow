@@ -178,7 +178,7 @@ function workspace(input: { text: string; kind: string; formatVersion?: number; 
       for (const block of input.blocks) blocks.set(block.blockId, block);
       return { inserted: true };
     },
-    readSnapshotAtOrBefore: async () => null,
+    readSnapshotAtOrBefore: async (_artifactId: string, seq: number) => (seq >= revision.seqTo ? revision : null),
     readAppliedOperations: async (): Promise<OperationRecord[]> => [],
     commitOperation: async ({ operation, draft }): Promise<{ committed: boolean }> => {
       operations.push(operation);
