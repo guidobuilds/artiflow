@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { compileFunction } from "node:vm";
 import { Editor } from "@tiptap/core";
 import { history } from "@tiptap/pm/history";
+import { placeableThreadsOf } from "../apps/dashboard/src/comment-anchor-ranges.ts";
 import {
   anchorText,
   mapRenderedSelection,
@@ -557,14 +558,14 @@ test("canvas comment handlers navigate without editing; plain clicks, modified E
       "commentThreadAtPosition",
       "selectThread",
       "Element",
-      "textRangeThreadsOf",
+      "placeableThreadsOf",
     ])(
       () => ranges,
-      { current: { data: { comments: threads } } },
+      { current: { source: initial.text, blocks: [], data: { comments: threads } } },
       commentThreadAtPosition,
       (id: string) => selected.push(id),
       class {},
-      (entries: { anchor?: { kind?: string } }[]) => entries.filter((entry) => entry.anchor?.kind === "text-range"),
+      placeableThreadsOf,
     );
   const handleClick = instantiate(click[2]!);
   const handleKeyDown = instantiate(key[2]!);

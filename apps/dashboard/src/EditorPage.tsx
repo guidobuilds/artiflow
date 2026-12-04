@@ -18,7 +18,8 @@ import {
   sourceBlockSpan,
 } from "@artiflow/domain/comment-anchors";
 import { MARKDOWN_DOC_FIELD } from "@artiflow/domain/markdown-doc";
-import { textRangeThreadsOf, type CommentList } from "./comments-api.ts";
+import type { CommentList } from "./comments-api.ts";
+import { placeableThreadsOf } from "./comment-anchor-ranges.ts";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import type { PollerVisibility } from "@artiflow/sdk/poll";
 import {
@@ -67,7 +68,11 @@ import MarkdownComments, { type CommentSelection } from "./components/comments/m
 import CommentMarginRail from "./components/comments/comment-margin-rail.tsx";
 import { useArtifactComments } from "./components/comments/use-artifact-comments.ts";
 import { revealCommentsForHash } from "./comment-thread-navigation.ts";
-import { browserCommentStorage, readCommentsVisible, writeCommentsVisible } from "./comment-visibility.ts";
+import {
+  browserCommentStorage,
+  readCommentsVisible,
+  writeCommentsVisible,
+} from "./comment-visibility.ts";
 
 const labels = {
   saved: "Saved",
@@ -260,6 +265,11 @@ function DocumentEditor({
     queryFn: () => documentView(initial.artifactId, tabId),
   });
   const suggestionBlocks = suggestionView.data?.ok ? suggestionView.data.value.blocks : EMPTY_SUGGESTION_BLOCKS;
+  const commentBlocks = suggestionBlocks.map((block) => ({
+    blockId: block.id,
+    line: block.line,
+    endLine: block.endLine,
+  }));
   const suggestionMarkers = useRef<readonly DocumentViewBlock[]>(suggestionBlocks);
   suggestionMarkers.current = suggestionBlocks;
   const historyQuery = useQuery({
@@ -302,8 +312,16 @@ function DocumentEditor({
   }, []);
   const [anchorTops, setAnchorTops] = useState<Record<string, number>>({});
   const canvasRef = useRef<HTMLDivElement>(null);
-  const markers = useRef<{ source: string; data: CommentList }>({ source: initial.text, data: comments.list });
-  markers.current = { source: state.text, data: comments.list };
+  const markers = useRef<{
+    source: string;
+    data: CommentList;
+    blocks: readonly { blockId: string; line: number; endLine: number }[];
+  }>({
+    source: initial.text,
+    data: comments.list,
+    blocks: [],
+  });
+  markers.current = { source: state.text, data: comments.list, blocks: commentBlocks };
   const dismissed = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const commentShortcut = useRef<() => boolean>(() => false);
@@ -330,7 +348,7 @@ function DocumentEditor({
       if (node.isText) runs.push({ text: node.text!, from });
     });
     if (!live.current.visible) return [];
-    const threads = textRangeThreadsOf(markers.current.data.comments)
+    const threads = placeableThreadsOf(markers.current.source, markers.current.blocks, markers.current.data.comments)
       .filter((thread) => live.current.showResolved || thread.resolvedAt === null)
       .map((thread) => ({ id: thread.id, anchor: thread.anchor, quotedText: thread.quotedText }));
     return commentDecorations(markers.current.source, threads, runs);
@@ -368,9 +386,14 @@ function DocumentEditor({
                 ),
               handleClick: (view, position, event) => {
                 const ranges = markerRanges(view.state);
-                let id = commentThreadAtPosition(position, ranges, textRangeThreadsOf(markers.current.data.comments));
+                const threads = placeableThreadsOf(
+                  markers.current.source,
+                  markers.current.blocks,
+                  markers.current.data.comments,
+                );
+                let id = commentThreadAtPosition(position, ranges, threads);
                 if (!id && event.target instanceof Element && event.target.closest("[data-comment-id]"))
-                  id = commentThreadAtPosition(position - 1, ranges, textRangeThreadsOf(markers.current.data.comments));
+                  id = commentThreadAtPosition(position - 1, ranges, threads);
                 if (id) selectThread(id);
                 return false;
               },
@@ -388,7 +411,7 @@ function DocumentEditor({
                 const id = commentThreadAtPosition(
                   view.state.selection.from,
                   markerRanges(view.state),
-                  textRangeThreadsOf(markers.current.data.comments),
+                  placeableThreadsOf(markers.current.source, markers.current.blocks, markers.current.data.comments),
                 );
                 if (!id) return false;
                 selectThread(id);
@@ -953,6 +976,7 @@ function DocumentEditor({
                   onVisibleChange={revealComments}
                   showResolved={showResolved}
                   onShowResolvedChange={setShowResolved}
+                  blocks={commentBlocks}
                   anchorTops={anchorTops}
                   activeId={activeThread}
                   onActivate={setActiveThread}
