@@ -240,10 +240,14 @@ const comment = (id: string) => ({
 
 test("list_comments reads the v1 comment surface and keeps the thread envelope", async () => {
   const { sent, request } = transport([
-    () => Response.json({ canComment: true, comments: [{ ...comment("c1"), replies: [comment("c2")] }] }),
+    () =>
+      Response.json({
+        canComment: true,
+        comments: [{ ...comment("c1"), tabId: "main", replies: [comment("c2")] }],
+      }),
   ]);
   assert.deepEqual(await createArtifactApi({ base, token, request }).listComments({ artifactId: "a" }), {
-    comments: [{ ...comment("c1"), replies: [comment("c2")] }],
+    comments: [{ ...comment("c1"), tabId: "main", replies: [comment("c2")] }],
   });
   assert.equal(sent[0]?.url, `${base}/api/v1/artifacts/a/comments`);
 });

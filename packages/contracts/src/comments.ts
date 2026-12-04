@@ -154,6 +154,7 @@ export type CommentEntryWire = z.infer<typeof commentEntrySchema>;
 export const commentThreadSchema = commentEntrySchema.extend({
   replies: z.array(commentEntrySchema),
   orphaned: z.boolean().optional(),
+  tabId: z.string().nullable(),
 });
 export type CommentThreadWire = z.infer<typeof commentThreadSchema>;
 
@@ -168,6 +169,7 @@ export const createCommentRequestSchema = z
     anchor: commentAnchorSchema.optional(),
     body: z.string(),
     parentId: z.string().optional(),
+    tabId: z.string().optional(),
     expectedRevisionId: z.string().trim().min(1).optional(),
   })
   .superRefine((value, ctx) => {
@@ -177,6 +179,8 @@ export const createCommentRequestSchema = z
       ctx.addIssue({ code: "custom", message: "expected_revision_required", path: ["expectedRevisionId"] });
     if (value.parentId !== undefined && value.anchor !== undefined)
       ctx.addIssue({ code: "custom", message: "reply_has_no_anchor", path: ["anchor"] });
+    if (value.parentId !== undefined && value.tabId !== undefined)
+      ctx.addIssue({ code: "custom", message: "reply_has_no_tab", path: ["tabId"] });
   });
 export type CreateCommentRequest = z.infer<typeof createCommentRequestSchema>;
 

@@ -419,6 +419,7 @@ function DocumentEditor({
   const comments = useArtifactComments({
     artifactId: initial.artifactId,
     revisionId: state.revisionId,
+    tabId,
     commentLocked: readOnly,
   });
   const [showResolved, setShowResolved] = useState(false);
@@ -1016,6 +1017,7 @@ function DocumentEditor({
                 <MarkdownComments
                   artifactId={initial.artifactId}
                   source={state.text}
+                  tabId={tabId}
                   revisionId={state.revisionId}
                   saved={
                     collab !== null || (!state.dirty && state.status !== "restoring" && state.status !== "conflict")

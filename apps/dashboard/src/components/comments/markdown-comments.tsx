@@ -29,6 +29,7 @@ export type CommentSelection = { text: string; span: SourceSpan; serial: number;
 export type MarkdownCommentsProps = {
   artifactId: string;
   source: string;
+  tabId: string;
   revisionId: string;
   saved: boolean;
   selection: CommentSelection | null;
@@ -83,6 +84,7 @@ const toMarginThread = (thread: CommentThread, source: string, staleLabel: strin
 export default function MarkdownComments({
   artifactId,
   source,
+  tabId,
   revisionId,
   saved,
   selection,
@@ -105,6 +107,7 @@ export default function MarkdownComments({
   } = useArtifactComments({
     artifactId,
     revisionId,
+    tabId,
     commentLocked: readOnly,
   });
   const [busy, setBusy] = useState(false);
@@ -192,6 +195,7 @@ export default function MarkdownComments({
         createCommentRequest(artifactId, {
           anchor: { ...draft.anchor!, kind: "text-range", quotedText: quote },
           body,
+          tabId,
           expectedRevisionId: revisionId,
         }),
       true,

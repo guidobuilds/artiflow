@@ -18,16 +18,18 @@ export function useArtifactComments({
   artifactId,
   revisionId,
   commentLocked,
+  tabId,
   enabled = true,
 }: {
   artifactId: string;
   revisionId: string | null;
   commentLocked: boolean;
+  tabId?: string;
   enabled?: boolean;
 }): ArtifactComments {
   const client = useQueryClient();
   const result = useQuery({
-    ...commentsQuery(artifactId, revisionId ?? ""),
+    ...commentsQuery(artifactId, revisionId ?? "", tabId),
     enabled: enabled && revisionId !== null,
   });
   const list = useMemo(() => (result.data?.ok === true ? result.data.value : NO_COMMENTS), [result.data]);

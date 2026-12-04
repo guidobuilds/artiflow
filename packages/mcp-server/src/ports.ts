@@ -121,6 +121,7 @@ export type McpCommentRow = {
   anchor: unknown;
   body: string;
   parentId: string | null;
+  tabId: string | null;
   resolvedAt: Date | null;
   createdAt: Date;
 };
@@ -136,6 +137,7 @@ export type McpCommentInsert = {
   authorId: string;
   parentId: string | null;
   anchor: AnyCommentAnchor | null;
+  tabId: string | null;
   revisionId: string | null;
   body: string;
 };

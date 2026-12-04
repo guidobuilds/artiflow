@@ -42,10 +42,19 @@ import {
   sceneAnchorRefusal,
 } from "@artiflow/domain/comment-anchors";
 import type { Scene, SceneV2 } from "@artiflow/domain/scene";
-import { ensureBlocks, drizzleDocumentStore, openDraft, type DocumentStore } from "../domain/documents/service.ts";
+import {
+  ensureBlocks,
+  drizzleDocumentStore,
+  isTabId,
+  MAIN_TAB_ID,
+  openDraft,
+  type DocumentStore,
+} from "../domain/documents/service.ts";
 import { blockAnchorRefusalOf, resolvedBlockAnchorOf, type BlockSpan } from "../domain/comments/block-anchors.ts";
 import { interiorAnchorNeedsRedactionOf, interiorAnchorRefusalOf } from "@artiflow/domain/interior-anchors";
 import { artboardIdentitiesOf } from "../viewer/render-scene.ts";
+import { commentTabOf, commentsOnTab, storedCommentTab } from "@artiflow/domain/comment-tabs";
+import { rendersInlineMarkdown } from "@artiflow/domain/kinds";
 
 type Options = {
   database: Database;
@@ -79,6 +88,13 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
       .map((row) => ({ blockId: row.blockId, line: row.line, endLine: row.endLine }));
     return { text: opened.value.text, blocks };
   };
+  const tabScopeOf = async (doc: Doc, raw: unknown): Promise<string | null | undefined> => {
+    if (raw === undefined) return null;
+    if (!rendersInlineMarkdown(doc.kind) || !isTabId(raw)) return undefined;
+    if (raw === MAIN_TAB_ID) return raw;
+    const tabs = (await documents.readTabs?.(doc.id)) ?? [];
+    return tabs.some((tab) => tab.tabId === raw) ? raw : undefined;
+  };
   const guard = (c: Context): Response | null => {
     if (principal) return null;
     const rejected = cookieMutationGuard(c, publicOrigin);
@@ -103,7 +119,11 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
     const result = await gate(c, db);
     if (result instanceof Response) return result;
     const { doc, userId } = result;
-    const rows = await listComments(db, doc.id, true);
+    const requestedTab = await tabScopeOf(doc, c.req.query("tab"));
+    if (requestedTab === undefined) return c.json({ error: "unknown_tab" }, 400);
+    const markdown = rendersInlineMarkdown(doc.kind);
+    const allRows = await listComments(db, doc.id, true);
+    const rows = requestedTab === null || !markdown ? allRows : commentsOnTab(allRows, requestedTab);
     const scene = acceptsSceneAnchors(doc.kind) ? await currentScene(doc.id) : null;
     const identities = scene === null ? {} : artboardIdentitiesOf(scene);
     const readable = new Map<string, boolean>();
@@ -133,15 +153,15 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
         ? redactArtboardAnchor(anchor)
         : anchor;
     };
-    const markdown =
+    const blocks =
       anchorKindAllowed(doc.kind, "block") && rows.some((row) => isBlockAnchor(row.anchor))
         ? await currentMarkdown(doc.id)
         : null;
     const blockStateOf = (anchor: unknown): { anchor: unknown; orphaned: boolean } | null => {
       if (!isBlockAnchor(anchor)) return null;
-      const block = markdown?.blocks.find((candidate) => candidate.blockId === anchor.blockId);
+      const block = blocks?.blocks.find((candidate) => candidate.blockId === anchor.blockId);
       const resolved =
-        markdown === null || block === undefined ? null : resolvedBlockAnchorOf(markdown.text, block, anchor);
+        blocks === null || block === undefined ? null : resolvedBlockAnchorOf(blocks.text, block, anchor);
       return resolved === null ? { anchor, orphaned: true } : { anchor: { ...anchor, ...resolved }, orphaned: false };
     };
     const wireOf = (anchor: unknown): unknown => blockStateOf(anchor)?.anchor ?? anchorOf(anchor);
@@ -165,6 +185,7 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
         const orphaned = orphanedOf(row.anchor);
         return {
           ...serialize(row),
+          tabId: markdown ? commentTabOf(row) : null,
           ...(orphaned === undefined ? {} : { orphaned }),
           replies: rows.filter((reply) => reply.parentId === row.id).map(serialize),
         };
@@ -194,6 +215,7 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
         anchor?: unknown;
         body?: unknown;
         parentId?: string | null;
+        tabId?: unknown;
         expectedRevisionId?: unknown;
       } | null;
       if (typeof body?.body !== "string" || !body.body.trim()) return c.json({ error: "body_required" }, 400);
@@ -202,6 +224,9 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
       if (parentId !== null && !isUuid(parentId)) return c.json({ error: "comment_not_found" }, 404);
       if (parentId === null && body.anchor === undefined) return c.json({ error: "root_requires_anchor" }, 400);
       if (parentId !== null && body.anchor !== undefined) return c.json({ error: "reply_has_no_anchor" }, 400);
+      if (parentId !== null && body.tabId !== undefined) return c.json({ error: "reply_has_no_tab" }, 400);
+      const requestedTab = await tabScopeOf(doc, body.tabId);
+      if (requestedTab === undefined) return c.json({ error: "unknown_tab" }, 400);
       const rawAnchor = body.anchor;
       const parsedAnchor = rawAnchor === undefined ? null : commentAnchorSchema.safeParse(rawAnchor);
       if (parsedAnchor && !parsedAnchor.success) {
@@ -288,6 +313,7 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
         authorId: userId,
         parentId,
         anchor,
+        tabId: storedCommentTab(requestedTab),
         revisionId: parentId === null ? revision.id : null,
         body: body.body,
       });
