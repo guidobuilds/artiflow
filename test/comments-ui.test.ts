@@ -44,11 +44,6 @@ test("every editor chrome, selection and comment action uses the shared noninter
     ["refresh", '"Reload from server (discard local edits)"'],
     ["refresh", '"Retry save"'],
     ["down", '"Reload from server"'],
-    ["bold", '"Bold"'],
-    ["italic", '"Italic"'],
-    ["strike", '"Strikethrough"'],
-    ["code", '"Inline code"'],
-    ["chat", '"Comment"'],
     ["refresh", '"Retry history"'],
     ["history", "{`Restore version ${revision.revisionNumber}"],
     ["left", '"Previous thread"'],
@@ -62,6 +57,15 @@ test("every editor chrome, selection and comment action uses the shared noninter
     1,
     "only the text-valued block type trigger bypasses IconAction",
   );
+  const menu = read("../apps/dashboard/src/components/editor/selection-menu.tsx");
+  assert.deepEqual(
+    [...menu.matchAll(/<ToolbarButton\s+label="([^"]+)"/g)].map((match) => match[1]),
+    ["Bold", "Italic", "Strikethrough", "Inline code"],
+    "the selection bubble is the same Toolbar the canvas element bar renders",
+  );
+  assert.match(menu, /<Toolbar label="Selection actions"/, "the bubble keeps role=toolbar and its name");
+  assert.match(menu, /<ToolbarSeparator \/>/);
+  assert.match(menu, /<CommentActionButton showLabel onComment=\{onComment\} \/>/, "commenting shows its label");
   assert.match(
     sidebar,
     /<button\s+ref=\{pillRef\}\s+type="button"/,

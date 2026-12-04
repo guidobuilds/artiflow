@@ -683,7 +683,7 @@
   background: var(--surface-2);
   box-shadow: var(--shadow-floating);
 }
-.selection-bubble .editor-icon {
+.selection-bubble > button {
   border-radius: 999px;
 }
 .editor-formatting {

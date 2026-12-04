@@ -59,6 +59,10 @@ import { SUGGESTION_META, SuggestionMarks } from "./components/editor/suggestion
 import { suggestionWidget } from "./components/editor/suggestion-widget.ts";
 import { documentView, type DocumentViewBlock } from "./suggestions-api.ts";
 import DocumentSuggestions, { SuggestionToggle } from "./components/editor/document-suggestions.tsx";
+import { SELECTION_MENU_KEY } from "./components/editor/selection-menu-key.ts";
+import { SelectionMenu, selectionCommentShortcut } from "./components/editor/selection-menu.tsx";
+import { DISMISS_LEVEL } from "./components/ui/dismiss-stack.ts";
+import { useDismissLayer } from "./components/ui/use-dismiss-layer.ts";
 import MarkdownComments, { type CommentSelection } from "./components/comments/markdown-comments.tsx";
 import { useArtifactComments } from "./components/comments/use-artifact-comments.ts";
 import { revealCommentsForHash } from "./comment-thread-navigation.ts";
@@ -295,6 +299,9 @@ function DocumentEditor({
   const markers = useRef<{ source: string; data: CommentList }>({ source: initial.text, data: comments.list });
   markers.current = { source: state.text, data: comments.list };
   const dismissed = useRef(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const commentShortcut = useRef<() => boolean>(() => false);
+  const commentSerial = useRef(0);
   const [commentSelection, setCommentSelection] = useState<CommentSelection | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
@@ -329,6 +336,7 @@ function DocumentEditor({
         : [...markdownExtensions.filter((extension) => extension.name !== "undoRedo"), ...collabExtensions(collab)]),
       PendingBlocks,
       SuggestionMarks.configure({ blocks: () => suggestionMarkers.current, widget: suggestionWidget }),
+      selectionCommentShortcut(() => commentShortcut.current()),
       Extension.create({
         name: "commentMarkers",
         addProseMirrorPlugins: () => [
@@ -504,7 +512,7 @@ function DocumentEditor({
     editor?.setEditable(!readOnly, false);
   }, [editor, readOnly]);
   useEffect(() => {
-    if (readOnly) editor?.commands.setMeta("bubbleMenu", "hide");
+    if (readOnly) editor?.commands.setMeta(SELECTION_MENU_KEY, "hide");
   }, [editor, readOnly]);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
@@ -589,26 +597,20 @@ function DocumentEditor({
     window.addEventListener("hashchange", reveal);
     return () => window.removeEventListener("hashchange", reveal);
   }, []);
+  const hideSelectionMenu = useCallback(() => {
+    dismissed.current = true;
+    editor?.commands.setMeta(SELECTION_MENU_KEY, "hide");
+  }, [editor]);
+  useDismissLayer(menuOpen, hideSelectionMenu, DISMISS_LEVEL.selection);
   useEffect(() => {
-    const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        dismissed.current = true;
-        editor?.commands.setMeta("bubbleMenu", "hide");
-      }
-    };
     const outside = (event: PointerEvent) => {
       if (!(event.target instanceof Element)) return;
       if (event.target.closest(".selection-bubble, .markdown-editor, .editor-formatting")) return;
-      dismissed.current = true;
-      editor?.commands.setMeta("bubbleMenu", "hide");
+      hideSelectionMenu();
     };
-    window.addEventListener("keydown", close);
     window.addEventListener("pointerdown", outside);
-    return () => {
-      window.removeEventListener("keydown", close);
-      window.removeEventListener("pointerdown", outside);
-    };
-  }, [editor]);
+    return () => window.removeEventListener("pointerdown", outside);
+  }, [hideSelectionMenu]);
   const markAnchor = (id: string) => {
     const nodes = editor?.view.dom.querySelectorAll<HTMLElement>("[data-comment-id]");
     const matches = Array.from(nodes ?? []).filter((node) => node.dataset.commentId === id);
@@ -632,6 +634,27 @@ function DocumentEditor({
     const shelf = canvas?.parentElement?.querySelector<HTMLElement>(".comment-thread-margin") ?? canvas;
     return shelf?.getBoundingClientRect().top ?? 0;
   };
+  const startComment = (): boolean => {
+    if (!editor || readOnly || !comments.canComment) return false;
+    const { from, to } = editor.state.selection;
+    if (editor.state.doc.textBetween(from, to).trim() === "") return false;
+    const position = editor.view.coordsAtPos(to);
+    const startBlock = editor.state.doc.resolve(from).index(0);
+    const endBlock = editor.state.doc.resolve(Math.max(from, to - 1)).index(0);
+    const span = sourceBlockSpan(state.text, startBlock, endBlock);
+    commentSerial.current += 1;
+    setCommentSelection({
+      text: editor.state.doc.textBetween(from, to, "\n"),
+      span,
+      serial: commentSerial.current,
+      top: Math.max(0, position.top - commentShelfTop()),
+    });
+    setCommentsVisible(true);
+    writeCommentsVisible(commentStorage.current, true);
+    hideSelectionMenu();
+    return true;
+  };
+  commentShortcut.current = startComment;
   const measureAnchors = useCallback(() => {
     const view = editor?.view;
     const canvas = canvasRef.current;
@@ -893,6 +916,7 @@ function DocumentEditor({
           {editor ? (
             <BubbleMenu
               editor={editor}
+              pluginKey={SELECTION_MENU_KEY}
               shouldShow={({ from, to, view, state }) =>
                 selectionMenuVisible(
                   editor.isEditable && !readOnly && view.hasFocus() && !!state.doc.textBetween(from, to).trim(),
@@ -901,60 +925,19 @@ function DocumentEditor({
                   dismissed.current,
                 )
               }
-              options={{ placement: "top", offset: 10 }}
+              options={{
+                placement: "top",
+                offset: 10,
+                onShow: () => setMenuOpen(true),
+                onHide: () => setMenuOpen(false),
+              }}
             >
-              <div
-                role="toolbar"
-                aria-label="Selection actions"
-                className="selection-bubble"
-                onMouseDown={(event) => event.preventDefault()}
-              >
-                <IconAction
-                  icon="bold"
-                  label="Bold"
-                  aria-pressed={!!active?.toggleBold}
-                  onClick={() => editor.chain().focus().toggleBold().run()}
-                />
-                <IconAction
-                  icon="italic"
-                  label="Italic"
-                  aria-pressed={!!active?.toggleItalic}
-                  onClick={() => editor.chain().focus().toggleItalic().run()}
-                />
-                <IconAction
-                  icon="strike"
-                  label="Strikethrough"
-                  aria-pressed={!!active?.toggleStrike}
-                  onClick={() => editor.chain().focus().toggleStrike().run()}
-                />
-                <IconAction
-                  icon="code"
-                  label="Inline code"
-                  aria-pressed={!!active?.toggleCode}
-                  onClick={() => editor.chain().focus().toggleCode().run()}
-                />
-                {comments.canComment ? (
-                  <IconAction
-                    icon="chat"
-                    label="Comment"
-                    onClick={() => {
-                      const { from, to } = editor.state.selection;
-                      const position = editor.view.coordsAtPos(to);
-                      const startBlock = editor.state.doc.resolve(from).index(0);
-                      const endBlock = editor.state.doc.resolve(Math.max(from, to - 1)).index(0);
-                      const span = sourceBlockSpan(state.text, startBlock, endBlock);
-                      setCommentSelection((previous) => ({
-                        text: editor.state.doc.textBetween(from, to, "\n"),
-                        span,
-                        serial: (previous?.serial ?? 0) + 1,
-                        top: Math.max(0, position.top - commentShelfTop()),
-                      }));
-                      dismissed.current = true;
-                      editor.commands.setMeta("bubbleMenu", "hide");
-                    }}
-                  />
-                ) : null}
-              </div>
+              <SelectionMenu
+                editor={editor}
+                active={active}
+                canComment={comments.canComment}
+                onComment={startComment}
+              />
             </BubbleMenu>
           ) : null}
           <EditorContent editor={editor} />
@@ -1028,6 +1011,7 @@ function DocumentEditor({
               activeId={activeThread}
               onActivate={setActiveThread}
               onFocusAnchor={markAnchor}
+              onSelectionConsumed={() => setCommentSelection(null)}
             />
           </div>
         ) : null}

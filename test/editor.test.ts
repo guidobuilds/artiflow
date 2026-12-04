@@ -131,6 +131,9 @@ import {
   restoreRevision,
   openArtifact,
 } from "../apps/dashboard/src/editor-api.ts";
+import { SELECTION_MENU_KEY } from "../apps/dashboard/src/components/editor/selection-menu-key.ts";
+import { EditorState, Plugin } from "@tiptap/pm/state";
+import { Schema } from "@tiptap/pm/model";
 
 test("block dropdown options match the installed schema and current selection", () => {
   assert.ok("blockTypes" in insertMenu, "shared block dropdown contract exists");
@@ -226,7 +229,45 @@ test("toolbar wraps in flow on theme tokens; selection bubble remains independen
   assert.match(css, /\.editor-icon\[aria-pressed="true"\][^}]*background: var\(--selected\)/);
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(page, /<BubbleMenu\s+editor=\{editor\}/);
-  assert.match(page, /aria-label="Selection actions"/);
+  assert.match(page, /<SelectionMenu[^]*?canComment=\{comments\.canComment\}/);
+  const menu = readFileSync(
+    new URL("../apps/dashboard/src/components/editor/selection-menu.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(menu, /<Toolbar label="Selection actions" className="selection-bubble"/);
+});
+
+test("the selection menu hides through its own plugin key and closes on the dismiss stack", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const page = read("../apps/dashboard/src/EditorPage.tsx");
+  const menu = read("../apps/dashboard/src/components/editor/selection-menu.tsx");
+  assert.doesNotMatch(page, /setMeta\("bubbleMenu"/, "the default bubble menu key never reached the plugin");
+  assert.match(page, /pluginKey=\{SELECTION_MENU_KEY\}/);
+  assert.match(page, /useDismissLayer\(menuOpen, hideSelectionMenu, DISMISS_LEVEL\.selection\)/);
+  assert.doesNotMatch(page, /event\.key === "Escape"/, "Escape belongs to the dismiss stack, not a window listener");
+  assert.match(page, /onShow: \(\) => setMenuOpen\(true\)/);
+  assert.match(page, /onHide: \(\) => setMenuOpen\(false\)/);
+  assert.match(page, /selectionCommentShortcut\(\(\) => commentShortcut\.current\(\)\)/);
+  assert.match(menu, /<CommentActionButton showLabel onComment=\{onComment\}/);
+  const start = page.slice(page.indexOf("const startComment"), page.indexOf("commentShortcut.current = startComment"));
+  assert.match(start, /if \(!editor \|\| readOnly \|\| !comments\.canComment\) return false/);
+  assert.match(start, /setCommentsVisible\(true\)/);
+  assert.match(start, /writeCommentsVisible\(commentStorage\.current, true\)/);
+  assert.match(start, /hideSelectionMenu\(\)/);
+  assert.doesNotMatch(start, /commentsVisible|onData/, "commenting never waits for the panel to exist");
+  assert.match(menu, /export const SELECTION_COMMENT_SHORTCUT = "Mod-Alt-m"/);
+  const schema = new Schema({ nodes: { doc: { content: "text*" }, text: {} } });
+  const state = EditorState.create({ schema, plugins: [new Plugin({ key: SELECTION_MENU_KEY })] });
+  assert.equal(
+    state.tr.setMeta(SELECTION_MENU_KEY, "hide").getMeta(SELECTION_MENU_KEY),
+    "hide",
+    "the bubble menu transaction handler reads exactly this meta",
+  );
+  assert.equal(
+    state.tr.setMeta(SELECTION_MENU_KEY, "hide").getMeta("bubbleMenu"),
+    undefined,
+    "the old string key is what silently hid nothing",
+  );
 });
 
 const doc = {
@@ -463,7 +504,7 @@ test("comment decoration and bubble dismissal transactions never dirty or schedu
   try {
     editor.view.dispatch(editor.state.tr.setMeta("commentMarkers", true));
     editor.commands.setTextSelection({ from: 1, to: 6 });
-    editor.commands.setMeta("bubbleMenu", "hide");
+    editor.commands.setMeta(SELECTION_MENU_KEY, "hide");
     editor.view.dispatch(editor.state.tr.setMeta("commentMarkers", true));
     t.mock.timers.tick(AUTOSAVE_MS + 1);
     await flush();
