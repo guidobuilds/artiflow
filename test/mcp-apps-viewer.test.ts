@@ -517,16 +517,34 @@ test("artifact_get returns the artifact kind so the viewer routes instead of gue
     assert.deepEqual(called, ["read"]);
     const payload = jsonPayloadOf(result);
     assert.equal(payload.kind, kind, "artifact_get carries the stored kind verbatim");
-    assert.deepEqual(payload, {
+    const envelope = {
       artifactId: "artifact-1",
       revisionId: "rev-1",
       kind,
       sha256: digest(bytes),
       sizeBytes: bytes.length,
       contentBase64: base64(kind === "markdown" ? "# Notes\n" : "<p>page</p>"),
-      provenance: { external: ["contentBase64"] },
-      versionState: { content: "published", draftSeq: 1, publishedSeq: 1, revisionId: "rev-1", unpublished: false },
-    });
+    };
+    assert.deepEqual(
+      payload,
+      kind === "markdown"
+        ? {
+            ...envelope,
+            provenance: { external: ["contentBase64"] },
+            versionState: {
+              content: "published",
+              draftSeq: 1,
+              publishedSeq: 1,
+              revisionId: "rev-1",
+              unpublished: false,
+            },
+          }
+        : envelope,
+      kind === "markdown"
+        ? "a kind with a draft reports which version the bytes come from"
+        : "a kind with no draft keeps the legacy envelope byte for byte",
+    );
+    if (kind === "html") assert.equal(result.structuredContent, undefined, "and no structured copy of the bytes");
   }
 });
 

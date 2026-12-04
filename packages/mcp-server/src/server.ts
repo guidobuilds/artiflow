@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { ARTIFACT_KINDS, acceptsTextOperations, rendersInlineMarkdown } from "@artiflow/domain/kinds";
+import { ARTIFACT_KINDS, acceptsTextOperations, rendersInlineMarkdown, rendersScene } from "@artiflow/domain/kinds";
 import { commentTabOf, commentsOnTab, storedCommentTab } from "@artiflow/domain/comment-tabs";
 import { applyLineOps, decodeMarkdownText, joinLines, toLines, type LineOp } from "@artiflow/domain/markdown";
 import {
@@ -514,6 +514,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (row.deletedAt) return refusal("gone", "artifact_deleted", { artifactId: input.artifactId });
         if (!row.id || !row.sha256 || !row.storageKey || row.revisionNumber === null || row.sizeBytes === null)
           return refusal("not_found", "revision_not_found", { artifactId: input.artifactId });
+        const drafted = input.revisionId === undefined && (rendersScene(row.kind) || acceptsTextOperations(row.kind));
         if (input.metadataOnly) {
           const metadata: ArtifactMetadata = artifactMetadataSchema.parse({
             artifactId: input.artifactId,
@@ -524,7 +525,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             sizeBytes: row.sizeBytes,
             title: row.title,
           });
-          const version = await versionStateFor(access.userId, input.artifactId, "published");
+          const version = drafted ? await versionStateFor(access.userId, input.artifactId, "published") : undefined;
           return replyWith(metadata as unknown as Record<string, unknown>, {
             external: ["title"],
             ...(version === undefined ? {} : { version }),
@@ -532,18 +533,17 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         }
         const read = await getRevisionBytes({ storageKey: row.storageKey as string, maxBytes: MAX_ARTIFACT_BYTES });
         if (!read.ok) return refusalOf(read);
+        const envelope = {
+          artifactId: input.artifactId,
+          revisionId: row.id,
+          kind: row.kind,
+          sha256: row.sha256,
+          sizeBytes: read.value.sizeBytes,
+          contentBase64: Buffer.from(read.value.bytes).toString("base64"),
+        };
+        if (!drafted) return { content: [{ type: "text", text: JSON.stringify(envelope) }] };
         const version = await versionStateFor(access.userId, input.artifactId, "published");
-        return replyWith(
-          {
-            artifactId: input.artifactId,
-            revisionId: row.id,
-            kind: row.kind,
-            sha256: row.sha256,
-            sizeBytes: read.value.sizeBytes,
-            contentBase64: Buffer.from(read.value.bytes).toString("base64"),
-          },
-          { external: ["contentBase64"], ...(version === undefined ? {} : { version }) },
-        );
+        return replyWith(envelope, { external: ["contentBase64"], ...(version === undefined ? {} : { version }) });
       },
     );
 

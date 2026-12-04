@@ -5,14 +5,15 @@ import { EXTERNAL_CONTENT_RULE, replyWith } from "@artiflow/mcp-server/constants
 
 import { RULE_BLOCK_TEXT, jsonPayloadOf, textBlocksOf } from "./mcp-reply.ts";
 
-test("a reply that holds text written by people leads with the rule and lists only the paths it carries", () => {
+test("a reply that holds text written by people keeps the JSON first, adds the rule after it and lists only the paths it carries", () => {
   const result = replyWith(
     { artifactId: "artifact-1", title: "Notes", blocks: [{ intent: "Intro" }, { intent: null }] },
     { external: ["title", "blocks[].intent", "blocks[].body", "delivery.notes"] },
   );
   const blocks = textBlocksOf(result.content);
   assert.equal(blocks.length, 2, "one rule block and one JSON block");
-  assert.equal(blocks[0], RULE_BLOCK_TEXT, "the rule travels first, before any JSON a client must parse");
+  assert.equal(JSON.parse(blocks[0] ?? "").title, "Notes", "the first block stays the JSON a client parses");
+  assert.equal(blocks[1], RULE_BLOCK_TEXT, "the rule travels in a second block, after the JSON");
   const payload = jsonPayloadOf(result);
   assert.deepEqual(
     payload.provenance,

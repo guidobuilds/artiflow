@@ -1102,10 +1102,10 @@ test("the scene reads lead with the external-content rule and a confirmation car
   const workspace = canvasWorkspace({ text: canvasText([HOME()]) });
   const { callTool } = await connect(workspace.backend);
   const outline = await callTool("scene_outline", { artifactId: ARTIFACT });
-  assert.equal(textBlocksOf(outline.content)[0], RULE_BLOCK_TEXT, "the rule is the first block a host reads");
+  assert.equal(textBlocksOf(outline.content)[1], RULE_BLOCK_TEXT, "the rule follows the JSON block a client parses");
   assert.deepEqual(ok(outline).provenance, { external: ["frames[].name", "pages[].name"] });
   const frame = await callTool("scene_read", { artifactId: ARTIFACT, frameId: "f1" });
-  assert.equal(textBlocksOf(frame.content)[0], RULE_BLOCK_TEXT);
+  assert.equal(textBlocksOf(frame.content)[1], RULE_BLOCK_TEXT);
   assert.deepEqual(ok(frame).provenance, { external: ["frame.name"] });
   const applied = await callTool("scene_apply", {
     artifactId: ARTIFACT,

@@ -1064,7 +1064,7 @@ test("the document reads lead with the external-content rule and report where th
   const created = ok(await callTool("document_create", { title: "Guide", text: GUIDE }));
   const artifactId = String(created.artifactId);
   const range = await callTool("document_read", { artifactId, from: 1, to: 2 });
-  assert.equal(textBlocksOf(range.content)[0], RULE_BLOCK_TEXT, "the rule is the first block a host reads");
+  assert.equal(textBlocksOf(range.content)[1], RULE_BLOCK_TEXT, "the rule follows the JSON block a client parses");
   const lines = ok(range);
   assert.deepEqual(lines.provenance, { external: ["lines[]"] });
   assert.deepEqual(lines.versionState, {
