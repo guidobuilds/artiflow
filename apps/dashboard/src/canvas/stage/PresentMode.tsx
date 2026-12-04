@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { SceneFrame } from "@artiflow/domain/scene";
+import {
+  artboardViewportWidth,
+  frameArtboardModeOf,
+  type ArtboardViewportWidth,
+  type SceneFrame,
+} from "@artiflow/domain/scene";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
@@ -20,6 +25,7 @@ export function PresentMode({
   onStep,
   onExit,
   published = false,
+  width,
 }: {
   open: boolean;
   frame: SceneFrame;
@@ -30,6 +36,7 @@ export function PresentMode({
   onStep: (delta: 1 | -1) => void;
   onExit: () => void;
   published?: boolean;
+  width?: ArtboardViewportWidth;
 }) {
   const stage = useRef<HTMLDivElement | null>(null);
   const exit = useRef<HTMLButtonElement | null>(null);
@@ -70,12 +77,14 @@ export function PresentMode({
     return () => window.removeEventListener("keydown", onKey, { capture: true });
   }, [open, onStep]);
   if (!open) return null;
-  const scale = presentScaleOf(box, frame);
+  const mode = frameArtboardModeOf(frame);
+  const boxWidth = width === undefined || mode === null ? frame.w : artboardViewportWidth({ mode }, width, frame.w);
+  const scale = presentScaleOf(box, { w: boxWidth, h: frame.h });
   return (
     <div ref={stage} className="canvas-present" role="dialog" aria-modal="true" aria-label={`Presenting ${frame.name}`}>
       <div
         className="canvas-present-artboard"
-        style={{ width: frame.w, height: frame.h, transform: `translate(-50%, -50%) scale(${scale})` }}
+        style={{ width: boxWidth, height: frame.h, transform: `translate(-50%, -50%) scale(${scale})` }}
       >
         <ArtboardCard
           designId={designId}
@@ -83,6 +92,7 @@ export function PresentMode({
           systemSignature={systemSignature}
           interactive
           textEditing={false}
+          viewportWidth={boxWidth}
           published={published}
         />
       </div>

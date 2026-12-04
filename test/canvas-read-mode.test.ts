@@ -246,7 +246,7 @@ test("R10 the page picks its container from the published answer, and the route 
   );
   assert.match(
     page,
-    /queryKey: queryKeys\.artifact\.published\(artifactId\)/,
-    "the page reads the same key the loader filled, so it does not fetch twice",
+    /queryKey: queryKeys\.artifact\.published\(artifactId, route\.revision\)/,
+    "the page reads the published key, including a pinned revision",
   );
 });

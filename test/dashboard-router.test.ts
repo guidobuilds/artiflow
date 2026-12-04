@@ -81,11 +81,13 @@ test("every path the entry dispatched still mounts the same screen", () => {
   assert.match(router, /<LibraryPage filter=\{filter\} kind=\{kind\} \/>/);
   assert.match(router, /<AdminUsersPage filter=\{search\} \/>/);
   assert.match(router, /<EditorPage artifactId=\{artifactId\} \/>/);
+  assert.match(router, /<CanvasEditorPage artifactId=\{artifactId\} route=\{canvasRouteOf\(search\)\} \/>/);
+  assert.match(router, /presentMigrationOf\(Object\.fromEntries\(new URLSearchParams\(searchStr\)\)\)/);
+  assert.match(router, /search: canvasSearch\(migrated\),\s*replace: true,/);
   assert.match(
     router,
-    /<CanvasEditorPage artifactId=\{artifactId\} present=\{search\.present \?\? null\} focus=\{focusOf\(search\)\} \/>/,
+    /<DeckPage artifactId=\{artifactId\} frame=\{search\.frame \?\? null\} revision=\{search\.revision \?\? null\} \/>/,
   );
-  assert.match(router, /<DeckPage artifactId=\{artifactId\} frame=\{frame \?\? null\} \/>/);
 });
 
 test("the consent and login screens forward the raw signed oauth query", () => {

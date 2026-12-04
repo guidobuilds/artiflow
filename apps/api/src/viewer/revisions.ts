@@ -1,5 +1,5 @@
 import type { RevisionSummary } from "../domain/revisions.ts";
-import { editsDocumentInApp, editsSceneInApp } from "@artiflow/domain/kinds";
+import { editsDocumentInApp, editsSceneInApp, presentsSlides } from "@artiflow/domain/kinds";
 
 import type { ViewerBanner, ViewerBannerLink, ViewerVersion, ViewerVersions } from "./model.ts";
 
@@ -20,10 +20,14 @@ export const compareHref = (input: {
 };
 
 export const editorHref = (artifactId: string, kind: string): string | null => {
-  if (editsSceneInApp(kind)) return `/canvas/${encodeURIComponent(artifactId)}`;
-  if (editsDocumentInApp(kind)) return `/edit/${encodeURIComponent(artifactId)}`;
+  const id = encodeURIComponent(artifactId);
+  if (editsSceneInApp(kind)) return `/canvas/${id}`;
+  if (presentsSlides(kind)) return `/deck/${id}`;
+  if (editsDocumentInApp(kind)) return `/edit/${id}`;
   return null;
 };
+
+export const editorLinkLabel = (kind: string): string => (presentsSlides(kind) ? "Open the deck" : "Open the editor");
 
 const day = (value: Date): string => value.toISOString().slice(0, 10);
 
@@ -82,7 +86,7 @@ export function pinnedRevisionBanner(input: {
       label: `Compare with version ${input.latest.number}`,
     });
   const editor = input.canEdit ? editorHref(input.artifactId, input.kind) : null;
-  if (editor !== null) links.push({ href: editor, label: "Open the editor" });
+  if (editor !== null) links.push({ href: editor, label: editorLinkLabel(input.kind) });
   const status = newest
     ? `Version ${input.viewing.number}, published ${day(input.viewing.publishedAt)}, is the latest publication.`
     : `You are looking at version ${input.viewing.number}, published ${day(input.viewing.publishedAt)}.${

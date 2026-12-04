@@ -14,6 +14,8 @@ import { getPublishedScene, type PublishedScene } from "../canvas/scene-api.ts";
 import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { deckSearch } from "../route-search.ts";
+import { RevisionChrome } from "../revisions/RevisionChrome.tsx";
+import { UNKNOWN_REVISION_NOTICE } from "../revisions/revision-access.ts";
 import { sceneHandoffOf } from "../canvas/scene-surface.ts";
 import { SceneCommentChrome, SceneComments } from "../canvas/scene-comments.tsx";
 import { DeckSlide } from "./DeckStage.tsx";
@@ -24,30 +26,42 @@ const NO_BOX: PresentBox = { w: 0, h: 0 };
 type PublishedAnswer =
   { readonly ok: true; readonly value: PublishedScene } | { readonly ok: false; readonly code: string };
 
-export default function DeckPage({ artifactId, frame }: { artifactId: string; frame: string | null }) {
+export default function DeckPage({
+  artifactId,
+  frame,
+  revision = null,
+}: {
+  artifactId: string;
+  frame: string | null;
+  revision?: string | null;
+}) {
   const published = useQuery({
-    queryKey: queryKeys.artifact.published(artifactId),
-    queryFn: () => getPublishedScene(artifactId),
+    queryKey: queryKeys.artifact.published(artifactId, revision),
+    queryFn: () => getPublishedScene(artifactId, revision),
   });
   const retry = useCallback(() => {
     void published.refetch();
   }, [published]);
   if (published.data === undefined) return <DeckNotice text="Loading deck…" busy />;
-  return <OpenedDeck artifactId={artifactId} frame={frame} answer={published.data} retry={retry} />;
+  return <OpenedDeck artifactId={artifactId} frame={frame} revision={revision} answer={published.data} retry={retry} />;
 }
 
 function OpenedDeck({
   artifactId,
   frame,
+  revision,
   answer,
   retry,
 }: {
   artifactId: string;
   frame: string | null;
+  revision: string | null;
   answer: PublishedAnswer;
   retry: () => void;
 }) {
   if (!answer.ok) {
+    if (revision !== null && answer.code === "not_found")
+      return <DeckNotice text={UNKNOWN_REVISION_NOTICE} href={`/deck/${encodeURIComponent(artifactId)}`} />;
     if (answer.code === "not_found" || answer.code === "forbidden")
       return <DeckNotice text="This deck does not exist or is not shared with you." />;
     if (answer.code === "wrong_kind")
@@ -55,16 +69,18 @@ function OpenedDeck({
     if (answer.code === "no_current_revision") return <DeckNotice text="This deck has not been published yet." />;
     return <DeckNotice text="Could not load this deck." retry={retry} />;
   }
-  return <DeckPresentation artifactId={artifactId} frame={frame} published={answer.value} />;
+  return <DeckPresentation artifactId={artifactId} frame={frame} revision={revision} published={answer.value} />;
 }
 
 function DeckPresentation({
   artifactId,
   frame,
+  revision,
   published,
 }: {
   artifactId: string;
   frame: string | null;
+  revision: string | null;
   published: PublishedScene;
 }) {
   const navigate = useNavigate();
@@ -79,11 +95,11 @@ function DeckPresentation({
     void navigate({
       to: "/canvas/$artifactId",
       params: { artifactId },
-      search: {},
+      search: deckSearch({ frame, revision }),
       replace: true,
       resetScroll: false,
     });
-  }, [artifactId, handoff, navigate]);
+  }, [artifactId, frame, handoff, navigate, revision]);
   const scene = published.scene;
   const slides = scene.frames;
   const slide = deckSlideOf(slides, frame);
@@ -94,16 +110,16 @@ function DeckPresentation({
   const [box, setBox] = useState<PresentBox>(NO_BOX);
   const [presented, setPresented] = useState(false);
   const show = useCallback(
-    (next: string | null) => {
+    (next: string | null, nextRevision: string | null = revision) => {
       void navigate({
         to: "/deck/$artifactId",
         params: { artifactId },
-        search: deckSearch(next),
+        search: deckSearch({ frame: next, revision: nextRevision }),
         replace: true,
         resetScroll: false,
       });
     },
-    [artifactId, navigate],
+    [artifactId, navigate, revision],
   );
   useEffect(() => {
     if (deckFrameFallsBack(slides, frame) && slide !== null) show(slide.id);
@@ -177,6 +193,12 @@ function DeckPresentation({
             <span id="deck-title">{title}</span>
           </h1>
         </header>
+        <RevisionChrome
+          artifactId={artifactId}
+          pinnedId={revision}
+          currentHref={deckCurrentHref(artifactId, frame)}
+          onOpen={(next) => show(frame, next)}
+        />
         <SceneComments
           artifactId={artifactId}
           revisionId={published.revisionId}
@@ -230,12 +252,32 @@ function DeckPresentation({
   );
 }
 
-function DeckNotice({ text, busy = false, retry }: { text: string; busy?: boolean; retry?: () => void }) {
+function deckCurrentHref(artifactId: string, frame: string | null): string {
+  const search = deckSearch({ frame, revision: null });
+  const query = new URLSearchParams();
+  if (search.frame !== undefined) query.set("frame", search.frame);
+  const path = `/deck/${encodeURIComponent(artifactId)}`;
+  const suffix = query.toString();
+  return suffix === "" ? path : `${path}?${suffix}`;
+}
+
+function DeckNotice({
+  text,
+  busy = false,
+  retry,
+  href,
+}: {
+  text: string;
+  busy?: boolean;
+  retry?: () => void;
+  href?: string;
+}) {
   return (
     <TooltipProvider>
       <div className="min-w-0 flex-1">
         <section className="p-7" aria-busy={busy}>
           <TextLink href="/library">Back to library</TextLink>
+          {href === undefined ? null : <TextLink href={href}>Back to current</TextLink>}
           <p role={busy ? "status" : "alert"} className="mt-6">
             {text}
           </p>

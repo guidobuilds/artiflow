@@ -172,7 +172,7 @@ test("the artboard header offers Focus and Play as presentations in the app", ()
   const page = canvasEditorSource();
   assert.match(page, /view: "focus"/);
   assert.equal(page.includes("sceneViewHref("), false, "Focus no longer leaves for the old viewer");
-  assert.equal(page.includes('view: "play"'), false, "Play never leaves the editor for the old viewer");
+  assert.match(page, /view: "play"/, "Play stays in the app under the same view name");
   assert.equal(page.includes("playHref"), false, "the header takes no viewer play link");
   assert.equal(page.includes("focusHref"), false, "the header takes no viewer focus link");
   const header = source("../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx");

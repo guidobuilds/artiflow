@@ -303,7 +303,13 @@ const sessionFor = (userId: string | null) =>
     api: { getSession: async () => (userId === null ? null : { user: { id: userId } }) },
   }) as unknown as LibraryOptions["auth"];
 
-type Reply = { status: number; body: string; json: Record<string, unknown> | null; csp: string | null };
+type Reply = {
+  status: number;
+  body: string;
+  json: Record<string, unknown> | null;
+  csp: string | null;
+  location: string | null;
+};
 
 const replyOf = async (response: Response): Promise<Reply> => {
   const body = await response.text();
@@ -313,6 +319,7 @@ const replyOf = async (response: Response): Promise<Reply> => {
     body,
     json: type.startsWith("application/json") ? JSON.parse(body) : null,
     csp: response.headers.get("content-security-policy"),
+    location: response.headers.get("location"),
   };
 };
 
@@ -369,19 +376,25 @@ test("a requested revision is served only when it belongs to this design", async
   const world = worldOf();
 
   const older = await view(world, `/artifact/${ARTIFACT}?revision=${OLD_REVISION}`);
-  assert.equal(older.status, 200);
-  assert.ok(older.body.includes("Checkout A"), "the older publication is what the page renders");
-  assert.equal(older.body.includes("Checkout B"), false, "the newest publication is not what the page renders");
-  assert.ok(older.body.includes("You are looking at version 1"), "the page says which version it is");
-  assert.ok(older.body.includes("The latest publication is version 2."), "and which one is current");
-  assert.equal(older.body.includes("const refresh ="), false, "a pinned view never reloads onto a newer publication");
+  assert.deepEqual(
+    [older.status, older.location],
+    [302, `/canvas/${ARTIFACT}?revision=${OLD_REVISION}`],
+    "a pinned canvas revision is opened in the app",
+  );
 
   const missing = await view(world, `/artifact/${ARTIFACT}?revision=${MISSING_REVISION}`);
-  assert.equal(missing.status, 404, "a revision that does not exist is not shown");
-  assert.equal(missing.body.includes("Checkout A"), false);
+  assert.deepEqual(
+    [missing.status, missing.location],
+    [302, `/canvas/${ARTIFACT}?revision=${MISSING_REVISION}`],
+    "an unknown revision is forwarded so the app can say it is missing",
+  );
 
   const foreign = await view(world, `/artifact/${ARTIFACT}?revision=${FOREIGN_REVISION}`);
-  assert.equal(foreign.status, 404, "a revision of another artifact is not shown");
+  assert.deepEqual(
+    [foreign.status, foreign.location],
+    [302, `/canvas/${ARTIFACT}?revision=${FOREIGN_REVISION}`],
+    "a foreign revision id is forwarded, not rendered here",
+  );
 
   const malformed = await view(world, `/artifact/${ARTIFACT}?revision=not-a-revision`);
   assert.equal(malformed.status, 404);
@@ -390,9 +403,11 @@ test("a requested revision is served only when it belongs to this design", async
   assert.equal(stranger.status, 401, "the artifact's own permissions gate every revision");
 
   const current = await view(world, `/artifact/${ARTIFACT}?revision=${NEW_REVISION}`);
-  assert.equal(current.status, 200);
-  assert.ok(current.body.includes("is the latest publication"), "a requested current revision is still pinned");
-  assert.equal(current.body.includes("const refresh ="), false, "and never polls for a newer publication");
+  assert.deepEqual(
+    [current.status, current.location],
+    [302, `/canvas/${ARTIFACT}?revision=${NEW_REVISION}`],
+    "pinning the current revision still opens the app on that id",
+  );
 
   const published = worldOf();
   const laterBytes = new TextEncoder().encode(canonicalScene(sceneOf("Checkout C")));
@@ -419,25 +434,25 @@ test("a requested revision is served only when it belongs to this design", async
     revisionCount: 3,
   };
   const stillPinned = await view(published, `/artifact/${ARTIFACT}?revision=${NEW_REVISION}`);
-  assert.equal(stillPinned.status, 200);
-  assert.ok(stillPinned.body.includes("Checkout B"), "the requested revision survives a newer publication");
-  assert.equal(stillPinned.body.includes("Checkout C"), false);
-  assert.equal(stillPinned.body.includes("const refresh ="), false, "and the URL never reloads onto it");
+  assert.equal(stillPinned.location, `/canvas/${ARTIFACT}?revision=${NEW_REVISION}`);
 
   const latestNow = await view(published, `/artifact/${ARTIFACT}?view=canvas`);
-  assert.ok(latestNow.body.includes("Checkout C"), "while the unpinned URL follows the new publication");
-  assert.ok(latestNow.body.includes("const refresh ="), "and keeps polling it");
+  assert.equal(latestNow.location, `/canvas/${ARTIFACT}?view=canvas`, "an unpinned canvas URL also opens in the app");
 });
 
 test("the design lists its versions so an older one can be reopened", async () => {
-  const world = worldOf();
+  const world = worldOf({ kind: "html", bytes: new TextEncoder().encode("<p>Notes</p>") });
   const page = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
   assert.equal(page.status, 200);
   assert.ok(page.body.includes("data-versions-open"), "the versions panel is offered");
   assert.ok(page.body.includes(`?revision=${OLD_REVISION}`), "with a link to the older publication");
   assert.ok(page.body.includes(`?revision=${NEW_REVISION}`), "and to the newest one");
 
-  const single = worldOf({ revisionCount: 1 });
+  const single = worldOf({
+    kind: "html",
+    bytes: new TextEncoder().encode("<p>Notes</p>"),
+    revisionCount: 1,
+  });
   single.revisions = single.revisions.slice(0, 1);
   assert.ok(page.body.includes('data-island="restore"'), "an editor can restore an older version from the latest view");
 
@@ -445,6 +460,9 @@ test("the design lists its versions so an older one can be reopened", async () =
   assert.equal(bare.status, 200);
   assert.equal(bare.body.includes("data-versions-open"), false, "a design with one publication offers no history");
   assert.equal(bare.body.includes("You are looking at version"), false, "and carries no notice");
+
+  const canvas = await view(worldOf(), `/artifact/${ARTIFACT}?view=canvas`);
+  assert.equal(canvas.location, `/canvas/${ARTIFACT}?view=canvas`, "a canvas history link now opens in the app");
 });
 
 test("comparing two revisions shows the same artboard in A and B, each labelled", async () => {
@@ -798,7 +816,10 @@ test("the versions panel says one older version in the singular and many in the 
   );
   world.revisions = [...older, ...world.revisions];
   world.artifact = { ...world.artifact, revisionCount: 26 };
-  const one = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
+  const one = await view(
+    { ...world, artifact: { ...world.artifact, kind: "html" } },
+    `/artifact/${ARTIFACT}?view=canvas`,
+  );
   assert.equal(one.status, 200);
   assert.ok(one.body.includes("1 older version is in the history"), "one hidden version is singular");
   assert.equal(one.body.includes("1 older versions"), false);
@@ -815,7 +836,10 @@ test("the versions panel says one older version in the singular and many in the 
     ...world.revisions,
   ];
   world.artifact = { ...world.artifact, revisionCount: 27 };
-  const two = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
+  const two = await view(
+    { ...world, artifact: { ...world.artifact, kind: "html" } },
+    `/artifact/${ARTIFACT}?view=canvas`,
+  );
   assert.ok(two.body.includes("2 older versions are in the history"), "two hidden versions are plural");
 });
 

@@ -8,16 +8,21 @@ import { focusPlanOf } from "../apps/dashboard/src/canvas/canvas-focus.ts";
 import { sceneHandoffOf } from "../apps/dashboard/src/canvas/scene-surface.ts";
 import { deckFrameFallsBack, deckSlideOf, deckStepOf } from "../apps/dashboard/src/deck/deck-slides.ts";
 import { openSurfaceHref, ownArtifactOpenHref } from "../apps/dashboard/src/library-access.ts";
-import { canvasSearch, deckSearch, parseCanvasSearch, parseDeckSearch } from "../apps/dashboard/src/route-search.ts";
+import {
+  canvasSearch,
+  deckSearch,
+  parseCanvasSearch,
+  parseDeckSearch,
+  presentMigrationOf,
+} from "../apps/dashboard/src/route-search.ts";
 import { editorHref } from "../apps/api/src/viewer/revisions.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 const slides = [{ id: "one" }, { id: "two" }, { id: "three" }];
 
-test("canvas search keeps focus beside present and falls back on a bad width", () => {
+test("canvas search keeps focus, play, page and revision, and falls back on a bad width", () => {
   assert.deepEqual(parseCanvasSearch({ present: "board-a", view: "focus", frame: "board-b", width: "390" }), {
-    present: "board-a",
     view: "focus",
     frame: "board-b",
     width: 390,
@@ -37,23 +42,58 @@ test("canvas search keeps focus beside present and falls back on a bad width", (
     frame: "board-b",
     width: 1280,
   });
-  assert.deepEqual(parseCanvasSearch({ view: "play", frame: "board-b", present: "board-a" }), { present: "board-a" });
+  assert.deepEqual(parseCanvasSearch({ view: "play", frame: "board-b", width: "390" }), {
+    view: "play",
+    frame: "board-b",
+    width: 390,
+  });
+  assert.deepEqual(parseCanvasSearch({ view: "play", frame: "board-b", present: "board-a" }), {
+    view: "play",
+    frame: "board-b",
+    width: DEFAULT_ARTBOARD_VIEWPORT,
+  });
+  assert.deepEqual(parseCanvasSearch({ present: "board-a" }), {
+    view: "play",
+    frame: "board-a",
+    width: DEFAULT_ARTBOARD_VIEWPORT,
+  });
+  assert.deepEqual(parseCanvasSearch({ page: "review", frame: "board-b" }), { page: "review", frame: "board-b" });
+  assert.deepEqual(parseCanvasSearch({ revision: "11111111-1111-4111-8111-111111111111" }), {
+    revision: "11111111-1111-4111-8111-111111111111",
+  });
   assert.deepEqual(parseCanvasSearch({ view: "focus" }), {});
   assert.deepEqual(parseCanvasSearch({ view: "focus", frame: "   " }), {});
-  assert.deepEqual(canvasSearch("board-a"), { present: "board-a" });
-  assert.deepEqual(canvasSearch(null), {});
-  assert.deepEqual(canvasSearch({ present: "board-a", view: "focus", frame: "board-b", width: 390 }), {
-    present: "board-a",
+  assert.deepEqual(parseCanvasSearch({ view: "play" }), {});
+  assert.deepEqual(parseCanvasSearch({ frame: "f".repeat(201) }), {});
+  assert.deepEqual(canvasSearch({ view: "play", frame: "board-a" }), {
+    view: "play",
+    frame: "board-a",
+    width: DEFAULT_ARTBOARD_VIEWPORT,
+  });
+  assert.deepEqual(canvasSearch({}), {});
+  assert.deepEqual(canvasSearch({ view: "focus", frame: "board-b", width: 390, page: "review" }), {
     view: "focus",
     frame: "board-b",
     width: 390,
+    page: "review",
   });
   assert.deepEqual(parseCanvasSearch(canvasSearch({ view: "focus", frame: "board-b", width: null })), {
     view: "focus",
     frame: "board-b",
     width: DEFAULT_ARTBOARD_VIEWPORT,
   });
-  assert.deepEqual(canvasSearch({ present: null, view: "focus", frame: "" }), {});
+  assert.deepEqual(canvasSearch({ view: "focus", frame: "" }), {});
+  assert.deepEqual(presentMigrationOf({ present: "board-a" }), {
+    view: "play",
+    frame: "board-a",
+    width: DEFAULT_ARTBOARD_VIEWPORT,
+  });
+  assert.equal(presentMigrationOf({ view: "focus", frame: "board-b" }), null);
+  assert.deepEqual(presentMigrationOf({ present: "board-a", view: "focus", frame: "board-b", width: "390" }), {
+    view: "focus",
+    frame: "board-b",
+    width: 390,
+  });
 });
 
 test("an unknown focus frame plans a return to the canvas, and a known one stays", () => {
@@ -68,6 +108,8 @@ test("an unknown focus frame plans a return to the canvas, and a known one stays
 
 test("deck search and stepping keep a known slide and fall back to the first", () => {
   assert.deepEqual(parseDeckSearch({ frame: " two " }), { frame: "two" });
+  assert.deepEqual(parseDeckSearch({ frame: "two", revision: "rev-1" }), { frame: "two", revision: "rev-1" });
+  assert.deepEqual(parseDeckSearch({ revision: "   " }), {});
   assert.deepEqual(parseDeckSearch({}), {});
   assert.deepEqual(parseDeckSearch({ frame: 3 }), {});
   assert.deepEqual(deckSearch("two"), { frame: "two" });
@@ -110,7 +152,7 @@ test("a deck opens at /deck and is never sent to the canvas editor", () => {
   const id = "5f1d6f4b-1b2e-4d7a-9d3f-6a2b8c0e1f22";
   assert.equal(openSurfaceHref("deck", id), `/deck/${id}`);
   assert.equal(ownArtifactOpenHref("deck", id), `/deck/${id}`);
-  assert.equal(editorHref(id, "deck"), null, "a deck has no editor href");
+  assert.equal(editorHref(id, "deck"), `/deck/${id}`, "a deck opens in the app");
   assert.equal(editorHref(id, "canvas"), `/canvas/${id}`);
   assert.equal(editorHref(id, "markdown"), `/edit/${id}`);
   assert.equal(editorHref(id, "html"), null);
@@ -141,7 +183,7 @@ test("focus stays an overlay on the mounted stage, and the deck reuses the canva
   assert.match(page, /This artifact is not a deck, so it has no deck presentation\./);
   assert.match(page, /\{index \+ 1\} \/ \{total\}/);
   assert.match(page, /requestFullscreen/);
-  assert.match(page, /deckSearch\(next\)/);
+  assert.match(page, /deckSearch\(\{ frame: next, revision: nextRevision \}\)/);
   assert.equal(page.includes("getScene("), false, "a deck never loads the editor draft");
   assert.match(router, /path: "\/deck\/\$artifactId"/);
   assert.match(router, /queryFn: \(\) => getPublishedScene\(params\.artifactId\)/);

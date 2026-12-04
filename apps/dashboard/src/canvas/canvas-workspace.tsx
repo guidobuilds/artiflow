@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -6,10 +6,18 @@ import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 
 import DeleteModal from "../DeleteModal.tsx";
-import { canvasSearch } from "../route-search.ts";
+import { canvasSearch, type CanvasRoute } from "../route-search.ts";
+import { canvasAddressOf } from "./canvas-address.ts";
+import { RevisionChrome } from "../revisions/RevisionChrome.tsx";
 import ShareModal from "../ShareModal.tsx";
 import { invalidateLibrary } from "../query/library.ts";
-import { frameNodesOf, type ArtboardViewportWidth, type Scene, type SceneFrame } from "@artiflow/domain/scene";
+import {
+  frameArtboardModeOf,
+  frameNodesOf,
+  type ArtboardViewportWidth,
+  type Scene,
+  type SceneFrame,
+} from "@artiflow/domain/scene";
 import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
 import { interactionHeldOn, interactionToggle } from "./artboard-interaction.ts";
 import { designSystemSignatureOf } from "./artboard-preview.ts";
@@ -24,7 +32,7 @@ import { TopBar } from "./chrome/TopBar.tsx";
 import { UtilityDock } from "./chrome/UtilityDock.tsx";
 import { ZoomControl } from "./chrome/ZoomControl.tsx";
 import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
-import { focusPlanOf, type CanvasFocusRoute } from "./canvas-focus.ts";
+import { focusPlanOf } from "./canvas-focus.ts";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
 import { FocusMode } from "./stage/FocusMode.tsx";
 import { PresentMode } from "./stage/PresentMode.tsx";
@@ -71,8 +79,7 @@ export type CanvasWorkspaceEditing = {
 };
 
 export type CanvasWorkspaceProps = {
-  readonly present?: string | null;
-  readonly focus?: CanvasFocusRoute | null;
+  readonly route?: CanvasRoute;
   readonly publishedArtboards?: boolean;
   readonly controls: CanvasControls;
   readonly documentTitle: string;
@@ -99,9 +106,33 @@ export type CanvasWorkspaceProps = {
   readonly editing?: CanvasWorkspaceEditing;
 };
 
+const CANVAS_ROUTE: CanvasRoute = {
+  view: "canvas",
+  frame: null,
+  page: null,
+  width: DEFAULT_ARTBOARD_VIEWPORT,
+  revision: null,
+};
+
+function currentRevisionHref(artifactId: string, route: CanvasRoute): string {
+  const search = canvasSearch({
+    view: route.view === "canvas" ? null : route.view,
+    frame: route.frame,
+    page: route.page,
+    width: route.width,
+    revision: null,
+  });
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(search)) {
+    if (value !== undefined) query.set(key, String(value));
+  }
+  const path = `/canvas/${encodeURIComponent(artifactId)}`;
+  const suffix = query.toString();
+  return suffix === "" ? path : `${path}?${suffix}`;
+}
+
 export function CanvasWorkspace({
-  present = null,
-  focus = null,
+  route = CANVAS_ROUTE,
   publishedArtboards = false,
   controls,
   documentTitle,
@@ -129,7 +160,9 @@ export function CanvasWorkspace({
 }: CanvasWorkspaceProps) {
   const {
     activePage,
+    setActivePage,
     activeFrame,
+    setActiveFrame,
     selected,
     setSelected,
     artboardSelected,
@@ -204,8 +237,9 @@ export function CanvasWorkspace({
     (scene.nodes ?? []).filter((entry) => (entry.page ?? pageHome) === id).length;
   const viewerHref = `/artifact/${encodeURIComponent(artifactId)}`;
   const navigate = useNavigate();
-  const presentId = present === null || present === "" ? null : present;
-  const presentFrame = presentFrameOf(scene.frames, presentId);
+  const playId = route.view === "play" ? route.frame : null;
+  const presentFrame = presentFrameOf(scene.frames, playId);
+  const playable = presentFrame !== null && frameArtboardModeOf(presentFrame) !== null;
   const homePageId = pages[0]?.id ?? null;
   const presentPageId = presentFrame === null ? null : (presentFrame.page ?? homePageId);
   const presentFrames = useMemo(
@@ -213,25 +247,44 @@ export function CanvasWorkspace({
     [scene.frames, presentPageId, homePageId],
   );
   const presentIndex = presentFrame === null ? -1 : presentFrames.findIndex((entry) => entry.id === presentFrame.id);
+  const keptSearch = useCallback(
+    (patch: {
+      view?: "canvas" | "focus" | "play" | null;
+      frame?: string | null;
+      page?: string | null;
+      width?: ArtboardViewportWidth | null;
+      revision?: string | null;
+    }) =>
+      canvasSearch({
+        view: route.view,
+        frame: route.frame,
+        page: route.page,
+        width: route.width,
+        revision: route.revision,
+        ...patch,
+      }),
+    [route.frame, route.page, route.revision, route.view, route.width],
+  );
   const openPresent = useCallback(
     (frameId: string) => {
       void navigate({
         to: "/canvas/$artifactId",
         params: { artifactId },
-        search: canvasSearch(frameId),
+        search: keptSearch({ view: "play", frame: frameId, width: route.width }),
         resetScroll: false,
       });
     },
-    [artifactId, navigate],
+    [artifactId, keptSearch, navigate, route.width],
   );
   const closePresent = useCallback(() => {
     void navigate({
       to: "/canvas/$artifactId",
       params: { artifactId },
-      search: canvasSearch(null),
+      search: keptSearch({ view: "canvas", frame: route.frame }),
       resetScroll: false,
     });
-  }, [artifactId, navigate]);
+  }, [artifactId, keptSearch, navigate, route.frame]);
+  const focus = route.view === "focus" && route.frame !== null ? { frame: route.frame, width: route.width } : null;
   const focusPlan = focusPlanOf(scene.frames, focus);
   const focusFrame =
     focusPlan.kind === "focus" ? (scene.frames.find((entry) => entry.id === focusPlan.frameId) ?? null) : null;
@@ -240,53 +293,73 @@ export function CanvasWorkspace({
       void navigate({
         to: "/canvas/$artifactId",
         params: { artifactId },
-        search: canvasSearch({
-          present: presentId,
-          view: "focus",
-          frame: frameId,
-          width: DEFAULT_ARTBOARD_VIEWPORT,
-        }),
+        search: keptSearch({ view: "focus", frame: frameId, width: DEFAULT_ARTBOARD_VIEWPORT }),
         resetScroll: false,
       });
     },
-    [artifactId, navigate, presentId],
+    [artifactId, keptSearch, navigate],
   );
   const closeFocus = useCallback(() => {
     void navigate({
       to: "/canvas/$artifactId",
       params: { artifactId },
-      search: canvasSearch(presentId),
+      search: keptSearch({ view: "canvas", frame: route.frame }),
       resetScroll: false,
     });
-  }, [artifactId, navigate, presentId]);
+  }, [artifactId, keptSearch, navigate, route.frame]);
   const setFocusWidth = useCallback(
     (width: ArtboardViewportWidth) => {
       if (focusPlan.kind !== "focus") return;
       void navigate({
         to: "/canvas/$artifactId",
         params: { artifactId },
-        search: canvasSearch({
-          present: presentId,
-          view: "focus",
-          frame: focusPlan.frameId,
-          width,
-        }),
+        search: keptSearch({ view: "focus", frame: focusPlan.frameId, width }),
         replace: true,
         resetScroll: false,
       });
     },
-    [artifactId, focusPlan, navigate, presentId],
+    [artifactId, focusPlan, keptSearch, navigate],
   );
   const stepPresent = useCallback(
     (delta: 1 | -1) => {
-      const next = presentStepOf(presentFrames, presentId, delta);
+      const next = presentStepOf(presentFrames, playId, delta);
       if (next !== null) openPresent(next);
     },
-    [openPresent, presentFrames, presentId],
+    [openPresent, playId, presentFrames],
   );
+  const openRevision = useCallback(
+    (revisionId: string | null) => {
+      void navigate({
+        to: "/canvas/$artifactId",
+        params: { artifactId },
+        search: keptSearch({ revision: revisionId }),
+        resetScroll: false,
+      });
+    },
+    [artifactId, keptSearch, navigate],
+  );
+  const address = canvasAddressOf(scene, { frame: route.view === "canvas" ? route.frame : null, page: route.page });
+  const centeredFor = useRef<string | null>(null);
   useEffect(() => {
-    if (presentId !== null && presentFrame === null) closePresent();
-  }, [presentId, presentFrame, closePresent]);
+    if (address.pageId !== null) setActivePage(address.pageId);
+    if (address.frameId !== null) {
+      setActiveFrame(address.frameId);
+      setArtboardSelected(address.frameId);
+    }
+  }, [address.frameId, address.pageId, setActiveFrame, setActivePage, setArtboardSelected]);
+  useEffect(() => {
+    if (route.view !== "canvas" || address.frameId === null) {
+      centeredFor.current = null;
+      return;
+    }
+    if (centeredFor.current === address.frameId) return;
+    if (viewportBox.w === 0 || frame?.id !== address.frameId) return;
+    viewport.centerOn(address.frameId);
+    centeredFor.current = address.frameId;
+  }, [address.frameId, frame?.id, route.view, viewport, viewportBox.w, viewportBox.h]);
+  useEffect(() => {
+    if (playId !== null && !playable) closePresent();
+  }, [playId, playable, closePresent]);
   useEffect(() => {
     if (focus !== null && focusPlan.kind === "canvas") closeFocus();
   }, [focus, focusPlan.kind, closeFocus]);
@@ -354,6 +427,12 @@ export function CanvasWorkspace({
         retry={editing?.retry}
         interior={editing?.interior}
         remote={editing?.remote ?? null}
+      />
+      <RevisionChrome
+        artifactId={artifactId}
+        pinnedId={route.revision}
+        currentHref={currentRevisionHref(artifactId, route)}
+        onOpen={openRevision}
       />
       <div className="canvas-workspace">
         <div className="canvas-stage-wrap" ref={stage}>
@@ -519,6 +598,7 @@ export function CanvasWorkspace({
           onStep={stepPresent}
           onExit={closePresent}
           published={publishedArtboards}
+          width={route.width}
         />
       )}
       {panel === "delete" ? (

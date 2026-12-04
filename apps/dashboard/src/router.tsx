@@ -6,11 +6,10 @@ import {
   createRouter,
   redirect,
   useLocation,
+  useNavigate,
   type ErrorComponentProps,
   type SearchSchemaInput,
 } from "@tanstack/react-router";
-
-import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
 
 import { Button } from "@/components/ui/button.tsx";
 import AccountPage from "./AccountPage.tsx";
@@ -20,7 +19,6 @@ import AdminPasswordPolicyPage from "./AdminPasswordPolicyPage.tsx";
 import AdminSsoPage from "./AdminSsoPage.tsx";
 import AdminUsersPage from "./AdminUsersPage.tsx";
 import CanvasEditorPage from "./canvas/CanvasEditorPage.tsx";
-import type { CanvasFocusRoute } from "./canvas/canvas-focus.ts";
 import DeckPage from "./deck/DeckPage.tsx";
 import ConsentPage from "./ConsentPage.tsx";
 import { getDocument } from "./editor-api.ts";
@@ -34,11 +32,14 @@ import { queryClient } from "./query/client.ts";
 import { queryKeys } from "./query/keys.ts";
 import { signedOutRedirect } from "./route-guards.ts";
 import {
+  canvasRouteOf,
+  canvasSearch,
   parseAdminUsersSearch,
   parseCanvasSearch,
   parseDeckSearch,
   parseEditorSearch,
   parseLibrarySearch,
+  presentMigrationOf,
   type AdminUsersSearchParams,
   type CanvasSearchParams,
   type DeckSearchParams,
@@ -138,25 +139,29 @@ function EditorRoute() {
   return <EditorPage artifactId={artifactId} />;
 }
 
-function focusOf(search: {
-  view?: "focus";
-  frame?: string;
-  width?: CanvasFocusRoute["width"];
-}): CanvasFocusRoute | null {
-  if (search.view !== "focus" || search.frame === undefined) return null;
-  return { frame: search.frame, width: search.width ?? DEFAULT_ARTBOARD_VIEWPORT };
-}
-
 function CanvasRoute() {
   const { artifactId } = canvasRoute.useParams();
   const search = canvasRoute.useSearch();
-  return <CanvasEditorPage artifactId={artifactId} present={search.present ?? null} focus={focusOf(search)} />;
+  const navigate = useNavigate();
+  const { searchStr } = useLocation();
+  useEffect(() => {
+    const migrated = presentMigrationOf(Object.fromEntries(new URLSearchParams(searchStr)));
+    if (migrated === null) return;
+    void navigate({
+      to: "/canvas/$artifactId",
+      params: { artifactId },
+      search: canvasSearch(migrated),
+      replace: true,
+      resetScroll: false,
+    });
+  }, [artifactId, navigate, searchStr]);
+  return <CanvasEditorPage artifactId={artifactId} route={canvasRouteOf(search)} />;
 }
 
 function DeckRoute() {
   const { artifactId } = deckRoute.useParams();
-  const { frame } = deckRoute.useSearch();
-  return <DeckPage artifactId={artifactId} frame={frame ?? null} />;
+  const search = deckRoute.useSearch();
+  return <DeckPage artifactId={artifactId} frame={search.frame ?? null} revision={search.revision ?? null} />;
 }
 
 async function prefetchDocument({
