@@ -250,6 +250,10 @@ export function CanvasWorkspace({
     selectedNode,
     gestures,
     controls,
+    update,
+    session,
+    trackTextEdit,
+    endTextEdit,
   });
   const zoomLevel = Math.round(scale * 100);
   const zoomSelectionBox = useMemo(() => {
