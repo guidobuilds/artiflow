@@ -10,6 +10,7 @@ import {
   editsDocumentInApp,
   editsSceneInApp,
   presentsSlides,
+  rendersSandboxedHtml,
   rendersScene,
   type ArtifactKind,
 } from "@artiflow/domain/kinds";
@@ -115,6 +116,7 @@ const appSurfaceOf = (seat: Seat, kind: ArtifactKind): string | null => {
   const id = encodeURIComponent(ARTIFACT_ID);
   if (editsSceneInApp(kind)) return `/canvas/${id}?view=canvas`;
   if (presentsSlides(kind)) return `/deck/${id}?view=canvas`;
+  if (rendersSandboxedHtml(kind)) return `/view/${id}`;
   return null;
 };
 const showsComments = (seat: Seat): boolean => seat === "public-on";

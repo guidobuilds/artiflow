@@ -264,7 +264,7 @@ test(
   "the viewer delivers bytes only inside an escaped opaque-origin srcdoc wrapper",
   { skip: SKIP, timeout: 60_000 },
   async () => {
-    const reply = await read(`/artifact/${hostile.id}`, {}, a);
+    const reply = await read(`/artifact/${hostile.id}?embed=1`, {}, a);
     assert.deepEqual(
       [
         reply.status,

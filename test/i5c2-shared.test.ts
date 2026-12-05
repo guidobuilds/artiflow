@@ -267,8 +267,8 @@ test(
   "(g) the recipient opens the shared viewer byte-identically; a stranger gets the identical 404",
   { skip: SKIP, timeout: 60_000 },
   async () => {
-    const own = await read(`/artifact/${shared.id}`, {}, a);
-    const recipient = await read(`/artifact/${shared.id}`, {}, b);
+    const own = await read(`/artifact/${shared.id}?embed=1`, {}, a);
+    const recipient = await read(`/artifact/${shared.id}?embed=1`, {}, b);
     const island = /<script type="application\/json" id="viewer-comments-data">([^<]*)<\/script>/;
     const menuTrigger =
       /<span data-island="actions"><button type="button" data-control="menu"[^>]*>Actions<\/button><\/span>/;
@@ -281,12 +281,8 @@ test(
       [200, 200, true],
       "the granted recipient receives the owner's exact wrapper page, minus the per-view comment data",
     );
-    const viewerConfig = (html: string) => JSON.parse(html.match(island)?.[1] ?? "{}") as { canComment?: boolean };
-    assert.deepEqual(
-      [viewerConfig(own.text).canComment, viewerConfig(recipient.text).canComment],
-      [true, false],
-      "a granted reader receives the same page but may not comment",
-    );
+    assert.equal(own.text.includes("viewer-comments-data"), false, "embed keeps the server viewer without its margin");
+    assert.equal(recipient.text.includes("viewer-comments-data"), false);
     assert.deepEqual(
       [
         recipient.headers.get("content-type"),

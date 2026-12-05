@@ -30,6 +30,7 @@ import {
   maxBytes,
   requireCurrent,
   requireEditor,
+  serveReadable as serveArtifactRead,
   type DocGate,
   type DocRow,
   type EditingOptions,
@@ -337,24 +338,8 @@ export function createSceneApp(options: SceneOptions) {
     });
   };
 
-  const serveReadable = (c: Context, respond: (userId: string) => Promise<Response>): Promise<Response> => {
-    if (c.req.raw.headers.has("authorization")) {
-      const verifier = options.bearerVerifier;
-      if (verifier === undefined) return Promise.resolve(c.json({ error: "unauthorized" }, 401));
-      return verifier(c.req.raw, (_request, claims) => {
-        if (!claims.userId) {
-          c.header("www-authenticate", 'Bearer error="invalid_token"');
-          return c.json({ error: "unauthorized" }, 401);
-        }
-        if (!claims.scopes.includes("artifacts:read")) {
-          c.header("www-authenticate", 'Bearer error="insufficient_scope", scope="artifacts:read"');
-          return c.json({ error: "insufficient_scope" }, 401);
-        }
-        return respond(claims.userId);
-      });
-    }
-    return sessionUserId(c).then((userId) => (userId ? respond(userId) : c.json({ error: "unauthorized" }, 401)));
-  };
+  const serveReadable = (c: Context, respond: (userId: string) => Promise<Response>): Promise<Response> =>
+    serveArtifactRead(c, sessionUserId, options.bearerVerifier, respond);
 
   const artboardPickResponse = async (
     c: Context,

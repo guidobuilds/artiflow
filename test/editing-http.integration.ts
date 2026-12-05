@@ -202,8 +202,11 @@ test(
     }
     assert.equal((await read(`/api/artifacts/${doc.id}/document`, {}, stranger)).status, 404);
     assert.equal((await read(`/api/artifacts/${doc.id}/document`)).status, 401);
-    const wrongKind = await read(`/api/artifacts/${htmlArtifact.id}/document`, {}, owner);
-    assert.deepEqual([wrongKind.status, wrongKind.json?.error], [409, "wrong_kind"]);
+    const htmlDocument = await read(`/api/artifacts/${htmlArtifact.id}/document`, {}, owner);
+    assert.equal(htmlDocument.status, 200, htmlDocument.text);
+    assert.equal(typeof htmlDocument.json?.html, "string");
+    assert.equal(htmlDocument.json?.revisionId, htmlArtifact.revisionId);
+    assert.equal(htmlDocument.json?.canComment, true);
   },
 );
 

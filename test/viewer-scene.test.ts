@@ -21,16 +21,13 @@ import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 import { viewerActionsAssets, viewerCommentsAssets } from "../apps/api/src/viewer/assets.ts";
-import { bridgeNonce, bridgePins, viewerCommentsConfig } from "../apps/api/src/viewer/comments-data.ts";
-import { htmlBridgeScript } from "../apps/api/src/viewer/html-bridge-script.ts";
+import { viewerCommentsConfig } from "../apps/api/src/viewer/comments-data.ts";
 import {
   DOCUMENT_CSP,
-  escapeAttribute,
   NOT_FOUND_PAGE,
   SANDBOX,
   sceneHeaders,
   VIEWER_CSP,
-  wrapperPage,
 } from "../apps/api/src/viewer/html.ts";
 import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/markdown.ts";
 import { renderSceneDocument } from "../apps/api/src/viewer/scene.ts";
@@ -214,7 +211,7 @@ const ownerView = async (input: {
     input.query ??
     (input.bearer === true
       ? ""
-      : editsSceneInApp(input.kind) || presentsSlides(input.kind)
+      : editsSceneInApp(input.kind) || presentsSlides(input.kind) || input.kind === "html"
         ? "?embed=1"
         : editsDocumentInApp(input.kind)
           ? "?view=canvas"
@@ -428,9 +425,33 @@ test("a plain link to a design or a document is sent to the surface that edits i
   assert.equal(design.queries, 1, "the redirect reads the artifact once and serves no page");
 });
 
-test("an html page stays, and a signed-in canvas or deck forwards its viewer parameters", async () => {
+test("an html page opens in the app, and a signed-in canvas or deck forwards its viewer parameters", async () => {
   const html = await ownerView({ bytes: new TextEncoder().encode(HTML_SOURCE), kind: "html", query: "" });
-  assert.deepEqual([html.status, html.location], [200, null], "a page is still served");
+  assert.deepEqual([html.status, html.location], [302, `/view/${ARTIFACT_ID}`], "a page opens in the app");
+  const htmlForwarded = [
+    ["?view=focus", "view=focus"],
+    ["?revision=11111111-1111-4111-8111-111111111111", "revision=11111111-1111-4111-8111-111111111111"],
+    [
+      "?view=focus&revision=11111111-1111-4111-8111-111111111111&frame=home",
+      "revision=11111111-1111-4111-8111-111111111111&view=focus",
+    ],
+  ] as const;
+  for (const [query, suffix] of htmlForwarded) {
+    const pinned = await ownerView({ bytes: new TextEncoder().encode(HTML_SOURCE), kind: "html", query });
+    assert.deepEqual(
+      [pinned.status, pinned.location],
+      [302, `/view/${ARTIFACT_ID}?${suffix}`],
+      `${query} forwards revision and view only`,
+    );
+  }
+  const htmlEmbedded = await ownerView({
+    bytes: new TextEncoder().encode(HTML_SOURCE),
+    kind: "html",
+    query: "?embed=1",
+  });
+  assert.deepEqual([htmlEmbedded.status, htmlEmbedded.location], [200, null], "embed keeps the old viewer");
+  const htmlBearer = await ownerView({ bytes: new TextEncoder().encode(HTML_SOURCE), kind: "html", bearer: true });
+  assert.deepEqual([htmlBearer.status, htmlBearer.location], [200, null], "a bearer request keeps the old viewer");
   const deck = await ownerView({ bytes: SCENE_BYTES, kind: "deck", query: "" });
   assert.deepEqual(
     [deck.status, deck.location],
@@ -679,57 +700,19 @@ test("a canvas whose stored bytes are not a scene is refused instead of rendered
   assert.deepEqual([shared.status, shared.body], [404, NOT_FOUND_PAGE]);
 });
 
-test("PRESERVE: an html artifact keeps its exact page bytes", async () => {
+test("PRESERVE: an embedded html artifact keeps its stored bytes in the sandboxed frame", async () => {
   const bytes = new TextEncoder().encode(HTML_SOURCE);
-  const revision = revisionOf(bytes);
-  const reply = await ownerView({ bytes, kind: "html", commentResults: [[{ access: "owner" }], []] });
+  const reply = await ownerView({
+    bytes,
+    kind: "html",
+    query: "?embed=1",
+    commentResults: [[{ access: "owner" }], []],
+  });
   assert.equal(reply.status, 200);
   assert.equal(reply.csp, VIEWER_CSP);
   assert.equal(reply.body.includes('id="scene-stage"'), false, "no canvas chrome on an html page");
   assert.equal(srcdocOf(reply.body).startsWith(HTML_SOURCE), true, "the stored bytes still reach the frame");
-  const config = viewerCommentsConfig({
-    artifactId: ARTIFACT_ID,
-    mode: "element",
-    bridgeNonce: bridgeNonce(ARTIFACT_ID, revision.sha256),
-    source: "",
-    rows: [],
-    viewerId: VIEWER_ID,
-    canComment: true,
-    canDeleteOwn: true,
-    deleteAny: false,
-    endpoints: {
-      comments: `/api/artifacts/${ARTIFACT_ID}/comments`,
-      resolve: `/api/artifacts/${ARTIFACT_ID}/comments`,
-      deleteComment: `/api/artifacts/${ARTIFACT_ID}/comments`,
-      list: `/artifact/${ARTIFACT_ID}/comments`,
-    },
-  });
-  const nonce = bridgeNonce(ARTIFACT_ID, revision.sha256);
-  assert.equal(
-    reply.body,
-    wrapperPage(
-      escapeAttribute(HTML_SOURCE),
-      "/",
-      { title: TITLE, version: revision.revisionNumber },
-      "full",
-      {
-        plan: { kind: "reload", metaUrl: `/api/artifacts/${ARTIFACT_ID}` },
-        revisionNumber: revision.revisionNumber,
-        sha256: revision.sha256,
-      },
-      {
-        nonce,
-        bridge: htmlBridgeScript({ nonce, pins: bridgePins(config.threads) }),
-        config,
-        assets: viewerCommentsAssets(),
-      },
-      {
-        config: { id: ARTIFACT_ID, title: TITLE, kind: "html" },
-        assets: viewerActionsAssets(),
-      },
-    ),
-    "the html path is byte-identical to the composition of its own comment and management slots",
-  );
+  assert.equal(srcdocOf(reply.body).includes("data-artiflow-bridge"), false, "embed ships no comment bridge");
 });
 
 test("PRESERVE: a markdown artifact keeps its exact page bytes", async () => {

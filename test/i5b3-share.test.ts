@@ -316,52 +316,22 @@ test(
   },
 );
 test(
-  "the public and owner viewers differ only in the owner cells and their poll target, so the wrapper has one source",
+  "a signed-in page opens in the app, and a public link keeps the server viewer",
   { skip: SKIP, timeout: 60_000 },
   async () => {
     const withComments = await createLink(a, artA.id);
     await enableComments(a, artA.id, withComments.id);
     const shared = await read(`/share/${withComments.token}`);
-    const owner = await read(`/artifact/${artA.id}`, {}, a);
-    assert.deepEqual(
-      [owner.status, owner.headers.get("cache-control"), owner.headers.get("x-content-type-options")],
-      [200, "no-store", "nosniff"],
-    );
-    const back = /<a class="vbar-cell vbar-back"[^>]*>.*?<\/a>\n/;
-    assert.deepEqual(
-      [owner.text.match(back)?.length ?? 0, shared.text.includes('class="vbar-cell vbar-back"')],
-      [1, false],
-      "exactly one back cell on the owner page and none on the public one",
-    );
-    const name = /<div class="vbar-cell vbar-title">.*?<\/div>\n/;
-    const refreshLine = /const refresh = \{.*\};\n/;
-    assert.match(owner.text, /const refresh = \{metaUrl:"\/api\/artifacts\//);
+    const sent = await read(`/artifact/${artA.id}`, { redirect: "manual" }, a);
+    const embedded = await read(`/artifact/${artA.id}?embed=1`, {}, a);
+    assert.equal(sent.status, 302);
+    assert.equal(sent.headers.get("location"), `/view/${artA.id}`);
+    assert.equal(embedded.status, 200);
+    assert.equal(shared.status, 200);
+    assert.equal(shared.text.includes('class="vbar-cell vbar-back"'), false, "the public page carries no back link");
     assert.match(shared.text, /const refresh = \{metaUrl:"\/share\//);
-    const island = /<script type="application\/json" id="viewer-comments-data">[^<]*<\/script>/;
-    const bridgeData = /const PINS = .*;|const NONCE = .*;/g;
-    const managementSlot =
-      /<span data-island="actions"><button type="button" data-control="menu"[^>]*>Actions<\/button><\/span>/;
-    const managementDataLine = /\n<script type="application\/json" id="viewer-management-data">[^<]*<\/script>/;
-    const managementScriptLine = /\n<script type="module" src="[^"]*viewer-actions[^"]*"><\/script>/;
-    const normalize = (html: string) =>
-      html
-        .replace(back, "")
-        .replace(name, "")
-        .replace(refreshLine, "const refresh = CONFIG;\n")
-        .replace(island, "DATA")
-        .replace(managementSlot, "")
-        .replace(managementDataLine, "")
-        .replace(managementScriptLine, "")
-        .replace(bridgeData, "BRIDGE_DATA");
-    assert.equal(
-      normalize(owner.text),
-      normalize(shared.text),
-      "identical body bytes once the owner cells and the per-view data are stripped",
-    );
-    assert.deepEqual(
-      [shared.headers.get("content-security-policy"), shared.headers.get("cache-control")],
-      [owner.headers.get("content-security-policy"), owner.headers.get("cache-control")],
-    );
+    assert.equal(shared.headers.get("cache-control"), "no-store");
+    assert.equal(embedded.headers.get("cache-control"), "no-store");
   },
 );
 

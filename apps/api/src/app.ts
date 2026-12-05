@@ -128,7 +128,13 @@ export function createApiApp({ config, database, storage, auth: suppliedAuth, bu
   app.route("/", createSharingApp({ database: databaseView, auth, publicOrigin: config.publicOrigin }));
   app.route(
     "/",
-    createEditingApp({ database: databaseView, auth, storage: storageView, publicOrigin: config.publicOrigin }),
+    createEditingApp({
+      database: databaseView,
+      auth,
+      storage: storageView,
+      publicOrigin: config.publicOrigin,
+      bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
+    }),
   );
   app.route(
     "/",
