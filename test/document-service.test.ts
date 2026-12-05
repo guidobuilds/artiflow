@@ -1297,6 +1297,138 @@ test("applyOperationsAndFreeze publishes on the operation that crosses the thres
   assert.equal(seeded.artifacts.get("a1")?.currentRevisionId, revision.id);
 });
 
+const publishableStore = () => {
+  const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
+  const storage = fakeStorage();
+  seeded.seedSnapshot(storage, PUBLISHED);
+  return { seeded, storage };
+};
+
+const applyOnce = (
+  seeded: ReturnType<typeof fakeStore>,
+  storage: Storage,
+  extra: { authorKind: "agent" | "person"; publishNow?: boolean },
+) =>
+  applyOperationsAndFreeze({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: extra.authorKind,
+    authorId: extra.authorKind === "agent" ? "agent-1" : "u1",
+    baseSeq: 1,
+    idempotencyKey: "save-1",
+    ops: [{ op: "append_blocks", text: "live at once" }],
+    now: NOW,
+    ...(extra.publishNow === undefined ? {} : { publishNow: extra.publishNow }),
+  });
+
+test("a batch that publishes at once freezes its own snapshot and moves both pointers", async () => {
+  const { seeded, storage } = publishableStore();
+  const applied = await applyOnce(seeded, storage, { authorKind: "agent", publishNow: true });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  if (!applied.ok) return;
+  const revision = seeded.revisions[1] as FakeRevision;
+  assert.deepEqual(
+    [applied.value.seq, applied.value.publishedSeq, applied.value.publish, applied.value.published],
+    [2, 2, "published", true],
+    "the batch is stored and published in one answer",
+  );
+  assert.equal(applied.value.revisionId, revision.id, "the answer names the revision it froze");
+  assert.equal(applied.value.publishFailure, null);
+  assert.deepEqual([revision.seqFrom, revision.seqTo], [2, 2], "the revision covers exactly this batch");
+  assert.equal(seeded.revisions.length, 2, "one snapshot for the batch above the seeded one");
+  assert.equal(storage.objects.size, 2, "and its object");
+  assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 2);
+  assert.equal(seeded.artifacts.get("a1")?.currentRevisionId, revision.id);
+});
+
+test("a batch without publishNow leaves the snapshot to the schedule", async () => {
+  const { seeded, storage } = publishableStore();
+  const applied = await applyOnce(seeded, storage, { authorKind: "person" });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  if (!applied.ok) return;
+  assert.deepEqual(
+    [applied.value.seq, applied.value.publishedSeq, applied.value.publish, applied.value.published],
+    [2, 1, "pending", false],
+    "a person's save still waits for the threshold or the window",
+  );
+  assert.equal(applied.value.revisionId, null);
+  assert.equal(seeded.revisions.length, 1, "no snapshot below the schedule");
+  assert.equal(storage.objects.size, 1);
+  assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 1, "the published pointer stays behind the draft");
+});
+
+test("a replayed batch answers the revision it already published and writes nothing", async () => {
+  const { seeded, storage } = publishableStore();
+  const first = await applyOnce(seeded, storage, { authorKind: "agent", publishNow: true });
+  assert.equal(first.ok, true, first.ok ? "" : first.reason);
+  if (!first.ok) return;
+  const again = await applyOnce(seeded, storage, { authorKind: "agent", publishNow: true });
+  assert.equal(again.ok, true, again.ok ? "" : again.reason);
+  if (!again.ok) return;
+  assert.deepEqual(
+    [again.value.applied, again.value.replayed, again.value.seq, again.value.publishedSeq],
+    [1, true, 2, 2],
+    "the replay reports the batch it stored once, applied again nowhere",
+  );
+  assert.equal(again.value.publish, "published", "nothing is pending, so the stored batch is live");
+  assert.equal(again.value.revisionId, first.value.revisionId, "and it names the revision that batch froze");
+  assert.equal(again.value.published, false, "a replay freezes nothing itself");
+  assert.equal(again.value.publishFailure, null);
+  assert.equal(seeded.revisions.length, 2, "the replay writes no snapshot");
+  assert.equal(seeded.operations.length, 1, "and no operation row");
+});
+
+test("a replay never publishes a person's edits that were still waiting", async () => {
+  const { seeded, storage } = publishableStore();
+  const first = await applyOnce(seeded, storage, { authorKind: "agent", publishNow: true });
+  assert.equal(first.ok, true, first.ok ? "" : first.reason);
+  if (!first.ok) return;
+  const person = await applyOperationsAndFreeze({
+    store: seeded.store,
+    storage,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 2,
+    idempotencyKey: "person-1",
+    ops: [{ op: "append_blocks", text: "the person's own line" }],
+    now: NOW,
+  });
+  assert.equal(person.ok, true, person.ok ? "" : person.reason);
+  if (!person.ok) return;
+  assert.equal(person.value.publish, "pending", "a person's line still waits for the schedule");
+  const again = await applyOnce(seeded, storage, { authorKind: "agent", publishNow: true });
+  assert.equal(again.ok, true, again.ok ? "" : again.reason);
+  if (!again.ok) return;
+  assert.deepEqual(
+    [again.value.replayed, again.value.publish, again.value.publishedSeq, again.value.published],
+    [true, "published", 2, false],
+    "the replay answers the live revision and freezes nothing",
+  );
+  assert.equal(again.value.revisionId, first.value.revisionId, "and names the revision that batch froze");
+  assert.equal(seeded.revisions.length, 2, "the person's line stays unpublished");
+  assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 2, "and the published pointer stays where it was");
+});
+
+test("a batch that cannot write its snapshot at once keeps the draft and reports the failure", async () => {
+  const { seeded, storage } = publishableStore();
+  const puts = withFailingPuts(storage);
+  const applied = await applyOnce(seeded, storage, { authorKind: "agent", publishNow: true });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+  if (!applied.ok) return;
+  assert.deepEqual(
+    [applied.value.seq, applied.value.publishedSeq, applied.value.publish, applied.value.published],
+    [2, 1, "failed", false],
+    "the batch is stored and the publish alone fails",
+  );
+  assert.equal(applied.value.publishFailure, "storage_request_failed");
+  assert.equal(applied.value.revisionId, null);
+  assert.equal(draftOf(seeded).seq, 2, "the person's change is not lost");
+  assert.equal(seeded.revisions.length, 1, "no revision describes a snapshot that was not written");
+  puts.heal();
+});
+
 const canvasSceneOf = (store: ReturnType<typeof fakeStore>, artifactId = "c1"): Scene => {
   const state = draftOf(store, artifactId).state as { scene: Scene };
   return state.scene;

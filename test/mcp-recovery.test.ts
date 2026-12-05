@@ -134,7 +134,12 @@ test("a refusal stays a text payload and only carries recovery when one exists",
   assert.equal(plain.isError, true);
   assert.equal("structuredContent" in plain, false, "a refusal is never validated against an output schema");
   const payload = jsonPayloadOf(plain);
-  assert.deepEqual(payload, { error: "invalid_operation", message: "an_invalid_batch", opIndex: 2 });
+  assert.deepEqual(payload, {
+    error: "invalid_operation",
+    message: "an_invalid_batch",
+    opIndex: 2,
+    guide: "refusal.invalid_operation",
+  });
   const recovering = refusal(
     "concurrent_edit",
     "a_stale_sequence",

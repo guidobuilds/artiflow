@@ -36,16 +36,21 @@ are rejected.
 
 ## What you get
 
-- **Tools** — `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`,
+- **Tools** — `artiflow_howto`, `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`,
   `artiflow_write`, `artiflow_write_file`, `artiflow_list_comments`,
   `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`,
   `artiflow_unresolve_comment`, `artiflow_resolve_link`,
   `artiflow_scene_outline`, `artiflow_scene_read`, `artiflow_scene_system`,
   `artiflow_scene_apply` and `artiflow_viewer_url`. They call the instance's
   `/api/v1` API with an OAuth token; comment tools ask for a `comments:write`
-  consent when needed.
-- **Skills** — `creating-artifacts`, `using-artiflow` and
+  consent when needed. `artiflow_howto` serves the same rule topics as the MCP
+  server's `howto` tool, written for these tool names, with every tool this
+  plugin does not serve listed as unavailable at the end of the topic body.
+- **Skills** — `creating-artifacts`, `designing-artifacts`, `using-artiflow` and
   `opencode-large-artifacts`, bundled and scoped to these tools. No manual install.
+  `creating-artifacts`, `designing-artifacts` and `using-artiflow` are generated
+  from the canonical `skills/` directory by `bun run skills:build`; edit the
+  canonical skill, never the copy under `plugins/opencode/skills/`.
 - **`/artiflow` panel** — in OpenCode Desktop: artifact library and viewer with
   OAuth sign-in.
 

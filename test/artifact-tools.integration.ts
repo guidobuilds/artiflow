@@ -1085,3 +1085,83 @@ toolTest("the official SDK client creates, commits and reads back over the MCP t
     await client.close();
   }
 });
+
+const revisionCountOf = async (artifactId: string): Promise<number> => {
+  const rows = await pool.query<{ count: string }>(
+    `select count(*)::text as count from "artifactRevisions" where "artifactId" = $1`,
+    [artifactId],
+  );
+  return Number(rows.rows[0]?.count ?? "-1");
+};
+
+const GUI_1077_SCENE = {
+  formatVersion: 2,
+  pages: [{ id: "page-1", name: "Page 1" }],
+  frames: [
+    {
+      id: "f1",
+      page: "page-1",
+      name: "Home",
+      x: 0,
+      y: 0,
+      w: 390,
+      h: 640,
+      mode: "fixed",
+      html: "<!doctype html><html><body><h1>Home</h1></body></html>",
+    },
+  ],
+};
+
+toolTest("a scene_apply batch publishes at once and the served revision holds its change", async () => {
+  const created = expectOk(
+    await callTool(writeToken, "artifact_write", {
+      kind: "canvas",
+      title: "GUI-1077 canvas",
+      text: JSON.stringify(GUI_1077_SCENE),
+    }),
+  );
+  await recordRevisionKey(created.revisionId);
+  const artifactId = String(created.artifactId);
+  const opened = expectOk(await callTool(readToken, "artifact_get", { artifactId }));
+  assert.equal(opened.revisionId, String(created.revisionId), "the canvas opens on the revision it was written as");
+  const batch = {
+    artifactId,
+    baseSeq: 0,
+    idempotencyKey: `gui-1077-${randomUUID()}`,
+    ops: [{ op: "update_frame", id: "f1", props: { name: "Renamed by the batch" } }],
+  };
+  const applied = expectOk(await callTool(writeToken, "scene_apply", batch));
+  await recordRevisionKey(applied.revisionId);
+  assert.deepEqual(
+    [applied.applied, applied.replayed, applied.published, applied.publish],
+    [1, false, true, "published"],
+    "one operation applied and published in the same answer",
+  );
+  assert.equal(applied.publishFailure, null);
+  assert.notEqual(applied.revisionId, created.revisionId, "the batch froze a revision of its own");
+  assert.equal(applied.publishedSeq, applied.seq, "the published pointer is the sequence the batch stored");
+  const served = expectOk(await callTool(readToken, "artifact_get", { artifactId }));
+  assert.equal(served.revisionId, applied.revisionId, "what the person opens is the revision the batch froze");
+  const servedScene = JSON.parse(Buffer.from(String(served.contentBase64), "base64").toString("utf8")) as {
+    frames?: { id?: string; name?: string }[];
+  };
+  assert.equal(
+    servedScene.frames?.find((frame) => frame.id === "f1")?.name,
+    "Renamed by the batch",
+    "and its scene holds the batch's change",
+  );
+  const revisionsAfterBatch = await revisionCountOf(artifactId);
+  assert.equal(revisionsAfterBatch, 2, "one revision for the creation and one for the batch");
+  const replay = expectOk(await callTool(writeToken, "scene_apply", batch));
+  assert.deepEqual(
+    [replay.replayed, replay.revisionId, replay.publish],
+    [true, applied.revisionId, "published"],
+    "the replay answers the revision that batch already published",
+  );
+  assert.equal(await revisionCountOf(artifactId), revisionsAfterBatch, "and freezes no second revision");
+  assert.equal(
+    expectOk(await callTool(readToken, "artifact_get", { artifactId })).revisionId,
+    applied.revisionId,
+    "the served revision is still the one the batch published",
+  );
+});

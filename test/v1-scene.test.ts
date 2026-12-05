@@ -283,9 +283,11 @@ function fakeDatabase(world: World): Database {
 
   const insert = (table: unknown) => ({
     values: (values: Record<string, unknown>) => {
+      if (table === artifactRevisions) world.revisions.push({ ...values } as unknown as RevisionRow);
       const chain = {
         onConflictDoNothing: () => chain,
         returning: (): Promise<unknown[]> => {
+          if (table === artifactRevisions) return Promise.resolve([{ ...values }]);
           if (table === documentDrafts) {
             const artifactId = String(values.artifactId);
             if (world.drafts.has(artifactId)) return Promise.resolve([]);
@@ -315,6 +317,10 @@ function fakeDatabase(world: World): Database {
         if (table === documentDrafts) {
           const draft = world.drafts.get(String(compiled.params[0]));
           if (draft) world.drafts.set(draft.artifactId, { ...draft, ...values });
+        }
+        if (table === artifacts) {
+          const artifact = world.artifacts.get(String(compiled.params[0]));
+          if (artifact) world.artifacts.set(artifact.id, { ...artifact, ...values } as unknown as ArtifactRow);
         }
         return Promise.resolve([]);
       },
@@ -512,13 +518,14 @@ test("a read window wider than the node cap is too_large and 413", async () => {
   });
 });
 
-test("apply answers the applied batch with the new sequence and the touched box", async () => {
+test("apply answers the applied batch with the new sequence and the box it published", async () => {
   const world = seed();
   const response = await call(appOf(world), "POST", `/api/artifacts/${CANVAS}/scene/apply`, {
     principal: WRITE_PRINCIPAL,
     body: applyOf([{ op: "move_node", id: NODE, x: 10, y: 20 }]),
   });
   const body = await json(response);
+  const revisionId = world.artifacts.get(CANVAS)?.currentRevisionId;
   assert.equal(response.status, 200, JSON.stringify(body));
   assert.deepEqual(body, {
     artifactId: CANVAS,
@@ -526,15 +533,43 @@ test("apply answers the applied batch with the new sequence and the touched box"
     seq: 1,
     applied: 1,
     replayed: false,
-    published: false,
-    revisionId: null,
-    publishedSeq: 0,
-    publish: "pending",
+    published: true,
+    revisionId,
+    publishedSeq: 1,
+    publish: "published",
     publishFailure: null,
     boxes: [{ id: NODE, frameId: FRAME, x: 10, y: 20, w: 100, h: 60 }],
     violations: [],
   });
   assert.equal(world.drafts.get(CANVAS)?.seq, 1, "the draft sequence advanced once");
+  const revision = world.revisions.find((row) => row.id === revisionId);
+  assert.deepEqual([revision?.seqFrom, revision?.seqTo], [1, 1], "the revision covers the batch that published it");
+  assert.equal(world.artifacts.get(CANVAS)?.publishedSeq, 1, "the published pointer moved with the batch");
+  assert.equal(world.objects.has(revision?.storageKey ?? ""), true, "and the snapshot bytes are stored");
+  const object = world.objects.get(revision?.storageKey ?? "");
+  const publishedScene = JSON.parse(new TextDecoder().decode(object)) as Scene;
+  const publishedNode = publishedScene.frames.flatMap((frame) => frame.nodes ?? []).find((node) => node.id === NODE);
+  assert.deepEqual([publishedNode?.x, publishedNode?.y], [10, 20], "the published revision carries the batch's move");
+});
+
+test("a replayed apply answers the revision the batch already published", async () => {
+  const world = seed();
+  const app = appOf(world);
+  const request = {
+    principal: WRITE_PRINCIPAL,
+    body: applyOf([{ op: "move_node", id: NODE, x: 10, y: 20 }]),
+  };
+  const first = await json(await call(app, "POST", `/api/artifacts/${CANVAS}/scene/apply`, request));
+  const revisionsAfterFirst = world.revisions.length;
+  const again = await json(await call(app, "POST", `/api/artifacts/${CANVAS}/scene/apply`, request));
+  assert.deepEqual(
+    [again.replayed, again.seq, again.publish, again.revisionId],
+    [true, first.seq, "published", first.revisionId],
+    "the retry reports the batch it stored once, with the revision that batch froze",
+  );
+  assert.equal(again.published, false, "the replay itself froze no snapshot");
+  assert.equal(world.revisions.length, revisionsAfterFirst, "the replay writes no snapshot");
+  assert.equal(world.operations.length, 1, "and no second operation row");
 });
 
 test("a stale baseSeq refuses with concurrent_edit and the current sequence", async () => {

@@ -406,6 +406,8 @@ function announceApplied(event: AppliedOperationsEvent): void {
 
 export type FreezeInput = OpenDraftInput & { force?: boolean };
 
+export type ApplyOperationsAndFreezeInput = ApplyOperationsInput & { publishNow?: boolean };
+
 export type TextAtInput = OpenDraftInput & { seq: number };
 
 export type RestoreDocumentInput = OpenDraftInput & {
@@ -1471,18 +1473,43 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
   });
 }
 
-export async function applyOperationsAndFreeze(input: ApplyOperationsInput): Promise<DocumentResult<AppliedAndFrozen>> {
+async function publishedStateOf(input: {
+  store: DocumentStore;
+  artifactId: string;
+  tabId: string;
+}): Promise<{ publishedSeq: number; revisionId: string | null }> {
+  const { store, artifactId, tabId } = input;
+  if (tabId !== MAIN_TAB_ID) {
+    const tab = ((await store.readTabs?.(artifactId)) ?? []).find((row) => row.tabId === tabId);
+    if (tab !== undefined) return { publishedSeq: tab.publishedSeq, revisionId: tab.currentRevisionId };
+  }
+  const artifact = await store.readArtifact(artifactId);
+  return { publishedSeq: artifact?.publishedSeq ?? 0, revisionId: artifact?.currentRevisionId ?? null };
+}
+
+export async function applyOperationsAndFreeze(
+  input: ApplyOperationsAndFreezeInput,
+): Promise<DocumentResult<AppliedAndFrozen>> {
   const tabId = tabIdOf(input);
   const applied = await applyOperations(input);
   if (!applied.ok) return applied;
-  const frozen = await freezeIfDue({
-    store: input.store,
-    storage: input.storage,
-    artifactId: input.artifactId,
-    tabId,
-    now: input.now,
-  });
+  const answered = async (): Promise<DocumentResult<AppliedAndFrozen>> => {
+    const state = await publishedStateOf({ store: input.store, artifactId: input.artifactId, tabId });
+    const live = state.revisionId !== null && state.publishedSeq >= applied.value.seq;
+    return ok({
+      ...applied.value,
+      published: false,
+      revisionId: live ? state.revisionId : null,
+      publishedSeq: state.publishedSeq,
+      publish: live ? "published" : "pending",
+      publishFailure: null,
+    });
+  };
+  if (input.publishNow === true && applied.value.replayed) return answered();
+  const freezing = { store: input.store, storage: input.storage, artifactId: input.artifactId, tabId, now: input.now };
+  const frozen = input.publishNow === true ? await publish(freezing) : await freezeIfDue(freezing);
   if (!frozen.ok) {
+    if (input.publishNow === true && frozen.kind === "nothing_to_publish") return answered();
     return ok({
       ...applied.value,
       published: false,

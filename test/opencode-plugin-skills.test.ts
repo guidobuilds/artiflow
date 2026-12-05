@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { HOWTO_TOPICS } from "@artiflow/mcp-server/howto-topics";
 import plugin from "../plugins/opencode/src/index.ts";
 import { skillFilePath } from "../plugins/opencode/src/skill-files.ts";
 import { toolDefinitions } from "../plugins/opencode/src/tool-definitions.ts";
@@ -14,8 +16,15 @@ const packageRoot = fileURLToPath(new URL("../plugins/opencode", import.meta.url
 const rootSkill = (name: string) => new URL(`../skills/${name}/SKILL.md`, import.meta.url);
 const pluginSkill = (name: string) => join(packageRoot, "skills", name, "SKILL.md");
 
-const SKILLS = ["creating-artifacts", "using-artiflow", "opencode-large-artifacts"];
-const NATIVE_TOOLS = [...toolDefinitions.map((definition) => `artiflow_${definition.name}`), "artiflow_viewer_url"];
+const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
+const generator = join(repositoryRoot, "scripts", "build-harness-skills.mjs");
+
+const SKILLS = ["creating-artifacts", "designing-artifacts", "using-artiflow", "opencode-large-artifacts"];
+const NATIVE_TOOLS = [
+  ...toolDefinitions.map((definition) => `artiflow_${definition.name}`),
+  "artiflow_howto",
+  "artiflow_viewer_url",
+];
 const UNSERVED = ["artiflow_update_metadata", "artiflow_start_upload", "artiflow_put_chunk", "artiflow_commit"];
 
 async function withInstanceUrl(body: () => Promise<void>) {
@@ -130,6 +139,17 @@ for (const name of SKILLS) {
 
 for (const [name, expected] of [
   ["creating-artifacts", NATIVE_TOOLS],
+  [
+    "designing-artifacts",
+    [
+      "artiflow_howto",
+      "artiflow_write",
+      "artiflow_scene_outline",
+      "artiflow_scene_apply",
+      "artiflow_scene_read",
+      "artiflow_scene_system",
+    ],
+  ],
   ["using-artiflow", NATIVE_TOOLS],
   ["opencode-large-artifacts", ["artiflow_write", "artiflow_write_file", "artiflow_viewer_url"]],
 ] as const)
@@ -137,6 +157,54 @@ for (const [name, expected] of [
     const content = readFileSync(pluginSkill(name), "utf8");
     for (const tool of expected) assert.ok(content.includes(tool), `${name} does not name ${tool}`);
   });
+
+function runGenerator(...args: string[]) {
+  return spawnSync("node", [generator, ...args], { cwd: repositoryRoot, encoding: "utf8" });
+}
+
+test("the committed plugin copies match what the generator writes today", () => {
+  const result = runGenerator("--check");
+  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+  assert.match(result.stdout, /every harness copy matches the canonical skills/);
+});
+
+test("the generator refuses a plugin copy that drifted from the canonical skill", async () => {
+  const target = pluginSkill("creating-artifacts");
+  const original = readFileSync(target, "utf8");
+  try {
+    await writeFile(target, `${original}\nhand edit that never went through the generator\n`);
+    const result = runGenerator("--check");
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /differs from the canonical skill/);
+    assert.match(result.stderr, /run `bun run skills:build` and commit the result/);
+  } finally {
+    await writeFile(target, original);
+  }
+  assert.equal(runGenerator("--check").status, 0, "the generator restores a clean tree");
+});
+
+test("the generator refuses an unmarked canonical passage that only one surface may serve", async () => {
+  const source = rootSkill("creating-artifacts");
+  const original = readFileSync(source, "utf8");
+  try {
+    await writeFile(source, `${original}\nUploads stage chunks over MCP before the commit.\n`);
+    const result = runGenerator("--check");
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /the OpenCode plugin copy would keep harness-only text/);
+    assert.match(result.stderr, /mark it with <!-- harness:mcp-only -->/);
+  } finally {
+    await writeFile(source, original);
+  }
+  assert.equal(runGenerator("--check").status, 0, "the generator restores a clean tree");
+});
+
+test("a tool the plugin serves under the same name is still renamed in the plugin copies", () => {
+  const copy = readFileSync(pluginSkill("creating-artifacts"), "utf8");
+  for (const name of ["scene_outline", "scene_apply"]) {
+    assert.ok(copy.includes(`artiflow_${name}`), `the plugin copy names ${name} the way the plugin serves it`);
+    assert.doesNotMatch(copy, new RegExp(`\\b${name}\\b`), `${name} never leaks into the copy unrenamed`);
+  }
+});
 
 test("the canonical root skills keep their MCP-consumer content untouched", () => {
   for (const name of ["creating-artifacts", "using-artiflow"]) {
@@ -154,9 +222,9 @@ test("the canonical root skills keep their MCP-consumer content untouched", () =
     assert.match(canonical, /\bMCP\b/, `root skill ${name} is still written for MCP consumers`);
   }
   assert.match(
-    readFileSync(rootSkill("creating-artifacts"), "utf8"),
+    HOWTO_TOPICS.find((topic) => topic.id === "artifacts")?.body ?? "",
     /ui:\/\/artiflow\/artifact-viewer/,
-    "the canonical creation skill keeps its MCP Apps resource",
+    "the canonical creation skill moved its MCP Apps resource into the howto topic that carries it",
   );
 });
 
