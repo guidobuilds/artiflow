@@ -8,9 +8,16 @@ import { htmlBridgeScript } from "../apps/api/src/viewer/html-bridge-script.ts";
 import { overridesBridgeScript } from "../apps/api/src/viewer/overrides-bridge-script.ts";
 import { selectionBridgeScript } from "../apps/api/src/viewer/selection-bridge-script.ts";
 
-const SCRIPT_TAG = /<\/?script\b[^>]*>/gi;
+const OPEN = "<script";
+const CLOSE = "</script>";
 
-const bodyOf = (script: string): string => script.replace(SCRIPT_TAG, "");
+const bodyOf = (script: string): string => {
+  if (!script.startsWith(OPEN)) return script;
+  const start = script.indexOf(">") + 1;
+  const end = script.lastIndexOf(CLOSE);
+  assert.ok(start > 0 && end >= start, "a wrapped script has one opening tag and a closing tag");
+  return script.slice(start, end);
+};
 
 const forbidden = (script: string): string | null => {
   for (const character of script) {
