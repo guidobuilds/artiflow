@@ -55,7 +55,7 @@ export function htmlBridgeScript({ nonce, pins }: HtmlBridgeOptions): string {
     String(value)
       .replace(/["\\\\]/g, (character) => "\\\\" + character)
       .replace(/\\n/g, "\\\\a ")
-      .replace(/[\u0000-\u001f\u007f]/g, (character) => "\\\\" + (character.codePointAt(0) || 0).toString(16) + " ");
+      .replace(/[\\u0000-\\u001f\\u007f]/g, (character) => "\\\\" + (character.codePointAt(0) || 0).toString(16) + " ");
   const describe = (element) => {
     if (element.id) return { selector: "#" + cssEscape(element.id), textHint: "" };
     const attributes = ["data-block","data-testid","data-widget","data-section","aria-label"];
