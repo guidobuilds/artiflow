@@ -89,7 +89,7 @@ test("Play presents in the editor and never leaves for the old viewer", () => {
   assert.match(page, /view: "play"/, "Play is the same view name the old viewer uses");
   assert.match(page, /view: "focus"/, "Focus stays a canvas search value");
   assert.equal(page.includes("focusHref"), false, "Focus is no longer a link out of the app");
-  assert.match(HEADER, /<ToolbarButton label="Play" showLabel className="h-7 min-w-7 px-2" onClick=\{onPresent\} \/>/);
+  assert.match(HEADER, /<ToolbarButton label="Play" icon="play" className="size-7 min-w-7" onClick=\{onPresent\} \/>/);
   assert.match(page, /onPresent=\{openPresent\}/);
   assert.match(
     WORKSPACE,

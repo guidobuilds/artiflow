@@ -100,6 +100,8 @@ test("the mode change keeps the artboard document alive", () => {
 test("the artboard header toggles Interact and says what it does", () => {
   const header = source("../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx");
   assert.match(header, /label=\{live \? "Back to editing" : "Interact"\}/, "the idle control is labelled Interact");
+  assert.match(header, /icon="interact"/, "the control shows its icon instead of the label");
+  assert.equal(header.includes("showLabel"), false, "no header action spends header width on text");
   assert.match(header, /pressed=\{live\}/);
   assert.match(header, /shortcut=\{live \? "Esc" : undefined\}/, "the live control names its shortcut");
   assert.equal(cardSource().includes("Back to editing"), false, "the card lays no control over the artboard");

@@ -73,15 +73,15 @@ export function ArtboardHeader({
       >
         <ToolbarButton
           label={live ? "Back to editing" : "Interact"}
-          showLabel
+          icon="interact"
           shortcut={live ? "Esc" : undefined}
           pressed={live}
-          className="h-7 min-w-7 px-2"
+          className="size-7 min-w-7"
           disabledReason={ready ? undefined : "The artboard is still rendering"}
           onClick={onInteract}
         />
-        <ToolbarButton label="Focus" showLabel className="h-7 min-w-7 px-2" onClick={onFocus} />
-        <ToolbarButton label="Play" showLabel className="h-7 min-w-7 px-2" onClick={onPresent} />
+        <ToolbarButton label="Focus" icon="max" className="size-7 min-w-7" onClick={onFocus} />
+        <ToolbarButton label="Play" icon="play" className="size-7 min-w-7" onClick={onPresent} />
         <DropdownMenu
           label={`More for ${name}`}
           align="end"
