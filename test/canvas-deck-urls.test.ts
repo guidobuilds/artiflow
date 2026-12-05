@@ -19,7 +19,6 @@ import {
   UNKNOWN_REVISION_NOTICE,
   viewingRevisionLabel,
 } from "../apps/dashboard/src/revisions/revision-access.ts";
-import { editorHref, editorLinkLabel } from "../apps/api/src/viewer/revisions.ts";
 import type { SceneFrame } from "@artiflow/domain/scene";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -135,18 +134,4 @@ test("a pinned revision is part of the published pick URL and the preview cache 
   assert.match(deck, /publishedRevision=\{publishedRevision\}/);
   assert.match(focus, /publishedRevision=\{publishedRevision\}/);
   assert.match(play, /publishedRevision=\{publishedRevision\}/);
-});
-
-test("the old viewer sends a deck to /deck and labels that link as a deck", () => {
-  const id = "5f1d6f4b-1b2e-4d7a-9d3f-6a2b8c0e1f22";
-  assert.equal(editorHref(id, "deck"), `/deck/${id}`);
-  assert.equal(editorHref(id, "canvas"), `/canvas/${id}`);
-  assert.equal(editorHref(id, "markdown"), `/edit/${id}`);
-  assert.equal(editorHref(id, "html"), `/view/${id}`);
-  assert.equal(editorLinkLabel("deck"), "Open the deck");
-  assert.equal(editorLinkLabel("canvas"), "Open the editor");
-  assert.equal(editorLinkLabel("markdown"), "Open the editor");
-  assert.equal(editorLinkLabel("html"), "Open in the app");
-  const revisions = source("../apps/api/src/viewer/revisions.ts");
-  assert.match(revisions, /editorLinkLabel\(input\.kind\)/);
 });

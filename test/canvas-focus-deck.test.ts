@@ -15,7 +15,6 @@ import {
   parseDeckSearch,
   presentMigrationOf,
 } from "../apps/dashboard/src/route-search.ts";
-import { editorHref } from "../apps/api/src/viewer/revisions.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -152,10 +151,6 @@ test("a deck opens at /deck and is never sent to the canvas editor", () => {
   const id = "5f1d6f4b-1b2e-4d7a-9d3f-6a2b8c0e1f22";
   assert.equal(openSurfaceHref("deck", id), `/deck/${id}`);
   assert.equal(ownArtifactOpenHref("deck", id), `/deck/${id}`);
-  assert.equal(editorHref(id, "deck"), `/deck/${id}`, "a deck opens in the app");
-  assert.equal(editorHref(id, "canvas"), `/canvas/${id}`);
-  assert.equal(editorHref(id, "markdown"), `/edit/${id}`);
-  assert.equal(editorHref(id, "html"), `/view/${id}`, "a page opens in the app");
 });
 
 test("focus stays an overlay on the mounted stage, and the deck reuses the canvas renderers", () => {

@@ -6,12 +6,9 @@ import { artifactBar } from "../chrome/bar.ts";
 import { commentsHost, DOCUMENT_PANEL_CSS } from "../chrome/panel.ts";
 import { escapeJsonText, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
 import {
-  managementMenu,
   marginalComments,
   type ViewerChrome,
-  type ViewerManagementMenu,
   type ViewerMarginalComments,
-  type ViewerMeta,
   type ViewerModel,
   type ViewerRefresh,
 } from "../model.ts";
@@ -48,27 +45,16 @@ const DOCUMENT_SHELL_CSS = `.docshell{display:grid;grid-template-columns:minmax(
 
 export function markdownViewerPage(
   fragment: string,
-  backHref: string | undefined,
-  meta: ViewerMeta | undefined,
   chrome: ViewerChrome,
   refresh: ViewerRefresh,
   comments?: ViewerMarginalComments,
-  management?: ViewerManagementMenu,
 ): ArtifactPage {
   const commentsData =
     comments === undefined || comments.assets.script === ""
       ? ""
       : `<script type="application/json" id="viewer-comments-data">${escapeJsonText(JSON.stringify(comments.config))}</script>`;
-  const managementData =
-    management === undefined
-      ? ""
-      : `<script type="application/json" id="viewer-management-data">${escapeJsonText(JSON.stringify(management.config))}</script>`;
-  const assets = [
-    ...(comments === undefined || comments.assets.script === "" ? [] : [comments.assets]),
-    ...(management === undefined ? [] : [management.assets]),
-  ];
-  const payloads = [commentsData, managementData].filter((value) => value !== "");
-  const tail = payloads.length === 0 ? "" : `${payloads.join("\n")}\n${assetsScripts(...assets)}`;
+  const assets = comments === undefined || comments.assets.script === "" ? [] : [comments.assets];
+  const tail = commentsData === "" ? "" : `${commentsData}\n${assetsScripts(...assets)}`;
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Document</title>
 ${assets.length === 0 ? "" : assetsHead(...assets)}
@@ -79,7 +65,7 @@ ${DOCUMENT_CSS}
 ${DOCUMENT_SHELL_CSS}
 ${DOCUMENT_PANEL_CSS}
 </style></head>
-<body>${artifactBar({ chrome, backHref, meta, management: management !== undefined })}
+<body>${artifactBar({ chrome })}
 <div class="docshell" id="docshell"><main class="mdpage" id="document">${fragment}</main>${
     comments === undefined ? "" : commentsHost(true)
   }</div>
@@ -92,12 +78,4 @@ ${tail}
 }
 
 export const markdownView = (model: ViewerModel, fragment: string): ArtifactPage =>
-  markdownViewerPage(
-    fragment,
-    model.backHref,
-    model.meta,
-    model.chrome,
-    model.refresh,
-    marginalComments(model.comments),
-    managementMenu(model.management),
-  );
+  markdownViewerPage(fragment, model.chrome, model.refresh, marginalComments(model.comments));

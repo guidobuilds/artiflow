@@ -245,7 +245,13 @@ test("a markdown artifact renders formatted and escapes raw HTML", { skip: SKIP,
     [302, `/edit/${doc.id}`],
     "a signed-in reader of a markdown artifact lands in the app editor",
   );
-  const reply = await read(`/artifact/${doc.id}?view=page`, {}, a);
+  const stripped = await read(`/artifact/${doc.id}?view=page`, { redirect: "manual" }, a);
+  assert.deepEqual(
+    [stripped.status, stripped.headers.get("location")],
+    [302, `/edit/${doc.id}`],
+    "a viewer parameter is no exemption: a signed-in markdown read always opens the editor",
+  );
+  const reply = await read(`/artifact/${doc.id}?embed=1`, {}, a);
   assert.equal(reply.status, 200);
   assert.equal(/allow-scripts/.test(reply.text), false, "rendered markdown needs no script");
   assert.equal(reply.text.includes("<iframe"), false, "the document is the page, not a nested frame");
@@ -257,7 +263,7 @@ test("a markdown artifact renders formatted and escapes raw HTML", { skip: SKIP,
   assert.ok(reply.text.includes("<h1>Notas</h1>"), "markdown headings are rendered");
   assert.ok(reply.text.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "raw HTML in the document is escaped");
   assert.ok(reply.text.includes("mdpage"), "the markdown viewer stylesheet");
-  assert.ok(reply.text.includes('href="/"'), "the owner page carries the back link");
+  assert.equal(reply.text.includes('href="/"'), false, "the document page carries no bar, so no back link");
 });
 
 test(

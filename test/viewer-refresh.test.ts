@@ -126,7 +126,7 @@ test("the 404 refusal keeps the narrow policy and never references the widened c
 });
 
 test("the HTML wrapper keeps one opaque-origin frame and hands it the stored bytes unchanged", () => {
-  const page = wrapperPage(escapeAttribute(BYTES), "/", { title: "T", version: 3 }, "full", OWNER_REFRESH);
+  const page = wrapperPage(escapeAttribute(BYTES), "anonymous", OWNER_REFRESH);
   assert.equal((page.match(/<iframe /g) ?? []).length, 1, "exactly one frame");
   assert.ok(page.includes(`sandbox="${SANDBOX}"`));
   assert.equal(SANDBOX, "allow-scripts");
@@ -140,7 +140,7 @@ test("the HTML wrapper keeps one opaque-origin frame and hands it the stored byt
 });
 
 test("the markdown wrapper keeps its scriptless sandbox and one policy of its own", () => {
-  const rendered = markdownViewerPage(renderMarkdownFragment("# Notas"), "/", { title: "T", version: 1 }, "full", {
+  const rendered = markdownViewerPage(renderMarkdownFragment("# Notas"), "anonymous", {
     plan: { kind: "reload", metaUrl: OWNER_META },
     revisionNumber: 1,
     sha256: "bbb",
@@ -159,8 +159,8 @@ test("the markdown wrapper keeps its scriptless sandbox and one policy of its ow
 });
 
 test("the additional gate: the artifact inherits the wrapper list and stays opaque-origin", () => {
-  const html = wrapperPage(escapeAttribute("<p>x</p>"), "/", { title: "T", version: 1 }, "full", OWNER_REFRESH);
-  const rendered = markdownViewerPage(renderMarkdownFragment("# x"), "/", { title: "T", version: 1 }, "full", {
+  const html = wrapperPage(escapeAttribute("<p>x</p>"), "anonymous", OWNER_REFRESH);
+  const rendered = markdownViewerPage(renderMarkdownFragment("# x"), "anonymous", {
     plan: { kind: "reload", metaUrl: OWNER_META },
     revisionNumber: 1,
     sha256: "bbb",
@@ -189,20 +189,18 @@ test("the additional gate: the artifact inherits the wrapper list and stays opaq
   assert.notEqual(documentMarkup, undefined, "the document region is addressable");
   assert.equal(/<script/i.test(documentMarkup ?? ""), false, "the fragment adds no script");
   assert.equal(scriptBodies(markdown).length, 1, "the page ships exactly its refresh script");
-  const hostile = markdownViewerPage(
-    renderMarkdownFragment("# x\n\n<script>alert(1)</script>\n"),
-    "/",
-    { title: "T", version: 1 },
-    "full",
-    { plan: { kind: "reload", metaUrl: OWNER_META }, revisionNumber: 1, sha256: "bbb" },
-  ).html;
+  const hostile = markdownViewerPage(renderMarkdownFragment("# x\n\n<script>alert(1)</script>\n"), "anonymous", {
+    plan: { kind: "reload", metaUrl: OWNER_META },
+    revisionNumber: 1,
+    sha256: "bbb",
+  }).html;
   const hostileDocument = /<main class="mdpage" id="document">([\s\S]*?)<\/main>/.exec(hostile)?.[1] ?? "";
   assert.equal(/<script/i.test(hostileDocument), false, "raw html in the source is escaped, never executed");
   assert.match(hostileDocument, /&lt;script&gt;/, "the reader sees the tag as text");
 });
 
 test("the served poller reloads instead of rebuilding the document", () => {
-  const script = refreshScriptOf(wrapperPage(escapeAttribute(BYTES), "/", undefined, "full", OWNER_REFRESH));
+  const script = refreshScriptOf(wrapperPage(escapeAttribute(BYTES), "anonymous", OWNER_REFRESH));
   for (const forbidden of [
     "srcdoc",
     "DOMParser",
@@ -228,8 +226,8 @@ test("the served poller reloads instead of rebuilding the document", () => {
 
 test("a plan of none ships no poller at all", () => {
   for (const page of [
-    wrapperPage(escapeAttribute(BYTES), "/", { title: "T", version: 1 }, "full", NO_REFRESH),
-    markdownViewerPage(renderMarkdownFragment("# x"), "/", { title: "T", version: 1 }, "full", NO_REFRESH).html,
+    wrapperPage(escapeAttribute(BYTES), "anonymous", NO_REFRESH),
+    markdownViewerPage(renderMarkdownFragment("# x"), "anonymous", NO_REFRESH).html,
   ]) {
     assert.equal(page.includes("fetch("), false, "no plan, no request");
     assert.equal(page.includes("setInterval"), false, "no plan, no timer");
@@ -423,9 +421,8 @@ const json = (body: unknown): StubResponse => ({ ok: true, status: 200, json: as
 const refused: StubResponse = { ok: false, status: 500 };
 const gone: StubResponse = { ok: false, status: 404 };
 
-const ownerPage = (): string =>
-  wrapperPage(escapeAttribute(BYTES), "/", { title: "T", version: 3 }, "full", OWNER_REFRESH);
-const sharePage = (): string => wrapperPage(escapeAttribute(BYTES), undefined, undefined, "anonymous", SHARE_REFRESH);
+const ownerPage = (): string => wrapperPage(escapeAttribute(BYTES), "anonymous", OWNER_REFRESH);
+const sharePage = (): string => wrapperPage(escapeAttribute(BYTES), "anonymous", SHARE_REFRESH);
 
 test("a newer revision reloads the page once and never touches the frame document", async () => {
   const environment = makeEnvironment({
@@ -464,7 +461,7 @@ test("an unchanged revision touches neither the document nor the page", async ()
 });
 
 test("the poller observes the shell's draft flag attribute", () => {
-  const script = refreshScriptOf(wrapperPage(escapeAttribute(BYTES), "/", undefined, "full", OWNER_REFRESH));
+  const script = refreshScriptOf(wrapperPage(escapeAttribute(BYTES), "anonymous", OWNER_REFRESH));
   const flat = script.replace(/\s+/g, " ");
   assert.ok(flat.includes("observe(host, {"), "the observer watches the shell");
   assert.ok(
@@ -474,7 +471,7 @@ test("the poller observes the shell's draft flag attribute", () => {
 });
 
 test("the deferred reload is the one for the revision that was deferred", () => {
-  const script = refreshScriptOf(wrapperPage(escapeAttribute(BYTES), "/", undefined, "full", OWNER_REFRESH));
+  const script = refreshScriptOf(wrapperPage(escapeAttribute(BYTES), "anonymous", OWNER_REFRESH));
   const flat = script.replace(/\s+/g, " ");
   assert.ok(
     flat.includes('const keyOf = (revision) => "revision:" + revision.revisionNumber + ":" + revision.sha256;'),
@@ -622,7 +619,7 @@ test("the public share page reloads on a change in the four-field projection", a
 });
 
 test("an embed=1 page runs the same poller without a bar to attach to", async () => {
-  const page = wrapperPage(escapeAttribute(BYTES), undefined, undefined, "none", OWNER_REFRESH);
+  const page = wrapperPage(escapeAttribute(BYTES), "none", OWNER_REFRESH);
   assert.equal(page.includes("<header"), false, "embed mode renders no bar");
   const environment = makeEnvironment({
     selectors: ["iframe", "#docshell"],
@@ -678,13 +675,11 @@ test("the markdown page declares no policy of its own and the response grants sa
   assert.equal(VIEWER_CSP.includes("data:"), false);
   assert.equal(VIEWER_CSP.includes("https:"), false);
 
-  const rendered = markdownViewerPage(
-    renderMarkdownFragment("![alt](https://example.com/a.png)"),
-    "/",
-    { title: "T", version: 1 },
-    "full",
-    { plan: { kind: "reload", metaUrl: OWNER_META }, revisionNumber: 1, sha256: "bbb" },
-  );
+  const rendered = markdownViewerPage(renderMarkdownFragment("![alt](https://example.com/a.png)"), "anonymous", {
+    plan: { kind: "reload", metaUrl: OWNER_META },
+    revisionNumber: 1,
+    sha256: "bbb",
+  });
   const policy = rendered.headers["content-security-policy"] ?? "";
   assert.equal(/img-src 'self'(;|$)/.test(policy), true, "the one policy grants same-origin images only");
   assert.equal(policy.includes("data:"), false, "and the wider meta list is gone with the meta tag");
@@ -730,7 +725,7 @@ const MARKDOWN_REFRESH: ViewerRefresh = {
   sha256: "bbb",
 };
 const markdownPage = (): string =>
-  markdownViewerPage(renderMarkdownFragment("# x"), "/", { title: "T", version: 1 }, "full", MARKDOWN_REFRESH).html;
+  markdownViewerPage(renderMarkdownFragment("# x"), "anonymous", MARKDOWN_REFRESH).html;
 
 test("the Markdown viewer defers the reload while a comment draft holds text", async () => {
   const environment = makeEnvironment({
@@ -875,7 +870,7 @@ test("the public page records the served comments flag for its poller", async ()
 });
 
 const sharePageWith = (comments: boolean): string =>
-  wrapperPage(escapeAttribute(BYTES), undefined, undefined, "anonymous", {
+  wrapperPage(escapeAttribute(BYTES), "anonymous", {
     plan: { kind: "reload", metaUrl: SHARE_META },
     revisionNumber: 2,
     sha256: "bbb",

@@ -17,7 +17,7 @@ import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 import { commentDocument, listComments } from "../adapters/postgres/comments-repo.ts";
 import { MAIN_TAB_ID } from "../domain/documents/service.ts";
 import type { AppDb } from "../adapters/postgres/db/client.ts";
-import { viewerActionsAssets, viewerCommentsAssets } from "./assets.ts";
+import { viewerCommentsAssets } from "./assets.ts";
 import { artboardIdentitiesOf } from "./render-scene.ts";
 import {
   bridgeNonce,
@@ -36,10 +36,8 @@ import {
   type ViewerAudience,
   type ViewerChrome,
   type ViewerCommentsPlan,
-  type ViewerManagementPlan,
   type ViewerModel,
   type ViewerRefresh,
-  type ViewerVersions,
 } from "./model.ts";
 
 export type ViewerArtifactRow = {
@@ -69,13 +67,12 @@ export type ViewerPreparation = {
   readonly publishedScene?: () => Promise<Scene | SceneV2 | null>;
   readonly pinned?: boolean;
   readonly banner?: ViewerBanner | undefined;
-  readonly versions?: ViewerVersions | undefined;
 };
 
 const DENIED: ViewerActions = { comment: false, resolve: false, deleteOwn: false, deleteAny: false };
 
 const chromeOf = (request: ViewerRequest, embed: boolean): ViewerChrome =>
-  embed ? "none" : request.kind === "public" ? "anonymous" : "full";
+  embed || request.kind !== "public" ? "none" : "anonymous";
 
 const audienceOf = (request: ViewerRequest, access: string | null): ViewerAudience =>
   request.kind === "public"
@@ -97,16 +94,6 @@ const pagePlan = (config: ViewerCommentsConfig, source: string | null, nonce: st
   assets: viewerCommentsAssets(),
   bridge: source === null ? { nonce, script: htmlBridgeScript({ nonce, pins: bridgePins(config.threads) }) } : null,
 });
-
-const managementOf = (input: ViewerPreparation, request: ViewerRequest, access: string | null): ViewerManagementPlan =>
-  request.kind !== "session" || input.embed || access !== "owner"
-    ? { kind: "none" }
-    : {
-        kind: "menu",
-        actions: { share: true, delete: true, rename: true },
-        config: { id: input.artifact.id, title: input.artifact.title, kind: input.artifact.kind },
-        assets: viewerActionsAssets(),
-      };
 
 type ViewerCommentRow = Awaited<ReturnType<typeof listComments>>[number];
 
@@ -276,7 +263,6 @@ const modelOf = (
   input: ViewerPreparation,
   access: string | null,
   actions: ViewerActions,
-  management: ViewerManagementPlan,
   comments: ViewerCommentsPlan,
   designRequest?: DesignRequestShellConfig | undefined,
 ): ViewerModel => {
@@ -286,7 +272,6 @@ const modelOf = (
   return {
     id: artifact.id,
     kind: artifact.kind,
-    title: chrome === "full" ? artifact.title : null,
     revision: {
       id: request.kind === "public" ? null : artifact.revisionId,
       number: artifact.revisionNumber,
@@ -294,40 +279,28 @@ const modelOf = (
     },
     audience: audienceOf(request, access),
     chrome,
-    backHref: chrome === "full" ? "/" : undefined,
-    meta: chrome === "full" ? { title: artifact.title, version: artifact.revisionNumber } : undefined,
     embed: chrome === "none",
     actions,
-    management,
     comments,
     refresh: refreshOf(input, commentsShown),
     ...(designRequest === undefined ? {} : { designRequest }),
     ...(input.banner === undefined ? {} : { banner: input.banner }),
-    ...(input.versions === undefined ? {} : { versions: input.versions }),
   };
 };
 
 async function prepareSession(input: ViewerPreparation, request: SessionRequest): Promise<ViewerModel> {
   const session = await sessionLoad(input.db, request.viewerId, input.artifact, !input.embed);
   const access = input.artifact.ownerId === request.viewerId ? "owner" : session.access;
-  const management = managementOf(input, request, access);
   const comments =
     input.embed || input.pinned === true
       ? { kind: "none" as const }
       : await sessionCommentsPlan(input, request, session.loaded);
-  return modelOf(
-    input,
-    access,
-    actionsOf(session.loaded),
-    management,
-    comments,
-    designRequestOf(input, session.loaded.canComment),
-  );
+  return modelOf(input, access, actionsOf(session.loaded), comments, designRequestOf(input, session.loaded.canComment));
 }
 
 async function preparePublic(input: ViewerPreparation, request: PublicRequest): Promise<ViewerModel> {
   const comments = await publicCommentsPlan(input, request);
-  return modelOf(input, null, DENIED, { kind: "none" }, comments);
+  return modelOf(input, null, DENIED, comments);
 }
 
 export async function prepareViewer(input: ViewerPreparation): Promise<ViewerModel> {

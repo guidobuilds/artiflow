@@ -14,13 +14,6 @@ const COMMENTS: Entry = {
   without: "without comments",
 };
 
-const ACTIONS: Entry = {
-  name: "viewer-actions.tsx",
-  override: "ARTIFLOW_VIEWER_ACTIONS_ASSET",
-  noun: "actions",
-  without: "without management",
-};
-
 type ManifestChunk = { file?: string; css?: string[]; imports?: string[] };
 export type Assets = { script: string; styles: string[]; dev: boolean };
 export type AssetLog = (message: string) => void;
@@ -82,18 +75,8 @@ export function viewerCommentsAssets(
   return assetsOf(COMMENTS, env, log);
 }
 
-export function viewerActionsAssets(
-  env: Record<string, string | undefined> = process.env,
-  log: AssetLog = logTo,
-): Assets {
-  return assetsOf(ACTIONS, env, log);
-}
-
 export const viewerCommentsAsset = (env: Record<string, string | undefined> = process.env): string =>
   viewerCommentsAssets(env).script;
-
-export const viewerActionsAsset = (env: Record<string, string | undefined> = process.env): string =>
-  viewerActionsAssets(env).script;
 
 export function resetViewerCommentsAssetCache(): void {
   memo.clear();
