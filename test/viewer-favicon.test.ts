@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import {
@@ -18,6 +19,9 @@ import { missingTargetPage } from "../apps/api/src/viewer/chrome/theme.ts";
 import { markdownViewerPage } from "../apps/api/src/viewer/markdown.ts";
 import { comparisonUnavailablePage } from "../apps/api/src/viewer/views/compare.ts";
 import { createBrandApp } from "../apps/api/src/routes/brand.ts";
+
+const repo = new URL("../", import.meta.url);
+const source = (path: string): string => readFileSync(new URL(path, repo), "utf8");
 
 const REFRESH = { plan: { kind: "reload" as const, metaUrl: "/api/artifacts/1111" }, revisionNumber: 4, sha256: "bbb" };
 const PAGES: ReadonlyArray<readonly [string, string]> = [
@@ -76,4 +80,36 @@ test("each page policy allows the icon source it declares", () => {
   assert.deepEqual(imageSources(sceneCsp("not a url")), ["'self'"], "an unusable origin leaves the icon alone");
   const headers = wrapperHeaders("https://images.example");
   assert.ok(imageSources(headers["content-security-policy"] ?? "").includes("'self'"));
+});
+
+test("the dashboard links the one mark and keeps no copy of it", () => {
+  assert.ok(
+    source("apps/dashboard/index.html").includes(
+      '<link rel="icon" type="image/svg+xml" href="../../brand/mark.svg" />',
+    ),
+    "the page references brand/mark.svg so the build fingerprints it",
+  );
+  assert.equal(existsSync(new URL("apps/dashboard/public/favicon.svg", repo)), false, "no second copy can drift");
+});
+
+test("both images ship the mark where the code resolves it", () => {
+  const relative = join("brand", "mark.svg");
+  assert.equal(BRAND_MARK_PATH.endsWith(relative), true, BRAND_MARK_PATH);
+  for (const image of ["docker/api.Dockerfile", "docker/web.Dockerfile"]) {
+    assert.match(source(image), /^COPY brand \.\/brand$/m, `${image} puts the mark beside the code that reads it`);
+  }
+  assert.match(source("docker/api.Dockerfile"), /^WORKDIR \/app$/m, "so the runtime path is /app/brand/mark.svg");
+});
+
+test("the web image serves the icon before the SPA fallback ever sees it", () => {
+  const caddy = source("docker/Caddyfile");
+  const api = caddy.indexOf("@backend path /api/*");
+  const assets = caddy.indexOf("@fingerprinted path /assets/*");
+  const fallback = caddy.indexOf("try_files {path} /index.html");
+  assert.equal(api > -1 && api < assets, true, "the API keeps the icon route it owns");
+  assert.equal(assets > -1 && assets < fallback, true, "fingerprinted assets answer before the fallback");
+  assert.ok(
+    caddy.slice(assets, fallback).includes('Cache-Control "public, max-age=31536000, immutable"'),
+    "the fingerprinted icon is cached for good instead of revalidated on every view",
+  );
 });
