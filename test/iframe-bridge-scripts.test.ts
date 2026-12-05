@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Script } from "node:vm";
 
 import { scenePinBridgeScript } from "../apps/dashboard/src/canvas/scene-pin-bridge.ts";
 import { designRequestShellScript } from "../apps/api/src/viewer/design-request-shell.ts";
@@ -36,6 +37,6 @@ test("an iframe script carries no control characters and still compiles after th
     const body = bodyOf(script.text);
     assert.equal(forbidden(body), null, `${script.name} emits ${forbidden(body)}`);
     const parsed = body.replaceAll("\u0000", "\uFFFD");
-    assert.doesNotThrow(() => new Function(parsed), `${script.name} compiles after a NUL becomes U+FFFD`);
+    assert.doesNotThrow(() => new Script(parsed), `${script.name} compiles after a NUL becomes U+FFFD`);
   }
 });
