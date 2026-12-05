@@ -1,5 +1,5 @@
 import type { RevisionSummary } from "../domain/revisions.ts";
-import { editsDocumentInApp, editsSceneInApp, presentsSlides } from "@artiflow/domain/kinds";
+import { editsDocumentInApp, editsSceneInApp, presentsSlides, rendersSandboxedHtml } from "@artiflow/domain/kinds";
 
 import type { ViewerBanner, ViewerBannerLink, ViewerVersion, ViewerVersions } from "./model.ts";
 
@@ -24,10 +24,12 @@ export const editorHref = (artifactId: string, kind: string): string | null => {
   if (editsSceneInApp(kind)) return `/canvas/${id}`;
   if (presentsSlides(kind)) return `/deck/${id}`;
   if (editsDocumentInApp(kind)) return `/edit/${id}`;
+  if (rendersSandboxedHtml(kind)) return `/view/${id}`;
   return null;
 };
 
-export const editorLinkLabel = (kind: string): string => (presentsSlides(kind) ? "Open the deck" : "Open the editor");
+export const editorLinkLabel = (kind: string): string =>
+  presentsSlides(kind) ? "Open the deck" : rendersSandboxedHtml(kind) ? "Open in the app" : "Open the editor";
 
 const day = (value: Date): string => value.toISOString().slice(0, 10);
 

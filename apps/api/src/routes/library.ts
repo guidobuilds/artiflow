@@ -54,6 +54,7 @@ import {
   editsDocumentInApp,
   editsSceneInApp,
   presentsSlides,
+  rendersSandboxedHtml,
   rendersScene,
   viewerFor,
   wireNameFor,
@@ -375,10 +376,18 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       if (VIEWER_PARAMS.some((name) => search.has(name))) return null;
       return `/edit/${id}`;
     }
-    const path = editsSceneInApp(row.kind) ? `/canvas/${id}` : presentsSlides(row.kind) ? `/deck/${id}` : null;
+    const html = rendersSandboxedHtml(row.kind);
+    const path = html
+      ? `/view/${id}`
+      : editsSceneInApp(row.kind)
+        ? `/canvas/${id}`
+        : presentsSlides(row.kind)
+          ? `/deck/${id}`
+          : null;
     if (path === null) return null;
     const query = new URLSearchParams();
-    for (const name of FORWARDED_PARAMS) {
+    const forwarded = html ? (["revision", "view"] as const) : FORWARDED_PARAMS;
+    for (const name of forwarded) {
       const value = search.get(name);
       if (value !== null && value !== "") query.set(name, value);
     }

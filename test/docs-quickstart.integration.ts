@@ -351,9 +351,12 @@ integration("the documented artifact_write call returns revision 1 for the exact
   );
 });
 
-integration("the signed-in artifact page renders the documented page inside one sandboxed frame", async () => {
+integration("the signed-in artifact page opens in the app, and embed keeps the sandboxed frame", async () => {
   const artifactId = createdArtifact().artifactId;
-  const page = await read(`/artifact/${artifactId}`, { headers: { cookie } });
+  const sent = await read(`/artifact/${artifactId}`, { headers: { cookie }, redirect: "manual" });
+  assert.equal(sent.status, 302);
+  assert.equal(sent.headers.get("location"), `/view/${artifactId}`);
+  const page = await read(`/artifact/${artifactId}?embed=1`, { headers: { cookie } });
   assert.equal(page.status, 200);
   assert.equal(page.headers.get("content-type"), "text/html; charset=UTF-8");
   assert.equal(page.headers.get("content-security-policy"), VIEWER_CSP);
@@ -366,9 +369,7 @@ integration("the signed-in artifact page renders the documented page inside one 
   assert.equal(page.text.includes("allow-same-origin"), false);
   assert.equal(page.text.match(/<iframe /g)?.length, 1);
   assert.equal(/<link\b|<img\b/.test(page.text), false, "no external image, font or stylesheet is loaded");
-  assert.equal(page.text.includes("<b>Pricing comparison</b>"), true, "the bar names the artifact");
-  assert.equal(page.text.includes('<span class="vbar-version">v1</span>'), true, "the bar shows the revision");
-  assert.equal(page.text.includes('title="Focus mode (F)"'), true);
+  assert.equal(page.text.includes("<b>Pricing comparison</b>"), false, "embed keeps the server viewer without its bar");
   assert.equal(page.text.includes('event.key === "Escape"'), true);
   for (const term of ["connect-src *", " ws:", " data:", "'unsafe-eval'", "frame-ancestors"])
     assert.equal(page.headers.get("content-security-policy")?.includes(term), false, term);
@@ -444,8 +445,9 @@ integration("a public link opens without a session and revoking it denies access
   assert.equal(unknown.status, 404);
   assert.equal(revoked.text, unknown.text, "a revoked link is indistinguishable from an unknown token");
 
-  const stillOwner = await read(`/artifact/${artifactId}`, { headers: { cookie } });
-  assert.equal(stillOwner.status, 200, "revocation withdraws public access only");
+  const stillOwner = await read(`/artifact/${artifactId}`, { headers: { cookie }, redirect: "manual" });
+  assert.equal(stillOwner.status, 302, "revocation withdraws public access only");
+  assert.equal(stillOwner.headers.get("location"), `/view/${artifactId}`);
   const relisted = (await read(linksPath, { headers: { cookie } })).json?.links as {
     revokedAt: string | null;
   }[];

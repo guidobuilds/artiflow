@@ -85,8 +85,9 @@ const post = (path: string, body: unknown, cookie?: string) =>
     headers: { "content-type": "application/json", origin: config.publicOrigin, ...(cookie ? { cookie } : {}) },
     body: JSON.stringify(body),
   });
-const viewer = (token?: string, cookie?: string, id = artifactId, origin?: string) =>
-  request(`/artifact/${id}`, {
+const viewer = (token?: string, cookie?: string, id = artifactId, origin?: string, query = "") =>
+  request(`/artifact/${id}${query}`, {
+    redirect: "manual",
     headers: {
       ...(token !== undefined ? { authorization: `Bearer ${token}` } : {}),
       ...(cookie ? { cookie } : {}),
@@ -298,9 +299,12 @@ after(async () => {
   }
 });
 
-test("owner bearer renders the byte-identical cookie viewer, including browser Origin", async () => {
-  const cookie = await viewer(undefined, owner.cookie);
-  const bearer = await viewer(owner.token, undefined, artifactId, config.publicOrigin);
+test("owner bearer renders the byte-identical embedded cookie viewer, including browser Origin", async () => {
+  const sent = await viewer(undefined, owner.cookie);
+  assert.equal(sent.status, 302);
+  assert.equal(sent.headers.get("location"), `/view/${artifactId}`);
+  const cookie = await viewer(undefined, owner.cookie, artifactId, undefined, "?embed=1");
+  const bearer = await viewer(owner.token, undefined, artifactId, config.publicOrigin, "?embed=1");
   assert.equal(cookie.status, 200);
   assert.equal(bearer.status, 200);
   assert.equal(withoutManagement(await bearer.text()), withoutManagement(await cookie.text()));
@@ -340,11 +344,12 @@ test("only embed=1 changes the browser viewer", async () => {
 
 test("the v1-audience bearer renders the same viewer page as the MCP-audience one, embed included", async () => {
   const cookie = await viewer(undefined, owner.cookie);
+  assert.equal(cookie.status, 302);
+  assert.equal(cookie.headers.get("location"), `/view/${artifactId}`);
   const api = await viewer(apiToken);
   const legacy = await viewer(owner.token);
-  assert.deepEqual([cookie.status, api.status, legacy.status], [200, 200, 200]);
-  const page = withoutManagement(await cookie.text());
-  assert.equal(withoutManagement(await api.text()), page);
+  assert.deepEqual([api.status, legacy.status], [200, 200]);
+  const page = withoutManagement(await api.text());
   assert.equal(withoutManagement(await legacy.text()), page);
   const embedded = await request(`/artifact/${artifactId}?embed=1`, {
     headers: { authorization: `Bearer ${apiToken}` },
@@ -418,7 +423,7 @@ test("public viewers ignore embed: they are browser-facing pages", async () => {
 test("a shared reader sees the same artifact bytes and cannot comment", async () => {
   const response = await viewer(reader.token);
   assert.equal(response.status, 200);
-  const cookie = await viewer(undefined, owner.cookie);
+  const cookie = await viewer(owner.token);
   assert.equal(cookie.status, 200);
   const readerPage = await response.text();
   const ownerPage = await cookie.text();
@@ -584,12 +589,16 @@ test("a stranger api/v1 token gets the same 404 as a missing artifact and cannot
   assert.equal(await denied.text(), await missing.text());
 });
 
-test("a granted recipient's api/v1 token reaches the viewer byte-identical to their cookie page", async () => {
+test("a granted recipient's api/v1 token reaches the viewer, and their cookie opens the app", async () => {
   const readerApiToken = await earnToken(reader.cookie, "artifacts:read", apiResource);
-  const bearer = await viewer(readerApiToken);
+  const bearer = await viewer(readerApiToken, undefined, artifactId, undefined, "?embed=1");
   const cookie = await viewer(undefined, reader.cookie);
-  assert.deepEqual([bearer.status, cookie.status], [200, 200]);
-  assert.equal(await bearer.text(), await cookie.text());
+  const embedded = await viewer(undefined, reader.cookie, artifactId, undefined, "?embed=1");
+  assert.equal(bearer.status, 200);
+  assert.equal(cookie.status, 302);
+  assert.equal(cookie.headers.get("location"), `/view/${artifactId}`);
+  assert.equal(embedded.status, 200);
+  assert.equal(await bearer.text(), await embedded.text());
 });
 
 test("a multi-audience verifier without an audience refuses to be built", () => {

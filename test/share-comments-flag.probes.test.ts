@@ -288,10 +288,14 @@ const ownerPageFor = async (kind: string): Promise<{ status: number; page: strin
       database,
       auth: { api: { getSession: async () => ({ user: { id: VIEWER } }) } } as never,
       storage: storageOf(bytes),
+      bearerVerifier: async (request, handler) => handler(request, { userId: VIEWER, scopes: ["artifacts:read"] }),
     }),
   );
-  const query = kind === "html" ? "" : kind === "markdown" ? "?view=canvas" : "?embed=1";
-  const response = await app.request(`/artifact/${ARTIFACT}${query}`, { headers: { cookie: "s=1" } });
+  const bearer = kind === "html";
+  const query = kind === "markdown" ? "?view=canvas" : kind === "html" ? "" : "?embed=1";
+  const response = await app.request(`/artifact/${ARTIFACT}${query}`, {
+    headers: bearer ? { authorization: "Bearer one" } : { cookie: "s=1" },
+  });
   return { status: response.status, page: await response.text(), robots: response.headers.get("x-robots-tag") };
 };
 

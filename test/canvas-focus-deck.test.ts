@@ -155,7 +155,7 @@ test("a deck opens at /deck and is never sent to the canvas editor", () => {
   assert.equal(editorHref(id, "deck"), `/deck/${id}`, "a deck opens in the app");
   assert.equal(editorHref(id, "canvas"), `/canvas/${id}`);
   assert.equal(editorHref(id, "markdown"), `/edit/${id}`);
-  assert.equal(editorHref(id, "html"), null);
+  assert.equal(editorHref(id, "html"), `/view/${id}`, "a page opens in the app");
 });
 
 test("focus stays an overlay on the mounted stage, and the deck reuses the canvas renderers", () => {
@@ -189,6 +189,9 @@ test("focus stays an overlay on the mounted stage, and the deck reuses the canva
   assert.match(router, /queryFn: \(\) => getPublishedScene\(params\.artifactId\)/);
   assert.match(caddy, /try_files \{path\} \/index\.html/);
   assert.equal(caddy.includes("/canvas"), false, "the edge does not special-case the canvas path");
+  assert.equal(caddy.includes("/view"), false, "the edge does not special-case the app view path");
+  assert.match(caddy, /try_files \{path\} \/index\.html/);
   assert.equal(vite.includes('"/deck"'), false);
   assert.equal(vite.includes('"/canvas"'), false);
+  assert.equal(vite.includes('"/view"'), false, "the dev proxy does not send /view to the API");
 });

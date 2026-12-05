@@ -8,7 +8,7 @@ import type { AppDb, Database } from "../adapters/postgres/db/client.ts";
 import { getRevisionBytes, putRevisionBytes, newRevisionStorageKey } from "../adapters/storage/s3.ts";
 import { setRevisionCas, type RevisionInput } from "../domain/commits.ts";
 import { revisionHistory, revisionRow, tabHeadRevisionOf } from "../domain/revisions.ts";
-import { editsDocumentInApp, rendersScene } from "@artiflow/domain/kinds";
+import { editsDocumentInApp, rendersSandboxedHtml, rendersScene } from "@artiflow/domain/kinds";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { diffDocumentOperations } from "@artiflow/domain/document-operations";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
@@ -29,6 +29,8 @@ import {
 } from "../domain/documents/service.ts";
 import type { DocumentResponse, RevisionListResponse, SavedRevision } from "@artiflow/contracts/document";
 import type { createAuth } from "../auth.ts";
+import type { McpBearerVerifier } from "../mcp/mount.ts";
+import { htmlDocumentResponse } from "./html-document.ts";
 import {
   artifacts,
   artifactRevisions,
@@ -46,6 +48,7 @@ export type EditingOptions = {
   principal?: true;
   maxArtifactBytes?: number;
   documentStore?: DocumentStore;
+  bearerVerifier?: McpBearerVerifier;
 };
 
 export const maxBytes = (cap?: number): number => Math.min(cap ?? MAX_ARTIFACT_BYTES, MAX_ARTIFACT_BYTES);
@@ -142,6 +145,29 @@ export async function docGateFor(
   return { userId, row };
 }
 
+export function serveReadable(
+  c: Context,
+  sessionUserId: (c: Context) => Promise<string | null>,
+  bearerVerifier: McpBearerVerifier | undefined,
+  respond: (userId: string) => Promise<Response>,
+): Promise<Response> {
+  if (c.req.raw.headers.has("authorization")) {
+    if (bearerVerifier === undefined) return Promise.resolve(c.json({ error: "unauthorized" }, 401));
+    return bearerVerifier(c.req.raw, (_request, claims) => {
+      if (!claims.userId) {
+        c.header("www-authenticate", 'Bearer error="invalid_token"');
+        return c.json({ error: "unauthorized" }, 401);
+      }
+      if (!claims.scopes.includes("artifacts:read")) {
+        c.header("www-authenticate", 'Bearer error="insufficient_scope", scope="artifacts:read"');
+        return c.json({ error: "insufficient_scope" }, 401);
+      }
+      return respond(claims.userId);
+    });
+  }
+  return sessionUserId(c).then((userId) => (userId ? respond(userId) : c.json({ error: "unauthorized" }, 401)));
+}
+
 export const canEdit = (row: { access: string }): boolean => row.access === "owner" || row.access === "editor";
 
 export const requireEditor = (c: Context, row: DocRow): Response | null =>
@@ -203,12 +229,7 @@ export function createEditingApp(options: EditingOptions) {
     return decoded.ok ? { text: decoded.text } : null;
   };
 
-  app.get("/api/artifacts/:id/document", async (c) => {
-    const gate = await docGate(c);
-    if (gate instanceof Response) return gate;
-    const { row } = gate;
-    const wrongKind = requireMarkdown(c, row);
-    if (wrongKind) return wrongKind;
+  const markdownDocumentOf = async (c: Context, row: DocRow): Promise<Response> => {
     const noCurrent = requireCurrent(c, row);
     if (noCurrent) return noCurrent;
     const tabId = tabIdFromQuery(c);
@@ -252,6 +273,24 @@ export function createEditingApp(options: EditingOptions) {
       seq: row.publishedSeq,
       publishedSeq: row.publishedSeq,
     } satisfies DocumentResponse);
+  };
+
+  const documentOf = async (c: Context, userId: string): Promise<Response> => {
+    const artifactId = c.req.param("id") ?? "";
+    const row = await documentFor(db, userId, artifactId);
+    if (!row) return c.json({ error: "not_found" }, 404);
+    if (rendersSandboxedHtml(row.kind)) return htmlDocumentResponse(c, { db, storage, maxBytes: cap, userId, row });
+    if (!editsDocumentInApp(row.kind)) return c.json({ error: "not_html" }, 409);
+    return markdownDocumentOf(c, row);
+  };
+
+  app.get("/api/artifacts/:id/document", async (c) => {
+    if (!isUuid(c.req.param("id") ?? "")) return c.json({ error: "not_found" }, 404);
+    if (options.principal === true || !c.req.raw.headers.has("authorization")) {
+      const userId = await sessionUserId(c);
+      return userId ? documentOf(c, userId) : c.json({ error: "unauthorized" }, 401);
+    }
+    return serveReadable(c, sessionUserId, options.bearerVerifier, (userId) => documentOf(c, userId));
   });
 
   app.put("/api/artifacts/:id/document", async (c) => {

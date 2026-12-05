@@ -136,10 +136,11 @@ test("the old viewer sends a deck to /deck and labels that link as a deck", () =
   assert.equal(editorHref(id, "deck"), `/deck/${id}`);
   assert.equal(editorHref(id, "canvas"), `/canvas/${id}`);
   assert.equal(editorHref(id, "markdown"), `/edit/${id}`);
-  assert.equal(editorHref(id, "html"), null);
+  assert.equal(editorHref(id, "html"), `/view/${id}`);
   assert.equal(editorLinkLabel("deck"), "Open the deck");
   assert.equal(editorLinkLabel("canvas"), "Open the editor");
   assert.equal(editorLinkLabel("markdown"), "Open the editor");
+  assert.equal(editorLinkLabel("html"), "Open in the app");
   const revisions = source("../apps/api/src/viewer/revisions.ts");
   assert.match(revisions, /editorLinkLabel\(input\.kind\)/);
 });

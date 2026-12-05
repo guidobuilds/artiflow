@@ -350,7 +350,7 @@ test(
       "identical content, one key per revision, both stored",
     );
     assert.equal((await remove(owner, first.id)).status, 200);
-    const survivor = await read(`/artifact/${second.id}`, {}, owner);
+    const survivor = await read(`/artifact/${second.id}?embed=1`, {}, owner);
     const after = await revisionKeys();
     assert.deepEqual(
       [after.includes(firstKey), after.includes(secondKey)],

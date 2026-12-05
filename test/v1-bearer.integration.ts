@@ -383,8 +383,12 @@ test("creation by HTTP under artifacts:write returns MCP-shaped results and reac
   assert.equal(value.revisionNumber, 1);
   const detail = await request(`/api/v1/artifacts/${value.artifactId}`, bearer(ownerWide));
   assert.equal(detail.status, 200);
-  const viewer = await request(`/artifact/${value.artifactId}`, { headers: { cookie: owner.cookie } });
-  assert.equal(viewer.status, 200);
+  const viewer = await request(`/artifact/${value.artifactId}`, {
+    headers: { cookie: owner.cookie },
+    redirect: "manual",
+  });
+  assert.equal(viewer.status, 302);
+  assert.equal(viewer.headers.get("location"), `/view/${value.artifactId}`);
 });
 
 test("a canvas is created and replaced over the v1 byte routes", async () => {
