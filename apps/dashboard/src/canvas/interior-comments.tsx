@@ -275,7 +275,12 @@ export function InteriorCommentLayer({
         </div>
       ))}
       {draft === null || draftPosition === null ? null : (
-        <div ref={dock} className="canvas-comment-dock" style={dockStyle(draftPosition)}>
+        <div
+          ref={dock}
+          className="canvas-comment-dock"
+          style={dockStyle(draftPosition)}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
           <CommentComposer
             key={`draft:${draft.nodeId}:${draft.point.x}:${draft.point.y}`}
             draft={{ quotedText: draft.tag, body: "", busy, error: notice }}
@@ -289,7 +294,12 @@ export function InteriorCommentLayer({
         </div>
       )}
       {open === null || openPosition === null ? null : (
-        <div ref={dock} className="canvas-comment-dock" style={dockStyle(openPosition)}>
+        <div
+          ref={dock}
+          className="canvas-comment-dock"
+          style={dockStyle(openPosition)}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
           <CommentThreadCard
             key={open.id}
             thread={{ ...open, stale: changed.has(open.id), staleLabel: INTERIOR_COMMENT_CHANGED }}
