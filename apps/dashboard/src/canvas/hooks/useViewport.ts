@@ -10,7 +10,7 @@ import {
 import type { SceneFrame, SceneNode } from "@artiflow/domain/scene";
 
 import { frameCenterPan } from "../canvas-address.ts";
-import { frameBoxView, presetView, type SurfaceArea } from "../canvas-zoom.ts";
+import { frameBoxView, originShiftedPan, presetView, type SurfaceAnchor, type SurfaceArea } from "../canvas-zoom.ts";
 import { fitScale, surfaceLayout, zoomBy } from "../scene-api.ts";
 
 export type Point = { x: number; y: number };
@@ -30,14 +30,6 @@ const FLOATING_INSET = 56;
 
 const wheelPan = (deltaX: number, deltaY: number, shiftKey: boolean): Point =>
   shiftKey ? { x: -deltaY, y: 0 } : { x: -deltaX, y: -deltaY };
-
-export type SurfaceAnchor = { readonly x: number; readonly y: number; readonly ids: readonly string[] };
-
-export const originShiftedPan = (pan: Point, from: SurfaceAnchor, to: SurfaceAnchor, scale: number): Point | null => {
-  if (from.x === to.x && from.y === to.y) return null;
-  if (!to.ids.some((id) => from.ids.includes(id))) return null;
-  return { x: pan.x + (to.x - from.x) * scale, y: pan.y + (to.y - from.y) * scale };
-};
 
 export const anchoredZoom = (
   scale: number,

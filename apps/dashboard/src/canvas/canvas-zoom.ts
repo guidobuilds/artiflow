@@ -7,6 +7,19 @@ export type SurfaceArea = { x: number; y: number; w: number; h: number };
 
 export const ZOOM_PRESETS = [0.25, 0.5, 1, 2] as const;
 
+export type SurfaceAnchor = { readonly x: number; readonly y: number; readonly ids: readonly string[] };
+
+export const originShiftedPan = (
+  pan: ZoomPoint,
+  from: SurfaceAnchor,
+  to: SurfaceAnchor,
+  scale: number,
+): ZoomPoint | null => {
+  if (from.x === to.x && from.y === to.y) return null;
+  if (!to.ids.some((id) => from.ids.includes(id))) return null;
+  return { x: pan.x + (to.x - from.x) * scale, y: pan.y + (to.y - from.y) * scale };
+};
+
 export function presetView(target: number, viewport: ZoomViewport, current: ZoomView): ZoomView {
   const scale = zoomBy(target, 1);
   const unit = current.scale === 0 ? 1 : current.scale;

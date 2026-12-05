@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { originShiftedPan } from "../apps/dashboard/src/canvas/hooks/useViewport.ts";
+import { originShiftedPan } from "../apps/dashboard/src/canvas/canvas-zoom.ts";
 
 const pan = { x: 300, y: 200 };
 
