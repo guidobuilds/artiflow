@@ -10,6 +10,7 @@ import {
 import type { SceneFrame, SceneNode } from "@artiflow/domain/scene";
 
 import { frameCenterPan } from "../canvas-address.ts";
+import { frameBoxView, originShiftedPan, presetView, type SurfaceAnchor, type SurfaceArea } from "../canvas-zoom.ts";
 import { fitScale, surfaceLayout, zoomBy } from "../scene-api.ts";
 
 export type Point = { x: number; y: number };
@@ -82,6 +83,19 @@ export function useViewport({
     { w: viewport.w, h: Math.max(0, viewport.h - FLOATING_INSET * 2) },
   );
   const scale = hasSurface ? (fitted ? fitZoom : zoom) : 1;
+  const contentIds = [...frames.map((entry) => entry.id), ...visibleNotes.map((entry) => entry.id)];
+  const [anchor, setAnchor] = useState<SurfaceAnchor>({ ...layout.origin, ids: contentIds });
+  if (
+    anchor.x !== layout.origin.x ||
+    anchor.y !== layout.origin.y ||
+    anchor.ids.length !== contentIds.length ||
+    anchor.ids.some((id, index) => id !== contentIds[index])
+  ) {
+    const next: SurfaceAnchor = { ...layout.origin, ids: contentIds };
+    setAnchor(next);
+    const shifted = fitted ? null : originShiftedPan(pan, anchor, next, zoom);
+    if (shifted !== null) setPan(shifted);
+  }
   const fitPan = {
     x: Math.round((viewport.w - layout.width * fitZoom) / 2),
     y: Math.round((viewport.h - layout.height * fitZoom) / 2),
@@ -124,6 +138,30 @@ export function useViewport({
       setPan(step.view);
     },
     [scale, view.x, view.y],
+  );
+
+  const zoomTo = useCallback(
+    (target: number) => {
+      if (viewport.w === 0 || viewport.h === 0) return;
+      const step = presetView(target, viewport, { scale, view });
+      transient.current = null;
+      setFitted(false);
+      setZoom(step.scale);
+      setPan(step.view);
+    },
+    [scale, view, viewport],
+  );
+
+  const fitBox = useCallback(
+    (box: SurfaceArea) => {
+      if (viewport.w === 0 || viewport.h === 0) return;
+      const step = frameBoxView(box, viewport);
+      transient.current = null;
+      setFitted(false);
+      setZoom(step.scale);
+      setPan(step.view);
+    },
+    [viewport],
   );
 
   useEffect(() => {
@@ -258,6 +296,8 @@ export function useViewport({
     view,
     placementOf,
     zoomAt,
+    zoomTo,
+    fitBox,
     startPan,
     onPanMove,
     endPan,

@@ -1550,8 +1550,13 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
   assert.doesNotMatch(topbar, /Add text|Add rectangle|Delete selection|Layers/, "editing actions left the bar");
   assert.match(
     page,
-    /\{canShare \? \(\s*<button type="button" className="canvas-topbar-share"/,
-    "only a design whose capability allows it sees Share",
+    /\{canShare \? \(\s*<MenuItem icon="link" onClick=\{\(\) => setPanel\("share"\)\}>/,
+    "only a design whose capability allows it sees Share, inside the document menu",
+  );
+  assert.equal(
+    /className="canvas-topbar-share"[^\n]*\n\s*Share\n/.test(page),
+    false,
+    "the bar offers no loose Share button beside the menu item",
   );
   assert.match(page, /<ShareModal artifactId=\{artifactId\}/, "Share reuses the library modal");
   assert.match(page, /<DeleteModal\s/, "Delete reuses the library modal");
@@ -2512,18 +2517,13 @@ test("a replay that reports an older sequence or a newer head never moves the co
   }
 });
 
-test("the element bar comments the element it is showing", () => {
+test("the element bar leaves commenting to the toolbar and the shortcut", () => {
   const page = canvasEditorSource();
   const bar = between(page, "export function ElementBar(", "\n}\n");
-  assert.match(bar, /canComment\?: boolean;/, "the bar takes the comment permission from the stage");
-  assert.match(bar, /onComment\?: \(\) => void;/, "and reports the request upwards");
-  assert.match(
-    bar,
-    /\{canComment === true && onComment !== undefined \? \(\s*<>\s*<ToolbarSeparator \/>\s*<CommentActionButton showLabel onComment=\{onComment\} \/>/,
-    "the separator and the labelled Comment action appear together or not at all",
-  );
-  assert.equal((bar.match(/<CommentActionButton\b/g) ?? []).length, 1, "one comment action");
-  assert.equal(bar.includes('label="Comment"'), false, "the shared action owns its own label and shortcut");
+  assert.equal(bar.includes("CommentActionButton"), false, "the bar no longer hosts a comment action");
+  assert.equal(bar.includes("canComment"), false, "and no longer takes the comment permission");
+  assert.equal(bar.includes("onComment"), false, "the element bar reports no comment request upwards");
+  assert.equal(bar.includes('label="Comment"'), false, "no second visible Comment entry in the selection panel");
   const stage = between(page, "export function CanvasStage(", "\n}\n");
   assert.match(
     stage,
@@ -2536,8 +2536,8 @@ test("the element bar comments the element it is showing", () => {
     "a request names the middle of the selected element in frame coordinates",
   );
   assert.match(stage, /request=\{commentRequest\}/, "the layer receives the request it acts on");
-  assert.match(stage, /canComment=\{comments\.canComment\}/, "the bar follows the comment permission");
-  assert.match(stage, /onComment=\{requestComment\}/, "and asks for a comment on its own element");
+  assert.equal(stage.includes("canComment={comments.canComment}"), false, "the bar takes no comment permission");
+  assert.equal(stage.includes("onComment={requestComment}"), false, "none of the bar comment props survive");
   assert.match(
     stage,
     /enabled: controls\.elementBar && comments\.canComment && commentBox !== null && !textEditingHere,/,

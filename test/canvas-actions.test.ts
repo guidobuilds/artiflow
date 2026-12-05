@@ -104,10 +104,15 @@ test("A4 the top bar offers each action on its own capability, plus the access m
     /\{canDelete && controls\.deleteArtifact \? \(/,
     "Delete follows its own capability, and a reader mode does not offer it at all",
   );
-  assert.match(
-    topbar,
-    /\{canShare \? \(\s*<button type="button" className="canvas-topbar-share"/,
-    "the bar's Share button follows the same capability",
+  assert.equal(
+    topbar.includes('className="canvas-topbar-share"'),
+    true,
+    "the bar keeps the retry button's class for its own notice",
+  );
+  assert.equal(
+    /className="canvas-topbar-share"[^\n]*\n\s*Share\n/.test(topbar),
+    false,
+    "Share no longer sits loose in the bar; it lives only in the document menu",
   );
   for (const item of ["Share…", "Open in viewer", "Reload from server", "Delete…"])
     assert.equal(topbar.includes(item), true, `the document menu still offers ${item}`);

@@ -259,11 +259,6 @@ export default function HtmlViewPage({
               Comment
             </button>
           ) : null}
-          {canShare ? (
-            <button type="button" className="canvas-topbar-share" onClick={() => setPanel("share")}>
-              Share
-            </button>
-          ) : null}
         </header>
         <RevisionChrome
           artifactId={artifactId}

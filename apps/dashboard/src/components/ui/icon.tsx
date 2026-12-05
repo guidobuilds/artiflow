@@ -174,6 +174,24 @@ const paths = {
   "align-right": <path d="M4 6h16M10 10h10M4 14h16M10 18h10" />,
   "align-justify": <path d="M4 6h16M4 10h16M4 14h16M4 18h16" />,
   numbers: <path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v5M4 14h3l-3 4h3" />,
+  pointer: <path d="M6 3v15l4-4 3 7 2.5-1-3-7H18z" />,
+  hand: (
+    <path d="M8 13V6a1.5 1.5 0 0 1 3 0v5M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a5 5 0 0 1-4-2l-3-4.5a1.5 1.5 0 0 1 2.4-1.8L8 13" />
+  ),
+  artboard: <path d="M8 3v18M16 3v18M3 8h18M3 16h18" />,
+  note: (
+    <>
+      <path d="M4 4h16v10l-6 6H4z" />
+      <path d="M14 20v-6h6" />
+    </>
+  ),
+  play: <path d="M7 4.5v15L19 12z" />,
+  interact: (
+    <>
+      <path d="M9 9v12l3.5-3.5 2.5 5 2-1-2.5-5H19z" />
+      <path d="M9 2v3M3 9h3M4.8 4.8l2 2M13.2 4.8l-2 2" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof paths;

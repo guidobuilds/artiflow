@@ -9,7 +9,7 @@ import {
   type SceneFrame,
   type SceneNode,
 } from "@artiflow/domain/scene";
-import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { selectionLeavesInteraction, type ArtboardInteraction } from "../artboard-interaction.ts";
 import {
   DRAG_THRESHOLD,
@@ -29,10 +29,37 @@ import {
   resizeNode,
   selectNodesInRect,
   selectionBounds,
+  addArtboardFrame,
+  nextArtboardName,
+  noteNode,
   type SceneRect,
 } from "../scene-api.ts";
 import { SceneAutosave } from "../scene-autosave.ts";
 import { SceneGesture, type GesturePaint } from "../scene-gesture.ts";
+import {
+  STROKE_COLOR,
+  STROKE_MAX_POINTS,
+  STROKE_MIN_LENGTH,
+  STROKE_TOLERANCE,
+  STROKE_WIDTH,
+  addCanvasNode,
+  simplifyStroke,
+  strokeLength,
+  strokeNode,
+  type StrokePoint,
+} from "../pencil.ts";
+import {
+  ARTBOARD_CLICK_SLOP,
+  ARTBOARD_DEFAULT_SIZE,
+  IDLE_TOOL_HANDLERS,
+  screenToScene,
+  toolHandlersOf,
+  type CanvasTool,
+  type CanvasToolHandlers,
+  type SurfaceFrame,
+} from "../canvas-tools.ts";
+
+type StagePointerEvent = ReactPointerEvent<HTMLDivElement>;
 
 type GestureTargets = {
   readonly restore: () => void;
@@ -143,6 +170,16 @@ export function useStageGestures({
   const marqueeStart = useRef<{ clientX: number; clientY: number } | null>(null);
   const marqueeDragged = useRef(false);
   const nodeDragged = useRef(false);
+  const [tool, setTool] = useState<CanvasTool>("select");
+  const [noteEdit, setNoteEdit] = useState<string | null>(null);
+  const beginNoteEdit = useCallback((id: string) => setNoteEdit(id), []);
+  const endNoteEdit = useCallback(() => setNoteEdit(null), []);
+  const [artboardBox, setArtboardBox] = useState<SelectionBox | null>(null);
+  const artboardDrag = useRef<{ pointerId: number; clientX: number; clientY: number } | null>(null);
+  const activePage = useRef<string | null>(null);
+  const claimPage = useCallback((pageId: string | null) => {
+    activePage.current = pageId;
+  }, []);
   const activeGesture = useRef<{ gesture: SceneGesture; targets: GestureTargets } | null>(null);
   const elementsOf = (ids: string[], attribute: "data-node-id" | "data-frame-id"): HTMLElement[] => {
     const root = stage.current;
@@ -208,6 +245,10 @@ export function useStageGestures({
     return [...inside, ...loose];
   };
   const startDrag = (event: ReactPointerEvent<HTMLElement>, node: SceneNode, mode: Mode) => {
+    if (noteEdit === node.id) {
+      event.stopPropagation();
+      return;
+    }
     if (!allowEdits) return;
     if (readOnly || event.button !== 0) return;
     event.stopPropagation();
@@ -276,51 +317,256 @@ export function useStageGestures({
     commitEdit,
     update,
   });
-  const startStageGesture = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const activeTool = useRef<CanvasTool>("select");
+  const claimTool = useCallback((tool: CanvasTool) => {
+    if (tool !== activeTool.current) {
+      artboardDrag.current = null;
+      setArtboardBox(null);
+      stroke.current = null;
+      setStrokePreview(null);
+    }
+    activeTool.current = tool;
+  }, []);
+  const stroke = useRef<{ pointerId: number; points: StrokePoint[] } | null>(null);
+  const [strokePreview, setStrokePreview] = useState<StrokePoint[] | null>(null);
+  const strokePage = (): string | null => ((scene.pages ?? []).length === 0 ? null : activePage.current);
+  const pencilPress = (event: StagePointerEvent) => {
+    if (event.button !== 0 || readOnly || !allowEdits) return;
+    event.stopPropagation();
+    event.preventDefault();
+    endTextEdit();
+    const point = stagePointOf(event.clientX, event.clientY);
+    stroke.current = { pointerId: event.pointerId, points: [point] };
+    setStrokePreview([point]);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const pencilMove = (event: StagePointerEvent) => {
+    const current = stroke.current;
+    if (current === null || current.pointerId !== event.pointerId) return;
+    const point = stagePointOf(event.clientX, event.clientY);
+    const last = current.points[current.points.length - 1];
+    if (last !== undefined && Math.hypot(point.x - last.x, point.y - last.y) < 1) return;
+    if (current.points.length >= STROKE_MAX_POINTS) current.points[current.points.length - 1] = point;
+    else current.points.push(point);
+    setStrokePreview([...current.points]);
+  };
+  const releaseStroke = (event: StagePointerEvent): StrokePoint[] | null => {
+    const current = stroke.current;
+    stroke.current = null;
+    setStrokePreview(null);
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    return current === null || current.pointerId !== event.pointerId ? null : current.points;
+  };
+  const pencilRelease = (event: StagePointerEvent) => {
+    const points = releaseStroke(event);
+    if (points === null || strokeLength(points) < STROKE_MIN_LENGTH) return;
+    const unit = scale === 0 ? 1 : scale;
+    const scenePoints = points.map((point) => screenToScene(point, { view, scale, origin: layout.origin }));
+    const simplified = simplifyStroke(scenePoints, STROKE_TOLERANCE / unit);
+    if (simplified.length < 2) return;
+    const node = strokeNode(simplified, {
+      id: crypto.randomUUID(),
+      stroke: STROKE_COLOR,
+      strokeWidth: STROKE_WIDTH,
+      page: strokePage(),
+    });
+    const before = session.current?.state.scene ?? scene;
+    const next = addCanvasNode(before, node);
+    if (next === before) return;
+    commitEdit(before);
+    update(next);
+  };
+  const pencilCancel = (event: StagePointerEvent) => {
+    releaseStroke(event);
+  };
+  const handPress = (event: StagePointerEvent) => {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+    startPan(event);
+  };
+  const placeNote = (event: StagePointerEvent): void => {
+    if (readOnly || event.button !== 0) return;
+    event.preventDefault();
+    endTextEdit();
+    const at = screenToScene(stagePointOf(event.clientX, event.clientY), surfaceFrame());
+    const before = session.current?.state.scene ?? scene;
+    const id = crypto.randomUUID();
+    const next = addCanvasNode(before, noteNode(id, at, strokePage()));
+    if (next === before) return;
+    commitEdit(before);
+    update(next);
+    setSelected([id]);
+    setTool("select");
+    beginNoteEdit(id);
+  };
+  const notePress = (event: StagePointerEvent): CanvasToolHandlers => ({
+    ...IDLE_TOOL_HANDLERS,
+    onPointerDown: () => {
+      event.stopPropagation();
+      if (!allowEdits) return;
+      placeNote(event);
+    },
+  });
+  const stagePointOf = (clientX: number, clientY: number): { x: number; y: number } => {
+    const bounds = stage.current?.getBoundingClientRect();
+    return { x: clientX - (bounds?.left ?? 0), y: clientY - (bounds?.top ?? 0) };
+  };
+  const surfaceFrame = (): SurfaceFrame => ({ view, scale, origin: layout.origin });
+  const artboardMoved = (pending: { clientX: number; clientY: number }, event: StagePointerEvent): boolean =>
+    Math.abs(event.clientX - pending.clientX) >= ARTBOARD_CLICK_SLOP ||
+    Math.abs(event.clientY - pending.clientY) >= ARTBOARD_CLICK_SLOP;
+  const artboardPreviewOf = (pending: { clientX: number; clientY: number }, event: StagePointerEvent): SelectionBox => {
+    const bounds = stage.current?.getBoundingClientRect();
+    return {
+      x: Math.min(pending.clientX, event.clientX) - (bounds?.left ?? 0),
+      y: Math.min(pending.clientY, event.clientY) - (bounds?.top ?? 0),
+      w: Math.abs(event.clientX - pending.clientX),
+      h: Math.abs(event.clientY - pending.clientY),
+    };
+  };
+  const artboardDrawnRect = (pending: { clientX: number; clientY: number }, event: StagePointerEvent): SceneRect => {
+    const surface = surfaceFrame();
+    const start = screenToScene(stagePointOf(pending.clientX, pending.clientY), surface);
+    const end = screenToScene(stagePointOf(event.clientX, event.clientY), surface);
+    return {
+      x: Math.min(start.x, end.x),
+      y: Math.min(start.y, end.y),
+      w: Math.abs(end.x - start.x),
+      h: Math.abs(end.y - start.y),
+    };
+  };
+  const artboardClickedRect = (event: StagePointerEvent): SceneRect => {
+    const at = screenToScene(stagePointOf(event.clientX, event.clientY), surfaceFrame());
+    return {
+      x: at.x - ARTBOARD_DEFAULT_SIZE.w / 2,
+      y: at.y - ARTBOARD_DEFAULT_SIZE.h / 2,
+      w: ARTBOARD_DEFAULT_SIZE.w,
+      h: ARTBOARD_DEFAULT_SIZE.h,
+    };
+  };
+  const createArtboard = (rect: SceneRect): void => {
+    const current = session.current?.state.scene ?? scene;
+    const id = crypto.randomUUID();
+    const next = addArtboardFrame(current, {
+      id,
+      name: nextArtboardName(current),
+      x: rect.x,
+      y: rect.y,
+      w: rect.w,
+      h: rect.h,
+      page: activePage.current,
+    });
+    if (next === current) return;
+    commitEdit(current);
+    update(next);
+    setArtboardSelected(id);
+    showFrame(id);
+    setTool("select");
+  };
+  const artboardPress = (event: StagePointerEvent): CanvasToolHandlers => ({
+    ...IDLE_TOOL_HANDLERS,
+    onPointerDown: () => {
+      event.stopPropagation();
+      if (!allowEdits || readOnly || event.button !== 0) return;
+      endTextEdit();
+      artboardDrag.current = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY };
+      setArtboardBox(null);
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove: () => {
+      const pending = artboardDrag.current;
+      if (pending === null || pending.pointerId !== event.pointerId) return;
+      setArtboardBox(artboardMoved(pending, event) ? artboardPreviewOf(pending, event) : null);
+    },
+    onPointerUp: () => {
+      const pending = artboardDrag.current;
+      artboardDrag.current = null;
+      setArtboardBox(null);
+      if (event.currentTarget.hasPointerCapture(event.pointerId))
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      if (pending === null || pending.pointerId !== event.pointerId) return;
+      createArtboard(artboardMoved(pending, event) ? artboardDrawnRect(pending, event) : artboardClickedRect(event));
+    },
+    onPointerCancel: () => {
+      artboardDrag.current = null;
+      setArtboardBox(null);
+      if (event.currentTarget.hasPointerCapture(event.pointerId))
+        event.currentTarget.releasePointerCapture(event.pointerId);
+    },
+  });
+  const toolHandlers = (event: StagePointerEvent): Record<CanvasTool, CanvasToolHandlers> => ({
+    select: IDLE_TOOL_HANDLERS,
+    hand: {
+      onPointerDown: () => handPress(event),
+      onPointerMove: () => onPanMove(event),
+      onPointerUp: () => endPan(event),
+      onPointerCancel: () => endPan(event),
+    },
+    artboard: artboardPress(event),
+    note: notePress(event),
+    pencil: {
+      onPointerDown: () => pencilPress(event),
+      onPointerMove: () => pencilMove(event),
+      onPointerUp: () => pencilRelease(event),
+      onPointerCancel: () => pencilCancel(event),
+    },
+  });
+  const delegateTool = (phase: keyof CanvasToolHandlers, event: StagePointerEvent): boolean => {
+    if (activeTool.current === "select") return false;
+    toolHandlersOf(toolHandlers(event), activeTool.current)[phase]();
+    return true;
+  };
+  const startStageGesture = (event: StagePointerEvent) => {
     if (event.button === 1 || (event.button === 0 && spaceHeld.current)) {
       event.preventDefault();
       startPan(event);
       return;
     }
+    if (delegateTool("onPointerDown", event)) return;
     if (allowEdits && !readOnly && frame !== null && startGroupDrag(event, frame)) {
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
     startMarquee(event);
   };
-  const onStagePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (drag.current !== null) {
-      onPointerMove(event);
-      return;
-    }
+  const onStagePointerMove = (event: StagePointerEvent) => {
     if (panDrag.current !== null) {
       onPanMove(event);
       return;
     }
-    onMarqueeMove(event);
-  };
-  const onStagePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (delegateTool("onPointerMove", event)) return;
     if (drag.current !== null) {
-      endDrag(event);
+      onPointerMove(event);
       return;
     }
+    onMarqueeMove(event);
+  };
+  const onStagePointerUp = (event: StagePointerEvent) => {
     if (panDrag.current !== null) {
       endPan(event);
       return;
     }
+    if (delegateTool("onPointerUp", event)) return;
+    if (drag.current !== null) {
+      endDrag(event);
+      return;
+    }
     endMarquee(event);
   };
-  const onStagePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onStagePointerCancel = (event: StagePointerEvent) => {
+    if (panDrag.current !== null) {
+      endPan(event);
+      return;
+    }
+    if (delegateTool("onPointerCancel", event)) return;
     if (drag.current !== null) {
       drag.current = null;
       nodeDragged.current = false;
       cancelGesture();
       if (event.currentTarget.hasPointerCapture(event.pointerId))
         event.currentTarget.releasePointerCapture(event.pointerId);
-      return;
-    }
-    if (panDrag.current !== null) {
-      endPan(event);
       return;
     }
     cancelMarquee(event);
@@ -423,7 +669,14 @@ export function useStageGestures({
     scale,
     interior,
   });
-  const startFrameDrag = (event: ReactPointerEvent<HTMLDivElement>, entry: SceneFrame) => {
+  const startFrameDrag = (event: StagePointerEvent, entry: SceneFrame) => {
+    if (event.button === 1 || (event.button === 0 && spaceHeld.current)) {
+      event.stopPropagation();
+      event.preventDefault();
+      startPan(event);
+      return;
+    }
+    if (delegateTool("onPointerDown", event)) return;
     if (!allowEdits) return;
     if (readOnly || event.button !== 0 || spaceHeld.current) return;
     event.stopPropagation();
@@ -476,7 +729,12 @@ export function useStageGestures({
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
   };
-  const onFramePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onFramePointerMove = (event: StagePointerEvent) => {
+    if (panDrag.current !== null) {
+      onPanMove(event);
+      return;
+    }
+    if (delegateTool("onPointerMove", event)) return;
     if (moveInteriorElement(event)) return;
     hoverInterior(event);
     if (drag.current !== null) {
@@ -485,7 +743,12 @@ export function useStageGestures({
     }
     onFrameDragMove(event);
   };
-  const onFramePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onFramePointerUp = (event: StagePointerEvent) => {
+    if (panDrag.current !== null) {
+      endPan(event);
+      return;
+    }
+    if (delegateTool("onPointerUp", event)) return;
     if (endInteriorElementDrag(event)) return;
     if (drag.current !== null) {
       endDrag(event);
@@ -494,7 +757,12 @@ export function useStageGestures({
     endFrameDrag(event);
     selectInteriorAtPress();
   };
-  const onFramePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onFramePointerCancel = (event: StagePointerEvent) => {
+    if (panDrag.current !== null) {
+      endPan(event);
+      return;
+    }
+    if (delegateTool("onPointerCancel", event)) return;
     if (drag.current !== null) {
       drag.current = null;
       nodeDragged.current = false;
@@ -507,6 +775,14 @@ export function useStageGestures({
   };
 
   return {
+    tool,
+    setTool,
+    noteEdit,
+    beginNoteEdit,
+    endNoteEdit,
+    artboardBox,
+    strokePreview,
+    claimPage,
     marqueeStart,
     marqueeDragged,
     nodeDragged,
@@ -530,6 +806,7 @@ export function useStageGestures({
     onFramePointerMove,
     onFramePointerUp,
     onFramePointerCancel,
+    claimTool,
   };
 }
 

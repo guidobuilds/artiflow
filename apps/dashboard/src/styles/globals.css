@@ -1579,6 +1579,18 @@
   overflow: hidden;
   touch-action: none;
 }
+.canvas-stage[data-tool="hand"],
+.canvas-stage[data-tool="hand"] * {
+  cursor: grab;
+}
+.canvas-stage[data-tool="hand"]:active,
+.canvas-stage[data-tool="hand"]:active * {
+  cursor: grabbing;
+}
+.canvas-stage[data-tool="hand"] .canvas-node,
+.canvas-stage[data-tool="hand"] .canvas-handle {
+  pointer-events: none;
+}
 .canvas-surface {
   position: absolute;
   top: 0;
@@ -1633,11 +1645,59 @@
   white-space: nowrap;
 }
 .canvas-node-path {
-  overflow: hidden;
+  overflow: visible;
+}
+.canvas-node-path svg {
+  overflow: visible;
+}
+.canvas-stage[data-tool="pencil"],
+.canvas-stage[data-tool="pencil"] .canvas-frame {
+  cursor: crosshair;
+}
+.canvas-stage[data-tool="pencil"] .canvas-node,
+.canvas-stage[data-tool="pencil"] .canvas-handle {
+  pointer-events: none;
+}
+.canvas-stroke-preview {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
 }
 .canvas-node-selected {
   outline: 1px solid var(--accent);
   outline-offset: 1px;
+}
+.canvas-note {
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 6px;
+  background: #fef3c7;
+  line-height: 1.35;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.16),
+    0 6px 16px rgba(15, 23, 42, 0.08);
+}
+.canvas-note-input {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+}
+.canvas-stage[data-tool="note"],
+.canvas-stage[data-tool="note"] .canvas-frame {
+  cursor: crosshair;
+}
+.canvas-stage[data-tool="note"] .canvas-node,
+.canvas-stage[data-tool="note"] .canvas-handle {
+  pointer-events: none;
 }
 .canvas-handle {
   position: absolute;
@@ -1674,15 +1734,40 @@
   inset: 0;
   display: grid;
   place-content: center;
+  justify-items: center;
+  gap: 12px;
   margin: 0;
   color: var(--fg-muted);
   font-size: 13px;
+  pointer-events: none;
+}
+.canvas-empty-add {
+  pointer-events: auto;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+.canvas-empty-add:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .canvas-marquee {
   position: absolute;
   border: 1px solid var(--accent);
   border-radius: 2px;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+}
+.canvas-artboard-draft {
+  position: absolute;
+  z-index: 2;
+  border: 1px dashed var(--accent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
   pointer-events: none;
 }
 .canvas-interior {
@@ -2189,15 +2274,32 @@
   height: 28px;
   color: var(--fg-muted);
 }
-.canvas-zoom output {
+.canvas-zoom-level {
+  display: inline-flex;
   min-width: 44px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
   color: var(--fg-muted);
+  cursor: pointer;
   font:
     11.5px/1 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
   text-align: center;
+}
+.canvas-zoom-level:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.canvas-zoom-level:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
 }
 .canvas-dock {
   position: absolute;

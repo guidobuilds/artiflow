@@ -172,6 +172,21 @@ test("the page renames through one metadata patch and its refusals tell the read
   assert.equal(/200/.test(page), false, "and keeps no cap of its own");
 });
 
+test("Share lives only in the viewer's document menu", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  assert.match(
+    page,
+    /\{canShare \? \(\s*<MenuItem icon="link" onClick=\{\(\) => setPanel\("share"\)\}>/,
+    "the menu item is the one entry gated by the capability",
+  );
+  assert.equal(
+    /className="canvas-topbar-share"[^\n]*\n\s*Share\n/.test(page),
+    false,
+    "no loose Share button sits in the viewer header",
+  );
+  assert.match(page, /<ShareModal artifactId=\{artifactId\}/, "the menu item opens the same modal");
+});
+
 function walk(directory: string): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(directory)) {

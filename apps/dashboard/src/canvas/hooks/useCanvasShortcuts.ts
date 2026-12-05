@@ -1,17 +1,47 @@
 import { useEffect, type Dispatch, type SetStateAction } from "react";
 
+import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
+import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
+
 import type { InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import type { InteriorStructureOp } from "@artiflow/domain/interior-insert";
 import { interiorSiblingMoveOf, type InteriorMoveRequest } from "@artiflow/domain/interior-move";
 import type { Scene } from "@artiflow/domain/scene";
 
 import type { CanvasUtility } from "../chrome/UtilityDock.tsx";
+import { toolShortcut, type CanvasTool } from "../canvas-tools.ts";
 import { interiorMoveRefusalOf, type InteriorSelection } from "../interior-selection.ts";
 import type { SceneAutosave } from "../scene-autosave.ts";
 import { nudgeSelection, removeNode } from "../scene-api.ts";
 
 export const withoutNodes = (scene: Scene, ids: string[]): Scene =>
   ids.reduce((next, id) => removeNode(next, id), scene);
+
+export function useCanvasToolShortcuts({
+  enabled,
+  tool,
+  setTool,
+  textEditing,
+}: {
+  enabled: boolean;
+  tool: CanvasTool;
+  setTool: (tool: CanvasTool) => void;
+  textEditing: boolean;
+}) {
+  useDismissLayer(enabled && tool !== "select", () => setTool("select"), DISMISS_LEVEL.panel);
+  useEffect(() => {
+    if (!enabled) return;
+    const onToolKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || textEditing) return;
+      const next = toolShortcut(event);
+      if (next === null) return;
+      event.preventDefault();
+      setTool(next);
+    };
+    window.addEventListener("keydown", onToolKey);
+    return () => window.removeEventListener("keydown", onToolKey);
+  }, [enabled, setTool, textEditing]);
+}
 
 export function useCanvasShortcuts({
   selected,

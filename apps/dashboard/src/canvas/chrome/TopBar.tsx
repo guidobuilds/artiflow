@@ -167,11 +167,6 @@ export function TopBar({
             Retry publish
           </button>
         ) : null}
-        {canShare ? (
-          <button type="button" className="canvas-topbar-share" onClick={() => setPanel("share")}>
-            Share
-          </button>
-        ) : null}
       </header>
       {interior !== undefined && interior.state === "conflict" ? (
         <div role="alert" className="editor-notice" data-interior-write="conflict">

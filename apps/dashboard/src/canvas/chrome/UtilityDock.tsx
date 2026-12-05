@@ -16,6 +16,13 @@ export type CanvasUtility = "system" | "shortcuts";
 
 export const SHORTCUTS: { group: string; rows: [string, string][] }[] = [
   {
+    group: "Tools",
+    rows: [
+      ["Select", "V"],
+      ["Hand", "H"],
+    ],
+  },
+  {
     group: "Edit",
     rows: [
       ["Undo", "Ctrl/⌘ Z"],
@@ -36,6 +43,9 @@ export const SHORTCUTS: { group: string; rows: [string, string][] }[] = [
       ["Pan by dragging", "Space + drag"],
       ["Pan by dragging", "Middle button"],
       ["Zoom", "Ctrl/⌘ + Wheel"],
+      ["Zoom to fit", "⇧ 1"],
+      ["Zoom to selection", "⇧ 2"],
+      ["Zoom to 100%", "Ctrl/⌘ 0"],
       ["Show shortcuts", "?"],
     ],
   },

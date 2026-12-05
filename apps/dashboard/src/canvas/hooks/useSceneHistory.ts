@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { canonicalScene, validateScene, type Scene, type SceneNode } from "@artiflow/domain/scene";
 
@@ -33,6 +33,15 @@ export const redoHistory = (
 
 type TextEdit = { id: string; snapshot: Scene };
 
+export type HistorySteps = { readonly canUndo: boolean; readonly canRedo: boolean };
+
+export const historySteps = (undo: Scene[], redo: Scene[]): HistorySteps => ({
+  canUndo: undo.length > 0,
+  canRedo: redo.length > 0,
+});
+
+const NO_STEPS: HistorySteps = { canUndo: false, canRedo: false };
+
 export function useSceneHistory({
   session,
   scene,
@@ -49,12 +58,22 @@ export function useSceneHistory({
   const undoStack = useRef<Scene[]>([]);
   const redoStack = useRef<Scene[]>([]);
   const textEdit = useRef<TextEdit | null>(null);
+  const [steps, setSteps] = useState<HistorySteps>(NO_STEPS);
 
-  const commitEdit = useCallback((before: Scene) => {
-    const next = commitHistory(undoStack.current, redoStack.current, before);
-    undoStack.current = next.undo;
-    redoStack.current = next.redo;
+  const syncSteps = useCallback(() => {
+    const next = historySteps(undoStack.current, redoStack.current);
+    setSteps((current) => (current.canUndo === next.canUndo && current.canRedo === next.canRedo ? current : next));
   }, []);
+
+  const commitEdit = useCallback(
+    (before: Scene) => {
+      const next = commitHistory(undoStack.current, redoStack.current, before);
+      undoStack.current = next.undo;
+      redoStack.current = next.redo;
+      syncSteps();
+    },
+    [syncSteps],
+  );
 
   const editScene = useCallback(
     (next: Scene) => {
@@ -98,7 +117,8 @@ export function useSceneHistory({
     undoStack.current = step.undo;
     redoStack.current = step.redo;
     update(step.scene);
-  }, [endTextEdit, readOnly, scene, update]);
+    syncSteps();
+  }, [endTextEdit, readOnly, scene, syncSteps, update]);
 
   const redo = useCallback(() => {
     if (readOnly) return;
@@ -108,13 +128,26 @@ export function useSceneHistory({
     undoStack.current = step.undo;
     redoStack.current = step.redo;
     update(step.scene);
-  }, [endTextEdit, readOnly, scene, update]);
+    syncSteps();
+  }, [endTextEdit, readOnly, scene, syncSteps, update]);
 
   const forgetHistory = () => {
     undoStack.current = [];
     redoStack.current = [];
     textEdit.current = null;
+    syncSteps();
   };
 
-  return { commitEdit, editScene, commitOverrides, endTextEdit, trackTextEdit, undo, redo, forgetHistory };
+  return {
+    commitEdit,
+    editScene,
+    commitOverrides,
+    endTextEdit,
+    trackTextEdit,
+    undo,
+    redo,
+    forgetHistory,
+    canUndo: steps.canUndo,
+    canRedo: steps.canRedo,
+  };
 }
