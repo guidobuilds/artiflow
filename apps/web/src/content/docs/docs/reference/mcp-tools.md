@@ -1387,8 +1387,11 @@ reach the prototype:
   "seq": 5,
   "applied": 2,
   "replayed": false,
-  "published": false,
-  "revisionId": null,
+  "publish": "published",
+  "publishFailure": null,
+  "published": true,
+  "revisionId": "5c2b9a17-6d4e-4f0a-8b31-2f7d61c4e9a2",
+  "publishedSeq": 5,
   "boxes": [
     { "id": "title", "frameId": "checkout", "x": 24, "y": 32, "w": 200, "h": 32 },
     { "id": "card", "frameId": "checkout", "x": 24, "y": 720, "w": 327, "h": 120 }
@@ -1408,9 +1411,13 @@ The failure contract is the one `document_apply` has: `concurrent_edit` with `cu
 `baseSeq`, and `invalid_operation` with `opIndex`, `currentSeq` and the named reason, the scene unchanged.
 The named reasons are `unknown_frame`, `unknown_node`, `invalid_arguments`, `non_finite_number`,
 `non_positive_size` and the scene validation reasons listed above. The same `idempotencyKey` replays the
-same `seq` once. `published` and `revisionId` mean what they mean on `document_apply`. The answer also
-carries `url`, the absolute link that opens the Design, so a textual client can hand the person
-something to open.
+same `seq` once. A batch publishes as it applies, so the person sees the change at once: `publish` is
+`published`, `revisionId` names the revision the viewer serves and `publishedSeq` equals `seq`. A batch
+whose snapshot could not be written answers `failed` with `publishFailure`, and the change stays saved in
+the draft without being visible. `pending` appears only while a person's own edits are not yet frozen. A
+replay applies nothing and answers the revision the batch already published. The answer also carries
+`url`, the absolute link that opens the Design, so a textual client can hand the person something to
+open.
 
 A live artboard is created or repinned through this tool: `add_frame` or `update_frame` with
 `source: { artifactId, revisionId, mode }` (`mode` is `fixed` or `fluid`; `source: null` clears it).
@@ -1512,6 +1519,7 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | Operations per `document_apply` call      | 50                                                                         |
 | Operations per `document_suggest` call    | 50                                                                         |
 | Document snapshot                         | every 100 pending operations or ten minutes; `document_publish` forces one |
+| Scene revision                            | one per `scene_apply` batch, published when the batch applies              |
 | One `document_export` reply               | 16,777,216 rendered bytes (16 MiB)                                         |
 | One `scene_read` window                   | 200 nodes or 65,536 bytes of frame or canvas JSON                          |
 | Operations per `scene_apply` call         | 50                                                                         |

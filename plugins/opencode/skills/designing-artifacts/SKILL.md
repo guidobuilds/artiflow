@@ -37,7 +37,8 @@ for the change instead of starting over.
 - **Artboard** — one HTML view with a rectangle on a page. Web, mobile, anything: it carries its own HTML.
 - **Element** — a heading, a card, a button inside an artboard; edited one by one without leaving it.
 - **Variant** — another artboard beside an earlier one that shows a different take on the same thing.
-- **Revision** — what the person opens: the published scene. The draft is what your batches write.
+- **Revision** — what the person opens: the published scene. A batch writes the draft and publishes
+  it, so each revision is one batch the person can open.
 
 ## The flow, in order
 
@@ -71,11 +72,12 @@ for the change instead of starting over.
     `artiflow_add_comment` for a change request a person asked you to record, `artiflow_reply_comment` to
     answer, and the resolve calls when the change landed. Read `howto` topic `comments` first, and use
     `interior-point` for a thread on an element inside an artboard.
-11. Publish means the person can open it: a batch answers `publish` and every canvas read answers
-    `versionState`, so check both, and say when a change is still only a draft instead of claiming it is
-    live. A `pending` publish is not yours to force: never rewrite the Design with `artiflow_write`, wait
-    in a loop or send filler batches to get a snapshot; tell the person the change is saved as a draft.
-    Topic `replies` holds what those fields mean.
+11. Publish means the person can open it, and your batch is what they open: it publishes as it applies,
+    so an answered batch whose `publish` is `published` is live in the `revisionId` it names. When it
+    answers `publish` `failed`, the change is saved and not visible: tell the person that, and the
+    cause `publishFailure` names. A `pending` publish belongs to a person's edits, never to your batch.
+    Never rewrite the Design with `artiflow_write` to publish it. Topic `replies` holds what those
+    fields mean.
 12. Deliver the handoff: mark each artboard `approved` or `exploratory`, set the start frame and the notes
     with `set_scene_delivery`, then read `artiflow_scene_outline` and report the handoff it answers — the tally,
     the start frame and the summary. Topic `scenes` holds the fields and the refusals.

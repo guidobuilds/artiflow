@@ -25,7 +25,6 @@ import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import {
-  FREEZE_OPERATION_THRESHOLD,
   applyOperationsAndFreeze,
   openDraft,
   type ArtifactDocumentState,
@@ -363,6 +362,7 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
         baseSeq: input.baseSeq,
         idempotencyKey: input.idempotencyKey,
         ops: input.ops,
+        publishNow: true,
         now: NOW,
       });
       if (!applied.ok)
@@ -620,7 +620,10 @@ test("a deck opens its scene draft, applies one batch and reads it back through 
   assert.equal(applied.seq, 1, "the batch advances the deck draft once");
   assert.equal(applied.applied, 2);
   assert.equal(applied.replayed, false);
-  assert.equal(applied.published, false, "one small batch publishes nothing");
+  assert.equal(applied.published, true, "the batch publishes as it applies");
+  assert.equal(applied.publish, "published");
+  assert.equal(applied.publishedSeq, 1, "the published pointer is the sequence the batch stored");
+  assert.equal(applied.revisionId, "revision-2", "and the answer names the deck revision it froze");
   assert.deepEqual(applied.boxes, [
     { id: "n1", frameId: "f1", x: 140, y: 30, w: 10, h: 10 },
     { id: "n2", frameId: "f1", x: 105, y: 6, w: 7, h: 8 },
@@ -636,7 +639,7 @@ test("a deck opens its scene draft, applies one batch and reads it back through 
     "the read shows what the deck accepted",
   );
   assert.equal(workspace.operations.length, 1, "one operation row per accepted deck batch");
-  assert.equal(workspace.revisions.length, 1, "below the freeze threshold a deck publishes nothing");
+  assert.equal(workspace.revisions.length, 2, "one revision per accepted deck batch");
 });
 
 test("scene_apply reorders a slide's nodes and the read shows the new order", async () => {
@@ -826,8 +829,11 @@ test("scene_apply applies a batch, answers the boxes and both reads show the cha
   assert.equal(applied.seq, 1, "the batch advances the draft sequence once");
   assert.equal(applied.applied, 2, "two operations applied");
   assert.equal(applied.replayed, false);
-  assert.equal(applied.published, false);
-  assert.equal(applied.revisionId, null);
+  assert.equal(applied.published, true, "the batch publishes as it applies");
+  assert.equal(applied.publish, "published");
+  assert.equal(applied.publishFailure, null);
+  assert.equal(applied.publishedSeq, 1, "the published pointer is the sequence the batch stored");
+  assert.equal(applied.revisionId, "revision-2", "the answer names the revision it froze");
   assert.deepEqual(applied.boxes, [
     { id: "n1", frameId: "f1", x: 140, y: 30, w: 10, h: 10 },
     { id: "n2", frameId: "f1", x: 105, y: 6, w: 7, h: 8 },
@@ -846,8 +852,8 @@ test("scene_apply applies a batch, answers the boxes and both reads show the cha
     "the read shows what the batch changed",
   );
   assert.deepEqual([nodes[0]?.x, nodes[0]?.y], [40, 30], "the moved node reads at its new position");
-  assert.equal(workspace.revisions.length, 1, "below the freeze threshold nothing is published");
-  assert.equal(workspace.storage.objects.size, 1, "no snapshot object without a freeze");
+  assert.equal(workspace.revisions.length, 2, "the batch's own revision, and the one the canvas opened with");
+  assert.equal(workspace.storage.objects.size, 2, "and its snapshot object");
 });
 
 test("scene_system answers the empty design system of a design that has none", async () => {
@@ -1018,84 +1024,60 @@ test("a batch whose second operation fails names the index and leaves the scene 
   assert.equal(workspace.revisions.length, 1, "a refused batch publishes nothing");
 });
 
-test("crossing the freeze threshold publishes and the outline still reads the draft", async () => {
+test("every batch an agent sends publishes, whatever its size", async () => {
   const workspace = canvasWorkspace({ text: canvasText([HOME()]) });
   const { callTool } = await connect(workspace.backend);
   let seq = 0;
-  const published: boolean[] = [];
-  for (let index = 1; index <= FREEZE_OPERATION_THRESHOLD; index += 1) {
+  let revisionId: unknown = null;
+  for (let index = 1; index <= 3; index += 1) {
     const applied = ok(
       await callTool("scene_apply", {
         artifactId: ARTIFACT,
         baseSeq: seq,
         idempotencyKey: `canvas-${index}`,
-        ops: [{ op: "move_node", id: "n1", x: index % 80, y: 0 }],
+        ops: [{ op: "move_node", id: "n1", x: index, y: 0 }],
       }),
     );
     seq = Number(applied.seq);
-    published.push(applied.published === true);
-    if (applied.published !== true) assert.equal(applied.revisionId, null);
+    assert.deepEqual(
+      [applied.published, applied.publish, applied.publishedSeq],
+      [true, "published", seq],
+      `batch ${index} is live when it answers`,
+    );
+    revisionId = applied.revisionId;
   }
-  assert.deepEqual([...new Set(published.slice(0, FREEZE_OPERATION_THRESHOLD - 1))], [false], "nothing freezes below");
-  assert.equal(published[FREEZE_OPERATION_THRESHOLD - 1], true, "the operation that crosses the threshold freezes");
-  assert.equal(workspace.revisions.length, 2, "one extra snapshot covers the batch history");
+  assert.equal(workspace.revisions.length, 4, "one revision per batch, above the one the canvas opened with");
   const outline = ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
-  assert.equal(outline.revisionId, "revision-2", "the outline names the revision the freeze published");
-  assert.equal(outline.seq, FREEZE_OPERATION_THRESHOLD, "and still reads the draft sequence");
+  assert.deepEqual(
+    outline.versionState,
+    { content: "draft", draftSeq: 3, publishedSeq: 3, revisionId, unpublished: false },
+    "every read shows a canvas whose draft is the last published revision",
+  );
   const read = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "f1" }));
   const nodes = (read.frame as ToolPayload).nodes as ToolPayload[];
-  assert.equal(nodes[0]?.x, FREEZE_OPERATION_THRESHOLD % 80, "the read sees the last edit made after the freeze");
+  assert.equal(nodes[0]?.x, 3, "the read sees the last edit made");
 });
 
-test("a canvas that moved past its published revision says so in every read", async () => {
+test("a replayed batch answers the revision it already published and publishes nothing new", async () => {
   const workspace = canvasWorkspace({ text: canvasText([HOME()]) });
   const { callTool } = await connect(workspace.backend);
-  let seq = 0;
-  for (let index = 1; index <= FREEZE_OPERATION_THRESHOLD; index += 1) {
-    const applied = ok(
-      await callTool("scene_apply", {
-        artifactId: ARTIFACT,
-        baseSeq: seq,
-        idempotencyKey: `frozen-${index}`,
-        ops: [{ op: "move_node", id: "n1", x: index % 80, y: 0 }],
-      }),
-    );
-    seq = Number(applied.seq);
-  }
-  const atPublish = ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
-  assert.deepEqual(
-    atPublish.versionState,
-    {
-      content: "draft",
-      draftSeq: FREEZE_OPERATION_THRESHOLD,
-      publishedSeq: FREEZE_OPERATION_THRESHOLD,
-      revisionId: "revision-2",
-      unpublished: false,
-    },
-    "the outline reads the draft, and the freeze published exactly that sequence",
-  );
-  ok(
-    await callTool("scene_apply", {
-      artifactId: ARTIFACT,
-      baseSeq: seq,
-      idempotencyKey: "after-freeze",
-      ops: [{ op: "move_node", id: "n1", x: 77, y: 12 }],
-    }),
-  );
-  const moved = {
-    content: "draft",
-    draftSeq: FREEZE_OPERATION_THRESHOLD + 1,
-    publishedSeq: FREEZE_OPERATION_THRESHOLD,
-    revisionId: "revision-2",
-    unpublished: true,
+  const batch = {
+    artifactId: ARTIFACT,
+    baseSeq: 0,
+    idempotencyKey: "canvas-once",
+    ops: [{ op: "move_node", id: "n1", x: 40, y: 30 }],
   };
-  assert.deepEqual(ok(await callTool("scene_outline", { artifactId: ARTIFACT })).versionState, moved);
+  const first = ok(await callTool("scene_apply", batch));
+  const again = ok(await callTool("scene_apply", batch));
   assert.deepEqual(
-    ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "f1" })).versionState,
-    moved,
-    "a frame read reports the same draft against the same published revision",
+    [again.applied, again.replayed, again.seq, again.publish],
+    [first.applied, true, first.seq, "published"],
+    "the retry reports the batch it stored once and still answers a live canvas",
   );
-  assert.deepEqual(ok(await callTool("scene_read", { artifactId: ARTIFACT })).versionState, moved);
+  assert.equal(again.revisionId, first.revisionId, "the revision the first call froze is named again");
+  assert.equal(again.published, false, "the replay itself froze no snapshot");
+  assert.equal(workspace.revisions.length, 2, "one revision for the batch, and the replay adds none");
+  assert.equal(workspace.operations.length, 1, "one operation row for the batch, and the replay adds none");
 });
 
 test("the scene reads lead with the external-content rule and a confirmation carries none", async () => {
@@ -1176,7 +1158,7 @@ test("an agent creates a loose canvas node and reads it back without a frameId",
   const read = ok(await callTool("scene_read", { artifactId: ARTIFACT }));
   assert.deepEqual(Object.keys(read).sort(), ["artifactId", "canvas", "revisionId", "seq", "versionState"]);
   assert.equal(read.artifactId, ARTIFACT);
-  assert.equal(read.revisionId, "revision-1");
+  assert.equal(read.revisionId, "revision-2", "the read names the revision the batch froze");
   assert.equal(read.seq, 1, "the loose read follows the draft");
   const canvasLevel = read.canvas as ToolPayload;
   assert.deepEqual(Object.keys(canvasLevel).sort(), ["nodeCount", "nodes"]);
