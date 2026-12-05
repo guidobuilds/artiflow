@@ -2,10 +2,10 @@
 import Mark from "./Mark.astro";
 
 const tabs = [
-  { id: "html", title: "Web pages", body: "Dashboards, reports and sites, built in HTML.", doc: "Checkout conversion · October", meta: "v4", kind: "Page" },
-  { id: "markdown", title: "Docs", body: "Specs, runbooks and notes your team keeps editing.", doc: "Usage limits by plan", meta: "v5", kind: "Doc" },
-  { id: "deck", title: "Decks", body: "Pitch an idea or report on a quarter.", doc: "Q3 business review", meta: "v3", kind: "Deck", soon: true },
-  { id: "canvas", title: "Mockups", body: "Design screens on a canvas before anyone builds them.", doc: "Stays · home", meta: "v1", kind: "Canvas", soon: true },
+  { id: "canvas", title: "Designs", body: "Screens your agent lays out on a canvas, ready for you to adjust.", doc: "Stays, home", meta: "v3", kind: "Design", own: true },
+  { id: "markdown", title: "Docs", body: "Markdown your team edits live, comments on and reviews.", doc: "Usage limits by plan", meta: "v5", kind: "Doc", own: true },
+  { id: "html", title: "Pages", body: "Dashboards, reports and sites, built in HTML.", doc: "Checkout conversion, October", meta: "v4", kind: "Page" },
+  { id: "deck", title: "Decks", body: "Slides for a pitch or a quarterly review.", doc: "Q3 business review", meta: "v3", kind: "Deck" },
 ];
 
 const conv = [3.2, 3.3, 3.1, 3.4, 3.6, 3.7, 3.9, 3.8, 4.1, 4.2, 4.0, 4.3];
@@ -53,31 +53,11 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
 ---
 
 <div class="pt" id="examples" data-tabs>
-  <div class="pt-list" role="tablist" aria-label="What you can make">
-    {
-      tabs.map((t, i) => (
-        <button
-          type="button"
-          role="tab"
-          id={`pt-tab-${t.id}`}
-          aria-controls={`pt-panel-${t.id}`}
-          aria-selected={i === 0 ? "true" : "false"}
-          tabindex={i === 0 ? 0 : -1}
-        >
-          <b>
-            {t.title}
-            {t.soon && <span class="pt-soon">Soon</span>}
-          </b>
-          <span>{t.body}</span>
-        </button>
-      ))
-    }
-  </div>
-
-  <div class="pt-window">
+  <div class="pt-window" data-slot="product" data-kind="product">
     {
       tabs.map((t, i) => (
         <div class="pt-panel" role="tabpanel" id={`pt-panel-${t.id}`} aria-labelledby={`pt-tab-${t.id}`} hidden={i !== 0}>
+          {!t.own && (
           <div class="pt-bar">
             <span class="pt-cell pt-mark">
               <Mark label="artiflow" />
@@ -87,24 +67,20 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
               <span class="mono">{t.meta}</span>
             </span>
             <span class="pt-grow" />
-            {t.soon && (
-              <span class="pt-cell pt-soon-cell">
-                <span class="pt-badge">Coming soon</span>
-              </span>
-            )}
             <span class="pt-cell pt-kind">{t.kind}</span>
             <span class="pt-cell">
               <span class="pt-share">Share</span>
             </span>
           </div>
-          <div class:list={["pt-body", `pt-${t.id}`]} aria-hidden="true">
+          )}
+          <div class:list={["pt-body", `pt-${t.id}`]} aria-hidden={t.own ? undefined : "true"}>
             {t.id === "html" && (
               <div class="report">
                 <header class="report-head">
                   <div class="report-titles">
-                    <span class="report-kicker">Growth · Weekly report</span>
+                    <span class="report-kicker">Growth weekly report</span>
                     <b class="report-title">Checkout conversion is up 18% since the redesign</b>
-                    <span class="report-sub">Oct 1 – Oct 28 · updated 2 h ago by your agent</span>
+                    <span class="report-sub">Oct 1 to Oct 28, updated 2 h ago by your agent</span>
                   </div>
                   <div class="report-controls">
                     <span class="seg">
@@ -202,55 +178,112 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
             )}
 
             {t.id === "markdown" && (
-              <div class="doc-page">
-                <nav class="doc-toc">
-                  <span class="doc-toc-head">On this page</span>
-                  {toc.map((item, n) => (
-                    <span class:list={{ on: n === 2 }}>{item}</span>
-                  ))}
-                </nav>
-                <article class="doc">
-                  <span class="doc-crumb">Engineering / RFCs / 0142</span>
-                  <h3>Usage limits by plan</h3>
-                  <div class="doc-meta">
-                    <span class="doc-status">In review</span>
-                    <span>Platform team</span>
-                    <span>Updated 2 days ago</span>
-                  </div>
-                  <p class="doc-summary">
-                    Limits move from one global cap to per-plan quotas, so a single noisy integration can no longer slow everyone else
-                    down.
-                  </p>
-                  <h4>Limits by plan</h4>
-                  <p>
-                    Each plan gets a per-minute quota and a short burst allowance. The dashboard warns at <code>80%</code> usage and shows when the
-                    quota resets at <code>100%</code>.
-                  </p>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Plan</th>
-                        <th>Requests / min</th>
-                        <th>Burst</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {limits.map(([plan, rpm, burst]) => (
+              <div class="dc" data-doc data-verdict="open">
+                <div class="dc-top">
+                  <span class="dc-mark" aria-hidden="true">
+                    <Mark label="artiflow" />
+                  </span>
+                  <b class="dc-name">Usage limits by plan</b>
+                  <span class="dc-pill">v5</span>
+                  <span class="dc-live">Live</span>
+                  <span class="cv-grow" />
+                  <span class="cv-who" aria-hidden="true">
+                    <i class="av av-a">A</i>
+                    <i class="av av-m">M</i>
+                    <i class="av av-agent">AI</i>
+                  </span>
+                  <span class="dc-quiet">Export</span>
+                  <span class="dc-quiet">1 open</span>
+                </div>
+                <div class="dc-tools" aria-hidden="true">
+                  <span class="dc-heading">Heading 2</span>
+                  <span class="dc-sep" />
+                  <b>B</b>
+                  <i>I</i>
+                  <s>S</s>
+                  <code>&lt;/&gt;</code>
+                  <span class="dc-sep" />
+                  <svg viewBox="0 0 24 24">
+                    <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />
+                  </svg>
+                  <svg viewBox="0 0 24 24">
+                    <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+                  </svg>
+                  <svg viewBox="0 0 24 24">
+                    <rect x="3" y="4" width="18" height="16" rx="2" />
+                    <path d="M3 10h18M9 4v16" />
+                  </svg>
+                </div>
+                <div class="dc-scroll">
+                  <span class="dc-tab" aria-hidden="true">Main</span>
+                  <article class="dc-doc">
+                    <h3>Usage limits by plan</h3>
+                    <p class="dc-meta">In review, platform team</p>
+                    <p>
+                      Limits move from one global cap to per-plan quotas, so a single noisy integration can no longer slow everyone
+                      else down.
+                    </p>
+                    <h4>Limits by plan</h4>
+                    <p>
+                      Each plan gets a per-minute quota and a short burst allowance. The dashboard warns at <code>80%</code>
+                      <button type="button" class="dc-anchor" data-anchor aria-pressed="false" aria-controls="dc-thread">
+                        and shows when the quota resets
+                      </button>
+                      .
+                    </p>
+                    <p class="dc-suggest">
+                      <span class="dc-del">Requests over the limit fail.</span>
+                      <span class="dc-ins">
+                        <span class="dc-ins-label">Suggested by your agent</span>
+                        Requests over the limit get a 429 with a Retry-After header, so clients back off on their own.
+                      </span>
+                    </p>
+                    <table>
+                      <thead>
                         <tr>
-                          <td>{plan}</td>
-                          <td>{rpm}</td>
-                          <td>{burst}</td>
+                          <th>Plan</th>
+                          <th>Requests / min</th>
+                          <th>Burst</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <h4>Rollout</h4>
-                  <ul class="checks">
-                    {rollout.map((r) => (
-                      <li class:list={{ done: r.done }}>{r.text}</li>
-                    ))}
-                  </ul>
-                </article>
+                      </thead>
+                      <tbody>
+                        {limits.map(([plan, rpm, burst]) => (
+                          <tr>
+                            <td>{plan}</td>
+                            <td>{rpm}</td>
+                            <td>{burst}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </article>
+                  <aside class="dc-side">
+                    <div class="dc-card dc-thread" id="dc-thread">
+                      <p>
+                        <i class="av av-m" aria-hidden="true">M</i>
+                        <b>Marta</b> What happens at 100%?
+                      </p>
+                      <p>
+                        <i class="av av-agent" aria-hidden="true">AI</i>
+                        <b>Your agent</b> Requests pause until the quota resets. I suggested a line for it.
+                      </p>
+                    </div>
+                    <div class="dc-card dc-card-suggest">
+                      <p class="dc-card-meta">Your agent, today</p>
+                      <p class="dc-card-op">Replace, line 9</p>
+                      <div class="dc-actions">
+                        <button type="button" class="dc-accept" data-verdict-set="accepted">Accept</button>
+                        <button type="button" class="dc-reject" data-verdict-set="rejected">Reject</button>
+                      </div>
+                      <p class="dc-done" data-done-accepted>
+                        Accepted. <button type="button" data-verdict-set="open">Undo</button>
+                      </p>
+                      <p class="dc-done" data-done-rejected>
+                        Rejected. <button type="button" data-verdict-set="open">Undo</button>
+                      </p>
+                    </div>
+                  </aside>
+                </div>
               </div>
             )}
 
@@ -266,7 +299,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
                 <div class="stage">
                   <div class="slide">
                     <div class="slide-copy">
-                      <span class="slide-kicker">Q3 review · Growth</span>
+                      <span class="slide-kicker">Q3 growth review</span>
                       <b class="slide-title">Revenue up 38%, churn cut in half.</b>
                       <div class="slide-stats">
                         <span>
@@ -288,7 +321,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
                         Team plan launch
                       </text>
                     </svg>
-                    <span class="slide-foot">Acme · Board meeting</span>
+                    <span class="slide-foot">Example Co. board meeting</span>
                     <span class="slide-page">04</span>
                   </div>
                 </div>
@@ -296,103 +329,176 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
             )}
 
             {t.id === "canvas" && (
-              <div class="canvas">
-                <span class="frame-label phone-label">Home · Mobile</span>
-                <div class="phone">
-                  <span class="app-hello">Good morning, Ana</span>
-                  <b class="app-title">Where to next?</b>
-                  <span class="app-search">Search stays</span>
-                  <div class="app-card">
-                    <span class="app-photo" />
-                    <b>Lisbon, Alfama</b>
-                    <span>3 nights · from €118</span>
-                  </div>
-                  <div class="app-row">
-                    <span class="app-thumb t1" />
-                    <span>
-                      <b>Porto riverside</b>Weekend · €96
-                    </span>
-                  </div>
-                  <div class="app-row">
-                    <span class="app-thumb t2" />
-                    <span>
-                      <b>Sintra cottage</b>2 nights · €140
-                    </span>
-                  </div>
+              <div class="cv" data-canvas>
+                <div class="cv-top">
+                  <span class="cv-mark" aria-hidden="true">
+                    <Mark label="artiflow" />
+                  </span>
+                  <b class="cv-name">Stays, home</b>
+                  <span class="cv-status">Saved, published v3</span>
+                  <span class="cv-grow" />
+                  <span class="cv-who" aria-hidden="true">
+                    <i class="av av-a">A</i>
+                    <i class="av av-agent">AI</i>
+                  </span>
+                  <span class="cv-share">Share</span>
                 </div>
+                <div class="cv-sub">
+                  <span>Revisions</span>
+                  <span class="cv-select">Version 3, current</span>
+                  <span class="cv-grow" />
+                  <span class="cv-btn">Comment</span>
+                </div>
+                <div class="cv-stage">
+                  <div class="cv-world" data-world>
+                    <div class="cv-frame f-phone" data-frame="phone">
+                      <span class="cv-label">Home, mobile</span>
+                      <div class="phone">
+                        <span class="app-hello">Good morning, Ana</span>
+                        <b class="app-title">Where to next?</b>
+                        <span class="app-search">Search stays</span>
+                        <div class="app-card">
+                          <span class="app-photo" />
+                          <b>Lisbon, Alfama</b>
+                          <span>3 nights from €118</span>
+                        </div>
+                        <div class="app-row">
+                          <span class="app-thumb t1" />
+                          <span>
+                            <b>Porto riverside</b>Weekend, €96
+                          </span>
+                        </div>
+                        <div class="app-row">
+                          <span class="app-thumb t2" />
+                          <span>
+                            <b>Sintra cottage</b>2 nights, €140
+                          </span>
+                        </div>
+                      </div>
+                      <span class="cv-size">390 × 780</span>
+                    </div>
 
-                <span class="frame-label web-label">Home · Desktop</span>
-                <div class="web">
-                  <div class="web-nav">
-                    <b>stays</b>
-                    <span>Destinations</span>
-                    <span>Journal</span>
-                    <span class="web-btn">Sign in</span>
-                  </div>
-                  <div class="web-hero">
-                    <div class="web-copy">
-                      <b>Find a stay you'll remember.</b>
-                      <span>Small places, picked by people who have slept there.</span>
-                      <span class="web-cta">Explore stays</span>
+                    <div class="cv-frame f-web" data-frame="web" data-selected>
+                      <span class="cv-label">Home, desktop</span>
+                      <div class="web">
+                        <div class="web-nav">
+                          <b>stays</b>
+                          <span>Destinations</span>
+                          <span>Journal</span>
+                          <span class="web-btn">Sign in</span>
+                        </div>
+                        <div class="web-hero">
+                          <div class="web-copy">
+                            <b>Find a stay you'll remember.</b>
+                            <span>Small places, picked by people who have slept there.</span>
+                            <span class="web-cta">Explore stays</span>
+                          </div>
+                          <div class="web-photo">
+                            <button type="button" class="cv-pin" data-pin aria-expanded="false" aria-controls="cv-thread">
+                              <span class="visually-hidden">Open the comment on this photo</span>
+                              <span aria-hidden="true">A</span>
+                            </button>
+                            <div class="cv-thread" id="cv-thread" hidden>
+                              <p>
+                                <b>Ana</b> Can the photo run to the edge on desktop?
+                              </p>
+                              <p>
+                                <b>Your agent</b> Done in v3, and the mobile frame matches.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="web-strip">
+                          <span class="app-thumb t1" />
+                          <span class="app-thumb t2" />
+                          <span class="app-thumb t3" />
+                        </div>
+                      </div>
+                      <span class="cv-size">1280 × 820</span>
                     </div>
-                    <div class="web-photo">
-                      <span class="sel-size">480 × 320</span>
-                      <i class="h tl" />
-                      <i class="h tr" />
-                      <i class="h bl" />
-                      <i class="h br" />
+
+                    <div class="cv-frame f-detail" data-frame="detail">
+                      <span class="cv-label">Stay details, mobile</span>
+                      <div class="phone phone-detail">
+                        <span class="app-photo tall" />
+                        <b class="app-title">Lisbon, Alfama</b>
+                        <span>Tiled flat above the old tram line, two minutes from the river.</span>
+                        <span class="app-book">Book 3 nights, €354</span>
+                      </div>
+                      <span class="cv-size">390 × 780</span>
+                    </div>
+
+                    <span class="cursor" data-cursor aria-hidden="true">
+                      <svg viewBox="0 0 16 16">
+                        <path d="M2 1l11 6-5 1.5L5.5 14z" />
+                      </svg>
+                      <span>Your agent</span>
+                    </span>
+                  </div>
+
+                  <div class="cv-panel">
+                    <div class="cv-panel-head">
+                      <b>Home</b>
+                      <span class="cv-count">2</span>
+                      <span class="cv-plus" aria-hidden="true">+</span>
+                    </div>
+                    <div class="cv-pages" aria-hidden="true">
+                      <span class="on">
+                        Home <span class="cv-count">3</span>
+                      </span>
+                      <span>
+                        Checkout <span class="cv-count">2</span>
+                      </span>
+                    </div>
+                    <div class="cv-toggle-row" aria-hidden="true">
+                      Show on page <i class="cv-toggle" />
+                    </div>
+                    <span class="cv-layers-head">Frames</span>
+                    <div class="cv-layers" role="group" aria-label="Frames on this page">
+                      <button type="button" data-pick="phone" aria-pressed="false">Home, mobile</button>
+                      <button type="button" data-pick="web" aria-pressed="true">Home, desktop</button>
+                      <button type="button" data-pick="detail" aria-pressed="false">Stay details, mobile</button>
                     </div>
                   </div>
-                  <span class="cursor">
-                    <svg viewBox="0 0 16 16">
-                      <path d="M2 1l11 6-5 1.5L5.5 14z" />
+
+                  <div class="cv-dock" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <path d="M5 6V4h14v2M12 4v16M9 20h6" />
                     </svg>
-                    <span>Your agent</span>
-                  </span>
-                </div>
-
-                <div class="props">
-                  <b>Image</b>
-                  <div class="props-grid">
-                    <span>W</span>
-                    <span>480</span>
-                    <span>H</span>
-                    <span>320</span>
-                    <span>X</span>
-                    <span>640</span>
-                    <span>Y</span>
-                    <span>120</span>
+                    <svg viewBox="0 0 24 24">
+                      <rect x="4" y="5" width="16" height="14" rx="2" />
+                    </svg>
                   </div>
-                  <span class="props-row">
-                    Fill <i class="swatch" />
-                    <span class="mono">#E9B49A</span>
-                  </span>
-                  <span class="props-row">
-                    Radius <span class="mono">16</span>
-                  </span>
-                </div>
 
-                <div class="tools">
-                  <svg viewBox="0 0 24 24" class="on">
-                    <path d="M5 3l12 7-6 1.6L8.5 18z" />
-                  </svg>
-                  <svg viewBox="0 0 24 24">
-                    <path d="M7 3v18M17 3v18M3 7h18M3 17h18" />
-                  </svg>
-                  <svg viewBox="0 0 24 24">
-                    <rect x="4" y="5" width="16" height="14" rx="2" />
-                  </svg>
-                  <svg viewBox="0 0 24 24">
-                    <path d="M5 6V4h14v2M12 4v16M9 20h6" />
-                  </svg>
-                  <svg viewBox="0 0 24 24">
-                    <path d="M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16z" />
-                  </svg>
+                  <div class="cv-zoom" role="group" aria-label="Zoom">
+                    <button type="button" data-zoom="-1" aria-label="Zoom out">−</button>
+                    <output data-zoom-label>80%</output>
+                    <button type="button" data-zoom="1" aria-label="Zoom in">+</button>
+                  </div>
                 </div>
               </div>
             )}
           </div>
         </div>
+      ))
+    }
+  </div>
+  <div class="pt-list" role="tablist" aria-label="What you can make">
+    {
+      tabs.map((t, i) => (
+        <button
+          type="button"
+          role="tab"
+          id={`pt-tab-${t.id}`}
+          aria-controls={`pt-panel-${t.id}`}
+          aria-selected={i === 0 ? "true" : "false"}
+          tabindex={i === 0 ? 0 : -1}
+        >
+          <b>
+            {t.title}
+          </b>
+          <span>{t.body}</span>
+        </button>
       ))
     }
   </div>
@@ -422,13 +528,69 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
       });
     });
   }
+  const zooms = [0.5, 0.65, 0.8, 1, 1.25];
+  const cursorAt: Record<string, [number, number]> = { phone: [200, 430], web: [760, 300], detail: [1110, 420] };
+  for (const root of document.querySelectorAll<HTMLElement>("[data-canvas]")) {
+    const world = root.querySelector<HTMLElement>("[data-world]");
+    const cursor = root.querySelector<HTMLElement>("[data-cursor]");
+    const label = root.querySelector<HTMLOutputElement>("[data-zoom-label]");
+    const picks = [...root.querySelectorAll<HTMLButtonElement>("[data-pick]")];
+    const frames = [...root.querySelectorAll<HTMLElement>("[data-frame]")];
+    const pick = (name: string) => {
+      for (const frame of frames) frame.toggleAttribute("data-selected", frame.dataset.frame === name);
+      for (const button of picks) button.setAttribute("aria-pressed", String(button.dataset.pick === name));
+      const [x, y] = cursorAt[name] ?? [0, 0];
+      cursor?.style.setProperty("--cx", `${x}px`);
+      cursor?.style.setProperty("--cy", `${y}px`);
+    };
+    for (const button of picks) button.addEventListener("click", () => pick(button.dataset.pick ?? ""));
+    for (const frame of frames) frame.addEventListener("click", () => pick(frame.dataset.frame ?? ""));
+    let level = zooms.indexOf(0.8);
+    const zoomButtons = [...root.querySelectorAll<HTMLButtonElement>("[data-zoom]")];
+    const zoom = (step: number) => {
+      level = Math.min(zooms.length - 1, Math.max(0, level + step));
+      const z = zooms[level] ?? 0.8;
+      world?.style.setProperty("--z", String(z));
+      if (label) label.value = `${Math.round(z * 100)}%`;
+      for (const button of zoomButtons) {
+        const s = Number(button.dataset.zoom);
+        button.disabled = (s < 0 && level === 0) || (s > 0 && level === zooms.length - 1);
+      }
+    };
+    for (const button of zoomButtons) button.addEventListener("click", () => zoom(Number(button.dataset.zoom)));
+    const pin = root.querySelector<HTMLButtonElement>("[data-pin]");
+    const thread = root.querySelector<HTMLElement>("#cv-thread");
+    pin?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const open = pin.getAttribute("aria-expanded") !== "true";
+      pin.setAttribute("aria-expanded", String(open));
+      if (thread) thread.hidden = !open;
+    });
+    pick("web");
+  }
+
+  for (const root of document.querySelectorAll<HTMLElement>("[data-doc]")) {
+    for (const button of root.querySelectorAll<HTMLButtonElement>("[data-verdict-set]")) {
+      button.addEventListener("click", () => {
+        root.dataset.verdict = button.dataset.verdictSet ?? "open";
+        const verdict = root.dataset.verdict;
+        root.querySelector<HTMLButtonElement>(verdict === "open" ? ".dc-accept" : `[data-done-${verdict}] button`)?.focus();
+      });
+    }
+    const anchor = root.querySelector<HTMLButtonElement>("[data-anchor]");
+    anchor?.addEventListener("click", () => {
+      const open = anchor.getAttribute("aria-pressed") !== "true";
+      anchor.setAttribute("aria-pressed", String(open));
+      root.toggleAttribute("data-thread-open", open);
+    });
+  }
 </script>
 
 <style>
   .pt {
     display: flex;
     flex-direction: column;
-    gap: 32px;
+    gap: 24px;
   }
   .pt-list {
     display: grid;
@@ -467,26 +629,16 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     font-size: 13.5px;
     color: var(--fg-subtle);
   }
-  .pt-list .pt-soon {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    font-weight: 400;
-    letter-spacing: 0.04em;
-    padding: 1px 6px;
-    border-radius: 999px;
-    border: 1px solid var(--line-strong);
-    color: var(--fg-muted);
-  }
   .pt-list button:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 3px;
   }
 
   .pt-window {
-    border-radius: 14px;
-    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--window-edge, var(--line-strong));
+    box-shadow: var(--window-shadow, none);
     overflow: hidden;
-    box-shadow: 0 24px 64px var(--shadow);
     height: 600px;
     background: var(--bg-raised);
   }
@@ -546,11 +698,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     color: var(--fg-muted);
   }
   .pt-badge {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: var(--surface-2);
+    font-size: 13px;
     color: var(--fg-muted);
     white-space: nowrap;
   }
@@ -573,8 +721,8 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
   }
 
   .pt-html {
-    background: #f8fafc;
-    color: #0f172a;
+    background: var(--sample-report-paper);
+    color: var(--sample-report-ink);
   }
   .report {
     height: 100%;
@@ -597,11 +745,9 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     min-width: 0;
   }
   .report-kicker {
-    font-size: 11.5px;
+    font-size: 12.5px;
     font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: #4f46e5;
+    color: var(--sample-report-series-strong);
   }
   .report-title {
     font-size: 21px;
@@ -610,7 +756,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
   }
   .report-sub {
     font-size: 12.5px;
-    color: #64748b;
+    color: var(--sample-report-muted);
   }
   .report-controls {
     flex: none;
@@ -622,25 +768,25 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     display: flex;
     padding: 3px;
     border-radius: 8px;
-    background: #e2e8f0;
-    color: #475569;
+    background: var(--sample-report-line);
+    color: var(--sample-report-ink-3);
   }
   .seg span {
     padding: 4px 10px;
     border-radius: 6px;
   }
   .seg .on {
-    background: #ffffff;
-    color: #0f172a;
+    background: var(--sample-report-surface);
+    color: var(--sample-report-ink);
     font-weight: 500;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+    box-shadow: 0 1px 2px var(--sample-report-shadow);
   }
   .chip {
     padding: 7px 12px;
     border-radius: 8px;
-    border: 1px solid #e2e8f0;
-    background: #ffffff;
-    color: #334155;
+    border: 1px solid var(--sample-report-line);
+    background: var(--sample-report-surface);
+    color: var(--sample-report-ink-2);
   }
   .kpis {
     display: grid;
@@ -649,8 +795,8 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
   }
   .kpi,
   .panel {
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
+    background: var(--sample-report-surface);
+    border: 1px solid var(--sample-report-line);
     border-radius: 12px;
   }
   .kpi {
@@ -659,7 +805,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     flex-direction: column;
     gap: 2px;
     font-size: 12px;
-    color: #64748b;
+    color: var(--sample-report-muted);
   }
   .kpi-row {
     display: flex;
@@ -670,7 +816,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
   .kpi b {
     font-size: 24px;
     font-weight: 650;
-    color: #0f172a;
+    color: var(--sample-report-ink);
     letter-spacing: -0.02em;
     white-space: nowrap;
   }
@@ -681,14 +827,14 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
   }
   .spark path {
     fill: none;
-    stroke: #6366f1;
+    stroke: var(--sample-report-series);
     stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
   }
   .kpi-delta {
-    color: #059669;
+    color: var(--sample-report-up);
   }
   .report-main {
     flex: 1;
@@ -718,7 +864,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     align-items: center;
     gap: 6px;
     font-size: 12px;
-    color: #64748b;
+    color: var(--sample-report-muted);
   }
   .key {
     display: inline-block;
@@ -728,10 +874,10 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     margin-left: 6px;
   }
   .key.now {
-    background: #6366f1;
+    background: var(--sample-report-series);
   }
   .key.prev {
-    background: #94a3b8;
+    background: var(--sample-report-faint);
   }
   .plot {
     position: relative;
@@ -757,24 +903,24 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     vector-effect: non-scaling-stroke;
   }
   .plot-area .grid {
-    stroke: #eef2f6;
+    stroke: var(--sample-report-grid);
     stroke-width: 1;
   }
   .plot-area .area {
-    fill: rgba(99, 102, 241, 0.08);
+    fill: var(--sample-report-series-wash);
   }
   .plot-area .now {
-    stroke: #6366f1;
+    stroke: var(--sample-report-series);
     stroke-width: 2.5;
     stroke-linejoin: round;
   }
   .plot-area .prev {
-    stroke: #94a3b8;
+    stroke: var(--sample-report-faint);
     stroke-width: 1.5;
     stroke-dasharray: 4 4;
   }
   .plot-area .marker {
-    stroke: #f97316;
+    stroke: var(--sample-report-marker);
     stroke-width: 1.5;
     stroke-dasharray: 3 3;
   }
@@ -785,7 +931,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     transform: translateY(-50%);
     margin-top: 0;
     font-size: 11px;
-    color: #94a3b8;
+    color: var(--sample-report-faint);
   }
   .note {
     position: absolute;
@@ -793,8 +939,8 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     margin-left: 6px;
     padding: 2px 7px;
     border-radius: 6px;
-    background: #fff7ed;
-    color: #c2410c;
+    background: var(--sample-report-note-paper);
+    color: var(--sample-report-note-ink);
     font-size: 11px;
     font-weight: 500;
     white-space: nowrap;
@@ -804,31 +950,31 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     width: 9px;
     height: 9px;
     border-radius: 50%;
-    background: #6366f1;
-    border: 2px solid #ffffff;
-    box-shadow: 0 0 0 1px #6366f1;
+    background: var(--sample-report-series);
+    border: 2px solid var(--sample-report-surface);
+    box-shadow: 0 0 0 1px var(--sample-report-series);
     transform: translate(-50%, -50%);
   }
   .pt-dot.prev {
-    background: #94a3b8;
-    box-shadow: 0 0 0 1px #94a3b8;
+    background: var(--sample-report-faint);
+    box-shadow: 0 0 0 1px var(--sample-report-faint);
   }
   .tip {
     position: absolute;
     transform: translate(calc(-100% - 12px), -50%);
     padding: 8px 10px;
     border-radius: 8px;
-    background: #0f172a;
-    color: #e2e8f0;
+    background: var(--sample-report-ink);
+    color: var(--sample-report-line);
     font-size: 11.5px;
     display: flex;
     flex-direction: column;
     gap: 3px;
     white-space: nowrap;
-    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25);
+    box-shadow: 0 8px 20px var(--sample-report-shadow-strong);
   }
   .tip b {
-    color: #ffffff;
+    color: var(--sample-report-surface);
     font-weight: 600;
   }
   .tip .key {
@@ -843,7 +989,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     display: flex;
     justify-content: space-between;
     font-size: 11px;
-    color: #94a3b8;
+    color: var(--sample-report-faint);
   }
   .funnel {
     gap: 14px;
@@ -859,174 +1005,36 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     grid-column: 1 / -1;
     display: flex;
     justify-content: space-between;
-    color: #334155;
+    color: var(--sample-report-ink-2);
   }
   .step-n {
-    color: #64748b;
+    color: var(--sample-report-muted);
     font-variant-numeric: tabular-nums;
   }
   .step-bar {
     height: 8px;
     border-radius: 4px;
-    background: #eef2f6;
+    background: var(--sample-report-grid);
     overflow: hidden;
   }
   .step-bar span {
     display: block;
     height: 100%;
     border-radius: 4px;
-    background: #6366f1;
+    background: var(--sample-report-series);
   }
   .step:last-child .step-bar span {
-    background: #059669;
+    background: var(--sample-report-up);
   }
   .step-pct {
     text-align: right;
     font-size: 12px;
-    color: #64748b;
+    color: var(--sample-report-muted);
     font-variant-numeric: tabular-nums;
   }
 
-  .pt-markdown {
-    background: #ffffff;
-    color: #1f2328;
-  }
-  .pt-markdown::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 72px;
-    background: linear-gradient(rgba(255, 255, 255, 0), #ffffff);
-  }
-  .doc-page {
-    max-width: 880px;
-    margin: 0 auto;
-    padding: 36px 32px 0;
-    display: grid;
-    grid-template-columns: 170px minmax(0, 1fr);
-    gap: 48px;
-  }
-  .doc-toc {
-    padding-top: 92px;
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-    font-size: 13px;
-    color: #656d76;
-  }
-  .doc-toc-head {
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: #1f2328;
-    margin-bottom: 4px;
-  }
-  .doc-toc .on {
-    color: #0969da;
-    font-weight: 500;
-  }
-  .doc {
-    font-size: 15px;
-    line-height: 1.6;
-  }
-  .doc-crumb {
-    font-size: 12.5px;
-    color: #656d76;
-  }
-  .doc h3 {
-    margin: 6px 0 10px;
-    font-size: 30px;
-    line-height: 1.2;
-    font-weight: 650;
-    letter-spacing: -0.02em;
-  }
-  .doc-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 14px;
-    font-size: 13px;
-    color: #656d76;
-  }
-  .doc-status {
-    padding: 2px 9px;
-    border-radius: 999px;
-    background: #fff8c5;
-    color: #7d4e00;
-    font-weight: 500;
-  }
-  .doc-summary {
-    margin: 20px 0 0;
-    padding: 14px 16px;
-    border-radius: 8px;
-    background: #f6f8fa;
-    border: 1px solid #d1d9e0;
-    color: #1f2328;
-  }
-  .doc h4 {
-    margin: 26px 0 8px;
-    font-size: 19px;
-    font-weight: 600;
-  }
-  .doc p {
-    margin: 0;
-    color: #3d444d;
-  }
-  .doc code {
-    font-family: var(--font-mono);
-    font-size: 12.5px;
-    padding: 2px 5px;
-    border-radius: 5px;
-    background: #eff1f3;
-    white-space: nowrap;
-  }
-  .doc table {
-    margin-top: 14px;
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 14px;
-  }
-  .doc th,
-  .doc td {
-    text-align: left;
-    padding: 8px 12px;
-    border: 1px solid #d1d9e0;
-  }
-  .doc th {
-    background: #f6f8fa;
-    font-weight: 600;
-  }
-  .checks {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .checks li::before {
-    content: "";
-    display: inline-block;
-    width: 13px;
-    height: 13px;
-    margin-right: 10px;
-    vertical-align: -1px;
-    border: 1.5px solid #8c959f;
-    border-radius: 3px;
-  }
-  .checks li.done {
-    color: #656d76;
-  }
-  .checks li.done::before {
-    background: #1f883d;
-    border-color: #1f883d;
-  }
-
   .pt-deck {
-    background: #17191e;
+    background: var(--sample-deck-stage);
     display: flex;
   }
   .deck {
@@ -1041,18 +1049,18 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     display: flex;
     flex-direction: column;
     gap: 14px;
-    border-right: 1px solid #2a2d34;
+    border-right: 1px solid var(--sample-deck-stage-line);
   }
   .thumb {
     position: relative;
     aspect-ratio: 16 / 9;
     border-radius: 4px;
-    background: #f4f1ea;
-    outline: 1px solid #2f333b;
+    background: var(--sample-deck-paper);
+    outline: 1px solid var(--sample-deck-thumb-line);
     background-repeat: no-repeat;
   }
   .thumb.on {
-    outline: 2px solid #4f7cff;
+    outline: 2px solid var(--sample-deck-select);
     outline-offset: 2px;
   }
   .thumb-n {
@@ -1060,11 +1068,11 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     left: -14px;
     top: 0;
     font-size: 10px;
-    color: #7d828c;
+    color: var(--sample-deck-stage-muted);
   }
   .thumb-cover {
-    background-color: #1c2b4a;
-    background-image: linear-gradient(#f4f1ea, #f4f1ea), linear-gradient(#f4f1ea, #f4f1ea);
+    background-color: var(--sample-deck-ink);
+    background-image: linear-gradient(var(--sample-deck-paper), var(--sample-deck-paper)), linear-gradient(var(--sample-deck-paper), var(--sample-deck-paper));
     background-size:
       55% 10%,
       35% 6%;
@@ -1073,7 +1081,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
       12% 62%;
   }
   .thumb-agenda {
-    background-image: linear-gradient(#1c2b4a, #1c2b4a), repeating-linear-gradient(#b9b3a6 0 2px, transparent 2px 7px);
+    background-image: linear-gradient(var(--sample-deck-ink), var(--sample-deck-ink)), repeating-linear-gradient(var(--sample-deck-rule) 0 2px, transparent 2px 7px);
     background-size:
       40% 9%,
       60% 42%;
@@ -1082,7 +1090,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
       12% 70%;
   }
   .thumb-market {
-    background-image: linear-gradient(#1c2b4a, #1c2b4a), radial-gradient(circle, #e0785a 0 32%, transparent 33%);
+    background-image: linear-gradient(var(--sample-deck-ink), var(--sample-deck-ink)), radial-gradient(circle, var(--sample-deck-figure) 0 32%, transparent 33%);
     background-size:
       42% 9%,
       40% 70%;
@@ -1091,7 +1099,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
       85% 65%;
   }
   .thumb-growth {
-    background-image: linear-gradient(#1c2b4a, #1c2b4a), linear-gradient(160deg, transparent 55%, #e0785a 56% 60%, transparent 61%);
+    background-image: linear-gradient(var(--sample-deck-ink), var(--sample-deck-ink)), linear-gradient(160deg, transparent 55%, var(--sample-deck-figure) 56% 60%, transparent 61%);
     background-size:
       40% 18%,
       45% 60%;
@@ -1101,8 +1109,8 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
   }
   .thumb-plan {
     background-image:
-      linear-gradient(#1c2b4a, #1c2b4a), linear-gradient(#d9d3c6, #d9d3c6), linear-gradient(#d9d3c6, #d9d3c6),
-      linear-gradient(#d9d3c6, #d9d3c6);
+      linear-gradient(var(--sample-deck-ink), var(--sample-deck-ink)), linear-gradient(var(--sample-deck-block), var(--sample-deck-block)), linear-gradient(var(--sample-deck-block), var(--sample-deck-block)),
+      linear-gradient(var(--sample-deck-block), var(--sample-deck-block));
     background-size:
       40% 9%,
       22% 40%,
@@ -1129,13 +1137,13 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     box-sizing: border-box;
     padding: 5.5% 6%;
     border-radius: 6px;
-    background: #f4f1ea;
-    color: #1c2b4a;
+    background: var(--sample-deck-paper);
+    color: var(--sample-deck-ink);
     display: grid;
     grid-template-columns: 1fr 1.1fr;
     gap: 6%;
     align-items: center;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 24px 60px var(--sample-deck-shadow);
   }
   .slide-copy {
     display: flex;
@@ -1143,14 +1151,12 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     gap: 14px;
   }
   .slide-kicker {
-    font-size: 11px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: #b4532f;
+    font-size: 12px;
+    color: var(--sample-deck-accent);
     font-weight: 600;
   }
   .slide-title {
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: var(--font-sample-serif);
     font-size: clamp(20px, 2.7vw, 34px);
     line-height: 1.12;
     font-weight: 400;
@@ -1163,7 +1169,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     justify-content: start;
     gap: 22px;
     font-size: 11px;
-    color: #5b6478;
+    color: var(--sample-deck-muted);
   }
   .slide-stats span {
     display: flex;
@@ -1173,37 +1179,37 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
   .slide-stats b {
     font-size: clamp(15px, 1.6vw, 20px);
     font-weight: 600;
-    color: #1c2b4a;
+    color: var(--sample-deck-ink);
   }
   .slide-chart {
     width: 100%;
     overflow: visible;
   }
   .slide-chart .area {
-    fill: rgba(224, 120, 90, 0.16);
+    fill: var(--sample-deck-figure-wash);
   }
   .slide-chart .trend {
     fill: none;
-    stroke: #c95f3d;
+    stroke: var(--sample-deck-trend);
     stroke-width: 3;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
   .slide-chart circle {
-    fill: #f4f1ea;
-    stroke: #1c2b4a;
+    fill: var(--sample-deck-paper);
+    stroke: var(--sample-deck-ink);
     stroke-width: 2;
   }
   .slide-chart text {
     font-size: 11px;
-    fill: #5b6478;
+    fill: var(--sample-deck-muted);
   }
   .slide-foot,
   .slide-page {
     position: absolute;
     bottom: 4.5%;
     font-size: 10px;
-    color: #8a8f99;
+    color: var(--sample-deck-faint);
   }
   .slide-foot {
     left: 6%;
@@ -1213,51 +1219,202 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
   }
 
   .pt-canvas {
-    background-color: #f3f3f1;
-    background-image: radial-gradient(circle, #d4d4cf 1px, transparent 1.4px);
-    background-size: 20px 20px;
-    color: #1d1d1f;
+    background: var(--sample-canvas-surface);
+    color: var(--sample-canvas-ink);
   }
-  .canvas {
+  .cv {
     position: absolute;
     inset: 0;
-    font-family: var(--font-sans);
-  }
-  .frame-label {
-    position: absolute;
-    font-size: 11.5px;
-    color: #6e6e73;
-  }
-  .phone-label {
-    left: 6%;
-    top: 36px;
-  }
-  .phone {
-    position: absolute;
-    left: 6%;
-    top: 56px;
-    width: 210px;
-    height: 430px;
-    box-sizing: border-box;
-    padding: 22px 16px;
-    border-radius: 18px;
-    background: #fffaf6;
-    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04), 0 10px 30px rgba(0, 0, 0, 0.08);
     display: flex;
     flex-direction: column;
+    font-family: var(--font-sans);
+    font-size: 13px;
+  }
+  .cv-top,
+  .dc-top {
+    height: 44px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px 0 14px;
+    border-bottom: 1px solid var(--sample-canvas-line);
+  }
+  .cv-mark,
+  .dc-mark {
+    display: flex;
+    width: 18px;
+  }
+  .cv-mark :global(svg),
+  .dc-mark :global(svg) {
+    width: 18px;
+    height: 18px;
+  }
+  .cv-name,
+  .dc-name {
+    font-weight: 500;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .cv-status {
+    color: var(--sample-canvas-muted);
+    white-space: nowrap;
+  }
+  .cv-grow {
+    flex: 1;
+  }
+  .cv-who {
+    display: flex;
+  }
+  .av {
+    width: 24px;
+    height: 24px;
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 50%;
+    border: 2px solid var(--sample-canvas-surface);
+    margin-left: -6px;
+    font-size: 9.5px;
+    font-style: normal;
+    font-weight: 600;
+    color: var(--sample-canvas-surface);
+    background: var(--sample-photo-sea);
+  }
+  .av-m {
+    background: var(--sample-photo-moss);
+  }
+  .av-agent {
+    background: var(--sample-canvas-ink);
+  }
+  .cv-share {
+    height: 30px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 8px;
+    background: var(--sample-canvas-ink);
+    color: var(--sample-canvas-surface);
+    font-weight: 500;
+  }
+  .cv-sub {
+    height: 40px;
+    flex: none;
+    display: flex;
+    align-items: center;
     gap: 10px;
+    padding: 0 12px 0 14px;
+    border-bottom: 1px solid var(--sample-canvas-line);
+    color: var(--sample-canvas-muted);
+  }
+  .cv-select {
+    padding: 4px 10px;
+    border: 1px solid var(--sample-canvas-line);
+    border-radius: 8px;
+    color: var(--sample-canvas-ink);
+  }
+  .cv-btn {
+    padding: 4px 10px;
+    border: 1px solid var(--sample-canvas-line);
+    border-radius: 8px;
+    color: var(--sample-canvas-ink);
+  }
+  .cv-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--sample-canvas-paper);
+    background-image: radial-gradient(circle, var(--sample-canvas-dot) 1px, transparent 1.4px);
+    background-size: 20px 20px;
+  }
+  .cv-world {
+    --z: 0.8;
+    position: absolute;
+    left: 268px;
+    top: 34px;
+    width: 1180px;
+    height: 640px;
+    transform: scale(var(--z));
+    transform-origin: 0 0;
+    transition: transform var(--dur-long, 420ms) var(--ease-out, ease-out);
+  }
+  .cv-frame {
+    position: absolute;
+    top: 30px;
+    cursor: pointer;
+  }
+  .f-phone {
+    left: 0;
+  }
+  .f-web {
+    left: 290px;
+  }
+  .f-detail {
+    left: 930px;
+  }
+  .cv-label {
+    position: absolute;
+    top: -22px;
+    left: 0;
+    font-size: 12px;
+    color: var(--sample-canvas-muted);
+    white-space: nowrap;
+  }
+  .cv-frame[data-selected] .cv-label {
+    color: var(--sample-canvas-cursor-ink);
+  }
+  .cv-size {
+    position: absolute;
+    left: 50%;
+    bottom: -28px;
+    transform: translateX(-50%);
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: var(--sample-canvas-cursor-ink);
+    color: var(--sample-canvas-surface);
     font-size: 11px;
-    color: #6b5b53;
+    white-space: nowrap;
+  }
+  .cv-frame:not([data-selected]) .cv-size {
+    display: none;
+  }
+  .cv-frame::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border: 2px solid var(--sample-canvas-cursor);
+    border-radius: 6px;
+    pointer-events: none;
+  }
+  .cv-frame:not([data-selected])::after {
+    display: none;
+  }
+  .phone {
+    width: 250px;
+    height: 500px;
+    box-sizing: border-box;
+    padding: 26px 18px;
+    border-radius: 4px;
+    background: var(--sample-app-paper);
+    box-shadow:
+      0 1px 0 var(--sample-canvas-shadow-edge),
+      0 14px 34px var(--sample-canvas-shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    font-size: 12.5px;
+    color: var(--sample-app-muted);
   }
   .app-title {
-    font-size: 19px;
-    color: #2d1f18;
+    font-size: 22px;
+    color: var(--sample-app-ink);
     letter-spacing: -0.02em;
   }
   .app-search {
-    padding: 9px 12px;
+    padding: 10px 14px;
     border-radius: 999px;
-    background: #f3e8e0;
+    background: var(--sample-app-well);
   }
   .app-card {
     display: flex;
@@ -1267,16 +1424,21 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
   .app-card b,
   .app-row b {
     display: block;
-    font-size: 12px;
-    color: #2d1f18;
+    font-size: 13.5px;
+    color: var(--sample-app-ink);
   }
   .app-photo {
-    height: 104px;
+    height: 124px;
     border-radius: 12px;
     margin-bottom: 6px;
     background:
-      radial-gradient(circle at 72% 30%, #fbe3b5 0 12%, transparent 13%),
-      linear-gradient(#e9b49a 0 58%, #c9805f 58% 100%);
+      radial-gradient(circle at 72% 30%, var(--sample-photo-sun) 0 12%, transparent 13%),
+      linear-gradient(var(--sample-photo-sand) 0 58%, var(--sample-photo-clay) 58% 100%);
+  }
+  .app-photo.tall {
+    height: 230px;
+    margin: -26px -18px 6px;
+    border-radius: 4px 4px 0 0;
   }
   .app-row {
     display: flex;
@@ -1284,35 +1446,41 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     gap: 10px;
   }
   .app-thumb {
-    width: 38px;
-    height: 38px;
+    width: 42px;
+    height: 42px;
     border-radius: 9px;
     flex: none;
   }
   .t1 {
-    background: linear-gradient(#a9c4d6 0 55%, #5f8aa3 55%);
+    background: linear-gradient(var(--sample-photo-sky) 0 55%, var(--sample-photo-sea) 55%);
   }
   .t2 {
-    background: linear-gradient(#cfd9b8 0 50%, #7f9b62 50%);
+    background: linear-gradient(var(--sample-photo-sage) 0 50%, var(--sample-photo-moss) 50%);
   }
-
-  .web-label {
-    left: calc(6% + 250px);
-    top: 36px;
+  .t3 {
+    background: linear-gradient(var(--sample-photo-sun) 0 45%, var(--sample-photo-clay) 45%);
+  }
+  .app-book {
+    margin-top: auto;
+    padding: 12px;
+    border-radius: 999px;
+    text-align: center;
+    background: var(--sample-app-ink);
+    color: var(--sample-app-paper);
+    font-weight: 500;
   }
   .web {
-    position: absolute;
-    left: calc(6% + 250px);
-    top: 56px;
-    width: 520px;
-    height: 360px;
+    width: 600px;
+    height: 400px;
     box-sizing: border-box;
-    padding: 18px 26px;
-    border-radius: 6px;
-    background: #fffaf6;
-    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04), 0 10px 30px rgba(0, 0, 0, 0.08);
-    font-size: 11px;
-    color: #6b5b53;
+    padding: 20px 28px;
+    border-radius: 4px;
+    background: var(--sample-app-paper);
+    box-shadow:
+      0 1px 0 var(--sample-canvas-shadow-edge),
+      0 14px 34px var(--sample-canvas-shadow);
+    font-size: 12px;
+    color: var(--sample-app-muted);
   }
   .web-nav {
     display: flex;
@@ -1320,19 +1488,19 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     gap: 18px;
   }
   .web-nav b {
-    font-size: 14px;
-    color: #2d1f18;
+    font-size: 15px;
+    color: var(--sample-app-ink);
     margin-right: auto;
   }
   .web-btn {
     padding: 5px 11px;
     border-radius: 999px;
-    border: 1px solid #e3d3c8;
+    border: 1px solid var(--sample-app-line);
   }
   .web-hero {
     margin-top: 40px;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 1.1fr;
     gap: 26px;
     align-items: center;
   }
@@ -1342,168 +1510,621 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     gap: 10px;
   }
   .web-copy b {
-    font-size: 26px;
-    line-height: 1.1;
+    font-size: 29px;
+    line-height: 1.08;
     letter-spacing: -0.02em;
-    color: #2d1f18;
+    color: var(--sample-app-ink);
   }
   .web-cta {
     align-self: flex-start;
     margin-top: 6px;
     padding: 8px 14px;
     border-radius: 999px;
-    background: #2d1f18;
-    color: #fffaf6;
+    background: var(--sample-app-ink);
+    color: var(--sample-app-paper);
   }
   .web-photo {
     position: relative;
-    height: 180px;
-    border-radius: 16px;
+    height: 200px;
+    margin-right: -28px;
+    border-radius: 14px 0 0 14px;
     background:
-      radial-gradient(circle at 70% 28%, #fbe3b5 0 10%, transparent 11%),
-      linear-gradient(#e9b49a 0 60%, #c9805f 60% 100%);
-    outline: 1.5px solid #0d99ff;
-    outline-offset: 3px;
+      radial-gradient(circle at 70% 28%, var(--sample-photo-sun) 0 10%, transparent 11%),
+      linear-gradient(var(--sample-photo-sand) 0 60%, var(--sample-photo-clay) 60% 100%);
   }
-  .sel-size {
+  .web-strip {
+    display: flex;
+    gap: 10px;
+    margin-top: 30px;
+  }
+  .web-strip .app-thumb {
+    width: auto;
+    flex: 1;
+    height: 52px;
+  }
+  .cv-pin {
     position: absolute;
-    left: 50%;
-    bottom: -26px;
-    transform: translateX(-50%);
-    padding: 2px 6px;
-    border-radius: 4px;
-    background: #0d99ff;
-    color: #ffffff;
-    font-size: 10px;
-    white-space: nowrap;
+    left: 18px;
+    top: -14px;
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 2px solid var(--sample-canvas-surface);
+    border-radius: 50% 50% 50% 4px;
+    background: var(--sample-photo-sea);
+    color: var(--sample-canvas-surface);
+    font: 600 12px/1 var(--font-sans);
+    cursor: pointer;
+    box-shadow: 0 6px 16px var(--sample-canvas-shadow-3);
+    transition: transform var(--dur-micro, 120ms) var(--ease-out, ease-out);
   }
-  .h {
+  .cv-pin:hover {
+    transform: scale(1.08);
+  }
+  .cv-pin:focus-visible,
+  .cv-layers button:focus-visible,
+  .cv-zoom button:focus-visible,
+  .dc-anchor:focus-visible,
+  .dc-actions button:focus-visible,
+  .dc-done button:focus-visible {
+    outline: 2px solid var(--sample-canvas-cursor);
+    outline-offset: 2px;
+  }
+  .cv-thread {
     position: absolute;
-    width: 7px;
-    height: 7px;
-    background: #ffffff;
-    border: 1.5px solid #0d99ff;
-    box-sizing: border-box;
+    left: 56px;
+    top: -18px;
+    width: 230px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--sample-canvas-surface);
+    box-shadow:
+      0 1px 0 var(--sample-canvas-shadow-edge),
+      0 18px 40px var(--sample-canvas-shadow-3);
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--sample-canvas-ink);
+    z-index: 2;
   }
-  .tl {
-    left: -7px;
-    top: -7px;
+  .cv-thread[hidden] {
+    display: none;
   }
-  .tr {
-    right: -7px;
-    top: -7px;
+  .cv-thread p + p {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--sample-canvas-line);
   }
-  .bl {
-    left: -7px;
-    bottom: -7px;
-  }
-  .br {
-    right: -7px;
-    bottom: -7px;
+  .cv-thread b {
+    display: block;
+    font-weight: 600;
   }
   .cursor {
     position: absolute;
-    right: 18px;
-    bottom: 18px;
+    left: 0;
+    top: 0;
     display: flex;
     align-items: flex-start;
     gap: 2px;
+    pointer-events: none;
+    transform: translate(var(--cx, 840px), var(--cy, 400px));
+    transition: transform 700ms var(--ease-in-out, ease-in-out);
   }
   .cursor svg {
-    width: 16px;
-    height: 16px;
-    fill: #fa5a1e;
-    stroke: #ffffff;
+    width: 18px;
+    height: 18px;
+    fill: var(--sample-canvas-cursor);
+    stroke: var(--sample-canvas-surface);
     stroke-width: 1.2;
   }
   .cursor span {
-    margin-top: 12px;
+    margin-top: 13px;
     padding: 3px 8px;
     border-radius: 6px;
-    background: #fa5a1e;
-    color: #ffffff;
-    font-size: 10.5px;
+    background: var(--sample-canvas-cursor-ink);
+    color: var(--sample-canvas-surface);
+    font-size: 12px;
     font-weight: 500;
+    white-space: nowrap;
   }
-
-  .props {
+  .cv-panel {
     position: absolute;
-    right: 18px;
-    top: 18px;
-    width: 176px;
-    box-sizing: border-box;
-    padding: 14px;
-    border-radius: 10px;
-    background: #ffffff;
-    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04), 0 10px 30px rgba(0, 0, 0, 0.1);
+    left: 12px;
+    top: 12px;
+    width: 220px;
+    padding: 6px;
+    border-radius: 12px;
+    background: var(--sample-canvas-surface);
+    box-shadow:
+      0 0 0 1px var(--sample-canvas-line),
+      0 12px 30px var(--sample-canvas-shadow);
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    font-size: 11.5px;
-    color: #6e6e73;
+    gap: 2px;
+    z-index: 3;
   }
-  .props b {
-    font-size: 12px;
-    color: #1d1d1f;
-  }
-  .props-grid {
-    display: grid;
-    grid-template-columns: 14px 1fr 14px 1fr;
-    gap: 7px 6px;
-  }
-  .props-grid span:nth-child(even) {
-    color: #1d1d1f;
-  }
-  .props-row {
+  .cv-panel-head {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding-top: 9px;
-    border-top: 1px solid #ececec;
+    padding: 6px 8px 8px;
+    border-bottom: 1px solid var(--sample-canvas-line);
   }
-  .props-row .mono {
+  .cv-panel-head b {
+    font-weight: 600;
+  }
+  .cv-count {
+    color: var(--sample-canvas-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .cv-plus {
     margin-left: auto;
-    color: #1d1d1f;
-    font-size: 11px;
+    font-size: 17px;
+    line-height: 1;
   }
-  .swatch {
+  .cv-pages {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--sample-canvas-line);
+  }
+  .cv-pages > span {
+    display: flex;
+    justify-content: space-between;
+    padding: 7px 8px;
+    border-radius: 8px;
+  }
+  .cv-pages .on {
+    background: var(--sample-canvas-paper);
+    font-weight: 500;
+  }
+  .cv-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px;
+    border-bottom: 1px solid var(--sample-canvas-line);
+  }
+  .cv-toggle {
+    width: 34px;
+    height: 20px;
+    border-radius: 999px;
+    background: var(--sample-canvas-cursor);
+    position: relative;
+  }
+  .cv-toggle::after {
+    content: "";
+    position: absolute;
+    right: 3px;
+    top: 3px;
     width: 14px;
     height: 14px;
-    border-radius: 4px;
-    background: #e9b49a;
+    border-radius: 50%;
+    background: var(--sample-canvas-surface);
   }
-  .tools {
-    position: absolute;
-    left: 50%;
-    bottom: 18px;
-    transform: translateX(-50%);
+  .cv-layers-head {
+    padding: 8px 8px 2px;
+    color: var(--sample-canvas-muted);
+    font-size: 12px;
+  }
+  .cv-layers {
     display: flex;
-    gap: 4px;
-    padding: 6px;
-    border-radius: 12px;
-    background: #ffffff;
-    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04), 0 10px 30px rgba(0, 0, 0, 0.12);
+    flex-direction: column;
+    gap: 2px;
   }
-  .tools svg {
-    width: 32px;
-    height: 32px;
-    padding: 7px;
-    box-sizing: border-box;
+  .cv-layers button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 0;
     border-radius: 8px;
+    background: transparent;
+    color: var(--sample-canvas-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .cv-layers button::before {
+    content: "";
+    width: 11px;
+    height: 11px;
+    flex: none;
+    border: 1.5px solid currentColor;
+    border-radius: 2px;
+    opacity: 0.6;
+  }
+  .cv-layers button:hover {
+    background: var(--sample-canvas-paper);
+  }
+  .cv-layers button[aria-pressed="true"] {
+    background: var(--sample-canvas-select-wash);
+    color: var(--sample-canvas-cursor-ink);
+    font-weight: 500;
+  }
+  .cv-dock,
+  .cv-zoom {
+    position: absolute;
+    bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 5px;
+    border-radius: 12px;
+    background: var(--sample-canvas-surface);
+    box-shadow:
+      0 0 0 1px var(--sample-canvas-line),
+      0 10px 26px var(--sample-canvas-shadow);
+    z-index: 3;
+  }
+  .cv-dock {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .cv-dock svg {
+    width: 34px;
+    height: 34px;
+    padding: 8px;
+    box-sizing: border-box;
     fill: none;
-    stroke: #1d1d1f;
+    stroke: var(--sample-canvas-ink);
     stroke-width: 1.7;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .tools svg.on {
-    background: #0d99ff;
-    stroke: #ffffff;
+  .cv-zoom {
+    right: 14px;
+  }
+  .cv-zoom button {
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--sample-canvas-ink);
+    font: 400 17px/1 var(--font-sans);
+    cursor: pointer;
+  }
+  .cv-zoom button:hover {
+    background: var(--sample-canvas-paper);
+  }
+  .cv-zoom button:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .cv-zoom output {
+    min-width: 44px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pt-markdown {
+    background: var(--sample-doc-paper);
+    color: var(--sample-doc-ink);
+  }
+  .dc {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    font-size: 13px;
+  }
+  .dc-top {
+    border-bottom-color: var(--sample-doc-line);
+  }
+  .dc-pill {
+    padding: 1px 8px;
+    border: 1px solid var(--sample-doc-line);
+    border-radius: 999px;
+    font-size: 12px;
+    color: var(--sample-doc-muted);
+  }
+  .dc-live {
+    color: var(--sample-doc-done);
+  }
+  .dc-quiet {
+    color: var(--sample-doc-muted);
+    white-space: nowrap;
+  }
+  .dc .av {
+    border-color: var(--sample-doc-paper);
+  }
+  .dc-tools {
+    height: 44px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--sample-doc-line);
+    color: var(--sample-doc-body);
+    font-size: 14px;
+  }
+  .dc-tools code {
+    font-family: var(--font-sans);
+    font-size: 12px;
+  }
+  .dc-heading {
+    min-width: 110px;
+    font-size: 13px;
+  }
+  .dc-sep {
+    width: 1px;
+    height: 20px;
+    background: var(--sample-doc-line);
+  }
+  .dc-tools svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .dc-scroll {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    gap: 40px;
+    padding: 28px 28px 0 120px;
+  }
+  .dc-scroll::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 64px;
+    background: linear-gradient(transparent, var(--sample-doc-paper));
+    pointer-events: none;
+  }
+  .dc-tab {
+    position: absolute;
+    left: 14px;
+    top: 14px;
+    padding: 5px 10px;
+    border: 1px solid var(--sample-doc-line);
+    border-radius: 8px;
+    font-weight: 500;
+  }
+  .dc-doc {
+    max-width: 600px;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--sample-doc-body);
+  }
+  .dc-doc h3 {
+    margin: 8px 0 4px;
+    font-size: 34px;
+    line-height: 1.1;
+    letter-spacing: -0.025em;
+    font-weight: 650;
+    color: var(--sample-doc-ink);
+  }
+  .dc-meta {
+    margin-bottom: 14px;
+    color: var(--sample-doc-muted);
+    font-size: 13.5px;
+  }
+  .dc-doc h4 {
+    margin: 22px 0 6px;
+    font-size: 21px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    color: var(--sample-doc-ink);
+  }
+  .dc-doc p + p {
+    margin-top: 10px;
+  }
+  .dc-doc code {
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--sample-doc-code);
+    font-size: 13px;
+  }
+  .dc-anchor {
+    display: inline;
+    padding: 0 1px;
+    border: 0;
+    border-bottom: 2px solid var(--sample-doc-mark-line);
+    background: var(--sample-doc-mark);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .dc-anchor[aria-pressed="true"] {
+    background: var(--sample-doc-mark-strong);
+  }
+  .dc-del {
+    display: inline;
+    text-decoration: line-through;
+    text-decoration-color: var(--sample-doc-del-ink);
+    background: var(--sample-doc-del-paper);
+    color: var(--sample-doc-faint-strong);
+  }
+  .dc-ins {
+    display: block;
+    margin-top: 8px;
+    padding: 10px 12px;
+    border: 1px dashed var(--sample-doc-ins-line);
+    border-left: 2px solid var(--sample-doc-ins-ink);
+    border-radius: 10px;
+    background: var(--sample-doc-ins-paper);
+    color: var(--sample-doc-ink);
+    font-size: 14px;
+  }
+  .dc-ins-label {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--sample-doc-ins-ink);
+  }
+  [data-verdict="accepted"] .dc-del,
+  [data-verdict="rejected"] .dc-ins,
+  [data-verdict="accepted"] .dc-ins-label {
+    display: none;
+  }
+  [data-verdict="accepted"] .dc-ins {
+    display: inline;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: none;
+    font-size: inherit;
+    color: inherit;
+  }
+  [data-verdict="rejected"] .dc-del {
+    text-decoration: none;
+    background: none;
+    color: inherit;
+  }
+  .dc-doc table {
+    width: 100%;
+    margin-top: 16px;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  .dc-doc th,
+  .dc-doc td {
+    padding: 7px 10px;
+    border: 1px solid var(--sample-doc-line);
+    text-align: left;
+  }
+  .dc-doc th {
+    background: var(--sample-doc-well);
+    font-weight: 600;
+    color: var(--sample-doc-ink);
+  }
+  .dc-side {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 150px;
+  }
+  .dc-card {
+    padding: 14px;
+    border-radius: 12px;
+    background: var(--sample-doc-paper);
+    box-shadow:
+      0 0 0 1px var(--sample-doc-line),
+      0 10px 28px var(--sample-canvas-shadow);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .dc-card-meta {
+    color: var(--sample-doc-muted);
+    font-size: 12px;
+  }
+  .dc-card-op {
+    margin-top: 2px;
+    font-weight: 500;
+    color: var(--sample-doc-ink);
+  }
+  .dc-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .dc-actions button,
+  .dc-done button {
+    min-height: 32px;
+    padding: 0 14px;
+    border-radius: 8px;
+    font: 500 13px/1 var(--font-sans);
+    cursor: pointer;
+    transition: background-color var(--dur-micro, 120ms) var(--ease-out, ease-out);
+  }
+  .dc-accept {
+    border: 1px solid var(--sample-doc-ink);
+    background: var(--sample-doc-ink);
+    color: var(--sample-doc-paper);
+  }
+  .dc-accept:hover {
+    background: var(--sample-doc-body);
+  }
+  .dc-reject,
+  .dc-done button {
+    border: 1px solid var(--sample-doc-line);
+    background: var(--sample-doc-paper);
+    color: var(--sample-doc-ink);
+  }
+  .dc-reject:hover,
+  .dc-done button:hover {
+    background: var(--sample-doc-well);
+  }
+  .dc-done {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+    color: var(--sample-doc-ink);
+  }
+  [data-verdict="accepted"] [data-done-accepted],
+  [data-verdict="rejected"] [data-done-rejected] {
+    display: flex;
+  }
+  [data-verdict="accepted"] .dc-actions,
+  [data-verdict="rejected"] .dc-actions {
+    display: none;
+  }
+  .dc-thread p {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    column-gap: 8px;
+    color: var(--sample-doc-body);
+  }
+  .dc-thread p + p {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--sample-doc-line);
+  }
+  .dc-thread .av {
+    margin: 0;
+    grid-row: span 2;
+  }
+  .dc-thread b {
+    font-weight: 600;
+    color: var(--sample-doc-ink);
+  }
+  .dc-thread {
+    transition:
+      transform var(--dur-short, 220ms) var(--ease-out, ease-out),
+      box-shadow var(--dur-short, 220ms) var(--ease-out, ease-out);
+  }
+  [data-thread-open] .dc-thread {
+    transform: translateX(-8px);
+    box-shadow:
+      0 0 0 1.5px var(--sample-doc-mark-line),
+      0 18px 40px var(--sample-canvas-shadow-3);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cv-world,
+    .cursor,
+    .cv-pin,
+    .dc-thread {
+      transition: none;
+    }
   }
 
   @media (max-width: 1100px) {
-    .props {
+    .cv-status,
+    .dc-tab {
       display: none;
+    }
+    .dc-scroll {
+      grid-template-columns: minmax(0, 1fr) 240px;
+      gap: 28px;
+      padding-left: 28px;
     }
   }
 
@@ -1515,8 +2136,7 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
       height: 480px;
     }
     .pt-kind,
-    .pt-grow,
-    .pt-soon-cell {
+    .pt-grow {
       display: none;
     }
     .pt-title {
@@ -1551,15 +2171,35 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     .kpi-vs {
       display: none;
     }
-    .doc-page {
+    .dc-scroll {
       grid-template-columns: minmax(0, 1fr);
-      padding: 24px 20px 0;
+      padding: 20px 18px 0;
     }
-    .doc-toc {
+    .dc-doc h3 {
+      font-size: 26px;
+    }
+    .dc-side {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      padding: 0;
+      z-index: 2;
+    }
+    .dc-thread,
+    .dc-quiet,
+    .cv-who,
+    .cv-panel,
+    .cv-dock,
+    .cv-sub .cv-btn {
       display: none;
     }
-    .doc h3 {
-      font-size: 24px;
+    .dc-tools {
+      gap: 12px;
+      overflow: hidden;
+    }
+    .cv-world {
+      left: 20px;
     }
     .strip {
       display: none;
@@ -1575,15 +2215,6 @@ const slides = ["cover", "agenda", "market", "growth", "plan"];
     .slide-foot,
     .slide-page {
       display: none;
-    }
-    .web,
-    .web-label {
-      display: none;
-    }
-    .phone,
-    .phone-label {
-      left: 50%;
-      transform: translateX(-50%);
     }
   }
 </style>
