@@ -26,6 +26,7 @@ const SESSION_ROUTES = [
   "/edit/$artifactId",
   "/canvas/$artifactId",
   "/deck/$artifactId",
+  "/view/$artifactId",
 ];
 
 const PUBLIC_ROUTES = ["/login", "/register", "/reset-password", "/consent"];

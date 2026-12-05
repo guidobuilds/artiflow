@@ -24,6 +24,7 @@ import ConsentPage from "./ConsentPage.tsx";
 import { getDocument } from "./editor-api.ts";
 import EditorPage from "./EditorPage.tsx";
 import LibraryPage from "./LibraryPage.tsx";
+import HtmlViewPage from "./view/HtmlViewPage.tsx";
 import LoginPage from "./LoginPage.tsx";
 import NotFoundPage from "./NotFoundPage.tsx";
 import RegisterPage from "./RegisterPage.tsx";
@@ -39,12 +40,14 @@ import {
   parseDeckSearch,
   parseEditorSearch,
   parseLibrarySearch,
+  parseViewSearch,
   presentMigrationOf,
   type AdminUsersSearchParams,
   type CanvasSearchParams,
   type DeckSearchParams,
   type EditorSearchParams,
   type LibrarySearchParams,
+  type ViewSearchParams,
 } from "./route-search.ts";
 import { canvasOpeningOf } from "./canvas/canvas-opening.ts";
 import { getPublishedScene, getScene } from "./canvas/scene-api.ts";
@@ -56,6 +59,7 @@ const validateAdminUsersSearch = (search: AdminUsersSearchParams & SearchSchemaI
 const validateCanvasSearch = (search: CanvasSearchParams & SearchSchemaInput) => parseCanvasSearch(search);
 const validateDeckSearch = (search: DeckSearchParams & SearchSchemaInput) => parseDeckSearch(search);
 const validateEditorSearch = (search: EditorSearchParams & SearchSchemaInput) => parseEditorSearch(search);
+const validateViewSearch = (search: ViewSearchParams & SearchSchemaInput) => parseViewSearch(search);
 
 function fragmentOf(hash: string): string {
   return hash === "" ? "" : `#${hash}`;
@@ -162,6 +166,12 @@ function DeckRoute() {
   const { artifactId } = deckRoute.useParams();
   const search = deckRoute.useSearch();
   return <DeckPage artifactId={artifactId} frame={search.frame ?? null} revision={search.revision ?? null} />;
+}
+
+function ViewRoute() {
+  const { artifactId } = viewRoute.useParams();
+  const search = viewRoute.useSearch();
+  return <HtmlViewPage artifactId={artifactId} revision={search.revision ?? null} focus={search.view === "focus"} />;
 }
 
 async function prefetchDocument({
@@ -339,6 +349,17 @@ const deckRoute = createRoute({
   component: DeckRoute,
 });
 
+const viewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/view/$artifactId",
+  validateSearch: validateViewSearch,
+  beforeLoad: requireSession,
+  params: {
+    parse: (params) => (ARTIFACT_ID.test(params.artifactId) ? params : false),
+  },
+  component: ViewRoute,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   libraryRoute,
@@ -356,6 +377,7 @@ const routeTree = rootRoute.addChildren([
   editorRoute,
   canvasRoute,
   deckRoute,
+  viewRoute,
 ]);
 
 export const router = createRouter({

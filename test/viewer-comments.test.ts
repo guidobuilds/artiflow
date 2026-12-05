@@ -422,18 +422,22 @@ test("reconcileActive keeps a thread that still exists and clears the rest", () 
 
 test("the viewers share one coordinate system, refetch in place and reveal the opened thread", () => {
   const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
-  assert.equal(viewer.includes("shell.scrollTop"), false, "the markdown viewer never adds the scroll offset");
+  const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
+  const both = viewer + frame;
+  assert.equal(both.includes("shell.scrollTop"), false, "the markdown viewer never adds the scroll offset");
   assert.match(viewer, /anchorOffsets\(entries, origin\)/);
-  assert.equal(viewer.includes("Math.max(0, Math.round(y"), false, "anchors above the margin are not clamped");
-  assert.match(viewer, /frame\.getBoundingClientRect\(\)\.top - \(shelf\?\.getBoundingClientRect\(\)\.top \?\? 0\)/);
-  assert.match(viewer, /message\.type === "scroll"/);
-  assert.match(viewer, /message\.viewportY \+ state\.scrollY/);
-  assert.equal((viewer.match(/window\.location\.reload\(\)/g) ?? []).length, 2, "reload only backs up onRetry");
-  assert.equal((viewer.match(/void refetch\(\);\s*return;/g) ?? []).length >= 2, true);
+  assert.equal(both.includes("Math.max(0, Math.round(y"), false, "anchors above the margin are not clamped");
+  assert.match(frame, /frame\.getBoundingClientRect\(\)\.top - \(shelf\?\.getBoundingClientRect\(\)\.top \?\? 0\)/);
+  assert.match(frame, /message\.type === "scroll"/);
+  assert.match(frame, /message\.viewportY \+ scrollRef\.current/);
+  assert.equal((both.match(/window\.location\.reload\(\)/g) ?? []).length, 1, "reload only backs up onRetry");
+  assert.equal((viewer.match(/void refetch\(\);\s*return;/g) ?? []).length >= 1, true);
+  assert.match(frame, /void reload\(\)/);
   assert.match(viewer, /config\.threads = next\.threads;/);
   assert.match(viewer, /state\.activeId = reconcileActive\(state\.activeId, next\.threads\);/);
-  assert.match(viewer, /send\(\{ type: "pins", pins: pins\(\) \}\);/);
-  assert.match(viewer, /\(\) => \{\s*state\.draft = null;/, "the draft is cleared only after a successful create");
+  assert.match(frame, /send\(\{ type: "pins", pins: pins\(\) \}\);/);
+  assert.match(frame, /setDraft\(null\)/, "the draft is cleared only after a successful create");
+  assert.equal(/onSubmitDraft=\{\(body\) => \{[^}]*setDraft\(null\)/.test(frame), false);
   assert.match(viewer, /block: "center", behavior: reducedMotion\(\) \? "instant" : "smooth"/);
   assert.match(viewer, /classList\.add\(`\$\{MARK\}-flash`\)/);
 });
@@ -483,8 +487,9 @@ test("the document viewer keeps its comments host for the rail, the framed viewe
     "only the framed artifact viewer hands the surface to the margin",
   );
   assert.match(viewer, /<CommentMarginRail/);
+  const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
   assert.equal(
-    (viewer.match(/host\.style\.display = chrome\.hostDisplay;/g) ?? []).length,
+    (frame.match(/host\.style\.display = chrome\.hostDisplay;/g) ?? []).length,
     1,
     "the framed mount still hides the host through the shared policy",
   );

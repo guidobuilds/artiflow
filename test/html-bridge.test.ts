@@ -234,7 +234,8 @@ test("the pin command declares exactly the fields the projection emits", () => {
   );
   assert.equal(/stalePixels/.test(commentsData.bridgePins.toString()), false, "the projection derives nothing");
   const island = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
-  assert.equal(/stalePixels/.test(island), false, "and the island adds nothing on the way out");
+  const frameComments = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
+  assert.equal(/stalePixels/.test(island + frameComments), false, "and the island adds nothing on the way out");
   const body = htmlBridgeScript({ nonce, pins: projected });
   assert.equal(
     [...body.matchAll(/stalePixels: pin\.stale === true/g)].length,
@@ -263,17 +264,13 @@ test("one pin projection serves both sides of the bridge, and neither keeps a co
   assert.equal(/bridgePins = \(/.test(comments), false, "the api layer defines no projection of its own");
   const prepare = readFileSync(new URL("../apps/api/src/viewer/prepare.ts", import.meta.url), "utf8");
   assert.match(prepare, /pins: bridgePins\(config\.threads\)/, "the served page takes its pins from that one function");
-  const island = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
+  const island = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
   assert.match(
     island,
     /import \{[^}]*\bbridgePins\b[^}]*\} from "@artiflow\/domain\/html-bridge";/,
     "the dashboard imports the same binding from the protocol",
   );
-  assert.match(
-    island,
-    /const pins = \(\) => bridgePins\(config\.threads\);/,
-    "and its refetch path sends that binding's output",
-  );
+  assert.match(island, /bridgePins\(rows\)/, "and its refetch path sends that binding's output");
   assert.equal(/pinsOf/.test(island), false, "no local projection survives");
   assert.equal(/flatMap/.test(island), false, "and nothing rebuilds the pin list by hand");
 });

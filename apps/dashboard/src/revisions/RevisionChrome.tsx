@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listRevisions, restoreRevision } from "@/auth-client.ts";
 import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
+import { compareHref } from "./compare-href.ts";
 import { restoreRevisionAllowed, UNKNOWN_REVISION_NOTICE, viewingRevisionLabel } from "./revision-access.ts";
 
 export function RevisionChrome({
@@ -95,6 +96,9 @@ export function RevisionChrome({
           >
             Back to current
           </a>
+          {currentId !== null && pinned.id !== currentId ? (
+            <a href={compareHref({ artifactId, from: pinned.id, to: currentId })}>Compare</a>
+          ) : null}
           {allowRestore ? (
             <button type="button" onClick={restore} disabled={restoring}>
               {restoring ? "Restoring…" : "Restore"}
