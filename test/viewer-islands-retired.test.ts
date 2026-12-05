@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-
-import { resetViewerCommentsAssetCache, viewerActionsAssets } from "../apps/api/src/viewer/assets.ts";
 
 const SRC = "../apps/dashboard/src";
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -67,33 +63,10 @@ test("the frame transport still serves the in-app viewer, whose writes the page 
   assert.match(view, /transport=\{frameTransport\}/, "the signed-in viewer still supplies every write");
 });
 
-test("the retired actions bundle resolves to its own entry and serves nothing without one", () => {
-  const scratch = mkdtempSync(join(tmpdir(), "viewer-actions-assets-"));
-  const manifest = (entries: Record<string, { file: string }>): void => {
-    mkdirSync(join(scratch, ".vite"), { recursive: true });
-    writeFileSync(join(scratch, ".vite", "manifest.json"), JSON.stringify(entries));
-  };
-  try {
-    resetViewerCommentsAssetCache();
-    manifest({ "src/viewer-comments.tsx": { file: "assets/comments.js" } });
-    const logged: string[] = [];
-    const production = viewerActionsAssets({ ARTIFLOW_DASHBOARD_DIST: scratch, NODE_ENV: "production" }, (message) =>
-      logged.push(message),
-    );
-    assert.deepEqual(production, { script: "", styles: [], dev: false }, "a build without the entry ships no script");
-    assert.match(logged[0] ?? "", /no actions bundle/, "the missing entry is named once");
-    resetViewerCommentsAssetCache();
-    manifest({
-      "src/viewer-comments.tsx": { file: "assets/comments.js" },
-      "src/viewer-actions.tsx": { file: "assets/actions.js" },
-    });
-    assert.equal(
-      viewerActionsAssets({ ARTIFLOW_DASHBOARD_DIST: scratch }).script,
-      "/assets/actions.js",
-      "its own entry is its own chunk, never the comment bundle",
-    );
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-    resetViewerCommentsAssetCache();
+test("the server no longer resolves or serves the retired actions bundle", () => {
+  const assets = read("../apps/api/src/viewer/assets.ts");
+  assert.doesNotMatch(assets, /viewer-actions|viewerActions/, "no asset resolver names the retired island");
+  for (const file of ["prepare.ts", "artifact.ts", "model.ts"]) {
+    assert.doesNotMatch(read(`../apps/api/src/viewer/${file}`), /viewer-actions|viewerActions|managementOf/, file);
   }
 });
