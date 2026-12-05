@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 
-import { HtmlFrameComments, type HtmlFrameThread, type HtmlFrameTransport } from "@/html-frame-comments.tsx";
+import { HtmlFrameComments, type HtmlFrameThread } from "@/html-frame-comments.tsx";
 
 import "@/styles/globals.css";
 
@@ -14,17 +14,6 @@ import {
 } from "@/comment-visibility.ts";
 import CommentMarginRail from "@/components/comments/comment-margin-rail.tsx";
 import { CommentTopbarControl } from "@/components/comments/comment-topbar-control.tsx";
-import { attemptMutation } from "@/viewer-mutations.ts";
-import {
-  CONFLICT_MESSAGE,
-  createSequenceGuard,
-  createThreadsRefetcher,
-  draftFlagOf,
-  parseThreadsResponse,
-  publishDraftFlag,
-  reconcileActive,
-  republishedSince,
-} from "@/viewer-thread-sync.ts";
 
 type ViewerThread = CommentThread & { occurrence: number; anchor?: unknown };
 
@@ -33,10 +22,7 @@ type Config = {
   mode: "text" | "element";
   bridgeNonce?: string;
   revisionId?: string;
-  canComment: boolean;
-  canResolve: boolean;
   threads: ViewerThread[];
-  endpoints: { comments: string; resolve: string; deleteComment: string; list?: string };
 };
 
 const MARK = "viewer-comment-mark";
@@ -127,58 +113,6 @@ const viewerToggleHost = (shell: HTMLElement): HTMLElement => {
   return node;
 };
 
-const watchDrafts = (host: HTMLElement, shell: HTMLElement, onShell: () => void): void => {
-  const publish = (): void => {
-    publishDraftFlag(host, shell);
-    onShell();
-  };
-  publish();
-  if (typeof MutationObserver !== "function") return;
-  new MutationObserver(publish).observe(host, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["data-comment-draft", "data-comment-input"],
-  });
-  new MutationObserver(onShell).observe(shell, {
-    attributes: true,
-    attributeFilter: ["data-revision-stale"],
-  });
-};
-
-const fetchThreads = async (url: string): Promise<{ canComment: boolean; threads: ViewerThread[] }> => {
-  const response = await fetch(url, {
-    credentials: "same-origin",
-    headers: { accept: "application/json" },
-    cache: "no-store",
-  });
-  if (!response.ok) throw new Error(`Could not refresh the comments (${response.status}).`);
-  const parsed = parseThreadsResponse<ViewerThread>(await response.json());
-  if (parsed === null) throw new Error("Could not refresh the comments.");
-  return parsed;
-};
-
-const postJson = async (url: string, body: unknown): Promise<void> => {
-  if (url === "") throw new Error("Comments are not available on this page.");
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    credentials: "same-origin",
-    body: JSON.stringify(body),
-  });
-  if (response.status === 409) throw new Error(CONFLICT_MESSAGE);
-  if (!response.ok) throw new Error(`Could not save the comment (${response.status}).`);
-};
-
-const deleteRequest = async (url: string): Promise<void> => {
-  const response = await fetch(url, {
-    method: "DELETE",
-    headers: { "content-type": "application/json" },
-    credentials: "same-origin",
-  });
-  if (!response.ok) throw new Error(`Could not delete the comment (${response.status}).`);
-};
-
 export function mountViewerComments(): void {
   const config = readConfig();
   const host = document.getElementById("viewer-comments");
@@ -192,45 +126,6 @@ export function mountViewerComments(): void {
     visible: readCommentsVisible(storage),
     showResolved: false,
     geometry: {} as Record<string, number>,
-    error: null as string | null,
-    retry: null as (() => void) | null,
-    republished: false,
-  };
-  const refresh = createThreadsRefetcher({
-    guard: createSequenceGuard(),
-    load: () => fetchThreads(config.endpoints.list ?? ""),
-    apply: (next) => {
-      config.threads = next.threads;
-      config.canComment = next.canComment;
-      state.activeId = reconcileActive(state.activeId, next.threads);
-      state.error = null;
-      state.retry = null;
-      repaintMarks();
-      measure();
-    },
-    fail: (message) => {
-      state.error = message;
-      state.retry = () => void refetch();
-      render();
-    },
-  });
-  const refetch = async (): Promise<void> => {
-    if (config.endpoints.list === undefined) return;
-    await refresh();
-  };
-  const mutate = (run: () => Promise<unknown>): void => {
-    state.error = null;
-    render();
-    void attemptMutation(run).then((outcome) => {
-      if (outcome.ok) {
-        state.retry = null;
-        void refetch();
-        return;
-      }
-      state.error = outcome.message;
-      state.retry = () => mutate(run);
-      render();
-    });
   };
   const reveal = (id: string): void => {
     const mark = documentRoot.querySelector<HTMLElement>(`mark.${MARK}[data-thread-id="${CSS.escape(id)}"]`);
@@ -287,32 +182,24 @@ export function mountViewerComments(): void {
     state.geometry = anchorOffsets(entries, origin);
     render();
   };
+  const setVisible = (next: boolean): void => {
+    state.visible = next;
+    if (!next) state.activeId = null;
+    writeCommentsVisible(storage, next);
+    repaintMarks();
+    render();
+  };
   const render = (): void => {
     scheduleOriginCheck();
     host.style.display = "block";
     shell.classList.toggle("comments-visible", state.visible);
     root.render(
-      <CommentMarginRail
-        visible={state.visible}
-        onVisibleChange={(next) => {
-          state.visible = next;
-          if (!next) state.activeId = null;
-          writeCommentsVisible(storage, next);
-          repaintMarks();
-          render();
-        }}
-      >
+      <CommentMarginRail visible={state.visible} onVisibleChange={setVisible}>
         <div className="comment-thread-bar comment-thread-viewer-bar">
           <CommentTopbarControl
             openCount={openThreadCount(config.threads)}
             visible={state.visible}
-            onVisibleChange={(next) => {
-              state.visible = next;
-              if (!next) state.activeId = null;
-              writeCommentsVisible(storage, next);
-              repaintMarks();
-              render();
-            }}
+            onVisibleChange={setVisible}
             showResolved={state.showResolved}
             onShowResolvedChange={(next) => {
               state.showResolved = next;
@@ -327,56 +214,15 @@ export function mountViewerComments(): void {
           anchors={state.geometry}
           activeId={state.activeId}
           onActivate={activate}
-          onResolve={(thread, resolved) => {
-            mutate(() =>
-              postJson(
-                `${config.endpoints.resolve}/${encodeURIComponent(thread.id)}/${resolved ? "resolve" : "unresolve"}`,
-                {},
-              ),
-            );
-          }}
-          onReply={(thread, body) => {
-            mutate(() => postJson(config.endpoints.comments, { body, parentId: thread.id }));
-          }}
-          onDelete={(thread, reply) => {
-            const target = reply ?? thread;
-            mutate(() => deleteRequest(`${config.endpoints.deleteComment}/${encodeURIComponent(target.id)}`));
-          }}
-          onRetry={() => {
-            if (state.retry !== null) {
-              state.retry();
-              return;
-            }
-            if (config.endpoints.list !== undefined) {
-              void refetch();
-              return;
-            }
-            window.location.reload();
-          }}
           status={config.threads.length === 0 ? "empty" : "ready"}
-          canComment={config.canComment}
-          publishError={state.error}
+          canComment={false}
           visible={state.visible}
-          onVisibleChange={(next) => {
-            state.visible = next;
-            if (!next) state.activeId = null;
-            writeCommentsVisible(storage, next);
-            repaintMarks();
-            render();
-          }}
-          republished={state.republished}
+          onVisibleChange={setVisible}
           showResolved={state.showResolved}
         />
       </CommentMarginRail>,
     );
   };
-  const publishRepublished = (): void => {
-    const next = draftFlagOf(host) === null ? false : republishedSince(shell);
-    if (next === state.republished) return;
-    state.republished = next;
-    render();
-  };
-  watchDrafts(host, shell, publishRepublished);
   repaintMarks();
   measure();
   const frame = () => window.requestAnimationFrame(measure);
@@ -396,36 +242,17 @@ export function mountViewerCommentsInFrame(): void {
   const shell = document.getElementById("docshell");
   const nonce = config?.bridgeNonce ?? "";
   if (config === null || host === null || frame === null || shell === null || nonce === "") return;
-  const toggleHost = viewerToggleHost(shell);
-  const commentSlot = document.querySelector<HTMLElement>('[data-control="actions"]');
-  if (config.canComment && commentSlot !== null) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.control = "comment";
-    button.dataset.commentMode = "true";
-    button.textContent = "Comment";
-    button.title = "Comment on an element (C)";
-    commentSlot.prepend(button);
-  }
-  const transport: HtmlFrameTransport = {
-    reload: () => fetchThreads(config.endpoints.list ?? ""),
-    create: (input) => postJson(config.endpoints.comments, input),
-    reply: (threadId, body) => postJson(config.endpoints.comments, { body, parentId: threadId }),
-    resolve: (threadId, resolved) =>
-      postJson(`${config.endpoints.resolve}/${encodeURIComponent(threadId)}/${resolved ? "resolve" : "unresolve"}`, {}),
-    remove: (commentId) => deleteRequest(`${config.endpoints.deleteComment}/${encodeURIComponent(commentId)}`),
-  };
   createRoot(host).render(
     <HtmlFrameComments
       frame={frame}
       nonce={nonce}
       revisionId={config.revisionId ?? ""}
-      canComment={config.canComment}
+      canComment={false}
       threads={config.threads as HtmlFrameThread[]}
-      transport={transport}
+      transport={{}}
       shell={shell}
       host={host}
-      toggleHost={toggleHost}
+      toggleHost={viewerToggleHost(shell)}
     />,
   );
 }

@@ -98,7 +98,9 @@ export function HtmlFrameComments({
   const pins = useCallback(() => bridgePins(rows), [rows]);
 
   const reload = useCallback(async () => {
-    const next = await transport.reload();
+    const read = transport.reload;
+    if (read === undefined) return;
+    const next = await read();
     const known = new Set(next.threads.map((thread) => thread.id));
     setRows(next.threads);
     setAllowed(next.canComment);
@@ -304,23 +306,23 @@ export function HtmlFrameComments({
           send({ type: "focus", id });
         }}
         onResolve={
-          allowed
+          allowed && transport.resolve !== undefined
             ? (thread, resolved) => {
-                mutate(() => transport.resolve(thread.id, resolved));
+                mutate(() => transport.resolve!(thread.id, resolved));
               }
             : undefined
         }
         onReply={
-          allowed
+          allowed && transport.reply !== undefined
             ? (thread, body) => {
-                mutate(() => transport.reply(thread.id, body));
+                mutate(() => transport.reply!(thread.id, body));
               }
             : undefined
         }
         onDelete={
-          allowed
+          allowed && transport.remove !== undefined
             ? (thread, reply) => {
-                mutate(() => transport.remove((reply ?? thread).id));
+                mutate(() => transport.remove!((reply ?? thread).id));
               }
             : undefined
         }
@@ -367,10 +369,10 @@ export function HtmlFrameComments({
         }
         draftAnchorTop={draft === null ? 0 : anchorFor(draft.top, frameGap) - 16}
         onSubmitDraft={(body) => {
-          if (draft === null) return;
+          if (draft === null || transport.create === undefined) return;
           const anchor = draft.anchor;
           mutate(
-            () => transport.create({ anchor, body, expectedRevisionId: revisionId }),
+            () => transport.create!({ anchor, body, expectedRevisionId: revisionId }),
             () => {
               setDraft(null);
               setCommentMode(false);

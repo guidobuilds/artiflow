@@ -892,13 +892,17 @@ test("controls are addressed by data-control, so no lookup depends on a class", 
     /document\.querySelector\('\[data-control="focus"\]'\)/,
     "the focus script finds its control by attribute",
   );
-  assert.match(
-    islandSource,
-    /querySelector<HTMLElement>\('\[data-control="actions"\]'\)/,
-    "the island mounts into the slot by attribute",
+  assert.equal(
+    /querySelector<HTMLElement>\('\[data-control="actions"\]'\)/.test(islandSource),
+    false,
+    "nothing mounts into the bar's action slot",
   );
-  assert.match(islandSource, /dataset\.control = "comment"/, "the comment control announces itself by attribute");
-  assert.equal(/className = "vbar-/.test(islandSource), false, "the comment control borrows no control class");
+  assert.equal(
+    /dataset\.control|\[data-control="actions"\]/.test(islandSource),
+    false,
+    "the shared page mounts no control into the bar, because it offers no write action",
+  );
+  assert.equal(/className = "vbar-/.test(islandSource), false, "the comment controls borrow no control class");
   assert.match(
     artifactSource,
     /<button type="button" title="Focus mode \(F\)" data-control="focus">/,

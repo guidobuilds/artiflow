@@ -43,18 +43,18 @@ test("reloading the thread list after a write reaches the server even while the 
   };
   const transport = htmlViewTransport(client, ARTIFACT, REVISION, api);
 
-  const first = await transport.reload();
+  const first = await transport.reload!();
   assert.deepEqual(
     first.threads.map((row) => row.body),
     ["First"],
   );
 
-  await transport.create({
+  await transport.create!({
     anchor: { kind: "element", selector: "#cta", textHint: "", point: { x: 0.5, y: 0.5 }, viewportWidth: 1280 },
     body: "Second",
     expectedRevisionId: REVISION,
   });
-  const second = await transport.reload();
+  const second = await transport.reload!();
   assert.equal(listCalls, 2, "the reload after the write asks the server again");
   assert.deepEqual(
     second.threads.map((row) => row.body),
@@ -72,7 +72,7 @@ test("a failed write surfaces the comment error instead of resolving", async () 
     remove: async () => ({ ok: false, code: "forbidden" }),
   } as unknown as HtmlViewCommentsApi;
   const transport = htmlViewTransport(client, ARTIFACT, REVISION, api);
-  await assert.rejects(transport.reply("t1", "Nope"));
-  await assert.rejects(transport.remove("t1"));
+  await assert.rejects(transport.reply!("t1", "Nope"));
+  await assert.rejects(transport.remove!("t1"));
   client.clear();
 });
