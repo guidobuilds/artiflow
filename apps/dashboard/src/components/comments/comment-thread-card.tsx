@@ -144,7 +144,7 @@ export function CommentThreadCard({
             <li key={entry.id} className="comment-thread-reply">
               <Author author={entry.author} />
               <p className="comment-thread-body">{entry.body}</p>
-              {entry.canDelete && onDelete ? (
+              {canComment && entry.canDelete && onDelete ? (
                 <IconAction
                   icon="trash"
                   label={`Delete reply by ${authorName(entry.author)}`}

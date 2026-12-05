@@ -116,13 +116,35 @@ test("only the kinds the server can compare offer a comparison of two revisions"
   assert.equal(editorRevisionMode({ kind: "deck", canEdit: true, pinnedRevision: null }).compare, true);
 });
 
-test("the editor mounts the shared revision chrome and never refetches over an old version", () => {
+test("the editor keeps one version list, links each version and never refetches over an old one", () => {
   const page = read(`${SRC}/EditorPage.tsx`);
-  assert.match(page, /import \{ RevisionChrome \} from "@\/revisions\/RevisionChrome\.tsx";/);
+  const chrome = read(`${SRC}/revisions/RevisionChrome.tsx`);
+  const banner = read(`${SRC}/revisions/RevisionBanner.tsx`);
+  assert.doesNotMatch(page, /RevisionChrome/, "the chrome's own list never duplicates version history in the editor");
+  assert.doesNotMatch(page, /<select/, "the editor grows no second revision picker");
+  assert.match(page, /import \{ RevisionBanner \} from "@\/revisions\/RevisionBanner\.tsx";/);
   assert.match(
     page,
-    /<RevisionChrome\n\s+artifactId=\{initial\.artifactId\}\n\s+pinnedId=\{pinnedRevision\}\n\s+currentHref=\{currentHref\}\n\s+onOpen=\{onOpenRevision\}\n\s+\/>/,
+    /<RevisionBanner\n\s+label=\{viewingRevisionLabel\(pinned\.revisionNumber\)\}/,
+    "a pinned version is named by the banner alone",
   );
+  assert.match(
+    page,
+    /\{revision\.id === pinnedRevision \? null : \(\n\s+<TextLink className="mt-2" onClick=\{\(\) => onOpenRevision\(revision\.id\)\}>\n\s+\{`View version \$\{revision\.revisionNumber\}`\}/,
+    "the one history panel opens a version, and never re-opens the pinned one",
+  );
+  assert.match(
+    page,
+    /detail=\{multipleTabs \? "A version holds the whole document, so its tabs are not shown\." : null\}/,
+    "a version that covers every tab says so instead of guessing one",
+  );
+  assert.match(
+    page,
+    /\{pinnedRevision === null \? \(\n\s+<DocumentTabSwitcher/,
+    "a pinned version hides the tab switcher it cannot serve",
+  );
+  assert.match(chrome, /<RevisionBanner/, "canvas, deck and view keep the shared banner");
+  assert.match(banner, /Back to current/);
   assert.match(
     page,
     /if \(collab !== null \|\| !editor \|\| pinnedRevision !== null\) return;/,
@@ -132,4 +154,51 @@ test("the editor mounts the shared revision chrome and never refetches over an o
   assert.match(page, /getRevisionDocument\(artifactId, pinnedRevision\)/);
   assert.match(page, /UNKNOWN_REVISION_NOTICE/, "an unknown revision is named instead of shown empty");
   assert.match(page, /result\.code === REVISION_NOT_FOUND_CODE/);
+});
+
+test("restoring a pinned version keeps the tab it was pinned over and returns to current", () => {
+  const page = read(`${SRC}/EditorPage.tsx`);
+  const restore = page.slice(page.indexOf("const restore = async"), page.indexOf("const hideSelectionMenu"));
+  assert.match(
+    page,
+    /restore=\{\n\s+restoreRevisionAllowed\(\{ canEdit, viewingId: pinned\.id, currentId: currentRevisionId \}\)\n\s+\? \{ onRestore: \(\) => void restore\(pinned\), restoring: restoringPinned \}/,
+    "the banner restores through the editor's own path",
+  );
+  assert.match(
+    restore,
+    /const restored = await restoreRevision\(\n\s+initial\.artifactId,\n\s+revision\.id,\n\s+currentRevisionId \?\? state\.revisionId,\n\s+tabId,\n\s+\);/,
+    "a pinned restore names the tab it was pinned over",
+  );
+  assert.match(restore, /setPinnedNotice\(restoreRefusal\(restored\.code\)\)/, "a refusal is named");
+  assert.match(
+    restore,
+    /refreshDocument\(\);\n\s+onOpenRevision\(null\);\n\s+return;/,
+    "a restored version leaves the reader on current",
+  );
+  assert.match(page, /code === "restore_pending_changes"/, "unpublished edits keep their own refusal");
+});
+
+test("a pinned version keeps its comments readable but offers no way to write one", () => {
+  const page = read(`${SRC}/EditorPage.tsx`);
+  const comments = read(`${SRC}/components/comments/markdown-comments.tsx`);
+  const listed = read(`${SRC}/components/comments/use-artifact-comments.ts`);
+  const card = read(`${SRC}/components/comments/comment-thread-card.tsx`);
+  assert.match(page, /const readOnly = !canEdit \|\| editRefused;/);
+  assert.match(page, /readOnly=\{readOnly\}/, "the comments take the editor's read-only state");
+  assert.match(
+    page,
+    /commentLocked: editRefused \|\| pinnedRevision !== null/,
+    "a pinned version locks the editor's own thread list",
+  );
+  assert.match(comments, /commentLocked: readOnly/, "a locked document locks its threads");
+  assert.match(listed, /canComment: list\.canComment && !commentLocked/, "the lock wins over the server's permission");
+  assert.match(
+    comments,
+    /if \(readOnly \|\| list\.canComment === false\) setDraft\(null\)/,
+    "no draft survives the lock",
+  );
+  assert.match(card, /canComment && onResolve \?/, "no resolve without a composer");
+  assert.match(card, /canComment && thread\.canDelete && onDelete \?/, "no thread delete without a composer");
+  assert.match(card, /canComment && entry\.canDelete && onDelete \?/, "no reply delete without a composer");
+  assert.match(card, /\{canComment && onReply && !resolved \?/, "no reply form without a composer");
 });

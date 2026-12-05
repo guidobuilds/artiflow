@@ -31,10 +31,10 @@ import {
   type Document,
   type Revision,
 } from "./editor-api.ts";
-import { RevisionChrome } from "@/revisions/RevisionChrome.tsx";
+import { RevisionBanner } from "@/revisions/RevisionBanner.tsx";
 import { editorRevisionMode, REVISION_NOT_FOUND_CODE } from "@/revisions/editor-revisions.ts";
 import { getRevisionDocument } from "@/revisions/revision-document-api.ts";
-import { UNKNOWN_REVISION_NOTICE } from "@/revisions/revision-access.ts";
+import { restoreRevisionAllowed, UNKNOWN_REVISION_NOTICE, viewingRevisionLabel } from "@/revisions/revision-access.ts";
 import { editorSearch } from "./route-search.ts";
 import {
   createEditorFreshness,
@@ -277,12 +277,9 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
               <TextLink href={`/artifact/${encodeURIComponent(artifactId)}`}>Open viewer</TextLink>
             ) : null}
             {pinnedRevision === null ? null : (
-              <RevisionChrome
-                artifactId={artifactId}
-                pinnedId={pinnedRevision}
-                currentHref={currentHref}
-                onOpen={openRevision}
-              />
+              <p className="mt-6">
+                <TextLink onClick={() => openRevision(null)}>Back to current</TextLink>
+              </p>
             )}
           </section>
         ) : (
@@ -417,21 +414,17 @@ function DocumentShell({
           />
         </nav>
       </header>
-      <RevisionChrome
-        artifactId={initial.artifactId}
-        pinnedId={pinnedRevision}
-        currentHref={currentHref}
-        onOpen={onOpenRevision}
-      />
       <DocumentFormattingToolbar editor={live.editor} readOnly={!ready || !canEdit || live.readOnly} />
       <div className={frame}>
         <div className="editor-chrome-page">
-          <DocumentTabSwitcher
-            artifactId={initial.artifactId}
-            tabs={tabs}
-            activeTabId={tabId}
-            readOnly={!canEdit || live.readOnly}
-          />
+          {pinnedRevision === null ? (
+            <DocumentTabSwitcher
+              artifactId={initial.artifactId}
+              tabs={tabs}
+              activeTabId={tabId}
+              readOnly={!canEdit || live.readOnly}
+            />
+          ) : null}
         </div>
       </div>
       {ready ? (
@@ -451,6 +444,9 @@ function DocumentShell({
           onHistoryOpen={setHistoryOpen}
           suggestionsOpen={suggestionsOpen}
           onSuggestionsOpen={setSuggestionsOpen}
+          currentHref={currentHref}
+          onOpenRevision={onOpenRevision}
+          multipleTabs={tabs.length > 1}
           onState={setReported}
           onLive={setLive}
         />
@@ -486,6 +482,9 @@ function DocumentEditor({
   onHistoryOpen: setHistoryOpen,
   suggestionsOpen,
   onSuggestionsOpen: setSuggestionsOpen,
+  currentHref,
+  onOpenRevision,
+  multipleTabs,
   onState,
   onLive,
 }: {
@@ -503,6 +502,9 @@ function DocumentEditor({
   onHistoryOpen: (next: boolean) => void;
   suggestionsOpen: boolean;
   onSuggestionsOpen: (next: boolean) => void;
+  currentHref: string;
+  onOpenRevision: (revisionId: string | null) => void;
+  multipleTabs: boolean;
   onState: (next: EditorChrome) => void;
   onLive: (next: EditorLive) => void;
 }) {
@@ -537,6 +539,9 @@ function DocumentEditor({
     apply: (current, next) => (next.ok ? next.value : current),
   });
   const history = historyHeld.read;
+  const pinned = pinnedRevision === null ? null : (history.find((row) => row.id === pinnedRevision) ?? null);
+  const [restoringPinned, setRestoringPinned] = useState(false);
+  const [pinnedNotice, setPinnedNotice] = useState("");
   const [historyNotice, setHistoryError] = useState("");
   const historyError =
     historyNotice || (historyQuery.data && !historyQuery.data.ok ? "Could not load version history." : "");
@@ -553,7 +558,7 @@ function DocumentEditor({
     artifactId: initial.artifactId,
     revisionId: state.revisionId,
     tabId,
-    commentLocked: editRefused,
+    commentLocked: editRefused || pinnedRevision !== null,
   });
   const [activeThread, setActiveThread] = useState<string | null>(null);
   useEffect(() => {
@@ -828,6 +833,12 @@ function DocumentEditor({
     refreshDocument();
     void adoptApplied();
   };
+  const restoreRefusal = (code: string) =>
+    code === "concurrent_edit"
+      ? "This document changed since you opened it. Reload the page, then restore again."
+      : code === "restore_pending_changes"
+        ? "This document has edits that are not published yet. Restoring now would discard them, so nothing changed. Publish the document, then restore."
+        : "Could not restore that version.";
   const restore = async (revision: Revision) => {
     if (collab !== null) {
       if (
@@ -838,19 +849,33 @@ function DocumentEditor({
         return;
       const restored = await restoreRevision(initial.artifactId, revision.id, state.revisionId, tabId);
       if (!restored.ok) {
-        setHistoryError(
-          restored.code === "concurrent_edit"
-            ? "This document changed since you opened it. Reload the page, then restore again."
-            : "Could not restore that version.",
-        );
+        setHistoryError(restoreRefusal(restored.code));
         return;
       }
       refreshDocument();
       return;
     }
     const controller = session.current;
+    if (controller === null) {
+      if (!window.confirm(`Restore version ${revision.revisionNumber} as a new version?`)) return;
+      setRestoringPinned(true);
+      setPinnedNotice("");
+      const restored = await restoreRevision(
+        initial.artifactId,
+        revision.id,
+        currentRevisionId ?? state.revisionId,
+        tabId,
+      );
+      setRestoringPinned(false);
+      if (!restored.ok) {
+        setPinnedNotice(restoreRefusal(restored.code));
+        return;
+      }
+      refreshDocument();
+      onOpenRevision(null);
+      return;
+    }
     if (
-      !controller ||
       !window.confirm(
         `Restore version ${revision.revisionNumber} as a new version?${controller.state.dirty ? " This discards your unsaved local edits." : ""}`,
       ) ||
@@ -970,6 +995,24 @@ function DocumentEditor({
   }, [measureAnchors]);
   return (
     <>
+      {pinned === null ? null : (
+        <RevisionBanner
+          label={viewingRevisionLabel(pinned.revisionNumber)}
+          detail={multipleTabs ? "A version holds the whole document, so its tabs are not shown." : null}
+          currentHref={currentHref}
+          onBack={() => onOpenRevision(null)}
+          restore={
+            restoreRevisionAllowed({ canEdit, viewingId: pinned.id, currentId: currentRevisionId })
+              ? { onRestore: () => void restore(pinned), restoring: restoringPinned }
+              : null
+          }
+        />
+      )}
+      {pinnedNotice === "" ? null : (
+        <div role="alert" className="editor-notice">
+          <p>{pinnedNotice}</p>
+        </div>
+      )}
       {notice !== null ? (
         <div role={notice.reason === "refused" ? "alert" : "status"} className="editor-notice">
           <p className={notice.reason === "refused" ? undefined : "text-fg-muted"}>{notice.message}</p>
@@ -1122,6 +1165,11 @@ function DocumentEditor({
                   <time dateTime={revision.createdAt} className="mt-1 block text-xs text-fg-muted">
                     {new Date(revision.createdAt).toLocaleString()}
                   </time>
+                  {revision.id === pinnedRevision ? null : (
+                    <TextLink className="mt-2" onClick={() => onOpenRevision(revision.id)}>
+                      {`View version ${revision.revisionNumber}`}
+                    </TextLink>
+                  )}
                   {readOnly ? null : (
                     <IconAction
                       icon="history"

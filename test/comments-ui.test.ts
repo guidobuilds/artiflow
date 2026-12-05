@@ -469,8 +469,8 @@ test("reading comments and the comment permission no longer wait for the panel t
   );
   assert.match(
     page,
-    /useArtifactComments\(\{[\s\S]*?commentLocked: editRefused/,
-    "a caller who may only read keeps commenting, and only a refused edit locks the panel",
+    /useArtifactComments\(\{[\s\S]*?commentLocked: editRefused \|\| pinnedRevision !== null/,
+    "a caller who may only read keeps commenting; a refused edit or a pinned version locks the list",
   );
   assert.match(
     page,
@@ -480,7 +480,7 @@ test("reading comments and the comment permission no longer wait for the panel t
   assert.doesNotMatch(page, /setComments\b|onData=/, "the editor no longer mirrors the list in its own state");
   assert.match(
     page,
-    /useArtifactComments\(\{[\s\S]*?tabId,[\s\S]*?commentLocked: editRefused/,
+    /useArtifactComments\(\{[\s\S]*?tabId,[\s\S]*?commentLocked: editRefused \|\| pinnedRevision !== null/,
     "the column reads the comments of the tab the editor is showing",
   );
   assert.match(page, /<MarkdownComments[\s\S]*?tabId=\{tabId\}/, "and writes every new root on that same tab");
