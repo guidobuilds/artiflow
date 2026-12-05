@@ -50,12 +50,6 @@ let owner: Identity, reader: Identity, stranger: Identity;
 let markdownId = "";
 const usedKeys: string[] = [];
 let baselineKeys = new Set<string>();
-const menuTrigger =
-  /<span data-island="actions"><button type="button" data-control="menu"[^>]*>Actions<\/button><\/span>/;
-const menuConfigLine = /\n<script type="application\/json" id="viewer-management-data">[^<]*<\/script>/;
-const menuBundleLine = /\n<script type="module" src="[^"]*viewer-actions[^"]*"><\/script>/;
-const withoutManagement = (html: string): string =>
-  html.replace(menuTrigger, "").replace(menuConfigLine, "").replace(menuBundleLine, "");
 const revisionKeyOf = async (revisionId: string): Promise<string> => {
   const row = await database.pool.query<{ storageKey: string }>(
     `select "storageKey" from "artifactRevisions" where "id" = $1`,
@@ -299,47 +293,73 @@ after(async () => {
   }
 });
 
-test("owner bearer renders the byte-identical embedded cookie viewer, including browser Origin", async () => {
+const currentRevisionOf = async (id: string): Promise<string> => {
+  const row = await database.pool.query<{ revisionId: string }>(
+    `select "currentRevisionId" as "revisionId" from artifacts where id = $1`,
+    [id],
+  );
+  const revisionId = row.rows[0]?.revisionId;
+  assert.ok(typeof revisionId === "string", "the artifact names its current revision");
+  return revisionId;
+};
+
+test("a signed-in read is sent to the app, and only embed=1 is served the document", async () => {
+  const revision = await currentRevisionOf(artifactId);
   const sent = await viewer(undefined, owner.cookie);
   assert.equal(sent.status, 302);
   assert.equal(sent.headers.get("location"), `/view/${artifactId}`);
-  const cookie = await viewer(undefined, owner.cookie, artifactId, undefined, "?embed=1");
-  const bearer = await viewer(owner.token, undefined, artifactId, config.publicOrigin, "?embed=1");
-  assert.equal(cookie.status, 200);
+  for (const [query, location] of [
+    ["?view=canvas&frame=home", `/view/${artifactId}?view=canvas`],
+    [`?revision=${revision}`, `/view/${artifactId}?revision=${revision}`],
+    ["?embed=0", `/view/${artifactId}`],
+    ["?embed=true", `/view/${artifactId}`],
+  ] as const) {
+    const response = await viewer(undefined, owner.cookie, artifactId, undefined, query);
+    assert.equal(response.status, 302, query);
+    assert.equal(response.headers.get("location"), location, query);
+  }
+  const embedded = await viewer(undefined, owner.cookie, artifactId, undefined, "?embed=1");
+  assert.equal(embedded.status, 200, "embed is the one request the server still renders");
+});
+
+test("a markdown document is sent to the editor and keeps only the revision it names", async () => {
+  const revision = await currentRevisionOf(markdownId);
+  for (const query of ["", "?view=canvas", "?page=one", "?frame=home", "?width=390", "?embed=0"]) {
+    const response = await viewer(undefined, owner.cookie, markdownId, undefined, query);
+    assert.equal(response.status, 302, query);
+    assert.equal(response.headers.get("location"), `/edit/${markdownId}`, query);
+  }
+  const pinned = await viewer(undefined, owner.cookie, markdownId, undefined, `?revision=${revision}&view=canvas`);
+  assert.equal(pinned.status, 302);
+  assert.equal(
+    pinned.headers.get("location"),
+    `/edit/${markdownId}?revision=${revision}`,
+    "the editor opens the named revision and drops the viewer parameters it cannot use",
+  );
+});
+
+test("a bearer read is the document page, embed or not, and a cookie read matches it", async () => {
+  const bearer = await viewer(owner.token);
   assert.equal(bearer.status, 200);
-  assert.equal(withoutManagement(await bearer.text()), withoutManagement(await cookie.text()));
+  const page = await bearer.text();
+  assert.doesNotMatch(page, /<a\b|<b>|<header|class="vbar-|>Focus<|Sandboxed:/);
+  assert.doesNotMatch(page, /viewer-actions|viewer-management-data|data-island="actions"/);
+  assert.match(page, /sandbox="allow-scripts"/);
+  const embedded = await viewer(owner.token, undefined, artifactId, config.publicOrigin, "?embed=1");
+  assert.equal(embedded.status, 200);
+  assert.equal(await embedded.text(), page, "embed adds nothing a bearer read does not already get");
+  for (const query of ["?embed=0", "?embed=true", "?embed=", "?embed=01"]) {
+    const response = await viewer(owner.token, undefined, artifactId, undefined, query);
+    assert.equal(response.status, 200, query);
+    assert.equal(await response.text(), page, query);
+  }
+  const cookie = await viewer(undefined, owner.cookie, artifactId, undefined, "?embed=1");
+  assert.equal(cookie.status, 200);
+  assert.equal(await cookie.text(), page, "the signed-in embed read is that same page");
   for (const header of ["content-type", "content-security-policy", "x-content-type-options", "cache-control"]) {
     assert.equal(bearer.headers.get(header), cookie.headers.get(header));
   }
   assert.equal(bearer.headers.get("set-cookie"), null);
-});
-
-test("embed=1 bearer renders chrome-less: no viewer bar at all", async () => {
-  const response = await request(`/artifact/${artifactId}?embed=1`, {
-    headers: { authorization: `Bearer ${owner.token}` },
-  });
-  assert.equal(response.status, 200);
-  const page = await response.text();
-  assert.doesNotMatch(page, /<a\b|<b>|<header|class="vbar-|>Focus<|Sandboxed:/);
-  assert.match(page, /sandbox="allow-scripts"/);
-  const cookie = await request(`/artifact/${artifactId}?embed=1`, { headers: { cookie: owner.cookie } });
-  assert.equal(cookie.status, 200);
-  assert.equal(await cookie.text(), page);
-});
-
-test("only embed=1 changes the browser viewer", async () => {
-  const normal = await viewer(owner.token);
-  assert.equal(normal.status, 200);
-  const page = await normal.text();
-  assert.match(page, /href="\/" aria-label="Back to library"/);
-  assert.match(page, /<b>Bearer viewer<\/b>/);
-  for (const query of ["embed=0", "embed=true", "embed=", "embed=01"]) {
-    const response = await request(`/artifact/${artifactId}?${query}`, {
-      headers: { authorization: `Bearer ${owner.token}` },
-    });
-    assert.equal(response.status, 200);
-    assert.equal(await response.text(), page);
-  }
 });
 
 test("the v1-audience bearer renders the same viewer page as the MCP-audience one, embed included", async () => {
@@ -349,8 +369,8 @@ test("the v1-audience bearer renders the same viewer page as the MCP-audience on
   const api = await viewer(apiToken);
   const legacy = await viewer(owner.token);
   assert.deepEqual([api.status, legacy.status], [200, 200]);
-  const page = withoutManagement(await api.text());
-  assert.equal(withoutManagement(await legacy.text()), page);
+  const page = await api.text();
+  assert.equal(await legacy.text(), page);
   const embedded = await request(`/artifact/${artifactId}?embed=1`, {
     headers: { authorization: `Bearer ${apiToken}` },
   });
@@ -379,13 +399,31 @@ test("markdown embed omits back navigation and title and escapes the document", 
   const normal = await viewer(owner.token, undefined, markdownId);
   assert.equal(normal.status, 200);
   const normalPage = await normal.text();
-  assert.match(normalPage, /href="\/" aria-label="Back to library"/);
-  assert.match(normalPage, /<b>Bearer viewer<\/b>/);
+  assert.doesNotMatch(normalPage, /<a\b|<b>|<header|class="vbar-/);
+  assert.equal(normalPage, page, "a markdown bearer read is that same document page without embed");
   const zero = await request(`/artifact/${markdownId}?embed=0`, {
     headers: { authorization: `Bearer ${owner.token}` },
   });
   assert.equal(zero.status, 200);
   assert.equal(await zero.text(), normalPage);
+  const editor = await viewer(undefined, owner.cookie, markdownId);
+  assert.equal(editor.status, 302);
+  assert.equal(editor.headers.get("location"), `/edit/${markdownId}`);
+});
+
+test("the comparison page refuses a kind with nothing to compare", async () => {
+  const revision = await currentRevisionOf(artifactId);
+  for (const id of [artifactId, markdownId]) {
+    const response = await viewer(undefined, owner.cookie, `${id}/compare?from=${revision}&to=${revision}`);
+    assert.equal(response.status, 409, id);
+    const page = await response.text();
+    assert.match(page, /Comparison is available for a Design with at least two publications/, id);
+    assert.doesNotMatch(page, /viewer-actions|viewer-management-data|data-versions-open/, id);
+  }
+  const anonymous = await viewer(undefined, undefined, `${artifactId}/compare?from=${revision}&to=${revision}`);
+  assert.equal(anonymous.status, 401, "compare needs a credential");
+  const malformed = await viewer(undefined, owner.cookie, `${artifactId}/compare?from=nope&to=nope`);
+  assert.equal(malformed.status, 409, "a kind with nothing to compare is refused before the ids are read");
 });
 
 test("embed does not change authentication or artifact permissions", async () => {
@@ -420,19 +458,18 @@ test("public viewers ignore embed: they are browser-facing pages", async () => {
   }
 });
 
-test("a shared reader sees the same artifact bytes and cannot comment", async () => {
+test("a shared reader sees the same artifact bytes and is offered no way to comment", async () => {
   const response = await viewer(reader.token);
   assert.equal(response.status, 200);
-  const cookie = await viewer(owner.token);
+  const cookie = await viewer(undefined, owner.cookie, artifactId, undefined, "?embed=1");
   assert.equal(cookie.status, 200);
   const readerPage = await response.text();
   const ownerPage = await cookie.text();
   const srcdoc = (html: string) => /srcdoc="([^"]*)"/.exec(html)?.[1] ?? "";
   assert.equal(srcdoc(readerPage), srcdoc(ownerPage));
-  const canComment = (html: string) =>
-    JSON.parse(/id="viewer-comments-data">([^<]*)/.exec(html)?.[1] ?? "{}").canComment;
-  assert.equal(canComment(readerPage), false);
-  assert.equal(canComment(ownerPage), true);
+  assert.equal(readerPage, ownerPage, "the document page carries nothing audience-specific");
+  assert.equal(readerPage.includes("viewer-comments-data"), false, "no comments config for anyone");
+  assert.equal(readerPage.includes('id="viewer-comments"'), false, "and no comments host to mount");
 });
 
 test("unrelated bearer cannot borrow an owner cookie and is indistinguishable from missing", async () => {

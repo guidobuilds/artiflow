@@ -11,7 +11,7 @@ import {
   artifactShares,
   MAX_ARTIFACT_BYTES,
 } from "../adapters/postgres/db/artifact-schema.ts";
-import { revisionHistory, revisionRow, type RevisionRow } from "../domain/revisions.ts";
+import { revisionRow, type RevisionRow } from "../domain/revisions.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
 import { deleteArtifact, type DeletionWiring } from "../domain/deletion.ts";
 import { renameArtifact } from "../domain/commits.ts";
@@ -38,8 +38,7 @@ import {
   sceneView,
   type SceneImages,
 } from "../viewer/views/scene.ts";
-import { compareView, comparisonUnavailablePage } from "../viewer/views/compare.ts";
-import { pinnedRevisionBanner, versionsOf, VERSIONS_SHOWN } from "../viewer/revisions.ts";
+import { compareView, comparisonUnavailablePage, type CompareSide } from "../viewer/views/compare.ts";
 import { canEdit, documentFor } from "./editing.ts";
 
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
@@ -240,36 +239,26 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       return c.json({ error: "no_current_revision" }, 409);
     const appHref = appSurfaceHref(c, row, transport);
     if (appHref !== null) return c.redirect(appHref, 302);
-    const currentId = row.revisionId;
     const artifactHref = `/artifact/${encodeURIComponent(artifactId)}`;
     const pinnedRow =
       requestedRevisionId === undefined ? undefined : await revisionRow(db, artifactId, requestedRevisionId);
     if (requestedRevisionId !== undefined && pinnedRow === undefined)
       return c.html(missingTargetPage("revision", artifactHref), 404, NOT_FOUND_HEADERS);
-    const pinned = pinnedRow !== undefined;
-    const wantsHistory = pinned || row.revisionCount > 1;
-    const history = wantsHistory ? await revisionHistory(db, artifactId, VERSIONS_SHOWN + 1) : [];
-    const currentEntry = history.find((entry) => entry.id === currentId);
-    const current = {
-      id: currentId,
-      revisionNumber: currentEntry?.revisionNumber ?? row.revisionNumber,
-      publishedAt: currentEntry?.createdAt ?? row.updatedAt,
-    };
     const shown =
       pinnedRow === undefined
         ? {
-            id: currentId,
-            revisionNumber: current.revisionNumber,
-            publishedAt: current.publishedAt,
+            id: row.revisionId,
+            revisionNumber: row.revisionNumber,
             sha256: row.sha256,
             storageKey: row.storageKey,
+            publishedAt: row.updatedAt,
           }
         : {
             id: pinnedRow.id,
             revisionNumber: pinnedRow.revisionNumber,
-            publishedAt: pinnedRow.createdAt,
             sha256: pinnedRow.sha256,
             storageKey: pinnedRow.storageKey,
+            publishedAt: pinnedRow.createdAt,
           };
     const artifact = { ...row, revisionId: shown.id, revisionNumber: shown.revisionNumber, sha256: shown.sha256 };
     const request =
@@ -282,33 +271,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     });
     if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
     const search = new URL(c.req.url).searchParams;
-    const frameId = search.get("frame");
-    const editor =
-      wantsHistory && !embed && transport === "session" ? await documentFor(db, viewerId, artifactId) : undefined;
-    const canEditRow = editor !== undefined && canEdit(editor);
-    const shownBanner =
-      embed || transport === "bearer" || !pinned
-        ? undefined
-        : pinnedRevisionBanner({
-            artifactId,
-            kind: row.kind,
-            viewing: { id: shown.id, number: shown.revisionNumber, publishedAt: shown.publishedAt },
-            latest: { id: current.id, number: current.revisionNumber },
-            canEdit: canEditRow,
-            frameId,
-          });
-    const versions =
-      embed || transport === "bearer"
-        ? undefined
-        : versionsOf({
-            artifactId,
-            currentRevisionId: current.id,
-            viewingRevisionId: shown.id,
-            rows: history,
-            frameId,
-            canRestore: canEditRow,
-          });
-    const shared = { db, artifact, request, embed, pinned, banner: shownBanner, versions };
+    const shared = { db, artifact, request, embed };
     if (rendersInlineMarkdown(row.kind)) {
       const decoded = decodeMarkdownText(read.value.bytes);
       if (!decoded.ok) return c.json({ error: "artifact_unavailable" }, 500);
@@ -360,7 +323,6 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     return isUuid(value) ? { invalid: false, id: value } : { invalid: true };
   };
 
-  const VIEWER_PARAMS = ["embed", "revision", "frame", "page", "view", "width"];
   const FORWARDED_PARAMS = ["page", "frame", "view", "width", "revision"] as const;
   const appSurfaceHref = (
     c: Context,
@@ -370,11 +332,13 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     if (transport !== "session") return null;
     if (row.id === undefined || row.kind === undefined) return null;
     const search = new URL(c.req.url).searchParams;
-    if (search.has("embed")) return null;
+    if (search.get("embed") === "1") return null;
     const id = encodeURIComponent(row.id);
     if (editsDocumentInApp(row.kind)) {
-      if (VIEWER_PARAMS.some((name) => search.has(name))) return null;
-      return `/edit/${id}`;
+      const revision = search.get("revision");
+      return revision === null || revision === ""
+        ? `/edit/${id}`
+        : `/edit/${id}?revision=${encodeURIComponent(revision)}`;
     }
     const html = rendersSandboxedHtml(row.kind);
     const path = html
@@ -414,7 +378,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
           c.header("www-authenticate", 'Bearer error="insufficient_scope", scope="artifacts:read"');
           return c.json({ error: "insufficient_scope" }, 401);
         }
-        return viewerPage(c, c.req.param("id"), claims.userId, c.req.query("embed") === "1", "bearer", revision.id);
+        return viewerPage(c, c.req.param("id"), claims.userId, true, "bearer", revision.id);
       });
     }
     const viewerId = await sessionUserId(auth, c.req.raw.headers);
@@ -479,37 +443,26 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       );
       return {
         label,
+        revisionId: revision.id,
         number: revision.revisionNumber,
         publishedAt: revision.createdAt.toISOString(),
         srcdoc: escapeAttribute(document.html),
         frames: document.frames,
-      };
+      } satisfies CompareSide;
     };
     const [sideA, sideB] = await Promise.all([sideOf(beforeScene, before, "A"), sideOf(afterScene, after, "B")]);
     const frameName =
       requested !== null
         ? (beforeScene.frames.find((entry) => entry.id === requested)?.name ?? requested)
         : (beforeScene.frames[0]?.name ?? null);
-    const model = await prepareViewer({
-      db,
-      artifact: { ...row, revisionId: after.id, revisionNumber: after.revisionNumber, sha256: after.sha256 },
-      request: { kind: "session", viewerId },
-      embed: false,
-      source: null,
-      pinned: true,
-      banner: {
-        tone: "info",
-        text: `A is version ${before.revisionNumber} and B is version ${after.revisionNumber}. Each side stays on its own publication.`,
-        links: [
-          { href: `/artifact/${encodeURIComponent(artifactId)}`, label: "Back to the latest version" },
-          {
-            href: `/artifact/${encodeURIComponent(artifactId)}?revision=${encodeURIComponent(from)}`,
-            label: `Open version ${before.revisionNumber}`,
-          },
-        ],
-      },
+    const page = compareView({
+      artifactId,
+      title: row.title,
+      kind: row.kind,
+      frameName,
+      sides: [sideA, sideB],
+      images: origin ?? undefined,
     });
-    const page = compareView(model, { frameName, sides: [sideA, sideB], images: origin ?? undefined });
     return c.html(page.html, 200, { ...page.headers, "x-robots-tag": "noindex" });
   });
 

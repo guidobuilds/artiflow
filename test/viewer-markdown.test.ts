@@ -3,11 +3,11 @@ import { test } from "node:test";
 
 import { NOT_FOUND_PAGE, SANDBOX, WRAPPER_CSP, wrapperPage } from "../apps/api/src/viewer/html.ts";
 import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/markdown.ts";
+import type { ViewerChrome } from "../apps/api/src/viewer/model.ts";
 
 const REFRESH = { plan: { kind: "reload" as const, metaUrl: "/api/artifacts/1111" }, revisionNumber: 4, sha256: "bbb" };
-const OWNER_PAGE = { title: "T", version: 1 };
-const page = (fragment = "<p>x</p>", backHref?: string, meta?: { title: string | null; version: number | null }) =>
-  markdownViewerPage(fragment, backHref, meta, "full", REFRESH).html;
+const page = (fragment = "<p>x</p>", chrome: ViewerChrome = "none"): string =>
+  markdownViewerPage(fragment, chrome, REFRESH).html;
 
 test("renderMarkdownFragment renders headings, emphasis and GFM tables", () => {
   const fragment = renderMarkdownFragment("# Título\n\n| a | b |\n|---|---|\n| 1 | 2 |\n");
@@ -88,7 +88,7 @@ const TODAY_META =
   "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; base-uri 'none'; form-action 'none'; connect-src 'self'";
 
 test("the markdown page ships one policy: today's meta and header intersect to the stricter list", () => {
-  const rendered = markdownViewerPage("<p>x</p>", "/", OWNER_PAGE, "full", REFRESH);
+  const rendered = markdownViewerPage("<p>x</p>", "anonymous", REFRESH);
   assert.equal(
     /http-equiv="content-security-policy"/i.test(rendered.html),
     false,
@@ -121,9 +121,9 @@ test("raw HTML in the markdown stays escaped in the rendered page", () => {
   assert.equal(/<b onclick/i.test(html), false);
 });
 
-test("the owner page carries the back link; the public page has none", () => {
-  assert.ok(page("<p>x</p>", "/").includes('href="/"'), "back href only for the owner");
-  assert.equal(page("<p>x</p>").includes('href="/"'), false);
+test("the document page never links back to a library it does not offer", () => {
+  for (const chrome of ["none", "anonymous"] as const)
+    assert.equal(page("<p>x</p>", chrome).includes('href="/"'), false, `chrome ${chrome} offers no link`);
 });
 
 test("the document styles travel with the page instead of inside a frame", () => {
@@ -133,7 +133,7 @@ test("the document styles travel with the page instead of inside a frame", () =>
 });
 
 test("a comments mount adds the data island, the container and the module bundle", () => {
-  const withComments = markdownViewerPage("<p>x</p>", undefined, undefined, "anonymous", REFRESH, {
+  const withComments = markdownViewerPage("<p>x</p>", "anonymous", REFRESH, {
     config: {
       artifactId: "a1",
       mode: "text",
@@ -170,7 +170,7 @@ test("a comments mount adds the data island, the container and the module bundle
 });
 
 test("the comments island escapes markup so the data cannot break out", () => {
-  const html = markdownViewerPage("<p>x</p>", undefined, undefined, "anonymous", REFRESH, {
+  const html = markdownViewerPage("<p>x</p>", "anonymous", REFRESH, {
     config: {
       artifactId: "a1",
       mode: "text",
@@ -197,8 +197,7 @@ const contrast = (a: string, b: string): number => {
   return (lighter + 0.05) / (darker + 0.05);
 };
 
-const docCss = () =>
-  page("<p>x</p>", "/", { title: "T", version: 1 }).match(/<style id="doc-styles">([^]*?)<\/style>/)?.[1] ?? "";
+const docCss = (): string => page("<p>x</p>").match(/<style id="doc-styles">([^]*?)<\/style>/)?.[1] ?? "";
 
 const tokenValue = (block: string, name: string): string => block.match(new RegExp(`${name}:([^;}]*)`))?.[1] ?? "";
 
@@ -240,64 +239,44 @@ test("document text contrast meets WCAG on both theme sides", () => {
 const barOf = (text: string): string => text.match(/<header class="vbar">([\s\S]*?)<\/header>/)?.[1] ?? "";
 const CONTROL_CELL = /<div class="vbar-cell vbar-actions" data-control="actions">[\s\S]*?<\/div>\n/;
 
-test("the two owner bars share one composition: back, brand, title and version", () => {
-  const md = page("<p>x</p>", "/", OWNER_PAGE);
-  const html = wrapperPage("x", "/", OWNER_PAGE, "full", REFRESH);
-  const leading = barOf(html).replace(CONTROL_CELL, "");
-  assert.ok(leading.includes('aria-label="Back to library"'), "back cell first");
-  assert.ok(leading.includes("vbar-brand"), "then the brand cell");
-  assert.ok(leading.includes('vbar-version">v1<'), "then the title with its version badge");
-  assert.equal(barOf(md), leading, "the markdown bar is byte-identical up to the actions cell");
-  assert.equal(CONTROL_CELL.test(barOf(html)), true, "the framed bar holds the control slot by attribute");
-  assert.equal(/data-control/.test(barOf(md)), false, "the markdown bar supplies no control, so it ships no slot");
-});
-
-test("one bar serves the four formats, and the chrome alone decides whether it is drawn", () => {
-  for (const chrome of ["full", "anonymous", "none"] as const) {
-    const ownerMeta = chrome === "full" ? OWNER_PAGE : undefined;
-    const markdown = markdownViewerPage(
-      "<p>x</p>",
-      chrome === "full" ? "/" : undefined,
-      ownerMeta,
-      chrome,
-      REFRESH,
-    ).html;
-    const framed = wrapperPage("x", chrome === "full" ? "/" : undefined, ownerMeta, chrome, REFRESH);
-    if (chrome === "none") {
-      assert.equal(/<header/.test(markdown), false, `chrome ${chrome} draws no bar on the markdown page`);
-      assert.equal(/<header/.test(framed), false, `chrome ${chrome} draws no bar on the framed page`);
-      continue;
-    }
-    assert.equal(barOf(markdown), barOf(framed).replace(CONTROL_CELL, ""), `chrome ${chrome} shares the one bar`);
-  }
-});
-
-test("a hostile title stays inert in both viewer bars and only the owner page names it", () => {
-  const meta = { title: `<script>alert(1)</script>"'`, version: 3 };
-  for (const viewer of [wrapperPage("x", "/", meta, "full", REFRESH), page("<p>x</p>", "/", meta)]) {
-    assert.equal(viewer.includes("<script>alert"), false);
-    assert.ok(viewer.includes("&lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;"));
-    assert.ok(viewer.includes('class="vbar-version">v3<'));
-  }
-  assert.equal(wrapperPage("x", undefined, undefined, "anonymous", REFRESH).includes('vbar-title"'), false);
-  assert.ok(
-    wrapperPage("x", "/", { title: "  ", version: null }, "full", REFRESH).includes("<b>Untitled artifact</b>"),
+test("the document page draws no bar, and the anonymous one draws only the brand", () => {
+  assert.equal(/<header/.test(page()), false, "a document-only page has no chrome to draw");
+  const anonymous = page("<p>x</p>", "anonymous");
+  const bar = barOf(anonymous);
+  assert.ok(bar.includes("vbar-brand"), "the brand is the whole bar");
+  assert.equal(
+    bar.includes("vbar-title"),
+    false,
+    "no title: the old viewer no longer names a signed-in reader's artifact",
   );
+  assert.equal(bar.includes("vbar-version"), false, "and no version badge");
+  assert.equal(bar.includes("vbar-back"), false, "no back cell either");
+  assert.equal(/data-control/.test(bar), false, "and no control slot");
 });
 
-test("the owner bars carry no sandbox or document note", () => {
-  const html = wrapperPage("x", "/", OWNER_PAGE, "full", REFRESH);
-  const md = page("<p>x</p>", "/", OWNER_PAGE);
-  for (const viewer of [html, md]) {
+test("one bar serves both pages, and the chrome alone decides whether it is drawn", () => {
+  const framed: Record<ViewerChrome, string> = {
+    none: wrapperPage("x", "none", REFRESH),
+    anonymous: wrapperPage("x", "anonymous", REFRESH),
+  };
+  assert.equal(/<header/.test(framed.none), false, "chrome none draws no bar on the framed page");
+  assert.equal(barOf(page("<p>x</p>", "anonymous")), barOf(framed.anonymous).replace(CONTROL_CELL, ""));
+  assert.equal(CONTROL_CELL.test(barOf(framed.anonymous)), true, "the framed bar holds the control slot by attribute");
+});
+
+test("neither page carries a sandbox note or a document label", () => {
+  for (const viewer of [wrapperPage("x", "anonymous", REFRESH), page("<p>x</p>", "anonymous")]) {
     assert.equal(viewer.includes("vbar-note"), false);
     assert.doesNotMatch(viewer, /Sandboxed:|Rendered document:/);
   }
-  assert.ok(html.includes('title="Focus mode (F)"'), "the HTML bar keeps its Focus control");
-  assert.ok(html.includes('href="/" aria-label="Back to library"'), "the bar keeps its composition");
+  assert.ok(
+    wrapperPage("x", "anonymous", REFRESH).includes('title="Focus mode (F)"'),
+    "the HTML bar keeps its Focus control",
+  );
 });
 
 test("the HTML viewer keeps the sandbox and its policy, and adds a Focus control", () => {
-  const html = wrapperPage("x", undefined, undefined, "anonymous", REFRESH);
+  const html = wrapperPage("x", "anonymous", REFRESH);
   assert.ok(html.includes(`sandbox="${SANDBOX}"`));
   assert.equal(SANDBOX, "allow-scripts");
   assert.equal(

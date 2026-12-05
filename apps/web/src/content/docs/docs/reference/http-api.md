@@ -772,24 +772,61 @@ deleted or unknown id is the same `404 not_found`.
 
 Two viewer URLs are not part of `/api/v1` but are what you hand to a person:
 
-| URL                                      | Credential                                                                                         |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `$ARTIFLOW_ORIGIN/artifact/{artifactId}` | A dashboard session, **or** a bearer token with `artifacts:read` (`?embed=1` drops the viewer bar) |
-| `$ARTIFLOW_ORIGIN/share/{token}`         | None; the token is the whole credential, and the page is `noindex`                                 |
+| URL                                      | Credential                                                                                           |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `$ARTIFLOW_ORIGIN/artifact/{artifactId}` | A dashboard session, **or** a bearer token with `artifacts:read`; the document page needs `?embed=1` |
+| `$ARTIFLOW_ORIGIN/artifact/{id}/compare` | A dashboard session, or a bearer token; `?from={revisionId}&to={revisionId}` picks the two versions  |
+| `$ARTIFLOW_ORIGIN/share/{token}`         | None; the token is the whole credential, and the page is `noindex`                                   |
 
-A `/artifact/{artifactId}` request that carries a dashboard session answers `302` to the app:
-`/view/{artifactId}` for `html`, `/canvas/{artifactId}` for `canvas`, `/deck/{artifactId}` for `deck` and
-`/edit/{artifactId}` for `markdown`. A deck is read-only there: it is never sent to the canvas editor. The
-`html`, `canvas` and `deck` redirects carry the viewer's own parameters along (`revision` and `view` for
-`html`; `page`, `frame`, `view`, `width` and `revision` for a scene). A `markdown` request that names any of
-those parameters, a request with `embed=1`, and every bearer request are served the viewer page exactly as
-before.
+`/artifact/{artifactId}` has no signed-in viewer page. A request that carries a dashboard session answers
+`302` to the app: `/view/{artifactId}` for `html`, `/canvas/{artifactId}` for `canvas`, `/deck/{artifactId}`
+for `deck` and `/edit/{artifactId}` for `markdown`. A deck is read-only there: it is never sent to the
+canvas editor. The `html`, `canvas` and `deck` redirects carry the viewer's own parameters along (`revision`
+and `view` for `html`; `page`, `frame`, `view`, `width` and `revision` for a scene). A `markdown` redirect
+carries `revision` only and drops every other parameter, because the editor has no pages, frames or widths.
 
-On `/artifact/{artifactId}`, sending an `Authorization` header disables the cookie fallback: an
-unverifiable token gets the `401` challenge envelope above, and a verified token without
-`artifacts:read` answers `401 {"error":"insufficient_scope"}` with a `WWW-Authenticate: Bearer
-error="insufficient_scope", scope="artifacts:read"` header. A request with no header falls back to the
-dashboard session, and with no session answers `401 {"error":"unauthorized"}`.
+`?embed=1` is the one exception: it serves the document page — the document inside the same sandbox, no bar,
+no comments host or bundle, no bridge or pins, no management menu — which is what an embedding integration
+asks for. Any `embed` value other than `1` is not an embed and redirects like a plain request.
+
+A request that carries an `Authorization` header is served that same document page with or without
+`?embed=1`, because a bearer token has no dashboard session to hand off to. Its access rules do not change:
+an unverifiable token gets the `401` challenge envelope above, and a verified token without `artifacts:read`
+answers `401 {"error":"insufficient_scope"}` with a `WWW-Authenticate: Bearer error="insufficient_scope",
+scope="artifacts:read"` header, with or without `embed`.
+
+On `/artifact/{artifactId}`, sending an `Authorization` header disables the cookie fallback entirely: no
+header falls back to the dashboard session, and no session answers `401 {"error":"unauthorized"}`.
+
+`/artifact/{artifactId}/compare?from={revisionId}&to={revisionId}` draws two revisions of a `canvas` or a
+`deck` side by side. The page is a bar with the artifact title, an `A v{number}` and a `B v{number}` label
+and one **Back to the app** link to `/canvas/{artifactId}?revision={to}` or `/deck/{artifactId}?revision={to}`
+— the revision side B shows — followed by the two panes. It carries no management menu, no versions menu and
+no comments, and it is `noindex`. A `html` or `markdown` artifact answers `409` with a page saying the
+comparison needs a Design with at least two publications; an unknown, foreign or deleted artifact, a
+malformed or unknown revision id, and a `?frame` neither side has are the same `404` page.
+
+`GET /api/artifacts/{artifactId}/document?revision={revisionId}` answers a published markdown revision
+instead of the live draft. The body is the document response with `readOnly: true` and the revision's own
+`revisionId` and `revisionNumber`:
+
+```json
+{
+  "artifactId": "4e2b…",
+  "title": "Notes",
+  "kind": "markdown",
+  "revisionId": "9f31…",
+  "revisionNumber": 7,
+  "text": "# Notes\n\nThe published text.\n",
+  "readOnly": true
+}
+```
+
+A revision that belongs to another artifact, an id that is not an id and a revision the artifact does not
+have are all `404 {"error":"revision_not_found"}`; a stranger gets the same `404 {"error":"not_found"}` as
+the plain read. The access rules are otherwise the read rules: the owner and anyone the artifact is shared
+with may read it. Without `revision`, the endpoint answers the draft with its tabs and `seq` exactly as
+before, and a `html` artifact still answers `409 {"error":"not_html"}`.
 
 `/share/{token}?meta=1` answers that link's metadata as JSON instead of the page:
 

@@ -5,15 +5,11 @@ import { escapeAttribute, escapeJsonText, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } f
 import { DESIGN_REQUEST_STORAGE_KEY, designRequestShellScript } from "./design-request-shell.ts";
 import {
   bridgeComments,
-  managementMenu,
   type ViewerChrome,
-  type ViewerManagementMenu,
-  type ViewerMeta,
   type ViewerModel,
   type DesignRequestShellConfig,
   type ViewerRefresh,
   type ViewerBanner,
-  type ViewerVersions,
   type WrapperComments,
 } from "./model.ts";
 
@@ -111,18 +107,7 @@ export const NOTICE_CSS = `.vnotice{display:flex;flex:0 0 auto;flex-wrap:wrap;al
 .vnotice-text{margin:0;flex:1 1 280px;min-width:0}
 .vnotice-link{color:var(--fg);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-strong)}
 .vnotice-link:hover{text-decoration-color:currentColor}
-.vnotice-error{flex:1 1 100%;margin:0;color:#ff9a9a;font-size:12px}
-.vbar-versions{position:relative;display:flex;align-items:center;min-width:0}
-.vbar-versions summary{list-style:none;cursor:pointer;padding:5px 9px;border:1px solid var(--line-strong);border-radius:8px;color:var(--fg-muted);font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
-.vbar-versions summary::-webkit-details-marker{display:none}
-.vbar-versions[open] summary,.vbar-versions summary:hover{color:var(--fg);background:var(--hover)}
-.vbar-versions ol{position:absolute;top:calc(100% + 6px);left:0;z-index:5;margin:0;padding:6px;min-width:280px;max-height:min(60vh,420px);overflow:auto;list-style:none;background:var(--bg-raised);border:1px solid var(--line-strong);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.4)}
-.vbar-versions li{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:6px;color:var(--fg-muted);font:12px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
-.vbar-versions li[data-current="true"]{color:var(--fg);font-weight:600;background:var(--hover)}
-.vbar-versions li a{color:inherit;text-decoration:none}
-.vbar-versions li a:hover{text-decoration:underline;text-underline-offset:3px}
-.vbar-versions .vbar-version-date{margin-left:auto;color:var(--fg-muted);font:11px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
-.vbar-versions-note{margin:4px 8px 2px;color:var(--fg-muted);font-size:11px}`;
+.vnotice-error{flex:1 1 100%;margin:0;color:#ff9a9a;font-size:12px}`;
 
 const DOCUMENT_CSS = `${FOCUS_CSS}
 ${SHELL_CSS}
@@ -309,41 +294,11 @@ type ArtifactSlots = {
   readonly images?: string | null;
   readonly frames?: WrapperFrames | undefined;
   readonly chrome: ViewerChrome;
-  readonly backHref?: string | undefined;
-  readonly meta?: ViewerMeta | undefined;
   readonly refresh: ViewerRefresh;
   readonly comments?: WrapperComments | undefined;
-  readonly management?: ViewerManagementMenu | undefined;
   readonly designRequest?: DesignRequestShellConfig | undefined;
   readonly banner?: ViewerBanner | undefined;
-  readonly versions?: ViewerVersions | undefined;
 };
-
-const isoDay = (value: string): string => (value.length >= 10 ? value.slice(0, 10) : value);
-
-function versionsOf(versions: ViewerVersions | undefined): string {
-  if (versions === undefined || versions.rows.length === 0) return "";
-  const restoreOf = (row: { id: string }): string =>
-    versions.canRestore && row.id !== versions.expectedRevisionId
-      ? `<span data-island="restore" data-artifact-id="${escapeAttribute(versions.artifactId)}" data-revision-id="${escapeAttribute(row.id)}" data-expected-revision-id="${escapeAttribute(versions.expectedRevisionId)}"></span>`
-      : "";
-  const rows = versions.rows
-    .map((row) => {
-      const compare =
-        row.id === versions.expectedRevisionId
-          ? ""
-          : `<a href="${escapeAttribute(row.compareHref ?? "")}" data-versions-compare>Compare</a>`;
-      return `<li data-current="${row.id === versions.viewingId ? "true" : "false"}"><a href="${escapeAttribute(row.href)}" data-versions-open>v${row.number}</a><span class="vbar-version-date">${escapeAttribute(isoDay(row.publishedAt))}</span>${compare}${restoreOf(row)}</li>`;
-    })
-    .join("");
-  const note =
-    versions.hidden > 0
-      ? `<p class="vbar-versions-note">Showing the ${versions.rows.length} most recent; ${versions.hidden} older ${
-          versions.hidden === 1 ? "version is" : "versions are"
-        } in the history.</p>`
-      : "";
-  return `<details class="vbar-versions"><summary>Versions</summary><ol>${rows}</ol>${note}</details>`;
-}
 
 export function bannerMarkup(banner: ViewerBanner | undefined): string {
   if (banner === undefined) return "";
@@ -363,32 +318,20 @@ export const wrapperHeaders = (
 
 function artifactPage(slots: ArtifactSlots): ArtifactPage {
   const comments = slots.comments;
-  const management = slots.management;
-  const assets = [comments?.assets, management?.assets].filter((set): set is Assets => set !== undefined);
+  const assets = [comments?.assets].filter((set): set is Assets => set !== undefined);
   const bridge = comments === undefined ? "" : escapeAttribute(comments.bridge);
-  const bar = artifactBar({
-    chrome: slots.chrome,
-    backHref: slots.backHref,
-    meta: slots.meta,
-    control: FOCUS_CONTROL,
-    management: management !== undefined,
-    versions: versionsOf(slots.versions),
-  });
+  const bar = artifactBar({ chrome: slots.chrome, control: FOCUS_CONTROL });
   const chrome = bar === "" ? "" : `${bar}\n${FOCUS_EXIT}`;
   const commentsData =
     comments === undefined
       ? ""
       : `<script type="application/json" id="viewer-comments-data">${escapeJsonText(JSON.stringify(comments.config))}</script>`;
-  const managementData =
-    management === undefined
-      ? ""
-      : `<script type="application/json" id="viewer-management-data">${escapeJsonText(JSON.stringify(management.config))}</script>`;
   const designRequest = slots.designRequest;
   const designRequestData =
     designRequest === undefined
       ? ""
       : `<script type="application/json" id="${DESIGN_REQUEST_STORAGE_KEY}">${escapeJsonText(JSON.stringify(designRequest))}</script>`;
-  const payloads = [commentsData, managementData, designRequestData].filter((value) => value !== "");
+  const payloads = [commentsData, designRequestData].filter((value) => value !== "");
   const tail = payloads.length === 0 ? "" : `${payloads.join("\n")}\n${assetsScripts(...assets)}`;
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Artifact</title>
@@ -416,23 +359,16 @@ export const artifactView = (model: ViewerModel, frame: ArtifactFrame): Artifact
     srcdoc: frame.srcdoc,
     images: frame.images,
     frames: frame.frames,
-    backHref: model.backHref,
-    meta: model.meta,
     chrome: model.chrome,
     refresh: model.refresh,
     comments: bridgeComments(model.comments),
-    management: managementMenu(model.management),
     designRequest: model.designRequest,
     banner: model.banner,
-    versions: model.versions,
   });
 
 export const wrapperPage = (
   escaped: string,
-  backHref: string | undefined,
-  meta: ViewerMeta | undefined,
   chrome: ViewerChrome,
   refresh: ViewerRefresh,
   comments?: WrapperComments,
-  management?: ViewerManagementMenu,
-): string => artifactPage({ srcdoc: escaped, backHref, meta, chrome, refresh, comments, management }).html;
+): string => artifactPage({ srcdoc: escaped, chrome, refresh, comments }).html;

@@ -1088,3 +1088,65 @@ test("a fresh tab refuses a save until it is published, and the save writes noth
   assert.equal(world.operations.length, 0, "the refusal appends no operation");
   assert.equal(world.draftText("notes"), "", "the tab keeps its empty draft");
 });
+
+const revisionRead = (world: World, query: string, results: unknown[][]) =>
+  appOf(world, { database: world.database(results) }).request(`/api/artifacts/${DOCUMENT_ID}/document?${query}`, {
+    headers,
+  });
+
+test("a markdown read that names a revision serves the published bytes and never the draft", async () => {
+  const world = routeWorld();
+  const published = world.revisions[0] as { id: string };
+  const edited = SEEDED.replace("target text", "a draft word");
+  assert.equal((await save(world, { text: edited, expectedSeq: 0 })).status, 200, "the draft moves past the revision");
+
+  const response = await revisionRead(world, `revision=${published.id}`, [[world.artifact], revisionRowOf(world)]);
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    await response.json(),
+    {
+      artifactId: DOCUMENT_ID,
+      title: "Notes",
+      kind: "markdown",
+      revisionId: published.id,
+      revisionNumber: 1,
+      text: SEEDED,
+      readOnly: true,
+    },
+    "the published text arrives, marked read-only, and the newer draft stays out of it",
+  );
+});
+
+test("a revision read is open to a granted reader and closes on a stranger, an unknown revision or a bad id", async () => {
+  const world = routeWorld();
+  const published = world.revisions[0] as { id: string };
+  const results = revisionRowOf(world);
+
+  const reader = await revisionRead(world, `revision=${published.id}`, [
+    [{ ...world.artifact, access: "read" }],
+    results,
+  ]);
+  assert.equal(reader.status, 200, "a reader may read the revision of an artifact it can read");
+  assert.equal(((await reader.json()) as Record<string, unknown>).text, SEEDED);
+
+  const stranger = await revisionRead(world, `revision=${published.id}`, [[]]);
+  assert.deepEqual(
+    [stranger.status, await stranger.json()],
+    [404, { error: "not_found" }],
+    "a stranger learns nothing",
+  );
+
+  const unknownRevision = await revisionRead(world, `revision=${randomUUID()}`, [[world.artifact], []]);
+  assert.deepEqual(
+    [unknownRevision.status, await unknownRevision.json()],
+    [404, { error: "revision_not_found" }],
+    "a revision this artifact does not have is not found",
+  );
+
+  const malformed = await revisionRead(world, "revision=not-a-uuid", [[world.artifact]]);
+  assert.deepEqual(
+    [malformed.status, await malformed.json()],
+    [404, { error: "revision_not_found" }],
+    "a revision id that is not an id costs no storage read",
+  );
+});

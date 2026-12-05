@@ -229,7 +229,35 @@ export function createEditingApp(options: EditingOptions) {
     return decoded.ok ? { text: decoded.text } : null;
   };
 
+  const publishedRevisionOf = async (c: Context, row: DocRow): Promise<Response | null> => {
+    const requested = c.req.query("revision");
+    if (requested === undefined || requested === "") return null;
+    if (!isUuid(requested)) return c.json({ error: "revision_not_found" }, 404);
+    const revision = await revisionRow(db, row.id, requested);
+    if (revision === undefined) return c.json({ error: "revision_not_found" }, 404);
+    const read = await getRevisionBytes({
+      storage,
+      storageKey: revision.storageKey,
+      sha256: revision.sha256,
+      maxBytes: cap,
+    });
+    if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
+    const decoded = decodeMarkdownText(read.value.bytes);
+    if (!decoded.ok) return c.json({ error: "artifact_unavailable" }, 500);
+    return c.json({
+      artifactId: row.id,
+      title: row.title,
+      kind: row.kind as DocumentResponse["kind"],
+      revisionId: revision.id,
+      revisionNumber: revision.revisionNumber,
+      text: decoded.text,
+      readOnly: true,
+    } satisfies DocumentResponse);
+  };
+
   const markdownDocumentOf = async (c: Context, row: DocRow): Promise<Response> => {
+    const published = await publishedRevisionOf(c, row);
+    if (published !== null) return published;
     const noCurrent = requireCurrent(c, row);
     if (noCurrent) return noCurrent;
     const tabId = tabIdFromQuery(c);

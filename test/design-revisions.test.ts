@@ -500,6 +500,34 @@ test("comparing two revisions shows the same artboard in A and B, each labelled"
   assert.ok(refused.body.includes("Comparison is available for a Design"));
 });
 
+test("the comparison page is one bar, two panes and a way back into the app, and nothing else", async () => {
+  const world = worldOf();
+  const page = await view(world, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}`);
+  assert.equal(page.status, 200);
+  const bar = /<header class="vbar">([\s\S]*?)<\/header>/.exec(page.body)?.[1];
+  assert.ok(bar !== undefined, "the page still has a bar");
+  assert.ok(bar.includes("<span>artiflow</span>"), "the bar keeps the brand cell");
+  assert.ok(bar.includes("<b>Checkout redesign</b>"), "and names the artifact it compares");
+  assert.ok(bar.includes('<span class="vbar-version">A v1</span>'), "side A is labelled in the bar");
+  assert.ok(bar.includes('<span class="vbar-version">B v2</span>'), "side B is labelled in the bar");
+  const back = /<a class="vbar-cell cmp-back" href="([^"]*)">Back to the app<\/a>/.exec(bar);
+  assert.equal(
+    back?.[1],
+    `/canvas/${ARTIFACT}?revision=${NEW_REVISION}`,
+    "the one link leaves for the canvas at the revision B shows",
+  );
+  assert.equal((bar.match(/<a /g) ?? []).length, 1, "the bar holds that link and no other");
+  for (const retired of [
+    'data-island="actions"',
+    "viewer-management-data",
+    "viewer-actions",
+    "data-versions-open",
+    "viewer-comments",
+  ])
+    assert.equal(page.body.includes(retired), false, `the comparison ships no ${retired}`);
+  assert.equal((page.body.match(/<script type="module"/g) ?? []).length, 0, "and loads no bundle of its own");
+});
+
 test("a comparison whose panes serve data: artboards allows them in the policy the panes inherit", async () => {
   const artboardBytes = new TextEncoder().encode(
     canonicalScene({
@@ -732,9 +760,12 @@ test("an artifact without history or a link keeps exactly the behaviour it had",
   const world = worldOf({ kind: "markdown", bytes: markdownBytes, revisionCount: 1 });
   world.revisions = world.revisions.slice(0, 1);
 
-  const page = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
+  const signedIn = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
+  assert.equal(signedIn.status, 302, "the signed-in document page opens its editor instead");
+
+  const page = await view(world, `/artifact/${ARTIFACT}?embed=1`);
   assert.equal(page.status, 200);
-  assert.ok(page.body.includes("One paragraph."), "the document still renders");
+  assert.ok(page.body.includes("One paragraph."), "the document still renders where it is still served");
   assert.equal(page.body.includes("vnotice"), false, "no revision notice is invented");
   assert.equal(page.body.includes("data-versions-open"), false, "and no versions panel");
 
