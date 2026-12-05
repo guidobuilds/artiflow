@@ -134,7 +134,7 @@ test("the entry mounts the router inside the unchanged provider stack", () => {
   assert.match(main, /import "\.\/styles\/globals\.css";/);
   assert.match(
     main,
-    /<StrictMode>\s*<QueryProvider>\s*<ThemeProvider>\s*<TooltipProvider>\s*<ToastProvider>\s*<RouterProvider router=\{router\} \/>\s*<\/ToastProvider>\s*<\/TooltipProvider>\s*<\/ThemeProvider>\s*<\/QueryProvider>\s*<\/StrictMode>/,
+    /<StrictMode>\s*<QueryProvider>\s*<ThemeProvider>\s*<TooltipProvider>\s*<ToastProvider>\s*<RouterProvider router=\{router\} \/>\s*(?:<Retouche config=\{retoucheConfig\} \/>\s*)?<\/ToastProvider>\s*<\/TooltipProvider>\s*<\/ThemeProvider>\s*<\/QueryProvider>\s*<\/StrictMode>/,
   );
   assert.doesNotMatch(main, /window\.location/);
 });
