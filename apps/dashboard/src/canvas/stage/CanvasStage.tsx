@@ -34,6 +34,7 @@ import {
 } from "../scene-api.ts";
 import type { CanvasControls } from "../canvas-access.ts";
 import type { CanvasTool } from "../canvas-tools.ts";
+import { STROKE_COLOR, STROKE_WIDTH, strokePathData } from "../pencil.ts";
 
 const noop = (): void => {};
 
@@ -136,6 +137,8 @@ export function CanvasStage({
     applyTextFormat,
     stopTextEdit,
     claimTool,
+    claimPage,
+    strokePreview,
   } = gestures;
   const {
     artboardFrame,
@@ -165,6 +168,7 @@ export function CanvasStage({
     onComment: requestComment,
   });
   useLayoutEffect(() => claimTool(tool), [claimTool, tool]);
+  useLayoutEffect(() => claimPage(page?.id ?? null), [claimPage, page?.id]);
   return (
     <SceneComments
       artifactId={artifactId}
@@ -329,6 +333,18 @@ export function CanvasStage({
           <p className="canvas-empty" role="status">
             This canvas has no frames yet.
           </p>
+        )}
+        {strokePreview === null || strokePreview.length < 2 ? null : (
+          <svg aria-hidden="true" className="canvas-stroke-preview" data-testid="canvas-stroke-preview">
+            <path
+              d={strokePathData(strokePreview)}
+              fill="none"
+              stroke={STROKE_COLOR}
+              strokeWidth={STROKE_WIDTH * (scale === 0 ? 1 : scale)}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
         )}
         <SceneCommentChrome />
       </div>

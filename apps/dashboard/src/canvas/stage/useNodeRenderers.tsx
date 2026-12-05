@@ -66,7 +66,10 @@ export function useNodeRenderers({
           setSelected([row.id]);
         }}
       >
-        <Icon name={type === "text" ? "text" : type === "image" ? "image" : "rect"} className="size-3.5" />
+        <Icon
+          name={type === "text" ? "text" : type === "image" ? "image" : type === "path" ? "pencil" : "rect"}
+          className="size-3.5"
+        />
         <span>{row.label}</span>
       </div>
     );
@@ -136,6 +139,8 @@ export function useNodeRenderers({
             fill={node.fill ?? "none"}
             stroke={node.stroke ?? "none"}
             strokeWidth={node.strokeWidth ?? 0}
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
         </svg>
       ) : null}

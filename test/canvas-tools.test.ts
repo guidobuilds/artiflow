@@ -48,8 +48,9 @@ test("a zero scale falls back to unit scale instead of dividing by zero", () => 
   approx(sceneToScreen({ x: 15, y: 16 }, surface), { x: 10, y: 10 });
 });
 
-test("only select and hand are visible until the creation tools land", () => {
-  assert.deepEqual([...VISIBLE_TOOLS], ["select", "hand"]);
+test("select and hand stay visible as the creation tools land", () => {
+  assert.deepEqual(VISIBLE_TOOLS.slice(0, 2), ["select", "hand"]);
+  assert.equal(VISIBLE_TOOLS.includes("pencil"), true);
 });
 
 test("tool shortcuts map V and H to the visible selection tools", () => {
@@ -60,9 +61,13 @@ test("tool shortcuts map V and H to the visible selection tools", () => {
 });
 
 test("tool shortcuts ignore the creation tools while they stay hidden", () => {
-  for (const key of ["a", "n", "p"]) assert.equal(toolShortcut({ key }), null);
+  for (const key of ["a", "n"]) assert.equal(toolShortcut({ key }), null);
   assert.equal(toolShortcut({ key: "z" }), null);
   assert.equal(toolShortcut({ key: "?" }), null);
+});
+
+test("the pencil shortcut follows the visible tool list", () => {
+  assert.equal(toolShortcut({ key: "p" }), VISIBLE_TOOLS.includes("pencil") ? "pencil" : null);
 });
 
 test("tool shortcuts stay off under modifiers, while typing and during composition", () => {
