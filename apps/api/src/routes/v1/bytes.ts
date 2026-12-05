@@ -5,7 +5,7 @@ import type { AppDb, Database } from "../../adapters/postgres/db/client.ts";
 
 import { getRevisionBytes } from "../../adapters/storage/s3.ts";
 import { artifacts, artifactRevisions, MAX_ARTIFACT_BYTES } from "../../adapters/postgres/db/artifact-schema.ts";
-import { readableArtifactPredicate } from "../sharing.ts";
+import { readableArtifactPredicate } from "../../adapters/postgres/artifact-access.ts";
 import { isUuid } from "../../http/index.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { v1ArtifactBytesResponseSchema, type V1ArtifactBytesResponse } from "@artiflow/contracts/artifacts";

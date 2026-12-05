@@ -1,8 +1,4 @@
 import {
-  type McpArtboardRef,
-  type McpArtboardState,
-  type McpAssetStored,
-  type McpAssetUploadInput,
   type McpBackend,
   type McpCaps,
   type McpChunkListing,
@@ -24,8 +20,6 @@ import {
   type McpDocumentTabReorderInput,
   type McpExecutor,
   type McpResult,
-  type McpSceneApplied,
-  type McpSceneApplyInput,
   type McpSuggestionDecided,
   type McpSuggestionRow,
   type McpSuggestionStatus,
@@ -34,7 +28,7 @@ import {
 } from "@artiflow/mcp-server/ports";
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { acceptsTextOperations, rendersScene } from "@artiflow/domain/kinds";
+import { acceptsTextOperations } from "@artiflow/domain/kinds";
 import {
   commentDocument,
   currentRevision,
@@ -79,8 +73,7 @@ import {
   type TabRecord,
 } from "../domain/documents/service.ts";
 import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
-import { storeArtifactAsset } from "../routes/assets.ts";
-import { currentSourceRevisionOf, sourceArtifactOf } from "../routes/artboard-sources.ts";
+import { sceneUseCaseOf } from "../adapters/postgres/scene-use-case.ts";
 import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
 import type { Storage } from "../adapters/storage/client.ts";
 
@@ -93,6 +86,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
   };
   const db = database.db;
   const documents = drizzleDocumentStore(database);
+  const scene = sceneUseCaseOf(database, storage);
   const executorOf = (executor: McpExecutor): AppDb | AppTx => (executor ?? db) as AppDb;
   const versionOf = async (
     artifactId: string,
@@ -119,13 +113,6 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         reason: "artifact_is_not_a_markdown_document",
         artifactKind: state.value.kind,
       };
-    return { ok: true, value: { kind: state.value.kind } };
-  };
-  const canvasOf = async (ownerId: string, artifactId: string): Promise<McpResult<{ kind: string }>> => {
-    const state = await ownedState(ownerId, artifactId);
-    if (!state.ok) return state;
-    if (!rendersScene(state.value.kind))
-      return { ok: false, kind: "wrong_kind", reason: "artifact_is_not_a_canvas", artifactKind: state.value.kind };
     return { ok: true, value: { kind: state.value.kind } };
   };
   const tabValue = (tab: TabRecord): McpDocumentTab => ({
@@ -241,23 +228,16 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
       artifactId: string,
       tabId?: string,
     ): Promise<McpResult<McpDocumentDraft>> => {
-      const state = await ownedState(ownerId, artifactId);
-      if (!state.ok) return state;
-      const opened = await openDraft({
-        store: documents,
-        storage,
-        artifactId,
-        tabId,
-      });
-      if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
+      const draft = await scene.readDraft(ownerId, artifactId, tabId);
+      if (!draft.ok) return { ok: false, kind: draft.kind, reason: draft.reason };
       return {
         ok: true,
         value: {
           artifactId,
-          kind: state.value.kind,
-          seq: opened.value.seq,
-          text: opened.value.text,
-          ...(await versionOf(artifactId, tabId, opened.value.publishedSeq)),
+          kind: draft.value.kind,
+          seq: draft.value.seq,
+          text: draft.value.text,
+          ...(await versionOf(artifactId, tabId, draft.value.publishedSeq)),
         },
       };
     },
@@ -569,97 +549,8 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
       if (!deleted.ok) return { ok: false, kind: deleted.kind, reason: deleted.reason };
       return { ok: true, value: { artifactId: deleted.value.artifactId, tabId: deleted.value.tabId } };
     },
-    sceneApply: async (input: McpSceneApplyInput): Promise<McpResult<McpSceneApplied>> => {
-      const described = await canvasOf(input.ownerId, input.artifactId);
-      if (!described.ok) return described;
-      const applied = await applyOperationsAndFreeze({
-        store: documents,
-        storage,
-        artifactId: input.artifactId,
-        authorKind: input.authorKind,
-        authorId: input.authorId,
-        baseSeq: input.baseSeq,
-        idempotencyKey: input.idempotencyKey,
-        ops: input.ops,
-        publishNow: true,
-      });
-      if (!applied.ok)
-        return {
-          ok: false,
-          kind: applied.kind,
-          reason: applied.reason,
-          currentSeq: applied.currentSeq,
-          opIndex: applied.opIndex,
-          currentHtmlDigest: applied.currentHtmlDigest,
-          artboard: applied.artboard,
-        };
-      return {
-        ok: true,
-        value: {
-          artifactId: input.artifactId,
-          seq: applied.value.seq,
-          applied: applied.value.applied,
-          replayed: applied.value.replayed,
-          published: applied.value.published,
-          revisionId: applied.value.revisionId,
-          publishedSeq: applied.value.publishedSeq,
-          publish: applied.value.publish,
-          publishFailure: applied.value.publishFailure,
-          boxes: applied.value.boxes,
-          violations: applied.value.violations,
-        },
-      };
-    },
-    artboardStates: async (requesterId: string, refs: readonly McpArtboardRef[]): Promise<McpArtboardState[]> => {
-      const states: McpArtboardState[] = [];
-      for (const ref of refs) {
-        const row = await sourceArtifactOf(db, requesterId, ref.artifactId, ref.revisionId);
-        if (row === null) {
-          states.push({
-            ...ref,
-            status: "unavailable",
-            revisionNumber: null,
-            currentRevisionId: null,
-            currentRevisionNumber: null,
-          });
-          continue;
-        }
-        const latest = await currentSourceRevisionOf(db, requesterId, ref.artifactId);
-        states.push({
-          ...ref,
-          status:
-            row.deletedAt !== null
-              ? "missing"
-              : row.kind !== "html"
-                ? "not_html"
-                : row.revisionId === ref.revisionId
-                  ? "ready"
-                  : "missing",
-          revisionNumber: row.revisionNumber,
-          currentRevisionId: latest?.revisionId ?? null,
-          currentRevisionNumber: latest?.revisionNumber ?? null,
-        });
-      }
-      return states;
-    },
-    uploadAsset: async (input: McpAssetUploadInput): Promise<McpResult<McpAssetStored>> => {
-      const state = await getCurrentState(db, input.artifactId, input.ownerId);
-      if (!state.ok) return { ok: false, kind: state.kind, reason: state.reason };
-      if (state.value.deletedAt) return { ok: false, kind: "gone", reason: "artifact_deleted" };
-      const stored = await storeArtifactAsset({
-        db,
-        storage,
-        artifactId: input.artifactId,
-        contentType: input.contentType,
-        bytes: input.bytes,
-      });
-      if (stored.ok) return stored;
-      return {
-        ok: false,
-        kind: stored.code,
-        reason: stored.reason,
-        ...(stored.maxBytes === undefined ? {} : { maxBytes: stored.maxBytes }),
-      };
-    },
+    sceneApply: (input) => scene.sceneApply(input),
+    artboardStates: (requesterId, refs) => scene.artboardStates(requesterId, refs),
+    uploadAsset: (input) => scene.uploadAsset(input),
   };
 }

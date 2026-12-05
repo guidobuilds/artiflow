@@ -1,13 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { Hono, type Context } from "hono";
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 
 import { getRevisionBytes } from "../adapters/storage/s3.ts";
 import type { createAuth } from "../auth.ts";
 import {
   artifacts,
-  artifactAssets,
   artifactShares,
   artifactPublicLinks,
   artifactRevisions,
@@ -29,13 +28,15 @@ import { markdownView, renderMarkdownFragment } from "../viewer/views/markdown.t
 import { renderViewOf, sceneView } from "../viewer/views/scene.ts";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { commentTabOf, commentsOnTab } from "@artiflow/domain/comment-tabs";
-import { frameNodesOf, readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
+import { readScene } from "@artiflow/domain/scene";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
 import { rendersInlineMarkdown, rendersScene, viewerFor } from "@artiflow/domain/kinds";
 import { cookieMutationGuard, Rollback, sessionUserId } from "../http/index.ts";
 import { publishedSceneResponse, requireScene } from "./published-scene.ts";
 import { ACTIVE_ACCOUNT_STATUS } from "../identity/account-status.ts";
 import { readPrincipal } from "../http/principal.ts";
+import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
+import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import type { LinkListResponse, LinkReveal, ShareListResponse } from "@artiflow/contracts/shares";
 
 type SharingAuth = ReturnType<typeof createAuth>;
@@ -45,16 +46,6 @@ export type SharingOptions = {
   publicOrigin: string;
   principal?: true;
 };
-
-export function readableArtifactPredicate(userId: string) {
-  return and(
-    isNull(artifacts.deletedAt),
-    or(
-      eq(artifacts.ownerId, userId),
-      sql`exists (select 1 from ${artifactShares} where ${artifactShares.artifactId} = ${artifacts.id} and ${artifactShares.sharedWithUserId} = ${userId})`,
-    ),
-  );
-}
 
 async function listShares(db: AppDb, artifactId: string) {
   return db
@@ -251,22 +242,6 @@ export async function canReadArtifact(db: AppDb, userId: string, artifactId: str
         .where(and(eq(artifacts.id, artifactId), readableArtifactPredicate(userId)))
     ).length > 0
   );
-}
-
-export async function sceneAssetDigests(
-  db: AppDb,
-  artifactId: string,
-  scene: Scene | SceneV2,
-): Promise<ReadonlySet<string>> {
-  const used = new Set<string>();
-  for (const frame of scene.frames)
-    for (const node of frameNodesOf(frame)) if (node.type === "image") used.add(node.assetId);
-  if (used.size === 0) return used;
-  const rows = await db
-    .select({ sha256: artifactAssets.assetSha256 })
-    .from(artifactAssets)
-    .where(eq(artifactAssets.artifactId, artifactId));
-  return new Set(rows.map((row) => row.sha256).filter((sha256) => used.has(sha256)));
 }
 
 const TOKEN_BYTES = 32;

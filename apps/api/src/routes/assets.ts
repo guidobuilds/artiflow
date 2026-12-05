@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { Hono, type Context } from "hono";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 
@@ -7,7 +5,6 @@ import type { AppDb, Database } from "../adapters/postgres/db/client.ts";
 
 import type { createAuth } from "../auth.ts";
 import {
-  ASSET_CONTENT_TYPES,
   MAX_ASSET_BYTES,
   artifactAssets,
   artifactPublicLinks,
@@ -15,11 +12,13 @@ import {
   artifacts,
   assets,
 } from "../adapters/postgres/db/artifact-schema.ts";
-import { getAssetBytes, putAssetBytes } from "../adapters/storage/s3.ts";
+import { getAssetBytes } from "../adapters/storage/s3.ts";
 import type { Storage } from "../adapters/storage/client.ts";
 import { isUuid, jsonError, sessionUserId } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
-import { hashLinkToken, readableArtifactPredicate } from "./sharing.ts";
+import { isRasterType, storeArtifactAsset } from "../adapters/postgres/asset-store.ts";
+import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
+import { hashLinkToken } from "./sharing.ts";
 
 type AssetsAuth = ReturnType<typeof createAuth>;
 export type AssetsOptions = {
@@ -42,10 +41,6 @@ const IMMUTABLE_HEADERS = {
   "x-content-type-options": "nosniff",
   "x-robots-tag": "noindex",
 };
-
-const isRasterType = (value: string | undefined): value is string =>
-  value !== undefined && (ASSET_CONTENT_TYPES as readonly string[]).includes(value);
-const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 async function editableArtifact(db: AppDb, userId: string, artifactId: string) {
   return (
@@ -71,35 +66,6 @@ async function editableArtifact(db: AppDb, userId: string, artifactId: string) {
 
 const canEdit = (access: string): boolean => access === "owner" || access === "editor";
 
-async function storedAsset(db: AppDb, sha256: string) {
-  return (
-    await db
-      .select({ sha256: assets.sha256, sizeBytes: assets.sizeBytes, contentType: assets.contentType })
-      .from(assets)
-      .where(eq(assets.sha256, sha256))
-  )[0];
-}
-
-async function referenceAsset(db: AppDb, artifactId: string, sha256: string): Promise<boolean> {
-  const inserted = await db
-    .insert(artifactAssets)
-    .values({ artifactId, assetSha256: sha256 })
-    .onConflictDoNothing({ target: [artifactAssets.artifactId, artifactAssets.assetSha256] })
-    .returning({ assetSha256: artifactAssets.assetSha256 });
-  return inserted.length > 0;
-}
-
-async function recordAsset(
-  db: AppDb,
-  row: { sha256: string; sizeBytes: number; contentType: string; storageKey: string },
-): Promise<void> {
-  await db
-    .insert(assets)
-    .values(row)
-    .onConflictDoNothing({ target: assets.sha256 })
-    .returning({ sha256: assets.sha256 });
-}
-
 type ReadableAsset = { storageKey: string; contentType: string; sizeBytes: number };
 
 async function deliverableAsset(
@@ -124,54 +90,6 @@ async function deliverableAsset(
       .innerJoin(artifacts, eq(artifacts.id, artifactAssets.artifactId))
       .where(and(eq(artifactAssets.artifactId, input.artifactId), eq(assets.sha256, input.sha256), access))
   )[0];
-}
-
-export type StoredAssetRef = { sha256: string; sizeBytes: number; contentType: string };
-export type AssetStoreRefusal = {
-  ok: false;
-  code: "unsupported_content_type" | "too_large" | "empty_asset" | "artifact_unavailable";
-  reason: string;
-  status: 400 | 413 | 415 | 500;
-  maxBytes?: number;
-};
-export type AssetStoreOutcome = { ok: true; value: StoredAssetRef } | AssetStoreRefusal;
-export type AssetStoreInput = {
-  db: AppDb;
-  storage: Storage;
-  artifactId: string;
-  contentType: string;
-  bytes: Uint8Array;
-};
-
-export async function storeArtifactAsset(input: AssetStoreInput): Promise<AssetStoreOutcome> {
-  const contentType = input.contentType.trim().toLowerCase();
-  if (!isRasterType(contentType))
-    return { ok: false, code: "unsupported_content_type", reason: "content_type_not_raster", status: 415 };
-  if (input.bytes.length === 0) return { ok: false, code: "empty_asset", reason: "empty_asset", status: 400 };
-  if (input.bytes.length > MAX_ASSET_BYTES)
-    return {
-      ok: false,
-      code: "too_large",
-      reason: "payload_exceeds_asset_cap",
-      status: 413,
-      maxBytes: MAX_ASSET_BYTES,
-    };
-  const sha256 = sha256Of(input.bytes);
-  const existing = await storedAsset(input.db, sha256);
-  if (existing) {
-    await referenceAsset(input.db, input.artifactId, sha256);
-    return { ok: true, value: existing };
-  }
-  const stored = await putAssetBytes({ storage: input.storage, sha256, contentType, bytes: input.bytes });
-  if (!stored.ok) return { ok: false, code: "artifact_unavailable", reason: "asset_storage_failed", status: 500 };
-  await recordAsset(input.db, {
-    sha256,
-    sizeBytes: input.bytes.length,
-    contentType,
-    storageKey: stored.value.storageKey,
-  });
-  await referenceAsset(input.db, input.artifactId, sha256);
-  return { ok: true, value: { sha256, sizeBytes: input.bytes.length, contentType } };
 }
 
 export function createAssetsApp(options: AssetsOptions): Hono {

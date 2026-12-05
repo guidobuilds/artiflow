@@ -15,7 +15,8 @@ import { revisionRow, type RevisionRow } from "../domain/revisions.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
 import { deleteArtifact, type DeletionWiring } from "../domain/deletion.ts";
 import { renameArtifact } from "../domain/commits.ts";
-import { readableArtifactPredicate, sceneAssetDigests } from "../routes/sharing.ts";
+import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
+import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import type { Storage } from "../adapters/storage/client.ts";
 import type { McpBearerVerifier } from "../mcp/mount.ts";
 import type {
@@ -42,7 +43,7 @@ import { compareView, comparisonUnavailablePage, type CompareSide } from "../vie
 import { canEdit, documentFor } from "./editing.ts";
 
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
-import { artboardDepsOf } from "./artboard-sources.ts";
+import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { DEFAULT_ARTBOARD_VIEWPORT, parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
