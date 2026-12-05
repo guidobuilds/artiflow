@@ -55,12 +55,12 @@ import {
 } from "../adapters/storage/s3.ts";
 import { commitUpload, writeArtifact } from "../domain/commit-flow.ts";
 import { getCurrentState, renameArtifact, setRevisionCas } from "../domain/commits.ts";
+import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import {
   applyOperationsAndFreeze,
   createTab,
   decideSuggestion,
   deleteTab,
-  drizzleDocumentStore,
   ensureBlocks,
   listSuggestions,
   MAIN_TAB_ID,

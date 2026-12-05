@@ -40,9 +40,9 @@ import { getRevisionBytes } from "../adapters/storage/s3.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { isUuid } from "../http/index.ts";
 import type { McpBearerVerifier } from "../mcp/mount.ts";
+import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import {
   applyOperationsAndFreeze,
-  drizzleDocumentStore,
   freezeIfDue,
   openDraft,
   operationDigest,

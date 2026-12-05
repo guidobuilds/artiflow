@@ -9,7 +9,7 @@ import { COLLAB_PATH, attachCollabServer, createSessionAuthorizer } from "./coll
 import { createDatabase } from "./adapters/postgres/db/client.ts";
 import { createApiApp } from "./app.ts";
 import { createStorage } from "./adapters/storage/client.ts";
-import { drizzleDocumentStore } from "./domain/documents/service.ts";
+import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
 import { seedAccessMethods } from "./settings/seed.ts";
 import { seedPasswordPolicy } from "./password-policy/seed.ts";
 

@@ -3,10 +3,10 @@ import { Hono, type Context } from "hono";
 import type { Database } from "../adapters/postgres/db/client.ts";
 import type { Storage } from "../adapters/storage/client.ts";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
+import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import {
   createTab,
   deleteTab,
-  drizzleDocumentStore,
   isTabId,
   reorderTabs,
   renameTab,

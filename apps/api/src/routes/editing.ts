@@ -14,9 +14,9 @@ import { diffDocumentOperations } from "@artiflow/domain/document-operations";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { isJsonContentType, isUuid } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
+import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import {
   applyOperations,
-  drizzleDocumentStore,
   freezeIfDue,
   isTabId,
   MAIN_TAB_ID,

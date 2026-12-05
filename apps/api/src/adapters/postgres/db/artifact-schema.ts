@@ -16,6 +16,11 @@ import {
 
 import { MAX_COMMENT_BODY, MAX_COMMENT_QUOTE } from "@artiflow/contracts/comments";
 import { ARTIFACT_KINDS, DEFAULT_ARTIFACT_KIND } from "@artiflow/domain/kinds";
+import {
+  DOCUMENT_AUTHOR_KINDS,
+  DOCUMENT_FORMAT_VERSION,
+  DOCUMENT_SUGGESTION_STATUSES,
+} from "../../../domain/documents/constants.ts";
 import { user } from "./schema.ts";
 
 export const MAX_ARTIFACT_BYTES = 16_777_216;
@@ -23,12 +28,10 @@ export const MAX_CHUNK_BYTES = 1_048_576;
 export const MAX_ASSET_BYTES = 2_097_152;
 export const ASSET_CONTENT_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
 export const STAGING_TTL_MINUTES = 60;
-export const DOCUMENT_FORMAT_VERSION = 1;
-export const DOCUMENT_AUTHOR_KINDS = ["person", "agent"] as const;
 export const DOCUMENT_OPERATION_RESULTS = ["applied", "rejected"] as const;
-export const DOCUMENT_SUGGESTION_STATUSES = ["open", "accepted", "rejected", "withdrawn"] as const;
 
 export { ARTIFACT_KINDS, DEFAULT_ARTIFACT_KIND };
+export { DOCUMENT_FORMAT_VERSION, DOCUMENT_AUTHOR_KINDS, DOCUMENT_SUGGESTION_STATUSES };
 export const SHARE_ROLES = ["reader", "editor", "commenter"] as const;
 export const DEFAULT_SHARE_ROLE = "reader";
 

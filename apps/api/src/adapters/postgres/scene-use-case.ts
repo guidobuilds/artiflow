@@ -1,10 +1,10 @@
 import { getCurrentState } from "../../domain/commits.ts";
-import { drizzleDocumentStore } from "../../domain/documents/service.ts";
 import { createSceneUseCase, type SceneUseCase } from "../../domain/scene/use-case.ts";
 import type { Storage } from "../storage/client.ts";
 import { currentSourceRevisionOf, sourceArtifactOf } from "./artboard-sources.ts";
 import { storeArtifactAsset } from "./asset-store.ts";
 import type { Database } from "./db/client.ts";
+import { drizzleDocumentStore } from "./documents-store.ts";
 import { selectReadRevision } from "./comments-repo.ts";
 
 export function sceneUseCaseOf(database: Database, storage: Storage): SceneUseCase {
