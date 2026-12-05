@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { NOT_FOUND_PAGE, SANDBOX, WRAPPER_CSP, wrapperPage } from "../apps/api/src/viewer/html.ts";
+import { FAVICON_LINK, NOT_FOUND_PAGE, SANDBOX, WRAPPER_CSP, wrapperPage } from "../apps/api/src/viewer/html.ts";
 import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/markdown.ts";
 import type { ViewerChrome } from "../apps/api/src/viewer/model.ts";
 
@@ -284,7 +284,12 @@ test("the HTML viewer keeps the sandbox and its policy, and adds a Focus control
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'",
   );
   assert.ok(html.includes('title="Focus mode (F)"'));
-  assert.equal(/<link\b|@font-face|https?:\/\//.test(html), false, "no external requests");
+  assert.equal(/@font-face|https?:\/\//.test(html), false, "no external request");
+  assert.deepEqual(
+    html.match(/<(?:link|img)\b[^>]*>/g) ?? [],
+    [FAVICON_LINK],
+    "the page loads its own icon and nothing else",
+  );
 });
 
 test("the server 404 is one static page with no script and no external request", () => {

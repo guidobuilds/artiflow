@@ -110,7 +110,7 @@ const SCENE_BYTES = new TextEncoder().encode(SCENE_TEXT);
 
 const IMAGE_DIGEST = "c".repeat(64);
 const SCENE_PAGE_POLICY =
-  "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src 'self'; img-src http://localhost; base-uri 'none'; form-action 'none'; connect-src 'self'";
+  "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src 'self'; img-src 'self' http://localhost; base-uri 'none'; form-action 'none'; connect-src 'self'";
 
 const imageScene = (assetId: string, id = "shot"): Scene => ({
   formatVersion: SCENE_FORMAT_VERSION,
@@ -528,7 +528,7 @@ test("an html page opens in the app, and a signed-in canvas or deck forwards its
 test("the owner viewer of a canvas serves the rendered scene inside the one sandboxed frame", async () => {
   const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas" });
   assert.equal(reply.status, 200);
-  assert.equal(reply.csp, SCENE_PAGE_POLICY, "the canvas page adds one image source and keeps the rest");
+  assert.equal(reply.csp, SCENE_PAGE_POLICY, "the canvas page adds the same-origin icon beside its image source");
   assert.equal(reply.contentType, "text/html; charset=UTF-8");
   assert.equal((reply.body.match(/<iframe /g) ?? []).length, 1, "exactly one frame");
   assert.ok(reply.body.includes(`sandbox="${SANDBOX}"`), "the frame keeps its opaque origin");
@@ -773,14 +773,14 @@ test("a canvas still renders when the comment store cannot be read", async () =>
   assert.ok(document.includes('id="frame-home"'), "the scene itself still renders");
 });
 
-test("the canvas page allows images from exactly this instance's origin", async () => {
+test("the canvas page allows images from its own origin and exactly this instance's origin", async () => {
   const reply = await ownerView({
     bytes: imageSceneBytes(),
     kind: "canvas",
     assetResults: [[{ sha256: IMAGE_DIGEST }]],
   });
   assert.equal(reply.status, 200);
-  assert.equal(reply.csp, SCENE_PAGE_POLICY, "one image source, every other directive unchanged");
+  assert.equal(reply.csp, SCENE_PAGE_POLICY, "the icon and the one image source, every other directive unchanged");
   assert.equal((reply.csp?.match(/img-src/g) ?? []).length, 1);
   for (const widened of ["img-src *", "data:", "blob:", "https:"]) assert.equal(reply.csp?.includes(widened), false);
   assert.equal(

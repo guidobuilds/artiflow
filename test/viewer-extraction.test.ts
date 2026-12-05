@@ -45,6 +45,9 @@ test("the old module paths are re-export surfaces carrying no behaviour", () => 
 
 const FROM_THEME = [
   "escapeAttribute",
+  "FAVICON_LINK",
+  "FAVICON_PATH",
+  "NOT_FOUND_CSP",
   "NOT_FOUND_HEADERS",
   "NOT_FOUND_PAGE",
   "THEME_BOOTSTRAP",
@@ -234,9 +237,9 @@ test("the scene header and the frame policy name the same image origin", async (
   });
   const header = imageSourceOf(rendered.headers["content-security-policy"] ?? "");
   const frame = imageSourceOf(metaPolicyOf(srcdocOf(rendered.html)));
-  assert.equal(header, "https://canvas.test", "the header names the origin, not the spelling it arrived in");
-  assert.equal(frame, "https://canvas.test", "and the frame names the same one");
-  assert.equal(header, frame, "one origin, one policy");
+  assert.equal(header, "'self' https://canvas.test", "the header names the same-origin icon and the resolved origin");
+  assert.equal(frame, "https://canvas.test", "and the framed document keeps the origin alone");
+  assert.equal(header.split(" ").at(-1), frame, "one origin, one policy");
 });
 
 test("the html view hands the artifact document the escaped bytes and nothing else", async () => {

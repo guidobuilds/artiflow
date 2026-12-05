@@ -1,7 +1,7 @@
 import { editsSceneInApp, presentsSlides } from "@artiflow/domain/kinds";
 
 import { NOTICE_CSS, SANDBOX, wrapperHeaders, type ArtifactPage, type WrapperFrames } from "../artifact.ts";
-import { escapeAttribute, LOGO_MARK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
+import { escapeAttribute, FAVICON_LINK, LOGO_MARK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
 
 export type CompareSide = {
   readonly label: "A" | "B";
@@ -37,6 +37,7 @@ const day = (value: string): string => (value.length >= 10 ? value.slice(0, 10) 
 
 const pageOf = (title: string, body: string): string => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeAttribute(title)}</title>
+${FAVICON_LINK}
 ${THEME_BOOTSTRAP}
 <style>${VIEWER_CHROME_CSS}${NOTICE_CSS}${COMPARE_CSS}</style></head>
 <body>${body}</body></html>`;

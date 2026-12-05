@@ -1,3 +1,7 @@
+export const FAVICON_PATH = "/api/favicon.svg";
+
+export const FAVICON_LINK = `<link rel="icon" type="image/svg+xml" href="${FAVICON_PATH}">`;
+
 export const escapeAttribute = (value: string): string =>
   value
     .replaceAll("&", "&amp;")
@@ -79,8 +83,12 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-off
 export const WRAPPER_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'";
 
+export const NOT_FOUND_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'";
+
 export const NOT_FOUND_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found — Artiflow</title>
+${FAVICON_LINK}
 <style>
 ${VIEWER_TOKENS}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%}
@@ -135,6 +143,7 @@ export const missingTargetPage = (target: MissingTarget, backHref: string): stri
   const copy = MISSING_TARGET_COPY[target];
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${copy.label} — Artiflow</title>
+${FAVICON_LINK}
 <style>
 ${VIEWER_TOKENS}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%}
@@ -161,7 +170,7 @@ a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 };
 
 export const NOT_FOUND_HEADERS = {
-  "content-security-policy": WRAPPER_CSP,
+  "content-security-policy": NOT_FOUND_CSP,
   "x-content-type-options": "nosniff",
   "cache-control": "no-store",
 } as const;

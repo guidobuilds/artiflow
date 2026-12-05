@@ -1,7 +1,7 @@
 import { assetsHead, assetsScripts, type Assets } from "./assets.ts";
 import { artifactBar } from "./chrome/bar.ts";
 import { commentsHost, PANEL_CSS, shellCommentsClass } from "./chrome/panel.ts";
-import { escapeAttribute, escapeJsonText, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "./chrome/theme.ts";
+import { escapeAttribute, escapeJsonText, FAVICON_LINK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "./chrome/theme.ts";
 import { DESIGN_REQUEST_STORAGE_KEY, designRequestShellScript } from "./design-request-shell.ts";
 import {
   bridgeComments,
@@ -79,8 +79,13 @@ export const originOf = (url: string): string | null => {
 
 const imageSource = (origin: string): string => originOf(origin) ?? "'none'";
 
+const wrapperImageSource = (origin: string): string => {
+  const resolved = originOf(origin);
+  return resolved === null ? "'self'" : `'self' ${resolved}`;
+};
+
 export const sceneCsp = (origin: string, frames: WrapperFrames = "shell"): string =>
-  `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src ${frameSourceOf(frames)}; img-src ${imageSource(origin)}; base-uri 'none'; form-action 'none'; connect-src 'self'`;
+  `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src ${frameSourceOf(frames)}; img-src ${wrapperImageSource(origin)}; base-uri 'none'; form-action 'none'; connect-src 'self'`;
 
 export const sceneDocumentCsp = (origin: string): string =>
   `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src ${imageSource(origin)}; base-uri 'none'; form-action 'none'`;
@@ -335,6 +340,7 @@ function artifactPage(slots: ArtifactSlots): ArtifactPage {
   const tail = payloads.length === 0 ? "" : `${payloads.join("\n")}\n${assetsScripts(...assets)}`;
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Artifact</title>
+${FAVICON_LINK}
 ${THEME_BOOTSTRAP}
 <style>
 ${VIEWER_CHROME_CSS}
