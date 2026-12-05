@@ -1,3 +1,5 @@
+import { rendersScene } from "@artiflow/domain/kinds";
+
 export function restoreRevisionAllowed(input: {
   canEdit: boolean;
   viewingId: string | null;
@@ -10,4 +12,8 @@ export const UNKNOWN_REVISION_NOTICE = "This revision does not exist.";
 
 export function viewingRevisionLabel(number: number): string {
   return `Viewing revision ${number}`;
+}
+
+export function compareRevisionsAllowed(kind: string | undefined): boolean {
+  return kind !== undefined && rendersScene(kind);
 }

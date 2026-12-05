@@ -14,6 +14,7 @@ import {
   presentMigrationOf,
 } from "../apps/dashboard/src/route-search.ts";
 import {
+  compareRevisionsAllowed,
   restoreRevisionAllowed,
   UNKNOWN_REVISION_NOTICE,
   viewingRevisionLabel,
@@ -93,6 +94,11 @@ test("restore is offered to an editor looking at another revision, and never to 
   assert.equal(restoreRevisionAllowed({ canEdit: true, viewingId: "new", currentId: "new" }), false);
   assert.equal(restoreRevisionAllowed({ canEdit: true, viewingId: null, currentId: "new" }), false);
   assert.equal(viewingRevisionLabel(4), "Viewing revision 4");
+  assert.equal(compareRevisionsAllowed("canvas"), true);
+  assert.equal(compareRevisionsAllowed("deck"), true);
+  assert.equal(compareRevisionsAllowed("html"), false);
+  assert.equal(compareRevisionsAllowed("markdown"), false);
+  assert.equal(compareRevisionsAllowed(undefined), false);
   assert.equal(UNKNOWN_REVISION_NOTICE, "This revision does not exist.");
   const chrome = source("../apps/dashboard/src/revisions/RevisionChrome.tsx");
   assert.match(chrome, /restoreRevisionAllowed\(/);
