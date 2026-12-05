@@ -67,11 +67,14 @@ A grant is `reader`, `commenter` or `editor`. The dashboard invitation creates a
 | `https://artifacts.example.com/edit/<artifactId>`     | Markdown editor for the owner or an editor grant                     |
 | `https://artifacts.example.com/canvas/<artifactId>`   | Canvas space for the owner or an editor grant                        |
 | `https://artifacts.example.com/deck/<artifactId>`     | Read-only deck presentation, including for the owner                 |
+| `https://artifacts.example.com/view/<artifactId>`     | HTML page with its comments, versions and actions, inside the app    |
 
-`/artifact/<id>` serves a page. A design, a markdown page or a deck sent there answers `302` to
-`/canvas/<id>`, `/edit/<id>` or `/deck/<id>` instead of rendering, because those kinds are read on their
-own surface. A deck never opens an editor. A link that already names what to show keeps the viewer page:
-`embed=1`, `revision=<id>`, `view=`, `frame=`, `page=` or `width=`.
+`/artifact/<id>` serves a page. With a dashboard session, an HTML page, a design, a markdown page or a
+deck sent there answers `302` to `/view/<id>`, `/canvas/<id>`, `/edit/<id>` or `/deck/<id>` instead of
+rendering, because every kind is read on its own surface in the app. A deck never opens an editor. The
+redirect keeps what the link names to show (`revision=<id>`, `view=`, and for a scene `frame=`, `page=` and
+`width=`). `embed=1` keeps the viewer page, and so does a markdown link that names one of those
+parameters.
 
 `/artifact/<id>` accepts an `embed=1` query that serves the document alone: no bar, no comments host,
 config or bundle, no bridge or pins, and no owner management. A public link ignores the query and always

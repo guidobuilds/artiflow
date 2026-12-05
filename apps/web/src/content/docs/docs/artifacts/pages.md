@@ -22,7 +22,9 @@ The viewer is rendered by Artiflow and puts your bytes into an iframe:
 default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; connect-src 'self'
 ```
 
-The policy above is the viewer page's own, and your document inherits it through `srcdoc`.
+The policy above is the viewer page's own, and your document inherits it through `srcdoc`. Signed in, an
+HTML page opens in the app at `/view/<id>` instead: the same sandboxed `srcdoc` iframe, with the server
+writing the document policy as a `<meta http-equiv="content-security-policy">` right after your doctype, ahead of everything else you wrote, so nothing in the document can loosen it.
 `connect-src 'self'` belongs to the page, not to your document: it is there so the page can poll the
 artifact's own metadata and notice a new revision. Your document cannot read an authenticated answer
 even with it — in an opaque origin a same-origin call matches nothing under CSP3 `'self'`, and an
