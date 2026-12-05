@@ -68,10 +68,10 @@ notices a new revision or a link that stopped resolving.
 
 ## What a visitor gets
 
-| Kind     | Public view                                                                                   |
-| -------- | --------------------------------------------------------------------------------------------- |
-| HTML     | The page in the same sandbox as the owner viewer, behind a bar with no title and no back link |
-| Markdown | The rendered document read-only: no editor, and the same bar with no title and no back link   |
+| Kind     | Public view                                                                   |
+| -------- | ----------------------------------------------------------------------------- |
+| HTML     | The page inside its sandbox, behind a bar carrying the brand and nothing else |
+| Markdown | The rendered document read-only: no editor, and the same brand-only bar       |
 
 A public link is read-only by construction. Visitors cannot comment, edit, see revision history or
 learn who else has access.
@@ -84,9 +84,21 @@ it off hides them again on the same link, immediately.
 ## Embedding
 
 `/artifact/<artifactId>?embed=1` gives you the document alone, which is what the OpenCode desktop
-integration uses for its artifact tabs. Embed carries no viewer chrome at all: no bar, no comments
-host, no comment config or bundle, no bridge or pins, and no owner management menu. It needs a
-signed-in owner or invitee; a public link ignores the parameter and renders as the public page.
+integration uses for its artifact tabs. Embed carries no chrome at all: no bar, no comments host, no
+comment config or bundle, no bridge or pins, and no management menu. It needs a signed-in owner or
+invitee, or a bearer token with `artifacts:read`; a public link ignores the parameter and renders as the
+public page.
+
+Embed is also the only thing `/artifact/<artifactId>` renders for a signed-in request. Everything else
+is a `302` into the app, on the surface that reads that kind: `/edit/<id>` for a markdown document,
+`/canvas/<id>` for a design, `/deck/<id>` for a deck and `/view/<id>` for an HTML page. A bearer token is
+the exception: with no session to hand off to, it always gets the document page.
+
+To compare two published versions of a design or a deck, ask for
+`/artifact/<id>/compare?from=<revisionId>&to=<revisionId>`. The page shows the two revisions side by
+side under a bar with the artifact title, an `A` and a `B` label and **Back to the app**, which opens the
+design or the deck at the revision B shows. Only a design or a deck with at least two publications
+compares; anything else says so on a `409`.
 
 ## Delete an artifact
 

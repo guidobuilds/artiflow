@@ -1,5 +1,5 @@
 export type { RefreshPlan } from "./model.ts";
-export { refreshPlan, type ViewerMeta, type ViewerRefresh, type WrapperComments } from "./model.ts";
+export { refreshPlan, type ViewerRefresh, type WrapperComments } from "./model.ts";
 export {
   escapeAttribute,
   NOT_FOUND_HEADERS,

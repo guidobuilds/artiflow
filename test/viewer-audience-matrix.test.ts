@@ -31,15 +31,8 @@ import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 import { sceneCsp, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { DOCUMENT_CSP } from "../apps/api/src/viewer/artifact.ts";
 import { renderMarkdownFragment } from "../apps/api/src/viewer/markdown.ts";
-import {
-  managementMenu,
-  type ViewerActions,
-  type ViewerAudience,
-  type ViewerChrome,
-  type ViewerModel,
-} from "../apps/api/src/viewer/model.ts";
+import type { ViewerActions, ViewerAudience, ViewerChrome, ViewerModel } from "../apps/api/src/viewer/model.ts";
 import { prepareViewer, type ViewerRequest } from "../apps/api/src/viewer/prepare.ts";
-import { DEV_PREAMBLE, viewerActionsAssets } from "../apps/api/src/viewer/assets.ts";
 
 const ARTIFACT_ID = "artifact-one";
 const OWNER_ID = "user-owner";
@@ -117,11 +110,10 @@ const appSurfaceOf = (seat: Seat, kind: ArtifactKind): string | null => {
   if (editsSceneInApp(kind)) return `/canvas/${id}?view=canvas`;
   if (presentsSlides(kind)) return `/deck/${id}?view=canvas`;
   if (rendersSandboxedHtml(kind)) return `/view/${id}`;
+  if (editsDocumentInApp(kind)) return `/edit/${id}`;
   return null;
 };
 const showsComments = (seat: Seat): boolean => seat === "public-on";
-const ownsPage = (seat: Seat): boolean => seat === "owner";
-const shipsManagement = (seat: Seat): boolean => ownsPage(seat);
 
 type Rights = { canComment: boolean; canResolve: boolean; threadCanDelete: boolean; threadCanResolve: boolean };
 const RIGHTS: Record<Seat, Rights> = {
@@ -135,11 +127,11 @@ const RIGHTS: Record<Seat, Rights> = {
   embed: { canComment: true, canResolve: true, threadCanDelete: true, threadCanResolve: true },
 };
 const CHROME: Record<Seat, ViewerChrome> = {
-  owner: "full",
-  reader: "full",
-  commenter: "full",
-  editor: "full",
-  bearer: "full",
+  owner: "none",
+  reader: "none",
+  commenter: "none",
+  editor: "none",
+  bearer: "none",
   "public-on": "anonymous",
   "public-off": "anonymous",
   embed: "none",
@@ -163,7 +155,7 @@ const audienceOf = (seat: Seat): ViewerAudience =>
       : { kind: "session", viewerId: VIEWER_ID, access: accessOf(seat) ?? "owner" };
 
 const planKindOf = (seat: Seat, kind: ArtifactKind): "page" | "document" | "none" =>
-  seat === "embed"
+  seat === "embed" || seat === "bearer"
     ? "none"
     : rendersScene(kind)
       ? isPublic(seat)
@@ -334,7 +326,7 @@ const cellOf = async (seat: Seat, kind: ArtifactKind, grant: string | null = acc
     db: fakeDb(row, grant, comments, () => undefined),
     artifact: row,
     request: requestOf(seat),
-    embed: seat === "embed",
+    embed: seat === "embed" || seat === "bearer",
     source: kind === "markdown" ? MARKDOWN_SOURCE : null,
     ...(rendersScene(kind) ? { publishedScene: async () => SCENE } : {}),
   });
@@ -361,57 +353,16 @@ const islandOf = (page: string): Record<string, unknown> | null => {
 
 const barOf = (page: string): string | null => /<header class="vbar">([\s\S]*?)<\/header>/.exec(page)?.[1] ?? null;
 
-const menuTrigger =
-  /<span data-island="actions"><button type="button" data-control="menu"[^>]*>Actions<\/button><\/span>/;
-const emptyActionsCell = /\n<div class="vbar-cell vbar-actions" data-control="actions"><\/div>/;
-const menuConfigLine = /\n<script type="application\/json" id="viewer-management-data">[^<]*<\/script>/;
-const menuBundleLine = /\n<script type="module" src="[^"]*viewer-actions[^"]*"><\/script>/;
-const commentsData = /<script type="application\/json" id="viewer-comments-data">[^<]*<\/script>/;
-const emptyTail = /\n\n(?=<script>\n)/;
-const withoutBundlePreamble = (page: string): string => page.split(`${DEV_PREAMBLE}\n`).join("");
-const managementStyles = viewerActionsAssets().styles;
-const styleLinkRun = /<link rel="stylesheet" href="[^"]*">(?:\n<link rel="stylesheet" href="[^"]*">)*/;
-const styleLinksOf = (page: string): string[] =>
-  [...page.matchAll(/<link rel="stylesheet" href="([^"]*)">/g)].map((match) => match[1] ?? "");
-const withoutManagementStyles = (page: string): string =>
-  page.replace(styleLinkRun, (run) =>
-    [...run.matchAll(/href="([^"]*)"/g)]
-      .map((match) => match[1] ?? "")
-      .filter((href) => !managementStyles.includes(href))
-      .map((href) => `<link rel="stylesheet" href="${href}">`)
-      .join("\n"),
-  );
-const withoutPerViewCells = (page: string): string =>
-  withoutBundlePreamble(withoutManagementStyles(page))
-    .replace(commentsData, "DATA")
-    .replace(/<script type="application\/json" id="viewer-design-request-data">[\s\S]*?<\/script>/, "DESIGN")
-    .replace(/srcdoc="[^"]*"/, 'srcdoc="DOC"')
-    .replace(menuTrigger, "")
-    .replace(emptyActionsCell, "")
-    .replace(menuConfigLine, "")
-    .replace(menuBundleLine, "")
-    .replace(emptyTail, "\n");
-
 const policyOf = (kind: ArtifactKind): string =>
   kind === "markdown" ? DOCUMENT_CSP : rendersScene(kind) ? sceneCsp(ORIGIN) : VIEWER_CSP;
 
 const shipsControls = (kind: ArtifactKind): boolean => kind !== "markdown";
 
-const shipsSlot = (seat: Seat, kind: ArtifactKind): boolean => shipsControls(kind) || shipsManagement(seat);
-
-const controlsOf = (seat: Seat, kind: ArtifactKind): string[] => [
-  ...(shipsSlot(seat, kind) ? ["actions"] : []),
-  ...(shipsManagement(seat) ? ["menu"] : []),
-  ...(shipsControls(kind) ? ["focus"] : []),
-];
+const controlsOf = (kind: ArtifactKind): string[] => (shipsControls(kind) ? ["actions", "focus"] : []);
 
 const barRegionsOf = (bar: string): Record<string, unknown> => ({
   identity: bar.includes('<div class="vbar-cell vbar-brand"><svg') && bar.includes("<span>artiflow</span>"),
-  back: bar.includes('<a class="vbar-cell vbar-back"'),
-  title: bar.includes(`<div class="vbar-cell vbar-title"><b>${TITLE}</b>`),
-  version: bar.includes(`<span class="vbar-version">v${REVISION_NUMBER}</span>`),
   controls: [...bar.matchAll(/data-control="([a-z]+)"/g)].map((match) => match[1]),
-  management: bar.includes('data-island="actions"'),
 });
 
 const refreshFieldsOf = (page: string): Record<string, string> => {
@@ -474,7 +425,7 @@ test("the page path reads the artifact, the access and the threads once; a publi
             ? showsComments(seat) && !rendersScene(kind)
               ? 2
               : 1
-            : seat === "embed"
+            : seat === "embed" || seat === "bearer"
               ? 2
               : 3;
       assert.equal((await cellOf(seat, kind)).queries, expected, `${seat} x ${kind} query count`);
@@ -532,48 +483,6 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
         `${label} records exactly the actions the grant allows and no management entitlement`,
       );
       assert.deepEqual(keysOf(model.actions), ["comment", "deleteAny", "deleteOwn", "resolve"]);
-      assert.equal(
-        model.management.kind,
-        ownsPage(seat) ? "menu" : "none",
-        `${label} records the management entitlement the seat holds, and no other seat holds one`,
-      );
-      const menu = managementMenu(model.management);
-      if (model.management.kind === "menu") {
-        assert.deepEqual(
-          model.management.actions,
-          { share: true, delete: true, rename: true },
-          `${label} an owner shares, renames and deletes`,
-        );
-        assert.deepEqual(
-          model.management.config,
-          { id: ARTIFACT_ID, title: TITLE, kind },
-          `${label} the island config names the artifact it manages`,
-        );
-        assert.equal(
-          model.management.assets.script,
-          viewerActionsAssets().script,
-          `${label} the management bundle is looked up per entry`,
-        );
-        assert.equal(
-          menu !== undefined,
-          model.management.assets.script !== "",
-          `${label} the model hands the page a menu exactly when its bundle exists`,
-        );
-      } else {
-        assert.equal(menu, undefined, `${label} a seat that owns nothing is handed no menu`);
-      }
-      assert.equal(model.title, model.chrome === "full" ? TITLE : null, `${label} carries a title only where it shows`);
-      assert.equal(
-        model.backHref,
-        model.chrome === "full" ? "/" : undefined,
-        `${label} back cell only on a session page`,
-      );
-      assert.deepEqual(
-        model.meta,
-        model.chrome === "full" ? { title: TITLE, version: REVISION_NUMBER } : undefined,
-        `${label} bar metadata follows the chrome`,
-      );
-
       assert.deepEqual(
         refreshFieldsOf(page),
         {
@@ -632,54 +541,26 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
         assert.notEqual(bar, null, `${label} renders the bar`);
         assert.deepEqual(
           barRegionsOf(bar ?? ""),
-          {
-            identity: true,
-            back: model.chrome === "full",
-            title: model.chrome === "full",
-            version: model.chrome === "full",
-            controls: controlsOf(seat, kind),
-            management: shipsManagement(seat),
-          },
-          `${label} the bar is its regions, and nothing else`,
+          { identity: true, controls: controlsOf(kind) },
+          `${label} the anonymous bar is its brand, its control and nothing else`,
         );
         assert.equal(
           ((bar ?? "").match(/<button/g) ?? []).length,
-          (shipsManagement(seat) ? 1 : 0) + (shipsControls(kind) ? 1 : 0),
+          shipsControls(kind) ? 1 : 0,
           `${label} the bar holds only the controls its builder ships`,
         );
         assert.equal(/vbar-focus/.test(page), false, `${label} no control is addressed by a class`);
       }
-      assert.equal(page.match(/<a /g)?.length ?? 0, model.chrome === "full" ? 1 : 0, `${label} links in the page`);
-      assert.equal(
-        page.includes(TITLE),
-        model.chrome === "full",
-        `${label} the title reaches the page only with the bar`,
-      );
+      assert.equal(page.match(/<a /g)?.length ?? 0, 0, `${label} the retired viewer links nowhere`);
+      assert.equal(page.includes(TITLE), false, `${label} no artifact title reaches a bar-less page`);
 
       const plan = model.comments;
       assert.equal(plan.kind, planKindOf(seat, kind), `${label} comment plan`);
-      assert.equal(
-        page.includes('data-island="actions"'),
-        shipsManagement(seat),
-        `${label} the slot mounts the actions island only for the owner`,
-      );
-      assert.equal(
-        page.includes('id="viewer-management-data"'),
-        shipsManagement(seat) && menu !== undefined,
-        `${label} the menu config ships with the island and with nothing else`,
-      );
-      assert.equal(
-        page.includes('data-island="actions"'),
-        page.includes('id="viewer-management-data"'),
-        `${label} the trigger and the config always ship together`,
-      );
+      assert.equal(page.includes('data-island="actions"'), false, `${label} no seat mounts a management island`);
+      assert.equal(page.includes('id="viewer-management-data"'), false, `${label} no seat ships a menu config`);
       assert.equal(islandOf(page) !== null, plan.kind === "page", `${label} island only where the plan mounts it`);
       assert.equal(page.includes('id="viewer-comments"'), plan.kind === "page", `${label} margin host`);
-      assert.equal(
-        /<script type="module"/.test(page),
-        plan.kind === "page" || (shipsManagement(seat) && menu !== undefined),
-        `${label} bundle`,
-      );
+      assert.equal(/<script type="module"/.test(page), plan.kind === "page", `${label} bundle`);
       if (kind === "html")
         assert.equal(page.includes("comments-available"), plan.kind === "page", `${label} shell class`);
 
@@ -735,117 +616,6 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
   }
 });
 
-test("only the owner's own page carries a management menu, and every other seat carries none", async () => {
-  for (const seat of SEATS) {
-    for (const kind of ARTIFACT_KINDS) {
-      const label = `${seat} x ${kind}`;
-      const href = appSurfaceOf(seat, kind);
-      const { model, page, status, headers } = await cellOf(seat, kind);
-      if (href !== null) {
-        assert.equal(status, 302, `${label} is sent to the app`);
-        assert.equal(headers.get("location"), href);
-        continue;
-      }
-      assert.equal("manage" in model.actions, false, `${label} the comment permissions carry no management decision`);
-      assert.deepEqual(
-        keysOf(model.actions),
-        ["comment", "deleteAny", "deleteOwn", "resolve"],
-        `${label} the whole action vocabulary`,
-      );
-      for (const term of [
-        `/api/artifacts/${ARTIFACT_ID}/shares`,
-        `/api/artifacts/${ARTIFACT_ID}/links`,
-        "data-actions",
-        "data-manage",
-      ])
-        assert.equal(page.includes(term), false, `${label} never ships ${term}`);
-      for (const term of ['data-control="menu"', 'data-island="actions"', "viewer-management-data"])
-        assert.equal(
-          page.includes(term),
-          shipsManagement(seat),
-          `${label} ${shipsManagement(seat) ? "ships" : "never ships"} ${term}`,
-        );
-      if (shipsManagement(seat))
-        assert.match(
-          page,
-          /<span data-island="actions"><button type="button" data-control="menu"[^>]*>Actions<\/button><\/span>/,
-          `${label} the slot holds a real trigger`,
-        );
-      if (model.chrome !== "none" && shipsControls(kind) && !shipsManagement(seat))
-        assert.match(
-          page,
-          /<div class="vbar-cell vbar-actions" data-control="actions"><button type="button" title="Focus mode \(F\)" data-control="focus">Focus<\/button><\/div>/,
-          `${label} the slot holds the focus control and signals no menu at all`,
-        );
-      if (!shipsManagement(seat)) assert.equal(/manage/i.test(page), false, `${label} no management affordance`);
-    }
-  }
-});
-
-test("the owner's page and a granted reader's page differ only in the per-view comment data and the owner cells", async () => {
-  for (const kind of ARTIFACT_KINDS) {
-    const href = appSurfaceOf("owner", kind);
-    if (href !== null) {
-      const owner = await cellOf("owner", kind);
-      const reader = await cellOf("reader", kind);
-      assert.equal(owner.headers.get("location"), href, `${kind} owner goes to the app`);
-      assert.equal(reader.headers.get("location"), href, `${kind} reader goes to the same app URL`);
-      continue;
-    }
-    const owner = (await cellOf("owner", kind)).page;
-    const reader = (await cellOf("reader", kind)).page;
-    assert.notEqual(owner, reader, `${kind} the owner page carries cells the reader page does not`);
-    assert.deepEqual(
-      withoutPerViewCells(owner).split("\n"),
-      withoutPerViewCells(reader).split("\n"),
-      `${kind} the two pages are byte-identical once those cells and the comment data are stripped`,
-    );
-    assert.deepEqual(
-      styleLinksOf(owner)
-        .filter((href) => !styleLinksOf(reader).includes(href))
-        .filter((href) => !managementStyles.includes(href)),
-      [],
-      `${kind} the only stylesheet the owner loads and the reader does not is a management bundle sheet`,
-    );
-  }
-});
-
-test("the management vocabulary grows a rename column that only the owner cell carries", async () => {
-  for (const seat of SEATS) {
-    for (const kind of ARTIFACT_KINDS) {
-      const label = `${seat} x ${kind}`;
-      const href = appSurfaceOf(seat, kind);
-      const { model, page, status, headers } = await cellOf(seat, kind);
-      if (href !== null) {
-        assert.equal(status, 302, `${label} is sent to the app`);
-        assert.equal(headers.get("location"), href);
-        continue;
-      }
-      assert.equal(
-        model.management.kind === "menu",
-        ownsPage(seat),
-        `${label} only the owner's own page carries a management column`,
-      );
-      if (model.management.kind !== "menu") continue;
-      assert.deepEqual(
-        keysOf(model.management.actions),
-        ["delete", "rename", "share"],
-        `${label} the owner's column is share, rename and delete`,
-      );
-      assert.deepEqual(
-        model.management.actions,
-        { share: true, delete: true, rename: true },
-        `${label} the rename cell is the owner's, with no exception per kind`,
-      );
-      assert.match(
-        page,
-        /<span data-island="actions"><button type="button" data-control="menu"/,
-        `${label} the menu that offers the rename is mounted for the owner`,
-      );
-    }
-  }
-});
-
 test("the audience vocabulary is the audience the routes pass through", async () => {
   assert.deepEqual(keysOf((await cellOf("bearer", "html")).model.audience), ["kind", "viewerId"]);
   assert.deepEqual(keysOf((await cellOf("reader", "html")).model.audience), ["access", "kind", "viewerId"]);
@@ -865,8 +635,10 @@ const islandSource = sourceOf("../apps/dashboard/src/viewer-comments.tsx");
 test("one bar for the four formats: the chrome decides whether it is drawn, and the kind decides nothing", () => {
   assert.equal(/kind|embed/.test(barSource), false, "the bar reads no kind and no embed flag");
   assert.match(barSource, /props\.chrome === "none"/, "the model's chrome is the only reason to draw nothing");
-  for (const field of ["chrome", "backHref", "meta", "control", "management"])
+  for (const field of ["chrome", "control"])
     assert.match(barSource, new RegExp(`readonly ${field}`), `the bar reads ${field}`);
+  for (const retired of ["backHref", "meta", "management", "versions"])
+    assert.equal(barSource.includes(retired), false, `the bar reads no ${retired} any more`);
   for (const caller of [artifactSource, sourceOf("../apps/api/src/viewer/views/markdown.ts")])
     assert.match(caller, /artifactBar\(\{/, "every format takes its header from the one bar");
   assert.equal(
@@ -892,13 +664,17 @@ test("controls are addressed by data-control, so no lookup depends on a class", 
     /document\.querySelector\('\[data-control="focus"\]'\)/,
     "the focus script finds its control by attribute",
   );
-  assert.match(
-    islandSource,
-    /querySelector<HTMLElement>\('\[data-control="actions"\]'\)/,
-    "the island mounts into the slot by attribute",
+  assert.equal(
+    /querySelector<HTMLElement>\('\[data-control="actions"\]'\)/.test(islandSource),
+    false,
+    "nothing mounts into the bar's action slot",
   );
-  assert.match(islandSource, /dataset\.control = "comment"/, "the comment control announces itself by attribute");
-  assert.equal(/className = "vbar-/.test(islandSource), false, "the comment control borrows no control class");
+  assert.equal(
+    /dataset\.control|\[data-control="actions"\]/.test(islandSource),
+    false,
+    "the shared page mounts no control into the bar, because it offers no write action",
+  );
+  assert.equal(/className = "vbar-/.test(islandSource), false, "the comment controls borrow no control class");
   assert.match(
     artifactSource,
     /<button type="button" title="Focus mode \(F\)" data-control="focus">/,
@@ -921,7 +697,6 @@ test("one authorized preparation: both routes call prepareViewer and decide none
       /htmlBridgeScript\(/,
       /refreshPlan\(/,
       /viewerCommentsAssets\(/,
-      /viewerActionsAssets\(/,
       /bridgeComments\(/,
       /marginalComments\(/,
     ])
@@ -938,20 +713,8 @@ test("one authorized preparation: both routes call prepareViewer and decide none
     /bridgeNonce\(/,
     /refreshPlan\(/,
     /viewerCommentsAssets\(/,
-    /viewerActionsAssets\(/,
   ])
     assert.match(prepareSource, owned, `prepare owns ${String(owned)}`);
-  assert.match(
-    prepareSource,
-    /const management = managementOf\(input, request, access\);/,
-    "the management entitlement comes from the same access read the comments plan used",
-  );
-  assert.match(prepareSource, /const managementOf = \(/, "one place decides the management entitlement");
-  assert.equal(
-    [...prepareSource.matchAll(/managementOf\(/g)].length,
-    1,
-    "and it is called once, from the same access the comments plan read",
-  );
   assert.equal(
     [...prepareSource.matchAll(/refreshPlan\(/g)].length,
     2,
@@ -970,7 +733,7 @@ test("ownership is projected, not inferred from the reader", () => {
   assert.match(librarySource, /kind: "bearer", viewerId/, "the bearer audience is built from the reader");
   assert.match(librarySource, /kind: "session", viewerId/, "the session audience is built from the reader");
   assert.match(sharingSource, /kind: "public", token, showComments/, "the public audience is built from the link");
-  assert.match(modelSource, /export type ViewerChrome = "full" \| "anonymous" \| "none"/, "the chrome vocabulary");
+  assert.match(modelSource, /export type ViewerChrome = "anonymous" \| "none"/, "the chrome vocabulary");
   assert.match(
     modelSource,
     /export type RefreshPlan = \{ kind: "reload"; metaUrl: string \} \| \{ kind: "none" \}/,

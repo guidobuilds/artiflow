@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
 
 import * as artifact from "../apps/api/src/viewer/artifact.ts";
+import * as assets from "../apps/api/src/viewer/assets.ts";
 import * as bar from "../apps/api/src/viewer/chrome/bar.ts";
 import * as panel from "../apps/api/src/viewer/chrome/panel.ts";
 import * as theme from "../apps/api/src/viewer/chrome/theme.ts";
@@ -120,7 +121,6 @@ test("the artifact composition reads no audience, action, identity or kind", asy
       ...base,
       id: "somebody-elses-artifact",
       kind: "deck",
-      title: null,
       audience: { kind: "bearer", viewerId: "user-other" },
       actions: { comment: true, resolve: true, deleteOwn: false, deleteAny: true },
     },
@@ -135,24 +135,13 @@ test("the artifact composition reads no audience, action, identity or kind", asy
 
 test("the bar builds the header and mounts no dialog", () => {
   const header = bar.artifactBar({
-    chrome: "full",
-    backHref: "/",
-    meta: { title: "A canvas", version: 3 },
+    chrome: "anonymous",
     control: `<button type="button" title="Focus mode (F)" data-control="focus">Focus</button>`,
   });
   assert.equal(header.startsWith('<header class="vbar">'), true, "the bar is the header region");
   assert.equal(/dialog/i.test(header), false, "no dialog is mounted in the bar");
   assert.equal(header.includes('role="'), false, "the bar declares no interactive role of its own");
-  assert.equal(
-    bar.artifactBar({ chrome: "none", backHref: "/", meta: { title: "A canvas", version: 3 }, control: "x" }),
-    "",
-    "a chrome of none draws no bar at all",
-  );
-  assert.equal(
-    bar.artifactBar({ chrome: "anonymous" }).includes("vbar-back"),
-    false,
-    "a bar with no identity to name ships no cell for it",
-  );
+  assert.equal(bar.artifactBar({ chrome: "none", control: "x" }), "", "a chrome of none draws no bar at all");
   const source = sourceOf("../apps/api/src/viewer/chrome/bar.ts");
   assert.equal(/dialog/i.test(source), false, "the bar mounts no dialog");
   assert.equal(source.includes("kinds.ts"), false, "the bar does not import the kind vocabulary");
@@ -256,4 +245,17 @@ test("the html view hands the artifact document the escaped bytes and nothing el
   assert.deepEqual(rendered.headers, { ...artifact.VIEWER_HEADERS }, "and the viewer policy it carries");
   assert.equal(markdownView.markdownView(await publicModel(), "<h1>x</h1>").html.includes("<iframe"), false);
   assert.equal(panel.commentsHost(false), "");
+});
+
+test("the server never asks for the bundle it no longer mounts", () => {
+  const root = new URL("../apps/api/src/", import.meta.url);
+  const sources = (readdirSync(root, { recursive: true }) as string[]).filter((name) => name.endsWith(".ts"));
+  assert.ok(sources.length > 50, "the whole server tree is scanned");
+  const offenders = sources.filter((name) => readFileSync(new URL(name, root), "utf8").includes("viewer-actions"));
+  assert.deepEqual(offenders, [], "no server template asks for the retired actions bundle");
+  assert.equal(
+    Object.keys(assets).some((name) => name.startsWith("viewerActions")),
+    false,
+    "and the asset table resolves only the comments bundle",
+  );
 });

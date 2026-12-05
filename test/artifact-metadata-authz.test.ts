@@ -8,7 +8,7 @@ import { artifacts, artifactRevisions } from "../apps/api/src/adapters/postgres/
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
-import { artifactBar } from "../apps/api/src/viewer/chrome/bar.ts";
+import { compareView } from "../apps/api/src/viewer/views/compare.ts";
 import { escapeJsonText } from "../apps/api/src/viewer/chrome/theme.ts";
 
 const OWNER = "user-owner";
@@ -410,9 +410,15 @@ test("P10 without a configured origin the mutation is not mounted at all", async
 
 test("P11 a hostile stored title leaves the bar and the island payload escaped", () => {
   const hostile = "</script><script>alert(1)</script>";
-  const bar = artifactBar({ chrome: "full", meta: { title: hostile, version: 3 } });
-  assert.equal(bar.includes("<script>alert(1)</script>"), false, "the bar never emits the raw tag");
-  assert.match(bar, /&lt;\/script&gt;/);
+  const compare = compareView({
+    artifactId: ID,
+    title: hostile,
+    kind: "canvas",
+    frameName: null,
+    sides: [{ label: "B", revisionId: ID, number: 3, publishedAt: "2024-05-06T00:00:00.000Z", srcdoc: "" }],
+  });
+  assert.equal(compare.html.includes("<script>alert(1)</script>"), false, "the bar never emits the raw title");
+  assert.match(compare.html, /&lt;\/script&gt;/);
   const embedded = escapeJsonText(JSON.stringify({ id: ID, title: hostile, kind: "html" }));
   assert.equal(embedded.includes("</script"), false, "the island's JSON data block cannot be closed by a title");
 });

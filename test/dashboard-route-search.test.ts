@@ -6,6 +6,7 @@ import { queryKeys, type UserDirectoryFilter } from "../apps/dashboard/src/query
 import {
   FIRST_ADMIN_USERS_FILTER,
   adminUsersSearch,
+  editorSearch,
   editorTabSearch,
   librarySearch,
   parseAdminUsersSearch,
@@ -163,6 +164,33 @@ test("the editor tab is validated route search and the main tab stays off the UR
 
   const page = read(`${SRC}/EditorPage.tsx`);
   assert.doesNotMatch(page, /tabFromSearch|window\.location\.search/, "the editor no longer reads the ambient URL");
-  assert.match(page, /const \{ tab \} = useSearch\(\{ from: "\/edit\/\$artifactId" \}\);/);
+  assert.match(page, /const \{ tab, revision \} = useSearch\(\{ from: "\/edit\/\$artifactId" \}\);/);
   assert.match(page, /const tabId = tab \?\? DEFAULT_TAB_ID;/);
+});
+
+test("the editor revision is route search, so a pinned version survives a reload", () => {
+  const id = "0f6a3c1e-2f6a-4a3f-9f3e-8f1c2b4d5e6a";
+  assert.deepEqual(parseEditorSearch({ revision: id }), { revision: id });
+  assert.deepEqual(parseEditorSearch({ tab: "notes", revision: id }), { tab: "notes", revision: id });
+  assert.deepEqual(parseEditorSearch({ revision: ` ${id} ` }), { revision: id }, "the id is trimmed");
+  for (const bogus of ["   ", 3, null, true, ["x"], {}, "\u0000"]) {
+    assert.deepEqual(parseEditorSearch({ revision: bogus }), {}, JSON.stringify(bogus));
+  }
+  assert.deepEqual(editorSearch({ tab: "main", revision: id }), { revision: id }, "the main tab stays off the URL");
+  assert.deepEqual(editorSearch({ tab: "notes", revision: null }), { tab: "notes" }, "a cleared pin leaves the tab");
+  assert.deepEqual(editorSearch({}), {});
+  assert.deepEqual(parseEditorSearch(editorSearch({ tab: "notes", revision: id })), { tab: "notes", revision: id });
+
+  const page = read(`${SRC}/EditorPage.tsx`);
+  assert.match(page, /const pinnedRevision = revision \?\? null;/, "the pinned revision is read from route search");
+  assert.match(
+    page,
+    /const mode = editorRevisionMode\(\{ kind: document\?\.kind \?\? "", canEdit, pinnedRevision \}\);/,
+  );
+  assert.match(page, /const editable = !mode\.readOnly;/, "a pinned revision is never editable");
+  assert.match(
+    page,
+    /search: editorSearch\(\{ tab: tabId, revision: next \}\),\n\s+replace: true,/,
+    "opening and closing a revision rewrites the URL instead of the history",
+  );
 });

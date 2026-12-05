@@ -12,6 +12,7 @@ export const documentResponseSchema = z.object({
   text: z.string(),
   seq: z.number().int().nonnegative().optional(),
   publishedSeq: z.number().int().nonnegative().optional(),
+  readOnly: z.boolean().optional(),
 });
 export type DocumentResponse = z.infer<typeof documentResponseSchema>;
 

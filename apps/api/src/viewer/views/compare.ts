@@ -1,30 +1,29 @@
-import {
-  bannerMarkup,
-  NOTICE_CSS,
-  SANDBOX,
-  wrapperHeaders,
-  type ArtifactPage,
-  type WrapperFrames,
-} from "../artifact.ts";
-import { artifactBar } from "../chrome/bar.ts";
-import { escapeAttribute, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
-import type { ViewerModel } from "../model.ts";
+import { editsSceneInApp, presentsSlides } from "@artiflow/domain/kinds";
+
+import { NOTICE_CSS, SANDBOX, wrapperHeaders, type ArtifactPage, type WrapperFrames } from "../artifact.ts";
+import { escapeAttribute, LOGO_MARK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
 
 export type CompareSide = {
   readonly label: "A" | "B";
+  readonly revisionId: string;
   readonly number: number;
   readonly publishedAt: string;
   readonly srcdoc: string;
   readonly frames?: WrapperFrames | undefined;
 };
 
-export type CompareInput = {
+export type CompareViewInput = {
+  readonly artifactId: string;
+  readonly title: string | null;
+  readonly kind: string;
   readonly frameName: string | null;
   readonly sides: readonly CompareSide[];
   readonly images?: string | undefined;
 };
 
-const COMPARE_CSS = `.cmp{display:grid;flex:1;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1px;min-height:0;background:var(--line)}
+const COMPARE_CSS = `.cmp-back{flex:none;margin-left:auto;padding:0 16px;border-right:0;color:var(--fg);text-decoration:none;font:500 12.5px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
+.cmp-back:hover{background:var(--hover)}
+.cmp{display:grid;flex:1;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1px;min-height:0;background:var(--line)}
 @media(max-width:820px){.cmp{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}}
 .cmp-pane{display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0;min-height:0;background:var(--bg)}
 .cmp-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);color:var(--fg-muted);font:12px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -48,8 +47,22 @@ export const comparisonUnavailablePage = (): string =>
     '<div class="cmp-empty" role="status">Comparison is available for a Design with at least two publications.</div>',
   );
 
-export const compareView = (model: ViewerModel, input: CompareInput): ArtifactPage => {
-  const bar = artifactBar({ chrome: model.chrome, backHref: model.backHref, meta: model.meta });
+const appHrefOf = (kind: string, artifactId: string, revisionId: string): string | null => {
+  const surface = editsSceneInApp(kind) ? "canvas" : presentsSlides(kind) ? "deck" : null;
+  if (surface === null) return null;
+  return `/${surface}/${encodeURIComponent(artifactId)}?revision=${encodeURIComponent(revisionId)}`;
+};
+
+const barOf = (input: CompareViewInput): string => {
+  const back = appHrefOf(input.kind, input.artifactId, input.sides[input.sides.length - 1]?.revisionId ?? "");
+  const labels = input.sides.map((side) => `<span class="vbar-version">${side.label} v${side.number}</span>`).join("");
+  return `<header class="vbar">
+<div class="vbar-cell vbar-brand">${LOGO_MARK}<span>artiflow</span></div>
+<div class="vbar-cell vbar-title"><b>${escapeAttribute(input.title?.trim() || "Untitled artifact")}</b>${labels}</div>
+${back === null ? "" : `<a class="vbar-cell cmp-back" href="${escapeAttribute(back)}">Back to the app</a>`}</header>`;
+};
+
+export const compareView = (input: CompareViewInput): ArtifactPage => {
   const panes = input.sides
     .map(
       (
@@ -61,8 +74,7 @@ export const compareView = (model: ViewerModel, input: CompareInput): ArtifactPa
     )
     .join("\n");
   const title = input.frameName === null ? "Compare versions" : `Compare versions · ${input.frameName}`;
-  const html = pageOf(title, `${bar}\n${bannerMarkup(model.banner)}<div class="cmp">${panes}</div>`);
+  const html = pageOf(title, `${barOf(input)}\n<div class="cmp">${panes}</div>`);
   const frames: WrapperFrames = input.sides.some((side) => side.frames === "artboards") ? "artboards" : "shell";
-  const headers = wrapperHeaders(input.images, frames);
-  return { html, headers };
+  return { html, headers: wrapperHeaders(input.images, frames) };
 };

@@ -299,28 +299,6 @@ const ownerPageFor = async (kind: string): Promise<{ status: number; page: strin
   return { status: response.status, page: await response.text(), robots: response.headers.get("x-robots-tag") };
 };
 
-test("the owner page keeps its island and its revision id, and its poller has no comments flag", async () => {
-  for (const kind of ["html", "markdown", "canvas"]) {
-    const { status, page, robots } = await ownerPageFor(kind);
-    assert.equal(status, 200, `${kind} owner page`);
-    const what = ships(page);
-    const island = /<script type="application\/json" id="viewer-comments-data">([\s\S]*?)<\/script>/.exec(page)?.[1];
-    const config = island === undefined ? null : (JSON.parse(island) as Record<string, unknown>);
-    if (kind !== "canvas") {
-      assert.equal(config?.revisionId, REVISION, `${kind} owner island names the served revision`);
-      assert.equal(config?.canComment, true, `${kind} owner island knows it may write`);
-      assert.equal(what.host, true, `${kind} owner page mounts its margin`);
-    }
-    assert.deepEqual(
-      islandScripts(page).filter((src) => !/viewer-comments|viewer-actions/.test(src)),
-      [],
-      `${kind} owner page mounts no other module script`,
-    );
-    assert.equal(/,comments:(true|false)/.test(page), false, `${kind} owner poller carries no comments flag`);
-    assert.equal(robots, null, `${kind} owner page is not forced noindex`);
-  }
-});
-
 test("the owner meta route is unchanged and carries no comments flag", async () => {
   const bytes = KIND_SOURCE;
   const artifact = {

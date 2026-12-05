@@ -13,12 +13,8 @@ import type { TextRangeAnchor } from "@artiflow/domain/comment-anchors";
 import { Autosave } from "../apps/dashboard/src/editor-autosave.ts";
 import { canvasTreeSource } from "./helpers/canvas-source.ts";
 import { toolbarGroups, blockTypes } from "../apps/dashboard/src/editor-markdown.ts";
-import {
-  CONFLICT_MESSAGE,
-  DRAFT_FLAG_SELECTOR,
-  publishDraftFlag,
-  republishedSince,
-} from "../apps/dashboard/src/viewer-thread-sync.ts";
+import { CONFLICT_MESSAGE } from "../apps/dashboard/src/components/comments/comment-errors.ts";
+import { DRAFT_FLAG_SELECTOR, publishDraftFlag, republishedSince } from "../apps/dashboard/src/viewer-thread-sync.ts";
 
 test("every editor chrome, selection and comment action uses the shared noninteractive tooltip", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -215,7 +211,7 @@ test("anchor positions recompute on resize, scroll, content and font load", () =
   assert.match(page, /\[measureAnchors, comments\.list, state\.text, commentsVisible, showResolved\]/);
 });
 
-test("the viewer island advertises a typed draft on the shell the poller reads", () => {
+test("a typed draft is advertised on the shell the poller reads and the framed viewer watches it", () => {
   assert.equal(
     DRAFT_FLAG_SELECTOR,
     "[data-comment-draft='typed'], [data-comment-input='typed']",
@@ -233,32 +229,10 @@ test("the viewer island advertises a typed draft on the shell the poller reads",
     "ending the draft removes the flag instead of leaving a stale one",
   );
 
-  const viewer = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
   const frame = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
-  assert.equal(
-    [...viewer.matchAll(/watchDrafts\(host, shell, /g)].length,
-    1,
-    "the document mount advertises the state",
-  );
   assert.match(frame, /attributeFilter: \["data-comment-draft", "data-comment-input"\]/);
-  assert.match(viewer, /publishDraftFlag\(host, shell\)/, "the flag is published on the shell, not on a draft node");
-  const block = viewer.slice(viewer.indexOf("const watchDrafts"), viewer.indexOf("const fetchThreads"));
-  assert.match(block, /new MutationObserver\(publish\)/, "a draft opened inside the React tree is observed");
-  assert.match(block, /childList: true/, "opening a draft is a childList mutation");
-  assert.match(block, /subtree: true/, "the draft panel is nested under the host");
-  assert.match(block, /observe\(host, \{/, "the observed node is the comments host");
-  assert.match(block, /attributeFilter: \["data-comment-draft", "data-comment-input"\]/);
-  assert.ok(block.includes("publish();"), "the state is published on mount, not only on mutation");
-  assert.ok(
-    block.indexOf("publish();") < block.indexOf("new MutationObserver"),
-    "and that first publish happens before anything is observed",
-  );
-  assert.match(
-    block,
-    /new MutationObserver\(onShell\)\.observe\(shell, \{/,
-    "the shell is observed too, or the island never learns the poller marked the draft",
-  );
-  assert.match(block, /attributeFilter: \["data-revision-stale"\]/);
+  assert.match(frame, /draftFlagOf\(root\) !== null/, "the framed viewer reads the flag before it words a republish");
+  assert.match(frame, /attributeFilter: \["data-revision-stale"\]/);
 });
 
 test("the draft panel says the artifact was republished while the draft was open", () => {
@@ -270,7 +244,6 @@ test("the draft panel says the artifact was republished while the draft was open
     new URL("../apps/dashboard/src/components/comments/comment-composer.tsx", import.meta.url),
     "utf8",
   );
-  const viewer = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
   const frame = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
   assert.equal(republishedSince({ dataset: {} }), false, "a page that was never republished says nothing");
   assert.equal(republishedSince({ dataset: { revisionStale: "4" } }), true, "the poller's mark is what is read");
@@ -278,14 +251,11 @@ test("the draft panel says the artifact was republished while the draft was open
   assert.match(composer, /republished while your draft was open/, "and says what happened");
   assert.match(composer, /role="status"/, "the line is announced, not just painted");
   assert.equal([...margin.matchAll(/republished=\{republished\}/g)].length, 2, "both draft panels receive it");
-  assert.match(viewer, /republishedSince\(shell\)/, "the island reads the mark the poller writes");
   assert.match(
     frame,
     /draftFlagOf\(root\) !== null/,
     "the framed viewer refuses the line unless a typed draft is open",
   );
-  assert.match(viewer, /draftFlagOf\(host\) === null \? false : republishedSince\(shell\)/);
-  assert.match(viewer, /republished=\{state\.republished\}/);
   assert.match(frame, /republished=\{republished \|\| shellRepublished\}/);
 });
 
@@ -436,24 +406,21 @@ test("comment requests use only comments endpoints and JSON; forbidden remains a
   }
 });
 
-test("the island names the revision its page was served and words a conflict the reader can act on", () => {
+test("the framed viewer names the revision its page was served and words a conflict the reader can act on", () => {
   const viewer = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
   const frame = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
   const submit = frame.slice(frame.indexOf("onSubmitDraft"), frame.indexOf("onCancelDraft"));
   assert.match(submit, /expectedRevisionId: revisionId/, "a root comment names the served revision");
   assert.doesNotMatch(submit, /parentId/, "a reply carries the anchor's thread and no revision");
   assert.match(viewer, /revisionId\?: string/, "the island reads it from the page config");
-
-  const save = viewer.slice(viewer.indexOf("const postJson"), viewer.indexOf("const deleteRequest"));
+  assert.match(frame, /const writer = useMemo<HtmlFrameWriter \| null>/, "the writer is narrowed once");
   assert.match(
-    save,
-    /if \(response\.status === 409\) throw new Error\(CONFLICT_MESSAGE\);/,
-    "the server's conflict answer is not reported as a number",
+    frame,
+    /writer\.create\(\{ anchor, body, expectedRevisionId: revisionId \}\)/,
+    "only the signed-in framed viewer writes",
   );
-  assert.ok(
-    save.indexOf("CONFLICT_MESSAGE") < save.indexOf("Could not save the comment"),
-    "the conflict is explained before the generic status message",
-  );
+  assert.doesNotMatch(frame, /\w+!\s*[,)(]/, "no non-null assertion marks a write the page may not have");
+  assert.doesNotMatch(viewer, /postJson|deleteRequest|fetch\(/, "the shared page has no write path left");
   assert.doesNotMatch(CONFLICT_MESSAGE, /\d{3}/, "no raw status reaches the reader");
   assert.match(CONFLICT_MESSAGE, /reload/i, "the reader is told what to do");
 });
@@ -484,10 +451,8 @@ test("the editor submits the revision it was saved against and explains a confli
     /setError\(commentErrorMessage\(result\.code\)\)/,
     "the editor words every failure through the one shared mapper",
   );
-  const sync = readFileSync(new URL("../apps/dashboard/src/viewer-thread-sync.ts", import.meta.url), "utf8");
-  assert.match(sync, /export \{ CONFLICT_MESSAGE \} from "\.\/components\/comments\/comment-errors\.ts"/);
   assert.equal(
-    (editor + errors + sync).match(/This artifact changed since this page loaded/g)?.length,
+    (editor + errors).match(/This artifact changed since this page loaded/g)?.length,
     1,
     "the conflict sentence is written once, not copied per surface",
   );
@@ -504,8 +469,8 @@ test("reading comments and the comment permission no longer wait for the panel t
   );
   assert.match(
     page,
-    /useArtifactComments\(\{[\s\S]*?commentLocked: editRefused/,
-    "a caller who may only read keeps commenting, and only a refused edit locks the panel",
+    /useArtifactComments\(\{[\s\S]*?commentLocked: editRefused \|\| pinnedRevision !== null/,
+    "a caller who may only read keeps commenting; a refused edit or a pinned version locks the list",
   );
   assert.match(
     page,
@@ -515,7 +480,7 @@ test("reading comments and the comment permission no longer wait for the panel t
   assert.doesNotMatch(page, /setComments\b|onData=/, "the editor no longer mirrors the list in its own state");
   assert.match(
     page,
-    /useArtifactComments\(\{[\s\S]*?tabId,[\s\S]*?commentLocked: editRefused/,
+    /useArtifactComments\(\{[\s\S]*?tabId,[\s\S]*?commentLocked: editRefused \|\| pinnedRevision !== null/,
     "the column reads the comments of the tab the editor is showing",
   );
   assert.match(page, /<MarkdownComments[\s\S]*?tabId=\{tabId\}/, "and writes every new root on that same tab");

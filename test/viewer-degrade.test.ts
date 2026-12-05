@@ -92,17 +92,19 @@ test("a failed mutation keeps a message the reader can act on", async () => {
   });
 });
 
-test("the viewers refuse to report success on a rejected response and keep the draft for a retry", () => {
-  const source = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
+test("the framed viewer refuses to report success on a rejected response and keeps the draft for a retry", () => {
   const frame = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
-  assert.match(source, /if \(!response\.ok\) throw new Error\(`Could not save the comment/);
-  assert.match(source, /if \(!response\.ok\) throw new Error\(`Could not delete the comment/);
+  const island = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
   assert.match(frame, /setBusy\(false\);/);
   assert.match(frame, /setRetry\(\(\) => \(\) => mutate\(run, after\)\);/);
-  assert.match(source, /state\.retry = \(\) => mutate\(run\);/);
   assert.equal(
     /onSubmitDraft=\{\(body\) => \{[^}]*setDraft\(null\)/.test(frame),
     false,
     "submitting never clears the draft itself, so a retry keeps the text",
+  );
+  assert.doesNotMatch(
+    island,
+    /Could not save the comment|Could not delete the comment/,
+    "the shared page writes nothing",
   );
 });

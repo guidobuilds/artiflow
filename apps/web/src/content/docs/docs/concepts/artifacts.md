@@ -59,32 +59,37 @@ A grant is `reader`, `commenter` or `editor`. The dashboard invitation creates a
 
 ## URLs
 
-| URL                                                   | Serves                                                               |
-| ----------------------------------------------------- | -------------------------------------------------------------------- |
-| `https://artifacts.example.com/`                      | Library: artifacts you own plus those shared with you                |
-| `https://artifacts.example.com/artifact/<artifactId>` | Viewer: serves a page, and redirects the kinds the app already opens |
-| `https://artifacts.example.com/share/<token>`         | Public link, no session required                                     |
-| `https://artifacts.example.com/edit/<artifactId>`     | Markdown editor for the owner or an editor grant                     |
-| `https://artifacts.example.com/canvas/<artifactId>`   | Canvas space for the owner or an editor grant                        |
-| `https://artifacts.example.com/deck/<artifactId>`     | Read-only deck presentation, including for the owner                 |
-| `https://artifacts.example.com/view/<artifactId>`     | HTML page with its comments, versions and actions, inside the app    |
+| URL                                                   | Serves                                                                     |
+| ----------------------------------------------------- | -------------------------------------------------------------------------- |
+| `https://artifacts.example.com/`                      | Library: artifacts you own plus those shared with you                      |
+| `https://artifacts.example.com/artifact/<artifactId>` | Sends a signed-in request to the app; `?embed=1` serves the document alone |
+| `https://artifacts.example.com/share/<token>`         | Public link, no session required                                           |
+| `https://artifacts.example.com/edit/<artifactId>`     | Markdown editor for the owner or an editor grant                           |
+| `https://artifacts.example.com/canvas/<artifactId>`   | Canvas space for the owner or an editor grant                              |
+| `https://artifacts.example.com/deck/<artifactId>`     | Read-only deck presentation, including for the owner                       |
+| `https://artifacts.example.com/view/<artifactId>`     | HTML page with its comments, versions and actions, inside the app          |
 
-`/artifact/<id>` serves a page. With a dashboard session, an HTML page, a design, a markdown page or a
-deck sent there answers `302` to `/view/<id>`, `/canvas/<id>`, `/edit/<id>` or `/deck/<id>` instead of
-rendering, because every kind is read on its own surface in the app. A deck never opens an editor. The
-redirect keeps what the link names to show (`revision=<id>`, `view=`, and for a scene `frame=`, `page=` and
-`width=`). `embed=1` keeps the viewer page, and so does a markdown link that names one of those
-parameters.
+`/artifact/<id>` has no signed-in viewer page. With a dashboard session, an HTML page, a design, a markdown
+page or a deck sent there answers `302` to `/view/<id>`, `/canvas/<id>`, `/edit/<id>` or `/deck/<id>`, because
+every kind is read on its own surface in the app. A deck never opens an editor. The redirect keeps what the
+link names to show (`revision=<id>`, `view=`, and for a scene `frame=`, `page=` and `width=`); a markdown
+redirect keeps `revision` and drops the rest, since the editor has no pages or frames.
 
-`/artifact/<id>` accepts an `embed=1` query that serves the document alone: no bar, no comments host,
-config or bundle, no bridge or pins, and no owner management. A public link ignores the query and always
-serves the artifact's current revision, not the revision that existed when the link was created.
+`?embed=1` is the only request served a page: the document alone, no bar, no comments host, config or
+bundle, no bridge or pins, and no management menu. Anything else, `embed=0` included, redirects. A bearer
+token has no session to hand off to, so it always gets that same document page. A public link ignores both
+queries and always serves the artifact's current revision, not the revision that existed when the link was
+created.
+
+Comparing two revisions is `/artifact/<id>/compare?from=<revisionId>&to=<revisionId>`: a bar with the title,
+an `A` and a `B` label and a **Back to the app** link, and the two panes below it. It is served only for a
+design or a deck with at least two publications.
 
 ## Titles
 
-`title` is optional and holds 1–200 characters. The viewer bar falls back to "Untitled artifact" when
-it is missing, so send a title with every write: the library list and the viewer bar are labelled with
-it.
+`title` is optional and holds 1–200 characters. A viewer bar falls back to "Untitled artifact" when it is
+missing, so send a title with every write: the library list, the public link and the comparison page are
+labelled with it.
 
 ## Next
 

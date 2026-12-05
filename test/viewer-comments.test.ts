@@ -13,12 +13,7 @@ import {
 } from "../apps/api/src/viewer/assets.ts";
 import { viewerCommentsConfig } from "../apps/api/src/viewer/comments-data.ts";
 import { wrapperPage } from "../apps/api/src/viewer/html.ts";
-import {
-  createSequenceGuard,
-  parseThreadsResponse,
-  reconcileActive,
-  viewportAnchor,
-} from "../apps/dashboard/src/viewer-thread-sync.ts";
+import { viewportAnchor } from "../apps/dashboard/src/viewer-thread-sync.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -40,12 +35,16 @@ const exportedPolicy = (
   throw new Error(`${name} has no body`);
 };
 
-test("the viewer sends the JSON content type its own delete route demands", () => {
-  const island = read("../apps/dashboard/src/viewer-comments.tsx");
-  const request = /const deleteRequest[^]*?\n\};/.exec(island)?.[0] ?? "";
-  assert.match(request, /method: "DELETE"/);
-  assert.match(request, /"content-type": "application\/json"/, "a cookie delete without JSON is refused with 415");
-  assert.match(request, /credentials: "same-origin"/);
+test("a comment delete sends the JSON content type its route demands", () => {
+  const api = read("../apps/dashboard/src/comments-api.ts");
+  assert.match(api, /manageRequest\(`\$\{path\(id\)\}\/\$\{encodeURIComponent\(commentId\)\}`, "DELETE", confirmed\)/);
+  const client = read("../apps/dashboard/src/auth-client.ts");
+  assert.match(
+    client,
+    /headers: \{ "content-type": "application\/json"/,
+    "a cookie mutation without JSON is refused with 415",
+  );
+  assert.match(client, /credentials: "same-origin"/);
 });
 
 const source = "# Pricing\n\nThe second paragraph target text.\n\nAnother target text later.\n";
@@ -180,7 +179,7 @@ test("the dev preamble reaches a page once, and a production page carries none",
       1,
       "the preamble belongs to the asset set",
     );
-    const page = wrapperPage("<p>x</p>", "/", { title: "T", version: 1 }, "full", refresh, {
+    const page = wrapperPage("<p>x</p>", "anonymous", refresh, {
       nonce: "n1",
       bridge: "",
       config: {},
@@ -196,7 +195,7 @@ test("the dev preamble reaches a page once, and a production page carries none",
     resetViewerCommentsAssetCache();
     const prod = viewerCommentsAssets({ ARTIFLOW_DASHBOARD_DIST: dir, NODE_ENV: "production" }, () => undefined);
     assert.equal(prod.dev, false);
-    const production = wrapperPage("<p>x</p>", "/", { title: "T", version: 1 }, "full", refresh, {
+    const production = wrapperPage("<p>x</p>", "anonymous", refresh, {
       nonce: "n1",
       bridge: "",
       config: {},
@@ -401,26 +400,7 @@ test("the share dialog offers the show-comments option and persists it with the 
   assert.match(modal, /import \{ rendersScene \} from "@artiflow\/domain\/kinds";/);
 });
 
-test("parseThreadsResponse accepts a well-formed list and rejects anything else", () => {
-  const ok = parseThreadsResponse({ canComment: true, threads: [{ id: "a" }, { id: "b" }] });
-  assert.deepEqual(ok, { canComment: true, threads: [{ id: "a" }, { id: "b" }] });
-  assert.deepEqual(parseThreadsResponse({ canComment: false, threads: [] }), { canComment: false, threads: [] });
-  for (const bad of [null, "x", 1, {}, { canComment: "yes", threads: [] }, { canComment: true, threads: {} }]) {
-    assert.equal(parseThreadsResponse(bad), null);
-  }
-  assert.equal(parseThreadsResponse({ canComment: true, threads: [null] }), null);
-  assert.equal(parseThreadsResponse({ canComment: true, threads: [{ id: 3 }] }), null);
-});
-
-test("reconcileActive keeps a thread that still exists and clears the rest", () => {
-  const threads = [{ id: "a" }, { id: "b" }];
-  assert.equal(reconcileActive("a", threads), "a");
-  assert.equal(reconcileActive("gone", threads), null);
-  assert.equal(reconcileActive(null, threads), null);
-  assert.equal(reconcileActive("a", []), null);
-});
-
-test("the viewers share one coordinate system, refetch in place and reveal the opened thread", () => {
+test("the shared page anchors marks with the framed viewer's one coordinate system and reveals the opened thread", () => {
   const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
   const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
   const both = viewer + frame;
@@ -430,11 +410,10 @@ test("the viewers share one coordinate system, refetch in place and reveal the o
   assert.match(frame, /frame\.getBoundingClientRect\(\)\.top - \(shelf\?\.getBoundingClientRect\(\)\.top \?\? 0\)/);
   assert.match(frame, /message\.type === "scroll"/);
   assert.match(frame, /message\.viewportY \+ scrollRef\.current/);
-  assert.equal((both.match(/window\.location\.reload\(\)/g) ?? []).length, 1, "reload only backs up onRetry");
-  assert.equal((viewer.match(/void refetch\(\);\s*return;/g) ?? []).length >= 1, true);
+  assert.equal((viewer.match(/window\.location\.reload\(\)/g) ?? []).length, 0, "the shared page never reloads itself");
+  assert.match(frame, /onRetry=\{\(\) => \{/, "a failed reload is retried from the same control");
   assert.match(frame, /void reload\(\)/);
-  assert.match(viewer, /config\.threads = next\.threads;/);
-  assert.match(viewer, /state\.activeId = reconcileActive\(state\.activeId, next\.threads\);/);
+  assert.doesNotMatch(viewer, /refetch|config\.threads = |reconcileActive/, "no list is mutated from the shared page");
   assert.match(frame, /send\(\{ type: "pins", pins: pins\(\) \}\);/);
   assert.match(frame, /setDraft\(null\)/, "the draft is cleared only after a successful create");
   assert.equal(/onSubmitDraft=\{\(body\) => \{[^}]*setDraft\(null\)/.test(frame), false);
@@ -473,16 +452,16 @@ test("hiding the comments panel never leaves the restoring control inside the ho
     }
 });
 
-test("the document viewer keeps its comments host for the rail, the framed viewer keeps a floating surface", () => {
+test("the shared page keeps its comments host for the rail, and the framed viewer keeps a floating surface", () => {
   const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
   const margin = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
   assert.equal(
-    (viewer.match(/const toggleHost = viewerToggleHost\(shell\);/g) ?? []).length,
+    (viewer.match(/viewerToggleHost\(shell\)/g) ?? []).length,
     1,
     "only the framed artifact viewer needs a floating surface",
   );
   assert.equal(
-    (viewer.match(/toggleHost=\{toggleHost\}/g) ?? []).length,
+    (viewer.match(/toggleHost=\{viewerToggleHost\(shell\)\}/g) ?? []).length,
     1,
     "only the framed artifact viewer hands the surface to the margin",
   );
@@ -516,13 +495,4 @@ test("viewportAnchor places a pin relative to the visible frame, negative above 
   assert.equal(viewportAnchor(1500, 1400, 48, 48), 100);
   assert.equal(viewportAnchor(200, 1400, 48, 48), -1200);
   assert.equal(viewportAnchor(1400.4, 1400, 48.2, 48), 1);
-});
-
-test("the sequence guard only accepts the latest token", () => {
-  const guard = createSequenceGuard();
-  const first = guard.next();
-  assert.equal(guard.isCurrent(first), true);
-  const second = guard.next();
-  assert.equal(guard.isCurrent(first), false);
-  assert.equal(guard.isCurrent(second), true);
 });
