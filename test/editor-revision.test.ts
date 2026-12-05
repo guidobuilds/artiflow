@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { afterEach, test } from "node:test";
+
+import {
+  editorRevisionMode,
+  parseRevisionDocument,
+  REVISION_NOT_FOUND_CODE,
+} from "../apps/dashboard/src/revisions/editor-revisions.ts";
+import { getRevisionDocument, revisionDocumentPath } from "../apps/dashboard/src/revisions/revision-document-api.ts";
+
+const SRC = "../apps/dashboard/src";
+const ARTIFACT = "0b6f9d2c-1d3e-4c5a-8b7f-2a1c3d4e5f60";
+const REVISION = "7c1f2b3d-4e5f-4a6b-9c8d-0e1f2a3b4c5d";
+const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
+
+const body = {
+  artifactId: ARTIFACT,
+  title: "Release notes",
+  kind: "markdown",
+  revisionId: REVISION,
+  revisionNumber: 4,
+  text: "# Release notes\n",
+  readOnly: true,
+};
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+const stub = (status: number, payload: unknown, seen: string[] = []): void => {
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    seen.push(`${init?.method ?? "GET"} ${String(input)}`);
+    return new Response(JSON.stringify(payload), { status, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof fetch;
+};
+
+test("a revision document carries the version it shows and promises the editor nothing writable", () => {
+  assert.deepEqual(parseRevisionDocument(body), {
+    artifactId: ARTIFACT,
+    title: "Release notes",
+    kind: "markdown",
+    revisionId: REVISION,
+    revisionNumber: 4,
+    text: "# Release notes\n",
+  });
+  assert.equal(parseRevisionDocument({ ...body, title: "" })?.title, "Untitled document");
+  for (const field of ["artifactId", "revisionId", "revisionNumber", "kind", "text", "readOnly"] as const) {
+    const broken: Record<string, unknown> = { ...body };
+    delete broken[field];
+    assert.equal(parseRevisionDocument(broken), null, `a revision without ${field} is not a revision`);
+  }
+  assert.equal(parseRevisionDocument({ ...body, readOnly: false }), null, "an editable revision is not read-only");
+  assert.equal(parseRevisionDocument({ ...body, kind: "spreadsheet" }), null, "an unknown kind is not a document");
+  assert.equal(parseRevisionDocument({ ...body, revisionNumber: 0 }), null, "revisions are numbered from one");
+  assert.equal(parseRevisionDocument({ ...body, revisionNumber: 2.5 }), null);
+  assert.equal(parseRevisionDocument({ ...body, revisionId: "" }), null);
+  assert.equal(parseRevisionDocument(null), null);
+  assert.equal(parseRevisionDocument([]), null);
+});
+
+test("reading a revision asks the document endpoint for that revision only", async () => {
+  const seen: string[] = [];
+  stub(200, body, seen);
+  const result = await getRevisionDocument(ARTIFACT, REVISION);
+  assert.equal(result.ok, true);
+  assert.deepEqual(seen, [`GET /api/artifacts/${ARTIFACT}/document?revision=${REVISION}`]);
+  assert.equal(revisionDocumentPath("a b", "c/d"), "/api/artifacts/a%20b/document?revision=c%2Fd");
+});
+
+test("a missing revision is a named refusal, not an empty document", async () => {
+  stub(404, { error: REVISION_NOT_FOUND_CODE });
+  const missing = await getRevisionDocument(ARTIFACT, REVISION);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.ok === false && missing.code, "revision_not_found");
+
+  stub(404, { error: "not_found" });
+  const forbidden = await getRevisionDocument(ARTIFACT, REVISION);
+  assert.equal(forbidden.ok, false);
+  assert.equal(
+    forbidden.ok === false && forbidden.code,
+    "not_found",
+    "no access is told apart from a missing revision",
+  );
+
+  stub(200, { ...body, readOnly: false });
+  const unreadable = await getRevisionDocument(ARTIFACT, REVISION);
+  assert.equal(unreadable.ok, false);
+  assert.equal(unreadable.ok === false && unreadable.code, "unreadable_answer");
+});
+
+test("a pinned revision turns every write surface off and keeps reading on", () => {
+  const pinned = editorRevisionMode({ kind: "markdown", canEdit: true, pinnedRevision: REVISION });
+  assert.equal(pinned.pinned, true);
+  assert.equal(pinned.readOnly, true, "an editor opening an old version types nowhere");
+  assert.equal(pinned.autosave, false, "and nothing autosaves over the old text");
+  assert.equal(pinned.collab, false, "and no live session is joined for a version that cannot change");
+  assert.equal(pinned.comments, "read-only");
+
+  const live = editorRevisionMode({ kind: "markdown", canEdit: true, pinnedRevision: null });
+  assert.equal(live.readOnly, false);
+  assert.equal(live.autosave, true);
+  assert.equal(live.collab, true);
+  assert.equal(live.comments, "editable");
+
+  const viewer = editorRevisionMode({ kind: "markdown", canEdit: false, pinnedRevision: null });
+  assert.equal(viewer.readOnly, true, "a viewer never writes even on the current version");
+  assert.equal(viewer.comments, "read-only");
+});
+
+test("only the kinds the server can compare offer a comparison of two revisions", () => {
+  assert.equal(editorRevisionMode({ kind: "markdown", canEdit: true, pinnedRevision: null }).compare, false);
+  assert.equal(editorRevisionMode({ kind: "html", canEdit: true, pinnedRevision: null }).compare, false);
+  assert.equal(editorRevisionMode({ kind: "canvas", canEdit: true, pinnedRevision: null }).compare, true);
+  assert.equal(editorRevisionMode({ kind: "deck", canEdit: true, pinnedRevision: null }).compare, true);
+});
+
+test("the editor mounts the shared revision chrome and never refetches over an old version", () => {
+  const page = read(`${SRC}/EditorPage.tsx`);
+  assert.match(page, /import \{ RevisionChrome \} from "@\/revisions\/RevisionChrome\.tsx";/);
+  assert.match(
+    page,
+    /<RevisionChrome\n\s+artifactId=\{initial\.artifactId\}\n\s+pinnedId=\{pinnedRevision\}\n\s+currentHref=\{currentHref\}\n\s+onOpen=\{onOpenRevision\}\n\s+\/>/,
+  );
+  assert.match(
+    page,
+    /if \(collab !== null \|\| !editor \|\| pinnedRevision !== null\) return;/,
+    "no refresh while pinned",
+  );
+  assert.match(page, /queryKeys\.artifact\.revisionDocument\(artifactId, pinnedRevision\)/);
+  assert.match(page, /getRevisionDocument\(artifactId, pinnedRevision\)/);
+  assert.match(page, /UNKNOWN_REVISION_NOTICE/, "an unknown revision is named instead of shown empty");
+  assert.match(page, /result\.code === REVISION_NOT_FOUND_CODE/);
+});

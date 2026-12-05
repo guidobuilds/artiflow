@@ -9,8 +9,9 @@ export type LibraryKindFilter = "all" | ArtifactKind;
 export type LibrarySearch = { filter: LibraryFilter; kind: LibraryKindFilter };
 export type LibrarySearchParams = Partial<LibrarySearch>;
 export type AdminUsersSearchParams = Partial<AdminUserFilter>;
-export type EditorSearch = { tab?: string };
+export type EditorSearch = { tab?: string; revision?: string };
 export type EditorSearchParams = EditorSearch;
+export type EditorSearchInput = { tab?: string | null; revision?: string | null };
 
 export const LIBRARY_FILTERS = ["all", "mine", "shared"] as const satisfies readonly LibraryFilter[];
 export const LIBRARY_KINDS = ["all", ...ARTIFACT_KINDS] as const satisfies readonly LibraryKindFilter[];
@@ -203,11 +204,26 @@ export function parseAdminUsersSearch(search: Record<string, unknown>): AdminUse
 }
 
 export function parseEditorSearch(search: Record<string, unknown>): EditorSearch {
-  return typeof search.tab === "string" && isTabId(search.tab) ? { tab: search.tab } : {};
+  const parsed: EditorSearch = {};
+  if (typeof search.tab === "string" && isTabId(search.tab)) parsed.tab = search.tab;
+  const revision = revisionOf(search.revision);
+  if (revision !== null) parsed.revision = revision;
+  return parsed;
 }
 
 export function editorTabSearch(tabId: string): EditorSearchParams {
   return isTabId(tabId) && tabId !== DEFAULT_TAB_ID ? { tab: tabId } : {};
+}
+
+export function editorSearch(input: EditorSearchInput = {}): EditorSearchParams {
+  const parsed = parseEditorSearch({
+    ...(input.tab === undefined || input.tab === null ? {} : { tab: input.tab }),
+    ...(input.revision === undefined || input.revision === null ? {} : { revision: input.revision }),
+  });
+  const written: EditorSearchParams = {};
+  if (parsed.tab !== undefined && parsed.tab !== DEFAULT_TAB_ID) written.tab = parsed.tab;
+  if (parsed.revision !== undefined) written.revision = parsed.revision;
+  return written;
 }
 
 export function librarySearch(filter: LibraryFilter, kind: LibraryKindFilter = "all"): LibrarySearchParams {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearch } from "@tanstack/react-router";
+import { useSearch, useNavigate } from "@tanstack/react-router";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { Extension, type Editor } from "@tiptap/core";
@@ -31,6 +31,11 @@ import {
   type Document,
   type Revision,
 } from "./editor-api.ts";
+import { RevisionChrome } from "@/revisions/RevisionChrome.tsx";
+import { editorRevisionMode, REVISION_NOT_FOUND_CODE } from "@/revisions/editor-revisions.ts";
+import { getRevisionDocument } from "@/revisions/revision-document-api.ts";
+import { UNKNOWN_REVISION_NOTICE } from "@/revisions/revision-access.ts";
+import { editorSearch } from "./route-search.ts";
 import {
   createEditorFreshness,
   loadRemoteText,
@@ -161,11 +166,17 @@ const readRemoteText = (artifactId: string, kind: Document["kind"], tabId: strin
   });
 
 export default function EditorPage({ artifactId }: { artifactId: string }) {
-  const { tab } = useSearch({ from: "/edit/$artifactId" });
+  const { tab, revision } = useSearch({ from: "/edit/$artifactId" });
   const tabId = tab ?? DEFAULT_TAB_ID;
+  const pinnedRevision = revision ?? null;
+  const navigate = useNavigate();
   const documentQuery = useQuery({
-    queryKey: queryKeys.artifact.document(artifactId, tabId),
-    queryFn: () => getDocument(artifactId, tabId),
+    queryKey:
+      pinnedRevision === null
+        ? queryKeys.artifact.document(artifactId, tabId)
+        : queryKeys.artifact.revisionDocument(artifactId, pinnedRevision),
+    queryFn: () =>
+      pinnedRevision === null ? getDocument(artifactId, tabId) : getRevisionDocument(artifactId, pinnedRevision),
     placeholderData: keepPreviousData,
   });
   const tabsQuery = useQuery({
@@ -178,22 +189,28 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
   });
   const detail = detailQuery.data?.ok ? detailQuery.data.value : null;
   const canEdit = detail?.canEdit === true;
-  const tabs = tabsQuery.data?.ok ? tabsQuery.data.value.tabs : [];
   const result = documentQuery.data;
   const document = result?.ok ? result.value : null;
+  const mode = editorRevisionMode({ kind: document?.kind ?? "", canEdit, pinnedRevision });
+  const editable = !mode.readOnly;
+  const currentRevisionId = detail?.revision?.id ?? null;
+  const tabs = tabsQuery.data?.ok ? tabsQuery.data.value.tabs : [];
   const switched = documentQuery.isPlaceholderData;
+  const unknownRevision = result !== undefined && !result.ok && result.code === REVISION_NOT_FOUND_CODE;
   const error =
     result && !result.ok
-      ? result.code === "wrong_kind"
-        ? "HTML artifacts use the viewer, not the markdown editor."
-        : result.code === "forbidden"
-          ? "Read-only: this document is not available for editing."
-          : "Could not load this document."
+      ? unknownRevision
+        ? UNKNOWN_REVISION_NOTICE
+        : result.code === "wrong_kind"
+          ? "HTML artifacts use the viewer, not the markdown editor."
+          : result.code === "forbidden"
+            ? "Read-only: this document is not available for editing."
+            : "Could not load this document."
       : "";
   const [collab, setCollab] = useState<{ tabId: string; outcome: CollabOutcome } | null>(null);
   const session = useSession();
-  const readOnlyViewer = detail !== null && !canEdit;
-  const collabTarget = document === null || switched || !canEdit ? null : tabId;
+  const readOnlyViewer = detail !== null && mode.readOnly;
+  const collabTarget = document === null || switched || !mode.collab ? null : tabId;
   useEffect(() => {
     if (collabTarget === null || session.isPending) return;
     let cancelled = false;
@@ -234,6 +251,19 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     !switched &&
     detail !== null &&
     (readOnlyViewer || (collab !== null && collab.tabId === tabId));
+  const openRevision = (next: string | null) => {
+    void navigate({
+      to: "/edit/$artifactId",
+      params: { artifactId },
+      search: editorSearch({ tab: tabId, revision: next }),
+      replace: true,
+      resetScroll: false,
+    });
+  };
+  const currentHref =
+    tabId === DEFAULT_TAB_ID
+      ? `/edit/${encodeURIComponent(artifactId)}`
+      : `/edit/${encodeURIComponent(artifactId)}?tab=${encodeURIComponent(tabId)}`;
   return (
     <TooltipProvider>
       <div className="min-w-0 flex-1">
@@ -243,7 +273,17 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
             <p role={error ? "alert" : "status"} className="mt-6">
               {error || "Loading document…"}
             </p>
-            {error ? <TextLink href={`/artifact/${encodeURIComponent(artifactId)}`}>Open viewer</TextLink> : null}
+            {error && !unknownRevision ? (
+              <TextLink href={`/artifact/${encodeURIComponent(artifactId)}`}>Open viewer</TextLink>
+            ) : null}
+            {pinnedRevision === null ? null : (
+              <RevisionChrome
+                artifactId={artifactId}
+                pinnedId={pinnedRevision}
+                currentHref={currentHref}
+                onOpen={openRevision}
+              />
+            )}
           </section>
         ) : (
           <DocumentShell
@@ -251,8 +291,12 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
             initial={document}
             tabId={tabId}
             tabs={tabs}
-            canEdit={canEdit}
+            canEdit={editable}
             canShare={detail.capabilities?.share === true}
+            currentRevisionId={currentRevisionId}
+            pinnedRevision={pinnedRevision}
+            currentHref={currentHref}
+            onOpenRevision={openRevision}
             collab={collab !== null && collab.outcome.ok ? collab.outcome.session : null}
             fallback={collab !== null && !collab.outcome.ok ? collab.outcome.fallback : null}
             ready={ready}
@@ -273,6 +317,10 @@ function DocumentShell({
   tabs,
   canEdit,
   canShare,
+  currentRevisionId,
+  pinnedRevision,
+  currentHref,
+  onOpenRevision,
   collab,
   fallback,
   ready,
@@ -282,6 +330,10 @@ function DocumentShell({
   tabs: readonly TabSummary[];
   canEdit: boolean;
   canShare: boolean;
+  currentRevisionId: string | null;
+  pinnedRevision: string | null;
+  currentHref: string;
+  onOpenRevision: (revisionId: string | null) => void;
   collab: CollabSession | null;
   fallback: CollabFallback | null;
   ready: boolean;
@@ -365,6 +417,12 @@ function DocumentShell({
           />
         </nav>
       </header>
+      <RevisionChrome
+        artifactId={initial.artifactId}
+        pinnedId={pinnedRevision}
+        currentHref={currentHref}
+        onOpen={onOpenRevision}
+      />
       <DocumentFormattingToolbar editor={live.editor} readOnly={!ready || !canEdit || live.readOnly} />
       <div className={frame}>
         <div className="editor-chrome-page">
@@ -378,10 +436,12 @@ function DocumentShell({
       </div>
       {ready ? (
         <DocumentEditor
-          key={`${initial.artifactId}:${tabId}`}
+          key={`${initial.artifactId}:${tabId}:${pinnedRevision ?? "live"}`}
           initial={initial}
           tabId={tabId}
           canEdit={canEdit}
+          currentRevisionId={currentRevisionId}
+          pinnedRevision={pinnedRevision}
           collab={collab}
           fallback={fallback}
           commentsVisible={commentsVisible}
@@ -415,6 +475,8 @@ function DocumentEditor({
   initial,
   tabId,
   canEdit,
+  currentRevisionId,
+  pinnedRevision,
   collab,
   fallback,
   commentsVisible,
@@ -430,6 +492,8 @@ function DocumentEditor({
   initial: Document;
   tabId: string;
   canEdit: boolean;
+  currentRevisionId: string | null;
+  pinnedRevision: string | null;
   collab: CollabSession | null;
   fallback: CollabFallback | null;
   commentsVisible: boolean;
@@ -658,7 +722,7 @@ function DocumentEditor({
     };
   }, [canEdit, collab, editor, initial, tabId, refreshDocument]);
   useEffect(() => {
-    if (collab !== null || !editor) return;
+    if (collab !== null || !editor || pinnedRevision !== null) return;
     let cancelled = false;
     let handle: EditorFreshness | null = null;
     void createEditorFreshness({
@@ -704,7 +768,7 @@ function DocumentEditor({
       handle?.stop();
       freshness.current = null;
     };
-  }, [collab, editor, initial, tabId, refreshDocument]);
+  }, [collab, editor, initial, tabId, pinnedRevision, refreshDocument]);
   useEffect(() => {
     if (collab === null) return;
     return collab.subscribe((refused) => {
@@ -1053,7 +1117,7 @@ function DocumentEditor({
                 <li key={revision.id} className="border-t border-line pt-3">
                   <p className="font-mono text-xs">
                     Version {revision.revisionNumber}
-                    {revision.id === state.revisionId ? " · current" : ""}
+                    {revision.id === (currentRevisionId ?? state.revisionId) ? " · current" : ""}
                   </p>
                   <time dateTime={revision.createdAt} className="mt-1 block text-xs text-fg-muted">
                     {new Date(revision.createdAt).toLocaleString()}

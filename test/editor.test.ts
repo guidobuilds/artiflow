@@ -121,7 +121,10 @@ test("the formatting toolbar and the tab list outlive a tab switch because the s
     /const blocked = readOnly \|\| !editor \|\| editor\.isDestroyed;/,
     "no editor disables every control",
   );
-  assert.match(shell, /\{ready \? \(\s*<DocumentEditor\s+key=\{`\$\{initial\.artifactId\}:\$\{tabId\}`\}/);
+  assert.match(
+    shell,
+    /\{ready \? \(\s*<DocumentEditor\s+key=\{`\$\{initial\.artifactId\}:\$\{tabId\}:\$\{pinnedRevision \?\? "live"\}`\}/,
+  );
   assert.match(shell, /<p role="status">Loading document…<\/p>/);
   assert.ok(
     shell.indexOf('<p role="status">Loading document…</p>') > shell.indexOf("{ready ? ("),
@@ -817,10 +820,14 @@ test("a caller who may only read keeps the document and the comments, and loses 
   assert.match(page, /const readOnly = !canEdit \|\| editRefused;/, "a caller who may not edit is read-only");
   assert.match(page, /commentLocked: editRefused/, "and reading alone does not lock the comments");
   assert.match(page, /<span className="editor-view-only">View only<\/span>/, "the save state gives way to View only");
-  assert.match(page, /if \(!editor \|\| collab !== null \|\| !canEdit\) return;/, "no autosave runs for a reader");
   assert.match(
     page,
-    /const collabTarget = document === null \|\| switched \|\| !canEdit \? null : tabId;/,
+    /if \(!editor \|\| collab !== null \|\| !canEdit\) return;\n\s*const controller = new Autosave\(/,
+    "no autosave runs for a reader",
+  );
+  assert.match(
+    page,
+    /const collabTarget = document === null \|\| switched \|\| !mode\.collab \? null : tabId;/,
     "and no collaboration session opens",
   );
   assert.match(
