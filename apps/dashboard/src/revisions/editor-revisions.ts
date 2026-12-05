@@ -18,6 +18,7 @@ export type EditorRevisionMode = {
   collab: boolean;
   comments: "editable" | "read-only";
   compare: boolean;
+  restore: boolean;
 };
 
 export const REVISION_NOT_FOUND_CODE = "revision_not_found";
@@ -57,5 +58,6 @@ export function editorRevisionMode(input: {
     collab: writable,
     comments: writable ? "editable" : "read-only",
     compare: compareRevisionsAllowed(input.kind),
+    restore: input.canEdit && pinned,
   };
 }

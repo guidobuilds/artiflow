@@ -291,6 +291,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
             canEdit={editable}
             canShare={detail.capabilities?.share === true}
             currentRevisionId={currentRevisionId}
+            canRestore={mode.restore}
             pinnedRevision={pinnedRevision}
             currentHref={currentHref}
             onOpenRevision={openRevision}
@@ -315,6 +316,7 @@ function DocumentShell({
   canEdit,
   canShare,
   currentRevisionId,
+  canRestore,
   pinnedRevision,
   currentHref,
   onOpenRevision,
@@ -328,6 +330,7 @@ function DocumentShell({
   canEdit: boolean;
   canShare: boolean;
   currentRevisionId: string | null;
+  canRestore: boolean;
   pinnedRevision: string | null;
   currentHref: string;
   onOpenRevision: (revisionId: string | null) => void;
@@ -434,6 +437,7 @@ function DocumentShell({
           tabId={tabId}
           canEdit={canEdit}
           currentRevisionId={currentRevisionId}
+          canRestore={canRestore}
           pinnedRevision={pinnedRevision}
           collab={collab}
           fallback={fallback}
@@ -472,6 +476,7 @@ function DocumentEditor({
   tabId,
   canEdit,
   currentRevisionId,
+  canRestore,
   pinnedRevision,
   collab,
   fallback,
@@ -492,6 +497,7 @@ function DocumentEditor({
   tabId: string;
   canEdit: boolean;
   currentRevisionId: string | null;
+  canRestore: boolean;
   pinnedRevision: string | null;
   collab: CollabSession | null;
   fallback: CollabFallback | null;
@@ -1002,7 +1008,7 @@ function DocumentEditor({
           currentHref={currentHref}
           onBack={() => onOpenRevision(null)}
           restore={
-            restoreRevisionAllowed({ canEdit, viewingId: pinned.id, currentId: currentRevisionId })
+            restoreRevisionAllowed({ canEdit: canRestore, viewingId: pinned.id, currentId: currentRevisionId })
               ? { onRestore: () => void restore(pinned), restoring: restoringPinned }
               : null
           }

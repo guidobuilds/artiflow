@@ -94,6 +94,7 @@ test("a pinned revision turns every write surface off and keeps reading on", () 
   const pinned = editorRevisionMode({ kind: "markdown", canEdit: true, pinnedRevision: REVISION });
   assert.equal(pinned.pinned, true);
   assert.equal(pinned.readOnly, true, "an editor opening an old version types nowhere");
+  assert.equal(pinned.restore, true, "but an editor can still restore the version it is reading");
   assert.equal(pinned.autosave, false, "and nothing autosaves over the old text");
   assert.equal(pinned.collab, false, "and no live session is joined for a version that cannot change");
   assert.equal(pinned.comments, "read-only");
@@ -107,6 +108,13 @@ test("a pinned revision turns every write surface off and keeps reading on", () 
   const viewer = editorRevisionMode({ kind: "markdown", canEdit: false, pinnedRevision: null });
   assert.equal(viewer.readOnly, true, "a viewer never writes even on the current version");
   assert.equal(viewer.comments, "read-only");
+  assert.equal(viewer.restore, false);
+  assert.equal(
+    editorRevisionMode({ kind: "markdown", canEdit: false, pinnedRevision: REVISION }).restore,
+    false,
+    "a reader never restores",
+  );
+  assert.equal(live.restore, false, "nothing to restore on the current version");
 });
 
 test("only the kinds the server can compare offer a comparison of two revisions", () => {
@@ -161,7 +169,7 @@ test("restoring a pinned version keeps the tab it was pinned over and returns to
   const restore = page.slice(page.indexOf("const restore = async"), page.indexOf("const hideSelectionMenu"));
   assert.match(
     page,
-    /restore=\{\n\s+restoreRevisionAllowed\(\{ canEdit, viewingId: pinned\.id, currentId: currentRevisionId \}\)\n\s+\? \{ onRestore: \(\) => void restore\(pinned\), restoring: restoringPinned \}/,
+    /restore=\{\n\s+restoreRevisionAllowed\(\{ canEdit: canRestore, viewingId: pinned\.id, currentId: currentRevisionId \}\)\n\s+\? \{ onRestore: \(\) => void restore\(pinned\), restoring: restoringPinned \}/,
     "the banner restores through the editor's own path",
   );
   assert.match(
