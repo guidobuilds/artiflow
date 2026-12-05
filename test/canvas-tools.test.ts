@@ -48,8 +48,8 @@ test("a zero scale falls back to unit scale instead of dividing by zero", () => 
   approx(sceneToScreen({ x: 15, y: 16 }, surface), { x: 10, y: 10 });
 });
 
-test("the selection tools, artboard and pencil are the visible ones", () => {
-  assert.deepEqual([...VISIBLE_TOOLS], ["select", "hand", "artboard", "pencil"]);
+test("the selection tools, artboard, note and pencil are the visible ones", () => {
+  assert.deepEqual([...VISIBLE_TOOLS], ["select", "hand", "artboard", "note", "pencil"]);
 });
 
 test("tool shortcuts map V, H and A to the visible tools", () => {
@@ -61,8 +61,9 @@ test("tool shortcuts map V, H and A to the visible tools", () => {
   assert.equal(toolShortcut({ key: "A" }), "artboard");
 });
 
-test("tool shortcuts ignore the creation tools while they stay hidden", () => {
-  for (const key of ["n"]) assert.equal(toolShortcut({ key }), null);
+test("the note shortcut follows the visible tool list", () => {
+  assert.equal(toolShortcut({ key: "n" }), VISIBLE_TOOLS.includes("note") ? "note" : null);
+  assert.equal(toolShortcut({ key: "N" }), VISIBLE_TOOLS.includes("note") ? "note" : null);
   assert.equal(toolShortcut({ key: "z" }), null);
   assert.equal(toolShortcut({ key: "?" }), null);
 });

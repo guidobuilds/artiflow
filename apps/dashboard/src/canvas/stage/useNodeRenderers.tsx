@@ -1,9 +1,10 @@
 import type { StageGestures } from "../hooks/useStageGestures.ts";
-import { NO_OFFSET, nodeLabel, nodeStyle } from "./canvas-model.ts";
+import { NO_OFFSET, isNoteNode, nodeLabel, nodeStyle } from "./canvas-model.ts";
 import { Icon } from "@/components/ui/icon.tsx";
 import type { Scene, SceneNode } from "@artiflow/domain/scene";
 import type { Point } from "../hooks/useViewport.ts";
-import { locateNode } from "../scene-api.ts";
+import type { SceneAutosave } from "../scene-autosave.ts";
+import { locateNode, updateTextNode } from "../scene-api.ts";
 import type { CanvasControls } from "../canvas-access.ts";
 
 export function useNodeRenderers({
@@ -14,6 +15,10 @@ export function useNodeRenderers({
   selectedNode,
   gestures,
   controls,
+  update,
+  session,
+  trackTextEdit,
+  endTextEdit,
 }: {
   scene: Scene;
   isSelected: (id: string) => boolean;
@@ -22,6 +27,10 @@ export function useNodeRenderers({
   selectedNode: SceneNode | null;
   gestures: StageGestures;
   controls: CanvasControls;
+  update?: (next: Scene) => void;
+  session?: { readonly current: SceneAutosave | null };
+  trackTextEdit?: () => void;
+  endTextEdit?: () => void;
 }) {
   const {
     startLayerDrag,
@@ -35,6 +44,15 @@ export function useNodeRenderers({
     nodeDragged,
   } = gestures;
   const nodeTypeOf = (id: string): SceneNode["type"] | null => locateNode(scene, id)?.node.type ?? null;
+  const writeNoteText = (id: string, text: string): void => {
+    if (update === undefined) return;
+    trackTextEdit?.();
+    update(updateTextNode(session?.current?.state.scene ?? scene, id, { text }));
+  };
+  const finishNoteText = (): void => {
+    endTextEdit?.();
+    gestures.endNoteEdit();
+  };
   const layerRow = (row: { id: string; label: string }) => {
     const type = nodeTypeOf(row.id);
     return (
@@ -97,6 +115,8 @@ export function useNodeRenderers({
         />
       </>
     ) : null;
+  const noteEditing = (node: SceneNode): boolean =>
+    isNoteNode(node) && !controls.editLocked && gestures.noteEdit === node.id;
   const nodeMarkup = (node: SceneNode, active: boolean, offset: Point = NO_OFFSET) => (
     <div
       key={node.id}
@@ -105,7 +125,7 @@ export function useNodeRenderers({
       data-node-id={node.id}
       aria-label={nodeLabel(node)}
       aria-pressed={isSelected(node.id)}
-      className={`canvas-node canvas-node-${node.type} ${isSelected(node.id) ? "canvas-node-selected" : ""}`}
+      className={`canvas-node canvas-node-${node.type}${isNoteNode(node) ? " canvas-note" : ""} ${isSelected(node.id) ? "canvas-node-selected" : ""}`}
       style={nodeStyle(node, offset)}
       onPointerDown={(event) => startDrag(event, node, "move")}
       onPointerMove={onPointerMove}
@@ -129,8 +149,34 @@ export function useNodeRenderers({
         }
         setSelected([node.id]);
       }}
+      onDoubleClick={
+        isNoteNode(node) && !controls.editLocked
+          ? (event) => {
+              event.stopPropagation();
+              gestures.beginNoteEdit(node.id);
+            }
+          : undefined
+      }
     >
-      {node.type === "text" ? node.text : null}
+      {noteEditing(node) ? (
+        <textarea
+          className="canvas-note-input"
+          aria-label="Note text"
+          value={node.type === "text" ? node.text : ""}
+          autoFocus
+          onFocus={(event) => event.currentTarget.select()}
+          onPointerDown={(event) => event.stopPropagation()}
+          onChange={(event) => writeNoteText(node.id, event.target.value)}
+          onBlur={finishNoteText}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.stopPropagation();
+            finishNoteText();
+          }}
+        />
+      ) : node.type === "text" ? (
+        node.text
+      ) : null}
       {node.type === "image" ? <span className="canvas-image-label">Image · {node.assetId.slice(0, 12)}</span> : null}
       {node.type === "path" ? (
         <svg aria-hidden="true" width="100%" height="100%" viewBox={`0 0 ${node.w} ${node.h}`} fill="none">

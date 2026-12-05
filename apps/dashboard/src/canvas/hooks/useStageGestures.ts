@@ -31,6 +31,7 @@ import {
   selectionBounds,
   addArtboardFrame,
   nextArtboardName,
+  noteNode,
   type SceneRect,
 } from "../scene-api.ts";
 import { SceneAutosave } from "../scene-autosave.ts";
@@ -170,6 +171,9 @@ export function useStageGestures({
   const marqueeDragged = useRef(false);
   const nodeDragged = useRef(false);
   const [tool, setTool] = useState<CanvasTool>("select");
+  const [noteEdit, setNoteEdit] = useState<string | null>(null);
+  const beginNoteEdit = useCallback((id: string) => setNoteEdit(id), []);
+  const endNoteEdit = useCallback(() => setNoteEdit(null), []);
   const [artboardBox, setArtboardBox] = useState<SelectionBox | null>(null);
   const artboardDrag = useRef<{ pointerId: number; clientX: number; clientY: number } | null>(null);
   const activePage = useRef<string | null>(null);
@@ -241,6 +245,10 @@ export function useStageGestures({
     return [...inside, ...loose];
   };
   const startDrag = (event: ReactPointerEvent<HTMLElement>, node: SceneNode, mode: Mode) => {
+    if (noteEdit === node.id) {
+      event.stopPropagation();
+      return;
+    }
     if (!allowEdits) return;
     if (readOnly || event.button !== 0) return;
     event.stopPropagation();
@@ -378,9 +386,28 @@ export function useStageGestures({
     event.preventDefault();
     startPan(event);
   };
-  const claimPress = (event: StagePointerEvent): CanvasToolHandlers => ({
+  const placeNote = (event: StagePointerEvent): void => {
+    if (readOnly || event.button !== 0) return;
+    event.preventDefault();
+    endTextEdit();
+    const at = screenToScene(stagePointOf(event.clientX, event.clientY), surfaceFrame());
+    const before = session.current?.state.scene ?? scene;
+    const id = crypto.randomUUID();
+    const next = addCanvasNode(before, noteNode(id, at, strokePage()));
+    if (next === before) return;
+    commitEdit(before);
+    update(next);
+    setSelected([id]);
+    setTool("select");
+    beginNoteEdit(id);
+  };
+  const notePress = (event: StagePointerEvent): CanvasToolHandlers => ({
     ...IDLE_TOOL_HANDLERS,
-    onPointerDown: () => event.stopPropagation(),
+    onPointerDown: () => {
+      event.stopPropagation();
+      if (!allowEdits) return;
+      placeNote(event);
+    },
   });
   const stagePointOf = (clientX: number, clientY: number): { x: number; y: number } => {
     const bounds = stage.current?.getBoundingClientRect();
@@ -478,7 +505,7 @@ export function useStageGestures({
       onPointerCancel: () => endPan(event),
     },
     artboard: artboardPress(event),
-    note: claimPress(event),
+    note: notePress(event),
     pencil: {
       onPointerDown: () => pencilPress(event),
       onPointerMove: () => pencilMove(event),
@@ -750,6 +777,9 @@ export function useStageGestures({
   return {
     tool,
     setTool,
+    noteEdit,
+    beginNoteEdit,
+    endNoteEdit,
     artboardBox,
     strokePreview,
     claimPage,
