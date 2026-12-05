@@ -104,7 +104,7 @@ commands below. The `integration` job starts the Compose stack, migrates, and ru
 
 ```sh
 bun run test        # test suite; no services required
-bun run typecheck   # API TypeScript project + the dashboard workspace project
+bun run typecheck   # API TypeScript project + the dashboard workspace project + the OpenCode plugin project
 bun run build       # check:docs, check:boundaries, check:comments, check:effects, Vite build, API type check
 bun run web:verify  # docs site: astro check, build, link and reference parity
 ```
