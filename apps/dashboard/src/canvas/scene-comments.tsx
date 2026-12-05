@@ -20,6 +20,7 @@ import { commentErrorMessage } from "@/components/comments/comment-errors.ts";
 import { CommentThreadCard } from "@/components/comments/comment-thread-card.tsx";
 import { useArtifactComments } from "@/components/comments/use-artifact-comments.ts";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
+import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 
 import { createComment, deleteComment, resolveComment, type CommentThread } from "../comments-api.ts";
@@ -72,6 +73,28 @@ type ScenePinContextValue = {
 const ScenePinContext = createContext<ScenePinContextValue | null>(null);
 
 export const useScenePins = (): ScenePinContextValue | null => useContext(ScenePinContext);
+
+export const toggleSceneCommenting = (pins: ScenePinContextValue): void => {
+  pins.cancelDraft();
+  pins.closeThread();
+  pins.setSelecting(!pins.selecting);
+};
+
+export function SceneCommentReadingBar() {
+  const pins = useScenePins();
+  if (pins === null || !pins.permission.create) return null;
+  return (
+    <Toolbar label="Comment" floating className="canvas-pill">
+      <ToolbarButton
+        label={pins.selecting ? "Done" : "Comment"}
+        icon="chat"
+        pressed={pins.selecting}
+        data-scene-comment-toggle=""
+        onClick={() => toggleSceneCommenting(pins)}
+      />
+    </Toolbar>
+  );
+}
 
 const labelOf = (anchor: ScenePinDraft["anchor"]): string => {
   if (anchor.kind === "artboard-point") return anchor.textHint || anchor.selector || "Artboard";
@@ -482,18 +505,14 @@ export function SceneCommentChrome() {
   const openOrphan = pins.orphans.find((orphan) => orphan.id === pins.openId) ?? null;
   return (
     <>
-      {pins.permission.create ? (
+      {pins.kind === "deck" && pins.permission.create ? (
         <div className="scene-comment-tools">
           <button
             type="button"
             className="scene-comment-toggle"
             data-scene-comment-toggle=""
             aria-pressed={pins.selecting}
-            onClick={() => {
-              pins.cancelDraft();
-              pins.closeThread();
-              pins.setSelecting(!pins.selecting);
-            }}
+            onClick={() => toggleSceneCommenting(pins)}
           >
             {pins.selecting ? "Done" : "Comment"}
           </button>

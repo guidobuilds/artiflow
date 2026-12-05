@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import type { InteriorInsertKind, InteriorStructureOp } from "@artiflow/domain/interior-insert";
 
-import { CommentActionButton } from "@/components/comments/comment-action-button.tsx";
 import { DropdownMenu, DropdownMenuItem } from "@/components/ui/dropdown-menu.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -22,12 +21,10 @@ export function ElementBar({
   readOnly,
   canSelectParent,
   canEditText,
-  canComment,
   onSelectParent,
   onEditText,
   onInsert,
   onStructure,
-  onComment,
 }: {
   controls: CanvasControls;
   tag: string;
@@ -39,12 +36,10 @@ export function ElementBar({
   readOnly: boolean;
   canSelectParent: boolean;
   canEditText: boolean;
-  canComment?: boolean;
   onSelectParent: () => void;
   onEditText: () => void;
   onInsert: (kind: InteriorInsertKind) => void;
   onStructure: (op: InteriorStructureOp) => void;
-  onComment?: () => void;
 }) {
   const blocked = readOnly ? "This design is read only" : busy ? "Working…" : undefined;
   const label = `Element actions for ${tag}`;
@@ -128,12 +123,6 @@ export function ElementBar({
               disabledReason={blocked}
               onClick={() => onStructure("remove")}
             />
-            {canComment === true && onComment !== undefined ? (
-              <>
-                <ToolbarSeparator />
-                <CommentActionButton showLabel onComment={onComment} />
-              </>
-            ) : null}
           </Toolbar>
         </div>
       </Popover>
