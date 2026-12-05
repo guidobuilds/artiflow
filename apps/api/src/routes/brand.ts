@@ -10,9 +10,11 @@ const ICON_HEADERS = {
   "x-content-type-options": "nosniff",
 };
 
+const withoutWeakness = (value: string): string => (value.startsWith("W/") ? value.slice(2) : value);
+
 const alreadyHeld = (header: string | undefined): boolean => {
   if (header === undefined) return false;
-  const candidates = header.split(",").map((value) => value.trim());
+  const candidates = header.split(",").map((value) => withoutWeakness(value.trim()));
   return candidates.includes("*") || candidates.includes(BRAND_MARK_ETAG);
 };
 

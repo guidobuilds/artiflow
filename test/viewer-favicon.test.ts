@@ -52,7 +52,7 @@ test("the icon route answers the mark as an image that is revalidated, never sta
 });
 
 test("a client that already holds the mark gets a bodyless 304", async () => {
-  for (const header of [BRAND_MARK_ETAG, `"stale", ${BRAND_MARK_ETAG}`, "*"]) {
+  for (const header of [BRAND_MARK_ETAG, `"stale", ${BRAND_MARK_ETAG}`, `W/${BRAND_MARK_ETAG}`, "*"]) {
     const response = await createBrandApp().request(FAVICON_PATH, { headers: { "if-none-match": header } });
     assert.equal(response.status, 304, header);
     assert.equal(response.headers.get("etag"), BRAND_MARK_ETAG);
