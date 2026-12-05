@@ -14,6 +14,8 @@ import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 import {
   DOCUMENT_CSP,
   escapeAttribute,
+  FAVICON_LINK,
+  NOT_FOUND_CSP,
   NOT_FOUND_HEADERS,
   NOT_FOUND_PAGE,
   SANDBOX,
@@ -117,8 +119,13 @@ test("the widened policy adds no source, host or sandbox relaxation", () => {
   assert.equal(VIEWER_CSP.split("; ").length, TODAYS_POLICY.split("; ").length + 2, "exactly two directives added");
 });
 
-test("the 404 refusal keeps the narrow policy and never references the widened constant", () => {
-  assert.equal(NOT_FOUND_HEADERS["content-security-policy"], WRAPPER_CSP);
+test("the 404 refusal keeps the narrow policy and never references the widened one", () => {
+  assert.equal(NOT_FOUND_HEADERS["content-security-policy"], NOT_FOUND_CSP);
+  assert.equal(
+    NOT_FOUND_CSP,
+    WRAPPER_CSP.replace("frame-src 'self';", "frame-src 'self'; img-src 'self';"),
+    "the only directive the 404 adds to the wrapper list is the source of its own icon",
+  );
   assert.equal(NOT_FOUND_HEADERS["content-security-policy"].includes("connect-src"), false);
   assert.equal(NOT_FOUND_PAGE.includes("connect-src"), false);
   assert.equal(NOT_FOUND_PAGE.includes("<script"), false);
@@ -136,7 +143,11 @@ test("the HTML wrapper keeps one opaque-origin frame and hands it the stored byt
   }
   assert.equal(srcdocOf(page), BYTES, "the frame receives the stored bytes and nothing else");
   assert.equal(/content-security-policy/i.test(page), false, "the HTML wrapper declares no policy of its own");
-  assert.equal(/<(link|img)\b/.test(page), false, "no external asset is loaded");
+  assert.deepEqual(
+    page.match(/<(?:link|img)\b[^>]*>/g) ?? [],
+    [FAVICON_LINK],
+    "the only asset the page loads is its icon",
+  );
 });
 
 test("the markdown wrapper keeps its scriptless sandbox and one policy of its own", () => {
@@ -701,8 +712,8 @@ test("the public share 200s all spread the widened viewer headers", () => {
   assert.equal(source.includes("WRAPPER_CSP"), false, "the share viewer never serves the narrow policy");
   assert.equal(
     sceneCsp("https://canvas.test"),
-    VIEWER_CSP.replace("img-src 'self'", "img-src https://canvas.test"),
-    "the scene list is the viewer list with one explicit image source",
+    VIEWER_CSP.replace("img-src 'self'", "img-src 'self' https://canvas.test"),
+    "the scene list is the viewer list with the same-origin icon and one explicit image source",
   );
   assert.match(
     sceneView,

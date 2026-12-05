@@ -16,6 +16,7 @@ import { createCommentsApp } from "./routes/comments.ts";
 import { createSuggestionsApp } from "./routes/suggestions.ts";
 import { createTabsApp } from "./routes/tabs.ts";
 import { createDocumentExportApp } from "./routes/export.ts";
+import { createBrandApp } from "./routes/brand.ts";
 import { createHealthApp } from "./routes/health.ts";
 import { buildInfoFromEnv, createVersionApp, type BuildInfo } from "./routes/version.ts";
 import { createLibraryApp } from "./routes/library.ts";
@@ -86,6 +87,7 @@ export function createApiApp({ config, database, storage, auth: suppliedAuth, bu
     }),
   );
   app.route("/", createVersionApp(suppliedBuild ?? buildInfoFromEnv()));
+  app.route("/", createBrandApp());
 
   const holder = suppliedAuth ?? createAuthHolder({ config, database: databaseView });
   const auth = holder.auth;

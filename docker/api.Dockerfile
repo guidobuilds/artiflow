@@ -39,6 +39,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY packages ./packages
 COPY apps/api ./apps/api
+COPY brand ./brand
 COPY drizzle ./drizzle
 COPY --from=dashboard /app/apps/dashboard/dist/.vite/manifest.json ./apps/dashboard/dist/.vite/manifest.json
 USER bun

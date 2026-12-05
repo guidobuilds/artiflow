@@ -558,7 +558,7 @@ test("a comparison whose panes serve data: artboards allows them in the policy t
   );
   assert.equal(
     page.csp,
-    "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src 'self' data:; img-src http://localhost; base-uri 'none'; form-action 'none'; connect-src 'self'",
+    "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src 'self' data:; img-src 'self' http://localhost; base-uri 'none'; form-action 'none'; connect-src 'self'",
     "both panes are srcdoc frames, so the response they inherit allows the data: frames one of them needs",
   );
   assert.equal(page.body.includes("allow-same-origin"), false, "no pane gains a real origin");

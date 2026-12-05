@@ -19,7 +19,7 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { VIEWER_CSP, WRAPPER_CSP } from "../apps/api/src/viewer/html.ts";
+import { FAVICON_LINK, NOT_FOUND_CSP, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
@@ -215,7 +215,7 @@ test(
         foreignView.headers.get("content-type"),
         foreignView.headers.get("content-security-policy"),
       ],
-      [404, 404, true, 404, true, "text/html; charset=UTF-8", WRAPPER_CSP],
+      [404, 404, true, 404, true, "text/html; charset=UTF-8", NOT_FOUND_CSP],
       "foreign and missing artifacts answer identically, as the branded HTML page",
     );
     const anonymous = await read(`/artifact/${hostile.id}`);
@@ -312,7 +312,12 @@ test(
       .replaceAll("&amp;", "&");
     assert.equal(decoded.startsWith(HOSTILE), true, "the stored bytes lead the frame");
     assert.equal(decoded.includes("data-artiflow-bridge"), false, "embed ships no comment bridge");
-    assert.equal(/<(link|img)\b/.test(reply.text), false, "the wrapper loads no external asset");
+    assert.equal(reply.text.includes(FAVICON_LINK), true, "the wrapper links the same-origin icon");
+    assert.equal(
+      /<(link|img)\b/.test(reply.text.replace(FAVICON_LINK, "")),
+      false,
+      "the wrapper loads no external asset",
+    );
   },
 );
 

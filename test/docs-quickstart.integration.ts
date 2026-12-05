@@ -23,7 +23,7 @@ import { createMcpApp, createMcpBearerVerifier } from "../apps/api/src/mcp/mount
 import { publicIssuer, publicResource } from "../apps/api/src/oauth.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
-import { VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
+import { FAVICON_LINK, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { startOAuthHarness, type OAuthHarness } from "./helpers/oauth.ts";
 
 const QUICKSTART = fileURLToPath(new URL("../apps/web/src/content/docs/docs/start/quickstart.md", import.meta.url));
@@ -368,7 +368,12 @@ integration("the signed-in artifact page opens in the app, and embed keeps the s
   assert.equal(page.text.includes('sandbox="allow-scripts"'), true);
   assert.equal(page.text.includes("allow-same-origin"), false);
   assert.equal(page.text.match(/<iframe /g)?.length, 1);
-  assert.equal(/<link\b|<img\b/.test(page.text), false, "no external image, font or stylesheet is loaded");
+  assert.equal(page.text.includes(FAVICON_LINK), true, "the page links the same-origin icon");
+  assert.equal(
+    /<link\b|<img\b/.test(page.text.replace(FAVICON_LINK, "")),
+    false,
+    "no external image, font or stylesheet is loaded",
+  );
   assert.equal(page.text.includes("<b>Pricing comparison</b>"), false, "embed keeps the server viewer without its bar");
   assert.equal(page.text.includes('event.key === "Escape"'), true);
   for (const term of ["connect-src *", " ws:", " data:", "'unsafe-eval'", "frame-ancestors"])

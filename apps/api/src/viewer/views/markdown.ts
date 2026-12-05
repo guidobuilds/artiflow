@@ -4,7 +4,7 @@ import { assetsHead, assetsScripts } from "../assets.ts";
 import { DOCUMENT_HEADERS, viewerRefreshScript, type ArtifactPage } from "../artifact.ts";
 import { artifactBar } from "../chrome/bar.ts";
 import { commentsHost, DOCUMENT_PANEL_CSS } from "../chrome/panel.ts";
-import { escapeJsonText, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
+import { escapeJsonText, FAVICON_LINK, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
 import {
   marginalComments,
   type ViewerChrome,
@@ -57,6 +57,7 @@ export function markdownViewerPage(
   const tail = commentsData === "" ? "" : `${commentsData}\n${assetsScripts(...assets)}`;
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Document</title>
+${FAVICON_LINK}
 ${assets.length === 0 ? "" : assetsHead(...assets)}
 <style>
 ${VIEWER_CHROME_CSS}
