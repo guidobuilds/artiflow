@@ -1784,34 +1784,6 @@
   z-index: 3;
   pointer-events: none;
 }
-.canvas-comments-toolbar {
-  position: absolute;
-  right: 6px;
-  top: 6px;
-  transform: scale(var(--canvas-interior-inverse, 1));
-  transform-origin: 100% 0;
-  pointer-events: auto;
-}
-.canvas-comments-mode {
-  padding: 5px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--fg);
-  font:
-    600 11px/1 system-ui,
-    sans-serif;
-  cursor: pointer;
-}
-.canvas-comments-mode[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-fg);
-}
-.canvas-comments-mode:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 .canvas-comments-catcher {
   position: absolute;
   inset: 0;

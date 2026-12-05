@@ -9,6 +9,7 @@ import {
   COMMENT_DOCK_MARGIN,
   COMMENT_DOCK_WIDTH,
   commentDockAtOf,
+  interiorCommentPickingOf,
   interiorCommentResolveOf,
   interiorSnapshotTrustedOf,
 } from "../apps/dashboard/src/canvas/interior-comments.ts";
@@ -253,6 +254,24 @@ test("a saved external change registers the first settled snapshot and resolves 
     interiorCommentResolveOf({ snapshot: gone, frameId, threads: [thread(target)], savedDigest }),
     ["thread-1"],
     "the reload resolves the disappeared element in the same load",
+  );
+});
+
+test("only the shared comment mode opens interior picking, and only where the comment is allowed", () => {
+  assert.equal(
+    interiorCommentPickingOf({ selecting: true, canComment: true }),
+    true,
+    "the toolbar mode turns a click inside an artboard into an element anchor",
+  );
+  assert.equal(
+    interiorCommentPickingOf({ selecting: false, canComment: true }),
+    false,
+    "an idle canvas leaves the artboard to its own gestures",
+  );
+  assert.equal(
+    interiorCommentPickingOf({ selecting: true, canComment: false }),
+    false,
+    "a reader picks nothing, even with the mode on",
   );
 });
 

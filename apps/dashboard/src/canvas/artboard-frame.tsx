@@ -47,6 +47,7 @@ export function ArtboardCard({
   interiorChannel,
   onInteriorReply,
   suppressed = false,
+  interiorPicking = false,
   viewportWidth,
   published = false,
   publishedRevision = null,
@@ -60,6 +61,7 @@ export function ArtboardCard({
   interiorChannel?: RefObject<InteriorBridgeChannel | null>;
   onInteriorReply?: (reply: InteriorBridgeReply) => void;
   suppressed?: boolean;
+  interiorPicking?: boolean;
   viewportWidth?: number;
   published?: boolean;
   publishedRevision?: string | null;
@@ -317,7 +319,7 @@ export function ArtboardCard({
           onLoad={() => setPinHost((count) => count + 1)}
         />
       ) : null}
-      {selecting && preview.status === "ready" ? (
+      {selecting && !interiorPicking && preview.status === "ready" ? (
         <div
           className="scene-comment-catcher"
           role="button"

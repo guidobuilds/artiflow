@@ -8,8 +8,6 @@ import { CommentComposer } from "@/components/comments/comment-composer.tsx";
 import { CommentThreadCard } from "@/components/comments/comment-thread-card.tsx";
 import { commentErrorMessage } from "@/components/comments/comment-errors.ts";
 import { useArtifactComments } from "@/components/comments/use-artifact-comments.ts";
-import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
-import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 
 import { createComment, deleteComment, resolveComment, type CommentThread } from "../comments-api.ts";
 import { invalidateComments } from "../query/comments.ts";
@@ -41,8 +39,11 @@ type LayerProps = {
   readonly snapshot: InteriorSnapshot | null;
   readonly savedDigest: string | null;
   readonly readOnly: boolean;
+  readonly picking: boolean;
   readonly request: InteriorCommentRequest | null;
   readonly onRequestSnapshot: () => void;
+  readonly onDone: () => void;
+  readonly onPickPoint: (point: { readonly x: number; readonly y: number }) => void;
 };
 
 export function InteriorCommentLayer({
@@ -56,8 +57,11 @@ export function InteriorCommentLayer({
   snapshot,
   savedDigest,
   readOnly,
+  picking,
   request,
   onRequestSnapshot,
+  onDone,
+  onPickPoint,
 }: LayerProps) {
   const client = useQueryClient();
   const { list, status, canComment } = useArtifactComments({
@@ -72,7 +76,6 @@ export function InteriorCommentLayer({
     () => new Set(interiorCommentChangedOf(snapshot, frameId, openThreads)),
     [snapshot, frameId, openThreads],
   );
-  const [mode, setMode] = useState(false);
   const [draft, setDraft] = useState<InteriorPointAnchor | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -86,9 +89,15 @@ export function InteriorCommentLayer({
   const draftAt = draft === null ? null : interiorCommentPinAtOf(snapshot, draft);
   const openAt = open === null ? null : interiorCommentPinAtOf(snapshot, open.anchor);
 
-  useDismissLayer(mode, () => setMode(false), DISMISS_LEVEL.interaction);
+  const pickingBefore = useRef(picking);
   useEffect(() => {
-    setMode(false);
+    const ended = pickingBefore.current && !picking;
+    pickingBefore.current = picking;
+    if (!ended) return;
+    setNotice(null);
+    setDraft(null);
+  }, [picking]);
+  useEffect(() => {
     setDraft(null);
     setOpenId(null);
     setNotice(null);
@@ -156,7 +165,7 @@ export function InteriorCommentLayer({
     if (draft === null) return;
     if (await create(draft, text)) {
       setDraft(null);
-      setMode(false);
+      onDone();
     }
   };
   const sendReply = async (id: string, text: string) => {
@@ -194,24 +203,15 @@ export function InteriorCommentLayer({
     if (next !== undefined) setOpenId(next.id);
   };
   const pick = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (!mode || snapshot === null) return;
+    if (!picking) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (!(rect.width > 0) || !(rect.height > 0)) return;
-    const anchor = interiorCommentAnchorAtOf({
-      snapshot,
-      frameId,
-      point: {
-        x: (event.clientX - rect.left) * (frameW / rect.width),
-        y: (event.clientY - rect.top) * (frameH / rect.height),
-      },
-    });
-    if (anchor === null) {
-      setNotice(INTERIOR_COMMENT_UNAVAILABLE);
-      return;
-    }
     setNotice(null);
     setOpenId(null);
-    setDraft(anchor);
+    onPickPoint({
+      x: (event.clientX - rect.left) * (frameW / rect.width),
+      y: (event.clientY - rect.top) * (frameH / rect.height),
+    });
   };
   const dockAt = (at: { x: number; y: number } | null): { x: number; y: number } | null =>
     at === null ? null : commentDockAtOf({ at, frameW, frameH, inverse });
@@ -232,7 +232,7 @@ export function InteriorCommentLayer({
     <div
       className="canvas-comments"
       data-interior-frame={frameId}
-      data-commenting={mode ? "true" : undefined}
+      data-commenting={picking ? "true" : undefined}
       style={
         {
           left: placement.x,
@@ -243,29 +243,12 @@ export function InteriorCommentLayer({
         } as React.CSSProperties
       }
     >
-      <div className="canvas-comments-toolbar">
-        <button
-          type="button"
-          className="canvas-comments-mode"
-          aria-pressed={mode}
-          disabled={snapshot === null || readOnly}
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={() => {
-            setNotice(null);
-            setDraft(null);
-            setOpenId(null);
-            setMode((current) => !current);
-          }}
-        >
-          {mode ? "Done" : "Comment"}
-        </button>
-      </div>
-      {mode ? (
+      {picking ? (
         <div
           className="canvas-comments-catcher"
           role="button"
           tabIndex={0}
-          aria-label="Pick an element to comment on"
+          aria-label="Pick the element under the cursor to comment on it"
           onPointerDown={(event) => event.stopPropagation()}
           onClick={pick}
         />
@@ -283,7 +266,7 @@ export function InteriorCommentLayer({
               event.stopPropagation();
               setNotice(null);
               setDraft(null);
-              setMode(false);
+              onDone();
               setOpenId(pin.id);
             }}
           >
