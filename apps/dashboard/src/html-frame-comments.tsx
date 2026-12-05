@@ -4,25 +4,15 @@ import { bridgePins, createMessageBudget, type ParentCommand } from "@artiflow/d
 import type { ElementAnchor } from "@artiflow/domain/comment-anchors";
 import { openThreadCount } from "@/comment-visibility.ts";
 import { CommentTopbarControl } from "@/components/comments/comment-topbar-control.tsx";
-import CommentThreadMargin, {
-  commentsVisibilityChrome,
-  type CommentThread,
-} from "@/components/comments/comment-thread-margin.tsx";
+import CommentThreadMargin, { commentsVisibilityChrome } from "@/components/comments/comment-thread-margin.tsx";
 import { attemptMutation } from "@/viewer-mutations.ts";
 import { draftFlagOf, republishedSince, viewportAnchor } from "@/viewer-thread-sync.ts";
 
 import { acceptFrameMessage, encodeFrameCommand } from "./html-frame-bridge.ts";
 import { editingTarget } from "./html-surface.ts";
+import type { HtmlFrameThread, HtmlFrameTransport } from "./html-frame-transport.ts";
 
-export type HtmlFrameThread = CommentThread & { anchor?: unknown };
-
-export type HtmlFrameTransport = {
-  reload: () => Promise<{ canComment: boolean; threads: HtmlFrameThread[] }>;
-  create: (input: { anchor: ElementAnchor; body: string; expectedRevisionId: string }) => Promise<void>;
-  reply: (threadId: string, body: string) => Promise<void>;
-  resolve: (threadId: string, resolved: boolean) => Promise<void>;
-  remove: (commentId: string) => Promise<void>;
-};
+export type { HtmlFrameThread, HtmlFrameTransport } from "./html-frame-transport.ts";
 
 type Draft = { anchor: ElementAnchor; top: number };
 

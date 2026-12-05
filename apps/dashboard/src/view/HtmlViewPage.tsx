@@ -10,13 +10,12 @@ import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogFoot, DialogHead, DialogSection, DialogTitle } from "@/components/ui/dialog.tsx";
 import { Field, Input } from "@/components/ui/input.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
-import { commentErrorMessage } from "@/components/comments/comment-errors.ts";
 import { renameArtifact, renameNotice, renameState } from "@/artifact-api.ts";
-import { createComment, deleteComment, listComments, resolveComment, type CommentThread } from "@/comments-api.ts";
+import { listComments } from "@/comments-api.ts";
 import DeleteModal from "@/DeleteModal.tsx";
 import ShareModal from "@/ShareModal.tsx";
 import { getArtifactDetail } from "@/editor-api.ts";
-import { HtmlFrameComments, type HtmlFrameThread, type HtmlFrameTransport } from "@/html-frame-comments.tsx";
+import { HtmlFrameComments } from "@/html-frame-comments.tsx";
 import { getHtmlDocument, htmlFrameProps } from "@/html-document-api.ts";
 import { HTML_REFRESH_MS, htmlRefreshDecision, type HtmlRevisionIdentity } from "@/html-refresh.ts";
 import { focusKeyOf, viewHandoffOf, viewsHtmlInApp } from "@/html-surface.ts";
@@ -24,8 +23,8 @@ import { queryKeys } from "@/query/keys.ts";
 import { invalidateLibrary } from "@/query/library.ts";
 import { viewSearch } from "@/route-search.ts";
 import { RevisionChrome } from "@/revisions/RevisionChrome.tsx";
+import { frameThread, htmlViewTransport } from "@/view/html-view-transport.ts";
 import { UNKNOWN_REVISION_NOTICE } from "@/revisions/revision-access.ts";
-import type { ManageResult } from "@/auth-client.ts";
 
 type Panel = "none" | "share" | "delete" | "rename";
 
@@ -36,37 +35,6 @@ function identityOf(
 ): HtmlRevisionIdentity | null {
   if (revision === undefined || revision === null) return null;
   return { revisionNumber: revision.revisionNumber, sha256: revision.sha256 };
-}
-
-function quoteOf(thread: CommentThread): string {
-  const anchor = thread.anchor;
-  if (anchor !== null && "textHint" in anchor && typeof anchor.textHint === "string" && anchor.textHint !== "")
-    return anchor.textHint;
-  return thread.quotedText;
-}
-
-function frameThread(thread: CommentThread): HtmlFrameThread {
-  return {
-    id: thread.id,
-    author: thread.author,
-    quotedText: quoteOf(thread),
-    body: thread.body,
-    createdAt: thread.createdAt,
-    resolvedAt: thread.resolvedAt,
-    canDelete: thread.canDelete,
-    replies: thread.replies.map((reply) => ({
-      id: reply.id,
-      author: reply.author,
-      body: reply.body,
-      createdAt: reply.createdAt,
-      canDelete: reply.canDelete,
-    })),
-    anchor: thread.anchor,
-  };
-}
-
-async function confirmed(result: ManageResult<string>): Promise<void> {
-  if (!result.ok) throw new Error(commentErrorMessage(result.code));
 }
 
 export default function HtmlViewPage({
@@ -150,21 +118,8 @@ export default function HtmlViewPage({
   const threads = (commentList?.comments ?? []).map(frameThread);
   const canComment = loaded?.canComment === true && (commentList === null || commentList.canComment);
 
-  const frameTransport = useMemo<HtmlFrameTransport>(
-    () => ({
-      reload: async () => {
-        const result = await client.fetchQuery({
-          queryKey: queryKeys.artifact.comments(artifactId, loaded?.revisionId),
-          queryFn: () => listComments(artifactId),
-        });
-        if (!result.ok) throw new Error(commentErrorMessage(result.code));
-        return { canComment: result.value.canComment, threads: result.value.comments.map(frameThread) };
-      },
-      create: async (input) => confirmed(await createComment(artifactId, input)),
-      reply: async (threadId, body) => confirmed(await createComment(artifactId, { body, parentId: threadId })),
-      resolve: async (threadId, resolved) => confirmed(await resolveComment(artifactId, threadId, resolved)),
-      remove: async (commentId) => confirmed(await deleteComment(artifactId, commentId)),
-    }),
+  const frameTransport = useMemo(
+    () => htmlViewTransport(client, artifactId, loaded?.revisionId),
     [artifactId, client, loaded?.revisionId],
   );
 
