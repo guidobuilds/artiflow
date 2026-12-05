@@ -29,7 +29,8 @@
     "./server": "./dist/server.mjs",
     "./server-source": "./src/index.ts",
     "./server-standalone": "./dist/server.mjs",
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./gui": "./dist/gui.cjs",
+    "./gui-experimental": "./dist/gui.cjs"
   },
   "files": [
     "src",

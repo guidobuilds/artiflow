@@ -117,7 +117,8 @@ jobs:
           cmp "$RUNNER_TEMP/pack-check/package/skills/using-artiflow/SKILL.md" plugins/opencode/skills/using-artiflow/SKILL.md
           cmp "$RUNNER_TEMP/pack-check/package/skills/opencode-large-artifacts/SKILL.md" plugins/opencode/skills/opencode-large-artifacts/SKILL.md
           test -f "$RUNNER_TEMP/pack-check/package/dist/server.mjs"
-          test -f "$RUNNER_TEMP/pack-check/package/dist/gui-experimental.cjs"
+          test -f "$RUNNER_TEMP/pack-check/package/dist/gui.cjs"
+          node -e 'const targets = require(process.argv[1]).exports ?? {}; for (const name of ["./gui", "./gui-experimental"]) if (targets[name] !== "./dist/gui.cjs") { console.error(`export ${name} does not resolve to dist/gui.cjs`); process.exit(1) }' "$RUNNER_TEMP/pack-check/package/package.json"
 
   integration:
     name: integration

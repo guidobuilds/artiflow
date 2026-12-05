@@ -52,7 +52,9 @@ are rejected.
   from the canonical `skills/` directory by `bun run skills:build`; edit the
   canonical skill, never the copy under `plugins/opencode/skills/`.
 - **`/artiflow` panel** — in OpenCode Desktop: artifact library and viewer with
-  OAuth sign-in.
+  OAuth sign-in. It is built on OpenCode's experimental GUI plugin SDK, which
+  changes between OpenCode releases, so a Desktop upgrade can require a plugin
+  update.
 
 Authentication is per instance: the first write opens one browser consent, then
 the token is stored and refreshed.
@@ -82,7 +84,8 @@ publishes with provenance.
 ## Development
 
 From the repository root: `bun install --frozen-lockfile`, then
-`npm run build:plugin`. `prepublishOnly` builds `dist/server.mjs` and
-`dist/gui-experimental.cjs`; `dist/` is not tracked. Plugin tests live under
-`test/opencode-plugin*` and rebuild the bundles they need, so they pass from a
-clean checkout.
+`npm run build:plugin`. `prepublishOnly` builds `dist/server.mjs` and the desktop
+panel bundle `dist/gui.cjs`; `dist/` is not tracked. `./gui` is the panel export;
+`./gui-experimental` stays as a deprecated alias to the same bundle and is removed
+in a future release. Plugin tests live under `test/opencode-plugin*` and rebuild
+the bundles they need, so they pass from a clean checkout.

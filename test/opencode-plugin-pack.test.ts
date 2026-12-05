@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { appendFile, cp, mkdtemp, mkdir, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { before } from "node:test";
@@ -21,7 +22,7 @@ const SKILLS = ["creating-artifacts", "designing-artifacts", "using-artiflow", "
 
 before(async () => {
   const bundle = (name: string) => existsSync(join(packageDirectory, "dist", name));
-  if (!bundle("server.mjs") || !bundle("gui-experimental.cjs")) {
+  if (!bundle("server.mjs") || !bundle("gui.cjs")) {
     await run("npm", ["run", "build"], { cwd: packageDirectory });
     await run("npm", ["run", "build:server"], { cwd: packageDirectory });
   }
@@ -60,6 +61,12 @@ test("a packed install resolves the plugin-scoped skills and both export entries
     await installLayout(root);
     for (const [name, target] of Object.entries(manifest.exports))
       assert.ok(existsSync(join(installed, target)), `export ${name} is missing from the packed files`);
+    for (const name of ["./gui", "./gui-experimental"])
+      assert.equal(
+        createRequire(join(root, "site", "index.js")).resolve(`artiflow-opencode-plugin/${name.slice(2)}`),
+        join(installed, "dist/gui.cjs"),
+        `export ${name} must resolve to the desktop panel bundle`,
+      );
     for (const name of SKILLS) {
       const path = skillFilePath(join(installed, "src/index.ts"), name);
       assert.equal(path, join(installed, "skills", name, "SKILL.md"));
@@ -78,6 +85,20 @@ test("a packed install resolves the plugin-scoped skills and both export entries
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("the package exports the desktop panel as ./gui and keeps ./gui-experimental as an alias", () => {
+  assert.equal(manifest.exports["./gui"], "./dist/gui.cjs");
+  assert.equal(
+    manifest.exports["./gui-experimental"],
+    "./dist/gui.cjs",
+    "the deprecated alias must resolve to the same bundle instead of shipping a second one",
+  );
+  assert.deepEqual(
+    Object.entries(manifest.exports).filter(([, target]) => target.includes("gui-experimental")),
+    [],
+    "no export may point at the removed gui-experimental bundle",
+  );
 });
 
 test("the prepack guard accepts the plugin-scoped skills", async () => {

@@ -8,7 +8,7 @@ import test, { before } from "node:test";
 
 const run = promisify(execFile);
 const pluginDir = fileURLToPath(new URL("../plugins/opencode", import.meta.url));
-const guiBundle = fileURLToPath(new URL("../plugins/opencode/dist/gui-experimental.cjs", import.meta.url));
+const guiBundle = fileURLToPath(new URL("../plugins/opencode/dist/gui.cjs", import.meta.url));
 
 before(async () => {
   if (!existsSync(guiBundle)) await run("npm", ["run", "build"], { cwd: pluginDir });
@@ -109,7 +109,7 @@ function host() {
     },
   );
   const exports = {} as { default: { setup: (context: unknown) => void } };
-  runInNewContext(readFileSync(new URL("../plugins/opencode/dist/gui-experimental.cjs", import.meta.url), "utf8"), {
+  runInNewContext(readFileSync(new URL("../plugins/opencode/dist/gui.cjs", import.meta.url), "utf8"), {
     exports,
     URL,
     console,
