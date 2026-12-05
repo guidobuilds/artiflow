@@ -51,6 +51,10 @@ export const previewScheduleOf = (applied: string | null, incoming: string | nul
   return { applied: incoming, restart: true };
 };
 
+const PREVIEW_RETRY_DELAYS = [1000, 2000, 4000, 8000] as const;
+
+export const previewRetryDelayOf = (attempt: number): number | null => PREVIEW_RETRY_DELAYS[attempt] ?? null;
+
 export const artboardPreviewOf = (pick: ArtboardPick | null): ArtboardPreviewState =>
   pick === null
     ? ARTBOARD_PREVIEW_UNAVAILABLE

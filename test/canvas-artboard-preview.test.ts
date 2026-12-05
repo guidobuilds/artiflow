@@ -10,6 +10,7 @@ import {
   artboardPreviewKeyOf,
   designSystemSignatureOf,
   createArtboardPreviewCache,
+  previewRetryDelayOf,
   previewScheduleOf,
   type ArtboardPreviewState,
 } from "../apps/dashboard/src/canvas/artboard-preview.ts";
@@ -253,4 +254,12 @@ test("the card still composes the same iframe document for a preview it reuses",
   const header = source("../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx");
   assert.match(header, /<ToolbarButton label="Focus" icon="max"/);
   assert.match(header, /<ToolbarButton label="Play" icon="play"/);
+});
+
+test("an unavailable preview is retried with a growing delay before it is shown as failed", () => {
+  assert.deepEqual(
+    [0, 1, 2, 3].map((attempt) => previewRetryDelayOf(attempt)),
+    [1000, 2000, 4000, 8000],
+  );
+  assert.equal(previewRetryDelayOf(4), null);
 });

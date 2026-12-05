@@ -17,6 +17,7 @@ import {
   artboardPreviewKeyOf,
   artboardPreviews,
   publishedArtboardPreviews,
+  previewRetryDelayOf,
   previewScheduleOf,
   type ArtboardPreviewState,
 } from "./artboard-preview.ts";
@@ -80,12 +81,23 @@ export function ArtboardCard({
   useEffect(() => {
     if (appliedKey === null) return;
     let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const previews = published ? publishedArtboardPreviews : artboardPreviews;
-    void previews.request(appliedKey, designId, frame.id, pinnedRevision).then((next) => {
-      if (!cancelled) setPreview(next);
-    });
+    const load = (attempt: number) => {
+      void previews.request(appliedKey, designId, frame.id, pinnedRevision).then((next) => {
+        if (cancelled) return;
+        const delay = next.status === "unavailable" ? previewRetryDelayOf(attempt) : null;
+        if (delay === null) {
+          setPreview(next);
+          return;
+        }
+        retry = setTimeout(() => load(attempt + 1), delay);
+      });
+    };
+    load(0);
     return () => {
       cancelled = true;
+      clearTimeout(retry);
     };
   }, [appliedKey, designId, frame.id, pinnedRevision, published]);
   const source = preview.status === "ready" ? preview.preview.html : "";
