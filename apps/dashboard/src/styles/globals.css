@@ -1579,6 +1579,18 @@
   overflow: hidden;
   touch-action: none;
 }
+.canvas-stage[data-tool="hand"],
+.canvas-stage[data-tool="hand"] * {
+  cursor: grab;
+}
+.canvas-stage[data-tool="hand"]:active,
+.canvas-stage[data-tool="hand"]:active * {
+  cursor: grabbing;
+}
+.canvas-stage[data-tool="hand"] .canvas-node,
+.canvas-stage[data-tool="hand"] .canvas-handle {
+  pointer-events: none;
+}
 .canvas-surface {
   position: absolute;
   top: 0;
@@ -1677,6 +1689,7 @@
   margin: 0;
   color: var(--fg-muted);
   font-size: 13px;
+  pointer-events: none;
 }
 .canvas-marquee {
   position: absolute;

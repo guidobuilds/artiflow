@@ -16,6 +16,13 @@ export type CanvasUtility = "system" | "shortcuts";
 
 export const SHORTCUTS: { group: string; rows: [string, string][] }[] = [
   {
+    group: "Tools",
+    rows: [
+      ["Select", "V"],
+      ["Hand", "H"],
+    ],
+  },
+  {
     group: "Edit",
     rows: [
       ["Undo", "Ctrl/⌘ Z"],

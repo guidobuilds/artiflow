@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import type { InteriorEdits } from "../hooks/useInteriorEdits.ts";
 import type { StageGestures } from "../hooks/useStageGestures.ts";
@@ -33,12 +33,14 @@ import {
   setFrameLocked,
 } from "../scene-api.ts";
 import type { CanvasControls } from "../canvas-access.ts";
+import type { CanvasTool } from "../canvas-tools.ts";
 
 const noop = (): void => {};
 
 export function CanvasStage({
   controls,
   hasSurface,
+  tool = "select",
   view,
   scale,
   guidesVisible,
@@ -73,6 +75,7 @@ export function CanvasStage({
 }: {
   controls: CanvasControls;
   hasSurface: boolean;
+  tool?: CanvasTool;
   view: { x: number; y: number };
   scale: number;
   guidesVisible: boolean;
@@ -132,6 +135,7 @@ export function CanvasStage({
     clearInteriorHover,
     applyTextFormat,
     stopTextEdit,
+    claimTool,
   } = gestures;
   const {
     artboardFrame,
@@ -160,6 +164,7 @@ export function CanvasStage({
     enabled: controls.elementBar && comments.canComment && commentBox !== null && !textEditingHere,
     onComment: requestComment,
   });
+  useLayoutEffect(() => claimTool(tool), [claimTool, tool]);
   return (
     <SceneComments
       artifactId={artifactId}
@@ -170,6 +175,7 @@ export function CanvasStage({
     >
       <div
         className="canvas-stage"
+        data-tool={tool}
         onPointerDown={startStageGesture}
         onPointerMove={onStagePointerMove}
         onPointerUp={onStagePointerUp}
@@ -199,7 +205,7 @@ export function CanvasStage({
                   data-frame-id={entry.id}
                   style={{ left: at.x, top: at.y, width: entry.w, height: entry.h }}
                   onPointerDown={(event) => startFrameDrag(event, entry)}
-                  onDoubleClick={(event) => startTextEditAt(event, entry)}
+                  onDoubleClick={tool === "select" ? (event) => startTextEditAt(event, entry) : undefined}
                   onPointerMove={onFramePointerMove}
                   onPointerUp={onFramePointerUp}
                   onPointerCancel={onFramePointerCancel}

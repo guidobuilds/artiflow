@@ -9,7 +9,7 @@ import {
   type SceneFrame,
   type SceneNode,
 } from "@artiflow/domain/scene";
-import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { selectionLeavesInteraction, type ArtboardInteraction } from "../artboard-interaction.ts";
 import {
   DRAG_THRESHOLD,
@@ -33,6 +33,9 @@ import {
 } from "../scene-api.ts";
 import { SceneAutosave } from "../scene-autosave.ts";
 import { SceneGesture, type GesturePaint } from "../scene-gesture.ts";
+import { IDLE_TOOL_HANDLERS, toolHandlersOf, type CanvasTool, type CanvasToolHandlers } from "../canvas-tools.ts";
+
+type StagePointerEvent = ReactPointerEvent<HTMLDivElement>;
 
 type GestureTargets = {
   readonly restore: () => void;
@@ -276,51 +279,86 @@ export function useStageGestures({
     commitEdit,
     update,
   });
-  const startStageGesture = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const activeTool = useRef<CanvasTool>("select");
+  const claimTool = useCallback((tool: CanvasTool) => {
+    activeTool.current = tool;
+  }, []);
+  const handPress = (event: StagePointerEvent) => {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+    startPan(event);
+  };
+  const claimPress = (event: StagePointerEvent): CanvasToolHandlers => ({
+    ...IDLE_TOOL_HANDLERS,
+    onPointerDown: () => event.stopPropagation(),
+  });
+  const toolHandlers = (event: StagePointerEvent): Record<CanvasTool, CanvasToolHandlers> => ({
+    select: IDLE_TOOL_HANDLERS,
+    hand: {
+      onPointerDown: () => handPress(event),
+      onPointerMove: () => onPanMove(event),
+      onPointerUp: () => endPan(event),
+      onPointerCancel: () => endPan(event),
+    },
+    artboard: claimPress(event),
+    note: claimPress(event),
+    pencil: claimPress(event),
+  });
+  const delegateTool = (phase: keyof CanvasToolHandlers, event: StagePointerEvent): boolean => {
+    if (activeTool.current === "select") return false;
+    toolHandlersOf(toolHandlers(event), activeTool.current)[phase]();
+    return true;
+  };
+  const startStageGesture = (event: StagePointerEvent) => {
     if (event.button === 1 || (event.button === 0 && spaceHeld.current)) {
       event.preventDefault();
       startPan(event);
       return;
     }
+    if (delegateTool("onPointerDown", event)) return;
     if (allowEdits && !readOnly && frame !== null && startGroupDrag(event, frame)) {
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
     startMarquee(event);
   };
-  const onStagePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (drag.current !== null) {
-      onPointerMove(event);
-      return;
-    }
+  const onStagePointerMove = (event: StagePointerEvent) => {
     if (panDrag.current !== null) {
       onPanMove(event);
       return;
     }
-    onMarqueeMove(event);
-  };
-  const onStagePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (delegateTool("onPointerMove", event)) return;
     if (drag.current !== null) {
-      endDrag(event);
+      onPointerMove(event);
       return;
     }
+    onMarqueeMove(event);
+  };
+  const onStagePointerUp = (event: StagePointerEvent) => {
     if (panDrag.current !== null) {
       endPan(event);
       return;
     }
+    if (delegateTool("onPointerUp", event)) return;
+    if (drag.current !== null) {
+      endDrag(event);
+      return;
+    }
     endMarquee(event);
   };
-  const onStagePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onStagePointerCancel = (event: StagePointerEvent) => {
+    if (panDrag.current !== null) {
+      endPan(event);
+      return;
+    }
+    if (delegateTool("onPointerCancel", event)) return;
     if (drag.current !== null) {
       drag.current = null;
       nodeDragged.current = false;
       cancelGesture();
       if (event.currentTarget.hasPointerCapture(event.pointerId))
         event.currentTarget.releasePointerCapture(event.pointerId);
-      return;
-    }
-    if (panDrag.current !== null) {
-      endPan(event);
       return;
     }
     cancelMarquee(event);
@@ -423,7 +461,14 @@ export function useStageGestures({
     scale,
     interior,
   });
-  const startFrameDrag = (event: ReactPointerEvent<HTMLDivElement>, entry: SceneFrame) => {
+  const startFrameDrag = (event: StagePointerEvent, entry: SceneFrame) => {
+    if (event.button === 1 || (event.button === 0 && spaceHeld.current)) {
+      event.stopPropagation();
+      event.preventDefault();
+      startPan(event);
+      return;
+    }
+    if (delegateTool("onPointerDown", event)) return;
     if (!allowEdits) return;
     if (readOnly || event.button !== 0 || spaceHeld.current) return;
     event.stopPropagation();
@@ -476,7 +521,12 @@ export function useStageGestures({
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
   };
-  const onFramePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onFramePointerMove = (event: StagePointerEvent) => {
+    if (panDrag.current !== null) {
+      onPanMove(event);
+      return;
+    }
+    if (delegateTool("onPointerMove", event)) return;
     if (moveInteriorElement(event)) return;
     hoverInterior(event);
     if (drag.current !== null) {
@@ -485,7 +535,12 @@ export function useStageGestures({
     }
     onFrameDragMove(event);
   };
-  const onFramePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onFramePointerUp = (event: StagePointerEvent) => {
+    if (panDrag.current !== null) {
+      endPan(event);
+      return;
+    }
+    if (delegateTool("onPointerUp", event)) return;
     if (endInteriorElementDrag(event)) return;
     if (drag.current !== null) {
       endDrag(event);
@@ -494,7 +549,12 @@ export function useStageGestures({
     endFrameDrag(event);
     selectInteriorAtPress();
   };
-  const onFramePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onFramePointerCancel = (event: StagePointerEvent) => {
+    if (panDrag.current !== null) {
+      endPan(event);
+      return;
+    }
+    if (delegateTool("onPointerCancel", event)) return;
     if (drag.current !== null) {
       drag.current = null;
       nodeDragged.current = false;
@@ -530,6 +590,7 @@ export function useStageGestures({
     onFramePointerMove,
     onFramePointerUp,
     onFramePointerCancel,
+    claimTool,
   };
 }
 
