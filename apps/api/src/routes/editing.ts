@@ -29,7 +29,7 @@ import {
 } from "../domain/documents/service.ts";
 import type { DocumentResponse, RevisionListResponse, SavedRevision } from "@artiflow/contracts/document";
 import type { createAuth } from "../auth.ts";
-import type { McpBearerVerifier } from "../mcp/mount.ts";
+import type { McpBearerVerifier } from "../http/bearer.ts";
 import { htmlDocumentResponse } from "./html-document.ts";
 import {
   artifacts,

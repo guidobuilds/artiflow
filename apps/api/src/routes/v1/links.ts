@@ -3,8 +3,10 @@ import { Hono, type Context } from "hono";
 import { resolveViewerLink, type LinkResolutionPorts } from "@artiflow/mcp-server/link-resolution";
 import type { SceneRefusalBody } from "@artiflow/mcp-server/scene-tools";
 
+import { artifactCapsOf } from "../../adapters/postgres/artifact-caps.ts";
+import { revisionBytesOf } from "../../adapters/postgres/revision-bytes.ts";
+import { sceneUseCaseOf } from "../../adapters/postgres/scene-use-case.ts";
 import { readPrincipal } from "../../http/principal.ts";
-import { createMcpBackend } from "../../mcp/backend.ts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
 import type { Storage } from "../../adapters/storage/client.ts";
 
@@ -22,11 +24,13 @@ const refused = (c: Context, refusal: SceneRefusalBody): Response =>
   c.json(refusal, failureStatus[refusal.error] ?? 500);
 
 export function createLinksV1App({ database, storage, publicOrigin }: Options): Hono {
-  const backend = createMcpBackend(database, storage);
+  const scene = sceneUseCaseOf(database, storage);
+  const readRevisionBytes = revisionBytesOf(database, storage);
   const ports: LinkResolutionPorts = {
-    caps: backend.caps,
-    selectReadRevision: backend.selectReadRevision,
-    getRevisionBytes: backend.getRevisionBytes,
+    caps: artifactCapsOf(),
+    selectReadRevision: async (_executor, ownerId, artifactId, revisionId) =>
+      scene.selectReadRevision(ownerId, artifactId, revisionId),
+    getRevisionBytes: (input) => readRevisionBytes(input),
   };
   const viewerUrl =
     publicOrigin === undefined

@@ -5,18 +5,14 @@ import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Hono } from "hono";
 
 import type { createAuth } from "../auth.ts";
+import type { McpBearerVerifier } from "../http/bearer.ts";
 
 export type McpAuth = ReturnType<typeof createAuth>;
 
 import { MCP_SERVER_INFO, toMcpClaims, type McpClaims } from "@artiflow/mcp-server/claims";
 
 export { MCP_SERVER_INFO, toMcpClaims };
-export type { McpClaims };
-
-export type McpBearerVerifier = (
-  request: Request,
-  handler: (request: Request, claims: McpClaims) => Response | Promise<Response>,
-) => Promise<Response>;
+export type { McpClaims, McpBearerVerifier };
 
 export type McpBearerOptions = Pick<
   McpAppOptions,

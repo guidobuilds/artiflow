@@ -18,7 +18,7 @@ import { renameArtifact } from "../domain/commits.ts";
 import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import type { Storage } from "../adapters/storage/client.ts";
-import type { McpBearerVerifier } from "../mcp/mount.ts";
+import type { McpBearerVerifier } from "../http/bearer.ts";
 import type {
   ArtifactDetail,
   ArtifactListResponse,

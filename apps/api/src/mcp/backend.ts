@@ -38,21 +38,8 @@ import {
   listComments,
   setCommentResolved,
 } from "../adapters/postgres/comments-repo.ts";
-import {
-  artifacts,
-  artifactRevisions,
-  MAX_ARTIFACT_BYTES,
-  MAX_CHUNK_BYTES,
-  MAX_COMMENT_BODY,
-  MAX_COMMENT_QUOTE,
-} from "../adapters/postgres/db/artifact-schema.ts";
-import {
-  getRevisionBytes,
-  getStagingChunk,
-  newRevisionStorageKey,
-  putRevisionBytes,
-  putStagingChunk,
-} from "../adapters/storage/s3.ts";
+import { artifacts } from "../adapters/postgres/db/artifact-schema.ts";
+import { getStagingChunk, newRevisionStorageKey, putRevisionBytes, putStagingChunk } from "../adapters/storage/s3.ts";
 import { commitUpload, writeArtifact } from "../domain/commit-flow.ts";
 import { getCurrentState, renameArtifact, setRevisionCas } from "../domain/commits.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
@@ -73,20 +60,18 @@ import {
   type TabRecord,
 } from "../domain/documents/service.ts";
 import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
+import { artifactCapsOf } from "../adapters/postgres/artifact-caps.ts";
+import { revisionBytesOf } from "../adapters/postgres/revision-bytes.ts";
 import { sceneUseCaseOf } from "../adapters/postgres/scene-use-case.ts";
 import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
 import type { Storage } from "../adapters/storage/client.ts";
 
 export function createMcpBackend(database: Database, storage: Storage, caps?: Partial<McpCaps>): McpBackend {
-  const resolvedCaps: McpCaps = {
-    maxArtifactBytes: caps?.maxArtifactBytes ?? MAX_ARTIFACT_BYTES,
-    maxChunkBytes: caps?.maxChunkBytes ?? MAX_CHUNK_BYTES,
-    maxCommentBody: caps?.maxCommentBody ?? MAX_COMMENT_BODY,
-    maxCommentQuote: caps?.maxCommentQuote ?? MAX_COMMENT_QUOTE,
-  };
+  const resolvedCaps: McpCaps = artifactCapsOf(caps);
   const db = database.db;
   const documents = drizzleDocumentStore(database);
   const scene = sceneUseCaseOf(database, storage);
+  const readRevisionBytes = revisionBytesOf(database, storage);
   const executorOf = (executor: McpExecutor): AppDb | AppTx => (executor ?? db) as AppDb;
   const versionOf = async (
     artifactId: string,
@@ -122,14 +107,6 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
     publishedSeq: tab.publishedSeq,
     currentRevisionId: tab.currentRevisionId,
   });
-  const digestOfKey = async (storageKey: string): Promise<string | null> =>
-    (
-      await db
-        .select({ sha256: artifactRevisions.sha256 })
-        .from(artifactRevisions)
-        .where(eq(artifactRevisions.storageKey, storageKey))
-        .limit(1)
-    )[0]?.sha256 ?? null;
   return {
     caps: resolvedCaps,
     createUpload: (input) => createUpload(db, input),
@@ -140,11 +117,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
     writeArtifact: (input) => writeArtifact({ database, storage, ...input }),
     putRevisionBytes: (input) =>
       putRevisionBytes({ storage, storageKey: newRevisionStorageKey(), sha256: input.sha256, bytes: input.bytes }),
-    getRevisionBytes: async (input) => {
-      const sha256 = await digestOfKey(input.storageKey);
-      if (!sha256) return { ok: false, kind: "not_found", reason: "revision_not_stored" };
-      return getRevisionBytes({ storage, storageKey: input.storageKey, sha256, maxBytes: input.maxBytes });
-    },
+    getRevisionBytes: (input) => readRevisionBytes(input),
     getStagingChunk: (sha256) => getStagingChunk(storage, sha256),
     putStagingChunk: (sha256, bytes) => putStagingChunk(storage, sha256, bytes),
     getCurrentState: (artifactId, ownerId) => getCurrentState(db, artifactId, ownerId),
