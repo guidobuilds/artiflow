@@ -31,7 +31,9 @@ type Panel = "none" | "share" | "delete" | "rename";
 
 const MISSING = "This page does not exist or is not shared with you.";
 
-function identityOf(revision: { revisionNumber: number; sha256: string } | null | undefined): HtmlRevisionIdentity | null {
+function identityOf(
+  revision: { revisionNumber: number; sha256: string } | null | undefined,
+): HtmlRevisionIdentity | null {
   if (revision === undefined || revision === null) return null;
   return { revisionNumber: revision.revisionNumber, sha256: revision.sha256 };
 }
@@ -134,7 +136,9 @@ export default function HtmlViewPage({
   const seen = loaded === null ? null : identityOf(loaded);
   const decision = htmlRefreshDecision({ pinned, seen, next: latest, draftHasText });
   const reloadKey =
-    decision === "reload" && latest !== null ? `${latest.revisionNumber}:${latest.sha256}:${detail.dataUpdatedAt}` : liveKey;
+    decision === "reload" && latest !== null
+      ? `${latest.revisionNumber}:${latest.sha256}:${detail.dataUpdatedAt}`
+      : liveKey;
   if (decision === "reload" && reloadKey !== liveKey) setLiveKey(reloadKey);
 
   const comments = useQuery({
@@ -232,7 +236,10 @@ export default function HtmlViewPage({
 
   return (
     <TooltipProvider>
-      <section className={focus ? "canvas-editor html-view html-view-focus" : "canvas-editor html-view"} aria-label={title}>
+      <section
+        className={focus ? "canvas-editor html-view html-view-focus" : "canvas-editor html-view"}
+        aria-label={title}
+      >
         <header className="canvas-topbar">
           <Tooltip disableHoverableContent>
             <TooltipTrigger asChild>

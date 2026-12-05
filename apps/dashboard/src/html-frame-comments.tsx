@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import {
-  bridgePins,
-  createMessageBudget,
-  type ParentCommand,
-} from "@artiflow/domain/html-bridge";
+import { bridgePins, createMessageBudget, type ParentCommand } from "@artiflow/domain/html-bridge";
 import type { ElementAnchor } from "@artiflow/domain/comment-anchors";
 import { openThreadCount } from "@/comment-visibility.ts";
 import { CommentTopbarControl } from "@/components/comments/comment-topbar-control.tsx";

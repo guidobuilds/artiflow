@@ -235,7 +235,11 @@ test("the viewer island advertises a typed draft on the shell the poller reads",
 
   const viewer = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
   const frame = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
-  assert.equal([...viewer.matchAll(/watchDrafts\(host, shell, /g)].length, 1, "the document mount advertises the state");
+  assert.equal(
+    [...viewer.matchAll(/watchDrafts\(host, shell, /g)].length,
+    1,
+    "the document mount advertises the state",
+  );
   assert.match(frame, /attributeFilter: \["data-comment-draft", "data-comment-input"\]/);
   assert.match(viewer, /publishDraftFlag\(host, shell\)/, "the flag is published on the shell, not on a draft node");
   const block = viewer.slice(viewer.indexOf("const watchDrafts"), viewer.indexOf("const fetchThreads"));
@@ -275,7 +279,11 @@ test("the draft panel says the artifact was republished while the draft was open
   assert.match(composer, /role="status"/, "the line is announced, not just painted");
   assert.equal([...margin.matchAll(/republished=\{republished\}/g)].length, 2, "both draft panels receive it");
   assert.match(viewer, /republishedSince\(shell\)/, "the island reads the mark the poller writes");
-  assert.match(frame, /draftFlagOf\(root\) !== null/, "the framed viewer refuses the line unless a typed draft is open");
+  assert.match(
+    frame,
+    /draftFlagOf\(root\) !== null/,
+    "the framed viewer refuses the line unless a typed draft is open",
+  );
   assert.match(viewer, /draftFlagOf\(host\) === null \? false : republishedSince\(shell\)/);
   assert.match(viewer, /republished=\{state\.republished\}/);
   assert.match(frame, /republished=\{republished \|\| shellRepublished\}/);

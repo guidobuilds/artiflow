@@ -16,7 +16,7 @@ const PAGE = "c2f7a1b9-8e3d-4a6f-b4c1-7d0e2f9a3b58";
 const root = new URL("..", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
-const served = "<!doctype html><p>Kept exactly</p><script nonce=\"abc\">bridge()</script>";
+const served = '<!doctype html><p>Kept exactly</p><script nonce="abc">bridge()</script>';
 
 test("the page frame sandboxes scripts only and renders the served document unchanged", () => {
   const props = htmlFrameProps(served);
@@ -79,15 +79,28 @@ test("a page opens at /view and another kind leaves that route for its own surfa
   assert.equal(viewHandoffOf("deck", null)?.to, "/deck/$artifactId");
   assert.equal(viewHandoffOf("markdown", "rev-1")?.to, "/edit/$artifactId");
   assert.deepEqual(viewHandoffOf("canvas", "rev-1")?.search, { revision: "rev-1" });
-  assert.equal(focusKeyOf({ key: "f", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, target: null }, false), "enter");
+  assert.equal(
+    focusKeyOf({ key: "f", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, target: null }, false),
+    "enter",
+  );
   assert.equal(
     focusKeyOf(
-      { key: "F", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, target: { tagName: "INPUT" } as unknown as EventTarget },
+      {
+        key: "F",
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+        target: { tagName: "INPUT" } as unknown as EventTarget,
+      },
       false,
     ),
     "ignore",
   );
-  assert.equal(focusKeyOf({ key: "Escape", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, target: null }, true), "exit");
+  assert.equal(
+    focusKeyOf({ key: "Escape", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, target: null }, true),
+    "exit",
+  );
 });
 
 test("a live page reloads on a new revision, waits while a draft has text, and a pin never reloads", () => {
