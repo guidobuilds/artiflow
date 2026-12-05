@@ -23,6 +23,7 @@ import { interactionHeldOn, interactionToggle } from "./artboard-interaction.ts"
 import { designSystemSignatureOf } from "./artboard-preview.ts";
 import { interiorKeyOf } from "./interior-queue.ts";
 import { layerRows, locateNode } from "./scene-api.ts";
+import { unionArea, type SurfaceArea } from "./canvas-zoom.ts";
 import type { CanvasControls } from "./canvas-access.ts";
 import { DesignSystemPanel } from "./design-system-panel.tsx";
 import { LayersPanel } from "./chrome/LayersPanel.tsx";
@@ -207,6 +208,8 @@ export function CanvasWorkspace({
     view: stageView,
     placementOf,
     zoomAt,
+    zoomTo,
+    fitBox,
   } = viewport;
   const { pages, page, frames, frame, visibleNotes } = canvasSceneViewOf(scene, activePage, activeFrame);
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
@@ -229,6 +232,25 @@ export function CanvasWorkspace({
     controls,
   });
   const zoomLevel = Math.round(scale * 100);
+  const zoomSelectionBox = useMemo(() => {
+    const areaOfFrame = (target: SceneFrame | null): SurfaceArea | null => {
+      if (target === null) return null;
+      const at = placementOf(target.id);
+      return { x: at.x, y: at.y, w: target.w, h: target.h };
+    };
+    const artboard = areaOfFrame(frames.find((entry) => entry.id === artboardSelected) ?? null);
+    if (artboard !== null) return artboard;
+    const nodes = unionArea(
+      selected.flatMap((id) => {
+        const located = locateNode(scene, id);
+        if (located === null) return [];
+        const at =
+          located.frame === null ? { x: -layout.origin.x, y: -layout.origin.y } : placementOf(located.frame.id);
+        return [{ x: at.x + located.node.x, y: at.y + located.node.y, w: located.node.w, h: located.node.h }];
+      }),
+    );
+    return nodes ?? areaOfFrame(frame);
+  }, [artboardSelected, frame, frames, layout.origin.x, layout.origin.y, placementOf, scene, selected]);
   const layerRowList = frame === null ? [] : layerRows({ nodes: frameNodesOf(frame) });
   const looseRowList = layerRows({ nodes: visibleNotes });
   const pageHome = pages[0]?.id;
@@ -533,6 +555,9 @@ export function CanvasWorkspace({
             viewport={viewportBox}
             zoomAt={zoomAt}
             setFitted={setFitted}
+            zoomTo={zoomTo}
+            fitBox={fitBox}
+            selectionBox={zoomSelectionBox}
           />
           <UtilityDock
             controls={controls}

@@ -1,0 +1,39 @@
+import { fitScale, zoomBy } from "./scene-api.ts";
+
+export type ZoomViewport = { w: number; h: number };
+export type ZoomPoint = { x: number; y: number };
+export type ZoomView = { scale: number; view: ZoomPoint };
+export type SurfaceArea = { x: number; y: number; w: number; h: number };
+
+export const ZOOM_PRESETS = [0.25, 0.5, 1, 2] as const;
+
+export function presetView(target: number, viewport: ZoomViewport, current: ZoomView): ZoomView {
+  const scale = zoomBy(target, 1);
+  const unit = current.scale === 0 ? 1 : current.scale;
+  const centerX = viewport.w / 2;
+  const centerY = viewport.h / 2;
+  const originX = (centerX - current.view.x) / unit;
+  const originY = (centerY - current.view.y) / unit;
+  return { scale, view: { x: centerX - originX * scale, y: centerY - originY * scale } };
+}
+
+export function frameBoxView(box: SurfaceArea, viewport: ZoomViewport): ZoomView {
+  const scale = fitScale({ w: box.w, h: box.h }, viewport);
+  return {
+    scale,
+    view: {
+      x: Math.round(viewport.w / 2 - (box.x + box.w / 2) * scale),
+      y: Math.round(viewport.h / 2 - (box.y + box.h / 2) * scale),
+    },
+  };
+}
+
+export function unionArea(areas: readonly SurfaceArea[]): SurfaceArea | null {
+  const kept = areas.filter((area) => area.w > 0 && area.h > 0);
+  if (kept.length === 0) return null;
+  const left = Math.min(...kept.map((area) => area.x));
+  const top = Math.min(...kept.map((area) => area.y));
+  const right = Math.max(...kept.map((area) => area.x + area.w));
+  const bottom = Math.max(...kept.map((area) => area.y + area.h));
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
