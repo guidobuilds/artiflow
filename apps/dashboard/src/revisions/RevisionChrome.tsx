@@ -5,6 +5,7 @@ import { listRevisions, restoreRevision } from "@/auth-client.ts";
 import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { compareHref } from "./compare-href.ts";
+import { RevisionBanner } from "./RevisionBanner.tsx";
 import {
   compareRevisionsAllowed,
   restoreRevisionAllowed,
@@ -91,40 +92,29 @@ export function RevisionChrome({
         </label>
       )}
       {pinned === null ? null : (
-        <p className="canvas-revision-banner" role="status">
-          {viewingRevisionLabel(pinned.number)}
-          <a
-            href={currentHref}
-            onClick={(event) => {
-              event.preventDefault();
-              open(null);
-            }}
-          >
-            Back to current
-          </a>
-          {canCompare && currentId !== null && pinned.id !== currentId ? (
-            <a href={compareHref({ artifactId, from: pinned.id, to: currentId })}>Compare</a>
-          ) : null}
-          {allowRestore ? (
-            <button type="button" onClick={restore} disabled={restoring}>
-              {restoring ? "Restoring…" : "Restore"}
-            </button>
-          ) : null}
-        </p>
+        <RevisionBanner
+          label={viewingRevisionLabel(pinned.number)}
+          currentHref={currentHref}
+          onBack={() => {
+            open(null);
+          }}
+          compareHref={
+            canCompare && currentId !== null && pinned.id !== currentId
+              ? compareHref({ artifactId, from: pinned.id, to: currentId })
+              : null
+          }
+          restore={allowRestore ? { onRestore: restore, restoring } : null}
+        />
       )}
       {unknown ? (
-        <p className="canvas-revision-banner" role="alert">
-          {UNKNOWN_REVISION_NOTICE}
-          <a
-            href={currentHref}
-            onClick={(event) => {
-              event.preventDefault();
-              open(null);
-            }}
-          >
-            Back to current
-          </a>
-        </p>
+        <RevisionBanner
+          label={UNKNOWN_REVISION_NOTICE}
+          currentHref={currentHref}
+          onBack={() => {
+            open(null);
+          }}
+          alert
+        />
       ) : null}
       {error === null ? null : (
         <p className="canvas-revision-banner" role="alert">

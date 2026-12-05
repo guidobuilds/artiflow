@@ -119,6 +119,19 @@ test("authorization section labels use sentence case and preserve technical acro
   assert.equal(labelFor("html"), "Page");
 });
 
+test("the delete dialog takes exactly the three fields it shows, and the library hands it those", () => {
+  const modal = source("../apps/dashboard/src/DeleteModal.tsx");
+  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  assert.match(modal, /artifact: \{ id: string; title: string; kind: string \}/, "three fields, no more");
+  assert.equal(/sizeLabel|versionsLabel/.test(modal), false, "no count or size reaches the dialog");
+  assert.match(modal, /labelFor\(artifact\.kind\)/, "the kind it is handed is the kind it shows");
+  assert.match(
+    library,
+    /<DeleteModal\s+artifact=\{\{\s*id: active\.artifact\.id,\s*title: active\.artifact\.title,\s*kind: active\.artifact\.kind,?\s*\}\}/,
+    "the library hands it exactly those three",
+  );
+});
+
 test("the list payload maps to only what the page renders, in same-origin links", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-19T11:00:00.000Z") });
   useFetch(() =>

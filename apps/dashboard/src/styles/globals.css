@@ -1417,6 +1417,10 @@
   gap: 12px;
   margin: 0;
 }
+.canvas-revision-detail {
+  color: var(--fg-muted);
+  font-size: 11px;
+}
 .html-view-stage {
   display: flex;
   flex: 1;

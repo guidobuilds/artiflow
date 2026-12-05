@@ -11,6 +11,7 @@ import { htmlFollowStamp, htmlRefreshDecision } from "../apps/dashboard/src/html
 import { focusKeyOf, viewHandoffOf } from "../apps/dashboard/src/html-surface.ts";
 import { openSurfaceHref, openSurfaceOf, ownArtifactOpenHref } from "../apps/dashboard/src/library-access.ts";
 import { parseViewSearch, viewSearch } from "../apps/dashboard/src/route-search.ts";
+import { renameMessage, renameNotice, renameState } from "../apps/dashboard/src/artifact-api.ts";
 
 const PAGE = "c2f7a1b9-8e3d-4a6f-b4c1-7d0e2f9a3b58";
 const root = new URL("..", import.meta.url);
@@ -125,6 +126,50 @@ test("a live page reloads on a new revision, waits while a draft has text, and a
   });
   assert.equal(document?.html, served);
   assert.equal(parseHtmlDocument({ ...document, html: 1 }), null);
+});
+
+test("a rename refuses nothing new, a blank title or one past the cap, and says which", () => {
+  assert.equal(renameState("Pricing", "Pricing"), "unchanged", "the prefilled title is not a change");
+  assert.equal(renameState("Pricing", "  Pricing  "), "unchanged", "nor is the same title with whitespace");
+  assert.equal(renameState("Pricing", "Pricing v2"), "ready", "a different title can be saved");
+  assert.equal(renameState(null, "First title"), "ready", "an untitled artifact can be given one");
+  for (const blank of ["", "   ", "\n\t "]) assert.equal(renameState("Pricing", blank), "empty");
+  assert.equal(renameState(null, ""), "empty", "an untitled artifact cannot be saved empty");
+  assert.equal(renameState("Pricing", "x".repeat(200)), "ready", "200 characters is inside the cap");
+  assert.equal(renameState("Pricing", "x".repeat(201)), "too_long");
+  assert.equal(renameState("Pricing", `  ${"x".repeat(201)}  `), "too_long", "the cap counts the trimmed value");
+  assert.equal(renameState("Pricing", "\u200b"), "ready", "a zero-width space is a title, not a blank one");
+  assert.equal(renameNotice("ready"), null);
+  assert.equal(renameNotice("empty"), "Enter a title to save.");
+  assert.match(String(renameNotice("too_long")), /200 characters/, "the cap is stated as a count");
+});
+
+test("the page renames through one metadata patch and its refusals tell the reader what to do", () => {
+  const api = read("../apps/dashboard/src/artifact-api.ts");
+  assert.match(
+    api,
+    /manageRequest\(\s*`\/api\/artifacts\/\$\{encodeURIComponent\(artifactId\)\}\/metadata`,\s*"PATCH",/,
+    "one PATCH to the metadata endpoint",
+  );
+  assert.equal((api.match(/"PATCH"/g) ?? []).length, 1, "and no second write route");
+  assert.equal(renameMessage("title_required"), "Enter a title to save.");
+  assert.match(String(renameMessage("title_too_long")), /too long/);
+  const missing = String(renameMessage("not_found"));
+  assert.match(missing, /not yours/, "a refusal covers an artifact that is not the reader's");
+  assert.match(missing, /no longer available/, "and one that was deleted, in the same words");
+  assert.equal(
+    /deleted|removed|does not exist|never existed/i.test(missing),
+    false,
+    "it never tells the caller which of the two it hit",
+  );
+  assert.equal(renameMessage("network"), undefined, "a transport failure keeps the client's own message");
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  assert.match(
+    page,
+    /import \{ renameArtifact, renameNotice, renameState \} from "@\/artifact-api\.ts";/,
+    "the page imports the one copy of the rules",
+  );
+  assert.equal(/200/.test(page), false, "and keeps no cap of its own");
 });
 
 function walk(directory: string): string[] {
