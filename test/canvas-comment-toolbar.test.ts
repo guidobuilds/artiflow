@@ -88,6 +88,89 @@ test("the canvas chrome keeps no floating comment entry of its own", () => {
   );
 });
 
+test("no artboard draws a comment entry of its own", () => {
+  const layer = read("canvas/interior-comments.tsx");
+  assert.equal(layer.includes("canvas-comments-mode"), false, "the interior Comment/Done button is gone");
+  assert.equal(layer.includes("canvas-comments-toolbar"), false, "and the bar that held it");
+  assert.equal(layer.includes('"Done"'), false, "the canvas offers one Done, in the toolbar");
+  assert.equal(layer.includes("setMode"), false, "the interior layer holds no comment mode of its own");
+  assert.equal(layer.includes("useDismissLayer"), false, "and no Escape layer of its own either");
+  assert.match(
+    layer,
+    /if \(!canComment\) return null;/,
+    "an artboard still draws neither pins nor picking for a reader",
+  );
+});
+
+test("the scene comment mode picks the element under the cursor inside an artboard", () => {
+  const layer = read("canvas/interior-comments.tsx");
+  assert.match(
+    layer,
+    /const pick = \(event: React\.MouseEvent<HTMLDivElement>\) => \{\s*if \(!picking\) return;/,
+    "the catcher only picks while the shared mode is on",
+  );
+  assert.match(
+    layer,
+    /onPickPoint\(\{\s*x: \(event\.clientX - rect\.left\) \* \(frameW \/ rect\.width\),\s*y: \(event\.clientY - rect\.top\) \* \(frameH \/ rect\.height\),\s*\}\);/,
+    "the click becomes the request at the point under the cursor",
+  );
+  assert.match(layer, /\{picking \? \(/, "the catcher is drawn by the mode, not by local state");
+  const stage = read("canvas/stage/CanvasStage.tsx");
+  assert.match(
+    stage,
+    /import \{ FrameScenePins, SceneCommentChrome, useScenePins \} from "\.\.\/scene-comments\.tsx";/,
+    "the stage reads the one comment mode",
+  );
+  assert.match(
+    stage,
+    /const commentPicking = interiorCommentPickingOf\(\{\s*selecting: scenePins\?\.selecting === true,\s*canComment: comments\.canComment,\s*\}\);/,
+    "one rule decides who picks inside the artboard",
+  );
+  assert.match(
+    stage,
+    /const requestCommentAt = \(point: Point\) => \{\s*commentSerial\.current \+= 1;\s*setCommentRequest\(\{ serial: commentSerial\.current, point \}\);/,
+    "a picked point travels the same request path the shortcut uses",
+  );
+  assert.match(stage, /picking=\{commentPicking\}/, "the interior layer is driven by the shared mode");
+  assert.match(stage, /onDone=\{endCommentPicking\}/, "and it can end that mode when the comment is done");
+  assert.match(stage, /onPickPoint=\{requestCommentAt\}/, "and report a picked point as a comment request");
+  assert.match(
+    stage,
+    /interiorPicking=\{entry\.id === artboardFrame\?\.id && commentPicking\}/,
+    "only the artboard the interior layer covers hands the click over",
+  );
+  const card = read("canvas/artboard-frame.tsx");
+  assert.match(card, /interiorPicking = false,/, "the artboard takes the handover as an opt-in");
+  assert.match(
+    card,
+    /\{selecting && !interiorPicking && preview\.status === "ready" \? \(/,
+    "an artboard the interior layer picks does not draw the scene catcher over it",
+  );
+});
+
+test("leaving the comment mode drops the interior draft and ends there", () => {
+  const layer = read("canvas/interior-comments.tsx");
+  assert.match(layer, /const ended = pickingBefore\.current && !picking;/, "ending the mode drops its draft");
+  assert.match(
+    layer,
+    /if \(await create\(draft, text\)\) \{\s*setDraft\(null\);\s*onDone\(\);\s*\}/,
+    "one created comment ends the mode, as the toolbar always did",
+  );
+  const scene = read("canvas/scene-comments.tsx");
+  const chrome = between(scene, "export function SceneCommentChrome", "\n}\n");
+  assert.match(
+    chrome,
+    /useDismissLayer\(\s*pins\?\.selecting === true && pins\.openId === null && pins\.draft === null,\s*\(\) => pins\?\.setSelecting\(false\),\s*DISMISS_LEVEL\.interaction,\s*\);/,
+    "Escape leaves the one comment mode from the chrome that owns it",
+  );
+  const composer = read("components/comments/comment-composer.tsx");
+  assert.match(
+    composer,
+    /useDismissLayer\(onCancel !== undefined, \(\) => onCancel\?\.\(\), DISMISS_LEVEL\.panel\);/,
+    "the composer closes above the mode, so Escape never strands it",
+  );
+});
+
 test("the comment provider wraps the stage and the toolbar together", () => {
   const page = read("canvas/canvas-workspace.tsx");
   const provider = page.indexOf("<SceneComments");

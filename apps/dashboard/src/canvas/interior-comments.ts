@@ -16,6 +16,14 @@ export const COMMENT_DOCK_MARGIN = 8;
 
 export type InteriorCommentPlacement = { readonly x: number; readonly y: number };
 
+export const interiorCommentPickingOf = ({
+  selecting,
+  canComment,
+}: {
+  selecting: boolean;
+  canComment: boolean;
+}): boolean => selecting && canComment;
+
 export type InteriorCommentPin = {
   readonly id: string;
   readonly number: number;

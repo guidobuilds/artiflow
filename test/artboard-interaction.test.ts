@@ -216,9 +216,10 @@ test("commenting from an element closes in the order the layers stack", () => {
     /useDismissLayer\(onCancel !== undefined, \(\) => onCancel\?\.\(\), DISMISS_LEVEL\.panel\);/,
     "and the draft above it closes first too",
   );
+  const chrome = between(canvasTreeSource(), "export function SceneCommentChrome", "\n}\n");
   assert.match(
-    layer,
-    /useDismissLayer\(mode, \(\) => setMode\(false\), DISMISS_LEVEL\.interaction\);/,
+    chrome,
+    /useDismissLayer\(\s*pins\?\.selecting === true && pins\.openId === null && pins\.draft === null,\s*\(\) => pins\?\.setSelecting\(false\),\s*DISMISS_LEVEL\.interaction,\s*\);/,
     "comment mode sits under both panels and over the selection",
   );
   assert.equal(layer.includes('event.key === "Escape"'), false, "the canvas never reads Escape itself");
@@ -229,8 +230,13 @@ test("commenting from an element closes in the order the layers stack", () => {
   );
   assert.match(
     layer,
-    /useEffect\(\(\) => \{\s*setMode\(false\);\s*setDraft\(null\);\s*setOpenId\(null\);\s*setNotice\(null\);\s*\}, \[frameId\]\);\s*\n/,
-    "another artboard drops the mode, the draft and the open thread",
+    /useEffect\(\(\) => \{\s*setDraft\(null\);\s*setOpenId\(null\);\s*setNotice\(null\);\s*\}, \[frameId\]\);\s*\n/,
+    "another artboard drops the draft and the open thread",
+  );
+  assert.match(
+    layer,
+    /const ended = pickingBefore\.current && !picking;/,
+    "and the end of the shared mode drops the draft it left behind",
   );
   assert.match(
     layer,

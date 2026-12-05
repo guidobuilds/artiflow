@@ -22,7 +22,8 @@ import { ArtboardCard } from "../artboard-frame.tsx";
 import { frameIsInteractive, type ArtboardInteraction } from "../artboard-interaction.ts";
 import { SelectionOverlay, TextEditOverlay } from "./SelectionOverlay.tsx";
 import { InteriorCommentLayer, type InteriorCommentRequest } from "../interior-comments.tsx";
-import { FrameScenePins, SceneCommentChrome } from "../scene-comments.tsx";
+import { interiorCommentPickingOf } from "../interior-comments.ts";
+import { FrameScenePins, SceneCommentChrome, useScenePins } from "../scene-comments.tsx";
 import { ArtboardHeader } from "./ArtboardHeader.tsx";
 import { ElementBar } from "./ElementBar.tsx";
 import {
@@ -153,9 +154,19 @@ export function CanvasStage({
   } = interior;
   const held = usePointerHold();
   const comments = useArtifactComments({ artifactId, revisionId, commentLocked: readOnly });
+  const scenePins = useScenePins();
   const commentSerial = useRef(0);
   const [commentRequest, setCommentRequest] = useState<InteriorCommentRequest | null>(null);
+  const commentPicking = interiorCommentPickingOf({
+    selecting: scenePins?.selecting === true,
+    canComment: comments.canComment,
+  });
+  const endCommentPicking = () => scenePins?.setSelecting(false);
   const commentBox = interiorSelectedBox === null ? null : interiorSelectedBox.hit.box;
+  const requestCommentAt = (point: Point) => {
+    commentSerial.current += 1;
+    setCommentRequest({ serial: commentSerial.current, point });
+  };
   const requestComment = () => {
     if (commentBox === null) return;
     commentSerial.current += 1;
@@ -255,6 +266,7 @@ export function CanvasStage({
                     textEditing={interiorText !== null && interiorText.frameId === entry.id}
                     held={held}
                     interiorChannel={entry.id === artboardFrame?.id ? interiorChannel : undefined}
+                    interiorPicking={entry.id === artboardFrame?.id && commentPicking}
                     onInteriorReply={onInteriorReply}
                     suppressed={suppressedReload?.(entry) ?? false}
                     published={publishedArtboards}
@@ -288,8 +300,11 @@ export function CanvasStage({
               snapshot={interior.interiorSnapshotFrame === artboardFrame.id ? interiorSnapshot : null}
               savedDigest={interior.interiorSavedDigest}
               readOnly={readOnly}
+              picking={commentPicking}
               request={commentRequest}
               onRequestSnapshot={interior.requestInteriorSnapshot}
+              onDone={endCommentPicking}
+              onPickPoint={requestCommentAt}
             />
           )}
           {interiorGeometry === null ? null : (
