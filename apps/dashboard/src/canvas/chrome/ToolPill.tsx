@@ -18,6 +18,10 @@ export function ToolPill({
   hasFrame,
   tool,
   onTool,
+  canUndo,
+  canRedo,
+  undo,
+  redo,
   selected,
   add,
   bringSelectedToFront,
@@ -29,6 +33,10 @@ export function ToolPill({
   hasFrame: boolean;
   tool: CanvasTool;
   onTool: (tool: CanvasTool) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  undo: () => void;
+  redo: () => void;
   selected: readonly string[];
   add: (kind: "text" | "rect") => void;
   bringSelectedToFront: () => void;
@@ -89,6 +97,21 @@ export function ToolPill({
           />
         </>
       ) : null}
+      <ToolbarSeparator />
+      <ToolbarButton
+        label="Undo"
+        icon="undo"
+        shortcut="Ctrl/⌘ Z"
+        disabledReason={readOnly ? "This design is read only" : !canUndo ? "Nothing to undo" : undefined}
+        onClick={undo}
+      />
+      <ToolbarButton
+        label="Redo"
+        icon="redo"
+        shortcut="Ctrl/⌘ ⇧ Z"
+        disabledReason={readOnly ? "This design is read only" : !canRedo ? "Nothing to redo" : undefined}
+        onClick={redo}
+      />
     </Toolbar>
   );
 }

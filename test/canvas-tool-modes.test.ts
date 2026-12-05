@@ -17,6 +17,18 @@ test("the tool pill offers exactly the visible tools and nothing hidden", () => 
   assert.match(pill, /onClick=\{\(\) => onTool\(id\)\}/, "a tool press reports the tool it picked");
 });
 
+test("the tool pill carries undo and redo wired to the history steps", () => {
+  const pill = source("chrome/ToolPill.tsx");
+  assert.match(pill, /icon="undo"[\s\S]*?onClick=\{undo\}/, "the undo button walks the history back");
+  assert.match(pill, /icon="redo"[\s\S]*?onClick=\{redo\}/, "the redo button walks the history forward");
+  assert.match(
+    pill,
+    /disabledReason=\{readOnly \? "This design is read only" : !canUndo \? "Nothing to undo" : undefined\}/,
+    "undo explains why it cannot be pressed instead of disappearing",
+  );
+  assert.match(pill, /!canRedo \? "Nothing to redo" : undefined/, "redo explains why it cannot be pressed");
+});
+
 test("the stage tells the gestures which tool is active before the next press", () => {
   const stage = source("stage/CanvasStage.tsx");
   assert.match(stage, /data-tool=\{tool\}/, "the stage publishes the active tool for the cursor");

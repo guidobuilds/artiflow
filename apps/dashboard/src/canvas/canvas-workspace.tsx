@@ -70,6 +70,8 @@ type SceneHistory = ReturnType<typeof useSceneHistory>;
 
 type CanvasViewport = ReturnType<typeof useViewport>;
 
+const noopHistory = (): void => {};
+
 export type CanvasWorkspaceEditing = {
   readonly saveState: SceneSaveState;
   readonly busy: boolean;
@@ -105,6 +107,10 @@ export type CanvasWorkspaceProps = {
   readonly trackTextEdit: SceneHistory["trackTextEdit"];
   readonly endTextEdit: () => void;
   readonly commitOverrides: SceneHistory["commitOverrides"];
+  readonly undo?: () => void;
+  readonly redo?: () => void;
+  readonly canUndo?: boolean;
+  readonly canRedo?: boolean;
   readonly editing?: CanvasWorkspaceEditing;
 };
 
@@ -158,6 +164,10 @@ export function CanvasWorkspace({
   trackTextEdit,
   endTextEdit,
   commitOverrides,
+  undo = noopHistory,
+  redo = noopHistory,
+  canUndo = false,
+  canRedo = false,
   editing,
 }: CanvasWorkspaceProps) {
   const [tool, setTool] = useState<CanvasTool>("select");
@@ -533,6 +543,10 @@ export function CanvasWorkspace({
             hasFrame={frame !== null}
             tool={tool}
             onTool={setTool}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            undo={undo}
+            redo={redo}
             selected={selected}
             add={add}
             bringSelectedToFront={bringSelectedToFront}
