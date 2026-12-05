@@ -1550,8 +1550,13 @@ test("the canvas chrome is one 40px bar, a pages panel, an edit pill, the zoom c
   assert.doesNotMatch(topbar, /Add text|Add rectangle|Delete selection|Layers/, "editing actions left the bar");
   assert.match(
     page,
-    /\{canShare \? \(\s*<button type="button" className="canvas-topbar-share"/,
-    "only a design whose capability allows it sees Share",
+    /\{canShare \? \(\s*<MenuItem icon="link" onClick=\{\(\) => setPanel\("share"\)\}>/,
+    "only a design whose capability allows it sees Share, inside the document menu",
+  );
+  assert.equal(
+    /className="canvas-topbar-share"[^\n]*\n\s*Share\n/.test(page),
+    false,
+    "the bar offers no loose Share button beside the menu item",
   );
   assert.match(page, /<ShareModal artifactId=\{artifactId\}/, "Share reuses the library modal");
   assert.match(page, /<DeleteModal\s/, "Delete reuses the library modal");
