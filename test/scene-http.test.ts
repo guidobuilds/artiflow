@@ -905,6 +905,22 @@ const inlineScene = (): Scene =>
     ],
   }) as unknown as Scene;
 
+test("the editor pick still reads the draft when the published revision differs", async () => {
+  const world = routeWorld({ draft: { seq: 1, scene: inlineScene() } });
+  const draftPick = await pick(world, "html-a");
+  const draftText = await draftPick.text();
+  assert.equal(draftPick.status, 200, draftText);
+  assert.match(draftText, /<h1>One<\/h1>/);
+  const publishedPick = await appOf(world).request(`/api/artifacts/${CANVAS_ID}/published/frames/html-a/pick`, {
+    method: "GET",
+    headers: { origin: DASHBOARD_ORIGIN },
+  });
+  const publishedBody = await bodyOf(publishedPick);
+  assert.equal(publishedPick.status, 404, "the published revision has no such artboard");
+  assert.deepEqual(publishedBody, { error: "unknown_frame" });
+  assert.equal(JSON.stringify(publishedBody).includes("<h1>One</h1>"), false);
+});
+
 test("the pick endpoint serves an artboard whose html lives in the scene", async () => {
   const world = routeWorld({ draft: { seq: 0, scene: inlineScene() } });
   const response = await pick(world, "html-a");

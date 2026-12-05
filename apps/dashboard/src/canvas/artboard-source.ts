@@ -24,9 +24,29 @@ export const parseArtboardPick = (body: unknown): ArtboardPick | null => {
   return { frameId: body.frameId, revisionId, htmlSha256, nonce: body.nonce, html: body.html };
 };
 
-export const fetchArtboardPick = async (designId: string, frameId: string): Promise<ArtboardPick | null> => {
+export const artboardPickPath = (
+  designId: string,
+  frameId: string,
+  published = false,
+  revision?: string | null,
+): string => {
+  const id = encodeURIComponent(designId);
+  const frame = encodeURIComponent(frameId);
+  const path = published
+    ? `/api/artifacts/${id}/published/frames/${frame}/pick`
+    : `/api/artifacts/${id}/frames/${frame}/pick`;
+  if (!published || revision === undefined || revision === null || revision === "") return path;
+  return `${path}?revision=${encodeURIComponent(revision)}`;
+};
+
+export const fetchArtboardPick = async (
+  designId: string,
+  frameId: string,
+  published = false,
+  revision?: string | null,
+): Promise<ArtboardPick | null> => {
   const result = await manageRequest(
-    `/api/artifacts/${encodeURIComponent(designId)}/frames/${encodeURIComponent(frameId)}/pick`,
+    artboardPickPath(designId, frameId, published, revision),
     "GET",
     parseArtboardPick,
   );

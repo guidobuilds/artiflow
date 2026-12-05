@@ -45,7 +45,11 @@ const MIN_SCALE = 0.02;
 const MAX_SCALE = 12;
 
 const path = (id: string) => `/api/artifacts/${encodeURIComponent(id)}/scene`;
-const publishedPath = (id: string) => `/api/artifacts/${encodeURIComponent(id)}/published`;
+const publishedPath = (id: string, revision?: string | null) => {
+  const path = `/api/artifacts/${encodeURIComponent(id)}/published`;
+  if (revision === undefined || revision === null || revision === "") return path;
+  return `${path}?revision=${encodeURIComponent(revision)}`;
+};
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const named = (value: unknown): value is string => typeof value === "string" && value !== "";
@@ -125,8 +129,8 @@ export function parsePublishedScene(body: unknown): PublishedScene | null {
 
 export const getScene = (id: string) => manageRequest<SceneDraft>(path(id), "GET", parseSceneDraft);
 
-export const getPublishedScene = (id: string) =>
-  manageRequest<PublishedScene>(publishedPath(id), "GET", parsePublishedScene);
+export const getPublishedScene = (id: string, revision?: string | null) =>
+  manageRequest<PublishedScene>(publishedPath(id, revision), "GET", parsePublishedScene);
 
 export const saveScene = (id: string, scene: Scene, expectedSeq: number, requestId?: string) =>
   manageRequest<SavedScene>(path(id), "PUT", parseSavedScene, {

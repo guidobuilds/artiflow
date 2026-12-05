@@ -5,7 +5,8 @@ import { test } from "node:test";
 import type { SceneFrame } from "@artiflow/domain/scene";
 
 import { presentFrameOf, presentScaleOf, presentStepOf } from "../apps/dashboard/src/canvas/canvas-present.ts";
-import { canvasSearch, parseCanvasSearch } from "../apps/dashboard/src/route-search.ts";
+import { canvasSearch, parseCanvasSearch, presentMigrationOf } from "../apps/dashboard/src/route-search.ts";
+import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
 import { canvasEditorSource, canvasTreeSource } from "./helpers/canvas-source.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -35,16 +36,34 @@ const cssBlock = (selector: string): string => {
 };
 
 test("the presented artboard is a route search value that drops out when absent", () => {
-  assert.deepEqual(parseCanvasSearch({ present: "board-a" }), { present: "board-a" });
-  assert.deepEqual(parseCanvasSearch({ present: "  board-a  " }), { present: "board-a" });
+  assert.deepEqual(parseCanvasSearch({ present: "board-a" }), {
+    view: "play",
+    frame: "board-a",
+    width: DEFAULT_ARTBOARD_VIEWPORT,
+  });
+  assert.deepEqual(parseCanvasSearch({ present: "  board-a  " }), {
+    view: "play",
+    frame: "board-a",
+    width: DEFAULT_ARTBOARD_VIEWPORT,
+  });
   assert.deepEqual(parseCanvasSearch({}), {});
   assert.deepEqual(parseCanvasSearch({ present: undefined }), {});
   for (const bogus of ["", "   ", 3, null, true, ["board-a"]]) {
     assert.deepEqual(parseCanvasSearch({ present: bogus }), {}, JSON.stringify(bogus));
   }
-  assert.deepEqual(canvasSearch("board-a"), { present: "board-a" });
-  assert.deepEqual(canvasSearch(null), {}, "leaving the presentation leaves nothing in the URL");
-  assert.deepEqual(parseCanvasSearch(canvasSearch("board-a")), { present: "board-a" });
+  assert.deepEqual(canvasSearch({ view: "play", frame: "board-a" }), {
+    view: "play",
+    frame: "board-a",
+    width: DEFAULT_ARTBOARD_VIEWPORT,
+  });
+  assert.deepEqual(canvasSearch({}), {}, "leaving the presentation leaves nothing in the URL");
+  assert.deepEqual(parseCanvasSearch(canvasSearch({ view: "play", frame: "board-a" })), {
+    view: "play",
+    frame: "board-a",
+    width: DEFAULT_ARTBOARD_VIEWPORT,
+  });
+  assert.deepEqual(presentMigrationOf({ present: "board-a" })?.view, "play");
+  assert.equal(presentMigrationOf({}), null);
 });
 
 test("the canvas route carries the presented artboard in its search", () => {
@@ -54,35 +73,38 @@ test("the canvas route carries the presented artboard in its search", () => {
     /const validateCanvasSearch = \(search: CanvasSearchParams & SearchSchemaInput\) => parseCanvasSearch\(search\);/,
   );
   assert.match(ROUTER, /path: "\/canvas\/\$artifactId",\s*validateSearch: validateCanvasSearch,/);
-  assert.match(ROUTER, /const \{ present \} = canvasRoute\.useSearch\(\);/);
+  assert.match(ROUTER, /const search = canvasRoute\.useSearch\(\);/);
   assert.match(
     ROUTER,
-    /<CanvasEditorPage artifactId=\{artifactId\} present=\{present \?\? null\} \/>/,
+    /<CanvasEditorPage artifactId=\{artifactId\} route=\{canvasRouteOf\(search\)\} \/>/,
     "a reload of that URL opens the presentation again",
   );
+  assert.match(ROUTER, /presentMigrationOf\(Object\.fromEntries\(new URLSearchParams\(searchStr\)\)\)/);
+  assert.match(ROUTER, /search: canvasSearch\(migrated\),\s*replace: true,/);
 });
 
 test("Play presents in the editor and never leaves for the old viewer", () => {
   const page = canvasEditorSource();
-  assert.equal(page.includes('view: "play"'), false, "no canvas file links to the viewer's play mode");
-  assert.equal(page.includes("playHref"), false);
-  assert.match(page, /view: "focus"/, "Focus keeps its own link");
+  assert.equal(page.includes("playHref"), false, "Play stays inside the canvas route");
+  assert.match(page, /view: "play"/, "Play is the same view name the old viewer uses");
+  assert.match(page, /view: "focus"/, "Focus stays a canvas search value");
+  assert.equal(page.includes("focusHref"), false, "Focus is no longer a link out of the app");
   assert.match(HEADER, /<ToolbarButton label="Play" showLabel className="h-7 min-w-7 px-2" onClick=\{onPresent\} \/>/);
   assert.match(page, /onPresent=\{openPresent\}/);
   assert.match(
     WORKSPACE,
-    /const openPresent = useCallback\(\s*\(frameId: string\) => \{\s*void navigate\(\{\s*to: "\/canvas\/\$artifactId",\s*params: \{ artifactId \},\s*search: canvasSearch\(frameId\),/,
+    /search: keptSearch\(\{ view: "play", frame: frameId, width: route\.width \}\),/,
     "Play writes the presented artboard into the route search",
   );
-  assert.match(WORKSPACE, /import \{ canvasSearch \} from "\.\.\/route-search\.ts";/);
+  assert.match(WORKSPACE, /import \{ canvasSearch, type CanvasRoute \} from "\.\.\/route-search\.ts";/);
 });
 
 test("leaving the presentation returns to the editor route with no present state", () => {
-  assert.match(WORKSPACE, /search: canvasSearch\(null\),\s*resetScroll: false,/);
+  assert.match(WORKSPACE, /search: keptSearch\(\{ view: "canvas", frame: route\.frame \}\),/);
   assert.match(WORKSPACE, /onExit=\{closePresent\}/);
   assert.match(
     WORKSPACE,
-    /if \(presentId !== null && presentFrame === null\) closePresent\(\);/,
+    /if \(playId !== null && !playable\) closePresent\(\);/,
     "a present id this scene cannot show is dropped instead of stranding the URL",
   );
 });
@@ -124,7 +146,7 @@ test("the presentation keeps the artboard at its size or fits it to the viewport
   assert.ok(fitted < 1 && fitted > 0, "an artboard taller than the viewport shrinks to fit");
   assert.equal(presentScaleOf({ w: 1000, h: 800 }, { w: 2000, h: 1600 }), Math.min(936 / 2000, 736 / 1600));
   assert.equal(presentScaleOf({ w: 0, h: 0 }, { w: 390, h: 844 }), 1, "an unmeasured stage never scales to zero");
-  assert.match(PRESENT, /presentScaleOf\(box, frame\)/);
+  assert.match(PRESENT, /presentScaleOf\(box, \{ w: boxWidth, h: frame\.h \}\)/);
   assert.match(PRESENT, /transform: `translate\(-50%, -50%\) scale\(\$\{scale\}\)`/);
 });
 
@@ -152,12 +174,12 @@ test("the arrows walk the artboards of the same page", () => {
   assert.equal(presentFrameOf(frames, "zzz"), null);
   assert.match(PRESENT, /window\.addEventListener\("keydown", onKey, \{ capture: true \}\);/);
   assert.match(PRESENT, /const delta = event\.key === "ArrowRight" \? 1 : event\.key === "ArrowLeft" \? -1 : 0;/);
-  assert.match(WORKSPACE, /presentStepOf\(presentFrames, presentId, delta\)/);
+  assert.match(WORKSPACE, /presentStepOf\(presentFrames, playId, delta\)/);
 });
 
 test("a reader gets the same presentation as the editor", () => {
-  assert.match(READER, /present = null,/);
-  assert.match(READER, /present=\{present\}/);
+  assert.match(READER, /route,/);
+  assert.match(READER, /route=\{route\}/);
   assert.match(READER, /export function ReadingCanvas\(/);
   assert.doesNotMatch(READER, /openPresent|navigate\(/, "the reader only forwards the route value it was given");
 });

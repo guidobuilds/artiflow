@@ -111,7 +111,8 @@ test("a frame of nodes has no artboard preview", () => {
 
 test("the card asks the cache for its applied content key and never for a sequence", () => {
   const card = cardSource();
-  assert.match(card, /artboardPreviews\.request\(appliedKey, designId, frame\.id\)/);
+  assert.match(card, /previews\.request\(appliedKey, designId, frame\.id, pinnedRevision\)/);
+  assert.match(card, /published \? publishedArtboardPreviews : artboardPreviews/);
   assert.match(card, /previewScheduleOf\(appliedKey, incomingKey, held\)/);
   assert.doesNotMatch(card, /\bseq\b/, "the preview never sees the scene sequence");
   const stage = source("../apps/dashboard/src/canvas/stage/CanvasStage.tsx");
@@ -127,7 +128,7 @@ test("the design system is signed once per scene, not once per artboard", () => 
   );
   const card = cardSource();
   assert.doesNotMatch(card, /designSystemSignatureOf/, "a card never serializes the shared system");
-  assert.match(card, /artboardPreviewKeyOf\(designId, frame, systemSignature\)/);
+  assert.match(card, /artboardPreviewKeyOf\(designId, frame, systemSignature, pinnedRevision\)/);
 });
 
 test("the preview is the sealed page of the pick endpoint", async () => {
@@ -163,18 +164,19 @@ test("the artboard HTML stays inside a sandboxed frame and never enters the page
 
 test("the preview takes the width and height of its own frame", () => {
   const card = cardSource();
-  assert.match(card, /width: frame\.w/);
+  assert.match(card, /width: viewportWidth \?\? frame\.w/);
   assert.match(card, /height: frame\.h/);
 });
 
-test("the artboard header offers Focus as a link and Play as a presentation in the app", () => {
+test("the artboard header offers Focus and Play as presentations in the app", () => {
   const page = canvasEditorSource();
   assert.match(page, /view: "focus"/);
-  assert.match(page, /sceneViewHref\(viewerPath/);
-  assert.equal(page.includes('view: "play"'), false, "Play never leaves the editor for the old viewer");
+  assert.equal(page.includes("sceneViewHref("), false, "Focus no longer leaves for the old viewer");
+  assert.match(page, /view: "play"/, "Play stays in the app under the same view name");
   assert.equal(page.includes("playHref"), false, "the header takes no viewer play link");
+  assert.equal(page.includes("focusHref"), false, "the header takes no viewer focus link");
   const header = source("../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx");
-  assert.match(header, /<HeaderLink label="Focus"/);
+  assert.match(header, /<ToolbarButton label="Focus" showLabel className="h-7 min-w-7 px-2" onClick=\{onFocus\} \/>/);
   assert.match(header, /<ToolbarButton label="Play" showLabel className="h-7 min-w-7 px-2" onClick=\{onPresent\} \/>/);
 });
 

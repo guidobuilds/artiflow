@@ -290,7 +290,7 @@ const ownerPageFor = async (kind: string): Promise<{ status: number; page: strin
       storage: storageOf(bytes),
     }),
   );
-  const query = kind === "html" ? "" : "?view=canvas";
+  const query = kind === "html" ? "" : kind === "markdown" ? "?view=canvas" : "?embed=1";
   const response = await app.request(`/artifact/${ARTIFACT}${query}`, { headers: { cookie: "s=1" } });
   return { status: response.status, page: await response.text(), robots: response.headers.get("x-robots-tag") };
 };

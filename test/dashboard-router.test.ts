@@ -71,6 +71,7 @@ test("every path the entry dispatched still mounts the same screen", () => {
     ["/admin/invitations", "component: AdminInvitationsPage"],
     ["/edit/$artifactId", "component: EditorRoute"],
     ["/canvas/$artifactId", "component: CanvasRoute"],
+    ["/deck/$artifactId", "component: DeckRoute"],
   ] as const;
   for (const [path, component] of routes) {
     assert.ok(router.includes(`path: "${path}"`), `the router keeps the ${path} route`);
@@ -80,7 +81,13 @@ test("every path the entry dispatched still mounts the same screen", () => {
   assert.match(router, /<LibraryPage filter=\{filter\} kind=\{kind\} \/>/);
   assert.match(router, /<AdminUsersPage filter=\{search\} \/>/);
   assert.match(router, /<EditorPage artifactId=\{artifactId\} \/>/);
-  assert.match(router, /<CanvasEditorPage artifactId=\{artifactId\} present=\{present \?\? null\} \/>/);
+  assert.match(router, /<CanvasEditorPage artifactId=\{artifactId\} route=\{canvasRouteOf\(search\)\} \/>/);
+  assert.match(router, /presentMigrationOf\(Object\.fromEntries\(new URLSearchParams\(searchStr\)\)\)/);
+  assert.match(router, /search: canvasSearch\(migrated\),\s*replace: true,/);
+  assert.match(
+    router,
+    /<DeckPage artifactId=\{artifactId\} frame=\{search\.frame \?\? null\} revision=\{search\.revision \?\? null\} \/>/,
+  );
 });
 
 test("the consent and login screens forward the raw signed oauth query", () => {

@@ -9,6 +9,7 @@ import {
 
 import type { SceneFrame, SceneNode } from "@artiflow/domain/scene";
 
+import { frameCenterPan } from "../canvas-address.ts";
 import { fitScale, surfaceLayout, zoomBy } from "../scene-api.ts";
 
 export type Point = { x: number; y: number };
@@ -228,6 +229,24 @@ export function useViewport({
     transient.current = null;
     setFitted(next);
   };
+  const centerOn = useCallback(
+    (frameId: string) => {
+      const target = frames.find((entry) => entry.id === frameId);
+      if (target === undefined || viewport.w === 0 || viewport.h === 0) return;
+      const nextScale = hasSurface ? (fitted ? fitZoom : zoom) : 1;
+      const next = frameCenterPan({
+        viewport,
+        scale: nextScale,
+        placement: placementOf(frameId),
+        frame: target,
+      });
+      transient.current = null;
+      setFitted(false);
+      setZoom(nextScale);
+      setPan(next);
+    },
+    [fitZoom, fitted, frames, hasSurface, placementOf, viewport, zoom],
+  );
 
   return {
     viewport,
@@ -245,5 +264,6 @@ export function useViewport({
     panDrag,
     spaceHeld,
     freezeView,
+    centerOn,
   };
 }

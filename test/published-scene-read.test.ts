@@ -324,6 +324,20 @@ test("a user outside the artifact reads nothing and an anonymous request is unau
   assert.deepEqual(anonymous.json, { error: "unauthorized" });
 });
 
+test("a reader picks the published artboard and a stranger learns nothing", async () => {
+  const world = worldOf({ access: "reader" });
+  const reader = await get(sessionApp(world, READER_ID), `${scenePath()}/frames/home/pick`);
+  assert.equal(reader.status, 200, reader.text);
+  assert.match(String(reader.json?.html), /published home/);
+  assert.equal(String(reader.json?.html).includes("unpublished draft"), false);
+  assert.equal(String(reader.json?.html).includes("allow-same-origin"), false);
+  assert.equal(reader.headers.get("cache-control"), "no-store");
+  assert.equal(world.draftReads.count, 0, "a published pick never opens the draft");
+  const stranger = await get(sessionApp(worldOf({ visible: false }), STRANGER_ID), `${scenePath()}/frames/home/pick`);
+  assert.equal(stranger.status, 404);
+  assert.deepEqual(stranger.json, { error: "not_found" });
+});
+
 test("the reader is served the published revision, never the unpublished draft", async () => {
   const world = worldOf({ access: "reader" });
   const reply = await get(sessionApp(world, READER_ID), scenePath());

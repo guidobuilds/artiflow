@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import type { Scene } from "@artiflow/domain/scene";
 
+import type { CanvasRoute } from "../route-search.ts";
 import { canvasActionsOf } from "./canvas-actions.ts";
 import { canvasControlsOf, type CanvasAccess } from "./canvas-access.ts";
 import { CanvasWorkspace } from "./canvas-workspace.tsx";
@@ -28,7 +29,7 @@ export function ReadingCanvas({
   revisionId,
   capabilities,
   access = "view",
-  present = null,
+  route,
 }: {
   artifactId: string;
   scene: Scene;
@@ -37,7 +38,7 @@ export function ReadingCanvas({
   revisionId: string | null;
   capabilities: Parameters<typeof canvasActionsOf>[0];
   access?: Exclude<CanvasAccess, "edit">;
-  present?: string | null;
+  route: CanvasRoute;
 }) {
   const canvas = useCanvasView({ firstFrame: scene.frames[0]?.id ?? null });
   const { pages, page, frames, frame, visibleNotes } = canvasSceneViewOf(scene, canvas.activePage, canvas.activeFrame);
@@ -105,7 +106,7 @@ export function ReadingCanvas({
     <TooltipProvider>
       <div className="min-w-0 flex-1">
         <CanvasWorkspace
-          present={present}
+          route={route}
           controls={controls}
           documentTitle={documentTitle}
           revisionNumber={revisionNumber}
@@ -127,6 +128,7 @@ export function ReadingCanvas({
           trackTextEdit={noSelection}
           endTextEdit={noSelection}
           commitOverrides={noScene}
+          publishedArtboards
         />
       </div>
     </TooltipProvider>

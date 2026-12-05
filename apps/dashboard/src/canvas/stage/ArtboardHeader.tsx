@@ -10,24 +10,9 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
-import { Toolbar, ToolbarButton, toolbarButtonClass } from "@/components/ui/toolbar.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
-import { cn } from "@/lib/utils.ts";
+import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 
 import type { CanvasControls } from "../canvas-access.ts";
-
-function HeaderLink({ label, hint, href }: { label: string; hint: string; href: string }) {
-  return (
-    <Tooltip disableHoverableContent>
-      <TooltipTrigger asChild>
-        <a className={cn(toolbarButtonClass("md"), "h-7 min-w-7 px-2")} href={href}>
-          {label}
-        </a>
-      </TooltipTrigger>
-      <TooltipContent>{hint}</TooltipContent>
-    </Tooltip>
-  );
-}
 
 export function ArtboardHeader({
   controls,
@@ -42,7 +27,7 @@ export function ArtboardHeader({
   readOnly,
   pageId,
   pages,
-  focusHref,
+  onFocus,
   onInteract,
   onPresent,
   onToggleLock,
@@ -61,7 +46,7 @@ export function ArtboardHeader({
   readOnly: boolean;
   pageId: string;
   pages: readonly Pick<ScenePage, "id" | "name">[];
-  focusHref: string;
+  onFocus: () => void;
   onInteract: () => void;
   onPresent: () => void;
   onToggleLock: () => void;
@@ -95,7 +80,7 @@ export function ArtboardHeader({
           disabledReason={ready ? undefined : "The artboard is still rendering"}
           onClick={onInteract}
         />
-        <HeaderLink label="Focus" hint="Open this artboard alone" href={focusHref} />
+        <ToolbarButton label="Focus" showLabel className="h-7 min-w-7 px-2" onClick={onFocus} />
         <ToolbarButton label="Play" showLabel className="h-7 min-w-7 px-2" onClick={onPresent} />
         <DropdownMenu
           label={`More for ${name}`}
