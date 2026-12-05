@@ -1,14 +1,34 @@
 # Artiflow agent skills
 
-The canonical skill content lives in this directory and is the **single source
-of truth** for every harness integration. Harness-specific adapters (OpenCode
-plugin, Claude Desktop MCPB, Cursor plugin) package or copy this content; they
-never fork it.
+The canonical skill content lives in this directory and is the **single source of truth** for every
+harness integration. Harness-specific copies (the OpenCode plugin today) are generated from it by
+`bun run skills:build`; they never fork it, and no adapter edits a copy to fix a skill.
 
-| Skill                                                        | Purpose                                                                                                                                                                                                                       |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`creating-artifacts/SKILL.md`](creating-artifacts/SKILL.md) | Creation procedure: artifact kinds, the viewer sandbox and CSP, the staged upload flow, markdown line editing, comments, revisions, limits, typed errors. Load before writing artifact content or calling `artifact_*` tools. |
-| [`using-artiflow/SKILL.md`](using-artiflow/SKILL.md)         | Platform capability map: what Artiflow can and cannot do (sharing, links, auth, scopes). Load when deciding how to fulfil a request that involves the platform.                                                               |
+## What a skill carries, and what it does not
+
+Two surfaces teach an agent, and each has one job:
+
+- **`howto` on the MCP server is the contract.** Payload shapes, fields, caps, refusal codes, the
+  staged upload, the viewer's sandbox and CSP, and the exact anchor kinds live in
+  `packages/mcp-server/src/howto-topics.ts` (`HOWTO_TOPICS`, `HOWTO_INSTRUCTIONS`; reply rules in
+  `REPLY_CONVENTIONS`). It ships with the server, so every host that serves the tools also serves the
+  contract, and it stays correct when the tools change. A refusal names its own guide:
+  `packages/mcp-server/src/refusal-guides.ts` holds one `refusal.<code>` guide per code, listed with
+  the topics in `HOWTO_LISTING`.
+- **A skill is flow and judgement.** Which kind to choose, the steps for each kind, which `howto`
+  topic to read before the first write, what to tell the person and what never to say. A skill points
+  at a topic — `replies` for what a reply or refusal carries, `refusal.<code>` for one code — instead
+  of restating what that topic says, so the same fact is never written twice.
+
+`skills/creating-artifacts/SKILL.md`, `skills/designing-artifacts/SKILL.md` and
+`skills/using-artiflow/SKILL.md` follow that split; keep it when you edit them. The flow they teach is
+also served as `howto` topic `workflow`, for a host with no skill installed.
+
+| Skill                                                          | Purpose                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`creating-artifacts/SKILL.md`](creating-artifacts/SKILL.md)   | Working flow: which kind to open (Page, Design, deck, document), the numbered steps per kind, the `howto` topic to read before each first write, and what to tell the person. Load before writing artifact content.                                                                      |
+| [`designing-artifacts/SKILL.md`](designing-artifacts/SKILL.md) | Design flow: Page versus Design, the numbered steps from the first scene to the delivered handoff (artboards, variants, element edits, design system, change requests, publishing, handoff), and the `howto` topic each step reads. Load before creating or changing a Design or a deck. |
+| [`using-artiflow/SKILL.md`](using-artiflow/SKILL.md)           | Platform capability map: what Artiflow can and cannot do (sharing, links, auth, scopes, library, deletion). Load when deciding how to fulfil a request that involves the platform.                                                                                                       |
 
 ### Repository-only skill
 
@@ -16,10 +36,38 @@ never fork it.
 and review the product documentation on the website. It is not packaged into a harness: it edits
 `apps/web/src/content/docs/docs/`, not an artifact through MCP.
 
+## Harness copies are generated
+
+`bun run skills:build` writes the copy a harness needs from the canonical skill. Today that is the
+OpenCode plugin:
+
+| Harness         | Generated copy                                                                                                                                                   |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenCode plugin | `plugins/opencode/skills/creating-artifacts/SKILL.md`, `plugins/opencode/skills/designing-artifacts/SKILL.md`, `plugins/opencode/skills/using-artiflow/SKILL.md` |
+
+The generator renames the MCP tool surface to the harness's own tool names — `artifact_write` becomes
+`artiflow_write` — and drops every passage that only the MCP surface may carry. Canonical text that
+only MCP serves is wrapped in a marker block:
+
+```markdown
+<!-- harness:mcp-only -->
+
+Text the harness copies never see.
+<!-- /harness -->
+```
+
+Wrap a whole table row when the row is MCP-only, so the remaining table stays valid. A `howto` topic
+needs no marker: the plugin serves the same topics natively as `artiflow_howto`.
+`plugins/opencode/skills/opencode-large-artifacts/` is plugin-only and hand-written; the generator
+never touches it.
+
+`bun run skills:build --check` exits non-zero when a copy drifted from its canonical skill, or when
+canonical text only the MCP surface may carry is left unmarked.
+
 ## Installing into a harness
 
 Skills are plain `SKILL.md` folders; every harness below discovers them from a
-conventional directory. Copy (or symlink) the two folders as a unit.
+conventional directory. Copy (or symlink) the canonical folders as a unit.
 
 | Harness                     | Install location                                                                                                        | How                                                                                                        |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -34,15 +82,27 @@ conventional directory. Copy (or symlink) the two folders as a unit.
 Two rules for every installer:
 
 1. Copy the folders verbatim; never edit skill content per harness. Harness
-   differences belong in the installer or the plugin manifest.
+   differences belong in the installer or the plugin manifest. The OpenCode
+   plugin is the one exception: its copies are generated, so run
+   `bun run skills:build` instead of copying.
 2. Skills teach behavior only. They never embed an instance URL, credentials,
    or tool-call short-circuits — the MCP server owns the domain logic (L0).
    Instance configuration is harness config, not skill content.
 
 ## Keeping content canonical
 
-- Fix skills here, then re-run the per-harness install (copy step) — treat any
-  harness-local copy as build output.
-- When a tool changes (`artifact_*` surface, limits, errors), update
-  `creating-artifacts` in the same change; the skill is the agent-facing
-  contract mirror of `packages/mcp-server/src/server.ts`.
+- Fix skills here, then run `bun run skills:build`. The OpenCode copies are build output:
+  `bun run skills:build --check` fails until they are regenerated.
+- When a tool changes (`artifact_*` surface, limits, errors), fix the `howto` topic in
+  `packages/mcp-server/src/howto-topics.ts`; the skill follows only if the flow changed, and the
+  OpenCode plugin serves those topics natively as `artiflow_howto`.
+- When the flow changes, update `skills/creating-artifacts/SKILL.md` and `howto` topic `workflow`
+  together: the five flow rules are asserted to be identical in both.
+- When a passage names a tool only the MCP server serves, wrap it in the marker block; leave a
+  passage that a `howto` topic owns alone, because both surfaces serve the topics.
+- A canonical `description` that names `MCP` or an `artifact_*` tool needs its own `opencode:`
+  frontmatter block with a `description`, because the description ships on both surfaces and the
+  generator refuses the copy without it.
+- Name a tool the plugin also serves under the same name (`scene_outline`, `scene_read`,
+  `scene_apply`, `scene_system`) plainly in the canonical skill; the generator renames it to its
+  `artiflow_` form in the copy, like every `artifact_*` name.

@@ -66,9 +66,15 @@ revised.
 for a draft, a frame list or an image digest.
 
 A refusal is still a tool result, with `isError: true` and a JSON body of the form
-`{ "error": "<kind>", "message": "<reason>", …extra }`. Arguments that fail the declared schema
-never reach the handler: the protocol layer answers a JSON-RPC error instead, so a typed error is
-always about an argument the schema accepts but the operation rejects.
+`{ "error": "<kind>", "message": "<reason>", "guide": "refusal.<code>", …extra }`. Arguments that
+fail the declared schema never reach the handler: the protocol layer answers a JSON-RPC error instead,
+so a typed error is always about an argument the schema accepts but the operation rejects.
+
+A refused call changed nothing. The body names what was rejected, and `guide` names the `howto` topic
+that explains the code, so one `howto` call answers what to do next, for every code the tools emit:
+`howto` with `topic: "refusal.concurrent_edit"` returns the meaning of the code, when it happens and the
+fix. `recovery`, when it is present, adds the read that rebuilds the call. Send the whole corrected call
+again; never resend the same one and never retry blind.
 
 ## The 37 tools
 
@@ -110,18 +116,20 @@ always about an argument the schema accepts but the operation rejects.
 | `scene_read`                 | `artifacts:read`  | Read one frame, or the loose canvas nodes when `frameId` is omitted    |
 | `scene_apply`                | `artifacts:write` | Apply an atomic batch of scene operations                              |
 | `asset_upload`               | `artifacts:write` | Attach one raster image, stored once by its digest                     |
-| `howto`                      | `artifacts:read`  | List the rule topics, or answer one of them in full                    |
+| `howto`                      | `artifacts:read`  | List the rule topics and the refusal guides, or answer one in full     |
 
 ## `howto` — the rules on demand
 
 Every other tool's description is a short contract: what it does, its key parameters, what it returns
 and the topic of rules it depends on, written as `Rules: howto topic "scenes".`. The rules themselves —
-the invariants, the typed refusals, the caps and the order in which to read and write — live in seven
-topics, so a description stays bounded and a client pays for the rules only when it writes.
+the invariants, the typed refusals, the caps and the order in which to read and write — live in eight
+topics, so a description stays bounded and a client pays for the rules only when it writes. The
+listing adds a ninth entry that explains the `refusal.<code>` shape rather than a topic of rules.
 
 | Topic              | Covers                                                                            |
 | ------------------ | --------------------------------------------------------------------------------- |
-| `artifacts`        | the three kinds, writing texts, staged uploads, viewer links, rename, assets      |
+| `workflow`         | the working flow for each kind, and the four rules that keep the work honest      |
+| `artifacts`        | the four kinds, writing texts, staged uploads, viewer links, rename, assets       |
 | `documents`        | reading, `document_apply`, suggestions, publishing, export and tabs of a document |
 | `scenes`           | the scene model, `scene_outline`, `scene_read`, batches, pages and delivery marks |
 | `artboard-editing` | element edits inside one inline artboard, digests and their refusals              |
@@ -129,13 +137,16 @@ topics, so a description stays bounded and a client pays for the rules only when
 | `comments`         | threads, their anchors, replies and resolution                                    |
 | `replies`          | how every reply and refusal is shaped                                             |
 
-- `howto` — no arguments. Returns `{ topics: [{ id, summary }] }`, one entry per topic.
-  With `topic` it returns `{ id, body }` for that topic. A topic id the server does not document
-  refuses with `unknown_topic` and the list of valid ids. Read-only and `artifacts:read`.
+- `howto` — no arguments. Returns `{ topics: [{ id, summary }] }`, one entry per topic, plus one
+  entry that explains the `refusal.<code>` shape a refusal points at. With `topic` it returns
+  `{ id, body }` for that topic or for that refusal guide. A topic id the server does not document
+  refuses with `unknown_topic`, the list of valid topic ids and a hint on how to ask for a guide.
+  Read-only and `artifacts:read`.
 
 The endpoint's `initialize` result also carries `instructions`: a short paragraph naming the three
-outputs and telling a client to call `howto` with the topic a description it is about to use names,
-before the first write of that kind.
+outputs, telling a client to call `howto` with the topic a description it is about to use names
+before the first write of that kind, and sending a host with no skill installed to the `workflow`
+topic first.
 
 ## Staged transfer tools
 
@@ -1376,8 +1387,11 @@ reach the prototype:
   "seq": 5,
   "applied": 2,
   "replayed": false,
-  "published": false,
-  "revisionId": null,
+  "publish": "published",
+  "publishFailure": null,
+  "published": true,
+  "revisionId": "5c2b9a17-6d4e-4f0a-8b31-2f7d61c4e9a2",
+  "publishedSeq": 5,
   "boxes": [
     { "id": "title", "frameId": "checkout", "x": 24, "y": 32, "w": 200, "h": 32 },
     { "id": "card", "frameId": "checkout", "x": 24, "y": 720, "w": 327, "h": 120 }
@@ -1397,9 +1411,13 @@ The failure contract is the one `document_apply` has: `concurrent_edit` with `cu
 `baseSeq`, and `invalid_operation` with `opIndex`, `currentSeq` and the named reason, the scene unchanged.
 The named reasons are `unknown_frame`, `unknown_node`, `invalid_arguments`, `non_finite_number`,
 `non_positive_size` and the scene validation reasons listed above. The same `idempotencyKey` replays the
-same `seq` once. `published` and `revisionId` mean what they mean on `document_apply`. The answer also
-carries `url`, the absolute link that opens the Design, so a textual client can hand the person
-something to open.
+same `seq` once. A batch publishes as it applies, so the person sees the change at once: `publish` is
+`published`, `revisionId` names the revision the viewer serves and `publishedSeq` equals `seq`. A batch
+whose snapshot could not be written answers `failed` with `publishFailure`, and the change stays saved in
+the draft without being visible. `pending` appears only while a person's own edits are not yet frozen. A
+replay applies nothing and answers the revision the batch already published. The answer also carries
+`url`, the absolute link that opens the Design, so a textual client can hand the person something to
+open.
 
 A live artboard is created or repinned through this tool: `add_frame` or `update_frame` with
 `source: { artifactId, revisionId, mode }` (`mode` is `fixed` or `fluid`; `source: null` clears it).
@@ -1501,6 +1519,7 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | Operations per `document_apply` call      | 50                                                                         |
 | Operations per `document_suggest` call    | 50                                                                         |
 | Document snapshot                         | every 100 pending operations or ten minutes; `document_publish` forces one |
+| Scene revision                            | one per `scene_apply` batch, published when the batch applies              |
 | One `document_export` reply               | 16,777,216 rendered bytes (16 MiB)                                         |
 | One `scene_read` window                   | 200 nodes or 65,536 bytes of frame or canvas JSON                          |
 | Operations per `scene_apply` call         | 50                                                                         |

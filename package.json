@@ -50,6 +50,7 @@
     "web:check": "bun run --filter '@artiflow/web' check",
     "web:verify": "bun run web:check && bun run web:build && bun run --filter '@artiflow/web' verify",
     "check:docs": "node scripts/check-docs.mjs",
+    "skills:build": "node scripts/build-harness-skills.mjs",
     "check:comments": "node scripts/check-comments.mjs",
     "check:effects": "node scripts/check-effect-fetches.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs",

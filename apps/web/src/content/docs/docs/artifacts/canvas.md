@@ -391,6 +391,12 @@ validation found. It also answers `url`, the link that opens the Design. `edit_a
 what is inside an artboard instead of rewriting its HTML, with the same operations the editor performs on
 an element.
 
+A batch publishes as it applies, so the person opens the revision it froze at once: the answer reports
+`publish` `published`, `publishedSeq` equal to `seq`, and the `revisionId` the viewer serves. A batch whose
+draft was stored but whose snapshot could not be written reports `publish` `failed` with `publishFailure`,
+and a replay answers the revision its batch already published instead of freezing another. A `pending`
+publish belongs to a person's edits, which keep the schedule.
+
 An artboard is created by adding a frame with `html` and `mode` on a page that already exists.
 `add_frame`, `update_frame` and `replace_scene` all accept `isInteractive`. Reading a Design that was
 published in format 1 keeps working, so an agent does not have to know when an artifact was created.

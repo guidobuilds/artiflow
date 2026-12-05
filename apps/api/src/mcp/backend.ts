@@ -581,6 +581,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         baseSeq: input.baseSeq,
         idempotencyKey: input.idempotencyKey,
         ops: input.ops,
+        publishNow: true,
       });
       if (!applied.ok)
         return {
