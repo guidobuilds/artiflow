@@ -299,6 +299,10 @@ export function useStageGestures({
   });
   const activeTool = useRef<CanvasTool>("select");
   const claimTool = useCallback((tool: CanvasTool) => {
+    if (tool !== activeTool.current) {
+      artboardDrag.current = null;
+      setArtboardBox(null);
+    }
     activeTool.current = tool;
   }, []);
   const handPress = (event: StagePointerEvent) => {
