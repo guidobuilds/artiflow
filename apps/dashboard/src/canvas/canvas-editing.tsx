@@ -100,8 +100,18 @@ export function EditingCanvas({
     session.current?.change(next);
   }, []);
 
-  const { commitEdit, editScene, commitOverrides, endTextEdit, trackTextEdit, undo, redo, forgetHistory } =
-    useSceneHistory({ session, scene, readOnly: controls.editLocked, selectedNode, update });
+  const {
+    commitEdit,
+    editScene,
+    commitOverrides,
+    endTextEdit,
+    trackTextEdit,
+    undo,
+    redo,
+    forgetHistory,
+    canUndo,
+    canRedo,
+  } = useSceneHistory({ session, scene, readOnly: controls.editLocked, selectedNode, update });
 
   const navigation = useSceneActions({
     setActivePage: canvas.setActivePage,
@@ -313,6 +323,10 @@ export function EditingCanvas({
       trackTextEdit={trackTextEdit}
       endTextEdit={endTextEdit}
       commitOverrides={commitOverrides}
+      undo={undo}
+      redo={redo}
+      canUndo={canUndo}
+      canRedo={canRedo}
       editing={{
         saveState: state,
         busy,

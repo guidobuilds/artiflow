@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -40,6 +40,8 @@ import { PresentMode } from "./stage/PresentMode.tsx";
 import { presentFrameOf, presentStepOf } from "./canvas-present.ts";
 import { InteractBanner } from "./stage/InteractBanner.tsx";
 import { useNodeRenderers } from "./stage/useNodeRenderers.tsx";
+import { useCanvasToolShortcuts } from "./hooks/useCanvasShortcuts.ts";
+import type { CanvasTool } from "./canvas-tools.ts";
 import { canvasSceneViewOf, type CanvasView } from "./hooks/useCanvasView.ts";
 import type { InteriorEdits } from "./hooks/useInteriorEdits.ts";
 import type { InteriorSession } from "./hooks/useInteriorSession.ts";
@@ -68,6 +70,8 @@ type SceneActions = ReturnType<typeof useSceneActions>;
 type SceneHistory = ReturnType<typeof useSceneHistory>;
 
 type CanvasViewport = ReturnType<typeof useViewport>;
+
+const noopHistory = (): void => {};
 
 export type CanvasWorkspaceEditing = {
   readonly saveState: SceneSaveState;
@@ -104,6 +108,10 @@ export type CanvasWorkspaceProps = {
   readonly trackTextEdit: SceneHistory["trackTextEdit"];
   readonly endTextEdit: () => void;
   readonly commitOverrides: SceneHistory["commitOverrides"];
+  readonly undo?: () => void;
+  readonly redo?: () => void;
+  readonly canUndo?: boolean;
+  readonly canRedo?: boolean;
   readonly editing?: CanvasWorkspaceEditing;
 };
 
@@ -157,8 +165,19 @@ export function CanvasWorkspace({
   trackTextEdit,
   endTextEdit,
   commitOverrides,
+  undo = noopHistory,
+  redo = noopHistory,
+  canUndo = false,
+  canRedo = false,
   editing,
 }: CanvasWorkspaceProps) {
+  const [tool, setTool] = useState<CanvasTool>("select");
+  useCanvasToolShortcuts({
+    enabled: controls.toolActions,
+    tool,
+    setTool,
+    textEditing: interior.interiorText !== null,
+  });
   const {
     activePage,
     setActivePage,
@@ -461,6 +480,7 @@ export function CanvasWorkspace({
           <CanvasStage
             controls={controls}
             hasSurface={hasSurface}
+            tool={tool}
             view={stageView}
             scale={scale}
             guidesVisible={guidesVisible}
@@ -543,6 +563,12 @@ export function CanvasWorkspace({
             controls={controls}
             readOnly={controls.editLocked}
             hasFrame={frame !== null}
+            tool={tool}
+            onTool={setTool}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            undo={undo}
+            redo={redo}
             selected={selected}
             add={add}
             bringSelectedToFront={bringSelectedToFront}
