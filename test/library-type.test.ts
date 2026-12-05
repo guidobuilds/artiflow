@@ -73,15 +73,16 @@ test("one helper names the surface each kind opens, so every opener agrees", () 
       ["html", "viewer"],
       ["markdown", "editor"],
       ["canvas", "canvas"],
-      ["deck", "viewer"],
+      ["deck", "deck"],
     ],
-    "only a kind the app edits gets an in-app surface",
+    "a deck opens in the app, and only a page stays on the viewer",
   );
   assert.equal(openSurfaceHref("canvas", DESIGN), `/canvas/${DESIGN}`);
+  assert.equal(openSurfaceHref("deck", DESIGN), `/deck/${DESIGN}`);
   assert.equal(openSurfaceHref("markdown", PAGE), `/edit/${PAGE}`);
-  for (const kind of ["deck", "html", "unknown"])
+  for (const kind of ["html", "unknown"])
     assert.equal(openSurfaceHref(kind, PAGE), null, `${kind} has no in-app surface`);
-  assert.equal(ownArtifactOpenHref("deck", PAGE), `/artifact/${PAGE}`);
+  assert.equal(ownArtifactOpenHref("deck", DESIGN), `/deck/${DESIGN}`);
   assert.equal(ownArtifactOpenHref("html", PAGE), `/artifact/${PAGE}`);
   assert.equal(ownArtifactOpenHref("unknown", PAGE), `/artifact/${PAGE}`);
 });

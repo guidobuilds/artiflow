@@ -25,6 +25,7 @@ import { designRequestReference, designRequestStatus, designRequestStatusLabel }
 import { presentsSlides } from "@artiflow/domain/kinds";
 import { guideLines, scenePageContent, scenePages } from "@artiflow/domain/scene-pages";
 import { sceneViewHref, type SceneViewPlan } from "@artiflow/domain/scene-link";
+import { artboardPinsOf } from "@artiflow/domain/scene-thread-placement";
 import {
   artifactView,
   originOf,
@@ -34,7 +35,13 @@ import {
   type WrapperFrames,
 } from "../artifact.ts";
 import { escapeAttribute, escapeJsonText } from "../chrome/theme.ts";
-import { sceneThreadPlacement, type SceneThreadOrphan, type SceneThreadPin } from "../comments-data.ts";
+import {
+  sceneOrphanLine,
+  sceneThreadPlacement,
+  SCENE_ORPHAN_TITLE,
+  type SceneThreadOrphan,
+  type SceneThreadPin,
+} from "../comments-data.ts";
 import type { DesignRequestShellConfig, ViewerModel } from "../model.ts";
 import { artboardControllerScript } from "./artboard-controller.ts";
 import { canvasControllerScript } from "./canvas-controller.ts";
@@ -169,10 +176,8 @@ const renderOrphans = (orphans: readonly SceneThreadOrphan[]): string =>
   orphans.length === 0
     ? ""
     : `<aside class="scene-orphans" aria-label="Comment threads without a node">
-<p class="scene-orphans-title">Threads without a node</p>
-<ul>${orphans
-        .map((orphan) => `<li>Thread ${orphan.number} points at something that no longer exists in this canvas.</li>`)
-        .join("")}</ul>
+<p class="scene-orphans-title">${SCENE_ORPHAN_TITLE}</p>
+<ul>${orphans.map((orphan) => `<li>${sceneOrphanLine(orphan.number)}</li>`).join("")}</ul>
 </aside>`;
 
 type FramePlacement = { x: number; y: number };
@@ -234,26 +239,15 @@ const artboardThreadPins = (
   frame: SceneRenderFrame,
 ): { id: string; number: number; selector: string; textHint: string; x: number; y: number }[] => {
   const identity = artboardIdentityOf(frame);
-  if (identity === null) return [];
-  return threads.flatMap((thread, index) => {
-    const anchor = thread.anchor;
-    if (!isArtboardAnchor(anchor) || anchor.boardId !== frame.id) return [];
-    const pinned =
-      anchor.htmlDigest !== undefined
-        ? identity.kind === "inline" && identity.htmlDigest === anchor.htmlDigest
-        : identity.kind === "source" && identity.revisionId === anchor.revisionId;
-    if (!pinned) return [];
-    return [
-      {
-        id: thread.id,
-        number: index + 1,
-        selector: anchor.selector,
-        textHint: anchor.textHint,
-        x: anchor.x,
-        y: anchor.y,
-      },
-    ];
-  });
+  return artboardPinsOf(
+    threads,
+    frame.id,
+    identity === null
+      ? null
+      : identity.kind === "inline"
+        ? { kind: "inline", htmlDigest: identity.htmlDigest }
+        : { kind: "source", revisionId: identity.revisionId },
+  ).map(({ id, number, selector, textHint, x, y }) => ({ id, number, selector, textHint, x, y }));
 };
 
 const artboardNodePins = (

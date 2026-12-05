@@ -161,17 +161,28 @@ to the canvas without reloading the document.
 **Focus and Play.** The same document is looked at in three modes. **Canvas** places and compares
 artboards. **Focus** fills the view with one artboard at 390 or 1280 without the canvas chrome. **Play**
 runs one artboard at a time and follows the connections the design declares, with no editing tools,
-notes or guides. The mode travels in the viewer URL:
+notes or guides. Focus and Play open over the canvas, so leaving them keeps the camera, the page and the
+selection. The mode travels in the URL, and the canvas reads the same parameters as the viewer:
 
 ```
-/artifact/<design-id>?frame=<frame-id>&view=focus&width=390
-/artifact/<design-id>?frame=<frame-id>&view=play&width=1280
-/artifact/<design-id>?page=<page-id>
+/canvas/<design-id>?frame=<frame-id>&view=focus&width=390
+/canvas/<design-id>?frame=<frame-id>&view=play&width=1280
+/canvas/<design-id>?page=<page-id>
 ```
 
 `view` accepts `focus` or `play`, `width` accepts `390` or `1280`, `frame` is a frame id of that Design,
-`page` is one of its page ids, and `revision` pins a version. A `frame`, `page` or `revision` the
-artifact no longer holds is named as missing on its own page, and nothing else is drawn in its place.
+`page` is one of its page ids, and `revision` pins a version. A signed-in `/artifact/<design-id>` link
+carries these parameters over to `/canvas`; an embed and a public link stay on the viewer. A frame or
+page the Design no longer holds is ignored and the canvas opens as usual; a revision it does not hold
+shows a notice.
+
+**Versions.** The Revisions menu in the top bar lists the published versions. A pinned version opens
+read-only, with a banner and a way back to the current one, and survives a reload. Someone who can edit
+the Design can restore a pinned version: its content is published again as a new version.
+
+**Comments on the scene.** Threads anchored to a node, to a point inside an artboard or to a slide show
+as numbered pins, the same pins and numbers as the viewer. A pin opens its thread. Whoever can comment
+places pins, replies and resolves; a reader sees the threads without those actions.
 
 ## How an interior edit is saved
 

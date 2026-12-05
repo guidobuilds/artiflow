@@ -777,11 +777,11 @@ Two viewer URLs are not part of `/api/v1` but are what you hand to a person:
 | `$ARTIFLOW_ORIGIN/artifact/{artifactId}` | A dashboard session, **or** a bearer token with `artifacts:read` (`?embed=1` drops the viewer bar) |
 | `$ARTIFLOW_ORIGIN/share/{token}`         | None; the token is the whole credential, and the page is `noindex`                                 |
 
-A plain `/artifact/{artifactId}` for a `canvas` or a `markdown` artifact answers `302` to
-`/canvas/{artifactId}` or `/edit/{artifactId}` when the request carries a dashboard session and no
-pinned revision. A bearer request, and a request naming `embed`, `revision`, `frame`, `page`, `view` or
-`width`, is served the viewer page exactly as before. An `html` or a `deck` artifact is always served
-the viewer page.
+A plain `/artifact/{artifactId}` for a `canvas`, a `markdown` or a `deck` artifact answers `302` to
+`/canvas/{artifactId}`, `/edit/{artifactId}` or `/deck/{artifactId}` when the request carries a dashboard
+session and no pinned revision. A deck is read-only there: it is never sent to the canvas editor. A
+bearer request, and a request naming `embed`, `revision`, `frame`, `page`, `view` or `width`, is served
+the viewer page exactly as before. An `html` artifact is always served the viewer page.
 
 On `/artifact/{artifactId}`, sending an `Authorization` header disables the cookie fallback: an
 unverifiable token gets the `401` challenge envelope above, and a verified token without

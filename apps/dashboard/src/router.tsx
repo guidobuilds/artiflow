@@ -6,6 +6,7 @@ import {
   createRouter,
   redirect,
   useLocation,
+  useNavigate,
   type ErrorComponentProps,
   type SearchSchemaInput,
 } from "@tanstack/react-router";
@@ -18,6 +19,7 @@ import AdminPasswordPolicyPage from "./AdminPasswordPolicyPage.tsx";
 import AdminSsoPage from "./AdminSsoPage.tsx";
 import AdminUsersPage from "./AdminUsersPage.tsx";
 import CanvasEditorPage from "./canvas/CanvasEditorPage.tsx";
+import DeckPage from "./deck/DeckPage.tsx";
 import ConsentPage from "./ConsentPage.tsx";
 import { getDocument } from "./editor-api.ts";
 import EditorPage from "./EditorPage.tsx";
@@ -30,12 +32,17 @@ import { queryClient } from "./query/client.ts";
 import { queryKeys } from "./query/keys.ts";
 import { signedOutRedirect } from "./route-guards.ts";
 import {
+  canvasRouteOf,
+  canvasSearch,
   parseAdminUsersSearch,
   parseCanvasSearch,
+  parseDeckSearch,
   parseEditorSearch,
   parseLibrarySearch,
+  presentMigrationOf,
   type AdminUsersSearchParams,
   type CanvasSearchParams,
+  type DeckSearchParams,
   type EditorSearchParams,
   type LibrarySearchParams,
 } from "./route-search.ts";
@@ -47,6 +54,7 @@ const ARTIFACT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{1
 const validateLibrarySearch = (search: LibrarySearchParams & SearchSchemaInput) => parseLibrarySearch(search);
 const validateAdminUsersSearch = (search: AdminUsersSearchParams & SearchSchemaInput) => parseAdminUsersSearch(search);
 const validateCanvasSearch = (search: CanvasSearchParams & SearchSchemaInput) => parseCanvasSearch(search);
+const validateDeckSearch = (search: DeckSearchParams & SearchSchemaInput) => parseDeckSearch(search);
 const validateEditorSearch = (search: EditorSearchParams & SearchSchemaInput) => parseEditorSearch(search);
 
 function fragmentOf(hash: string): string {
@@ -133,8 +141,27 @@ function EditorRoute() {
 
 function CanvasRoute() {
   const { artifactId } = canvasRoute.useParams();
-  const { present } = canvasRoute.useSearch();
-  return <CanvasEditorPage artifactId={artifactId} present={present ?? null} />;
+  const search = canvasRoute.useSearch();
+  const navigate = useNavigate();
+  const { searchStr } = useLocation();
+  useEffect(() => {
+    const migrated = presentMigrationOf(Object.fromEntries(new URLSearchParams(searchStr)));
+    if (migrated === null) return;
+    void navigate({
+      to: "/canvas/$artifactId",
+      params: { artifactId },
+      search: canvasSearch(migrated),
+      replace: true,
+      resetScroll: false,
+    });
+  }, [artifactId, navigate, searchStr]);
+  return <CanvasEditorPage artifactId={artifactId} route={canvasRouteOf(search)} />;
+}
+
+function DeckRoute() {
+  const { artifactId } = deckRoute.useParams();
+  const search = deckRoute.useSearch();
+  return <DeckPage artifactId={artifactId} frame={search.frame ?? null} revision={search.revision ?? null} />;
 }
 
 async function prefetchDocument({
@@ -147,6 +174,19 @@ async function prefetchDocument({
   await context.queryClient.prefetchQuery({
     queryKey: queryKeys.artifact.document(params.artifactId),
     queryFn: () => getDocument(params.artifactId),
+  });
+}
+
+async function prefetchDeck({
+  context,
+  params,
+}: {
+  context: { queryClient: QueryClient };
+  params: { artifactId: string };
+}) {
+  await context.queryClient.prefetchQuery({
+    queryKey: queryKeys.artifact.published(params.artifactId),
+    queryFn: () => getPublishedScene(params.artifactId),
   });
 }
 
@@ -287,6 +327,18 @@ const canvasRoute = createRoute({
   component: CanvasRoute,
 });
 
+const deckRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/deck/$artifactId",
+  validateSearch: validateDeckSearch,
+  beforeLoad: requireSession,
+  loader: prefetchDeck,
+  params: {
+    parse: (params) => (ARTIFACT_ID.test(params.artifactId) ? params : false),
+  },
+  component: DeckRoute,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   libraryRoute,
@@ -303,6 +355,7 @@ const routeTree = rootRoute.addChildren([
   adminInvitationsRoute,
   editorRoute,
   canvasRoute,
+  deckRoute,
 ]);
 
 export const router = createRouter({

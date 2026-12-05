@@ -9,6 +9,7 @@ import {
   ARTIFACT_KINDS,
   editsDocumentInApp,
   editsSceneInApp,
+  presentsSlides,
   rendersScene,
   type ArtifactKind,
 } from "@artiflow/domain/kinds";
@@ -109,6 +110,13 @@ const accessOf = (seat: Seat): string | null => {
 };
 const ownsArtifact = (seat: Seat): boolean => seat === "owner" || seat === "embed";
 const isPublic = (seat: Seat): boolean => seat === "public-on" || seat === "public-off";
+const appSurfaceOf = (seat: Seat, kind: ArtifactKind): string | null => {
+  if (isPublic(seat) || seat === "bearer" || seat === "embed") return null;
+  const id = encodeURIComponent(ARTIFACT_ID);
+  if (editsSceneInApp(kind)) return `/canvas/${id}?view=canvas`;
+  if (presentsSlides(kind)) return `/deck/${id}?view=canvas`;
+  return null;
+};
 const showsComments = (seat: Seat): boolean => seat === "public-on";
 const ownsPage = (seat: Seat): boolean => seat === "owner";
 const shipsManagement = (seat: Seat): boolean => ownsPage(seat);
@@ -311,7 +319,7 @@ const cellOf = async (seat: Seat, kind: ArtifactKind, grant: string | null = acc
       ? "?embed=1"
       : seat === "bearer"
         ? ""
-        : editsSceneInApp(kind) || editsDocumentInApp(kind)
+        : editsSceneInApp(kind) || editsDocumentInApp(kind) || presentsSlides(kind)
           ? "?view=canvas"
           : "";
   const response = isPublic(seat)
@@ -426,7 +434,13 @@ test("no response carries the owner id outside the thread it authored", async ()
   for (const seat of SEATS) {
     for (const kind of ARTIFACT_KINDS) {
       const label = `${seat} x ${kind}`;
+      const href = appSurfaceOf(seat, kind);
       const { page, headers, model } = await cellOf(seat, kind);
+      if (href !== null) {
+        assert.equal(headers.get("location"), href, `${label} is sent to the app`);
+        assert.equal(page.includes(OWNER_ID), false, `${label} redirect carries no owner id`);
+        continue;
+      }
       for (const value of headers.values()) assert.equal(value.includes(OWNER_ID), false, `${label} header`);
       const island = JSON.stringify(islandOf(page) ?? {});
       assert.equal(
@@ -451,7 +465,16 @@ test("no response carries the owner id outside the thread it authored", async ()
 test("the page path reads the artifact, the access and the threads once; a public page reads no access", async () => {
   for (const seat of SEATS) {
     for (const kind of ARTIFACT_KINDS) {
-      const expected = isPublic(seat) ? (showsComments(seat) && !rendersScene(kind) ? 2 : 1) : seat === "embed" ? 2 : 3;
+      const expected =
+        appSurfaceOf(seat, kind) !== null
+          ? 1
+          : isPublic(seat)
+            ? showsComments(seat) && !rendersScene(kind)
+              ? 2
+              : 1
+            : seat === "embed"
+              ? 2
+              : 3;
       assert.equal((await cellOf(seat, kind)).queries, expected, `${seat} x ${kind} query count`);
     }
   }
@@ -481,7 +504,13 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
   for (const seat of SEATS) {
     for (const kind of ARTIFACT_KINDS) {
       const label = `${seat} x ${kind}`;
+      const href = appSurfaceOf(seat, kind);
       const { model, page, status, headers } = await cellOf(seat, kind);
+      if (href !== null) {
+        assert.equal(status, 302, `${label} is sent to the app`);
+        assert.equal(headers.get("location"), href, `${label} keeps the viewer parameters`);
+        continue;
+      }
       assert.equal(status, 200, `${label} serves a page`);
 
       const digest = digestOf(bytesOf(kind));
@@ -708,7 +737,13 @@ test("only the owner's own page carries a management menu, and every other seat 
   for (const seat of SEATS) {
     for (const kind of ARTIFACT_KINDS) {
       const label = `${seat} x ${kind}`;
-      const { model, page } = await cellOf(seat, kind);
+      const href = appSurfaceOf(seat, kind);
+      const { model, page, status, headers } = await cellOf(seat, kind);
+      if (href !== null) {
+        assert.equal(status, 302, `${label} is sent to the app`);
+        assert.equal(headers.get("location"), href);
+        continue;
+      }
       assert.equal("manage" in model.actions, false, `${label} the comment permissions carry no management decision`);
       assert.deepEqual(
         keysOf(model.actions),
@@ -747,6 +782,14 @@ test("only the owner's own page carries a management menu, and every other seat 
 
 test("the owner's page and a granted reader's page differ only in the per-view comment data and the owner cells", async () => {
   for (const kind of ARTIFACT_KINDS) {
+    const href = appSurfaceOf("owner", kind);
+    if (href !== null) {
+      const owner = await cellOf("owner", kind);
+      const reader = await cellOf("reader", kind);
+      assert.equal(owner.headers.get("location"), href, `${kind} owner goes to the app`);
+      assert.equal(reader.headers.get("location"), href, `${kind} reader goes to the same app URL`);
+      continue;
+    }
     const owner = (await cellOf("owner", kind)).page;
     const reader = (await cellOf("reader", kind)).page;
     assert.notEqual(owner, reader, `${kind} the owner page carries cells the reader page does not`);
@@ -769,7 +812,13 @@ test("the management vocabulary grows a rename column that only the owner cell c
   for (const seat of SEATS) {
     for (const kind of ARTIFACT_KINDS) {
       const label = `${seat} x ${kind}`;
-      const { model, page } = await cellOf(seat, kind);
+      const href = appSurfaceOf(seat, kind);
+      const { model, page, status, headers } = await cellOf(seat, kind);
+      if (href !== null) {
+        assert.equal(status, 302, `${label} is sent to the app`);
+        assert.equal(headers.get("location"), href);
+        continue;
+      }
       assert.equal(
         model.management.kind === "menu",
         ownsPage(seat),

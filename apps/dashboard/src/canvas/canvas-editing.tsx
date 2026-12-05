@@ -22,6 +22,7 @@ import { getScene, locateNode, type SceneDraft } from "./scene-api.ts";
 import { resolveReconnect } from "./scene-reconnect-coordinator.ts";
 import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
 import { frameHtmlOf, type Scene, type SceneNode } from "@artiflow/domain/scene";
+import type { CanvasRoute } from "../route-search.ts";
 
 type RemoteDecision =
   | { readonly kind: "offline"; readonly code: string }
@@ -34,13 +35,13 @@ export function EditingCanvas({
   initial,
   answer,
   retryRemote,
-  present = null,
+  route,
 }: {
   access: CanvasAccess;
   initial: SceneDraft;
   answer: SceneRefetchAnswer;
   retryRemote: () => void;
-  present?: string | null;
+  route: CanvasRoute;
 }) {
   const { session, state } = useSceneSession({ initial });
   const canvas = useCanvasView({ firstFrame: initial.scene.frames[0]?.id ?? null });
@@ -289,7 +290,7 @@ export function EditingCanvas({
   });
   return (
     <CanvasWorkspace
-      present={present}
+      route={route}
       controls={controls}
       documentTitle={documentTitle}
       revisionNumber={revisionNumber}

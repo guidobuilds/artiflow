@@ -53,6 +53,7 @@ import {
   rendersInlineMarkdown,
   editsDocumentInApp,
   editsSceneInApp,
+  presentsSlides,
   rendersScene,
   viewerFor,
   wireNameFor,
@@ -236,7 +237,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     if (!row) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
     if (!row.storageKey || !row.sha256 || row.revisionNumber === null || row.revisionId === null)
       return c.json({ error: "no_current_revision" }, 409);
-    const appHref = appSurfaceHref(c, row, transport, requestedRevisionId);
+    const appHref = appSurfaceHref(c, row, transport);
     if (appHref !== null) return c.redirect(appHref, 302);
     const currentId = row.revisionId;
     const artifactHref = `/artifact/${encodeURIComponent(artifactId)}`;
@@ -359,20 +360,30 @@ export function createLibraryApp(options: LibraryOptions): Hono {
   };
 
   const VIEWER_PARAMS = ["embed", "revision", "frame", "page", "view", "width"];
+  const FORWARDED_PARAMS = ["page", "frame", "view", "width", "revision"] as const;
   const appSurfaceHref = (
     c: Context,
     row: { id?: string; kind?: string },
     transport: "session" | "bearer",
-    requestedRevisionId?: string,
   ): string | null => {
-    if (transport !== "session" || requestedRevisionId !== undefined) return null;
+    if (transport !== "session") return null;
     if (row.id === undefined || row.kind === undefined) return null;
     const search = new URL(c.req.url).searchParams;
-    if (VIEWER_PARAMS.some((name) => search.has(name))) return null;
+    if (search.has("embed")) return null;
     const id = encodeURIComponent(row.id);
-    if (editsSceneInApp(row.kind)) return `/canvas/${id}`;
-    if (editsDocumentInApp(row.kind)) return `/edit/${id}`;
-    return null;
+    if (editsDocumentInApp(row.kind)) {
+      if (VIEWER_PARAMS.some((name) => search.has(name))) return null;
+      return `/edit/${id}`;
+    }
+    const path = editsSceneInApp(row.kind) ? `/canvas/${id}` : presentsSlides(row.kind) ? `/deck/${id}` : null;
+    if (path === null) return null;
+    const query = new URLSearchParams();
+    for (const name of FORWARDED_PARAMS) {
+      const value = search.get(name);
+      if (value !== null && value !== "") query.set(name, value);
+    }
+    const suffix = query.toString();
+    return suffix === "" ? path : `${path}?${suffix}`;
   };
 
   app.get("/artifact/:id", async (c) => {
