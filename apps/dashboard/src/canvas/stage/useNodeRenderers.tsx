@@ -1,6 +1,8 @@
 import type { StageGestures } from "../hooks/useStageGestures.ts";
 import { NO_OFFSET, isNoteNode, nodeLabel, nodeStyle } from "./canvas-model.ts";
 import { Icon } from "@/components/ui/icon.tsx";
+import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
+import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import type { Scene, SceneNode } from "@artiflow/domain/scene";
 import type { Point } from "../hooks/useViewport.ts";
 import type { SceneAutosave } from "../scene-autosave.ts";
@@ -53,6 +55,7 @@ export function useNodeRenderers({
     endTextEdit?.();
     gestures.endNoteEdit();
   };
+  useDismissLayer(gestures.noteEdit !== null, finishNoteText, DISMISS_LEVEL.textEdit);
   const layerRow = (row: { id: string; label: string }) => {
     const type = nodeTypeOf(row.id);
     return (
@@ -141,6 +144,7 @@ export function useNodeRenderers({
         setSelected([node.id]);
       }}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
         if (event.shiftKey) {
@@ -168,11 +172,6 @@ export function useNodeRenderers({
           onPointerDown={(event) => event.stopPropagation()}
           onChange={(event) => writeNoteText(node.id, event.target.value)}
           onBlur={finishNoteText}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.stopPropagation();
-            finishNoteText();
-          }}
         />
       ) : node.type === "text" ? (
         node.text

@@ -173,6 +173,12 @@ export function CanvasStage({
     <div
       className="canvas-stage"
       data-tool={tool}
+      onPointerDownCapture={(event) => {
+        const editing = document.activeElement;
+        if (!(editing instanceof HTMLTextAreaElement) || !editing.classList.contains("canvas-note-input")) return;
+        if (event.target instanceof Node && editing.contains(event.target)) return;
+        editing.blur();
+      }}
       onPointerDown={startStageGesture}
       onPointerMove={onStagePointerMove}
       onPointerUp={onStagePointerUp}
