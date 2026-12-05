@@ -22,13 +22,7 @@ import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/li
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 import { viewerActionsAssets, viewerCommentsAssets } from "../apps/api/src/viewer/assets.ts";
 import { viewerCommentsConfig } from "../apps/api/src/viewer/comments-data.ts";
-import {
-  DOCUMENT_CSP,
-  NOT_FOUND_PAGE,
-  SANDBOX,
-  sceneHeaders,
-  VIEWER_CSP,
-} from "../apps/api/src/viewer/html.ts";
+import { DOCUMENT_CSP, NOT_FOUND_PAGE, SANDBOX, sceneHeaders, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/markdown.ts";
 import { renderSceneDocument } from "../apps/api/src/viewer/scene.ts";
 import { SCENE_LINK_FRAME_MAX_LENGTH } from "../packages/domain/src/scene-link.ts";
