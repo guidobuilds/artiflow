@@ -15,6 +15,8 @@ import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
 import { createEditingApp, type EditingOptions } from "../apps/api/src/routes/editing.ts";
+import { withDocumentPolicy } from "../apps/api/src/viewer/artifact.ts";
+import { htmlBridgeScript } from "../apps/api/src/viewer/html-bridge-script.ts";
 import type { McpClaims } from "../apps/api/src/mcp/mount.ts";
 
 const ORIGIN = "http://127.0.0.1:5173";
@@ -209,8 +211,15 @@ test("the served document starts with the document policy after a BOM, a doctype
   ]) {
     const reply = await served(hostile);
     const html = String(reply.json?.html);
+    const nonce = String(reply.json?.nonce);
+    assert.equal(
+      html,
+      `${withDocumentPolicy(hostile)}${htmlBridgeScript({ nonce, pins: [] })}`,
+      `${hostile} is the sealed bytes followed by the bridge`,
+    );
     assert.equal(html.startsWith(policy), true, hostile);
     assert.ok(html.indexOf(hostile) > policy.length, hostile);
+    assert.ok(html.slice(withDocumentPolicy(hostile).length).includes("data-artiflow-bridge"), hostile);
   }
   assert.ok(String(typed.json?.html).includes("default-src"));
 });

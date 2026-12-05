@@ -305,7 +305,7 @@ test(
       .replaceAll("&#39;", "'")
       .replaceAll("&amp;", "&");
     assert.equal(decoded.startsWith(HOSTILE), true, "the stored bytes lead the frame");
-    assert.equal(decoded.slice(HOSTILE.length).includes("data-artiflow-bridge"), true);
+    assert.equal(decoded.includes("data-artiflow-bridge"), false, "embed ships no comment bridge");
     assert.equal(/<(link|img)\b/.test(reply.text), false, "the wrapper loads no external asset");
   },
 );
