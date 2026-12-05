@@ -242,14 +242,15 @@ export function mountViewerCommentsInFrame(): void {
   const shell = document.getElementById("docshell");
   const nonce = config?.bridgeNonce ?? "";
   if (config === null || host === null || frame === null || shell === null || nonce === "") return;
+  const threads = config.threads as HtmlFrameThread[];
   createRoot(host).render(
     <HtmlFrameComments
       frame={frame}
       nonce={nonce}
       revisionId={config.revisionId ?? ""}
       canComment={false}
-      threads={config.threads as HtmlFrameThread[]}
-      transport={{}}
+      threads={threads}
+      transport={{ reload: () => Promise.resolve({ canComment: false, threads }) }}
       shell={shell}
       host={host}
       toggleHost={viewerToggleHost(shell)}

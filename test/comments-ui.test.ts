@@ -413,7 +413,13 @@ test("the framed viewer names the revision its page was served and words a confl
   assert.match(submit, /expectedRevisionId: revisionId/, "a root comment names the served revision");
   assert.doesNotMatch(submit, /parentId/, "a reply carries the anchor's thread and no revision");
   assert.match(viewer, /revisionId\?: string/, "the island reads it from the page config");
-  assert.match(frame, /transport\.create!/, "only the signed-in framed viewer writes");
+  assert.match(frame, /const writer = useMemo<HtmlFrameWriter \| null>/, "the writer is narrowed once");
+  assert.match(
+    frame,
+    /writer\.create\(\{ anchor, body, expectedRevisionId: revisionId \}\)/,
+    "only the signed-in framed viewer writes",
+  );
+  assert.doesNotMatch(frame, /\w+!\s*[,)(]/, "no non-null assertion marks a write the page may not have");
   assert.doesNotMatch(viewer, /postJson|deleteRequest|fetch\(/, "the shared page has no write path left");
   assert.doesNotMatch(CONFLICT_MESSAGE, /\d{3}/, "no raw status reaches the reader");
   assert.match(CONFLICT_MESSAGE, /reload/i, "the reader is told what to do");

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { bridgePins, createMessageBudget, type ParentCommand } from "@artiflow/domain/html-bridge";
 import type { ElementAnchor } from "@artiflow/domain/comment-anchors";
@@ -10,7 +10,7 @@ import { draftFlagOf, republishedSince, viewportAnchor } from "@/viewer-thread-s
 
 import { acceptFrameMessage, encodeFrameCommand } from "./html-frame-bridge.ts";
 import { editingTarget } from "./html-surface.ts";
-import type { HtmlFrameThread, HtmlFrameTransport } from "./html-frame-transport.ts";
+import type { HtmlFrameThread, HtmlFrameTransport, HtmlFrameWriter } from "./html-frame-transport.ts";
 
 export type { HtmlFrameThread, HtmlFrameTransport } from "./html-frame-transport.ts";
 
@@ -97,10 +97,14 @@ export function HtmlFrameComments({
 
   const pins = useCallback(() => bridgePins(rows), [rows]);
 
+  const writer = useMemo<HtmlFrameWriter | null>(() => {
+    const { create, reply, resolve, remove } = transport;
+    if (create === undefined || reply === undefined || resolve === undefined || remove === undefined) return null;
+    return { create, reply, resolve, remove };
+  }, [transport]);
+
   const reload = useCallback(async () => {
-    const read = transport.reload;
-    if (read === undefined) return;
-    const next = await read();
+    const next = await transport.reload();
     const known = new Set(next.threads.map((thread) => thread.id));
     setRows(next.threads);
     setAllowed(next.canComment);
@@ -306,23 +310,23 @@ export function HtmlFrameComments({
           send({ type: "focus", id });
         }}
         onResolve={
-          allowed && transport.resolve !== undefined
+          allowed && writer !== null
             ? (thread, resolved) => {
-                mutate(() => transport.resolve!(thread.id, resolved));
+                mutate(() => writer.resolve(thread.id, resolved));
               }
             : undefined
         }
         onReply={
-          allowed && transport.reply !== undefined
+          allowed && writer !== null
             ? (thread, body) => {
-                mutate(() => transport.reply!(thread.id, body));
+                mutate(() => writer.reply(thread.id, body));
               }
             : undefined
         }
         onDelete={
-          allowed && transport.remove !== undefined
+          allowed && writer !== null
             ? (thread, reply) => {
-                mutate(() => transport.remove!((reply ?? thread).id));
+                mutate(() => writer.remove((reply ?? thread).id));
               }
             : undefined
         }
@@ -369,10 +373,10 @@ export function HtmlFrameComments({
         }
         draftAnchorTop={draft === null ? 0 : anchorFor(draft.top, frameGap) - 16}
         onSubmitDraft={(body) => {
-          if (draft === null || transport.create === undefined) return;
+          if (draft === null || writer === null) return;
           const anchor = draft.anchor;
           mutate(
-            () => transport.create!({ anchor, body, expectedRevisionId: revisionId }),
+            () => writer.create({ anchor, body, expectedRevisionId: revisionId }),
             () => {
               setDraft(null);
               setCommentMode(false);
