@@ -234,7 +234,9 @@ test("the viewer island advertises a typed draft on the shell the poller reads",
   );
 
   const viewer = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
-  assert.equal([...viewer.matchAll(/watchDrafts\(host, shell, /g)].length, 2, "both mounts advertise the state");
+  const frame = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
+  assert.equal([...viewer.matchAll(/watchDrafts\(host, shell, /g)].length, 1, "the document mount advertises the state");
+  assert.match(frame, /attributeFilter: \["data-comment-draft", "data-comment-input"\]/);
   assert.match(viewer, /publishDraftFlag\(host, shell\)/, "the flag is published on the shell, not on a draft node");
   const block = viewer.slice(viewer.indexOf("const watchDrafts"), viewer.indexOf("const fetchThreads"));
   assert.match(block, /new MutationObserver\(publish\)/, "a draft opened inside the React tree is observed");
@@ -265,6 +267,7 @@ test("the draft panel says the artifact was republished while the draft was open
     "utf8",
   );
   const viewer = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
+  const frame = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
   assert.equal(republishedSince({ dataset: {} }), false, "a page that was never republished says nothing");
   assert.equal(republishedSince({ dataset: { revisionStale: "4" } }), true, "the poller's mark is what is read");
   assert.match(composer, /republished\?: boolean/, "the composer takes it as an optional prop");
@@ -272,16 +275,10 @@ test("the draft panel says the artifact was republished while the draft was open
   assert.match(composer, /role="status"/, "the line is announced, not just painted");
   assert.equal([...margin.matchAll(/republished=\{republished\}/g)].length, 2, "both draft panels receive it");
   assert.match(viewer, /republishedSince\(shell\)/, "the island reads the mark the poller writes");
-  assert.equal(
-    [...viewer.matchAll(/draftFlagOf\(host\) === null \? false : republishedSince\(shell\)/g)].length,
-    2,
-    "both mounts refuse the line unless a typed draft is open",
-  );
-  assert.equal(
-    [...viewer.matchAll(/republished=\{state\.republished\}/g)].length,
-    2,
-    "and both mounts hand it to the margin, not just one",
-  );
+  assert.match(frame, /draftFlagOf\(root\) !== null/, "the framed viewer refuses the line unless a typed draft is open");
+  assert.match(viewer, /draftFlagOf\(host\) === null \? false : republishedSince\(shell\)/);
+  assert.match(viewer, /republished=\{state\.republished\}/);
+  assert.match(frame, /republished=\{republished \|\| shellRepublished\}/);
 });
 
 const anchor: TextRangeAnchor = {
@@ -433,8 +430,9 @@ test("comment requests use only comments endpoints and JSON; forbidden remains a
 
 test("the island names the revision its page was served and words a conflict the reader can act on", () => {
   const viewer = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
-  const submit = viewer.slice(viewer.indexOf("onSubmitDraft"), viewer.indexOf("onCancelDraft"));
-  assert.match(submit, /expectedRevisionId: config\.revisionId/, "a root comment names the served revision");
+  const frame = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
+  const submit = frame.slice(frame.indexOf("onSubmitDraft"), frame.indexOf("onCancelDraft"));
+  assert.match(submit, /expectedRevisionId: revisionId/, "a root comment names the served revision");
   assert.doesNotMatch(submit, /parentId/, "a reply carries the anchor's thread and no revision");
   assert.match(viewer, /revisionId\?: string/, "the island reads it from the page config");
 

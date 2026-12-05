@@ -1417,6 +1417,28 @@
   gap: 12px;
   margin: 0;
 }
+.html-view-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.html-view-frame {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: #fff;
+}
+.html-view-focus .canvas-topbar,
+.html-view-focus .canvas-revision-bar {
+  display: none;
+}
+.html-view-exit {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 30;
+}
 .canvas-revision-banner a,
 .canvas-revision-banner button {
   color: var(--fg);

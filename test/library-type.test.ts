@@ -63,27 +63,27 @@ test("a Design opens its canvas and a Page opens its viewer", async () => {
   } finally {
     globalThis.fetch = realFetch;
   }
-  assert.deepEqual(visited, [`/canvas/${DESIGN}`, `/artifact/${PAGE}`]);
+  assert.deepEqual(visited, [`/canvas/${DESIGN}`, `/view/${PAGE}`]);
 });
 
 test("one helper names the surface each kind opens, so every opener agrees", () => {
   assert.deepEqual(
     ARTIFACT_KINDS.map((kind) => [kind, openSurfaceOf(kind)]),
     [
-      ["html", "viewer"],
+      ["html", "view"],
       ["markdown", "editor"],
       ["canvas", "canvas"],
       ["deck", "deck"],
     ],
-    "a deck opens in the app, and only a page stays on the viewer",
+    "a page opens in the app, and an unknown kind stays on the viewer",
   );
   assert.equal(openSurfaceHref("canvas", DESIGN), `/canvas/${DESIGN}`);
   assert.equal(openSurfaceHref("deck", DESIGN), `/deck/${DESIGN}`);
   assert.equal(openSurfaceHref("markdown", PAGE), `/edit/${PAGE}`);
-  for (const kind of ["html", "unknown"])
-    assert.equal(openSurfaceHref(kind, PAGE), null, `${kind} has no in-app surface`);
+  assert.equal(openSurfaceHref("html", PAGE), `/view/${PAGE}`);
+  assert.equal(openSurfaceHref("unknown", PAGE), null, "unknown has no in-app surface");
   assert.equal(ownArtifactOpenHref("deck", DESIGN), `/deck/${DESIGN}`);
-  assert.equal(ownArtifactOpenHref("html", PAGE), `/artifact/${PAGE}`);
+  assert.equal(ownArtifactOpenHref("html", PAGE), `/view/${PAGE}`);
   assert.equal(ownArtifactOpenHref("unknown", PAGE), `/artifact/${PAGE}`);
 });
 
@@ -127,7 +127,7 @@ test("the library lists the caller's own rows and only shared rows someone grant
 
 test("creating from an example opens the canvas for a Design and the viewer for a Page", () => {
   assert.equal(ownArtifactOpenHref("canvas", DESIGN), `/canvas/${DESIGN}`);
-  assert.equal(ownArtifactOpenHref("html", PAGE), `/artifact/${PAGE}`);
+  assert.equal(ownArtifactOpenHref("html", PAGE), `/view/${PAGE}`);
   assert.equal(ownArtifactOpenHref("markdown", PAGE), `/edit/${PAGE}`);
   const dialog = source(`${SRC}/ExampleDialog.tsx`);
   assert.match(dialog, /exampleCatalog\(\)/);

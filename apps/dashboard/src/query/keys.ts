@@ -51,6 +51,10 @@ export const queryKeys = {
         ? ([...artifact, artifactId, "published"] as const)
         : ([...artifact, artifactId, "published", revisionId] as const),
     detail: (artifactId: string) => [...artifact, artifactId, "detail"] as const,
+    htmlDocument: (artifactId: string, revision: string | null) =>
+      revision === null || revision === ""
+        ? ([...artifact, artifactId, "html-document", "live"] as const)
+        : ([...artifact, artifactId, "html-document", revision] as const),
   },
   library: {
     all: library,
