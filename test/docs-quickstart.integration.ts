@@ -364,7 +364,7 @@ integration("the signed-in artifact page opens in the app, and embed keeps the s
   assert.equal(page.headers.get("cache-control"), "no-store");
   const ownedFrame = srcdocOf(page.text);
   assert.equal(ownedFrame.startsWith(sample.text), true, "the stored page leads the frame");
-  assert.equal(ownedFrame.slice(sample.text.length).includes("data-artiflow-bridge"), true);
+  assert.equal(ownedFrame.includes("data-artiflow-bridge"), false, "embed ships no comment bridge");
   assert.equal(page.text.includes('sandbox="allow-scripts"'), true);
   assert.equal(page.text.includes("allow-same-origin"), false);
   assert.equal(page.text.match(/<iframe /g)?.length, 1);
