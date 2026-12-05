@@ -410,11 +410,13 @@ export function CanvasWorkspace({
   const inspectorTarget =
     selectedNode?.type === "text"
       ? `text:${selectedNode.id}`
-      : interiorSelectedBox !== null && interiorAppearanceNode !== null
-        ? `element:${interiorSelectedBox.frameId}:${interiorSelectedBox.hit.id}`
-        : interior.artboardFrame !== null && artboardSelected === interior.artboardFrame.id
-          ? `artboard:${interior.artboardFrame.id}`
-          : null;
+      : selectedNode?.type === "path"
+        ? `path:${selectedNode.id}`
+        : interiorSelectedBox !== null && interiorAppearanceNode !== null
+          ? `element:${interiorSelectedBox.frameId}:${interiorSelectedBox.hit.id}`
+          : interior.artboardFrame !== null && artboardSelected === interior.artboardFrame.id
+            ? `artboard:${interior.artboardFrame.id}`
+            : null;
   if (inspectorClosedFor !== null && inspectorTarget !== inspectorClosedFor) setInspectorClosedFor(null);
   const inspectorShown = inspectorTarget !== null && inspectorTarget !== inspectorClosedFor;
   const closeInspector = () => setInspectorClosedFor(inspectorTarget);

@@ -4,8 +4,10 @@ import { InteriorProperties } from "../interior-properties.ts";
 import type { ScenePage, Scene, SceneNode } from "@artiflow/domain/scene";
 import { ArtboardInspector } from "./ArtboardInspector.tsx";
 import { ElementInspector } from "./ElementInspector.tsx";
+import { PathInspector } from "./PathInspector.tsx";
 import { TextInspector } from "./TextInspector.tsx";
 import { frameIsLocked, updateTextNode } from "../scene-api.ts";
+import { updateStrokeNode } from "../pencil.ts";
 import type { CanvasControls } from "../canvas-access.ts";
 import { SceneAutosave } from "../scene-autosave.ts";
 
@@ -74,6 +76,17 @@ export function CanvasInspector({
         update(updateTextNode(session.current?.state.scene ?? scene, selectedNode.id, patch));
       }}
       onEndEdit={endTextEdit}
+      onRemove={removeSelected}
+      onClose={closeInspector}
+    />
+  ) : selectedNode?.type === "path" ? (
+    <PathInspector
+      node={selectedNode}
+      disabled={readOnly}
+      onChange={(patch) => {
+        trackTextEdit();
+        update(updateStrokeNode(session.current?.state.scene ?? scene, selectedNode.id, patch));
+      }}
       onRemove={removeSelected}
       onClose={closeInspector}
     />

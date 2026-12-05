@@ -1645,7 +1645,24 @@
   white-space: nowrap;
 }
 .canvas-node-path {
-  overflow: hidden;
+  overflow: visible;
+}
+.canvas-node-path svg {
+  overflow: visible;
+}
+.canvas-stage[data-tool="pencil"],
+.canvas-stage[data-tool="pencil"] .canvas-frame {
+  cursor: crosshair;
+}
+.canvas-stage[data-tool="pencil"] .canvas-node,
+.canvas-stage[data-tool="pencil"] .canvas-handle {
+  pointer-events: none;
+}
+.canvas-stroke-preview {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
 }
 .canvas-node-selected {
   outline: 1px solid var(--accent);

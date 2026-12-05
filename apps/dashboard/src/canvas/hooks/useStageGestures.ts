@@ -36,6 +36,18 @@ import {
 import { SceneAutosave } from "../scene-autosave.ts";
 import { SceneGesture, type GesturePaint } from "../scene-gesture.ts";
 import {
+  STROKE_COLOR,
+  STROKE_MAX_POINTS,
+  STROKE_MIN_LENGTH,
+  STROKE_TOLERANCE,
+  STROKE_WIDTH,
+  addCanvasNode,
+  simplifyStroke,
+  strokeLength,
+  strokeNode,
+  type StrokePoint,
+} from "../pencil.ts";
+import {
   ARTBOARD_CLICK_SLOP,
   ARTBOARD_DEFAULT_SIZE,
   IDLE_TOOL_HANDLERS,
@@ -302,9 +314,64 @@ export function useStageGestures({
     if (tool !== activeTool.current) {
       artboardDrag.current = null;
       setArtboardBox(null);
+      stroke.current = null;
+      setStrokePreview(null);
     }
     activeTool.current = tool;
   }, []);
+  const stroke = useRef<{ pointerId: number; points: StrokePoint[] } | null>(null);
+  const [strokePreview, setStrokePreview] = useState<StrokePoint[] | null>(null);
+  const strokePage = (): string | null => ((scene.pages ?? []).length === 0 ? null : activePage.current);
+  const pencilPress = (event: StagePointerEvent) => {
+    if (event.button !== 0 || readOnly || !allowEdits) return;
+    event.stopPropagation();
+    event.preventDefault();
+    endTextEdit();
+    const point = stagePointOf(event.clientX, event.clientY);
+    stroke.current = { pointerId: event.pointerId, points: [point] };
+    setStrokePreview([point]);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const pencilMove = (event: StagePointerEvent) => {
+    const current = stroke.current;
+    if (current === null || current.pointerId !== event.pointerId) return;
+    const point = stagePointOf(event.clientX, event.clientY);
+    const last = current.points[current.points.length - 1];
+    if (last !== undefined && Math.hypot(point.x - last.x, point.y - last.y) < 1) return;
+    if (current.points.length >= STROKE_MAX_POINTS) current.points[current.points.length - 1] = point;
+    else current.points.push(point);
+    setStrokePreview([...current.points]);
+  };
+  const releaseStroke = (event: StagePointerEvent): StrokePoint[] | null => {
+    const current = stroke.current;
+    stroke.current = null;
+    setStrokePreview(null);
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    return current === null || current.pointerId !== event.pointerId ? null : current.points;
+  };
+  const pencilRelease = (event: StagePointerEvent) => {
+    const points = releaseStroke(event);
+    if (points === null || strokeLength(points) < STROKE_MIN_LENGTH) return;
+    const unit = scale === 0 ? 1 : scale;
+    const scenePoints = points.map((point) => screenToScene(point, { view, scale, origin: layout.origin }));
+    const simplified = simplifyStroke(scenePoints, STROKE_TOLERANCE / unit);
+    if (simplified.length < 2) return;
+    const node = strokeNode(simplified, {
+      id: crypto.randomUUID(),
+      stroke: STROKE_COLOR,
+      strokeWidth: STROKE_WIDTH,
+      page: strokePage(),
+    });
+    const before = session.current?.state.scene ?? scene;
+    const next = addCanvasNode(before, node);
+    if (next === before) return;
+    commitEdit(before);
+    update(next);
+  };
+  const pencilCancel = (event: StagePointerEvent) => {
+    releaseStroke(event);
+  };
   const handPress = (event: StagePointerEvent) => {
     if (event.button !== 0) return;
     event.stopPropagation();
@@ -412,7 +479,12 @@ export function useStageGestures({
     },
     artboard: artboardPress(event),
     note: claimPress(event),
-    pencil: claimPress(event),
+    pencil: {
+      onPointerDown: () => pencilPress(event),
+      onPointerMove: () => pencilMove(event),
+      onPointerUp: () => pencilRelease(event),
+      onPointerCancel: () => pencilCancel(event),
+    },
   });
   const delegateTool = (phase: keyof CanvasToolHandlers, event: StagePointerEvent): boolean => {
     if (activeTool.current === "select") return false;
@@ -679,6 +751,7 @@ export function useStageGestures({
     tool,
     setTool,
     artboardBox,
+    strokePreview,
     claimPage,
     marqueeStart,
     marqueeDragged,

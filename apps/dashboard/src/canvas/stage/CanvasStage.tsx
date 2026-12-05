@@ -34,6 +34,7 @@ import {
 } from "../scene-api.ts";
 import type { CanvasControls } from "../canvas-access.ts";
 import type { CanvasTool } from "../canvas-tools.ts";
+import { STROKE_COLOR, STROKE_WIDTH, strokePathData } from "../pencil.ts";
 
 const noop = (): void => {};
 
@@ -138,6 +139,7 @@ export function CanvasStage({
     applyTextFormat,
     stopTextEdit,
     claimTool,
+    strokePreview,
   } = gestures;
   const {
     artboardFrame,
@@ -340,6 +342,18 @@ export function CanvasStage({
             height: gestures.artboardBox.h,
           }}
         />
+      )}
+      {strokePreview === null || strokePreview.length < 2 ? null : (
+        <svg aria-hidden="true" className="canvas-stroke-preview" data-testid="canvas-stroke-preview">
+          <path
+            d={strokePathData(strokePreview)}
+            fill="none"
+            stroke={STROKE_COLOR}
+            strokeWidth={STROKE_WIDTH * (scale === 0 ? 1 : scale)}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
       )}
       <SceneCommentChrome />
     </div>

@@ -2,7 +2,7 @@ export type CanvasTool = "select" | "hand" | "artboard" | "note" | "pencil";
 
 export const CANVAS_TOOLS: readonly CanvasTool[] = ["select", "hand", "artboard", "note", "pencil"];
 
-export const VISIBLE_TOOLS: readonly CanvasTool[] = ["select", "hand", "artboard"];
+export const VISIBLE_TOOLS: readonly CanvasTool[] = ["select", "hand", "artboard", "pencil"];
 
 export const ARTBOARD_CLICK_SLOP = 4;
 
