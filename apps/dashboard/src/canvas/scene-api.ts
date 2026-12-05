@@ -1,6 +1,7 @@
 import {
   frameHtmlOf,
   frameNodesOf,
+  surfaceLayout,
   validateScene,
   type RectNode,
   type Scene,
@@ -11,6 +12,7 @@ import {
 } from "@artiflow/domain/scene";
 
 import { manageRequest, type LocationTarget } from "../auth-client.ts";
+import { scenePageContent } from "@artiflow/domain/scene-pages";
 import type { CanvasAccess } from "./canvas-access.ts";
 
 export type SceneDraft = {
@@ -154,6 +156,59 @@ export const lockedArtboardHolds = (scene: Scene, nodeId: string): boolean => {
 };
 
 export const frameCarriesInlineArtboard = (frame: SceneFrame): boolean => frameHtmlOf(frame) !== null;
+
+export const BLANK_ARTBOARD_HTML = '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>';
+
+const ARTBOARD_MIN_SIZE = 32;
+
+export type ArtboardFrameInput = {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  page?: string | null;
+};
+
+export const nextArtboardName = (scene: Scene): string => {
+  const taken = new Set(scene.frames.map((frame) => frame.name));
+  let index = 1;
+  while (taken.has(`Artboard ${index}`)) index += 1;
+  return `Artboard ${index}`;
+};
+
+const artboardFrameOf = ({ id, name, x, y, w, h, page }: ArtboardFrameInput): SceneFrame =>
+  ({
+    id,
+    name,
+    x: rounded(x),
+    y: rounded(y),
+    w: Math.max(ARTBOARD_MIN_SIZE, rounded(w)),
+    h: Math.max(ARTBOARD_MIN_SIZE, rounded(h)),
+    html: BLANK_ARTBOARD_HTML,
+    mode: "fixed",
+    ...(page === undefined || page === null || page === "" ? {} : { page }),
+  }) as unknown as SceneFrame;
+
+const stackedFrames = (frames: readonly SceneFrame[]): boolean =>
+  frames.length > 1 && frames.every((frame) => frame.x === frames[0]?.x && frame.y === frames[0]?.y);
+
+export function addArtboardFrame(scene: Scene, draft: ArtboardFrameInput): Scene {
+  const frame = artboardFrameOf(draft);
+  const content = scenePageContent(scene, draft.page ?? null);
+  if (!stackedFrames(content.frames)) return { ...scene, frames: [...scene.frames, frame] };
+  const layout = surfaceLayout([...content.frames], content.notes);
+  const placed = new Map(layout.placements.map((placement) => [placement.frameId, placement]));
+  const frames = scene.frames.map((entry) => {
+    const at = placed.get(entry.id);
+    if (at === undefined) return entry;
+    const x = rounded(at.x + layout.origin.x);
+    const y = rounded(at.y + layout.origin.y);
+    return x === entry.x && y === entry.y ? entry : { ...entry, x, y };
+  });
+  return { ...scene, frames: [...frames, frame] };
+}
 
 export function locateNode(scene: Scene, nodeId: string): LocatedNode | null {
   for (const frame of scene.frames) {

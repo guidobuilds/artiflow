@@ -41,6 +41,7 @@ export function CanvasStage({
   controls,
   hasSurface,
   tool = "select",
+  onTool = noop,
   view,
   scale,
   guidesVisible,
@@ -76,6 +77,7 @@ export function CanvasStage({
   controls: CanvasControls;
   hasSurface: boolean;
   tool?: CanvasTool;
+  onTool?: (tool: CanvasTool) => void;
   view: { x: number; y: number };
   scale: number;
   guidesVisible: boolean;
@@ -328,7 +330,25 @@ export function CanvasStage({
         ) : (
           <p className="canvas-empty" role="status">
             This canvas has no frames yet.
+            {controls.toolActions ? (
+              <button className="canvas-empty-add" type="button" onClick={() => onTool("artboard")}>
+                Add artboard
+              </button>
+            ) : null}
           </p>
+        )}
+        {gestures.artboardBox === null ? null : (
+          <div
+            aria-hidden="true"
+            className="canvas-artboard-draft"
+            data-testid="canvas-artboard-draft"
+            style={{
+              left: gestures.artboardBox.x,
+              top: gestures.artboardBox.y,
+              width: gestures.artboardBox.w,
+              height: gestures.artboardBox.h,
+            }}
+          />
         )}
         <SceneCommentChrome />
       </div>
