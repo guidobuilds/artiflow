@@ -63,7 +63,7 @@
     "audit": "node scripts/audit.mjs",
     "build": "bun run check:docs && bun run check:boundaries && bun run check:comments && bun run check:effects && vite build --config apps/dashboard/vite.config.ts && tsc -p tsconfig.api.json --noEmit",
     "prebuild": "node scripts/preflight.mjs",
-    "typecheck": "tsc -p tsconfig.api.json --noEmit && bun run --filter '@artiflow/dashboard' typecheck && node_modules/.bin/tsc -p plugins/opencode --noEmit",
+    "typecheck": "tsc -p tsconfig.api.json --noEmit && bun run --filter '@artiflow/dashboard' typecheck && bun run --filter 'artiflow-opencode-plugin' typecheck",
     "pretypecheck": "node scripts/preflight.mjs",
     "test": "node --test test/*.test.ts",
     "pretest": "node scripts/preflight.mjs",

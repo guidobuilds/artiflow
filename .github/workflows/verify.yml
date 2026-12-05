@@ -101,7 +101,7 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
       - name: Plugin typecheck
-        run: node_modules/.bin/tsc -p plugins/opencode --noEmit
+        run: bun run --filter 'artiflow-opencode-plugin' typecheck
       - name: Build plugin bundles
         run: npm run build:plugin
       - name: Plugin tests
