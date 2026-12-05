@@ -51,12 +51,12 @@ const people = [
 ].map((p) => ({ ...p, ...box(p.u, p.v, 46, 46, 24) }));
 
 const artifacts = [
-  { label: "Deck", u: -116, v: -83, hue: "#3b6fe0", glyph: "M4 4h32v20H4zM8 9h12M9 20v-4M14 20v-7M19 20v-5" },
-  { label: "Doc", u: -50, v: -83, hue: "#2f7a4d", glyph: "M10 4h20M10 9h20M10 14h14M10 19h18M6 4h.01M6 9h.01M6 14h.01M6 19h.01" },
-  { label: "Dashboard", u: 16, v: -83, hue: "#6366f1", glyph: "M4 4h14v8H4zM22 4h14v8H22zM6 24v-6M11 24v-9M16 24v-4M21 24v-10M26 24v-7M31 24v-12" },
-  { label: "Mockup", u: -116, v: -17, hue: "#d4480f", glyph: "M4 4h32v20H4zM4 9h32M9 9v15M13 13h10M13 17h18M13 21h14" },
-  { label: "Flow", u: -50, v: -17, hue: "#7c6ad6", glyph: "M5 8h8v6H5zM27 4h8v6h-8zM27 18h8v6h-8zM13 11c7 0 7-4 14-4M13 11c7 0 7 10 14 10" },
-  { label: "Sheet", u: 16, v: -17, hue: "#b8860b", glyph: "M4 4h32v20H4zM4 10h32M4 17h32M15 4v20M26 4v20" },
+  { label: "Deck", u: -116, v: -83, hue: "var(--sample-kind-deck)", glyph: "M4 4h32v20H4zM8 9h12M9 20v-4M14 20v-7M19 20v-5" },
+  { label: "Doc", u: -50, v: -83, hue: "var(--sample-kind-doc)", glyph: "M10 4h20M10 9h20M10 14h14M10 19h18M6 4h.01M6 9h.01M6 14h.01M6 19h.01" },
+  { label: "Dashboard", u: 16, v: -83, hue: "var(--sample-kind-dashboard)", glyph: "M4 4h14v8H4zM22 4h14v8H22zM6 24v-6M11 24v-9M16 24v-4M21 24v-10M26 24v-7M31 24v-12" },
+  { label: "Mockup", u: -116, v: -17, hue: "var(--sample-kind-mockup)", glyph: "M4 4h32v20H4zM4 9h32M9 9v15M13 13h10M13 17h18M13 21h14" },
+  { label: "Flow", u: -50, v: -17, hue: "var(--sample-kind-flow)", glyph: "M5 8h8v6H5zM27 4h8v6h-8zM27 18h8v6h-8zM13 11c7 0 7-4 14-4M13 11c7 0 7 10 14 10" },
+  { label: "Sheet", u: 16, v: -17, hue: "var(--sample-kind-sheet)", glyph: "M4 4h32v20H4zM4 10h32M4 17h32M15 4v20M26 4v20" },
 ]
   .map((a) => ({ ...a, ...box(a.u, a.v, 52, 52, 10) }))
   .sort((a, b) => a.u + a.v - (b.u + b.v));
@@ -64,9 +64,9 @@ const artifacts = [
 const routes = ["M-150 225 H0 V110", "M110 0 H225 V-150"];
 
 const faceLabels = [
-  { x: 129.1, y: 319, text: "ANY AGENT · ANY MODEL" },
-  { x: 459.9, y: 318, text: "YOUR LIBRARY", strong: true },
-  { x: 908.5, y: 319, text: "YOUR AUDIENCE" },
+  { x: 129.1, y: 319, text: "Any agent, any model" },
+  { x: 459.9, y: 318, text: "Your library", strong: true },
+  { x: 908.5, y: 319, text: "Your audience" },
 ];
 
 const callouts = [
@@ -348,14 +348,12 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
     stroke-linejoin: round;
   }
   .face-label {
-    font-family: var(--font-mono);
-    font-size: 9.5px;
+    font-size: 11px;
     font-weight: 500;
-    letter-spacing: 0.08em;
     fill: var(--fg-muted);
   }
   .face-label.strong {
-    font-size: 10.5px;
+    font-size: 12px;
     fill: var(--fg);
   }
   .leaders path {
@@ -410,8 +408,8 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
     justify-content: center;
     background: var(--fg);
     color: var(--bg);
-    font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
   }
   .step-text {
     display: flex;
@@ -458,12 +456,24 @@ const pct = (x: number, y: number) => `--x: ${round((x / W) * 100)}%; --y: ${rou
     .steps {
       grid-template-columns: 1fr 1fr;
     }
+    .flow {
+      overflow-x: clip;
+    }
+    .art {
+      width: 180%;
+      margin-left: -40%;
+    }
     .face-label {
       display: none;
     }
     .core {
       border-radius: 8px;
       box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 10%, transparent);
+    }
+  }
+  @media (max-width: 37.5rem) {
+    .steps {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>
