@@ -1686,16 +1686,40 @@
   inset: 0;
   display: grid;
   place-content: center;
+  justify-items: center;
+  gap: 12px;
   margin: 0;
   color: var(--fg-muted);
   font-size: 13px;
   pointer-events: none;
+}
+.canvas-empty-add {
+  pointer-events: auto;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+.canvas-empty-add:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .canvas-marquee {
   position: absolute;
   border: 1px solid var(--accent);
   border-radius: 2px;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+}
+.canvas-artboard-draft {
+  position: absolute;
+  z-index: 2;
+  border: 1px dashed var(--accent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
   pointer-events: none;
 }
 .canvas-interior {

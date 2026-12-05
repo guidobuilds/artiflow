@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -41,7 +41,6 @@ import { presentFrameOf, presentStepOf } from "./canvas-present.ts";
 import { InteractBanner } from "./stage/InteractBanner.tsx";
 import { useNodeRenderers } from "./stage/useNodeRenderers.tsx";
 import { useCanvasToolShortcuts } from "./hooks/useCanvasShortcuts.ts";
-import type { CanvasTool } from "./canvas-tools.ts";
 import { canvasSceneViewOf, type CanvasView } from "./hooks/useCanvasView.ts";
 import type { InteriorEdits } from "./hooks/useInteriorEdits.ts";
 import type { InteriorSession } from "./hooks/useInteriorSession.ts";
@@ -171,7 +170,7 @@ export function CanvasWorkspace({
   canRedo = false,
   editing,
 }: CanvasWorkspaceProps) {
-  const [tool, setTool] = useState<CanvasTool>("select");
+  const { tool, setTool, claimPage } = gestures;
   useCanvasToolShortcuts({
     enabled: controls.toolActions,
     tool,
@@ -231,6 +230,7 @@ export function CanvasWorkspace({
     fitBox,
   } = viewport;
   const { pages, page, frames, frame, visibleNotes } = canvasSceneViewOf(scene, activePage, activeFrame);
+  useLayoutEffect(() => claimPage(page?.id ?? null), [claimPage, page?.id]);
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const selectedNode = selected.length === 1 ? (locateNode(scene, selected[0] ?? "")?.node ?? null) : null;
   const isSelected = (id: string) => selected.includes(id);
@@ -481,6 +481,7 @@ export function CanvasWorkspace({
             controls={controls}
             hasSurface={hasSurface}
             tool={tool}
+            onTool={setTool}
             view={stageView}
             scale={scale}
             guidesVisible={guidesVisible}
