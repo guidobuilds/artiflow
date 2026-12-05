@@ -55,6 +55,9 @@ export type CanvasRoute = {
 export type DeckSearch = { frame?: string; revision?: string };
 export type DeckSearchParams = Partial<DeckSearch>;
 export type DeckSearchInput = { frame?: string | null; revision?: string | null };
+export type ViewSearch = { revision?: string; view?: "focus" };
+export type ViewSearchParams = Partial<ViewSearch>;
+export type ViewSearchInput = { revision?: string | null; view?: "focus" | null };
 
 const FOCUS_FRAME_MAX = 200;
 
@@ -163,6 +166,21 @@ export function canvasRouteOf(search: CanvasSearch): CanvasRoute {
     width: search.width ?? DEFAULT_ARTBOARD_VIEWPORT,
     revision: search.revision ?? null,
   };
+}
+
+export function parseViewSearch(search: Record<string, unknown>): ViewSearch {
+  const revision = revisionOf(search.revision);
+  const parsed: ViewSearch = {};
+  if (revision !== null) parsed.revision = revision;
+  if (search.view === "focus") parsed.view = "focus";
+  return parsed;
+}
+
+export function viewSearch(input: ViewSearchInput = {}): ViewSearchParams {
+  return parseViewSearch({
+    ...(input.revision === undefined || input.revision === null ? {} : { revision: input.revision }),
+    ...(input.view === undefined || input.view === null ? {} : { view: input.view }),
+  });
 }
 
 export function parseDeckSearch(search: Record<string, unknown>): DeckSearch {

@@ -443,10 +443,14 @@ test("a requested revision is served only when it belongs to this design", async
 test("the design lists its versions so an older one can be reopened", async () => {
   const world = worldOf({ kind: "html", bytes: new TextEncoder().encode("<p>Notes</p>") });
   const page = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
-  assert.equal(page.status, 200);
-  assert.ok(page.body.includes("data-versions-open"), "the versions panel is offered");
-  assert.ok(page.body.includes(`?revision=${OLD_REVISION}`), "with a link to the older publication");
-  assert.ok(page.body.includes(`?revision=${NEW_REVISION}`), "and to the newest one");
+  assert.equal(page.location, `/view/${ARTIFACT}?view=canvas`, "a signed-in page opens in the app");
+  const embedded = await view(world, `/artifact/${ARTIFACT}?embed=1`);
+  assert.equal(embedded.status, 200);
+  assert.equal(
+    embedded.body.includes("data-versions-open"),
+    false,
+    "embed keeps the server viewer without its history",
+  );
 
   const single = worldOf({
     kind: "html",
@@ -454,12 +458,9 @@ test("the design lists its versions so an older one can be reopened", async () =
     revisionCount: 1,
   });
   single.revisions = single.revisions.slice(0, 1);
-  assert.ok(page.body.includes('data-island="restore"'), "an editor can restore an older version from the latest view");
 
   const bare = await view(single, `/artifact/${ARTIFACT}?view=canvas`);
-  assert.equal(bare.status, 200);
-  assert.equal(bare.body.includes("data-versions-open"), false, "a design with one publication offers no history");
-  assert.equal(bare.body.includes("You are looking at version"), false, "and carries no notice");
+  assert.equal(bare.location, `/view/${ARTIFACT}?view=canvas`);
 
   const canvas = await view(worldOf(), `/artifact/${ARTIFACT}?view=canvas`);
   assert.equal(canvas.location, `/canvas/${ARTIFACT}?view=canvas`, "a canvas history link now opens in the app");
@@ -820,9 +821,7 @@ test("the versions panel says one older version in the singular and many in the 
     { ...world, artifact: { ...world.artifact, kind: "html" } },
     `/artifact/${ARTIFACT}?view=canvas`,
   );
-  assert.equal(one.status, 200);
-  assert.ok(one.body.includes("1 older version is in the history"), "one hidden version is singular");
-  assert.equal(one.body.includes("1 older versions"), false);
+  assert.equal(one.location, `/view/${ARTIFACT}?view=canvas`);
 
   world.revisions = [
     revisionRowOf({
@@ -840,7 +839,7 @@ test("the versions panel says one older version in the singular and many in the 
     { ...world, artifact: { ...world.artifact, kind: "html" } },
     `/artifact/${ARTIFACT}?view=canvas`,
   );
-  assert.ok(two.body.includes("2 older versions are in the history"), "two hidden versions are plural");
+  assert.equal(two.location, `/view/${ARTIFACT}?view=canvas`);
 });
 
 test("rotating a pinned link issues a new token, keeps the pin and drops the old token", async () => {

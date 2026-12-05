@@ -15,6 +15,16 @@ export const documentResponseSchema = z.object({
 });
 export type DocumentResponse = z.infer<typeof documentResponseSchema>;
 
+export const htmlDocumentResponseSchema = z.object({
+  revisionId: z.string().min(1),
+  revisionNumber: z.number().int().positive(),
+  sha256: z.string().min(1),
+  nonce: z.string().min(1),
+  html: z.string(),
+  canComment: z.boolean(),
+});
+export type HtmlDocumentResponse = z.infer<typeof htmlDocumentResponseSchema>;
+
 export const saveDocumentRequestSchema = z
   .object({
     text: z.string(),

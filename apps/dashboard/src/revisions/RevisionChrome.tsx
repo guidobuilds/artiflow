@@ -4,7 +4,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listRevisions, restoreRevision } from "@/auth-client.ts";
 import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
-import { restoreRevisionAllowed, UNKNOWN_REVISION_NOTICE, viewingRevisionLabel } from "./revision-access.ts";
+import { compareHref } from "./compare-href.ts";
+import {
+  compareRevisionsAllowed,
+  restoreRevisionAllowed,
+  UNKNOWN_REVISION_NOTICE,
+  viewingRevisionLabel,
+} from "./revision-access.ts";
 
 export function RevisionChrome({
   artifactId,
@@ -31,6 +37,7 @@ export function RevisionChrome({
   const rows = history.data?.ok === true ? history.data.value : [];
   const currentId = detail.data?.ok === true ? (detail.data.value.revision?.id ?? null) : null;
   const canEdit = detail.data?.ok === true && detail.data.value.canEdit === true;
+  const canCompare = compareRevisionsAllowed(detail.data?.ok === true ? detail.data.value.kind : undefined);
   const pinned = pinnedId === null ? null : (rows.find((row) => row.id === pinnedId) ?? null);
   const unknown = pinnedId !== null && history.data?.ok === true && pinned === null;
   const allowRestore = restoreRevisionAllowed({
@@ -95,6 +102,9 @@ export function RevisionChrome({
           >
             Back to current
           </a>
+          {canCompare && currentId !== null && pinned.id !== currentId ? (
+            <a href={compareHref({ artifactId, from: pinned.id, to: currentId })}>Compare</a>
+          ) : null}
           {allowRestore ? (
             <button type="button" onClick={restore} disabled={restoring}>
               {restoring ? "Restoring…" : "Restore"}

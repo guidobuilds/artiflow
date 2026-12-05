@@ -72,6 +72,7 @@ test("every path the entry dispatched still mounts the same screen", () => {
     ["/edit/$artifactId", "component: EditorRoute"],
     ["/canvas/$artifactId", "component: CanvasRoute"],
     ["/deck/$artifactId", "component: DeckRoute"],
+    ["/view/$artifactId", "component: ViewRoute"],
   ] as const;
   for (const [path, component] of routes) {
     assert.ok(router.includes(`path: "${path}"`), `the router keeps the ${path} route`);

@@ -220,7 +220,7 @@ test("the library sends a canvas to the canvas editor and every other kind keeps
   useFetch(() => json({ error: "wrong_kind" }, 409));
   href = "";
   await openArtifact({ id: "a", viewerHref: "/artifact/a", kind: "html" }, { assign: (url) => (href = url) });
-  assert.equal(href, "/artifact/a", "a page still never enters an editor");
+  assert.equal(href, "/view/a", "a page opens in the app instead of the old viewer");
 });
 
 test("the scene client refuses an answer it cannot verify instead of opening half a scene", async () => {
@@ -1711,8 +1711,8 @@ test("the canvas route is gated by the registry and leaves the markdown route un
         /params: \{\s*parse: \(params\) => \(ARTIFACT_ID\.test\(params\.artifactId\) \? params : false\),\s*\}/g,
       ) ?? []
     ).length,
-    3,
-    "a non-UUID segment must not mount the canvas, the deck or the editor",
+    4,
+    "a non-UUID segment must not mount the canvas, the deck, the editor or the page view",
   );
   assert.match(router, /<CanvasEditorPage artifactId=/);
   assert.match(router, /<EditorPage artifactId=/);
@@ -1723,12 +1723,14 @@ test("the canvas route is gated by the registry and leaves the markdown route un
   assert.doesNotMatch(library, /kind === "canvas"/);
   const access = source("../apps/dashboard/src/library-access.ts");
   assert.match(access, /openSurfaceOf = \(kind: string\): OpenSurface =>/);
-  assert.match(access, /editsSceneInApp\(kind\) \? "canvas"/);
-  assert.match(access, /presentsSlides\(kind\) \? "deck"/);
-  assert.match(access, /editsDocumentInApp\(kind\) \? "editor" : "viewer"/);
-  assert.match(access, /\/canvas\/\$\{encodeURIComponent\(id\)\}/);
-  assert.match(access, /\/deck\/\$\{encodeURIComponent\(id\)\}/);
-  assert.match(access, /\/edit\/\$\{encodeURIComponent\(id\)\}/);
+  assert.match(access, /editsSceneInApp\(kind\)\s*\?\s*"canvas"/);
+  assert.match(access, /presentsSlides\(kind\)\s*\?\s*"deck"/);
+  assert.match(access, /editsDocumentInApp\(kind\)/);
+  assert.match(access, /rendersSandboxedHtml\(kind\)\s*\?\s*"view"\s*:\s*"viewer"/);
+  assert.match(access, /\/canvas\/\$\{encoded\}/);
+  assert.match(access, /\/deck\/\$\{encoded\}/);
+  assert.match(access, /\/edit\/\$\{encoded\}/);
+  assert.match(access, /\/view\/\$\{encoded\}/);
 });
 
 test("the undo history keeps fifty snapshots, drops the oldest and empties redo on a new edit", async () => {
