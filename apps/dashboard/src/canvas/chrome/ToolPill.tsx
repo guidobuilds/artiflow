@@ -3,6 +3,7 @@ import type { IconName } from "@/components/ui/icon.tsx";
 
 import type { CanvasControls } from "../canvas-access.ts";
 import { VISIBLE_TOOLS, type CanvasTool } from "../canvas-tools.ts";
+import { toggleSceneCommenting, useScenePins } from "../scene-comments.tsx";
 
 const TOOL_META: Record<CanvasTool, { label: string; icon: IconName; shortcut: string }> = {
   select: { label: "Select", icon: "pointer", shortcut: "V" },
@@ -69,6 +70,7 @@ export function ToolPill({
         disabledReason={readOnly ? "This design is read only" : !hasFrame ? "Add a frame first" : undefined}
         onClick={() => add("rect")}
       />
+      <CommentButton />
       {selected.length > 1 ? (
         <>
           <ToolbarSeparator />
@@ -113,5 +115,19 @@ export function ToolPill({
         onClick={redo}
       />
     </Toolbar>
+  );
+}
+
+function CommentButton() {
+  const pins = useScenePins();
+  if (pins === null || !pins.permission.create) return null;
+  return (
+    <ToolbarButton
+      label={pins.selecting ? "Done" : "Comment"}
+      icon="chat"
+      pressed={pins.selecting}
+      data-scene-comment-toggle=""
+      onClick={() => toggleSceneCommenting(pins)}
+    />
   );
 }

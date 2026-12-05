@@ -22,7 +22,7 @@ import { ArtboardCard } from "../artboard-frame.tsx";
 import { frameIsInteractive, type ArtboardInteraction } from "../artboard-interaction.ts";
 import { SelectionOverlay, TextEditOverlay } from "./SelectionOverlay.tsx";
 import { InteriorCommentLayer, type InteriorCommentRequest } from "../interior-comments.tsx";
-import { FrameScenePins, SceneCommentChrome, SceneComments } from "../scene-comments.tsx";
+import { FrameScenePins, SceneCommentChrome } from "../scene-comments.tsx";
 import { ArtboardHeader } from "./ArtboardHeader.tsx";
 import { ElementBar } from "./ElementBar.tsx";
 import {
@@ -168,190 +168,180 @@ export function CanvasStage({
   });
   useLayoutEffect(() => claimTool(tool), [claimTool, tool]);
   return (
-    <SceneComments
-      artifactId={artifactId}
-      revisionId={revisionId}
-      scene={scene}
-      kind="canvas"
-      layoutKey={`${view.x}:${view.y}:${scale}`}
+    <div
+      className="canvas-stage"
+      data-tool={tool}
+      onPointerDown={startStageGesture}
+      onPointerMove={onStagePointerMove}
+      onPointerUp={onStagePointerUp}
+      onPointerCancel={onStagePointerCancel}
     >
-      <div
-        className="canvas-stage"
-        data-tool={tool}
-        onPointerDown={startStageGesture}
-        onPointerMove={onStagePointerMove}
-        onPointerUp={onStagePointerUp}
-        onPointerCancel={onStagePointerCancel}
-      >
-        {hasSurface ? (
-          <div className="canvas-surface" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${scale})` }}>
-            {guidesVisible && scene.guides !== undefined ? (
+      {hasSurface ? (
+        <div className="canvas-surface" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${scale})` }}>
+          {guidesVisible && scene.guides !== undefined ? (
+            <div
+              aria-hidden="true"
+              className="canvas-guides"
+              data-guides-kind={scene.guides.kind}
+              style={{ width: layout.width, height: layout.height }}
+            >
+              {guideLines(scene.guides, { w: layout.width, h: layout.height }).map((line, index) => (
+                <span key={index} style={{ left: line.x, top: line.y, width: line.w, height: line.h }} />
+              ))}
+            </div>
+          ) : null}
+          {frames.map((entry) => {
+            const at = placementOf(entry.id);
+            const active = entry.id === frame?.id;
+            return (
               <div
-                aria-hidden="true"
-                className="canvas-guides"
-                data-guides-kind={scene.guides.kind}
-                style={{ width: layout.width, height: layout.height }}
+                key={entry.id}
+                className={`canvas-frame${active ? " canvas-frame-active" : ""}`}
+                data-frame-id={entry.id}
+                style={{ left: at.x, top: at.y, width: entry.w, height: entry.h }}
+                onPointerDown={(event) => startFrameDrag(event, entry)}
+                onDoubleClick={tool === "select" ? (event) => startTextEditAt(event, entry) : undefined}
+                onPointerMove={onFramePointerMove}
+                onPointerUp={onFramePointerUp}
+                onPointerCancel={onFramePointerCancel}
+                onPointerLeave={() => {
+                  if (entry.id === artboardFrame?.id) clearInteriorHover();
+                }}
               >
-                {guideLines(scene.guides, { w: layout.width, h: layout.height }).map((line, index) => (
-                  <span key={index} style={{ left: line.x, top: line.y, width: line.w, height: line.h }} />
-                ))}
-              </div>
-            ) : null}
-            {frames.map((entry) => {
-              const at = placementOf(entry.id);
-              const active = entry.id === frame?.id;
-              return (
-                <div
-                  key={entry.id}
-                  className={`canvas-frame${active ? " canvas-frame-active" : ""}`}
-                  data-frame-id={entry.id}
-                  style={{ left: at.x, top: at.y, width: entry.w, height: entry.h }}
-                  onPointerDown={(event) => startFrameDrag(event, entry)}
-                  onDoubleClick={tool === "select" ? (event) => startTextEditAt(event, entry) : undefined}
-                  onPointerMove={onFramePointerMove}
-                  onPointerUp={onFramePointerUp}
-                  onPointerCancel={onFramePointerCancel}
-                  onPointerLeave={() => {
-                    if (entry.id === artboardFrame?.id) clearInteriorHover();
-                  }}
-                >
-                  {frameCarriesInlineArtboard(entry) ? (
-                    <ArtboardHeader
-                      controls={controls}
-                      name={entry.name}
-                      width={entry.w}
-                      scale={scale}
-                      shown={artboardSelected === entry.id || frameIsInteractive(interaction, entry.id)}
-                      selected={artboardSelected === entry.id}
-                      locked={frameIsLocked(entry)}
-                      live={frameIsInteractive(interaction, entry.id)}
-                      ready
-                      readOnly={readOnly}
-                      pageId={entry.page ?? page?.id ?? ""}
-                      pages={pages}
-                      onFocus={() => onFocus(entry.id)}
-                      onInteract={() => toggleInteraction(entry.id)}
-                      onPresent={() => onPresent(entry.id)}
-                      onToggleLock={() => editScene(setFrameLocked(scene, entry.id, !frameIsLocked(entry)))}
-                      onMoveToPage={(pageId) => editScene(assignFramePage(scene, entry.id, pageId))}
-                      onExport={() => {
-                        showFrame(entry.id);
-                        setArtboardSelected(entry.id);
-                        setInspectorClosedFor(null);
-                      }}
-                    />
-                  ) : frameIsLocked(entry) ? (
-                    <span className="canvas-frame-lock">Locked</span>
-                  ) : null}
-                  {!frameCarriesInlineArtboard(entry) ? (
-                    frameNodesOf(entry).map((node) => nodeMarkup(node, active))
-                  ) : (
-                    <ArtboardCard
-                      designId={artifactId}
-                      frame={entry}
-                      systemSignature={systemSignature}
-                      interactive={frameIsInteractive(interaction, entry.id)}
-                      textEditing={interiorText !== null && interiorText.frameId === entry.id}
-                      held={held}
-                      interiorChannel={entry.id === artboardFrame?.id ? interiorChannel : undefined}
-                      onInteriorReply={onInteriorReply}
-                      suppressed={suppressedReload?.(entry) ?? false}
-                      published={publishedArtboards}
-                      publishedRevision={publishedRevision}
-                    />
-                  )}
-                  <FrameScenePins frame={entry} />
-                </div>
-              );
-            })}
-            {textGeometry === null || textOutline === null || interiorText === null || !controls.textBar ? null : (
-              <TextEditOverlay
-                frameId={artboardFrame?.id}
-                edit={interiorText}
-                geometry={textGeometry}
-                outline={textOutline}
-                onFormat={applyTextFormat}
-                onStop={stopTextEdit}
-              />
-            )}
-            {visibleNotes.map((node) => nodeMarkup(node, true, layout.origin))}
-            {artboardFrame === null ? null : (
-              <InteriorCommentLayer
-                artifactId={artifactId}
-                revisionId={revisionId}
-                frameId={artboardFrame.id}
-                frameW={artboardFrame.w}
-                frameH={artboardFrame.h}
-                placement={placementOf(artboardFrame.id)}
-                scale={scale}
-                snapshot={interior.interiorSnapshotFrame === artboardFrame.id ? interiorSnapshot : null}
-                savedDigest={interior.interiorSavedDigest}
-                readOnly={readOnly}
-                request={commentRequest}
-                onRequestSnapshot={interior.requestInteriorSnapshot}
-              />
-            )}
-            {interiorGeometry === null ? null : (
-              <SelectionOverlay
-                controls={controls}
-                frameId={artboardFrame?.id}
-                geometry={interiorGeometry}
-                inverse={1 / interiorUnit}
-                selectedBox={interiorSelectedBox}
-                focusBox={interiorFocusBox}
-                moveOffset={interiorMoveOffset}
-                showHandles={interiorSelectedBox !== null && !textEditingHere}
-              >
-                {interiorSelectedBox === null || textEditingHere ? null : (
-                  <ElementBar
+                {frameCarriesInlineArtboard(entry) ? (
+                  <ArtboardHeader
                     controls={controls}
-                    tag={interiorSelectedBox.hit.tag}
-                    left={interiorGeometry.quickBar.left}
-                    top={interiorGeometry.quickBar.top}
-                    anchor={interiorGeometry.quickBar.anchor}
-                    inverse={1 / interiorUnit}
-                    busy={interiorInsertPending}
+                    name={entry.name}
+                    width={entry.w}
+                    scale={scale}
+                    shown={artboardSelected === entry.id || frameIsInteractive(interaction, entry.id)}
+                    selected={artboardSelected === entry.id}
+                    locked={frameIsLocked(entry)}
+                    live={frameIsInteractive(interaction, entry.id)}
+                    ready
                     readOnly={readOnly}
-                    canSelectParent={interiorParent !== null}
-                    canEditText={interiorElementHasTextOf(
-                      interiorSnapshotNodeAt(interiorSnapshot, interiorSelectedBox.hit.id),
-                    )}
-                    onSelectParent={selectInteriorParent}
-                    onEditText={() => beginTextEdit(interiorSelectedBox.hit)}
-                    canComment={comments.canComment}
-                    onInsert={applyInteriorInsert}
-                    onStructure={applyInteriorStructure}
-                    onComment={requestComment}
+                    pageId={entry.page ?? page?.id ?? ""}
+                    pages={pages}
+                    onFocus={() => onFocus(entry.id)}
+                    onInteract={() => toggleInteraction(entry.id)}
+                    onPresent={() => onPresent(entry.id)}
+                    onToggleLock={() => editScene(setFrameLocked(scene, entry.id, !frameIsLocked(entry)))}
+                    onMoveToPage={(pageId) => editScene(assignFramePage(scene, entry.id, pageId))}
+                    onExport={() => {
+                      showFrame(entry.id);
+                      setArtboardSelected(entry.id);
+                      setInspectorClosedFor(null);
+                    }}
+                  />
+                ) : frameIsLocked(entry) ? (
+                  <span className="canvas-frame-lock">Locked</span>
+                ) : null}
+                {!frameCarriesInlineArtboard(entry) ? (
+                  frameNodesOf(entry).map((node) => nodeMarkup(node, active))
+                ) : (
+                  <ArtboardCard
+                    designId={artifactId}
+                    frame={entry}
+                    systemSignature={systemSignature}
+                    interactive={frameIsInteractive(interaction, entry.id)}
+                    textEditing={interiorText !== null && interiorText.frameId === entry.id}
+                    held={held}
+                    interiorChannel={entry.id === artboardFrame?.id ? interiorChannel : undefined}
+                    onInteriorReply={onInteriorReply}
+                    suppressed={suppressedReload?.(entry) ?? false}
+                    published={publishedArtboards}
+                    publishedRevision={publishedRevision}
                   />
                 )}
-              </SelectionOverlay>
-            )}
-          </div>
-        ) : (
-          <p className="canvas-empty" role="status">
-            This canvas has no frames yet.
-            {controls.toolActions ? (
-              <button className="canvas-empty-add" type="button" onClick={() => onTool("artboard")}>
-                Add artboard
-              </button>
-            ) : null}
-          </p>
-        )}
-        {gestures.artboardBox === null ? null : (
-          <div
-            aria-hidden="true"
-            className="canvas-artboard-draft"
-            data-testid="canvas-artboard-draft"
-            style={{
-              left: gestures.artboardBox.x,
-              top: gestures.artboardBox.y,
-              width: gestures.artboardBox.w,
-              height: gestures.artboardBox.h,
-            }}
-          />
-        )}
-        <SceneCommentChrome />
-      </div>
-    </SceneComments>
+                <FrameScenePins frame={entry} />
+              </div>
+            );
+          })}
+          {textGeometry === null || textOutline === null || interiorText === null || !controls.textBar ? null : (
+            <TextEditOverlay
+              frameId={artboardFrame?.id}
+              edit={interiorText}
+              geometry={textGeometry}
+              outline={textOutline}
+              onFormat={applyTextFormat}
+              onStop={stopTextEdit}
+            />
+          )}
+          {visibleNotes.map((node) => nodeMarkup(node, true, layout.origin))}
+          {artboardFrame === null ? null : (
+            <InteriorCommentLayer
+              artifactId={artifactId}
+              revisionId={revisionId}
+              frameId={artboardFrame.id}
+              frameW={artboardFrame.w}
+              frameH={artboardFrame.h}
+              placement={placementOf(artboardFrame.id)}
+              scale={scale}
+              snapshot={interior.interiorSnapshotFrame === artboardFrame.id ? interiorSnapshot : null}
+              savedDigest={interior.interiorSavedDigest}
+              readOnly={readOnly}
+              request={commentRequest}
+              onRequestSnapshot={interior.requestInteriorSnapshot}
+            />
+          )}
+          {interiorGeometry === null ? null : (
+            <SelectionOverlay
+              controls={controls}
+              frameId={artboardFrame?.id}
+              geometry={interiorGeometry}
+              inverse={1 / interiorUnit}
+              selectedBox={interiorSelectedBox}
+              focusBox={interiorFocusBox}
+              moveOffset={interiorMoveOffset}
+              showHandles={interiorSelectedBox !== null && !textEditingHere}
+            >
+              {interiorSelectedBox === null || textEditingHere ? null : (
+                <ElementBar
+                  controls={controls}
+                  tag={interiorSelectedBox.hit.tag}
+                  left={interiorGeometry.quickBar.left}
+                  top={interiorGeometry.quickBar.top}
+                  anchor={interiorGeometry.quickBar.anchor}
+                  inverse={1 / interiorUnit}
+                  busy={interiorInsertPending}
+                  readOnly={readOnly}
+                  canSelectParent={interiorParent !== null}
+                  canEditText={interiorElementHasTextOf(
+                    interiorSnapshotNodeAt(interiorSnapshot, interiorSelectedBox.hit.id),
+                  )}
+                  onSelectParent={selectInteriorParent}
+                  onEditText={() => beginTextEdit(interiorSelectedBox.hit)}
+                  onInsert={applyInteriorInsert}
+                  onStructure={applyInteriorStructure}
+                />
+              )}
+            </SelectionOverlay>
+          )}
+        </div>
+      ) : (
+        <p className="canvas-empty" role="status">
+          This canvas has no frames yet.
+          {controls.toolActions ? (
+            <button className="canvas-empty-add" type="button" onClick={() => onTool("artboard")}>
+              Add artboard
+            </button>
+          ) : null}
+        </p>
+      )}
+      {gestures.artboardBox === null ? null : (
+        <div
+          aria-hidden="true"
+          className="canvas-artboard-draft"
+          data-testid="canvas-artboard-draft"
+          style={{
+            left: gestures.artboardBox.x,
+            top: gestures.artboardBox.y,
+            width: gestures.artboardBox.w,
+            height: gestures.artboardBox.h,
+          }}
+        />
+      )}
+      <SceneCommentChrome />
+    </div>
   );
 }

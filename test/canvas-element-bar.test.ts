@@ -48,7 +48,11 @@ test("the icon toggles the full action bar inside one floating panel", () => {
     assert.match(panel, new RegExp(`label="${label}"`), `${label} stays available in the panel`);
   }
   assert.match(panel, /INTERIOR_INSERT_ACTIONS\.map/, "the Insert menu offers every insert action");
-  assert.equal((panel.match(/<CommentActionButton\b/g) ?? []).length, 1, "the comment action stays in the bar");
+  assert.equal(
+    (panel.match(/<CommentActionButton\b/g) ?? []).length,
+    0,
+    "the comment action left the bar for the edit toolbar",
+  );
   assert.match(
     bar,
     /<\/Popover>\s*<\/Toolbar>\s*\);/,

@@ -32,6 +32,7 @@ import { ToolPill } from "./chrome/ToolPill.tsx";
 import { TopBar } from "./chrome/TopBar.tsx";
 import { UtilityDock } from "./chrome/UtilityDock.tsx";
 import { ZoomControl } from "./chrome/ZoomControl.tsx";
+import { SceneCommentReadingBar, SceneComments } from "./scene-comments.tsx";
 import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
 import { focusPlanOf } from "./canvas-focus.ts";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
@@ -476,135 +477,144 @@ export function CanvasWorkspace({
         onOpen={openRevision}
       />
       <div className="canvas-workspace">
-        <div className="canvas-stage-wrap" ref={stage}>
-          <CanvasStage
-            controls={controls}
-            hasSurface={hasSurface}
-            tool={tool}
-            onTool={setTool}
-            view={stageView}
-            scale={scale}
-            guidesVisible={guidesVisible}
-            scene={scene}
-            layout={layout}
-            frames={frames}
-            placementOf={placementOf}
-            frame={frame}
-            artboardSelected={artboardSelected}
-            interaction={interaction}
-            readOnly={controls.editLocked}
-            page={page}
-            pages={pages}
-            onFocus={openFocus}
-            onPresent={openPresent}
-            toggleInteraction={toggleInteraction}
-            editScene={editScene}
-            showFrame={showFrame}
-            setArtboardSelected={setArtboardSelected}
-            setInspectorClosedFor={setInspectorClosedFor}
-            nodeMarkup={nodeMarkup}
-            artifactId={artifactId}
-            revisionId={revisionId ?? ""}
-            visibleNotes={visibleNotes}
-            interior={interior}
-            gestures={gestures}
-            edits={edits}
-            systemSignature={systemSignature}
-            suppressedReload={editing?.suppressedReload}
-            publishedArtboards={publishedArtboards}
-            publishedRevision={route.revision}
-          />
-          {marquee === null ? null : (
-            <div
-              aria-hidden="true"
-              className="canvas-marquee"
-              style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
+        <SceneComments
+          artifactId={artifactId}
+          revisionId={revisionId ?? ""}
+          scene={scene}
+          kind="canvas"
+          layoutKey={`${stageView.x}:${stageView.y}:${scale}`}
+        >
+          <div className="canvas-stage-wrap" ref={stage}>
+            <CanvasStage
+              controls={controls}
+              hasSurface={hasSurface}
+              tool={tool}
+              onTool={setTool}
+              view={stageView}
+              scale={scale}
+              guidesVisible={guidesVisible}
+              scene={scene}
+              layout={layout}
+              frames={frames}
+              placementOf={placementOf}
+              frame={frame}
+              artboardSelected={artboardSelected}
+              interaction={interaction}
+              readOnly={controls.editLocked}
+              page={page}
+              pages={pages}
+              onFocus={openFocus}
+              onPresent={openPresent}
+              toggleInteraction={toggleInteraction}
+              editScene={editScene}
+              showFrame={showFrame}
+              setArtboardSelected={setArtboardSelected}
+              setInspectorClosedFor={setInspectorClosedFor}
+              nodeMarkup={nodeMarkup}
+              artifactId={artifactId}
+              revisionId={revisionId ?? ""}
+              visibleNotes={visibleNotes}
+              interior={interior}
+              gestures={gestures}
+              edits={edits}
+              systemSignature={systemSignature}
+              suppressedReload={editing?.suppressedReload}
+              publishedArtboards={publishedArtboards}
+              publishedRevision={route.revision}
             />
-          )}
-          <PagesPanel
-            controls={controls}
-            pages={pages}
-            currentId={page?.id ?? null}
-            readOnly={controls.editLocked}
-            itemCount={pageItemCount}
-            removeBlocked={pageRemoveBlocked}
-            onShow={showPage}
-            onCreate={createPage}
-            onRename={renamePage}
-            onMove={movePage}
-            onRemove={dropPage}
-            layers={
-              layerRowList.length === 0 && looseRowList.length === 0 && interiorLayersShown === false ? null : (
-                <LayersPanel
-                  controls={controls}
-                  layerRowList={layerRowList}
-                  looseRowList={looseRowList}
-                  layerRow={layerRow}
-                  interiorMoveRefusal={interior.interiorMoveRefusal}
-                  interiorLayersShown={interiorLayersShown}
-                  interiorKey={interiorKey}
-                  interiorSnapshot={interior.interiorSnapshot}
-                  interiorSelection={interior.interiorSelection}
-                  interiorView={interior.interiorView}
-                  requestInteriorMove={interior.requestInteriorMove}
-                  setInteriorMoveRefusal={interior.setInteriorMoveRefusal}
-                  setInteriorSelection={interior.setInteriorSelection}
-                />
-              )
-            }
-          />
-          {interactiveArtboard === null ? null : (
-            <InteractBanner
-              name={interactiveArtboard.name}
-              frameId={interactiveArtboard.id}
-              setInteraction={setInteraction}
-            />
-          )}
-          <ToolPill
-            controls={controls}
-            readOnly={controls.editLocked}
-            hasFrame={frame !== null}
-            tool={tool}
-            onTool={setTool}
-            canUndo={canUndo}
-            canRedo={canRedo}
-            undo={undo}
-            redo={redo}
-            selected={selected}
-            add={add}
-            bringSelectedToFront={bringSelectedToFront}
-            sendSelectedToBack={sendSelectedToBack}
-            removeSelected={removeSelected}
-          />
-          <ZoomControl
-            zoomLevel={zoomLevel}
-            fitted={fitted}
-            viewport={viewportBox}
-            zoomAt={zoomAt}
-            setFitted={setFitted}
-            zoomTo={zoomTo}
-            fitBox={fitBox}
-            selectionBox={zoomSelectionBox}
-          />
-          <UtilityDock
-            controls={controls}
-            open={utility}
-            onOpen={setUtility}
-            guidesKind={scene.guides?.kind ?? null}
-            guidesVisible={guidesVisible}
-            readOnly={controls.editLocked}
-            onChooseGuides={chooseGuides}
-            onToggleGuides={() => setGuidesVisible((visible) => !visible)}
-            system={
-              <DesignSystemPanel
-                scene={scene}
-                frame={frame}
-                disabled={controls.editLocked || !controls.designSystemEdit}
-                onChange={commitOverrides}
+            {marquee === null ? null : (
+              <div
+                aria-hidden="true"
+                className="canvas-marquee"
+                style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
               />
-            }
-          />
-        </div>
+            )}
+            <PagesPanel
+              controls={controls}
+              pages={pages}
+              currentId={page?.id ?? null}
+              readOnly={controls.editLocked}
+              itemCount={pageItemCount}
+              removeBlocked={pageRemoveBlocked}
+              onShow={showPage}
+              onCreate={createPage}
+              onRename={renamePage}
+              onMove={movePage}
+              onRemove={dropPage}
+              layers={
+                layerRowList.length === 0 && looseRowList.length === 0 && interiorLayersShown === false ? null : (
+                  <LayersPanel
+                    controls={controls}
+                    layerRowList={layerRowList}
+                    looseRowList={looseRowList}
+                    layerRow={layerRow}
+                    interiorMoveRefusal={interior.interiorMoveRefusal}
+                    interiorLayersShown={interiorLayersShown}
+                    interiorKey={interiorKey}
+                    interiorSnapshot={interior.interiorSnapshot}
+                    interiorSelection={interior.interiorSelection}
+                    interiorView={interior.interiorView}
+                    requestInteriorMove={interior.requestInteriorMove}
+                    setInteriorMoveRefusal={interior.setInteriorMoveRefusal}
+                    setInteriorSelection={interior.setInteriorSelection}
+                  />
+                )
+              }
+            />
+            {interactiveArtboard === null ? null : (
+              <InteractBanner
+                name={interactiveArtboard.name}
+                frameId={interactiveArtboard.id}
+                setInteraction={setInteraction}
+              />
+            )}
+            <ToolPill
+              controls={controls}
+              readOnly={controls.editLocked}
+              hasFrame={frame !== null}
+              tool={tool}
+              onTool={setTool}
+              canUndo={canUndo}
+              canRedo={canRedo}
+              undo={undo}
+              redo={redo}
+              selected={selected}
+              add={add}
+              bringSelectedToFront={bringSelectedToFront}
+              sendSelectedToBack={sendSelectedToBack}
+              removeSelected={removeSelected}
+            />
+            {controls.toolActions ? null : <SceneCommentReadingBar />}
+            <ZoomControl
+              zoomLevel={zoomLevel}
+              fitted={fitted}
+              viewport={viewportBox}
+              zoomAt={zoomAt}
+              setFitted={setFitted}
+              zoomTo={zoomTo}
+              fitBox={fitBox}
+              selectionBox={zoomSelectionBox}
+            />
+            <UtilityDock
+              controls={controls}
+              open={utility}
+              onOpen={setUtility}
+              guidesKind={scene.guides?.kind ?? null}
+              guidesVisible={guidesVisible}
+              readOnly={controls.editLocked}
+              onChooseGuides={chooseGuides}
+              onToggleGuides={() => setGuidesVisible((visible) => !visible)}
+              system={
+                <DesignSystemPanel
+                  scene={scene}
+                  frame={frame}
+                  disabled={controls.editLocked || !controls.designSystemEdit}
+                  onChange={commitOverrides}
+                />
+              }
+            />
+          </div>
+        </SceneComments>
         <CanvasInspector
           controls={controls}
           inspectorShown={inspectorShown}
