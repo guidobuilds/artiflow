@@ -10,6 +10,7 @@ import {
 import type { SceneFrame, SceneNode } from "@artiflow/domain/scene";
 
 import { frameCenterPan } from "../canvas-address.ts";
+import { frameBoxView, presetView, type SurfaceArea } from "../canvas-zoom.ts";
 import { fitScale, surfaceLayout, zoomBy } from "../scene-api.ts";
 
 export type Point = { x: number; y: number };
@@ -124,6 +125,30 @@ export function useViewport({
       setPan(step.view);
     },
     [scale, view.x, view.y],
+  );
+
+  const zoomTo = useCallback(
+    (target: number) => {
+      if (viewport.w === 0 || viewport.h === 0) return;
+      const step = presetView(target, viewport, { scale, view });
+      transient.current = null;
+      setFitted(false);
+      setZoom(step.scale);
+      setPan(step.view);
+    },
+    [scale, view, viewport],
+  );
+
+  const fitBox = useCallback(
+    (box: SurfaceArea) => {
+      if (viewport.w === 0 || viewport.h === 0) return;
+      const step = frameBoxView(box, viewport);
+      transient.current = null;
+      setFitted(false);
+      setZoom(step.scale);
+      setPan(step.view);
+    },
+    [viewport],
   );
 
   useEffect(() => {
@@ -258,6 +283,8 @@ export function useViewport({
     view,
     placementOf,
     zoomAt,
+    zoomTo,
+    fitBox,
     startPan,
     onPanMove,
     endPan,
