@@ -99,7 +99,7 @@ the release tag there before pulling, as the stage `deploy.sh` does.
 | `arti user activate EMAIL`                                                    | both    | none                   |
 | `arti user purge EMAIL (--reassign-to EMAIL \| --delete-content) [--yes]`     | both    | type the address       |
 | `arti db migrate`                                                             | both    | none                   |
-| `arti deploy up [--version X] [--backup] [--yes] [SERVICE...]`                | compose | type the version       |
+| `arti deploy up [--version X] [--backup] [--no-pull] [--yes] [SERVICE...]`    | compose | type the version       |
 | `arti deploy build [--yes]`                                                   | compose | type the version       |
 | `arti deploy logs [SERVICE] [--follow]`                                       | compose | none                   |
 | `arti deploy down [--yes]`                                                    | compose | type the project name  |
@@ -186,15 +186,18 @@ is asked to confirm something that cannot run.
 
 `deploy up` replaces the stage `deploy.sh` and the `deploy:up` script:
 
-1. Read `ARTIFLOW_VERSION` from the env file and refuse if it is empty. `--version X` writes
-   `ARTIFLOW_VERSION=X` into the env file first, after copying the old file to `<env file>.pre-X`
-   with mode `0600`.
-2. With `--backup`, run `arti backup` first and stop if it fails.
-3. Confirm.
-4. With `checkout: true`, fetch tags in `projectDirectory` and check out `vX` detached.
-5. `docker compose pull`, then `docker compose up -d [SERVICE...]`.
-6. Wait for the `api` health check to report healthy, up to 120 seconds.
-7. `docker image prune -f`.
+1. Resolve the version: `--version X` (it must look like `1.2.3` or `1.2.3-rc.1`), else
+   `ARTIFLOW_VERSION` from the env file. Refuse if there is none. With `checkout: true`, refuse if the
+   checkout has local changes.
+2. Confirm by typing the version.
+3. With `--version X`, copy the env file to `<env file>.pre-X` (mode `0600`, never overwriting an
+   existing copy) and write `ARTIFLOW_VERSION=X` into it.
+4. With `--backup`, run `arti backup` and stop if it fails.
+5. With `checkout: true`, fetch tags in `projectDirectory` and check out `vX` detached.
+6. `docker compose pull`, then `docker compose up -d [SERVICE...]`. `--no-pull` skips the pull, for
+   images built locally.
+7. Wait for the `api` health check to report healthy, up to 120 seconds.
+8. `docker image prune -f`.
 
 `deploy build` is the `deploy:build` path, for a checkout: it adds `docker-compose.build.yml` and runs
 `up -d --build`. `deploy down` never removes volumes.
