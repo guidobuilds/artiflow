@@ -247,6 +247,29 @@ test("the html viewer reads and writes threads in a popover over the page stage"
   assert.match(headerOf(page), /data-control="comment"/, "the comment action keeps its control hook");
 });
 
+test("the html viewer gives the comments rail a real column while it is open", () => {
+  const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
+  const styles = read("../apps/dashboard/src/styles/globals.css");
+  assert.match(frame, /className="html-frame-comments"/);
+  assert.match(frame, /data-open=\{visible \? "true" : undefined\}/);
+  assert.match(styles, /\.html-view \.html-frame-comments \{[^}]*flex: 0 0 0;[^}]*width: 0;/);
+  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*flex: 0 0 340px;/);
+  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*border-left: 1px solid var\(--line\);/);
+  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*overflow-y: auto;/);
+  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*padding: 20px 16px;/);
+  assert.match(
+    styles,
+    /@media \(max-width: 800px\) \{\s*\.html-view \.html-frame-comments\[data-open\] \{[^}]*flex: 0 0 0;/,
+  );
+});
+
+test("the framed viewer pins only the threads it shows", () => {
+  const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
+  assert.match(frame, /openPins\(bridgePins\(rows\), rows, showResolved\)/);
+  assert.match(frame, /\[rows, showResolved, visible\]/);
+  assert.match(frame, /shown\.find\(\(thread\) => thread\.id === activeId/);
+});
+
 function walk(directory: string): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(directory)) {

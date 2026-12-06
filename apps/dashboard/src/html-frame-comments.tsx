@@ -12,6 +12,7 @@ import { attemptMutation } from "@/viewer-mutations.ts";
 import { draftFlagOf, republishedSince, viewportAnchor } from "@/viewer-thread-sync.ts";
 
 import { acceptFrameMessage, encodeFrameCommand } from "./html-frame-bridge.ts";
+import { openPins } from "./html-frame-pins.ts";
 import { editingTarget } from "./html-surface.ts";
 import type { HtmlFrameThread, HtmlFrameTransport, HtmlFrameWriter } from "./html-frame-transport.ts";
 
@@ -137,7 +138,10 @@ export function HtmlFrameComments({
     target.postMessage(encodeFrameCommand(command, nonceRef.current), "*");
   }, []);
 
-  const pins = useCallback(() => (visible ? bridgePins(rows) : []), [rows, visible]);
+  const pins = useCallback(
+    () => (visible ? openPins(bridgePins(rows), rows, showResolved) : []),
+    [rows, showResolved, visible],
+  );
 
   const writer = useMemo<HtmlFrameWriter | null>(() => {
     const { create, reply, resolve, remove } = transport;
@@ -405,7 +409,12 @@ export function HtmlFrameComments({
   };
 
   return (
-    <div ref={marginRef} id="document-comments">
+    <div
+      ref={marginRef}
+      id="document-comments"
+      className="html-frame-comments"
+      data-open={visible ? "true" : undefined}
+    >
       <CommentThreadMargin
         threads={shown}
         anchors={anchors}

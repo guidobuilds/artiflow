@@ -1424,6 +1424,28 @@
 .html-view .comment-thread-margin-root.comment-thread-margin-hidden {
   display: none;
 }
+.html-view .html-frame-comments {
+  flex: 0 0 0;
+  width: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.html-view .html-frame-comments[data-open] {
+  flex: 0 0 340px;
+  width: auto;
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+  padding: 20px 16px;
+}
+@media (max-width: 800px) {
+  .html-view .html-frame-comments[data-open] {
+    flex: 0 0 0;
+    width: 0;
+    padding: 0;
+    border-left: 0;
+    overflow: hidden;
+  }
+}
 .html-view-stage {
   position: relative;
   display: flex;
