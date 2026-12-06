@@ -110,6 +110,11 @@ test("the sign-in panel shows a terminal sample with the real tool name and no c
   const screen = readFileSync(new URL("../apps/dashboard/src/AuthScreen.tsx", import.meta.url), "utf8");
   assert.match(screen, /<Terminal>/);
   assert.match(screen, /artifact_commit/);
+  assert.match(screen, /Make it with any agent\. Share it with anyone\./);
+  for (const title of ["Any agent", "Any model", "Share with anyone", "Yours"]) {
+    assert.match(screen, new RegExp(`<dt className="text-\\[14px\\] font-medium text-fg">${title}</dt>`));
+  }
+  assert.doesNotMatch(screen, /Self-hosted|Your server|window\.location\.host\}<\/p>/);
   assert.doesNotMatch(screen, /agent-icons|AGENT_MARKS|"Terms"|Privacy/);
 });
 
