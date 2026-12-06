@@ -29,15 +29,38 @@ function HowItWorks() {
       aria-hidden="true"
       className="hidden min-w-0 flex-col justify-center gap-[22px] scope-feature border-l border-line p-[clamp(24px,5vw,64px)] min-[960px]:flex"
     >
-      <p className="display max-w-[18ch] text-[clamp(24px,2.6vw,34px)] leading-[1.15]">
-        Any agent. Your server. Every artifact.
+      <p className="display max-w-[24ch] text-[clamp(24px,2.6vw,34px)] leading-[1.15]">
+        Make it with any agent. Share it with anyone.
       </p>
       <Terminal>
         <TerminalPrompt>Summarize the incident and publish it for the on-call team.</TerminalPrompt>
         <TerminalTool lit>artiflow · artifact_commit</TerminalTool>
         <TerminalOutput>Published &ldquo;API latency review&rdquo; · private · v1</TerminalOutput>
       </Terminal>
-      <p className="text-[13px] text-fg-subtle">Self-hosted at {window.location.host}</p>
+      <dl className="grid gap-x-6 gap-y-4 min-[1200px]:grid-cols-2">
+        <div className="grid gap-1">
+          <dt className="text-[14px] font-medium text-fg">Any agent</dt>
+          <dd className="text-[13px] text-fg-muted">
+            Keep the agent you already use. Nothing is tied to one vendor&apos;s app.
+          </dd>
+        </div>
+        <div className="grid gap-1">
+          <dt className="text-[14px] font-medium text-fg">Any model</dt>
+          <dd className="text-[13px] text-fg-muted">
+            The model is your choice, and changing it doesn&apos;t touch your library.
+          </dd>
+        </div>
+        <div className="grid gap-1">
+          <dt className="text-[14px] font-medium text-fg">Share with anyone</dt>
+          <dd className="text-[13px] text-fg-muted">
+            Your team, a client or a partner, by invitation or by a link you can turn off.
+          </dd>
+        </div>
+        <div className="grid gap-1">
+          <dt className="text-[14px] font-medium text-fg">Yours</dt>
+          <dd className="text-[13px] text-fg-muted">A library you own, wherever you run it.</dd>
+        </div>
+      </dl>
     </aside>
   );
 }
