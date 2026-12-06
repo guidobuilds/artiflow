@@ -38,6 +38,7 @@ export function oauthPlugins(config: Pick<AppConfig, "publicOrigin">) {
       consentPage: "/consent",
       allowDynamicClientRegistration: true,
       allowUnauthenticatedClientRegistration: true,
+      clientRegistrationDefaultApplicationType: "infer",
       clientPrivileges: ({ action, user }) => action === "create" && user !== undefined,
       resourcePrivileges: () => false,
     }),
