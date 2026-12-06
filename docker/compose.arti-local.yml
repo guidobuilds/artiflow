@@ -1,0 +1,45 @@
+name: arti-local
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: artiflow
+      POSTGRES_PASSWORD: artiflow-local-password
+      POSTGRES_DB: artiflow
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U artiflow -d artiflow"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: "no"
+    networks:
+      - artiflow
+
+  migrate:
+    environment:
+      NODE_ENV: development
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    environment:
+      NODE_ENV: development
+      ARTIFLOW_STORAGE_DRIVER: local
+      ARTIFLOW_STORAGE_LOCAL_ROOT: /var/lib/artiflow/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    ports: !reset []
+
+volumes:
+  postgres-data:
+
+networks:
+  artiflow:
+    name: arti-local-net
