@@ -322,13 +322,17 @@ test("refresh refetches the list instead of reusing the previous answer", async 
   assert.equal(calls.length, 2);
 });
 
-test("the connect overlay is a labelled dialog with agent tabs and three named steps", () => {
+test("the connect overlay is a labelled dialog with product tabs and per-method steps", () => {
   const dialog = source("../apps/dashboard/src/ConnectDialog.tsx");
   assert.match(dialog, /<DialogTitle\b[^>]*>Connect an agent<\/DialogTitle>/);
   assert.match(dialog, /role="tablist"[\s\S]*?aria-label="Agent"/);
   assert.match(dialog, /role="tabpanel"[\s\S]*?aria-labelledby=\{`\$\{id\}-tab-\$\{clientIndex\}`\}/);
-  assert.match(dialog, /const STEPS = \["Add server", "Approve", "Try it"\] as const;/);
+  assert.match(dialog, /const PLUGIN_STEPS = \["Install plugin", "Approve", "Try it"\] as const;/);
+  assert.match(dialog, /const MCP_STEPS = \["Add server", "Approve", "Try it"\] as const;/);
+  assert.match(dialog, /role="radiogroup"[\s\S]*?aria-label="Connection method"/);
   assert.match(dialog, /aria-current=\{index === step \? "step" : undefined\}/);
+  assert.match(dialog, /opencode plugin add artiflow-opencode-plugin/);
+  assert.match(dialog, /\/artiflow-setup/);
   const figure = dialog.match(/<figure\b[\s\S]*?<\/figure>/)?.[0];
   assert.ok(figure);
   assert.doesNotMatch(figure, /<button\b|<Button\b/);
@@ -336,6 +340,34 @@ test("the connect overlay is a labelled dialog with agent tabs and three named s
   const router = source("../apps/dashboard/src/router.tsx");
   assert.match(router, /path: "\/connect"/);
   assert.match(router, /<LibraryPage connect \/>/);
+});
+
+test("the connect dialog offers every product in the canonical order with plugin defaults", () => {
+  const dialog = source("../apps/dashboard/src/ConnectDialog.tsx");
+  const products = dialog.slice(dialog.indexOf("const PRODUCTS"), dialog.indexOf("const PLUGIN_STEPS"));
+  assert.deepEqual(
+    [...products.matchAll(/^    name: "([^"]+)",$/gm)].map((match) => match[1]),
+    [
+      "OpenCode",
+      "OpenWork",
+      "Claude Code",
+      "Codex",
+      "Cursor",
+      "VS Code",
+      "Gemini CLI",
+      "Windsurf",
+      "Zed",
+      "Kiro",
+      "Amp",
+      "Warp",
+      "Cline",
+      "Claude",
+      "ChatGPT",
+      "Other client",
+    ],
+  );
+  assert.match(products, /kind: "plugin",\s*label: "Plugin",\s*recommended: true,/);
+  assert.equal((products.match(/recommended: true/g) ?? []).length, 2);
 });
 
 test("sidebar recent titles truncate inside the fixed column and keep the full text on hover", () => {
