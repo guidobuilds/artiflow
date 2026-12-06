@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Connect one MCP agent, publish a first HTML artifact, open it in the browser, and share it from the dashboard.
+description: Connect one MCP agent to your Artiflow instance, publish a first HTML page, open it in the viewer, and share it with an invited person.
 quadrant: tutorial
 reader: newcomer
 sidebar:
@@ -10,89 +10,124 @@ next:
   label: Use Artiflow
 ---
 
-This walkthrough takes one agent from "no connection" to a shared artifact. It assumes you already
-have an Artiflow instance and an account on it. You will not touch source code.
+In about ten minutes you connect an agent to your own Artiflow instance, publish one HTML page, open
+it in the viewer, and share it with another account. You work in the browser and in the agent, and
+write no code.
 
 :::note
-`https://artifacts.example.com` stands for **your** instance. Artiflow is self-hosted, so replace that
-placeholder with the origin you open in your browser. The public documentation at `artiflow.dev` is
-not an instance and not an MCP URL.
+`https://artifacts.example.com` stands for your instance. Replace it with the origin you open in a
+browser. `artiflow.dev` is the documentation site, not an instance, and it has no `/mcp` endpoint.
 :::
 
-## 1. Find your instance origin
+## Before you start
 
-The dashboard, the MCP endpoint and the artifact viewer all use one origin. Sign in at
-`https://artifacts.example.com` and copy the address bar value exactly, without a trailing path. The
-MCP endpoint is that origin plus `/mcp`:
+You need three things:
+
+- The origin of your instance, for example `https://artifacts.example.com`, without a trailing path.
+- An account on that instance. Sign in once at `https://artifacts.example.com/library` to confirm it
+  works.
+- An agent that supports MCP over HTTP, such as Claude Code or OpenCode.
+
+## 1. Connect an agent
+
+Every instance exposes one MCP endpoint: its origin plus `/mcp`.
 
 ```text
 https://artifacts.example.com/mcp
 ```
 
-## 2. Connect the agent
-
-Add the endpoint to your client. For Claude Code:
+For Claude Code, add the endpoint, then run `/mcp` inside it:
 
 ```sh
 claude mcp add --transport http artiflow https://artifacts.example.com/mcp
 ```
 
-Then run `/mcp` inside Claude Code and approve the sign-in. OpenCode, Codex, Cursor and other clients
-take the same URL; [Connect an agent](/docs/connect/mcp/) has each configuration, the consent flow and
-what a refused token means.
+For OpenCode, add the same URL to `opencode.json`:
 
-## 3. Ask for a concrete page
-
-Ask for something small, self-contained and checkable in one screen:
-
-> Create one HTML page comparing our three pricing tiers with a monthly revenue chart, and publish it
-> with artiflow.
-
-The agent publishes it through `artifact_write`. The exact call, with the whole page inside `text`,
-looks like this — substitute your own content if you prefer:
-
-```json title="artifact_write"
+```json
 {
-  "text": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Pricing comparison</title>\n<style>\nbody{font:16px/1.5 system-ui,sans-serif;margin:24px;background:#fbf6ea;color:#16291f}\nh1{font-size:20px;margin:0 0 16px}\ntable{border-collapse:collapse;width:100%;max-width:46rem}\nth,td{border:1px solid #bfae86;padding:8px 10px;text-align:left}\nth{background:#efe3c8}\n.chart{display:flex;align-items:flex-end;gap:16px;height:140px;margin-top:24px}\n.bar{width:64px;background:#d4480f;border-radius:4px 4px 0 0}\n</style>\n</head>\n<body>\n<h1>Pricing tiers and monthly revenue</h1>\n<table>\n<thead><tr><th>Tier</th><th>Price</th><th>Seats</th><th>Accounts</th><th>Monthly revenue</th></tr></thead>\n<tbody id=\"rows\"></tbody>\n</table>\n<div class=\"chart\" id=\"chart\"></div>\n<script>\nconst tiers = [[\"Starter\", 9, 3, 40], [\"Team\", 29, 10, 25], [\"Scale\", 99, 50, 8]];\nconst revenue = tiers.map(([, price, seats, accounts]) => price * seats * accounts);\nconst bar = (value, max) => Math.round((120 * value) / max) + \"px\";\ndocument.querySelector(\"#rows\").innerHTML = tiers\n  .map(([name, price, seats, accounts], index) =>\n    `<tr><td>${name}</td><td>$${price}/seat</td><td>${seats}</td><td>${accounts}</td><td>$${revenue[index].toLocaleString()}</td></tr>`)\n  .join(\"\");\ndocument.querySelector(\"#chart\").innerHTML = revenue\n  .map((value, index) => `<div class=\"bar\" style=\"height:${bar(value, Math.max(...revenue))}\" title=\"${tiers[index][0]}\"></div>`)\n  .join(\"\");\n</script>\n</body>\n</html>",
-  "kind": "html",
-  "title": "Pricing comparison"
+  "mcp": {
+    "artiflow": { "type": "remote", "url": "https://artifacts.example.com/mcp" }
+  }
 }
 ```
 
-`text` is required. `kind` is `html` (the default), `markdown`, `canvas` or `deck`, `title` is 1–200 characters, and one
-call may carry at most 1 MiB of decoded UTF-8 text. A successful call answers with `artifactId`,
-`revisionId`, `revisionNumber`, `sizeBytes` and `sha256`; write the `artifactId` down, it is the only
-handle the browser needs.
+The client opens your instance in a browser the first time a tool needs access. The consent page
+names your client in a heading such as **Claude Code wants to use your artiflow account**, lists
+**Read the artifacts you own** and **Create and update the artifacts you own**, and offers **Deny**
+and **Approve**. Choose **Approve**, and the browser returns you to the agent.
 
-## 4. Open the artifact
+You should see `artiflow` connected in the client: in Claude Code, `/mcp` lists it as connected. Other
+clients take the same URL; [Connect an agent](/docs/connect/mcp/) has each configuration and what a
+refused sign-in means.
 
-Open `https://artifacts.example.com/artifact/<artifactId>` while signed in. The same artifact is in
-the library at `https://artifacts.example.com/`, where the row menu's **Open** action sends a Page to
-the viewer, a Design to its canvas, and Markdown to the editor. The type filter above the list is part
-of the address (`?kind=html`, `?kind=canvas`), so a filtered view is a link you can keep. **Start from
-an example** creates a report Page, or a Design that already holds two live variants, as your own
-artifact. The viewer bar shows the title and version; **Focus** (or the
-`F` key) hides the bar, and `Esc` brings it back.
+## 2. Ask the agent to publish
 
-## 5. Share it
+Send a request that names the artifact and the kind:
 
-From the library, open the row menu (**⋯**) and choose **Share…**:
+> Create one HTML page comparing three pricing tiers, and publish it with artiflow.
 
-- **Invite a person.** Type the email of an existing account on the same instance and press
-  **Invite**. They get read access and find the artifact under **Shared with me**.
-- **Publish a link.** Under **General access**, choose **Anyone with the link**, then **Copy URL**. The
-  URL opens without an account. Switching back to **Only people invited** revokes it immediately.
+The agent calls `artifact_write` with the page in `text`, `kind` set to `html`, and a `title`. Nothing
+is stored until that call succeeds. The call looks like this, with the whole page inside the JSON
+string:
 
-Reset and revocation semantics, plus what recipients can see, are in
-[Share and publish](/docs/guides/sharing/).
+```json title="artifact_write"
+{
+  "kind": "html",
+  "title": "Pricing comparison",
+  "text": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Pricing comparison</title>\n<style>\nbody{font:16px/1.5 system-ui,sans-serif;margin:24px;background:#fbf6ea;color:#16291f}\nh1{font-size:20px;margin:0 0 16px}\ntable{border-collapse:collapse;width:100%;max-width:42rem}\nth,td{border:1px solid #bfae86;padding:8px 10px;text-align:left}\nth{background:#efe3c8}\n</style>\n</head>\n<body>\n<h1>Pricing comparison</h1>\n<table>\n<thead><tr><th>Tier</th><th>Price</th><th>Seats</th></tr></thead>\n<tbody>\n<tr><td>Starter</td><td>$9 per seat</td><td>3</td></tr>\n<tr><td>Team</td><td>$29 per seat</td><td>10</td></tr>\n<tr><td>Scale</td><td>$99 per seat</td><td>50</td></tr>\n</tbody>\n</table>\n</body>\n</html>"
+}
+```
+
+A successful call answers with `artifactId`, `revisionId`, `revisionNumber` (`1` on the first
+publication), `sizeBytes`, `observedSizeBytes` and `sha256`, plus a viewer `url` when your instance
+sets a public origin. The agent may show the result inline or only the JSON; either way the artifact
+exists. A `title` is 1–200 characters, and one call carries at most 1 MiB of decoded text. Larger
+pages use the upload tools described in [Limits](/docs/api/limits/).
+
+## 3. Open the page
+
+Open `<origin>/artifact/<artifactId>` while signed in, or choose **Open** in the library. The server
+sends you to the viewer at `/view/<artifactId>`.
+
+The bar above the page shows **Pricing comparison**, `v1` and **Focus**. Click the title to open the
+page title menu with **Version 1**, **Share…**, **Rename** and **Delete…**. **Focus** (or `F`) hides
+the bar, and `Esc` brings it back. The logo on the left returns to the library; its label is **Back
+to library**.
+
+The library is at `<origin>/library`. Its heading is **Library**, the sidebar lists **Library**,
+**Owned by me** and **Shared with me**, and your page appears as **Pricing comparison** with kind
+Page. The row menu (**⋯**) offers **Open**, **Share…** and **Delete…**.
+
+## 4. Share it with a person
+
+Open the row menu (**⋯**) on the row and choose **Share…**. The dialog is titled **Share “Pricing
+comparison”**.
+
+1. Under **Invite by email**, type the address of an existing account on this instance and press
+   **Share**. The hint reads: "They need an account on this server. They can read, not edit."
+2. The address appears under **People with access** with the role **Reader**. **Remove** takes the
+   access away again.
+
+Ask that person to open their library. The artifact is under **Shared with me**, with your email on
+the row, and their row menu offers **Open** only. The agent cannot share: access is always set in the
+dashboard.
+
+Optionally, under **Public link**, choose **Create public link** and then **Copy URL**. The status
+reads **Anyone with it can read**, and the URL opens without an account. **Revoke link** makes it stop
+resolving for everyone. The full URL is shown only when the link is created; **Rotate link** replaces
+it with a new one.
 
 ## Check your work
 
-- [ ] `artifact_write` returned an `artifactId` and `revisionNumber` `1`.
-- [ ] `https://artifacts.example.com/artifact/<artifactId>` renders the page while you are signed in.
-- [ ] The chart is drawn by the page's own script; no external image, font or stylesheet loaded.
-- [ ] The invited account sees the artifact under **Shared with me**, or the public URL opens in a
-      private window with no session.
+- [ ] `/mcp` lists `artiflow` as connected in your client.
+- [ ] `artifact_write` answered with an `artifactId` and `revisionNumber` `1`.
+- [ ] **Pricing comparison** opens in the viewer at `v1` and appears under **Owned by me**.
+- [ ] The invited account finds it under **Shared with me**, or the public URL opens in a private
+      window with no session.
 
-If the connection itself fails, start with the troubleshooting table in
-[Connect an agent](/docs/connect/mcp/#troubleshooting).
+## Next
+
+Continue with [Use Artiflow](/docs/use/) for reading, organizing and editing what you publish. For
+what an HTML page may run inside the viewer, read [HTML pages](/docs/artifacts/pages/); for every
+share option and its effect, read [Share and publish](/docs/guides/sharing/).
