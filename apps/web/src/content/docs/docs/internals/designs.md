@@ -1,0 +1,257 @@
+---
+title: Design artifacts
+description: The scene format, the MCP outline, read and apply tools, the dashboard autosave, interior artboard edits, preview loading, reconnect handling and the sealed viewer.
+quadrant: explanation
+reader: contributor
+sidebar:
+  order: 6
+next:
+  link: /docs/internals/decks/
+  label: Deck artifacts
+---
+
+A Design is a scene: a set of frames, called artboards, laid out on a canvas. Each artboard carries
+its own HTML, so a scene stores every screen it shows. The agent path edits the scene through
+`scene_outline`, `scene_read` and `scene_apply`; the dashboard edits the same scene through the canvas
+autosave and a narrower artboard write.
+
+## The scene format
+
+`packages/domain/src/scene.ts` owns the format. `SCENE_FORMAT_VERSION` is 2, and the current shape is:
+
+| Field           | Meaning                                                                                                                    |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `formatVersion` | The scene format version, currently 2.                                                                                     |
+| `frames`        | The artboards: id, name, geometry, nodes, optional `html`, `mode`, `page`, `locked`, `overrides`, `delivery` and `source`. |
+| `nodes`         | Canvas-level nodes outside any frame, such as notes and annotations.                                                       |
+| `pages`         | Named groups of frames, so one Design can hold several screens.                                                            |
+| `guides`        | Column, row or grid guides.                                                                                                |
+| `system`        | The design system: colour, type and spacing tokens plus components.                                                        |
+| `delivery`      | The handoff state: `startFrameId` and `notes`.                                                                             |
+
+The caps in the same file protect the render and the viewer:
+
+| Cap                  | Value                                                |
+| -------------------- | ---------------------------------------------------- |
+| Frames               | 200 (`SCENE_MAX_FRAMES`)                             |
+| Nodes                | 2000 (`SCENE_MAX_NODES`)                             |
+| Node depth           | 2 (`SCENE_MAX_DEPTH`)                                |
+| Pages                | 40 (`SCENE_MAX_PAGES`)                               |
+| Inline artboard HTML | 1 MiB per artboard (`SCENE_MAX_ARTBOARD_HTML_BYTES`) |
+| Total artboard HTML  | 8 MiB (`SCENE_MAX_TOTAL_HTML_BYTES`)                 |
+| Guides               | 24 (`SCENE_MAX_GUIDES`)                              |
+
+An artboard frame carries its own `html` and `mode`, not a pointer to another artifact. A frame that
+does refer to another artifact uses `source` with `artifactId`, `revisionId` and `mode`; the viewer
+resolves it through `artboards.ts` and the source's access predicate. A deck uses the same format and
+orders its frames as slides.
+
+## The MCP write path
+
+An agent creates the scene with `artifact_write` and `kind: "canvas"` or `kind: "deck"`. The validation
+in `writeArtifact` runs `readScene` before storage, so an unreadable scene is refused before a row
+exists. The first write stores the scene JSON the writer sent; a later freeze writes the canonical
+scene JSON through `sceneBytes`.
+
+After creation the agent works with three tools in `packages/mcp-server/src/scene-tools.ts`:
+
+- **`scene_outline`** returns the frame index for the current draft: id, name, node count, bounding
+  box, delivery mark, pages, guides, scene version, loose node count and the handoff once delivery is
+  marked.
+- **`scene_read`** returns one frame, or the canvas-level nodes when `frameId` is omitted. `nodeIds`
+  narrows either read, `includeHtml` returns the frame HTML, and `includeElements` returns the element
+  tree of an inline artboard.
+- **`scene_apply`** applies one batch of id-addressed operations. The input carries `baseSeq` and
+  `idempotencyKey`; the operations include frame and node changes, page changes, `edit_artboard`,
+  `set_scene_delivery`, `set_system`, `apply_component`, `remove_component` and `replace_scene`.
+
+`scene_apply` publishes as it applies. The tool calls `sceneApply` in
+`apps/api/src/domain/scene/use-case.ts`, which passes `publishNow: true` to
+`applyOperationsAndFreeze`. The reply reports the new `seq`, `applied`, `published`, `revisionId`,
+`publishedSeq`, `publish`, the computed `boxes`, the `violations` and, when the batch changed frame
+HTML, the `frames` list with each new `htmlSha256`.
+
+The HTTP surface is `apps/api/src/routes/v1/scene.ts`: `GET /api/v1/artifacts/:id/scene/outline`,
+`GET .../scene/read`, `GET .../scene/system` and `POST .../scene/apply`. Each route parses the same
+Zod input from `scene-tools.ts` and calls the same `sceneUseCaseOf` adapter, so an HTTP client and an
+MCP client cannot drift.
+
+## How the dashboard opens a Design
+
+`/canvas/<artifactId>` is `CanvasEditorPage` under `apps/dashboard/src/canvas/`. It reads the draft with
+`getScene` from `apps/dashboard/src/canvas/scene-api.ts`, which calls `GET /api/artifacts/:id/scene` in
+`apps/api/src/routes/scene.ts`. The response contains:
+
+```json
+{
+  "kind": "canvas",
+  "artifactId": "<uuid>",
+  "seq": 12,
+  "publishedSeq": 11,
+  "revisionId": "<uuid>",
+  "scene": { "formatVersion": 2, "frames": [] }
+}
+```
+
+`parseSceneDraft` validates the shape and the scene. `useSceneSession` then constructs a
+`SceneAutosave` in `apps/dashboard/src/canvas/scene-autosave.ts` and retains it per artifact, so
+leaving the canvas and returning to it continues the same writer.
+
+## When a canvas edit is written
+
+A drag, a resize or a text gesture is transient until the pointer is released. `SceneGesture` paints
+the moving targets directly, and the canvas holds the autosave through `hold()`. Releasing the pointer
+calls `commitEdit`, which updates the scene once and releases the autosave. A cancelled gesture, or a
+gesture that returns an element to where it started, writes nothing. Pan and zoom never write: the
+camera is not part of the scene.
+
+`SceneAutosave.change` marks the writer `unsaved` and schedules a flush after `AUTOSAVE_MS` (1500 ms).
+When the flush runs, it sends `saveScene` with the full scene, the sequence the save is based on and a
+`requestId`:
+
+```text
+PUT /api/artifacts/<artifactId>/scene
+{ "scene": { ... }, "expectedSeq": 12, "requestId": "<uuid>" }
+```
+
+The route in `apps/api/src/routes/scene.ts` validates the scene with `validateScene`, diffs it against
+the open draft with `diffSceneOperations`, and calls `applyOperationsAndFreeze` with
+`authorKind: "person"`. A sequence that no longer matches answers `409 concurrent_edit` with the
+current sequence; nothing is overwritten.
+
+## How a save is confirmed
+
+The response of `PUT /api/artifacts/:id/scene` reports the draft and the publication separately:
+
+| Field            | Meaning                                              |
+| ---------------- | ---------------------------------------------------- |
+| `seq`            | The draft sequence after the save.                   |
+| `publishedSeq`   | The sequence the last published snapshot covers.     |
+| `frozen`         | Whether this save wrote a snapshot.                  |
+| `applied`        | How many operations the save applied.                |
+| `revisionId`     | The revision the save produced, or the current head. |
+| `publish`        | `published`, `pending` or `failed`.                  |
+| `publishFailure` | The reason a publish failed, or `null`.              |
+
+`parseSavedScene` reads the same fields, and `SceneAutosave.confirmed` updates the state. A save whose
+draft was stored answers `200` even when the snapshot failed: the viewer keeps the last published
+revision and the top bar offers **Retry publish**, which calls `flush(true)` so the stored draft is
+published without being saved again. `publish: "pending"` means the draft is ahead of the last
+snapshot but the freeze threshold or interval has not been reached.
+
+Every save carries a `requestId`. A retry with the same `requestId` is answered from
+`documentOperations` with the stored result, so a timeout does not create a duplicate or a false
+conflict. A different `requestId` against an older sequence is still a real conflict.
+
+## How an interior edit is saved
+
+An interior edit changes one artboard, not the whole scene. It is a batch of typed operations from
+`packages/domain/src/artboard-edits.ts`: patch a style, replace text or markup, change a tag, insert a
+piece, duplicate, remove or move an element. Each operation names an element by the path identity the
+editor reports.
+
+The browser sends the batch to:
+
+```text
+PUT /api/artifacts/<artifactId>/frames/<frameId>/html
+{ "ops": [...], "htmlDigest": "<sha256>", "expectedSeq": 12, "opId": "<uuid>" }
+```
+
+The route in `apps/api/src/routes/scene.ts`:
+
+1. Checks the scene kind, the editor permission, the current revision and the sequence.
+2. Rejects a batch that is not a valid artboard operation list, or one over the artifact cap.
+3. Calls `editArtboardHtml` in `packages/domain/src/artboard-frame-edit.ts`, which applies the batch to
+   the stored HTML only when `htmlDigest` still matches.
+4. Applies the result as one `update_frame` operation through `applyOperationsAndFreeze`, with the
+   `opId` as the idempotency key.
+
+A different digest answers `409 stale_artboard` with `currentHtmlDigest`; a newer sequence answers
+`409 concurrent_edit` with `currentSeq`. A batch that changes no byte answers `applied: 0` and leaves
+the HTML as it was.
+
+The dashboard side is `sendInteriorWrite` in `apps/dashboard/src/canvas/interior-write.ts` and
+`useInteriorWrites`. The request times out after `INTERIOR_WRITE_TIMEOUT_MS` (4000 ms). Before a retry,
+the editor asks `GET .../frames/<frameId>/html?opId=<opId>` for the receipt: if the server recorded the
+operation as applied, the edit is adopted instead of applied twice. The same `opId` is reused for the
+retry. The queue lives in `apps/dashboard/src/canvas/interior-retention.ts`, so it survives a route
+change inside the tab.
+
+## How an artboard preview is loaded
+
+The dashboard loads every artboard that runs as a sealed page from
+`GET /api/artifacts/:id/frames/:frameId/pick` (or the published variant,
+`GET /api/artifacts/:id/published/frames/:frameId/pick`). `fetchArtboardPick` in
+`apps/dashboard/src/canvas/artboard-source.ts` parses the reply: `html`, `htmlSha256`, `revisionId` and
+a per-request `nonce`.
+
+The preview identity is content based, not sequence based. `artboardPreviewKeyOf` in
+`apps/dashboard/src/canvas/artboard-preview.ts` builds a key from:
+
+- the design id and the frame id,
+- the artboard HTML digest,
+- the frame overrides,
+- the design system signature,
+- the pinned revision, when one is shown.
+
+A save that changes none of those leaves every preview alone, so moving an artboard, selecting it or
+zooming restarts no frame. A changed key asks only for the artboards whose identity changed. Two frames
+that need the same content share one request through `createArtboardPreviewCache`, and an applied key is
+retained. `previewScheduleOf` holds a new key while a gesture is active and applies it when the gesture
+ends.
+
+## What happens when the connection drops
+
+The tab keeps its work. `SceneAutosave` keeps an uncertain attempt when a save may have landed but the
+answer was a network error, a timeout or a 5xx. The attempt keeps the same `requestId`, the same body
+and the sequence it was based on. `resolveUncertain` replays it before any later edit leaves. The
+interior channel does the same through its `opId` receipt. `canvas-retention.ts` keeps the writer and
+the interior channel alive across a route change, and `installUnloadWarning` asks the browser before
+leaving while any edit is unconfirmed.
+
+`scene-reconnect-coordinator.ts` decides what to do with a fresh server read:
+
+- **Clean, newer head:** adopt it.
+- **Local work and a newer head:** pause saving and show the choice in `TopBar`.
+- **Retryable read failure:** keep the local scene and offer **Retry connection**.
+- **Revoked permission:** report read-only; a retry does not turn a refusal into a lost edit.
+
+The top bar labels the two channels separately. **Keep in this tab** leaves the local draft on screen
+without writing it. **Load from server** confirms first and replaces the canvas; loading is the only
+path that discards, and it discards only after a valid read. **Reload from server (discard local
+edits)** is the explicit discard in the conflict state.
+
+## How the viewer serves a Design
+
+`sceneView` in `apps/api/src/viewer/views/scene.ts` renders the scene document, and `artifactView` in
+`apps/api/src/viewer/artifact.ts` places it inside the sandboxed frame. The scene document itself
+declares a content policy:
+
+- `BASE_DOCUMENT_CSP` when the scene has no images:
+  `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`.
+- `sceneDocumentCsp(origin)` when the scene has images, which adds `img-src <origin>`.
+- When the scene has inline artboards, the policy gains `frame-src data:` and each artboard is a
+  `data:` document inside the scene.
+
+Artboards run sealed. The frame gets `script-src 'unsafe-inline'` and its own style, but no network
+source. A remote font, image or script inside an artboard renders as missing. The server-rendered
+viewer uses the same scene renderer for a Design and a Deck, so the public link and the bearer page
+look the same.
+
+## What the Design model does not do
+
+- **No cross-frame elements.** An element belongs to one artboard; reuse across frames is not in the
+  scene model.
+- **No merge of concurrent scenes.** The newer head is adopted or the local work waits for a decision.
+- **No network inside an artboard.** The scene document and the artboard documents both run under a
+  no-network policy.
+- **No deck editor.** The deck surface presents the published scene; the canvas is the editor for a
+  Design.
+
+## Related
+
+- [Designs](/docs/artifacts/canvas/) for the reader-facing canvas.
+- [Deck artifacts](/docs/internals/decks/) for the same scene as slides.
+- [Document artifacts](/docs/internals/documents/) for the draft, operation and freeze engine a scene
+  also uses.
+- [Limits](/docs/api/limits/) for the caps that apply to a scene write.
