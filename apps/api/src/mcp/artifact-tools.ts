@@ -2,8 +2,8 @@ import { createArtifactTools as createPackageTools } from "@artiflow/mcp-server/
 import { mcpAppsViewerHtml } from "@artiflow/mcp-apps/viewer";
 import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 import type { Database } from "../adapters/postgres/db/client.ts";
-import { sceneAssetDigests } from "../routes/sharing.ts";
-import { artboardDepsOf } from "../routes/artboard-sources.ts";
+import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";
+import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { ARTBOARD_MAX_INLINE_BYTES, resolveSceneArtboards } from "../viewer/artboards.ts";
 import { renderSceneDocument, type SceneImages } from "../viewer/views/scene.ts";
 import type { Storage } from "../adapters/storage/client.ts";

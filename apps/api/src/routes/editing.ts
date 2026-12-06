@@ -14,9 +14,9 @@ import { diffDocumentOperations } from "@artiflow/domain/document-operations";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { isJsonContentType, isUuid } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
+import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import {
   applyOperations,
-  drizzleDocumentStore,
   freezeIfDue,
   isTabId,
   MAIN_TAB_ID,
@@ -29,7 +29,7 @@ import {
 } from "../domain/documents/service.ts";
 import type { DocumentResponse, RevisionListResponse, SavedRevision } from "@artiflow/contracts/document";
 import type { createAuth } from "../auth.ts";
-import type { McpBearerVerifier } from "../mcp/mount.ts";
+import type { McpBearerVerifier } from "../http/bearer.ts";
 import { htmlDocumentResponse } from "./html-document.ts";
 import {
   artifacts,

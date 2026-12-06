@@ -12,7 +12,8 @@ import {
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createStorage } from "../apps/api/src/adapters/storage/client.ts";
 import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
-import { drizzleDocumentStore, publish } from "../apps/api/src/domain/documents/service.ts";
+import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
+import { publish } from "../apps/api/src/domain/documents/service.ts";
 
 const args = process.argv.slice(2);
 const command = args[0] ?? "";

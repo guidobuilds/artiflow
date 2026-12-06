@@ -42,14 +42,8 @@ import {
   sceneAnchorRefusal,
 } from "@artiflow/domain/comment-anchors";
 import type { Scene, SceneV2 } from "@artiflow/domain/scene";
-import {
-  ensureBlocks,
-  drizzleDocumentStore,
-  isTabId,
-  MAIN_TAB_ID,
-  openDraft,
-  type DocumentStore,
-} from "../domain/documents/service.ts";
+import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
+import { ensureBlocks, isTabId, MAIN_TAB_ID, openDraft, type DocumentStore } from "../domain/documents/service.ts";
 import { tabHeadRevisionOf } from "../domain/revisions.ts";
 import { blockAnchorRefusalOf, resolvedBlockAnchorOf, type BlockSpan } from "../domain/comments/block-anchors.ts";
 import { interiorAnchorNeedsRedactionOf, interiorAnchorRefusalOf } from "@artiflow/domain/interior-anchors";

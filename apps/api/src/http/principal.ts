@@ -1,4 +1,4 @@
-import type { McpClaims } from "../mcp/mount.ts";
+import type { McpClaims } from "@artiflow/mcp-server/claims";
 
 export type Principal = { userId: string; scopes: string[] };
 

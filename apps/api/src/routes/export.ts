@@ -11,7 +11,8 @@ import { editsDocumentInApp } from "@artiflow/domain/kinds";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 
 import { getRevisionBytes } from "../adapters/storage/s3.ts";
-import { drizzleDocumentStore, MAIN_TAB_ID, textAt, type TabRecord } from "../domain/documents/service.ts";
+import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
+import { MAIN_TAB_ID, textAt, type TabRecord } from "../domain/documents/service.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { docGateFor, editingSession, maxBytes, type DocRow, type EditingOptions } from "./editing.ts";
 

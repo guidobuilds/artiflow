@@ -1,11 +1,11 @@
 import { and, eq } from "drizzle-orm";
 
-import { artifacts, artifactRevisions } from "../adapters/postgres/db/artifact-schema.ts";
-import type { AppDb } from "../adapters/postgres/db/client.ts";
-import { getRevisionBytes } from "../adapters/storage/s3.ts";
-import type { Storage } from "../adapters/storage/client.ts";
-import { readableArtifactPredicate } from "./sharing.ts";
-import type { ArtboardReadDeps, SourceArtifactRow } from "../viewer/artboards.ts";
+import { getRevisionBytes } from "../storage/s3.ts";
+import type { Storage } from "../storage/client.ts";
+import type { ArtboardReadDeps, SourceArtifactRow } from "../../viewer/artboards.ts";
+import { readableArtifactPredicate } from "./artifact-access.ts";
+import { artifactRevisions, artifacts } from "./db/artifact-schema.ts";
+import type { AppDb } from "./db/client.ts";
 
 const ARTBOARD_COLUMNS = {
   artifactId: artifacts.id,

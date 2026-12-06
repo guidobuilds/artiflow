@@ -10,12 +10,13 @@ import {
   sceneReadOf,
   sceneSystemOf,
   type SceneRefusalBody,
+  type SceneToolPorts,
 } from "@artiflow/mcp-server/scene-tools";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 
 import { readPrincipal } from "../../http/principal.ts";
 import { isUuid } from "../../http/index.ts";
-import { createMcpBackend } from "../../mcp/backend.ts";
+import { sceneUseCaseOf } from "../../adapters/postgres/scene-use-case.ts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
 import type { Storage } from "../../adapters/storage/client.ts";
 
@@ -52,7 +53,14 @@ const nodeIdsOf = (value: string | undefined): string[] | undefined => {
 };
 
 export function createSceneV1App({ database, storage }: Options): Hono {
-  const backend = createMcpBackend(database, storage);
+  const useCase = sceneUseCaseOf(database, storage);
+  const scenePorts: SceneToolPorts = {
+    selectReadRevision: (_executor, ownerId, artifactId, revisionId) =>
+      useCase.selectReadRevision(ownerId, artifactId, revisionId),
+    documentDraft: (ownerId, artifactId) => useCase.readDraft(ownerId, artifactId),
+    sceneApply: (input) => useCase.sceneApply(input),
+    artboardStates: (requesterId, refs) => useCase.artboardStates(requesterId, refs),
+  };
   const app = new Hono();
 
   app.get("/api/artifacts/:id/scene/system", async (c: Context) => {
@@ -62,7 +70,7 @@ export function createSceneV1App({ database, storage }: Options): Hono {
     }
     const artifactId = c.req.param("id") ?? "";
     if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
-    const outcome = await sceneSystemOf(backend, { artifactId, ownerId: principal.userId });
+    const outcome = await sceneSystemOf(scenePorts, { artifactId, ownerId: principal.userId });
     if (!outcome.ok) return refused(c, outcome.refusal);
     return c.json(outcome.value, 200);
   });
@@ -74,7 +82,7 @@ export function createSceneV1App({ database, storage }: Options): Hono {
     }
     const artifactId = c.req.param("id") ?? "";
     if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
-    const outcome = await sceneOutlineOf(backend, { artifactId, ownerId: principal.userId });
+    const outcome = await sceneOutlineOf(scenePorts, { artifactId, ownerId: principal.userId });
     if (!outcome.ok) return refused(c, outcome.refusal);
     return c.json(withoutReplyConventions(outcome.value), 200);
   });
@@ -100,7 +108,7 @@ export function createSceneV1App({ database, storage }: Options): Hono {
       elementId,
     });
     if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
-    const outcome = await sceneReadOf(backend, {
+    const outcome = await sceneReadOf(scenePorts, {
       artifactId,
       ownerId: principal.userId,
       frameId: parsed.data.frameId,
@@ -123,7 +131,7 @@ export function createSceneV1App({ database, storage }: Options): Hono {
     const parsed = sceneApplyInput.omit({ artifactId: true }).safeParse(body);
     if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
     const outcome = await sceneApplyOf(
-      backend,
+      scenePorts,
       { ownerId: principal.userId, authorKind: "agent", authorId: principal.userId },
       {
         artifactId,

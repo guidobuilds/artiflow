@@ -5,9 +5,9 @@ import type { Storage } from "../adapters/storage/client.ts";
 import { DOCUMENT_SUGGESTION_STATUSES } from "../adapters/postgres/db/artifact-schema.ts";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 import type { DocumentOperation } from "@artiflow/domain/document-operations";
+import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import {
   decideSuggestion,
-  drizzleDocumentStore,
   ensureBlocks,
   listSuggestions,
   MAIN_TAB_ID,

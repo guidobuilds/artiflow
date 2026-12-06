@@ -39,10 +39,10 @@ import { publishedAccessOf, publishedSceneResponse, requireScene, type Published
 import { getRevisionBytes } from "../adapters/storage/s3.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { isUuid } from "../http/index.ts";
-import type { McpBearerVerifier } from "../mcp/mount.ts";
+import type { McpBearerVerifier } from "../http/bearer.ts";
+import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import {
   applyOperationsAndFreeze,
-  drizzleDocumentStore,
   freezeIfDue,
   openDraft,
   operationDigest,
@@ -50,7 +50,7 @@ import {
 } from "../domain/documents/service.ts";
 import { artboardOpsFailureOf } from "@artiflow/domain/artboard-ops";
 import { editArtboardHtml } from "@artiflow/domain/artboard-frame-edit";
-import { artboardDepsOf } from "./artboard-sources.ts";
+import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
 import { originOf } from "../viewer/artifact.ts";
 import { artboardPickPage } from "../viewer/artboard-pick.ts";
