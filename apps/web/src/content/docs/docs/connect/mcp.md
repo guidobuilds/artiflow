@@ -1,6 +1,6 @@
 ---
 title: Connect an agent
-description: Add an Artiflow instance to an MCP client, understand the OAuth flow, and configure OpenCode, OpenWork, Claude Code, Codex, Cursor or any other Streamable HTTP host.
+description: Connect OpenCode, OpenWork, Claude Code, Codex, Cursor, VS Code, Gemini CLI, Windsurf, Zed, Kiro, Amp, Warp, Cline, Claude, ChatGPT or any other Streamable HTTP client to an Artiflow instance, with OAuth 2.1 sign-in.
 sidebar:
   order: 2
 ---
@@ -17,69 +17,121 @@ static API key to copy, and the endpoint never accepts a dashboard cookie.
 
 ## Client configuration
 
-These are the configurations the dashboard offers on **Connect an agent**, with a placeholder origin.
-Replace `https://artifacts.example.com` with your own instance origin.
+The dashboard lists these products on **Connect an agent** in the same order. Each entry uses a
+placeholder origin: replace `https://artifacts.example.com` with your own instance origin.
 
-### OpenCode — `opencode.json`
+### OpenCode
+
+**Plugin (recommended).** Install the Artiflow plugin. It adds native tools, skills and the /artiflow panel, with no MCP setup.
+
+**Terminal**
+
+```sh
+opencode plugin add artiflow-opencode-plugin
+```
+
+**Inside OpenCode**
+
+```text
+/artiflow-setup https://artifacts.example.com
+```
+
+Reload the server when OpenCode asks, then open /artiflow. The first Artiflow tool call opens this browser to approve access.
+
+[Connect OpenCode](/docs/connect/opencode/) covers the plugin in detail.
+
+**MCP server (alternative).** Add a remote MCP server with one command instead of the plugin.
+
+**Terminal**
+
+```sh
+opencode mcp add artiflow --url https://artifacts.example.com/mcp --global
+```
+
+Then sign in once:
+
+```sh
+opencode mcp auth artiflow
+```
+
+The auth command opens this browser to approve access.
+
+### OpenWork
+
+**Plugin (recommended).** OpenWork runs OpenCode plugins, so it uses the same Artiflow plugin.
+
+**Terminal**
+
+```sh
+opencode plugin add artiflow-opencode-plugin
+```
+
+**Inside OpenWork**
+
+```text
+/artiflow-setup https://artifacts.example.com
+```
+
+Restart OpenWork so it loads the plugin with your instance. The first Artiflow tool call opens this browser to approve access.
+
+[Connect OpenCode](/docs/connect/opencode/) covers the plugin in detail.
+
+**MCP server (alternative).** Add a remote server to the OpenWork engine config, then restart OpenWork.
+
+**opencode.jsonc**
 
 ```json
 {
   "mcp": {
-    "artiflow": { "type": "remote", "url": "https://artifacts.example.com/mcp" }
+    "servers": {
+      "artiflow": { "type": "remote", "url": "https://artifacts.example.com/mcp" }
+    }
   }
 }
 ```
 
-### OpenWork — `opencode.jsonc`
+To find the file, open **Library › Advanced settings** and choose **Show in Finder**. No OAuth block is needed: the engine's default remote-MCP behavior registers itself (dynamic registration, loopback callback, PKCE) and opens your instance's consent page in a browser on the first tool call. Sign in with your own account. The consent page times out after three minutes, so complete it promptly.
 
-OpenWork Desktop is OpenCode-based and edits the same engine config. Open **Library → Advanced settings → Show in Finder** to locate its `opencode.jsonc`, add the same remote entry, and restart OpenWork so the change reaches the app:
+Prefer this config path over OpenWork's **Library › Add workspace MCP** dialog: that dialog's "OAuth on this device" panel expects a pasted, pre-registered client id (and secret) and cannot perform dynamic registration, so against this instance it saves the connection but never reports the tools as ready.
 
-```jsonc
-{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "servers": {
-      "artiflow": { "type": "remote", "url": "https://artifacts.example.com/mcp" },
-    },
-  },
-}
-```
-
-No OAuth block is needed: the engine's default remote-MCP behavior registers itself (dynamic
-registration, loopback callback, PKCE) and opens your instance's consent page in a browser on the
-first tool call. Sign in with your own account — the consent page times out after three minutes,
-so complete it promptly.
-
-Prefer this config path over OpenWork's **Library → Add workspace MCP** dialog: that dialog's
-"OAuth on this device" panel expects a pasted, pre-registered client id (and secret) and cannot
-perform dynamic registration, so against this instance it saves the connection but never reports
-the tools as ready.
-
-Version note: this format is confirmed working on OpenWork Desktop 0.18.58; upstream 0.18.67
-differences are unknown. When reporting issues, record the app version (Settings → About).
+Version note: this format is confirmed working on OpenWork Desktop 0.18.58. Upstream 0.18.67 differences are unknown. When reporting issues, record the app version (Settings, About).
 
 ### Claude Code
+
+One command in your terminal.
+
+**Terminal**
 
 ```sh
 claude mcp add --transport http artiflow https://artifacts.example.com/mcp
 ```
 
-Run `/mcp` inside Claude Code and follow the sign-in prompt the first time a tool needs access.
+Run /mcp inside Claude Code and follow the sign-in prompt.
 
-### Codex — `~/.codex/config.toml`
+### Codex
+
+Add the server to your Codex config, then sign in once.
+
+**~/.codex/config.toml**
 
 ```toml
 [mcp_servers.artiflow]
 url = "https://artifacts.example.com/mcp"
 ```
 
-Then sign in once from the terminal:
+Then sign in once from your terminal:
 
 ```sh
 codex mcp login artiflow
 ```
 
-### Cursor — `~/.cursor/mcp.json`
+The login command opens this browser to approve access.
+
+### Cursor
+
+Add the server to your Cursor config.
+
+**~/.cursor/mcp.json**
 
 ```json
 {
@@ -89,14 +141,194 @@ codex mcp login artiflow
 }
 ```
 
-### Any other MCP client
+Cursor opens this browser the first time a tool needs access.
 
-Use Streamable HTTP transport with OAuth authorization and the same URL. Nothing else is required:
+### VS Code
+
+Add the server to your MCP configuration for GitHub Copilot.
+
+**MCP: Open User Configuration**
+
+```json
+{
+  "servers": {
+    "artiflow": { "type": "http", "url": "https://artifacts.example.com/mcp" }
+  }
+}
+```
+
+VS Code opens this browser the first time it connects.
+
+### Gemini CLI
+
+One command in your terminal.
+
+**Terminal**
+
+```sh
+gemini mcp add --transport http artiflow https://artifacts.example.com/mcp
+```
+
+Then sign in once inside Gemini CLI:
+
+```text
+/mcp auth artiflow
+```
+
+The auth command opens this browser to approve access.
+
+### Windsurf
+
+Add the server to your Windsurf MCP config, then refresh the server list in Cascade.
+
+**~/.codeium/windsurf/mcp_config.json**
+
+```json
+{
+  "mcpServers": {
+    "artiflow": { "serverUrl": "https://artifacts.example.com/mcp" }
+  }
+}
+```
+
+Windsurf opens this browser the first time a tool needs access.
+
+### Zed
+
+Add a context server to your Zed settings.
+
+**settings.json**
+
+```json
+{
+  "context_servers": {
+    "artiflow": { "url": "https://artifacts.example.com/mcp" }
+  }
+}
+```
+
+Zed asks you to sign in and opens this browser to approve access.
+
+### Kiro
+
+Add the server to your Kiro MCP config.
+
+**~/.kiro/settings/mcp.json**
+
+```json
+{
+  "mcpServers": {
+    "artiflow": { "url": "https://artifacts.example.com/mcp" }
+  }
+}
+```
+
+Kiro opens this browser the first time it connects.
+
+### Amp
+
+One command in your terminal.
+
+**Terminal**
+
+```sh
+amp mcp add artiflow https://artifacts.example.com/mcp
+```
+
+Amp opens this browser to approve access the next time it starts.
+
+### Warp
+
+In Settings, open Agents, then MCP servers, choose Add and paste this.
+
+**Settings › Agents › MCP servers**
+
+```json
+{
+  "artiflow": { "url": "https://artifacts.example.com/mcp" }
+}
+```
+
+Starting the server opens this browser to approve access.
+
+### Cline
+
+Add the server to your Cline MCP settings.
+
+**cline_mcp_settings.json**
+
+```json
+{
+  "mcpServers": {
+    "artiflow": { "type": "streamableHttp", "url": "https://artifacts.example.com/mcp" }
+  }
+}
+```
+
+Choose Authorize OAuth for the server and approve access in this browser.
+
+### Claude
+
+Add a custom connector in Claude on the web or in Claude Desktop. Your instance must be reachable from the internet over HTTPS.
+
+**Customize › Connectors › Add custom connector**
+
+```text
+Name         artiflow
+Server URL   https://artifacts.example.com/mcp
+```
+
+Choose Connect on the connector and approve access in this browser.
+
+### ChatGPT
+
+Add a custom MCP server in ChatGPT. Your instance must be reachable from the internet over HTTPS.
+
+**Plugins › Add custom MCP server**
+
+```text
+Name             artiflow
+Server URL       https://artifacts.example.com/mcp
+Authentication   OAuth
+```
+
+ChatGPT opens this browser to approve access when you create the connector.
+
+### Other client
+
+Any MCP client with Streamable HTTP and OAuth.
+
+**Settings**
 
 ```text
 Server URL   https://artifacts.example.com/mcp
-Auth         OAuth 2.1, approved in the browser
+Auth         OAuth 2.1, approved in this browser
 ```
+
+The client opens this browser the first time it needs access.
+
+## Validation status
+
+| Client | Status |
+| --- | --- |
+| OpenCode | Validated |
+| OpenWork | Compatible, not yet validated |
+| Claude Code | Validated |
+| Codex | Compatible, not yet validated |
+| Cursor | Compatible, not yet validated |
+| VS Code | Compatible, not yet validated |
+| Gemini CLI | Compatible, not yet validated |
+| Windsurf | Compatible, not yet validated |
+| Zed | Compatible, not yet validated |
+| Kiro | Compatible, not yet validated |
+| Amp | Compatible, not yet validated |
+| Warp | Compatible, not yet validated |
+| Cline | Compatible, not yet validated |
+| Claude | Compatible, not yet validated |
+| ChatGPT | Compatible, not yet validated |
+| Other client | Any Streamable HTTP client with OAuth |
+
+Roo Code, Continue and JetBrains AI Assistant (2026.3) are not listed. All three support Streamable HTTP, but none documents OAuth for remote servers: Roo Code documents only static headers for auth, and Continue and JetBrains AI Assistant document no sign-in for remote servers. They can still use **Other client** once they add OAuth.
 
 ## Compatible is not the same as validated
 
@@ -126,11 +358,11 @@ reports its author as `{ id, name, image }` and never an email address.
 
 | Kind             | Anchor                                                                                         | Document |
 | ---------------- | ---------------------------------------------------------------------------------------------- | -------- |
-| `text-range`     | `{kind, startLine, startCol, endLine, endCol, quotedText}` — 1-indexed, end-exclusive          | Markdown |
-| `block`          | `{kind, blockId, offset, quotedText}` — `offset` is 0-indexed inside that block's content      | Markdown |
+| `text-range`     | `{kind, startLine, startCol, endLine, endCol, quotedText}`, 1-indexed, end-exclusive            | Markdown |
+| `block`          | `{kind, blockId, offset, quotedText}`, where `offset` is 0-indexed inside that block's content | Markdown |
 | `element`        | `{kind, selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`                   | HTML     |
 | `page-point`     | `{kind, x in 0–1, y in pixels, viewportWidth}`                                                 | HTML     |
-| `interior-point` | `{kind, frameId, nodeId, tag, digest, point:{x,y} in 0–1}` — an element inside a live artboard | Canvas   |
+| `interior-point` | `{kind, frameId, nodeId, tag, digest, point:{x,y} in 0–1}`, an element inside a live artboard | Canvas   |
 
 A `text-range` quote must match the current source exactly, or the call refuses with
 `anchor_mismatch`; a `block` anchor is refused with `unknown_block` when the current draft does not

@@ -6,7 +6,7 @@ sidebar:
 ---
 
 The plugin gives OpenCode and OpenWork Desktop native Artiflow tools, skills and an artifact
-viewer panel — no MCP connection required. Everything runs through the plugin package on npm:
+viewer panel, with no MCP connection required. Everything runs through the plugin package on npm:
 
 ```sh
 opencode plugin add artiflow-opencode-plugin
@@ -20,16 +20,33 @@ Then configure your instance once, inside OpenCode:
 
 Replace the origin with your own instance. The command validates it and persists it per plugin;
 after a server reload (OpenCode tells you the exact step in the command output) the native
-`artiflow_*` tools, skills and the `/artiflow` panel activate. That is the whole installation —
-no environment variables.
+`artiflow_*` tools, skills and the `/artiflow` panel activate. That is the whole installation,
+with no environment variables. In OpenWork, restart the app so it loads the plugin with your
+instance.
 
 ## What you get
 
 | Capability        | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Native tools      | `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_write`, `artiflow_write_file`, `artiflow_list_comments`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_resolve_link` and `artiflow_viewer_url` call your instance's API directly, alongside the canvas tools `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read` and `artiflow_scene_apply`. |
-| Skills            | `creating-artifacts`, `designing-artifacts`, `using-artiflow` and `opencode-large-artifacts` register automatically, adapted to the native tools — no manual skill installation.                                                                                                                                                                                                                                                                                    |
+| Skills            | `creating-artifacts`, `designing-artifacts`, `using-artiflow` and `opencode-large-artifacts` register automatically, adapted to the native tools, with no manual skill installation.                                                                                                                                                                                                                                                                               |
 | `/artiflow` panel | In OpenCode Desktop: an artifact library and a viewer panel with OAuth sign-in.                                                                                                                                                                                                                                                                                                                                                                                     |
+
+## MCP server instead
+
+If you would rather run an MCP server than the plugin, add it with one command:
+
+```sh
+opencode mcp add artiflow --url https://artifacts.example.com/mcp --global
+```
+
+Then sign in once:
+
+```sh
+opencode mcp auth artiflow
+```
+
+[Connect an agent](/docs/connect/mcp/) covers the MCP server alternative and every other supported client.
 
 ## Alternatives and precedence
 
