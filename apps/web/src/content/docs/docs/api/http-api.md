@@ -764,7 +764,7 @@ token and no URL. Losing the URL means rotating the link.
   `409 already_revoked`).
 
 Links do not expire on their own, and a link always serves the artifact's current revision. The
-browser side of this flow is in [Share and publish](/docs/guides/sharing/).
+browser side of this flow is in [Share with a person](/docs/guides/invite-people/).
 
 ## Delete an artifact
 
@@ -916,6 +916,6 @@ Two request rules round this out:
 
 - [API authentication](/docs/api/authentication/) covers discovery, the OAuth 2.1 flow and scopes.
 - [Artifacts and revisions](/docs/use/how-it-works/) explains revisions, kinds and the access model.
-- [Share and publish](/docs/guides/sharing/) shows the same invitations and links in the dashboard.
+- [Share with a person](/docs/guides/invite-people/) shows the same invitations and links in the dashboard.
 - [Connect an agent](/docs/connect/mcp/) covers the MCP surface, including the write tool whose 1 MiB
   single-call cap differs from this API's artifact cap.

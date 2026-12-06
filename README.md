@@ -79,7 +79,7 @@ The site in [`apps/web`](apps/web/README.md) is the guide for using and hosting 
 - [Quickstart](https://artiflow.dev/docs/start/quickstart/) — connect an agent, publish, share.
 - [Connect an agent](https://artiflow.dev/docs/connect/mcp/) — how an agent signs in.
 - [How it works](https://artiflow.dev/docs/use/how-it-works/) — versions, kinds and access.
-- [Share](https://artiflow.dev/docs/guides/sharing/) — invitations, public links, revocation.
+- [Share](https://artiflow.dev/docs/guides/invite-people/) for invitations, public links and revocation.
 - [Install](https://artiflow.dev/docs/self-hosting/installation/) and
   [operate](https://artiflow.dev/docs/self-hosting/health-and-logs/) for hosting, upgrades and backups.
 

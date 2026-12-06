@@ -1,103 +1,82 @@
 ---
-title: Artifacts and revisions
-description: How Artiflow stores artifacts, what a revision is, which kinds exist today, who can read an artifact, and how its URLs behave.
+title: How it works
+description: "The mental model for an Artiflow library: who owns an artifact, who can read it, what a revision is, and what sharing changes."
 quadrant: explanation
 reader: user
 sidebar:
   order: 2
 next:
-  link: /docs/artifacts/pages/
-  label: HTML pages
+  link: /docs/artifacts/
+  label: Choose an artifact type
 ---
 
-An **artifact** is one published document owned by one account. It has a kind, an optional title, a
-stable id, and an ordered list of **revisions**.
+An **artifact** is one published object that one account owns. It has a type, a title, a current
+version and a history of every version before it. Artiflow checks access every time someone opens an
+artifact, so the same artifact can be private to you, readable by a few colleagues, or readable by
+anyone holding a link.
+
+## The library
+
+The dashboard opens on **Library**. It lists the artifacts you own and the artifacts other people
+shared with you.
+
+- **Owned by me** and **Shared with me** filter the list. A shared row carries the owner's email.
+- The type buttons **Pages**, **Docs**, **Designs** and **Decks** filter by artifact type.
+- The sort menu offers **Last updated**, **Created** and **Name**. The default groups rows under
+  **Today**, **Yesterday**, **Previous 7 days** and **Earlier**.
+
+Your agent publishes into this list. The library refreshes every 15 seconds, so a new artifact
+appears without a reload, and the connect dialog shows **It arrived. You'll find it in your library.**
 
 ## One artifact, many revisions
 
-- A revision is immutable. A write or an edit appends a new revision and moves the artifact's current
-  pointer; nothing rewrites history in place.
-- Each revision is stored under a key of its own, not under its digest, and the server hashes
-  the bytes it receives rather than trusting a digest supplied by the client. Every read re-hashes
-  and compares with the digest recorded on the revision.
-- An update must name the revision it started from. If the artifact moved on, the write is refused
-  with the current revision id instead of overwriting someone else's work.
-- Restoring an old revision appends a new revision, so an undo is itself undoable.
+A **revision** is one saved version of an artifact's content. Publishing from an agent, autosaving in
+the browser and restoring an old version all append a revision; none of them rewrite an earlier one.
 
-## Kinds available today
+- The version badge in the viewer (`v3`) and the **Version history** list count the same revisions.
+- Restoring an old version appends its content as a new revision, so an undo is itself undoable.
+- A public link shows the current revision, unless the owner pinned it to one version.
 
-| Kind             | What you get                                                                                                                                                                                                              |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `html` (default) | A **Page**: one self-contained page. Inline CSS and JavaScript run inside a sandboxed frame; comments anchor to an element or a point.                                                                                    |
-| `markdown`       | UTF-8 text rendered by the viewer, editable in the dashboard, line-editable and commentable over MCP as well.                                                                                                             |
-| `canvas`         | A **Design**: one self-contained scene of pages and artboards, each artboard carrying its own HTML, opened in its own canvas space and edited element by element in the dashboard. See [Canvas](/docs/artifacts/canvas/). |
-| `deck`           | The same scene format, with slides in order and a presentation view. See [Deck](/docs/artifacts/deck/).                                                                                                                   |
+## Who can see an artifact
 
-A Page and a Design are the two creation outputs: the request or the person chooses one, and both
-open through the same viewer route. A deck's comments anchor to a node; a Design's anchor to an artboard or to an element inside a live
-artboard. See [Canvas](/docs/artifacts/canvas/) and [Deck](/docs/artifacts/deck/).
+There are three ways to reach an artifact, and each one carries its own permission.
 
-## Limits
+```text
+your agent ── publishes ──> artifact <── reads ── owner (dashboard)
+                                |
+                                +── invitation ──> account on this instance (read-only today)
+                                |
+                                +── public link ──> anyone with the URL (read-only)
+```
 
-| Limit                       | Value                       |
-| --------------------------- | --------------------------- |
-| One `artifact_write` call   | 1 MiB of decoded UTF-8 text |
-| Largest artifact            | 16 MiB                      |
-| Largest staged upload chunk | 1 MiB                       |
+| Who                  | How they get in                                            | What they can do                                                                                                       |
+| -------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Owner                | Signs in with the account that published the artifact      | Read it, edit it where its type has an editor, comment, restore a version, share it, delete it                          |
+| Invited account      | The owner invites an email address that already has an account | Read it. An invitation is read-only today                                                                            |
+| Anyone with the link | The owner turns on a public link                           | Read the version the link shows. No account, no editing, no commenting. Comments are visible only when the owner turned on **Show comments** |
 
-Content above the single-call cap is published through the staged upload tools
-(`artifact_start_upload`, `artifact_put_chunk`, `artifact_commit`), which need disk access in the client.
+## What it guarantees
 
-## Access model
+- **One answer for a missing artifact.** An artifact that is deleted, not yours or no longer shared
+  answers the same not-found page, so the viewer never confirms that it exists.
+- **Access is checked on every open.** Removing an invitation or revoking a public link stops the next
+  request, not only the next click in your browser.
+- **History stays linear.** A save or a publish that started from an older revision is refused with
+  the current one instead of overwriting newer work.
+- **A public link stays read-only.** A visitor cannot comment, edit, see the version history or learn
+  who else has access, even when the owner shows comments on the link.
 
-Artifacts are private to their owner until the owner shares them. Every request re-checks ownership or
-an active grant against a live artifact, and a missing, deleted, foreign or revoked target answers the
-same not-found page, so the viewer never confirms that an artifact exists.
+## What it does not do
 
-| Who                  | How they get in                   | What they can do                                                                                                                                                                           |
-| -------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Owner                | Signed-in session on the instance | Read, update through the agent, edit where the kind allows, comment, share, delete                                                                                                         |
-| Invited account      | Email invitation from the owner   | The grant's role: `reader` views, `commenter` also comments, `editor` also edits kinds the dashboard can edit. A new invitation is a reader. The artifact appears under **Shared with me** |
-| Anyone with the link | Owner turns on a public link      | Read the current revision, no account needed                                                                                                                                               |
+- **No folders or workspaces.** The library is one flat list, filtered by ownership and type.
+- **No role picker in the share dialog.** Every invitation is a reader invitation.
+- **No partial sharing.** A person either has read access to the whole artifact or none.
+- **No recall.** Deleting an artifact or revoking a link stops new opens; a copy someone already
+  opened elsewhere is not taken back.
 
-A grant is `reader`, `commenter` or `editor`. The dashboard invitation creates a reader. An editor can edit kinds the dashboard can edit, and a commenter can comment. A public link stays view-only.
+## Related
 
-## URLs
-
-| URL                                                   | Serves                                                                     |
-| ----------------------------------------------------- | -------------------------------------------------------------------------- |
-| `https://artifacts.example.com/`                      | Library: artifacts you own plus those shared with you                      |
-| `https://artifacts.example.com/artifact/<artifactId>` | Sends a signed-in request to the app; `?embed=1` serves the document alone |
-| `https://artifacts.example.com/share/<token>`         | Public link, no session required                                           |
-| `https://artifacts.example.com/edit/<artifactId>`     | Markdown editor for the owner or an editor grant                           |
-| `https://artifacts.example.com/canvas/<artifactId>`   | Canvas space for the owner or an editor grant                              |
-| `https://artifacts.example.com/deck/<artifactId>`     | Read-only deck presentation, including for the owner                       |
-| `https://artifacts.example.com/view/<artifactId>`     | HTML page with its comments, versions and actions, inside the app          |
-
-`/artifact/<id>` has no signed-in viewer page. With a dashboard session, an HTML page, a design, a markdown
-page or a deck sent there answers `302` to `/view/<id>`, `/canvas/<id>`, `/edit/<id>` or `/deck/<id>`, because
-every kind is read on its own surface in the app. A deck never opens an editor. The redirect keeps what the
-link names to show (`revision=<id>`, `view=`, and for a scene `frame=`, `page=` and `width=`); a markdown
-redirect keeps `revision` and drops the rest, since the editor has no pages or frames.
-
-`?embed=1` is the only request served a page: the document alone, no bar, no comments host, config or
-bundle, no bridge or pins, and no management menu. Anything else, `embed=0` included, redirects. A bearer
-token has no session to hand off to, so it always gets that same document page. A public link ignores both
-queries and always serves the artifact's current revision, not the revision that existed when the link was
-created.
-
-Comparing two revisions is `/artifact/<id>/compare?from=<revisionId>&to=<revisionId>`: a bar with the title,
-an `A` and a `B` label and a **Back to the app** link, and the two panes below it. It is served only for a
-design or a deck with at least two publications.
-
-## Titles
-
-`title` is optional and holds 1–200 characters. A viewer bar falls back to "Untitled artifact" when it is
-missing, so send a title with every write: the library list, the public link and the comparison page are
-labelled with it.
-
-## Next
-
-- [HTML pages](/docs/artifacts/pages/) and [Markdown documents](/docs/artifacts/markdown/) describe what
-  each kind can do.
-- [Edit and revise](/docs/guides/editing/) covers revisions from both sides.
+- [Choose an artifact type](/docs/artifacts/) to pick the right output before you publish.
+- [Share with a person](/docs/guides/invite-people/) to invite a colleague.
+- [Publish a public link](/docs/guides/public-link/) to share with someone who has no account.
+- [Restore an earlier revision](/docs/guides/restore-revision/) to undo a change.

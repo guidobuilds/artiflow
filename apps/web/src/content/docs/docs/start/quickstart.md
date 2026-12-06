@@ -130,4 +130,4 @@ it with a new one.
 
 Continue with [Use Artiflow](/docs/use/) for reading, organizing and editing what you publish. For
 what an HTML page may run inside the viewer, read [HTML pages](/docs/artifacts/pages/); for every
-share option and its effect, read [Share and publish](/docs/guides/sharing/).
+share option and its effect, read [Share with a person](/docs/guides/invite-people/) and [Publish a public link](/docs/guides/public-link/).

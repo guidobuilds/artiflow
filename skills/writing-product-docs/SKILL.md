@@ -93,8 +93,8 @@ reader: user
 sidebar:
   order: 2
 next:
-  link: /docs/guides/tabs-suggestions-pendings/
-  label: Tabs, pending sections and suggestions
+  link: /docs/guides/public-link/
+  label: Publish a public link
 ---
 ```
 
@@ -257,12 +257,12 @@ Wrap prose at about 100 characters, matching the existing pages. Do not hard-wra
 
 ## 9. Link like the site depends on it
 
-- Site links are absolute and end with a slash: `/docs/guides/sharing/`. Link to a heading with
+- Site links are absolute and end with a slash: `/docs/guides/invite-people/`. Link to a heading with
   `/docs/api/limits/#size-caps`.
 - Link to the page that owns a fact instead of copying the fact. Duplicated numbers drift.
 - Do not link unpublished pages or pages you have not created yet. The built-site check fails on dead
   routes.
-- Link text names the destination: "[Share and publish](/docs/guides/sharing/)", never "click here".
+- Link text names the destination: "[Share with a person](/docs/guides/invite-people/)", never "click here".
 - End guides and reference pages with 2–4 **Related** or **Next** links, not a link dump.
 - External links go to the official source and keep their own titles. Do not cite a blog post when
   the code or an RFC is the authority.

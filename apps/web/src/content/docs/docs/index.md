@@ -30,8 +30,8 @@ dashboard never accepts content: agents write, people decide who reads.
 | ---------------------------------------------------- | ------------------------------------------------------------------- |
 | [Quickstart](/docs/start/quickstart/)                | Connect one agent, publish one page, open it, share it              |
 | [Connect an agent](/docs/connect/mcp/)               | The `/mcp` endpoint, OAuth, and the client configurations we ship   |
-| [Artifacts and revisions](/docs/use/how-it-works/) | Revisions, kinds, access model, URLs, limits                        |
-| [HTML pages](/docs/artifacts/pages/)                 | What a page may run inside the viewer, and what the sandbox blocks  |
-| [Markdown documents](/docs/artifacts/markdown/)      | How documents render, and how source, editing and comments relate   |
-| [Edit and revise](/docs/guides/editing/)             | Browser editing, autosave, version history, comments, agent updates |
-| [Share and publish](/docs/guides/sharing/)           | Invited accounts, public links, revocation, deletion                |
+| [How it works](/docs/use/how-it-works/)              | The library, owners, invitations, public links and revisions        |
+| [Choose an artifact type](/docs/artifacts/)          | Pages, Docs, Designs and Decks, and when to use each                |
+| [Create an artifact with your agent](/docs/guides/create-with-agent/) | What to ask for, and where the result appears        |
+| [Edit a document in the browser](/docs/guides/edit-document/) | Autosave, live collaboration and conflicts                   |
+| [Share with a person](/docs/guides/invite-people/)   | Invitations, readers, removing access                               |

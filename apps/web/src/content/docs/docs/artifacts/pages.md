@@ -1,94 +1,82 @@
 ---
-title: HTML pages
-description: What a self-contained HTML artifact can do inside the Artiflow viewer, and exactly which capabilities the sandbox blocks.
+title: Pages
+description: What an HTML page artifact is for, what its viewer offers, and what the sandbox stops a page from doing.
 quadrant: reference
 reader: user
 sidebar:
-  order: 1
+  order: 2
 next:
   link: /docs/artifacts/markdown/
-  label: Markdown documents
+  label: Docs
 ---
 
-An HTML artifact is a single file. Everything the page needs travels inside it: markup, styles and
-scripts. Publish with `kind: "html"`, which is the default.
+A **Page** is one self-contained HTML document. Markup, styles and scripts travel in the file, so the
+page needs nothing else to render. It is the default artifact type: ask an agent for a page and it
+publishes one unless you ask for another type.
 
-## How the page is served
+## When to choose a Page
 
-The viewer is rendered by Artiflow and puts your bytes into an iframe:
+Choose a Page when the result is one screen and the content is visual: a report, a dashboard, a
+pricing comparison, a one-page explainer. A Page works well for charts and layouts drawn with inline
+SVG or CSS.
 
-- `sandbox="allow-scripts"` without `allow-same-origin`, so the document runs in an opaque origin. It
-  cannot read the dashboard's cookies, storage or DOM, and it cannot claim the application origin.
-- The bytes travel in `srcdoc`, escaped by the server, so a page can never execute on the application
-  origin itself.
-- The response carries this policy:
+Choose a [Doc](/docs/artifacts/markdown/) instead when people will edit the text in the browser, and a
+[Design](/docs/artifacts/canvas/) when the work has several screens.
 
-```text
-default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; connect-src 'self'
-```
+## In the viewer
 
-The policy above is the viewer page's own, and your document inherits it through `srcdoc`. Signed in, an
-HTML page opens in the app at `/view/<id>` instead: the same sandboxed `srcdoc` iframe, with the server
-writing the document policy as a `<meta http-equiv="content-security-policy">` right after your doctype, ahead of everything else you wrote, so nothing in the document can loosen it.
-`connect-src 'self'` belongs to the page, not to your document: it is there so the page can poll the
-artifact's own metadata and notice a new revision. Your document cannot read an authenticated answer
-even with it — in an opaque origin a same-origin call matches nothing under CSP3 `'self'`, and an
-authenticated response is unreadable from there in any case. It reaches no parent page, no storage and
-no other origin.
+A Page opens in the viewer, not in an editor. The bar above the page carries:
 
-## Allowed and blocked
+- The title and the version badge, `v1`, `v2` and so on. The badge moves when your agent publishes.
+- **Focus**, which gives the page the whole window. The `F` key toggles it and `Esc` leaves it. The
+  public link offers the same control.
+- **Comment**, which switches the page into comment mode. Press `C` instead of the button if you
+  prefer.
+- The document menu on the title: **Share…**, **Rename** and **Delete…**. Only the owner sees the
+  actions the server allows.
 
-| Inside the artifact                                  | Result                                                         |
-| ---------------------------------------------------- | -------------------------------------------------------------- |
-| Inline `<style>`, inline `<script>`                  | Runs                                                           |
-| Inline SVG, CSS shapes, `<canvas>` 2D drawing        | Runs                                                           |
-| `fetch`, `XMLHttpRequest`, WebSocket, `sendBeacon`   | Blocked: no remote host; a same-origin call carries no cookies |
-| External scripts, stylesheets, fonts or images       | Blocked: each is a network request                             |
-| `localStorage`, `sessionStorage`, IndexedDB, cookies | Unavailable: the origin is opaque                              |
-| Form submission                                      | Blocked                                                        |
-| Replacing the top-level page, opening popups         | Blocked                                                        |
-| A link inside the page                               | Can navigate the frame itself away from the page               |
+Below the bar, **Revisions** lists the published versions. Choosing an older one shows it read-only
+with a **Viewing revision N** banner, **Back to current** and, for the owner, **Restore**. The next
+open shows the current version again.
 
-So there are no CDN links, no web fonts, no remote images and no analytics. Use system font stacks,
-inline SVG and CSS for visuals, and computed values for anything that would normally be fetched. A page
-that depends on a network request renders incomplete rather than failing loudly.
+## Comments on a page
 
-Inline scripts may do real work: compute numbers, draw charts, toggle a small amount of state. That is
-enough for dashboards, reports, comparisons and one-page explainers, which is the kind of artifact this
-viewer is built for.
+A comment on a Page attaches to the element you click, or to the point you click. The pin follows the
+element when the layout moves it. When the element's text or appearance changes, the thread stays and
+is marked **Element changed**. You can reply, resolve and reopen a thread, and see resolved threads
+with **Show resolved**.
 
-## Viewer controls
+Comment bodies are capped at 4000 characters and a quoted selection at 2000.
 
-The bar above the page shows the title and the version, and offers **Focus**, which gives the page the
-whole window; the `F` key toggles it and `Esc` leaves it. The version badge increments with every new
-revision, so a reader can tell that the page changed.
+## The public link
 
-The public link renders the same page in the same sandbox, behind a bar that carries only the brand and
-**Focus** — no title, no version and no back link.
+A public link renders the same page in the same sandbox, behind a bar that carries the brand and
+**Focus** only: no title, no version and no link back to the app. Visitors cannot comment, edit, see
+the version history or learn who else has access.
+
+If the owner turns on **Show comments**, visitors see the existing threads read-only, with names but
+no email addresses. The option is off by default, and a link that is pinned to one version never shows
+comments.
 
 ## Updating a page
 
-There is no in-browser editor for HTML. To change a page, publish a new revision through the agent,
-naming the artifact and the revision you are replacing:
+There is no editor for a Page in the dashboard. Ask your agent to publish a new revision with the same
+title; the artifact keeps its history and gains a version.
 
-```json title="artifact_write (update)"
-{
-  "artifactId": "3f1c0e6a-8b2d-4d3f-9a71-0c5b8e2d4a19",
-  "expectedRevisionId": "9d2b7c44-1e3a-4b8f-8d0e-6a1f2c3b4d5e",
-  "title": "Pricing comparison",
-  "text": "<!doctype html>…"
-}
-```
+An open page notices a new revision within about eight seconds and reloads. If you are typing a
+comment when the new version lands, the page waits: it says **A newer version is published. It will
+load after this comment is sent or cancelled.** and reloads once you post or cancel.
 
-`artifactId` must be the artifact's canonical lowercase UUID; anything else is refused before any read
-or write. `expectedRevisionId` is optional there, but sending it is what turns a blind overwrite into a
-conflict you can see. [Edit and revise](/docs/guides/editing/) covers the same rule from the editor
-side.
+## What it does not do yet
 
-An open page notices a new revision within about eight seconds, and then reloads: the markup, the
-comment config and the bundles are emitted by the server, so there is no document to swap in place. A
-`404` from the same poll means the link was revoked or the artifact deleted, and the reload lands on
-the not-found page. A network failure changes nothing and the next poll tries again. While a comment
-draft is typed and unsent the reload waits: the version badge already shows the new number, the draft
-panel says the artifact was republished, and the page reloads as soon as the draft is posted or
-discarded.
+- **No in-browser editing.** The source changes only when an agent publishes a new revision.
+- **No network.** A page cannot call an API, load a CDN script or stylesheet, fetch a web font, show a
+  remote image or read browser storage. A page that depends on one of those renders incomplete.
+- **No forms or popups.** Form submission and opening a new window are blocked.
+- **No file export.** To keep a copy, print the page from the browser.
+
+## Related
+
+- [Docs](/docs/artifacts/markdown/) are the type to choose when people edit the text.
+- [Comment on an artifact](/docs/guides/comment/) walks through a thread from start to resolve.
+- [Publish a public link](/docs/guides/public-link/) covers visitors and revocation.

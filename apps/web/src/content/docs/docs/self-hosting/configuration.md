@@ -196,7 +196,7 @@ starting point for a deployment.
   encrypted under a different key cannot be decrypted: the provider or connection it belongs to stops
   being offered until the credential is entered again.
 - A public-link token is not configuration: it is generated per link, shown once, and stored only as a
-  SHA-256 hash. See [Share and publish](/docs/guides/sharing/).
+  SHA-256 hash. See [Share with a person](/docs/guides/invite-people/).
 
 ## Deliberately not configurable
 

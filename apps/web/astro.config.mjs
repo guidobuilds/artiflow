@@ -28,6 +28,9 @@ export const sidebar = [
 export const redirects = {
   "/docs/concepts/artifacts": "/docs/use/how-it-works/",
   "/docs/contributing/development": "/docs/internals/development/",
+  "/docs/guides/editing": "/docs/guides/edit-document/",
+  "/docs/guides/sharing": "/docs/guides/invite-people/",
+  "/docs/guides/tabs-suggestions-pendings": "/docs/guides/tabs/",
   "/docs/reference/api-authentication": "/docs/api/authentication/",
   "/docs/reference/http-api": "/docs/api/http-api/",
   "/docs/reference/mcp-tools": "/docs/api/mcp-tools/",
