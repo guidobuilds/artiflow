@@ -78,6 +78,17 @@ test("a refused reset link shows one generic message for every reason and stops 
   assert.ok(refused > 0, "the refused state has its own render branch");
 });
 
+test("the reset page renders in the bare shell as one centered column", () => {
+  const page = read(RESET);
+  assert.match(page, /import \{ BareShell \} from "@\/components\/app\/app-shell\.tsx"/);
+  assert.match(page, /<BareShell>/);
+  assert.match(page, /place-items-center/);
+  assert.match(page, /max-w-\[380px\]/);
+  assert.doesNotMatch(page, /my-auto/);
+  assert.doesNotMatch(page, /Logo/, "the shared shell header owns the logo");
+  assert.equal((page.match(/<h1/g) ?? []).length, 1, "the shared layout owns the only heading");
+});
+
 test("the invitation and login surfaces keep their source and the reset client is additive", () => {
   const router = read(ROUTER);
   assert.match(router, /<RegisterPage hash=\{fragmentOf\(location\.hash\)\} \/>/);

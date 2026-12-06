@@ -10,9 +10,9 @@ import {
   tokenFromFragment,
 } from "./auth-client.ts";
 import { queryKeys } from "./query/keys.ts";
+import { BareShell } from "@/components/app/app-shell.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Field, Input } from "@/components/ui/input.tsx";
-import { Logo } from "@/components/ui/logo.tsx";
 import { PasswordPolicyNotice, usePasswordPolicyReading } from "@/components/ui/password-policy-notice.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
 
@@ -21,17 +21,21 @@ type State =
 
 const INCOMPLETE_LINK = "This password reset link is incomplete. Open the full link the operator sent you.";
 
-function Notice({ children }: { children: ReactNode }) {
+function ResetLayout({ title, lede, children }: { title: string; lede?: ReactNode; children: ReactNode }) {
   return (
-    <main className="flex min-h-dvh flex-col px-[clamp(20px,5vw,64px)] py-8">
-      <a href="/" className="self-start text-fg no-underline" aria-label="artiflow home">
-        <Logo />
-      </a>
-      <div className="my-auto grid w-full max-w-[380px] gap-4 py-10">
-        <h1 className="display text-[32px]">Choose a new password</h1>
-        {children}
+    <BareShell>
+      <div className="grid flex-1 place-items-center px-4 py-10">
+        <section className="grid w-full max-w-[380px] min-w-0 gap-4" aria-labelledby="reset-heading">
+          <div className="grid gap-1.5">
+            <h1 id="reset-heading" className="display text-[32px]">
+              {title}
+            </h1>
+            {lede}
+          </div>
+          {children}
+        </section>
       </div>
-    </main>
+    </BareShell>
   );
 }
 
@@ -86,97 +90,92 @@ export default function ResetPage({ hash = window.location.hash }: { hash?: stri
 
   if (state.kind === "checking") {
     return (
-      <Notice>
+      <ResetLayout title="Choose a new password">
         <p className="text-fg-muted">Checking this password reset link…</p>
-      </Notice>
+      </ResetLayout>
     );
   }
 
   if (state.kind === "refused") {
     return (
-      <Notice>
+      <ResetLayout title="Choose a new password">
         <p id="reset-error" role="alert" className="text-[13px] text-danger-text">
           {state.message}
         </p>
         <p className="text-[13px] text-fg-muted">
           Know your password? <TextLink href="/login">Sign in</TextLink>
         </p>
-      </Notice>
+      </ResetLayout>
     );
   }
 
   if (state.kind === "done") {
     return (
-      <Notice>
-        <h1 className="display text-[32px]">Password changed</h1>
+      <ResetLayout title="Password changed">
         <p role="status" className="text-fg-muted">
           Your password was changed and every session that was open before now needs the new password.{" "}
           <TextLink href="/login">Go to sign in</TextLink>
         </p>
-      </Notice>
+      </ResetLayout>
     );
   }
 
   return (
-    <main className="flex min-h-dvh flex-col px-[clamp(20px,5vw,64px)] py-8">
-      <a href="/" className="self-start text-fg no-underline" aria-label="artiflow home">
-        <Logo />
-      </a>
-      <div className="my-auto grid w-full max-w-[380px] gap-4 py-10">
-        <div className="grid gap-1.5">
-          <h1 className="display text-[32px]">Choose a new password</h1>
-          <p className="text-fg-muted">
-            This link changes the password of the account below. Afterwards you sign in with the new password.
-          </p>
-        </div>
-        <div className="grid gap-2">
-          <p className="text-[13px] font-medium text-fg-muted">Account</p>
-          <p id="reset-email" className="text-[14px] break-all text-fg">
-            {state.email}
-          </p>
-        </div>
-        <form
-          className="grid gap-4"
-          onSubmit={submit}
-          noValidate
-          aria-busy={busy}
-          aria-describedby={error ? "reset-error" : undefined}
-        >
-          <PasswordPolicyNotice reading={policy} />
-          <Field label="New password" htmlFor="reset-password">
-            <Input
-              id="reset-password"
-              name="new-password"
-              type="password"
-              autoComplete="new-password"
-              value={values.password}
-              onChange={(event) => setValues({ ...values, password: event.target.value })}
-              disabled={busy}
-              required
-            />
-          </Field>
-          <Field label="Confirm new password" htmlFor="reset-confirmation">
-            <Input
-              id="reset-confirmation"
-              name="confirm-password"
-              type="password"
-              autoComplete="new-password"
-              value={values.confirmation}
-              onChange={(event) => setValues({ ...values, confirmation: event.target.value })}
-              disabled={busy}
-              required
-            />
-          </Field>
-          {error ? (
-            <p id="reset-error" role="alert" className="text-[13px] text-danger-text">
-              {error}
-            </p>
-          ) : null}
-          <Button type="submit" variant="primary" className="mt-1 w-full" disabled={busy}>
-            Set new password
-          </Button>
-        </form>
+    <ResetLayout
+      title="Choose a new password"
+      lede={
+        <p className="text-fg-muted">
+          This link changes the password of the account below. Afterwards you sign in with the new password.
+        </p>
+      }
+    >
+      <div className="grid gap-2">
+        <p className="text-[13px] font-medium text-fg-muted">Account</p>
+        <p id="reset-email" className="text-[14px] break-all text-fg">
+          {state.email}
+        </p>
       </div>
-    </main>
+      <form
+        className="grid gap-4"
+        onSubmit={submit}
+        noValidate
+        aria-busy={busy}
+        aria-describedby={error ? "reset-error" : undefined}
+      >
+        <PasswordPolicyNotice reading={policy} />
+        <Field label="New password" htmlFor="reset-password">
+          <Input
+            id="reset-password"
+            name="new-password"
+            type="password"
+            autoComplete="new-password"
+            value={values.password}
+            onChange={(event) => setValues({ ...values, password: event.target.value })}
+            disabled={busy}
+            required
+          />
+        </Field>
+        <Field label="Confirm new password" htmlFor="reset-confirmation">
+          <Input
+            id="reset-confirmation"
+            name="confirm-password"
+            type="password"
+            autoComplete="new-password"
+            value={values.confirmation}
+            onChange={(event) => setValues({ ...values, confirmation: event.target.value })}
+            disabled={busy}
+            required
+          />
+        </Field>
+        {error ? (
+          <p id="reset-error" role="alert" className="text-[13px] text-danger-text">
+            {error}
+          </p>
+        ) : null}
+        <Button type="submit" variant="primary" className="mt-1 w-full" disabled={busy}>
+          Set new password
+        </Button>
+      </form>
+    </ResetLayout>
   );
 }
