@@ -38,6 +38,8 @@ link, decides which version it shows, and turns it off again.
 8. To stop sharing, choose **Revoke link**. The status returns to **Off** and the old URL stops
    resolving.
 
+![The Share dialog after Create public link: the status reads Anyone with it can read, the URL is shown once with Copy URL, and Rotate link and Revoke link sit below.](../../../../assets/docs/share-public-link.png)
+
 ## What a visitor gets
 
 - A Page or a Doc rendered read-only, behind a bar that carries the brand and **Focus** only: no title,

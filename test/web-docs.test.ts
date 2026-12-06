@@ -54,6 +54,11 @@ function linkTargets(file: string): string[] {
   return [...text.matchAll(/!?\[[^\]]*\]\(([^)\s]+)\)/g)].map((match) => match[1] as string);
 }
 
+function imageTargets(file: string): string[] {
+  const text = readFileSync(file, "utf8").replace(/```[\s\S]*?```/g, "");
+  return [...text.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)].map((match) => match[1] as string);
+}
+
 test("root scripts delegate to the web workspace without replacing the dashboard entry points", () => {
   const scriptsUnderTest = scripts(readJson("package.json"));
 
@@ -216,8 +221,16 @@ test("the docs home is served at /docs and every docs link resolves to a real pa
   const redirected = new Set(Object.keys(config.redirects ?? {}).map((source) => `${source.replace(/\/$/, "")}/`));
   const broken: string[] = [];
   for (const file of pages) {
+    const images = new Set(imageTargets(file));
     for (const target of linkTargets(file)) {
       if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(target)) continue;
+      if (images.has(target)) {
+        const asset = path.resolve(path.dirname(file), target);
+        if (!asset.startsWith(path.join(webRoot, "src/assets") + path.sep) || !existsSync(asset)) {
+          broken.push(`${path.relative(repoRoot, file)}: ${target}`);
+        }
+        continue;
+      }
       const url = target.split("#")[0] as string;
       if (!url.startsWith("/docs/") || !(resolvesToPage(url) || redirected.has(url))) {
         broken.push(`${path.relative(repoRoot, file)}: ${target}`);

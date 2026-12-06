@@ -32,6 +32,8 @@ that person, checks the list, and removes access again.
 5. To remove access, choose **Remove** on that person's row. The account stops reading the artifact on
    its next open.
 
+![The Share dialog for Pricing comparison: you as Owner, tomas@example.com as Reader with Remove, and the public link Off.](../../../../assets/docs/share-dialog.png)
+
 ## What the invited person sees
 
 - The artifact in **Shared with me**, opened read-only: a Doc in the editor with **View only**, a Page

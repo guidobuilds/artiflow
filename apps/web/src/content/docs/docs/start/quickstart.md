@@ -61,6 +61,8 @@ You should see `artiflow` connected in the client: in Claude Code, `/mcp` lists 
 clients take the same URL; [Connect an agent](/docs/connect/mcp/) has each configuration and what a
 refused sign-in means.
 
+![The consent page: Claude Code wants to use your artiflow account, with the signed-in email, the two permissions it asks for, and Deny and Approve.](../../../../assets/docs/consent.png)
+
 ## 2. Ask the agent to publish
 
 Send a request that names the artifact and the kind:
@@ -99,6 +101,8 @@ The library is at `<origin>/library`. Its heading is **Library**, the sidebar li
 **Owned by me** and **Shared with me**, and your page appears as **Pricing comparison** with kind
 Page. The row menu (**⋯**) offers **Open**, **Share…** and **Delete…**.
 
+![The Pricing comparison page in the viewer, with the title menu, v1, Focus and Comment in the bar and the Revisions selector below it.](../../../../assets/docs/page-viewer.png)
+
 ## 4. Share it with a person
 
 Open the row menu (**⋯**) on the row and choose **Share…**. The dialog is titled **Share “Pricing
@@ -117,6 +121,8 @@ Optionally, under **Public link**, choose **Create public link** and then **Copy
 reads **Anyone with it can read**, and the URL opens without an account. **Revoke link** makes it stop
 resolving for everyone. The full URL is shown only when the link is created; **Rotate link** replaces
 it with a new one.
+
+![The Share dialog after inviting tomas@example.com, who is listed as Reader under People with access.](../../../../assets/docs/share-dialog.png)
 
 ## Check your work
 

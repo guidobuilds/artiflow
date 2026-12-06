@@ -18,6 +18,8 @@ an account on an Artiflow instance. To get one, ask the person who runs the inst
 Start with [How it works](/docs/use/how-it-works/) if you want the mental model: who owns an artifact,
 who can read it, and what changes when you share it. The rest of the section is one page per task.
 
+![The Library with owned artifacts as cards, the type filters Pages, Docs, Designs and Decks, and the sort menu.](../../../../assets/docs/library.png)
+
 ## I want to
 
 | I want to                                          | Read                                                                        |

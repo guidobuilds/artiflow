@@ -55,6 +55,8 @@ The account keeps `emailVerified: false`: the instance sends no email and verifi
 expired, consumed, revoked, tampered or incomplete link answers one generic refusal that asks for a new
 invitation, so the page never reveals which of those happened.
 
+![The invitation page Create your account, with the invited email fixed, a Name field, the password policy and a Password field.](../../../../assets/docs/register.png)
+
 ## 3. Grant the administrator role
 
 An invitation always creates a member. Grant the role with:
@@ -93,6 +95,8 @@ directly gets a plain refusal, and the API refuses the same request with `admini
 
 [Administer accounts and sign-in](/docs/self-hosting/administration/) describes the directory, the role
 toggle, the password policy and the log.
+
+![The Users directory listing María García as Administrator and Tomás Pérez as Member, both active and signing in with a password.](../../../../assets/docs/admin-users.png)
 
 ## Every later account
 

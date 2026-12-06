@@ -23,6 +23,8 @@ the canvas: move between pages, select and edit elements inside each artboard, a
   one by one.
 - **Note**: a text card on a page, outside any artboard.
 
+![A Design open on its canvas: the pages and layers panel on the left, two artboards side by side, and the tool bar at the bottom.](../../../../assets/docs/design-canvas.png)
+
 ## When to choose a Design
 
 Choose a Design when the work has several screens or variants you want to compare, refine and present

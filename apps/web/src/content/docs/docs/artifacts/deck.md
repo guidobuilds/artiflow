@@ -30,6 +30,8 @@ rest of the window.
 - **Present** opens the slide fullscreen. **Exit presentation** leaves it. There is no zoom or pan: a
   slide scales to fit the screen.
 
+![A deck on its deck screen, showing one slide with Previous, the slide counter 1 / 4 and Next.](../../../../assets/docs/deck.png)
+
 ## Versions
 
 The **Revisions** menu switches to an earlier published version. A pinned version opens read-only with

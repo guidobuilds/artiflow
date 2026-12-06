@@ -28,6 +28,8 @@ cannot be undone, so read the confirmation before you start.
    This cannot be undone.**
 5. The row disappears from the library.
 
+![The delete confirmation for the Doc Launch plan, explaining that deleting blocks the viewer and every share and public link, with Cancel and Delete artifact.](../../../../assets/docs/delete-artifact.png)
+
 ## What stops at once
 
 - The viewer, for you and for every invited account.

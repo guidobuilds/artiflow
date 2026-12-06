@@ -33,6 +33,8 @@ live collaboration and what to do when the document moved on without you.
 5. To see what changed, open **Version history**. To take a copy, open **Export**. To answer a
    colleague, select text and choose **Comment**.
 
+![The Doc editor with the formatting toolbar, the Document tabs switcher and the comment margin next to the text.](../../../../assets/docs/doc-editor.png)
+
 ## Verify it worked
 
 - [ ] The state next to the title reads **Saved**.

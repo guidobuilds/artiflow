@@ -46,6 +46,8 @@ older version back as a new version, so the change is visible and can itself be 
 A Design with unpublished draft changes refuses the restore so it cannot discard them. Publish or reset
 the draft first, then restore.
 
+![The Doc editor with the Version history panel open, listing Version 1 as current.](../../../../assets/docs/doc-version-history.png)
+
 ## Compare two versions
 
 A Design or a Deck with at least two publications offers **Compare** on the pinned version's banner.
