@@ -28,11 +28,11 @@ import {
   type SessionRow,
 } from "./sessions-client.ts";
 
-function Box({ title, children }: { title: string; children: ReactNode }) {
+function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="rounded-lg border border-line bg-bg-raised" aria-label={title}>
       <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold tracking-[-0.02em]">{title}</h2>
-      <div className="grid gap-3.5 p-5">{children}</div>
+      <div className="grid gap-4 p-5">{children}</div>
     </section>
   );
 }
@@ -104,7 +104,7 @@ export default function AccountPage() {
 
   return (
     <AppShell active="account">
-      <section className="grid w-full max-w-[780px] gap-[18px] px-7 pt-[30px] pb-10 max-[760px]:px-4 max-[760px]:pt-[22px]">
+      <section className="grid w-full max-w-[780px] gap-[18px] self-center px-7 pt-[30px] pb-10 max-[760px]:px-4 max-[760px]:pt-[22px]">
         <PageHeader title="Account" lede="Your profile, your sessions and how this browser shows artiflow." />
         {error ? (
           <p role="alert" className="text-[13px] text-danger-text">
@@ -112,12 +112,12 @@ export default function AccountPage() {
           </p>
         ) : null}
         {user ? (
-          <Box title="Profile">
+          <Panel title="Profile">
             <Row label="Name">{user.name.trim() || "Not set"}</Row>
             <Row label="Email">{user.email}</Row>
-          </Box>
+          </Panel>
         ) : null}
-        <Box title="Sessions">
+        <Panel title="Sessions">
           <p className="text-[13px] text-fg-muted">
             Every browser signed in as your account. The current one is marked; closing a session ends it now.
           </p>
@@ -162,8 +162,8 @@ export default function AccountPage() {
             </Button>
             <span className="text-[13px] text-fg-muted">{otherSessionsSummary(others)}</span>
           </div>
-        </Box>
-        <Box title="Appearance">
+        </Panel>
+        <Panel title="Appearance">
           <Row label="Theme">
             <Segmented label="Theme">
               <SegmentedItem pressed={theme === "dark"} onClick={() => setTheme("dark")}>
@@ -174,8 +174,8 @@ export default function AccountPage() {
               </SegmentedItem>
             </Segmented>
           </Row>
-        </Box>
-        <Box title="Session">
+        </Panel>
+        <Panel title="Session">
           <Row label="Sign out of this browser.">
             <Button
               size="sm"
@@ -188,7 +188,7 @@ export default function AccountPage() {
               {busy ? "Signing out…" : "Sign out"}
             </Button>
           </Row>
-        </Box>
+        </Panel>
         {confirming === null ? null : (
           <Dialog open onOpenChange={(open) => !open && setConfirming(null)}>
             <DialogContent size="sm" aria-describedby={undefined}>
