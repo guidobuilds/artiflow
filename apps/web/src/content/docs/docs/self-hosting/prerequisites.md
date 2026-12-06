@@ -21,25 +21,25 @@ own origin.
 
 `docker-compose.prod.yml` starts three services from published images:
 
-| Service   | Role                                                                                |
-| --------- | ----------------------------------------------------------------------------------- |
-| `web`     | Caddy 2 on ports 80 and 443: TLS, the static dashboard, and the reverse proxy        |
-| `api`     | The Bun API and the `/mcp` endpoint, with no published port                          |
-| `migrate` | One-shot: applies the pending database migrations, then exits                        |
+| Service   | Role                                                                          |
+| --------- | ----------------------------------------------------------------------------- |
+| `web`     | Caddy 2 on ports 80 and 443: TLS, the static dashboard, and the reverse proxy |
+| `api`     | The Bun API and the `/mcp` endpoint, with no published port                   |
+| `migrate` | One-shot: applies the pending database migrations, then exits                 |
 
 PostgreSQL and the artifact bytes are not part of the stack. With the `s3` driver the containers hold
 no state of their own; with the `local` driver a named volume holds every stored byte.
 
 ## What you provide
 
-| Requirement                          | Detail                                                                                                                                    |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| A Linux host with Docker            | Docker Engine with the Compose v2 plugin. The published images are multi-arch (`linux/amd64` and `linux/arm64`), so an x86 VPS and an ARM host both work. |
-| A dedicated hostname                 | Artiflow owns the whole origin: dashboard, `/api`, `/mcp`, discovery and viewer routes share it. A path prefix such as `example.com/artiflow/` is not supported. |
-| DNS and open ports                   | An `A` or `AAAA` record for the hostname pointing at the server, and inbound TCP 80 and 443 open. Caddy uses them to obtain and renew the certificate. |
-| PostgreSQL 16                        | Metadata only: accounts, sessions, artifacts, revisions, grants, links and comments. Version 16 is what the repository tests against.      |
-| A private bucket, or a mounted volume | Artifact bytes. A bucket must already exist and stay private. A local root must be an absolute path on a mounted volume.                  |
-| Nothing else on the server           | The stack pulls and runs release images, so the host needs no Bun, no Node.js and no repository checkout.                                  |
+| Requirement                           | Detail                                                                                                                                                           |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A Linux host with Docker              | Docker Engine with the Compose v2 plugin. The published images are multi-arch (`linux/amd64` and `linux/arm64`), so an x86 VPS and an ARM host both work.        |
+| A dedicated hostname                  | Artiflow owns the whole origin: dashboard, `/api`, `/mcp`, discovery and viewer routes share it. A path prefix such as `example.com/artiflow/` is not supported. |
+| DNS and open ports                    | An `A` or `AAAA` record for the hostname pointing at the server, and inbound TCP 80 and 443 open. Caddy uses them to obtain and renew the certificate.           |
+| PostgreSQL 16                         | Metadata only: accounts, sessions, artifacts, revisions, grants, links and comments. Version 16 is what the repository tests against.                            |
+| A private bucket, or a mounted volume | Artifact bytes. A bucket must already exist and stay private. A local root must be an absolute path on a mounted volume.                                         |
+| Nothing else on the server            | The stack pulls and runs release images, so the host needs no Bun, no Node.js and no repository checkout.                                                        |
 
 The server never creates the database, the role or the bucket. Everything is an external service with
 credentials you supply.
@@ -72,10 +72,10 @@ Two drivers hold the bytes, and `ARTIFLOW_STORAGE_DRIVER` selects one. When it i
 derived: the four `ARTIFLOW_S3_*` values select `s3`, `ARTIFLOW_STORAGE_LOCAL_ROOT` alone selects
 `local`, and neither falls back to `s3`, whose missing values then fail startup.
 
-| Driver  | Bytes live in                                                     | Prepare                                                                     |
-| ------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `s3`    | An existing private bucket, under `artifacts/`, `assets/` and `staging/` | The endpoint, bucket name, region, access key and secret. The endpoint must be `https` in production. |
-| `local` | A directory under `ARTIFLOW_STORAGE_LOCAL_ROOT`, same key layout  | A mounted volume with room for every revision; the stack mounts `storage-data` at `/var/lib/artiflow/storage`. |
+| Driver  | Bytes live in                                                            | Prepare                                                                                                        |
+| ------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `s3`    | An existing private bucket, under `artifacts/`, `assets/` and `staging/` | The endpoint, bucket name, region, access key and secret. The endpoint must be `https` in production.          |
+| `local` | A directory under `ARTIFLOW_STORAGE_LOCAL_ROOT`, same key layout         | A mounted volume with room for every revision; the stack mounts `storage-data` at `/var/lib/artiflow/storage`. |
 
 Each revision is one object under `artifacts/<revision id>`, and identical bytes stored twice are two
 objects, so size the bucket or the volume for the sum of revisions, not the number of artifacts.

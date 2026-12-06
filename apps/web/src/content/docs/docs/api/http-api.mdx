@@ -43,36 +43,36 @@ Each operation requires exactly one scope. A token that carries several scopes m
 those scopes cover. A token that lacks the scope answers `403 insufficient_scope` with the missing
 scope in `WWW-Authenticate`.
 
-| Method | Path | Scope |
-| ------ | ---- | ----- |
-| `GET` | `/artifacts` | `artifacts:read` |
-| `GET` | `/artifacts/shared` | `artifacts:read` |
-| `GET` | `/artifacts/{artifactId}` | `artifacts:read` |
-| `GET` | `/artifacts/{artifactId}/document` | `artifacts:read` |
-| `GET` | `/artifacts/{artifactId}/bytes` | `artifacts:read` |
-| `GET` | `/artifacts/{artifactId}/revisions` | `artifacts:read` |
-| `GET` | `/artifacts/{artifactId}/comments` | `artifacts:read` |
-| `GET` | `/artifacts/{artifactId}/scene/system` | `artifacts:read` |
-| `GET` | `/artifacts/{artifactId}/scene/outline` | `artifacts:read` |
-| `GET` | `/artifacts/{artifactId}/scene/read` | `artifacts:read` |
-| `PUT` | `/artifacts/{artifactId}/document` | `artifacts:write` |
-| `PUT` | `/artifacts/{artifactId}` | `artifacts:write` |
-| `POST` | `/artifacts/{artifactId}/revisions/{revisionId}/restore` | `artifacts:write` |
-| `DELETE` | `/artifacts/{artifactId}` | `artifacts:write` |
-| `POST` | `/artifacts` | `artifacts:write` |
-| `POST` | `/artifacts/{artifactId}/comments` | `comments:write` |
-| `POST` | `/artifacts/{artifactId}/scene/apply` | `artifacts:write` |
-| `POST` | `/artifacts/{artifactId}/comments/{commentId}/resolve` | `comments:write` |
-| `POST` | `/artifacts/{artifactId}/comments/{commentId}/unresolve` | `comments:write` |
-| `DELETE` | `/artifacts/{artifactId}/comments/{commentId}` | `comments:write` |
-| `GET` | `/links/resolve` | `artifacts:read` |
-| `GET` | `/artifacts/{artifactId}/shares` | `shares:manage` |
-| `POST` | `/artifacts/{artifactId}/shares` | `shares:manage` |
-| `DELETE` | `/artifacts/{artifactId}/shares/{shareId}` | `shares:manage` |
-| `GET` | `/artifacts/{artifactId}/links` | `shares:manage` |
-| `POST` | `/artifacts/{artifactId}/links` | `shares:manage` |
-| `POST` | `/artifacts/{artifactId}/links/{linkId}/rotate` | `shares:manage` |
-| `DELETE` | `/artifacts/{artifactId}/links/{linkId}` | `shares:manage` |
+| Method   | Path                                                     | Scope             |
+| -------- | -------------------------------------------------------- | ----------------- |
+| `GET`    | `/artifacts`                                             | `artifacts:read`  |
+| `GET`    | `/artifacts/shared`                                      | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}`                                | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/document`                       | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/bytes`                          | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/revisions`                      | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/comments`                       | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/scene/system`                   | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/scene/outline`                  | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/scene/read`                     | `artifacts:read`  |
+| `PUT`    | `/artifacts/{artifactId}/document`                       | `artifacts:write` |
+| `PUT`    | `/artifacts/{artifactId}`                                | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/revisions/{revisionId}/restore` | `artifacts:write` |
+| `DELETE` | `/artifacts/{artifactId}`                                | `artifacts:write` |
+| `POST`   | `/artifacts`                                             | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/comments`                       | `comments:write`  |
+| `POST`   | `/artifacts/{artifactId}/scene/apply`                    | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/resolve`   | `comments:write`  |
+| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/unresolve` | `comments:write`  |
+| `DELETE` | `/artifacts/{artifactId}/comments/{commentId}`           | `comments:write`  |
+| `GET`    | `/links/resolve`                                         | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/shares`                         | `shares:manage`   |
+| `POST`   | `/artifacts/{artifactId}/shares`                         | `shares:manage`   |
+| `DELETE` | `/artifacts/{artifactId}/shares/{shareId}`               | `shares:manage`   |
+| `GET`    | `/artifacts/{artifactId}/links`                          | `shares:manage`   |
+| `POST`   | `/artifacts/{artifactId}/links`                          | `shares:manage`   |
+| `POST`   | `/artifacts/{artifactId}/links/{linkId}/rotate`          | `shares:manage`   |
+| `DELETE` | `/artifacts/{artifactId}/links/{linkId}`                 | `shares:manage`   |
 
 Any other method or path under `/api/v1` answers `405 {"error":"method_not_allowed"}` before the
 credential is checked. `HEAD` is accepted wherever `GET` is and returns the same headers with an empty

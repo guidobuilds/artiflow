@@ -50,18 +50,18 @@ Only the owner sees **Share…** and **Delete…**. The server checks every acti
 The top bar reports two separate things: whether your edits are saved, and whether the published
 version matches them.
 
-| Label                                   | Meaning                                                              |
-| --------------------------------------- | -------------------------------------------------------------------- |
-| **Saved**                               | The draft and the server agree                                       |
-| **Saving**                              | A save is in flight                                                  |
-| **Unsaved**                             | Edits exist in this tab and are not accepted yet                     |
-| **Conflict**                            | Someone saved a newer version, so nothing is overwritten             |
-| **Read-only**                           | You do not have editing permission, and autosave is stopped          |
-| **Changed elsewhere**                   | The server moved on; your local edit is kept until you decide        |
-| **Published · v3**                      | The viewer shows version 3                                           |
-| **Unpublished changes · published v3**  | Your draft is ahead of the published version                         |
-| **Not published yet**                   | Nothing of this Design has been published                            |
-| **Draft saved · publish failed**         | The draft is stored but the viewer still shows the last publication  |
+| Label                                  | Meaning                                                             |
+| -------------------------------------- | ------------------------------------------------------------------- |
+| **Saved**                              | The draft and the server agree                                      |
+| **Saving**                             | A save is in flight                                                 |
+| **Unsaved**                            | Edits exist in this tab and are not accepted yet                    |
+| **Conflict**                           | Someone saved a newer version, so nothing is overwritten            |
+| **Read-only**                          | You do not have editing permission, and autosave is stopped         |
+| **Changed elsewhere**                  | The server moved on; your local edit is kept until you decide       |
+| **Published · v3**                     | The viewer shows version 3                                          |
+| **Unpublished changes · published v3** | Your draft is ahead of the published version                        |
+| **Not published yet**                  | Nothing of this Design has been published                           |
+| **Draft saved · publish failed**       | The draft is stored but the viewer still shows the last publication |
 
 A failed publication offers **Retry publish**, which publishes the stored draft without saving twice.
 If the connection drops, the notice offers **Retry connection** and your work stays in the tab. When

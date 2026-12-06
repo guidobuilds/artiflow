@@ -41,13 +41,13 @@ someone accepts the proposal. This guide reviews and decides open suggestions on
 
 ## Troubleshooting
 
-| Message                                                                      | Meaning                                                          | Fix                                                              |
-| ---------------------------------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------- |
-| **That block changed since the suggestion was written, so accepting it would overwrite newer work.** | The document moved after the proposal was drafted | Ask the agent to propose again against the current text          |
-| **The suggestion changed since this page loaded. Reload it and decide again.** | The proposal was decided or replaced elsewhere                  | Reload the page and review the current list                      |
-| **This suggestion was already decided. Reload the document to see its outcome.** | Someone accepted or rejected it first                         | Reload the document                                             |
-| **You can read this document but not review its suggestions.**               | The account cannot edit this Doc                                  | Ask the owner to decide, or to share edit access                 |
-| The pencil does not appear                                                  | The tab has no open suggestion                                   | Switch tabs; a suggestion belongs to the tab it targets          |
+| Message                                                                                              | Meaning                                           | Fix                                                     |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------- |
+| **That block changed since the suggestion was written, so accepting it would overwrite newer work.** | The document moved after the proposal was drafted | Ask the agent to propose again against the current text |
+| **The suggestion changed since this page loaded. Reload it and decide again.**                       | The proposal was decided or replaced elsewhere    | Reload the page and review the current list             |
+| **This suggestion was already decided. Reload the document to see its outcome.**                     | Someone accepted or rejected it first             | Reload the document                                     |
+| **You can read this document but not review its suggestions.**                                       | The account cannot edit this Doc                  | Ask the owner to decide, or to share edit access        |
+| The pencil does not appear                                                                           | The tab has no open suggestion                    | Switch tabs; a suggestion belongs to the tab it targets |
 
 ## Related
 

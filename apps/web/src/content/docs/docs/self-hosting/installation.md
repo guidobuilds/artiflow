@@ -60,22 +60,22 @@ area. Without it, saving a credential on `/admin/access` or `/admin/sso` is refu
 The template leaves `ARTIFLOW_VERSION` empty on purpose. Set every value below. `ARTIFLOW_VERSION` and
 `ARTIFLOW_SITE_ADDRESS` have no default, and Compose refuses to start while either is unset.
 
-| Variable                        | Value                                                                                           |
-| ------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `ARTIFLOW_VERSION`              | The release tag without the leading `v`, here `0.8.0`. Selects both images on GHCR.             |
-| `ARTIFLOW_SITE_ADDRESS`         | The public hostname Caddy serves, here `artifacts.example.com`. Use `:80` for a smoke test without DNS. |
-| `ARTIFLOW_PUBLIC_ORIGIN`        | `https://` plus that hostname, as a bare origin with no trailing path.                          |
-| `ARTIFLOW_AUTH_SECRET`          | The value from `openssl rand -hex 32`.                                                          |
-| `ARTIFLOW_SECRET_ENCRYPTION_KEY` | The value from `openssl rand -base64 32`. Recommended: without it no provider credential can be stored. |
-| `DATABASE_URL`                  | `postgres://` URL of the external database. Production requires TLS: append `?sslmode=require`, or `?sslmode=verify-full` to verify the certificate and hostname. |
-| `ARTIFLOW_STORAGE_DRIVER`       | `s3` or `local`. Leave it empty to derive the driver from the values you fill in.                |
-| `ARTIFLOW_STORAGE_LOCAL_ROOT`   | Only with `local`: `/var/lib/artiflow/storage`, the path the stack mounts.                       |
-| `ARTIFLOW_S3_ENDPOINT`          | Only with `s3`: the provider's `https` endpoint. Plain `http` is rejected in production.         |
-| `ARTIFLOW_S3_BUCKET`            | Only with `s3`: the existing private bucket, lowercase, 3 to 63 characters.                      |
-| `ARTIFLOW_S3_ACCESS_KEY_ID`     | Only with `s3`: a credential that can read and write that bucket.                                |
-| `ARTIFLOW_S3_SECRET_ACCESS_KEY` | Only with `s3`: the matching secret.                                                             |
-| `ARTIFLOW_S3_REGION`            | Only with `s3`: the provider region, `auto` for Cloudflare R2.                                   |
-| `ARTIFLOW_S3_FORCE_PATH_STYLE`  | Only with `s3`: `1` for R2 and most non-AWS providers, `0` for virtual-host addressing.          |
+| Variable                         | Value                                                                                                                                                             |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ARTIFLOW_VERSION`               | The release tag without the leading `v`, here `0.8.0`. Selects both images on GHCR.                                                                               |
+| `ARTIFLOW_SITE_ADDRESS`          | The public hostname Caddy serves, here `artifacts.example.com`. Use `:80` for a smoke test without DNS.                                                           |
+| `ARTIFLOW_PUBLIC_ORIGIN`         | `https://` plus that hostname, as a bare origin with no trailing path.                                                                                            |
+| `ARTIFLOW_AUTH_SECRET`           | The value from `openssl rand -hex 32`.                                                                                                                            |
+| `ARTIFLOW_SECRET_ENCRYPTION_KEY` | The value from `openssl rand -base64 32`. Recommended: without it no provider credential can be stored.                                                           |
+| `DATABASE_URL`                   | `postgres://` URL of the external database. Production requires TLS: append `?sslmode=require`, or `?sslmode=verify-full` to verify the certificate and hostname. |
+| `ARTIFLOW_STORAGE_DRIVER`        | `s3` or `local`. Leave it empty to derive the driver from the values you fill in.                                                                                 |
+| `ARTIFLOW_STORAGE_LOCAL_ROOT`    | Only with `local`: `/var/lib/artiflow/storage`, the path the stack mounts.                                                                                        |
+| `ARTIFLOW_S3_ENDPOINT`           | Only with `s3`: the provider's `https` endpoint. Plain `http` is rejected in production.                                                                          |
+| `ARTIFLOW_S3_BUCKET`             | Only with `s3`: the existing private bucket, lowercase, 3 to 63 characters.                                                                                       |
+| `ARTIFLOW_S3_ACCESS_KEY_ID`      | Only with `s3`: a credential that can read and write that bucket.                                                                                                 |
+| `ARTIFLOW_S3_SECRET_ACCESS_KEY`  | Only with `s3`: the matching secret.                                                                                                                              |
+| `ARTIFLOW_S3_REGION`             | Only with `s3`: the provider region, `auto` for Cloudflare R2.                                                                                                    |
+| `ARTIFLOW_S3_FORCE_PATH_STYLE`   | Only with `s3`: `1` for R2 and most non-AWS providers, `0` for virtual-host addressing.                                                                           |
 
 With the `local` driver, set `ARTIFLOW_STORAGE_DRIVER=local` and keep the root below, or comment out the
 whole `ARTIFLOW_S3_*` block. With the `s3` driver the file reads like this, with your own host and

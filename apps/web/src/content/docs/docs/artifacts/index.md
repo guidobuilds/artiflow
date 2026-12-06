@@ -16,12 +16,12 @@ version history; they differ in what they render and how you change them.
 
 ## Compare the types
 
-| Type    | Use it for                                                       | Change it in the browser                                  | Comments anchor to                         | Take a copy                                               |
-| ------- | ---------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------- |
+| Type    | Use it for                                                        | Change it in the browser                                  | Comments anchor to                         | Take a copy                                               |
+| ------- | ----------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------- |
 | Pages   | One self-contained web page: a report, a dashboard, a comparison. | No. Ask your agent to publish a new version.              | An element or a point on the page.         | Nothing built in. Print from the browser.                 |
 | Docs    | Text you will rewrite, review and download.                       | Yes, in the editor, with autosave and live collaboration. | A text selection or a block.               | Markdown, Word document (`.docx`) or PDF from **Export**. |
 | Designs | Several artboards you refine screen by screen, then present.      | Yes, in the canvas, element by element.                   | An artboard or an element inside it.       | A PNG of an artboard or a selection from the inspector.   |
-| Decks   | Slides you present one at a time.                                 | No. Only an agent edits a deck.                           | A slide, a node, or a point inside a node. | Nothing built in.                                          |
+| Decks   | Slides you present one at a time.                                 | No. Only an agent edits a deck.                           | A slide, a node, or a point inside a node. | Nothing built in.                                         |
 
 ## How to choose
 

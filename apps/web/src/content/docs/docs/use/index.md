@@ -22,22 +22,22 @@ who can read it, and what changes when you share it. The rest of the section is 
 
 ## I want to
 
-| I want to                                          | Read                                                                        |
-| -------------------------------------------------- | --------------------------------------------------------------------------- |
-| Understand who can see what                        | [How it works](/docs/use/how-it-works/)                                     |
-| Pick the right type of artifact                    | [Choose an artifact type](/docs/artifacts/)                                 |
-| Create an artifact by asking my agent              | [Create an artifact with your agent](/docs/guides/create-with-agent/)       |
-| Write or change a document in the browser          | [Edit a document in the browser](/docs/guides/edit-document/)               |
-| Leave a comment on a page or a document            | [Comment on an artifact](/docs/guides/comment/)                             |
-| Split a document into tabs                         | [Use tabs in a document](/docs/guides/tabs/)                                |
-| Fill a section that is still a placeholder         | [Fill a pending section](/docs/guides/pending-sections/)                    |
-| Accept or reject an edit an agent proposed         | [Review a suggested edit](/docs/guides/suggestions/)                        |
-| Download a document as Markdown, Word or PDF       | [Export a document](/docs/guides/export/)                                   |
-| Share an artifact with a colleague                 | [Share with a person](/docs/guides/invite-people/)                          |
-| Send a link to someone without an account          | [Publish a public link](/docs/guides/public-link/)                          |
-| Undo a bad edit                                    | [Restore an earlier revision](/docs/guides/restore-revision/)               |
-| Remove an artifact for everyone                    | [Delete an artifact](/docs/guides/delete-artifact/)                         |
-| Connect my agent                                   | [Connect an agent](/docs/connect/mcp/)                                      |
+| I want to                                    | Read                                                                  |
+| -------------------------------------------- | --------------------------------------------------------------------- |
+| Understand who can see what                  | [How it works](/docs/use/how-it-works/)                               |
+| Pick the right type of artifact              | [Choose an artifact type](/docs/artifacts/)                           |
+| Create an artifact by asking my agent        | [Create an artifact with your agent](/docs/guides/create-with-agent/) |
+| Write or change a document in the browser    | [Edit a document in the browser](/docs/guides/edit-document/)         |
+| Leave a comment on a page or a document      | [Comment on an artifact](/docs/guides/comment/)                       |
+| Split a document into tabs                   | [Use tabs in a document](/docs/guides/tabs/)                          |
+| Fill a section that is still a placeholder   | [Fill a pending section](/docs/guides/pending-sections/)              |
+| Accept or reject an edit an agent proposed   | [Review a suggested edit](/docs/guides/suggestions/)                  |
+| Download a document as Markdown, Word or PDF | [Export a document](/docs/guides/export/)                             |
+| Share an artifact with a colleague           | [Share with a person](/docs/guides/invite-people/)                    |
+| Send a link to someone without an account    | [Publish a public link](/docs/guides/public-link/)                    |
+| Undo a bad edit                              | [Restore an earlier revision](/docs/guides/restore-revision/)         |
+| Remove an artifact for everyone              | [Delete an artifact](/docs/guides/delete-artifact/)                   |
+| Connect my agent                             | [Connect an agent](/docs/connect/mcp/)                                |
 
 ## What this section does not cover
 

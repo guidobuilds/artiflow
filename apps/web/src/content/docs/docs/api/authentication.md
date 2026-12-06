@@ -81,13 +81,13 @@ The instance issues a self-contained JWT. It is audience-bound to `<origin>/api/
 Request only the scopes the calls need. A token that lacks the scope an operation requires is refused
 with `403 insufficient_scope`, and the `WWW-Authenticate` header names the missing scope.
 
-| Scope | Grants |
-| ----- | ------ |
-| `artifacts:read` | List, detail, document source, bytes, revisions, comments and scene reads on readable artifacts |
+| Scope             | Grants                                                                                                                        |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `artifacts:read`  | List, detail, document source, bytes, revisions, comments and scene reads on readable artifacts                               |
 | `artifacts:write` | Create an artifact; save a document, replace bytes, restore a revision, apply scene operations and delete an artifact you own |
-| `comments:write` | Create, resolve, unresolve and delete comments |
-| `shares:manage` | List, grant and revoke invitations; list, create, rotate and revoke public links |
-| `offline_access` | A refresh token. Authorization-server only, so the API resource document does not list it |
+| `comments:write`  | Create, resolve, unresolve and delete comments                                                                                |
+| `shares:manage`   | List, grant and revoke invitations; list, create, rotate and revoke public links                                              |
+| `offline_access`  | A refresh token. Authorization-server only, so the API resource document does not list it                                     |
 
 The [HTTP API reference](/docs/api/http-api/) has the scope for every operation in one table.
 
@@ -134,14 +134,14 @@ calls your instance directly; no third-party proxy sees the token.
 
 ## Troubleshooting
 
-| Symptom | Likely cause | Fix |
-| ------- | ------------ | --- |
-| `api-token: --origin and --scope are required` | A required flag is missing | Pass both flags; exit code `2` confirms a usage error |
-| `api-token: unknown option` | The flag name is misspelled | Use `--origin` and `--scope`, or run `--help` |
-| `api-token: invalid_target` | The instance does not serve the `/api/v1` resource the command requested | Use an instance that publishes `/.well-known/oauth-protected-resource/api/v1` |
-| `401 invalid_token` from the API | The token is missing, expired or issued for another resource | Get a fresh token with the same command |
-| `403 insufficient_scope` from the API | The token does not carry the operation's scope | Re-run the command with the scope named in `WWW-Authenticate` |
-| The browser shows an authorization error | Consent was denied, or the redirect did not return to the loopback address | Re-run the command and approve the consent screen |
+| Symptom                                        | Likely cause                                                               | Fix                                                                           |
+| ---------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `api-token: --origin and --scope are required` | A required flag is missing                                                 | Pass both flags; exit code `2` confirms a usage error                         |
+| `api-token: unknown option`                    | The flag name is misspelled                                                | Use `--origin` and `--scope`, or run `--help`                                 |
+| `api-token: invalid_target`                    | The instance does not serve the `/api/v1` resource the command requested   | Use an instance that publishes `/.well-known/oauth-protected-resource/api/v1` |
+| `401 invalid_token` from the API               | The token is missing, expired or issued for another resource               | Get a fresh token with the same command                                       |
+| `403 insufficient_scope` from the API          | The token does not carry the operation's scope                             | Re-run the command with the scope named in `WWW-Authenticate`                 |
+| The browser shows an authorization error       | Consent was denied, or the redirect did not return to the loopback address | Re-run the command and approve the consent screen                             |
 
 ## Related
 

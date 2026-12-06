@@ -108,17 +108,17 @@ closed event set and what the lines never contain.
 
 ## Diagnose
 
-| Symptom                                                   | Likely cause and check                                                                                                          |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/health` answers `503`                               | The failing check is named in the body. Check database credentials and TLS, the bucket name or root path, the endpoint, and reachability. |
-| A container exits right after `up -d`                     | The log starts with a configuration error naming the variable; compare `.env.prod` with [Configuration](/docs/self-hosting/configuration/). |
-| `migrate` exits non-zero                                  | The database is unreachable, or `DATABASE_URL` lacks `sslmode=require` or `verify-full`.                                          |
-| The certificate never issues                              | DNS does not point at the host yet, ports 80 and 443 are closed, or `ARTIFLOW_SITE_ADDRESS` is wrong.                            |
-| `403` from `/mcp` while the URL works in a browser        | The proxy sends a `Host` the origin does not cover. Preserve `Host`, or add the authority to `ARTIFLOW_ALLOWED_HOSTS`.           |
-| `401` on every MCP call                                   | The client never completed sign-in, or it discarded its token. Run the client's login again.                                     |
-| An MCP client fails after the origin changed              | `ARTIFLOW_PUBLIC_ORIGIN` moved the issuer and every resource identifier. Re-register the client and authenticate it again.       |
-| `/api/version` shows an older release                     | The old image is still running. Check the `ARTIFLOW_VERSION` Compose reads, then pull and `up -d` again.                        |
-| `[staging-gc]` or `[revision-gc]` reports `failed` above zero | Storage permissions or availability. Objects that could not be deleted are retried on the next run.                        |
+| Symptom                                                       | Likely cause and check                                                                                                                      |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/health` answers `503`                                   | The failing check is named in the body. Check database credentials and TLS, the bucket name or root path, the endpoint, and reachability.   |
+| A container exits right after `up -d`                         | The log starts with a configuration error naming the variable; compare `.env.prod` with [Configuration](/docs/self-hosting/configuration/). |
+| `migrate` exits non-zero                                      | The database is unreachable, or `DATABASE_URL` lacks `sslmode=require` or `verify-full`.                                                    |
+| The certificate never issues                                  | DNS does not point at the host yet, ports 80 and 443 are closed, or `ARTIFLOW_SITE_ADDRESS` is wrong.                                       |
+| `403` from `/mcp` while the URL works in a browser            | The proxy sends a `Host` the origin does not cover. Preserve `Host`, or add the authority to `ARTIFLOW_ALLOWED_HOSTS`.                      |
+| `401` on every MCP call                                       | The client never completed sign-in, or it discarded its token. Run the client's login again.                                                |
+| An MCP client fails after the origin changed                  | `ARTIFLOW_PUBLIC_ORIGIN` moved the issuer and every resource identifier. Re-register the client and authenticate it again.                  |
+| `/api/version` shows an older release                         | The old image is still running. Check the `ARTIFLOW_VERSION` Compose reads, then pull and `up -d` again.                                    |
+| `[staging-gc]` or `[revision-gc]` reports `failed` above zero | Storage permissions or availability. Objects that could not be deleted are retried on the next run.                                         |
 
 ## Known limits
 

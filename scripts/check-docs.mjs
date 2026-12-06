@@ -278,11 +278,24 @@ function pageExists(root, url) {
 function siteLinks(text) {
   const links = [];
   const body = maskFences(text).replace(/`[^`\n]*`/g, "");
-  for (const match of body.matchAll(/!?\[[^\]]*\]\((\/docs\/[^)\s]*)\)/g)) links.push({ index: match.index, target: match[1] });
+  for (const match of body.matchAll(/!?\[[^\]]*\]\((\/docs\/[^)\s]*)\)/g))
+    links.push({ index: match.index, target: match[1] });
   for (const match of frontmatterOf(text).matchAll(/^\s*link:\s*(\S+)\s*$/gm)) {
     links.push({ index: match.index + 4, target: match[1] });
   }
   return links;
+}
+
+function nextLinkOf(frontmatter) {
+  const lines = frontmatter.split("\n");
+  const start = lines.findIndex((line) => /^next:\s*$/.test(line));
+  if (start === -1) return undefined;
+  for (const line of lines.slice(start + 1)) {
+    if (!/^[ \t]/.test(line)) return undefined;
+    const link = line.trim().match(/^link:\s*(\S+)$/);
+    if (link) return link[1];
+  }
+  return undefined;
 }
 
 async function sitePageViolations(root) {
@@ -310,16 +323,33 @@ async function sitePageViolations(root) {
     if (!unmigrated) {
       const quadrant = frontmatter.match(/^quadrant:\s*(\S+)\s*$/m)?.[1];
       const reader = frontmatter.match(/^reader:\s*(\S+)\s*$/m)?.[1];
-      const next = frontmatter.match(/^next:\s*\n(?:[ \t]+\S.*\n?)*?[ \t]+link:\s*(\S+)/m)?.[1];
+      const next = nextLinkOf(frontmatter);
       if (!quadrant || !Object.hasOwn(QUADRANTS, quadrant)) {
-        violations.push({ file, line: 1, message: `declares no quadrant; set quadrant to one of ${Object.keys(QUADRANTS).join(", ")} (${PAGE_META_FILE}).` });
+        violations.push({
+          file,
+          line: 1,
+          message: `declares no quadrant; set quadrant to one of ${Object.keys(QUADRANTS).join(", ")} (${PAGE_META_FILE}).`,
+        });
       }
       if (!reader || !Object.hasOwn(READERS, reader)) {
-        violations.push({ file, line: 1, message: `declares no reader; set reader to one of ${Object.keys(READERS).join(", ")} (${PAGE_META_FILE}).` });
+        violations.push({
+          file,
+          line: 1,
+          message: `declares no reader; set reader to one of ${Object.keys(READERS).join(", ")} (${PAGE_META_FILE}).`,
+        });
       }
-      if (!next) violations.push({ file, line: 1, message: "declares no next step; add next.link and next.label to the frontmatter." });
+      if (!next)
+        violations.push({
+          file,
+          line: 1,
+          message: "declares no next step; add next.link and next.label to the frontmatter.",
+        });
       for (const match of text.matchAll(/—/g)) {
-        violations.push({ file, line: lineOf(text, match.index), message: "uses an em dash; rewrite the sentence with a colon, a comma, parentheses or a full stop." });
+        violations.push({
+          file,
+          line: lineOf(text, match.index),
+          message: "uses an em dash; rewrite the sentence with a colon, a comma, parentheses or a full stop.",
+        });
       }
     }
     for (const { index, target } of siteLinks(text)) {

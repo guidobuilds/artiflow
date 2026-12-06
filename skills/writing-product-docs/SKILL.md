@@ -20,13 +20,13 @@ write plainly, then run the checks.
 "Users" is not an audience. Every page declares one reader in its frontmatter, from the list in
 `apps/web/src/page-meta.mjs`, and answers the single question that reader arrives with.
 
-| `reader`      | Who it is                                             | Arrives asking                                                | Starts at                                     |
-| ------------- | ----------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------- |
-| `newcomer`    | Has an instance and an agent, first time with Artiflow | How do I get from nothing to a shared artifact?               | `/docs/start/quickstart/`                     |
-| `user`        | Publishes, reads and shares artifacts; not technical  | Who can see this, which kind do I need, how do I do X?        | `/docs/use/`                                  |
-| `contributor` | Reads and changes the code                            | Which module owns this, and how does a write reach the viewer? | `/docs/internals/`                            |
-| `integrator`  | Calls Artiflow over HTTP or MCP from a script or a client | Which route or tool, which scope, which payload?          | `/docs/api/`                                  |
-| `operator`    | Runs the instance                                     | How do I install, upgrade, back up, recover or administer it? | `/docs/self-hosting/installation/`            |
+| `reader`      | Who it is                                                 | Arrives asking                                                 | Starts at                          |
+| ------------- | --------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------- |
+| `newcomer`    | Has an instance and an agent, first time with Artiflow    | How do I get from nothing to a shared artifact?                | `/docs/start/quickstart/`          |
+| `user`        | Publishes, reads and shares artifacts; not technical      | Who can see this, which kind do I need, how do I do X?         | `/docs/use/`                       |
+| `contributor` | Reads and changes the code                                | Which module owns this, and how does a write reach the viewer? | `/docs/internals/`                 |
+| `integrator`  | Calls Artiflow over HTTP or MCP from a script or a client | Which route or tool, which scope, which payload?               | `/docs/api/`                       |
+| `operator`    | Runs the instance                                         | How do I install, upgrade, back up, recover or administer it?  | `/docs/self-hosting/installation/` |
 
 If a sentence serves none of these readers, it belongs on a different page or nowhere.
 
@@ -50,15 +50,15 @@ derived from code and checked in CI, while tutorials, guides and explanations ne
 The sidebar in `apps/web/astro.config.mjs` follows the reader, not the format. Add no top-level group
 that is not listed here.
 
-| Sidebar                                 | Directory       | Reader        | Holds                                                         |
-| --------------------------------------- | --------------- | ------------- | ------------------------------------------------------------- |
-| Quickstart                              | `start/`        | `newcomer`    | The one tutorial: connect, publish, open, share               |
-| Use Artiflow › Overview, How it works   | `use/`          | `user`        | The section entry and the mental model: library, owner, guest, link, revisions |
-| Use Artiflow › Artifact types           | `artifacts/`    | `user`        | What each kind is for and what its viewer can do              |
-| Use Artiflow › Guides                   | `guides/`, `connect/` | `user`  | One task per page: create with an agent, edit, comment, share, revoke, restore |
-| Developers › How it works               | `internals/`    | `contributor` | Modules, boundaries, and the technical flow of each kind      |
-| Developers › Public API                 | `api/`          | `integrator`  | Authentication, the HTTP API, MCP tools, transfers, limits    |
-| Self-hosting                            | `self-hosting/` | `operator`    | Install, operate, upgrade, back up, recover, administer, configuration and console reference |
+| Sidebar                               | Directory             | Reader        | Holds                                                                                        |
+| ------------------------------------- | --------------------- | ------------- | -------------------------------------------------------------------------------------------- |
+| Quickstart                            | `start/`              | `newcomer`    | The one tutorial: connect, publish, open, share                                              |
+| Use Artiflow › Overview, How it works | `use/`                | `user`        | The section entry and the mental model: library, owner, guest, link, revisions               |
+| Use Artiflow › Artifact types         | `artifacts/`          | `user`        | What each kind is for and what its viewer can do                                             |
+| Use Artiflow › Guides                 | `guides/`, `connect/` | `user`        | One task per page: create with an agent, edit, comment, share, revoke, restore               |
+| Developers › How it works             | `internals/`          | `contributor` | Modules, boundaries, and the technical flow of each kind                                     |
+| Developers › Public API               | `api/`                | `integrator`  | Authentication, the HTTP API, MCP tools, transfers, limits                                   |
+| Self-hosting                          | `self-hosting/`       | `operator`    | Install, operate, upgrade, back up, recover, administer, configuration and console reference |
 
 A new file inside an existing directory appears in the sidebar automatically. Give it a
 `sidebar.order` that matches the reading order, and renumber neighbors only when the page genuinely

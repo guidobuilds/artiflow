@@ -68,12 +68,12 @@ the public page.
 
 ## Troubleshooting
 
-| Symptom                                        | Likely cause                                                         | Fix                                                                 |
-| ---------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| The old URL shows **This page isn't here.**     | The link was revoked or rotated, or the artifact was deleted         | Create or rotate a link, and send the new URL                       |
-| The URL was lost                               | A link is shown only once when it is created                         | Choose **Rotate link** to get a new one                             |
-| The link shows an older version                 | The link is pinned to one version                                    | Create a link that follows the latest publication                   |
-| Comments are missing from the link             | **Show comments** is off, the link is pinned, or the artifact is a Design or a Deck | Turn the option on, unpin the link, or accept that scene links have no comments |
+| Symptom                                     | Likely cause                                                                        | Fix                                                                             |
+| ------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| The old URL shows **This page isn't here.** | The link was revoked or rotated, or the artifact was deleted                        | Create or rotate a link, and send the new URL                                   |
+| The URL was lost                            | A link is shown only once when it is created                                        | Choose **Rotate link** to get a new one                                         |
+| The link shows an older version             | The link is pinned to one version                                                   | Create a link that follows the latest publication                               |
+| Comments are missing from the link          | **Show comments** is off, the link is pinned, or the artifact is a Design or a Deck | Turn the option on, unpin the link, or accept that scene links have no comments |
 
 ## Related
 

@@ -48,12 +48,12 @@ block out entirely, so a downloaded file never contains a half-written section.
 
 ## Troubleshooting
 
-| Symptom                                             | Likely cause                                                       | Fix                                                                                  |
-| --------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| The section still shows **Pending** after the agent edits it | The agent changed the text without replacing the pending block | Ask it to fill the pending section by replacing that block                            |
-| The agent refuses with `stale_block`                | The block changed after the agent read it                          | Ask the agent to read the document again, then retry the fill                        |
-| An export still skips the section                   | The block is still pending                                         | Fill it first; an export drops every pending block                                    |
-| No placeholder is visible, but the document looks short | The agent never created that section                          | Ask the agent to add it, then fill it                                                |
+| Symptom                                                      | Likely cause                                                   | Fix                                                           |
+| ------------------------------------------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------- |
+| The section still shows **Pending** after the agent edits it | The agent changed the text without replacing the pending block | Ask it to fill the pending section by replacing that block    |
+| The agent refuses with `stale_block`                         | The block changed after the agent read it                      | Ask the agent to read the document again, then retry the fill |
+| An export still skips the section                            | The block is still pending                                     | Fill it first; an export drops every pending block            |
+| No placeholder is visible, but the document looks short      | The agent never created that section                           | Ask the agent to add it, then fill it                         |
 
 ## Related
 

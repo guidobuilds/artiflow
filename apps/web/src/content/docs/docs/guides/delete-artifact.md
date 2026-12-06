@@ -47,12 +47,12 @@ A copy that someone opened or downloaded before the delete is not recalled.
 
 ## Troubleshooting
 
-| Symptom                                                             | Likely cause                                              | Fix                                                              |
-| ------------------------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------- |
-| **Delete…** is missing from the row menu                            | You are not the owner                                     | Ask the owner to delete it                                       |
-| **This artifact was already deleted, or it is not yours. The list is reloaded instead of guessed.** | The artifact was deleted elsewhere, or the account changed | Reload the library; nothing else is needed                       |
-| The artifact still opens in another tab                              | That tab loaded it before the delete                      | Close the tab; the next load shows the not-found page            |
-| You deleted the wrong artifact                                      | Delete cannot be undone                                   | Create a new artifact with the agent; the old content is gone    |
+| Symptom                                                                                             | Likely cause                                               | Fix                                                           |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------- |
+| **Delete…** is missing from the row menu                                                            | You are not the owner                                      | Ask the owner to delete it                                    |
+| **This artifact was already deleted, or it is not yours. The list is reloaded instead of guessed.** | The artifact was deleted elsewhere, or the account changed | Reload the library; nothing else is needed                    |
+| The artifact still opens in another tab                                                             | That tab loaded it before the delete                       | Close the tab; the next load shows the not-found page         |
+| You deleted the wrong artifact                                                                      | Delete cannot be undone                                    | Create a new artifact with the agent; the old content is gone |
 
 ## Related
 

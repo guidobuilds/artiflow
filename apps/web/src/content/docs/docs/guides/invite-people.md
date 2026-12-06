@@ -51,13 +51,13 @@ that person, checks the list, and removes access again.
 
 ## Troubleshooting
 
-| Message on the form                                        | Meaning                                                       | Fix                                                            |
-| ---------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
-| **No user with that email address has an account here.**    | The address is not registered on this instance                | Check the spelling; ask your operator to invite the person      |
-| **You cannot share an artifact with your own account.**     | You are already the owner                                     | Nothing to share; the artifact is already yours                 |
-| **That account can already read this artifact.**            | An invitation already exists for that account                 | Check the list above the form                                   |
-| **Enter one valid email address, then try again.**          | The field does not hold one email address                     | Type one address, without spaces or a second address            |
-| **This artifact is not yours, or it no longer exists.**     | You are not the owner, or the artifact was deleted            | Share from the owner's account                                  |
+| Message on the form                                      | Meaning                                            | Fix                                                        |
+| -------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------- |
+| **No user with that email address has an account here.** | The address is not registered on this instance     | Check the spelling; ask your operator to invite the person |
+| **You cannot share an artifact with your own account.**  | You are already the owner                          | Nothing to share; the artifact is already yours            |
+| **That account can already read this artifact.**         | An invitation already exists for that account      | Check the list above the form                              |
+| **Enter one valid email address, then try again.**       | The field does not hold one email address          | Type one address, without spaces or a second address       |
+| **This artifact is not yours, or it no longer exists.**  | You are not the owner, or the artifact was deleted | Share from the owner's account                             |
 
 A deactivated account cannot be invited: the form answers as if no account existed. An invitation made
 before the account was deactivated keeps its row, so a reactivated account returns to the artifact it

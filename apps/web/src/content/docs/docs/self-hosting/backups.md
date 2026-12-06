@@ -16,9 +16,9 @@ the two copies have to agree, and how to restore them.
 
 ## What to back up
 
-| Data           | Where                                 | Copy with                                                         |
-| -------------- | ------------------------------------- | ----------------------------------------------------------------- |
-| Metadata       | The external PostgreSQL database      | Provider snapshots, or `pg_dump` of the instance database         |
+| Data           | Where                                    | Copy with                                                        |
+| -------------- | ---------------------------------------- | ---------------------------------------------------------------- |
+| Metadata       | The external PostgreSQL database         | Provider snapshots, or `pg_dump` of the instance database        |
 | Artifact bytes | The private bucket or the storage volume | Bucket versioning or replication, `rclone`, or a volume snapshot |
 
 Every revision is one object under `artifacts/<revision id>`, and identical bytes published twice are two

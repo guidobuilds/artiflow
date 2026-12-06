@@ -30,13 +30,13 @@ waiting, the suggestions panel. A reader who was invited to the artifact opens t
 
 When you can edit, the state next to the title tells you where the document is:
 
-| State        | Meaning                                                                    |
-| ------------ | -------------------------------------------------------------------------- |
-| **Saved**    | The document and the current revision are the same                          |
-| **Saving**   | A save is in flight                                                         |
-| **Unsaved**  | Changes exist in this tab and the server has not accepted them yet          |
-| **Conflict** | The document moved on while you were editing, so the editor stops writing   |
-| **Live**     | The editor is in a live session, and edits merge with the other sessions    |
+| State        | Meaning                                                                   |
+| ------------ | ------------------------------------------------------------------------- |
+| **Saved**    | The document and the current revision are the same                        |
+| **Saving**   | A save is in flight                                                       |
+| **Unsaved**  | Changes exist in this tab and the server has not accepted them yet        |
+| **Conflict** | The document moved on while you were editing, so the editor stops writing |
+| **Live**     | The editor is in a live session, and edits merge with the other sessions  |
 
 Autosave appends a revision as you type. Open the same Doc in a second tab or browser and both
 sessions share one document: you see the other session's cursor and selection in its own colour, with

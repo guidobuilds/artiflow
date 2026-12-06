@@ -84,12 +84,12 @@ instance applies the same migrations with `bun run db:migrate`.
 
 ## If an upgrade fails
 
-| Symptom                                              | Check                                                                                                                 |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `migrate` exits non-zero and the API never starts    | `docker compose --env-file .env.prod -f docker-compose.prod.yml logs migrate`. A production database needs `sslmode=require` or `verify-full` in `DATABASE_URL`. |
-| `api` exits and the log starts with a configuration error | The message names the invalid variable; compare `.env.prod` with [Configuration](/docs/self-hosting/configuration/). |
-| The stack still serves the old version               | `ARTIFLOW_VERSION` was not changed in the file Compose reads, or `pull` fetched nothing. `/api/version` reports what is running. |
-| The images cannot be pulled                          | The tag is misspelled, or it has no published images. Use the tag as released, with the leading `v`.                  |
+| Symptom                                                   | Check                                                                                                                                                            |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `migrate` exits non-zero and the API never starts         | `docker compose --env-file .env.prod -f docker-compose.prod.yml logs migrate`. A production database needs `sslmode=require` or `verify-full` in `DATABASE_URL`. |
+| `api` exits and the log starts with a configuration error | The message names the invalid variable; compare `.env.prod` with [Configuration](/docs/self-hosting/configuration/).                                             |
+| The stack still serves the old version                    | `ARTIFLOW_VERSION` was not changed in the file Compose reads, or `pull` fetched nothing. `/api/version` reports what is running.                                 |
+| The images cannot be pulled                               | The tag is misspelled, or it has no published images. Use the tag as released, with the leading `v`.                                                             |
 
 ## Next
 

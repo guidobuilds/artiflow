@@ -26,11 +26,11 @@ draft stands, so you do not have to publish first.
 3. Choose **Export** in the top bar.
 4. Choose one format:
 
-   | Menu item                  | What you get                                       |
-   | -------------------------- | -------------------------------------------------- |
-   | **Markdown**               | `.md`, the stored source text                      |
-   | **Word document (.docx)**  | `.docx`, a Word document                           |
-   | **PDF**                    | `.pdf`                                             |
+   | Menu item                 | What you get                  |
+   | ------------------------- | ----------------------------- |
+   | **Markdown**              | `.md`, the stored source text |
+   | **Word document (.docx)** | `.docx`, a Word document      |
+   | **PDF**                   | `.pdf`                        |
 
 5. The browser downloads the file. Its name comes from the artifact title, lowercased and reduced to
    letters, digits and single hyphens.
@@ -44,12 +44,12 @@ draft stands, so you do not have to publish first.
 
 ## Troubleshooting
 
-| Symptom                                          | Likely cause                                                     | Fix                                                                 |
-| ------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------- |
-| A section is missing from the file               | The section is still a pending placeholder                       | Fill it, then export again                                          |
-| **Export** is not in the top bar                 | You are not in the editor, or the artifact is not a Doc           | Open the Doc from the library; Pages, Designs and Decks have no export |
-| The file has the wrong tab's text                | **Export** works on the tab you are on                            | Switch to the right tab and export again                            |
-| The download starts but the file is empty         | The Doc has no content in the current tab                        | Write or fill the tab, then export again                            |
+| Symptom                                   | Likely cause                                            | Fix                                                                    |
+| ----------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------- |
+| A section is missing from the file        | The section is still a pending placeholder              | Fill it, then export again                                             |
+| **Export** is not in the top bar          | You are not in the editor, or the artifact is not a Doc | Open the Doc from the library; Pages, Designs and Decks have no export |
+| The file has the wrong tab's text         | **Export** works on the tab you are on                  | Switch to the right tab and export again                               |
+| The download starts but the file is empty | The Doc has no content in the current tab               | Write or fill the tab, then export again                               |
 
 ## Related
 

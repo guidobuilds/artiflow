@@ -53,13 +53,13 @@ delete action is disabled, with that reason, when either rule applies.
 
 ## Troubleshooting
 
-| Symptom                                          | Likely cause                                                | Fix                                                                    |
-| ------------------------------------------------ | ----------------------------------------------------------- | ---------------------------------------------------------------------- |
-| **Delete** is disabled with "The main tab cannot be deleted." | You are on the first tab                        | Rename or use another tab; the main tab always stays                    |
-| **Delete** is disabled with "A document keeps at least one tab." | This is the only tab                         | Add a tab first, or delete the whole artifact                           |
-| An old link opens **Main**                       | The tab in the link no longer exists                        | The editor falls back to the main tab; choose the tab from the switcher |
-| A tab shows older text than another              | Each tab publishes on its own                               | Ask the agent to publish the tab you are looking at                     |
-| **Export** downloads one tab                     | **Export** always works on the tab you are on               | Switch to the tab you need, then export                                 |
+| Symptom                                                          | Likely cause                                  | Fix                                                                     |
+| ---------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------- |
+| **Delete** is disabled with "The main tab cannot be deleted."    | You are on the first tab                      | Rename or use another tab; the main tab always stays                    |
+| **Delete** is disabled with "A document keeps at least one tab." | This is the only tab                          | Add a tab first, or delete the whole artifact                           |
+| An old link opens **Main**                                       | The tab in the link no longer exists          | The editor falls back to the main tab; choose the tab from the switcher |
+| A tab shows older text than another                              | Each tab publishes on its own                 | Ask the agent to publish the tab you are looking at                     |
+| **Export** downloads one tab                                     | **Export** always works on the tab you are on | Switch to the tab you need, then export                                 |
 
 ## Related
 

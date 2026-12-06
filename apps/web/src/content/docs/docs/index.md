@@ -27,13 +27,13 @@ each artifact. Nothing is published to a third-party service.
 
 These docs are split by who is reading. Pick the row that describes you.
 
-| You want to                                         | Start with                                                   | Then                                                                                 |
-| --------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| Publish your first artifact                         | [Quickstart](/docs/start/quickstart/)                        | [Connect an agent](/docs/connect/mcp/)                                               |
-| Read, edit, comment on and share artifacts          | [Use Artiflow](/docs/use/)                                   | [How it works](/docs/use/how-it-works/), [Choose an artifact type](/docs/artifacts/) |
-| Call the HTTP API from a script or CI job           | [Get an API token](/docs/api/authentication/)                | [HTTP API reference](/docs/api/http-api/), [MCP tool reference](/docs/api/mcp-tools/) |
-| Change Artiflow's code                              | [Development setup](/docs/internals/development/)            | The rest of **Developers, How it works** in the sidebar                              |
-| Run an instance for your team                       | [Prerequisites](/docs/self-hosting/prerequisites/)           | [Install Artiflow](/docs/self-hosting/installation/), [Configuration](/docs/self-hosting/configuration/) |
+| You want to                                | Start with                                         | Then                                                                                                     |
+| ------------------------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Publish your first artifact                | [Quickstart](/docs/start/quickstart/)              | [Connect an agent](/docs/connect/mcp/)                                                                   |
+| Read, edit, comment on and share artifacts | [Use Artiflow](/docs/use/)                         | [How it works](/docs/use/how-it-works/), [Choose an artifact type](/docs/artifacts/)                     |
+| Call the HTTP API from a script or CI job  | [Get an API token](/docs/api/authentication/)      | [HTTP API reference](/docs/api/http-api/), [MCP tool reference](/docs/api/mcp-tools/)                    |
+| Change Artiflow's code                     | [Development setup](/docs/internals/development/)  | The rest of **Developers, How it works** in the sidebar                                                  |
+| Run an instance for your team              | [Prerequisites](/docs/self-hosting/prerequisites/) | [Install Artiflow](/docs/self-hosting/installation/), [Configuration](/docs/self-hosting/configuration/) |
 
 Every page names its type (tutorial, how-to guide, reference or explanation) and its reader under the
 title, and ends with the page to read next.

@@ -100,7 +100,10 @@ test("check-docs requires every site page to declare its quadrant, reader and ne
       "apps/web/src/content/docs/docs/ready.md": page(
         "quadrant: tutorial\nreader: operator\nnext:\n  link: /docs/ready/\n  label: Ready\n",
       ),
-      "apps/web/src/content/docs/docs/bare.md": page("quadrant: guide\n", "See [nowhere](/docs/nowhere/).\n\nOne idea — then another.\n"),
+      "apps/web/src/content/docs/docs/bare.md": page(
+        "quadrant: guide\n",
+        "See [nowhere](/docs/nowhere/).\n\nOne idea — then another.\n",
+      ),
     });
     const result = runChecker(fixture, ["--root", fixture]);
     const output = `${result.stdout}${result.stderr}`;

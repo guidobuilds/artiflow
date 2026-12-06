@@ -49,11 +49,11 @@ your agent ── publishes ──> artifact <── reads ── owner (dashboa
                                 +── public link ──> anyone with the URL (read-only)
 ```
 
-| Who                  | How they get in                                            | What they can do                                                                                                       |
-| -------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Owner                | Signs in with the account that published the artifact      | Read it, edit it where its type has an editor, comment, restore a version, share it, delete it                          |
-| Invited account      | The owner invites an email address that already has an account | Read it. An invitation is read-only today                                                                            |
-| Anyone with the link | The owner turns on a public link                           | Read the version the link shows. No account, no editing, no commenting. Comments are visible only when the owner turned on **Show comments** |
+| Who                  | How they get in                                                | What they can do                                                                                                                             |
+| -------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner                | Signs in with the account that published the artifact          | Read it, edit it where its type has an editor, comment, restore a version, share it, delete it                                               |
+| Invited account      | The owner invites an email address that already has an account | Read it. An invitation is read-only today                                                                                                    |
+| Anyone with the link | The owner turns on a public link                               | Read the version the link shows. No account, no editing, no commenting. Comments are visible only when the owner turned on **Show comments** |
 
 ## What it guarantees
 

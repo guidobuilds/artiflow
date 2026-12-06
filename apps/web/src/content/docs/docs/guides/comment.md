@@ -34,6 +34,7 @@ closes it.
 
    A numbered pin appears where you clicked, and **New comment** opens with the quoted selection. In a
    Doc the thread opens in the margin beside the passage.
+
 3. Write the comment and choose **Comment**. The pin keeps its number and the thread opens with your
    name and the quote.
 4. Open a pin and type in **Reply…**, then choose **Reply**. Replies stay one level below the thread,
@@ -52,13 +53,13 @@ closes it.
 
 ## Troubleshooting
 
-| Symptom                                         | Likely cause                                                        | Fix                                                                        |
-| ----------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| No **Comment** control appears                  | The account cannot comment on this artifact                         | Ask the owner, or comment from the owner's account                         |
-| A thread shows **Text changed**                 | The document changed since the comment was written                   | Read the thread; the quote is kept from the version it was written on       |
-| A thread on a Page shows **Element changed**    | The element's text or appearance changed                            | The pin stays on the element; resolve the thread if it no longer applies    |
-| **This artifact was republished while your draft was open.** | A new revision landed while you were writing       | Finish or cancel the comment; the page reloads as soon as you do            |
-| The comment is refused with a length error      | The body is over 4000 characters, or the quote over 2000            | Shorten the text and send it again                                          |
+| Symptom                                                      | Likely cause                                             | Fix                                                                      |
+| ------------------------------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------ |
+| No **Comment** control appears                               | The account cannot comment on this artifact              | Ask the owner, or comment from the owner's account                       |
+| A thread shows **Text changed**                              | The document changed since the comment was written       | Read the thread; the quote is kept from the version it was written on    |
+| A thread on a Page shows **Element changed**                 | The element's text or appearance changed                 | The pin stays on the element; resolve the thread if it no longer applies |
+| **This artifact was republished while your draft was open.** | A new revision landed while you were writing             | Finish or cancel the comment; the page reloads as soon as you do         |
+| The comment is refused with a length error                   | The body is over 4000 characters, or the quote over 2000 | Shorten the text and send it again                                       |
 
 ## Related
 

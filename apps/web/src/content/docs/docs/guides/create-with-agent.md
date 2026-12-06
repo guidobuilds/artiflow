@@ -31,12 +31,12 @@ artifact type, how the first sign-in works and where the result appears.
 3. Ask for the artifact in plain words and name the type. Each type is chosen at creation and cannot be
    changed later.
 
-   | Ask for                                                       | You get |
-   | ------------------------------------------------------------- | ------- |
-   | "Publish a page called Q3 report with a chart of the revenue" | Page    |
-   | "Publish a Markdown doc called Release notes from this outline" | Doc |
-   | "Publish a design called Checkout flow with three artboards"  | Design  |
-   | "Publish a deck called Kickoff with five slides"              | Deck    |
+   | Ask for                                                         | You get |
+   | --------------------------------------------------------------- | ------- |
+   | "Publish a page called Q3 report with a chart of the revenue"   | Page    |
+   | "Publish a Markdown doc called Release notes from this outline" | Doc     |
+   | "Publish a design called Checkout flow with three artboards"    | Design  |
+   | "Publish a deck called Kickoff with five slides"                | Deck    |
 
 4. Wait for the agent to finish. It answers with a link, and the artifact appears in the library within
    15 seconds.
@@ -52,14 +52,14 @@ artifact type, how the first sign-in works and where the result appears.
 
 ## Troubleshooting
 
-| Symptom                                        | Likely cause                                                        | Fix                                                                                     |
-| ---------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Nothing appears after several minutes          | The agent is not connected, or the sign-in was not approved          | Connect the agent, approve the consent screen, then ask again                            |
-| The agent reports `401`                        | The agent lost its token, or the sign-in never finished              | Re-run the client's sign-in and approve the request                                      |
-| The agent reports `403` while the instance opens in a browser | The instance does not allow the client's host     | Ask the person who runs the instance to allow the host                                   |
-| The agent reports `too_large`                  | One write carries more than 1 MiB of text                            | Ask the agent to publish the content with its upload tools instead of one call           |
-| The artifact is the wrong type                 | The type is fixed when the artifact is created                       | Ask for a new artifact of the type you need, then delete the old one                     |
-| The title reads **Untitled page** or similar   | The request did not name a title                                     | Ask the agent to update the title, or use **Rename** in the viewer for a Page             |
+| Symptom                                                       | Likely cause                                                | Fix                                                                            |
+| ------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Nothing appears after several minutes                         | The agent is not connected, or the sign-in was not approved | Connect the agent, approve the consent screen, then ask again                  |
+| The agent reports `401`                                       | The agent lost its token, or the sign-in never finished     | Re-run the client's sign-in and approve the request                            |
+| The agent reports `403` while the instance opens in a browser | The instance does not allow the client's host               | Ask the person who runs the instance to allow the host                         |
+| The agent reports `too_large`                                 | One write carries more than 1 MiB of text                   | Ask the agent to publish the content with its upload tools instead of one call |
+| The artifact is the wrong type                                | The type is fixed when the artifact is created              | Ask for a new artifact of the type you need, then delete the old one           |
+| The title reads **Untitled page** or similar                  | The request did not name a title                            | Ask the agent to update the title, or use **Rename** in the viewer for a Page  |
 
 ## Related
 
