@@ -5,12 +5,20 @@ import { useNavigate } from "@tanstack/react-router";
 import { Logo } from "@/components/ui/logo.tsx";
 import { Menu, MenuHead, MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip.tsx";
+import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogFoot, DialogHead, DialogSection, DialogTitle } from "@/components/ui/dialog.tsx";
 import { Field, Input } from "@/components/ui/input.tsx";
-import { Icon } from "@/components/ui/icon.tsx";
+import { Icon, IconAction } from "@/components/ui/icon.tsx";
+import { CommentTopbarControl } from "@/components/comments/comment-topbar-control.tsx";
 import { renameArtifact, renameNotice, renameState } from "@/artifact-api.ts";
+import {
+  browserCommentStorage,
+  openThreadCount,
+  readCommentsVisible,
+  writeCommentsVisible,
+} from "@/comment-visibility.ts";
+import { revealCommentsForHash } from "@/comment-thread-navigation.ts";
 import { listComments } from "@/comments-api.ts";
 import DeleteModal from "@/DeleteModal.tsx";
 import ShareModal from "@/ShareModal.tsx";
@@ -56,8 +64,17 @@ export default function HtmlViewPage({
   const [panel, setPanel] = useState<Panel>("none");
   const [titleOverride, setTitleOverride] = useState<string | null>(null);
   const [frameNode, setFrameNode] = useState<HTMLIFrameElement | null>(null);
-  const [toggleHost, setToggleHost] = useState<HTMLDivElement | null>(null);
+  const commentStorage = useRef(browserCommentStorage());
+  const [commentsVisible, setCommentsVisible] = useState(() =>
+    revealCommentsForHash(readCommentsVisible(commentStorage.current, false), window.location.hash),
+  );
+  const [showResolved, setShowResolved] = useState(false);
   const wasHidden = useRef(false);
+
+  const revealComments = useCallback((next: boolean) => {
+    setCommentsVisible(next);
+    writeCommentsVisible(commentStorage.current, next);
+  }, []);
 
   useEffect(() => {
     const sync = () => setVisible(!document.hidden);
@@ -195,70 +212,73 @@ export default function HtmlViewPage({
         className={focus ? "canvas-editor html-view html-view-focus" : "canvas-editor html-view"}
         aria-label={title}
       >
-        <header className="canvas-topbar">
-          <Tooltip disableHoverableContent>
-            <TooltipTrigger asChild>
-              <a className="canvas-topbar-home" href="/library" aria-label="Back to library">
-                <Logo withWordmark={false} aria-hidden="true" />
-              </a>
-            </TooltipTrigger>
-            <TooltipContent>Back to library</TooltipContent>
-          </Tooltip>
-          <h1 className="canvas-topbar-title">
-            <Menu
-              label="Document"
-              width={260}
-              trigger={
-                <button type="button" className="canvas-topbar-doc">
-                  <span id="editor-title">{title}</span>
-                  <Icon name="chev" className="size-3.5" />
-                </button>
-              }
-            >
-              <MenuHead>{`Version ${value.revisionNumber}`}</MenuHead>
-              {canShare ? (
-                <MenuItem icon="link" onClick={() => setPanel("share")}>
-                  Share…
-                </MenuItem>
-              ) : null}
-              {canRename ? (
-                <MenuItem icon="pencil" onClick={() => setPanel("rename")}>
-                  Rename
-                </MenuItem>
-              ) : null}
-              {canDelete ? (
-                <>
-                  <MenuSeparator />
-                  <MenuItem icon="trash" danger onClick={() => setPanel("delete")}>
-                    Delete…
+        <header className="editor-topbar">
+          <a className="editor-topbar-back" href="/library" aria-label="Back to library">
+            <Icon name="left" />
+          </a>
+          <div className="editor-topbar-brand">
+            <Logo withWordmark={false} aria-hidden="true" />
+            <span>artiflow</span>
+          </div>
+          <div className="editor-topbar-title">
+            <h1>
+              <Menu
+                label="Document"
+                width={260}
+                trigger={
+                  <button type="button" className="html-view-doc">
+                    <span id="editor-title">{title}</span>
+                    <Icon name="chev" className="size-3.5" />
+                  </button>
+                }
+              >
+                <MenuHead>{`Version ${value.revisionNumber}`}</MenuHead>
+                {canShare ? (
+                  <MenuItem icon="link" onClick={() => setPanel("share")}>
+                    Share…
                   </MenuItem>
-                </>
-              ) : null}
-            </Menu>
-          </h1>
-          <span className="text-[12px] text-fg-subtle">{`v${value.revisionNumber}`}</span>
-          <button
-            type="button"
-            className="canvas-present-button"
-            title="Focus mode (F)"
-            aria-pressed={focus}
-            onClick={() => setFocus(!focus)}
-          >
-            Focus
-          </button>
-          {canComment ? (
-            <button
-              type="button"
-              className="canvas-present-button"
-              data-control="comment"
-              data-comment-mode="true"
-              title="Comment on an element (C)"
-              aria-pressed={commenting}
-              onClick={() => setCommenting((on) => !on)}
-            >
-              Comment
-            </button>
-          ) : null}
+                ) : null}
+                {canRename ? (
+                  <MenuItem icon="pencil" onClick={() => setPanel("rename")}>
+                    Rename
+                  </MenuItem>
+                ) : null}
+                {canDelete ? (
+                  <>
+                    <MenuSeparator />
+                    <MenuItem icon="trash" danger onClick={() => setPanel("delete")}>
+                      Delete…
+                    </MenuItem>
+                  </>
+                ) : null}
+              </Menu>
+            </h1>
+            <span className="editor-topbar-version">{`v${value.revisionNumber}`}</span>
+          </div>
+          <nav aria-label="Page actions" className="editor-topbar-actions">
+            <IconAction icon="max" label="Focus mode (F)" aria-pressed={focus} onClick={() => setFocus(!focus)} />
+            {canComment ? (
+              <IconAction
+                icon="target"
+                label="Comment on an element (C)"
+                data-control="comment"
+                data-comment-mode="true"
+                aria-pressed={commenting}
+                onClick={() => {
+                  if (!commenting && !commentsVisible) revealComments(true);
+                  setCommenting(!commenting);
+                }}
+              />
+            ) : null}
+            <CommentTopbarControl
+              openCount={openThreadCount(threads)}
+              visible={commentsVisible}
+              onVisibleChange={revealComments}
+              showResolved={showResolved}
+              onShowResolvedChange={setShowResolved}
+              controls="document-comments"
+            />
+          </nav>
         </header>
         <RevisionChrome
           artifactId={artifactId}
@@ -280,7 +300,6 @@ export default function HtmlViewPage({
             referrerPolicy={frameProps.referrerPolicy}
             srcDoc={frameProps.srcDoc}
           />
-          <div ref={setToggleHost} data-comments-toggle="" />
           <HtmlFrameComments
             frame={frameNode}
             nonce={value.nonce}
@@ -288,7 +307,10 @@ export default function HtmlViewPage({
             canComment={canComment}
             threads={threads}
             transport={frameTransport}
-            toggleHost={toggleHost}
+            visible={commentsVisible}
+            onVisibleChange={revealComments}
+            showResolved={showResolved}
+            onShowResolvedChange={setShowResolved}
             commenting={commenting}
             onCommentingChange={setCommenting}
             republished={decision === "defer"}

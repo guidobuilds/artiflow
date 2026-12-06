@@ -9,12 +9,14 @@ const quoteMarkdown = new MarkdownIt({ html: true });
 export type CommentAnchor = { startLine: number; startCol: number; endLine: number; endCol: number };
 export type TextRangeAnchor = { kind: "text-range"; quotedText: string } & CommentAnchor;
 export type BlockAnchor = { kind: "block"; blockId: string; offset: number; quotedText: string };
+export type ElementTextRange = { start: number; end: number; quotedText: string };
 export type ElementAnchor = {
   kind: "element";
   selector: string;
   point: { x: number; y: number };
   textHint: string;
   viewportWidth: number;
+  range?: ElementTextRange;
 };
 export type PagePointAnchor = { kind: "page-point"; x: number; y: number; viewportWidth: number };
 export type BoardPointAnchor = { kind: "board-point"; boardId: string; nodeId: string; x: number; y: number };
@@ -217,6 +219,20 @@ const positiveInteger = (value: unknown): value is number =>
 const nonNegativeInteger = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const nonEmptyString = (value: unknown): value is string => typeof value === "string" && value.length >= 1;
+const MAX_ELEMENT_QUOTE = 500;
+const elementRangeIsValid = (value: unknown): boolean => {
+  if (!value || typeof value !== "object") return false;
+  const { start, end, quotedText } = value as { start?: unknown; end?: unknown; quotedText?: unknown };
+  return (
+    nonNegativeInteger(start) &&
+    nonNegativeInteger(end) &&
+    start < end &&
+    typeof quotedText === "string" &&
+    quotedText.trim() !== "" &&
+    quotedText.length <= MAX_ELEMENT_QUOTE &&
+    end - start === quotedText.length
+  );
+};
 
 export function anchorShapeIsValid(anchor: unknown): boolean {
   if (!anchor || typeof anchor !== "object") return false;
@@ -238,7 +254,8 @@ export function anchorShapeIsValid(anchor: unknown): boolean {
       ratio(candidate.point?.x) &&
       ratio(candidate.point?.y) &&
       typeof candidate.textHint === "string" &&
-      positiveInteger(candidate.viewportWidth)
+      positiveInteger(candidate.viewportWidth) &&
+      (candidate.range === undefined || elementRangeIsValid(candidate.range))
     );
   if (candidate.kind === "page-point")
     return ratio(candidate.x) && nonNegative(candidate.y) && positiveInteger(candidate.viewportWidth);

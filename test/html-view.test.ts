@@ -187,6 +187,89 @@ test("Share lives only in the viewer's document menu", () => {
   assert.match(page, /<ShareModal artifactId=\{artifactId\}/, "the menu item opens the same modal");
 });
 
+const headerOf = (page: string): string => {
+  const start = page.indexOf('<header className="editor-topbar">');
+  assert.notEqual(start, -1, "the viewer renders the document editor header");
+  const end = page.indexOf("</header>", start);
+  return page.slice(start, end);
+};
+
+test("the viewer header has no loose Share control", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  const header = headerOf(page);
+  assert.equal(header.includes("canvas-topbar-share"), false, "no share class rides in the header");
+  assert.equal(page.includes("canvas-present-button"), false, "both present buttons are gone");
+  assert.equal((page.match(/Share…/g) ?? []).length, 1, "only the menu item says Share");
+  assert.equal((page.match(/label="Share/g) ?? []).length, 0, "no Share icon action");
+  assert.equal((page.match(/>Share</g) ?? []).length, 0, "no Share button text");
+});
+
+test("the viewer header follows the document editor's order", () => {
+  const header = headerOf(read("../apps/dashboard/src/view/HtmlViewPage.tsx"));
+  const order = [
+    "editor-topbar",
+    "editor-topbar-back",
+    "editor-topbar-brand",
+    "editor-topbar-title",
+    "editor-topbar-version",
+    "editor-topbar-actions",
+  ];
+  let previous = -1;
+  for (const part of order) {
+    const at = header.indexOf(part);
+    assert.notEqual(at, -1, `${part} is in the viewer header`);
+    assert.ok(at > previous, `${part} comes after the previous part`);
+    previous = at;
+  }
+});
+
+test("the viewer header keeps comment mode and starts the comments closed", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  const header = headerOf(page);
+  assert.match(header, /data-control="comment"/, "the comment action keeps its control hook");
+  assert.match(
+    page,
+    /readCommentsVisible\(commentStorage\.current, false\)/,
+    "the viewer reads the shared preference with a closed fallback",
+  );
+});
+
+test("the html viewer reads and writes threads in a popover over the page stage", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
+  const styles = read("../apps/dashboard/src/styles/globals.css");
+  assert.match(frame, /<CommentThreadCard/);
+  assert.match(frame, /<HtmlCommentPopover/);
+  assert.match(frame, /className="html-comment-popover"/);
+  assert.match(frame, /emptyHint="Click an element or select text on the page to start a thread\."/);
+  assert.match(styles, /\.html-view-stage \{[^}]*position: relative;/);
+  assert.match(styles, /\.html-comment-popover \{[^}]*position: absolute;/);
+  assert.match(headerOf(page), /data-control="comment"/, "the comment action keeps its control hook");
+});
+
+test("the html viewer gives the comments rail a real column while it is open", () => {
+  const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
+  const styles = read("../apps/dashboard/src/styles/globals.css");
+  assert.match(frame, /className="html-frame-comments"/);
+  assert.match(frame, /data-open=\{visible \? "true" : undefined\}/);
+  assert.match(styles, /\.html-view \.html-frame-comments \{[^}]*flex: 0 0 0;[^}]*width: 0;/);
+  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*flex: 0 0 340px;/);
+  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*border-left: 1px solid var\(--line\);/);
+  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*overflow-y: auto;/);
+  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*padding: 20px 16px;/);
+  assert.match(
+    styles,
+    /@media \(max-width: 800px\) \{\s*\.html-view \.html-frame-comments\[data-open\] \{[^}]*flex: 0 0 0;/,
+  );
+});
+
+test("the framed viewer pins only the threads it shows", () => {
+  const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
+  assert.match(frame, /openPins\(bridgePins\(rows\), rows, showResolved\)/);
+  assert.match(frame, /\[rows, showResolved, visible\]/);
+  assert.match(frame, /shown\.find\(\(thread\) => thread\.id === activeId/);
+});
+
 function walk(directory: string): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(directory)) {

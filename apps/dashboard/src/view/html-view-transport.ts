@@ -29,6 +29,7 @@ const LIVE_API: HtmlViewCommentsApi = {
 
 function quoteOf(thread: CommentThread): string {
   const anchor = thread.anchor;
+  if (anchor !== null && anchor.kind === "element" && anchor.range !== undefined) return anchor.range.quotedText;
   if (anchor !== null && "textHint" in anchor && typeof anchor.textHint === "string" && anchor.textHint !== "")
     return anchor.textHint;
   return thread.quotedText;
@@ -58,6 +59,11 @@ async function confirmed(result: ManageResult<string>): Promise<void> {
   if (!result.ok) throw new Error(commentErrorMessage(result.code));
 }
 
+async function confirmedId(result: ManageResult<string>): Promise<string> {
+  if (!result.ok) throw new Error(commentErrorMessage(result.code));
+  return result.value;
+}
+
 export function htmlViewTransport(
   client: QueryClient,
   artifactId: string,
@@ -74,7 +80,7 @@ export function htmlViewTransport(
       if (!result.ok) throw new Error(commentErrorMessage(result.code));
       return { canComment: result.value.canComment, threads: result.value.comments.map(frameThread) };
     },
-    create: async (input) => confirmed(await api.create(artifactId, input)),
+    create: async (input) => confirmedId(await api.create(artifactId, input)),
     reply: async (threadId, body) => confirmed(await api.create(artifactId, { body, parentId: threadId })),
     resolve: async (threadId, resolved) => confirmed(await api.resolve(artifactId, threadId, resolved)),
     remove: async (commentId) => confirmed(await api.remove(artifactId, commentId)),
