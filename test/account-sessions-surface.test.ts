@@ -316,3 +316,19 @@ test("a failed read keeps the last list on screen and reports the failure", () =
   assert.match(page, /apply: applySessionRead/);
   assert.match(page, /read\.failure/);
 });
+
+test("the account page keeps its own frame and centers its column like the administration panels", () => {
+  const page = read(ACCOUNT_PAGE);
+  assert.match(page, /<AppShell active="account">/);
+  assert.match(page, /<PageHeader/);
+  assert.doesNotMatch(page, /admin-shell/);
+
+  const section = page.match(/<section className="([^"]*)">/)?.[1] ?? "";
+  assert.ok(section.includes("max-w-[780px]"), "the column keeps its width");
+  assert.ok(section.includes("gap-[18px]"), "the column keeps its gap");
+  assert.ok(section.includes("self-center"), "the column centers itself in the shell main");
+
+  assert.match(page, /className="grid gap-4 p-5"/);
+  assert.doesNotMatch(page, /gap-3\.5/);
+  assert.doesNotMatch(page, /function Box/);
+});
