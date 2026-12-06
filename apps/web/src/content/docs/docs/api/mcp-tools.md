@@ -1,8 +1,13 @@
 ---
 title: MCP tool reference
 description: All 37 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+quadrant: reference
+reader: integrator
 sidebar:
-  order: 8
+  order: 3
+next:
+  link: /docs/api/mcp-transfers/
+  label: Staged transfers and commit
 ---
 
 Artiflow registers **37** MCP tools on one endpoint, `POST /mcp`. This page is the
@@ -10,7 +15,7 @@ complete contract: field names, required and optional arguments, defaults, valid
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
 Fourteen tools move artifact bytes, resolve or label an artifact, sixteen work on a Markdown document in
-place — the draft, its tabs, its stored edit proposals and its download — four on a canvas scene, one
+place (the draft, its tabs, its stored edit proposals and its download), four on a canvas scene, one
 draws a canvas or deck for a host viewer, one stores an image by its digest, and one answers the
 rules every other tool depends on, on demand.
 
@@ -57,8 +62,8 @@ the artifact inline from that resource; hosts that do not ignore `_meta` and kee
 so nothing breaks when the preview is unavailable.
 
 Those two replies also carry `url`: the absolute link that opens the artifact's viewer, so a client
-without an inline preview can open what it just created. A Page and a Design share that route —
-the viewer decides what to draw from the stored kind — so the link never changes when an artifact is
+without an inline preview can open what it just created. A Page and a Design share that route,
+because the viewer decides what to draw from the stored kind, so the link never changes when an artifact is
 revised.
 
 `document_create`, `document_apply`, `document_suggest`, `document_decide`, `document_publish`,
@@ -118,11 +123,11 @@ again; never resend the same one and never retry blind.
 | `asset_upload`               | `artifacts:write` | Attach one raster image, stored once by its digest                     |
 | `howto`                      | `artifacts:read`  | List the rule topics and the refusal guides, or answer one in full     |
 
-## `howto` — the rules on demand
+## `howto`: the rules on demand
 
 Every other tool's description is a short contract: what it does, its key parameters, what it returns
-and the topic of rules it depends on, written as `Rules: howto topic "scenes".`. The rules themselves —
-the invariants, the typed refusals, the caps and the order in which to read and write — live in eight
+and the topic of rules it depends on, written as `Rules: howto topic "scenes".`. The rules themselves
+(the invariants, the typed refusals, the caps and the order in which to read and write) live in eight
 topics, so a description stays bounded and a client pays for the rules only when it writes. The
 listing adds a ninth entry that explains the `refusal.<code>` shape rather than a topic of rules.
 
@@ -137,7 +142,7 @@ listing adds a ninth entry that explains the `refusal.<code>` shape rather than 
 | `comments`         | threads, their anchors, replies and resolution                                    |
 | `replies`          | how every reply and refusal is shaped                                             |
 
-- `howto` — no arguments. Returns `{ topics: [{ id, summary }] }`, one entry per topic, plus one
+- `howto`: no arguments. Returns `{ topics: [{ id, summary }] }`, one entry per topic, plus one
   entry that explains the `refusal.<code>` shape a refusal points at. With `topic` it returns
   `{ id, body }` for that topic or for that refusal guide. A topic id the server does not document
   refuses with `unknown_topic`, the list of valid topic ids and a hint on how to ask for a guide.
@@ -151,23 +156,23 @@ topic first.
 ## Staged transfer tools
 
 The three-tool upload path, with a worked example, is on
-[staged transfers](/docs/reference/mcp-transfers/). Signature summary:
+[staged transfers](/docs/api/mcp-transfers/). Signature summary:
 
-- `artifact_start_upload` — `declaredSizeBytes` (1–16,777,216), `declaredSha256` (64 lowercase hex),
+- `artifact_start_upload`: `declaredSizeBytes` (1–16,777,216), `declaredSha256` (64 lowercase hex),
   optional `title` (1–200) and `uploadId` (1–100, default `upload-<uuid>`). Returns
   `{ uploadId, status, declaredSizeBytes, declaredSha256, expiresAt }`. The same `uploadId` with the
   same declaration is idempotent; a different declaration is `conflict` / `upload_declaration_mismatch`.
-- `artifact_put_chunk` — `uploadId`, `chunkIndex` (0–15) and `contentBase64` (1–1,398,104 characters,
+- `artifact_put_chunk`: `uploadId`, `chunkIndex` (0–15) and `contentBase64` (1–1,398,104 characters,
   decoding to 1–1,048,576 bytes). Returns `{ uploadId, chunkIndex, sizeBytes, sha256, storageKey }`
   with the digest the server computed itself. Byte-identical retries are idempotent; different bytes
   for an already staged index are `conflict` / `chunk_payload_mismatch`.
-- `artifact_commit` — `uploadId`, plus optional `artifactId` (canonical lowercase UUID), `title`
+- `artifact_commit`: `uploadId`, plus optional `artifactId` (canonical lowercase UUID), `title`
   (1–200), `expectedRevisionId` and `kind` (`"html"` default, `"markdown"`, `"canvas"` or `"deck"`;
   `"html"` commits a Page and `"canvas"` a Design).
   Returns the six revision keys shown below plus `url`, the link that opens the artifact's viewer.
   The staged stream is verified before any artifact row is written.
 
-## `artifact_write` — one call, text only
+## `artifact_write`: one call, text only
 
 The shortest path from content an agent already holds to a published artifact.
 
@@ -181,7 +186,7 @@ The shortest path from content an agent already holds to a published artifact.
 
 The server encodes `text` as UTF-8 and measures the bytes: more than **1,048,576 bytes** is refused
 with `too_large`, carrying `{ maxBytes, observedBytes }`. Larger or binary content goes through
-[the staged transfer](/docs/reference/mcp-transfers/).
+[the staged transfer](/docs/api/mcp-transfers/).
 
 `canvas` and `deck` artifacts take a scene as their `text`; the [scene tools](#scene-tools) then read
 and edit it by operation. The kind commits the output the person asked for, so name it plainly in
@@ -190,7 +195,7 @@ the reply: `"html"` is a **Page**, a report, dashboard, demo or tool used direct
 
 ```json
 {
-  "text": "<!doctype html>\n<title>Release notes</title>\n<h1>Release notes</h1>\n<p>2026-02-14 — search is faster.</p>",
+  "text": "<!doctype html>\n<title>Release notes</title>\n<h1>Release notes</h1>\n<p>2026-02-14: search is faster.</p>",
   "kind": "html",
   "title": "Release notes"
 }
@@ -217,7 +222,7 @@ Rules worth knowing before you call it:
 - On an update, a supplied `kind` must equal the stored kind, otherwise `conflict` / `kind_mismatch`.
 - A non-empty `title` renames the artifact; omitting it keeps the stored title.
 
-## `artifact_update_metadata` — rename without republishing
+## `artifact_update_metadata`: rename without republishing
 
 | Field                | Type   | Required | Rules                                         |
 | -------------------- | ------ | -------- | --------------------------------------------- |
@@ -241,7 +246,7 @@ creates a revision and rewrites bytes for nothing.
 | `gone`                | `artifact_deleted`                                               | soft-deleted artifact      |
 | `concurrent_commit`   | `current_revision_changed`                                       | stale `expectedRevisionId` |
 
-## `artifact_get` — read one revision
+## `artifact_get`: read one revision
 
 | Field        | Type   | Required | Rules                                           |
 | ------------ | ------ | -------- | ----------------------------------------------- |
@@ -266,7 +271,7 @@ resolves to `not_found`. `artifact_write` and `artifact_commit` do validate it, 
 tools, because an id that cannot be addressed later cannot be managed later either;
 `artifact_edit_lines` resolves its id through the same read path and reports `not_found`.
 
-## `artifact_resolve_link` — resume what a link names
+## `artifact_resolve_link`: resume what a link names
 
 The floor for every textual client: paste the link a person sent and get back a reference the rest of
 the tools accept.
@@ -303,7 +308,7 @@ migrate a v1 one.
 
 It only reads: no revision is created and the pinned version is the one reported.
 
-## `artifact_get_markdown` — numbered lines
+## `artifact_get_markdown`: numbered lines
 
 | Field        | Type    | Required | Rules                      |
 | ------------ | ------- | -------- | -------------------------- |
@@ -321,7 +326,7 @@ Only `markdown` artifacts are readable here: an HTML artifact is opaque bytes an
 valid UTF-8 answer `not_valid_utf8_markdown`; they are never decoded with replacement characters.
 `from` greater than `to` after clamping is `validation` / `empty_line_window`.
 
-## `artifact_get_scene` — a canvas or deck drawn by the host
+## `artifact_get_scene`: a canvas or deck drawn by the host
 
 | Field        | Type   | Required | Rules            |
 | ------------ | ------ | -------- | ---------------- |
@@ -336,11 +341,11 @@ still edited in the dashboard or by the agent.
 
 Images come from exactly one origin, the instance's own (`ARTIFLOW_PUBLIC_ORIGIN`), and only for a
 digest the artifact owns: any other image draws as a placeholder with its digest, so the host never
-loads a third party. Only `canvas` and `deck` are readable here — any other kind answers
-`wrong_kind` / `artifact_is_not_a_canvas` with `{ artifactId, kind }` — and stored bytes that are not
+loads a third party. Only `canvas` and `deck` are readable here. Any other kind answers
+`wrong_kind` / `artifact_is_not_a_canvas` with `{ artifactId, kind }`, and stored bytes that are not
 a scene answer `invalid_scene` with the failing path.
 
-## `artifact_edit_lines` — patch a Markdown document
+## `artifact_edit_lines`: patch a Markdown document
 
 | Field                | Type   | Required | Rules                                  |
 | -------------------- | ------ | -------- | -------------------------------------- |
@@ -459,7 +464,7 @@ Four values tie the family together:
   `document_diff` still computes its own ids for each sequence;
 - a **sequence** (`seq`), the draft version a read returned, which `document_apply` takes as `baseSeq`;
 - the **published pointer**, the revision the viewer and an existing public link serve. `document_apply`
-  writes the draft only, and a snapshot freezes it — automatically once 100 operations or ten minutes
+  writes the draft only, and a snapshot freezes it: automatically once 100 operations or ten minutes
   are pending, or at once with `document_publish`;
 - the **tab** (`tabId`), the draft a call addresses. Every tool below takes an optional `tabId` and
   defaults to `main`, the tab a new document starts with; the five `document_tab_*` tools below manage
@@ -471,7 +476,7 @@ Only `markdown` accepts these tools: create the document with `document_create`,
 `artifact_is_not_a_markdown_document` with the stored `kind`, and `document_create` refuses a kind the
 agent writes as a whole document with `kind_does_not_accept_text_operations`.
 
-### `document_create` — a document, no upload
+### `document_create`: a document, no upload
 
 | Field     | Type   | Required | Rules                                                       |
 | --------- | ------ | -------- | ----------------------------------------------------------- |
@@ -546,7 +551,7 @@ is `outline_exceeds_the_section_cap` with `{ maxItems, requestedItems }`, an emp
 `outline_is_empty`, and combining `outline` with `text` is `outline_and_text_are_exclusive`. A refused
 outline creates no document at all.
 
-### `document_outline` — the block index
+### `document_outline`: the block index
 
 Input `{ artifactId, tabId? }`. Returns one entry per block of the current draft and never the text:
 
@@ -575,7 +580,7 @@ Input `{ artifactId, tabId? }`. Returns one entry per block of the current draft
 
 `kind` is one of `heading`, `paragraph`, `list-item`, `code-fence`, `table`, or `pending` for a section
 that still waits for its content; `level` appears on headings only and `intent` only on a pending block,
-which carries the text of its `> [!pending] <intent>` marker. `id` is a **stable block id** — `b_` plus eight hex digits — minted the first time the
+which carries the text of its `> [!pending] <intent>` marker. `id` is a **stable block id** (`b_` plus eight hex digits), minted the first time the
 block appears and kept while the block survives, so editing one block never renames another one.
 `hash` is the 16-hex digest of the block's normalised content and `rev` is the sequence that last
 changed it, so an agent can skip a block whose `hash` it already saw. The whole index costs one line per
@@ -586,7 +591,7 @@ The index is stored per document and filled lazily: the first `document_outline`
 disagree on how many blocks the document has, the tool refuses with `block_index_out_of_sync` and both
 counts (`scannedBlocks`, `indexedBlocks`) instead of answering ids that resolve to the wrong text.
 
-### `document_read` — blocks by id, or lines
+### `document_read`: blocks by id, or lines
 
 | Field                | Type    | Required | Rules                                          |
 | -------------------- | ------- | -------- | ---------------------------------------------- |
@@ -625,7 +630,7 @@ A block projection carries `intent` instead of `level` when the block is a pendi
 
 A line window answers `{ artifactId, kind, seq, lineCount, from, to, lines }`, 1-indexed and clamped
 the same way as `artifact_get_markdown`. Both windows are bounded: at most **20 blocks**, **200 lines**
-and **65,536 bytes**, and a wider request is refused rather than truncated — `too_large`
+and **65,536 bytes**, and a wider request is refused rather than truncated: `too_large`
 `read_window_exceeds_the_line_cap` with `{ maxLines, requestedLines }`, or
 `read_window_exceeds_the_byte_cap` with `{ maxBytes, observedBytes }`. A range that is empty after
 clamping is `validation` / `empty_line_window`.
@@ -654,7 +659,7 @@ flag is sent or not.
 ```
 
 An id resolves through the stored block index, so it names the block even after another block was
-edited. An id the draft no longer holds — because the block was deleted, or because it never existed —
+edited. An id the draft no longer holds, because the block was deleted or because it never existed,
 is `unknown_block` / `block_not_in_outline` with its `blockId`, `deleted` telling the two cases apart and
 `nearest` naming up to three live blocks by line distance, closest first:
 
@@ -673,7 +678,7 @@ is `unknown_block` / `block_not_in_outline` with its `blockId`, `deleted` tellin
 }
 ```
 
-### `document_query` — find blocks
+### `document_query`: find blocks
 
 | Field        | Type    | Required | Rules                                          |
 | ------------ | ------- | -------- | ---------------------------------------------- |
@@ -703,7 +708,7 @@ Every id it returns is accepted by `document_read`, which is the whole point: qu
 fetch. `kind: "pending"` finds the sections of a skeleton that still wait for their content, and their
 matches carry `intent` like the outline does.
 
-### `document_diff` — what changed between two sequences
+### `document_diff`: what changed between two sequences
 
 | Field        | Type    | Required | Rules                                   |
 | ------------ | ------- | -------- | --------------------------------------- |
@@ -718,7 +723,7 @@ block of the same kind, carrying `fromId` and `fromLine`) or `moved` (same id, n
 
 A diff compares two sequences and only the newest one has a stored block index, so the ids it reports are
 computed from each sequence's own text instead of read from the index. They are stable for an unchanged
-block, and they are the ids `append_blocks` takes, but an edited block appears under a new computed id —
+block, and they are the ids `append_blocks` takes, but an edited block appears under a new computed id, so
 use the ids from `document_outline` or `document_query` when you mean to read a block.
 
 ```json
@@ -746,7 +751,7 @@ again. At most **200 changes** are returned and `truncated` reports the rest. `f
 `validation` / `diff_range_is_reversed`; a sequence ahead of the draft is `validation` with the live
 `currentSeq`.
 
-### `document_apply` — one atomic batch
+### `document_apply`: one atomic batch
 
 | Field            | Type    | Required | Rules                                                                             |
 | ---------------- | ------- | -------- | --------------------------------------------------------------------------------- |
@@ -839,7 +844,7 @@ its hash is not listed. `deletedBlocks` lists the ids this batch retired. A batc
 and a replayed `idempotencyKey`, answer two empty arrays.
 
 `notices` reports what the batch ended beyond the block delta. `pending_ended` names, in `ids`, every
-block that was pending before the batch and is not pending after it — a `replace_block` that gave a
+block that was pending before the batch and is not pending after it: a `replace_block` that gave a
 section its content, or a `delete_block` that dropped it:
 
 ```json
@@ -869,7 +874,7 @@ was refused at, so a retry never applies a batch twice. `published` reports whet
 `revisionId` names it, and is `null` when the document stayed below the threshold and nothing was
 written to storage.
 
-### `document_suggest` — store a proposal without touching the draft
+### `document_suggest`: store a proposal without touching the draft
 
 | Field        | Type    | Required | Rules                                         |
 | ------------ | ------- | -------- | --------------------------------------------- |
@@ -880,7 +885,7 @@ written to storage.
 
 A suggestion is data, not an edit: the four block operations above are stored as an ordered proposal and
 the draft keeps its text and its sequence until someone accepts it. Every operation must be a block
-operation and every one must carry a non-empty `ifHash` — a text operation is `invalid_operation` /
+operation and every one must carry a non-empty `ifHash`. A text operation is `invalid_operation` /
 `suggestion_op_is_not_a_block_operation`, and a block operation without its guard is `validation` /
 `suggestion_op_needs_if_hash`, because a proposal that cannot be checked against the block it was drafted
 on is not a proposal. A guard that no longer matches refuses with `stale_block` and stores nothing.
@@ -907,7 +912,7 @@ on is not a proposal. A guard that no longer matches refuses with `stale_block` 
 `document_decide` and a document that moved in the meantime refuses with `concurrent_edit` /
 `stale_suggestion` before anything is applied. `members` names the blocks the proposal was drafted on.
 
-### `document_suggestions` — list what was proposed
+### `document_suggestions`: list what was proposed
 
 Input `{ artifactId, tabId?, status? }`, where `status` filters to `open`, `accepted`, `rejected` or
 `withdrawn` and `tabId` filters to one tab, defaulting to `main`. Requires `artifacts:read` and returns
@@ -942,7 +947,7 @@ the proposals oldest first:
 `blocks` carries the stored operations in the order they were proposed, guard included, so a client can
 render them exactly as `document_read` does with `includeSuggestions`.
 
-### `document_decide` — accept, reject or withdraw
+### `document_decide`: accept, reject or withdraw
 
 | Field          | Type   | Required | Rules                                  |
 | -------------- | ------ | -------- | -------------------------------------- |
@@ -953,7 +958,7 @@ render them exactly as `document_read` does with `includeSuggestions`.
 
 `reject` and `withdraw` only change the status: the draft text, its sequence and the operation log stay as
 they were. `accept` applies the stored operations through the same guarded batch `document_apply` runs, so
-the answer carries `seq`, `blocks`, `deletedBlocks` and `notices` exactly as an edit does — accepting a
+the answer carries `seq`, `blocks`, `deletedBlocks` and `notices` exactly as an edit does, so accepting a
 proposal that fills a pending skeleton section reports `pending_ended`:
 
 ```json
@@ -976,7 +981,7 @@ open. A suggestion that is no longer open refuses with `validation` / `suggestio
 unknown id with `not_found` / `suggestion_not_found`, and an `asOf` that is not the stored digest with
 `concurrent_edit` / `stale_suggestion`.
 
-### `document_publish` — freeze the draft now
+### `document_publish`: freeze the draft now
 
 Input `{ artifactId }`, returns the revision that now holds the draft:
 
@@ -994,7 +999,7 @@ Publishing always freezes, whatever the operation count and however little time 
 snapshot, so the viewer and a public link serve the edits immediately. A draft with nothing pending is
 `nothing_to_publish` / `no_pending_operations`: publishing nothing is not a publish.
 
-### `document_export` — download the document as a file
+### `document_export`: download the document as a file
 
 Input `{ artifactId, tabId?, format }`, where `format` is `markdown`, `text`, `html`, `docx` or `pdf`.
 The reply carries the file itself, base64 encoded, with the name, the mime type and the digest of those
@@ -1025,7 +1030,7 @@ The draft is exported as it stands, so the reply always reflects the current seq
 `baseSeq`. The one thing left out is an **unresolved pending block**: a section `document_create` opened
 from an intent is a placeholder, not content, so `> [!pending] …` and the blank line after it are dropped
 from every format. `markdown` is therefore the stored text minus those blocks, and the other four render
-that same markdown — `text` as plain text, `html` as one self-contained document whose styles are
+that same markdown: `text` as plain text, `html` as one self-contained document whose styles are
 embedded and which references no external asset, `docx` and `pdf` drawing headings, paragraphs, bullet
 and ordered lists, code blocks, blockquotes and tables. A document whose pending blocks are all resolved
 exports byte-for-byte the draft text in `markdown`.
@@ -1090,7 +1095,7 @@ that does not exist refuses with `tab_list_mismatch` and changes nothing.
 
 Three refusals protect the fixed tab: a tab id that is already taken is `tab_exists`, the `main` tab is
 never created or deleted again and refuses with `main_tab_is_fixed`, and a document keeps at least one
-tab, so deleting its last one refuses with `last_tab_is_fixed`. Renaming `main` is allowed — its name is
+tab, so deleting its last one refuses with `last_tab_is_fixed`. Renaming `main` is allowed, because its name is
 a label, not its identity. `document_tab_delete` drops the tab with its draft, its pending operations and
 the revisions only that tab published; the artifact, its other tabs and their published revisions stay as
 they were.
@@ -1106,15 +1111,15 @@ ordered as slides. A `canvas` scene in format 2 adds **pages**, and each artboar
 shapes keep the **canvas level**: the loose nodes that belong to no frame and paint on the page itself.
 The scene shape, limits and validation rules are on [Canvas](/docs/artifacts/canvas/).
 
-The scene arrives as artifact bytes — `artifact_write` or `artifact_commit` with `kind: "canvas"` or
-`kind: "deck"` and the scene JSON as its content — and the three tools below work on the current draft of
+The scene arrives as artifact bytes (`artifact_write` or `artifact_commit` with `kind: "canvas"` or
+`kind: "deck"` and the scene JSON as its content), and the three tools below work on the current draft of
 that artifact. `scene_apply` is the only writer. Any other artifact kind refuses with `wrong_kind` /
 `artifact_is_not_a_canvas` and its `kind`, and stored bytes that are not a valid scene refuse every scene
 read with `invalid_scene`, the failing `path` and the engine's reason (`malformed_scene`,
 `unknown_node_type`, `duplicate_id`, `unsupported_property`, `too_deep`,
 `node_limit`, `frame_limit`, `missing_format_version` or `unsupported_format_version`).
 
-### `scene_outline` — the frame index
+### `scene_outline`: the frame index
 
 Input `{ artifactId }`. Returns the pages and frames with their bounds, never the node bodies or the HTML, plus the loose-node count:
 
@@ -1147,7 +1152,7 @@ boxes in scene coordinates, so an empty frame or an inline artboard reports its 
 the frame entries are unchanged by their presence. The frame ids it returns are what `scene_read`
 accepts; `seq` is the sequence `scene_apply` takes as `baseSeq`.
 
-### `scene_read` — one frame, or the canvas level
+### `scene_read`: one frame, or the canvas level
 
 | Field         | Type    | Required | Rules                                                                                 |
 | ------------- | ------- | -------- | ------------------------------------------------------------------------------------- |
@@ -1217,7 +1222,7 @@ JSON; a wider request refuses with `too_large` / `read_window_exceeds_the_node_c
 (`{ maxNodes, requestedNodes }`) or `read_window_exceeds_the_byte_cap` (`{ maxBytes, observedBytes }`)
 instead of truncating. An absent frame id is `unknown_frame` / `frame_not_in_scene`.
 
-### `scene_system` — tokens and reusable components
+### `scene_system`: tokens and reusable components
 
 Input `{ artifactId }`. Answers the Design's shared system, and who uses it, so a change to the common
 definition can be judged before it is made:
@@ -1252,7 +1257,7 @@ no longer declares; they render as if it applied nothing. A Design with no syste
 `components: []`, `dangling: []` and `css: ""`, and any artifact kind that is not a canvas refuses with
 `wrong_kind`.
 
-### `scene_apply` — one atomic batch of operations
+### `scene_apply`: one atomic batch of operations
 
 | Field            | Type    | Required | Rules                                       |
 | ---------------- | ------- | -------- | ------------------------------------------- |
@@ -1314,7 +1319,7 @@ reach the prototype:
   any batch including `replace_scene`, the canvas save and every HTTP or MCP path that uses the
   engine. Text, fill and style updates stay allowed, and assigning the frame to another page is not
   a protected change. Unlocking is explicit: `update_frame` with `locked: false` is accepted, but
-  moving or removing the frame or its nodes needs a later batch — the same batch that unlocks and
+  moving or removing the frame or its nodes needs a later batch: the same batch that unlocks and
   moves is refused. A `replace_scene` that copies the document without touching the locked frame is
   accepted. Content with no `page` belongs to the first declared page, so a design without `pages`
   behaves as a single surface, and `remove_page` refuses with `page_not_empty` while the first page
@@ -1333,17 +1338,17 @@ reach the prototype:
   carries one. Nothing is migrated: `scene_read` answers the flag on the frames that declare it and
   an absent flag stays absent instead of being written back as `false`.
 - A Design records what a handoff carries: a frame takes an optional `delivery` of `approved` or
-  `exploratory`, and the scene takes an optional `delivery` with `startFrameId` — the frame a
-  reviewer opens first, which must name a marked frame of the same scene — and `notes`, at most 2000
+  `exploratory`, and the scene takes an optional `delivery` with `startFrameId` (the frame a
+  reviewer opens first, which must name a marked frame of the same scene) and `notes`, at most 2000
   characters. `set_scene_delivery` stores the handoff or removes it with `null`, and
   `update_frame` with `props.delivery` marks one frame or clears it with `null`. A scene delivery
   naming a frame the scene does not hold refuses with `invalid_delivery` and its `frameId`, and one
-  naming a frame with no mark — or clearing the mark of the start frame — refuses with
+  naming a frame with no mark, or clearing the mark of the start frame, refuses with
   `delivery_start_frame_unmarked` and its `frameId`, so no batch ever leaves a dangling start frame
   and a start is never silently replaced by another proposal. A frame with no mark is undecided: `scene_outline`
   answers `delivery` on the frames that declare one and, once the design marks a delivery, the
   handoff with its start frame, notes, the tally of approved, exploratory and undecided frames and
-  `summary` — the same portable, deterministic text an export embeds, so a textual client can
+  `summary`, the same portable, deterministic text an export embeds, so a textual client can
   restate the delivery without the scene JSON. A design that never marks a delivery keeps exactly
   the reply it answered before. Exporting the copy is an editor action outside MCP:
   `GET /api/artifacts/:id/delivery` answers the manifest and the summary as JSON and
@@ -1431,7 +1436,7 @@ A scene node of type `image` carries an `assetId` and no bytes: the picture is u
 its digest and referenced from as many artifacts as need it. `asset_upload` is the only tool that stores
 it.
 
-### `asset_upload` — store one raster image
+### `asset_upload`: store one raster image
 
 | Field           | Type   | Required | Rules                                                                  |
 | --------------- | ------ | -------- | ---------------------------------------------------------------------- |
@@ -1460,7 +1465,7 @@ stored once however many nodes point at it. The server decodes and hashes the by
 identical bytes answers the same digest and stores no second object. Content types are trimmed and
 lowercased; **svg is refused on purpose** with `unsupported_content_type` / `content_type_not_raster`,
 because it is a document that can carry script. The payload is capped at **1,569,792 raw bytes**
-(1,533 KiB) — the most a 2 MiB MCP request body can carry once base64 and the envelope are counted —
+(1,533 KiB), the most a 2 MiB MCP request body can carry once base64 and the envelope are counted,
 and a bigger image is `too_large` with `{ maxBytes, maxEncodedChars, encodedChars }`: downscale it rather
 than send it. A failed store is `artifact_unavailable` / `asset_storage_failed`; an `artifactId` that is
 not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted one is `not_found` or
@@ -1533,14 +1538,14 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 
 The single-call cap and the artifact cap are different limits on purpose:
 `artifact_write` keeps one tool argument bounded to a single chunk, while an artifact itself may
-grow to 16 MiB through [the chunk stream](/docs/reference/mcp-transfers/). The instance-wide caps
-are collected on [Limits](/docs/reference/limits/).
+grow to 16 MiB through [the chunk stream](/docs/api/mcp-transfers/). The instance-wide caps
+are collected on [Limits](/docs/api/limits/).
 
 ## What the tools cannot do
 
 There is no tool to list, search, share or delete artifacts, and none to create, revoke or read a public
 link: those are dashboard actions, so an agent can never widen access to an artifact on its own.
-`document_publish` is not a share — it freezes a document's own draft into a revision that the viewer and
+`document_publish` is not a share: it freezes a document's own draft into a revision that the viewer and
 any existing link already serve. No tool lists revisions either; `artifact_get` with `metadataOnly` reads
 the metadata of one revision, and nothing enumerates them.
 
@@ -1558,7 +1563,7 @@ document, so a file a client produces is not evidence of what the draft holds.
 
 ## Next
 
-- [Staged transfers and compare-and-set commits](/docs/reference/mcp-transfers/) for content above
+- [Staged transfers and compare-and-set commits](/docs/api/mcp-transfers/) for content above
   1 MiB.
 - [Connect an agent](/docs/connect/mcp/) for client configuration and sign-in.
-- [Artifacts and revisions](/docs/concepts/artifacts/) for the model behind these tools.
+- [Artifacts and revisions](/docs/use/how-it-works/) for the model behind these tools.

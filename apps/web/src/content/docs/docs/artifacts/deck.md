@@ -1,36 +1,65 @@
 ---
-title: Deck
-description: What a deck artifact is, how its slides work, how it is presented, and what it does not do yet.
+title: Decks
+description: What a deck artifact is, how to move through its slides and present it, and what it does not do yet.
+quadrant: reference
+reader: user
+sidebar:
+  order: 5
+next:
+  link: /docs/guides/create-with-agent/
+  label: Create an artifact with your agent
 ---
 
-A deck is a versioned scene of frames and nodes with an order and a way to present it: the frames are
-slides, in array order. It is the shape a [canvas](/docs/artifacts/canvas/) used before artboards started
-carrying their own HTML, and it stays its own format: a deck slide holds nodes, an inline artboard, or
-both. A signed-in open goes to `/deck/<artifactId>`, one slide at a time, and keeps `?frame=` and
-`?revision=`. A pinned revision opens read-only, and the Revisions menu switches and restores versions as
-it does on a [canvas](/docs/artifacts/canvas/). A public link and an embed stay on the viewer.
+A **Deck** is a sequence of slides. Each slide is a frame in the same scene format a
+[Design](/docs/artifacts/canvas/) uses, and the order of the frames is the order of the slides. A Deck
+is made for presenting, one slide at a time.
 
-## What is different from a canvas
+## When to choose a Deck
 
-- **One slide at a time, with a counter.** The viewer shows `3 / 12` and nothing else competes for the
-  screen.
-- **Navigation built for presenting.** Forward and back with the arrow keys, page up and down, space and
-  shift-space, by clicking the controls, or by opening `?frame=<slide-id>`. The index strip exists but
-  starts hidden behind a toggle, because a presentation is not a workspace.
-- **No zoom or pan.** A slide is meant to fit the screen; scaling is automatic. A canvas keeps both.
-- **Comments use the slide anchor.** A thread carries the slide, the node and a point normalized inside
-  that node, so a pin follows the node when it moves.
+Choose a Deck when the result is a presentation: a pitch, a walkthrough, a sequence of screens that
+should fill the view. Choose a [Design](/docs/artifacts/canvas/) when you need to edit and compare
+several artboards on a canvas, and a [Page](/docs/artifacts/pages/) for one screen.
 
-## What a deck shares with a canvas
+## Present a deck
 
-The scene format and its validator, the image lane and its one-origin policy, the sandbox, the
-operation log, the draft and the published snapshot, and the agent tools: a deck is published and
-edited by the same `scene_apply` / `scene_outline` / `scene_read` path a canvas uses.
+Opening a Deck from the library goes to the deck screen, not an editor. It shows one slide against the
+rest of the window.
+
+- The counter reads `3 / 12`.
+- **Previous** and **Next** move one slide, and so do the left and right arrow keys.
+- **Present** opens the slide fullscreen. **Exit presentation** leaves it. There is no zoom or pan: a
+  slide scales to fit the screen.
+
+![A deck on its deck screen, showing one slide with Previous, the slide counter 1 / 4 and Next.](../../../../assets/docs/deck.png)
+
+## Versions
+
+The **Revisions** menu switches to an earlier published version. A pinned version opens read-only with
+a banner and **Back to current**, and the owner can choose **Restore** to publish it again as a new
+version. A Deck with two or more publications also offers **Compare**, which shows two revisions side
+by side with **A** and **B** labels.
+
+## Comments
+
+Comments on a Deck anchor to a slide, a node on that slide, or a point inside a node. Numbered pins
+open their threads, where you can reply, resolve and reopen. A reader sees the threads without the
+comment actions.
+
+## The public link
+
+A public link does not open the deck screen. It renders the deck in the viewer, one slide at a time,
+with **Back**, **Forward**, a **Slides** list and a counter. It stays read-only and never shows
+comments, whatever the **Show comments** option says.
 
 ## What it does not do yet
 
-- **No editor screen.** A person can present a deck and an agent can edit it by operation, but the
-  dashboard screen for editing a deck is not there.
-- **No file export, and none planned.** A deck is presented in the app. If you need a file, print from
-  presentation mode with the browser; there is no PDF pipeline behind it.
+- **No editor screen.** An agent edits a Deck by operation; a person presents it.
+- **No file export.** There is no PDF or image export for a Deck; present it in the app.
 - **No transitions, templates or speaker notes.** Slides are frames, nothing more.
+- **No editing in the public viewer.** A visitor moves between slides and nothing else.
+
+## Related
+
+- [Designs](/docs/artifacts/canvas/) are the canvas form of the same scene.
+- [Create an artifact with your agent](/docs/guides/create-with-agent/) shows how to ask for a Deck.
+- [Publish a public link](/docs/guides/public-link/) covers visitors and revocation.

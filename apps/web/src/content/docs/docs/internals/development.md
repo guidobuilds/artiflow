@@ -1,8 +1,13 @@
 ---
 title: Development setup
 description: Run Artiflow locally with Bun and Node, know which tests cover what, and add a documentation page to the Astro + Starlight site.
+quadrant: how-to
+reader: contributor
 sidebar:
   order: 10
+next:
+  link: /docs/api/authentication/
+  label: Get an API token
 ---
 
 This page gets a contributor from a clone to a running instance, then explains where code lives and
@@ -96,10 +101,10 @@ node scripts/check-docs.mjs               # links, plus tool and kind facts agai
 Two commands verify what the sources cannot prove, and `web:verify` runs both
 after the build:
 
-| Command                                           | Verifies                                                                           |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `node apps/web/scripts/check-built.mjs [distDir]` | Routes, assets and `#fragment` targets in the emitted HTML resolve inside `dist`.  |
-| `node apps/web/scripts/check-reference.mjs`       | `apps/api/src/config.ts` and `reference/configuration.md` list the same variables. |
+| Command                                           | Verifies                                                                              |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `node apps/web/scripts/check-built.mjs [distDir]` | Routes, assets and `#fragment` targets in the emitted HTML resolve inside `dist`.     |
+| `node apps/web/scripts/check-reference.mjs`       | `apps/api/src/config.ts` and `self-hosting/configuration.md` list the same variables. |
 
 A link check over the Markdown sources is not built proof, so only
 `check-built.mjs` can prove the links. Both accept `--help` with their exit
@@ -107,15 +112,14 @@ codes (`0` clean, `1` problems, `2` usage error or unreadable input);
 `check-reference.mjs` also takes `--root <dir>` for another checkout, which is
 what the fixture tests use.
 
-The repository's `verify` workflow runs the root checks on every push and pull request
-(hygiene, boundaries, docs, comments, dashboard effect fetches, dependency audit, changed-file
-formatting, typecheck, tests and build). The same workflow's `integration` job starts the disposable PostgreSQL and Garage
-stack, migrates, and runs `bun run test:integration`, which fails when configuration is missing
-or any test skips. The security-sandbox reproducer stays out of CI: its control test still
-requires the viewer body to be the stored HTML, and the frame now also carries the comment
-bridge, so the run exits 3. The workflow builds the documentation site and runs both checks as
-its `Web site` step, and deploys nothing: a relative `.md` link or an undocumented variable fails
-that pull request instead of the deploy.
+The repository's `verify` workflow runs on every push to `main` and every pull request (`.github/workflows/verify.yml`):
+hygiene, boundaries, docs, install, comments, effect fetches, the dependency audit, changed-file formatting,
+typecheck, the plugin bundles, the root tests, the docs site and the build. Its `integration` job starts the
+disposable PostgreSQL and Garage stack, migrates, and runs `bun run test:integration`, which fails when
+configuration is missing or any test skips. The same workflow's `opencode-plugin` and `images` jobs typecheck
+and pack the plugin and build the two Docker images. The security-sandbox reproducer stays out of CI: its
+control test still requires the viewer body to be the stored HTML, and the frame now also carries the
+comment bridge, so the run exits 3.
 
 The gate audits the resolved tree with bun: after `bun install --frozen-lockfile` it runs
 `bun audit --json` through `scripts/audit.mjs` (`bun run audit`) and fails on any high or critical
@@ -149,7 +153,7 @@ search service to run.
 - `bun run check:comments` (`scripts/check-comments.mjs`) decides which source comments are allowed.
 - `bun run check:effects` (`scripts/check-effect-fetches.mjs`) rejects a `fetch` or an HTTP client
   call inside a dashboard `useEffect` or `useLayoutEffect`. Those loads belong in TanStack Query.
-- Product queries belong behind repositories that take the typed database from `apps/api/src/db/client.ts`.
+- Product queries belong behind repositories that take the typed database from `apps/api/src/adapters/postgres/db/client.ts`.
   HTTP routes and MCP tools consume the same operations instead of duplicating SQL.
 - Artifact bytes never execute on the application origin, and permissions are checked before any byte
   is read.

@@ -44,7 +44,7 @@ a private S3-compatible bucket is the alternative. The disposable stack in `dock
 tests and never touches real data. Versions, the first publish and day-to-day operation are in the
 [quickstart](https://artiflow.dev/docs/start/quickstart/), the
 [installation guide](https://artiflow.dev/docs/self-hosting/installation/) and the
-[operations guide](https://artiflow.dev/docs/self-hosting/operations/).
+[operations guide](https://artiflow.dev/docs/self-hosting/health-and-logs/).
 
 ```bash
 git clone https://github.com/guidobuilds/artiflow.git
@@ -78,15 +78,15 @@ The site in [`apps/web`](apps/web/README.md) is the guide for using and hosting 
 
 - [Quickstart](https://artiflow.dev/docs/start/quickstart/) — connect an agent, publish, share.
 - [Connect an agent](https://artiflow.dev/docs/connect/mcp/) — how an agent signs in.
-- [Artifacts](https://artiflow.dev/docs/concepts/artifacts/) — versions, kinds and access.
-- [Share](https://artiflow.dev/docs/guides/sharing/) — invitations, public links, revocation.
+- [How it works](https://artiflow.dev/docs/use/how-it-works/) — versions, kinds and access.
+- [Share](https://artiflow.dev/docs/guides/invite-people/) for invitations, public links and revocation.
 - [Install](https://artiflow.dev/docs/self-hosting/installation/) and
-  [operate](https://artiflow.dev/docs/self-hosting/operations/) — hosting, upgrades, backups.
+  [operate](https://artiflow.dev/docs/self-hosting/health-and-logs/) for hosting, upgrades and backups.
 
 The tool and kind contracts are the code:
 [`packages/domain/src/kinds.ts`](packages/domain/src/kinds.ts) and
 [`packages/mcp-server/src/server.ts`](packages/mcp-server/src/server.ts), with the narrative reference
-at [MCP tools](https://artiflow.dev/docs/reference/mcp-tools/). Copy those, not a count from prose.
+at [MCP tools](https://artiflow.dev/docs/api/mcp-tools/). Copy those, not a count from prose.
 
 ## Contributing
 

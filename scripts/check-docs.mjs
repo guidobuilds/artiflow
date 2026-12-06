@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SCRIPT_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const KINDS_FILE = "packages/domain/src/kinds.ts";
 const TOOLS_FILE = "packages/mcp-server/src/server.ts";
 const DOC_ROOTS = ["README.md", "docs", "skills", "apps/web/src/content/docs", "plugins/opencode"];
+const SITE_PAGES = "apps/web/src/content/docs/docs";
+const PAGE_META_FILE = "apps/web/src/page-meta.mjs";
+const SITE_CONFIG_FILE = "apps/web/src/redirects.mjs";
+const UNMIGRATED_PAGES = new Set(["connect/mcp.md", "connect/opencode.md"]);
 
 const NUMBER_WORDS = {
   one: 1,
@@ -259,6 +263,109 @@ function linkViolations(root, files) {
   return { violations, links };
 }
 
+function frontmatterOf(text) {
+  return text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+}
+
+function pageExists(root, url) {
+  const slug = url.replace(/^\/docs\/?/, "").replace(/\/$/, "");
+  const base = path.join(root, SITE_PAGES, slug);
+  return [".md", ".mdx"].some(
+    (extension) => fs.existsSync(base + extension) || fs.existsSync(path.join(base, `index${extension}`)),
+  );
+}
+
+function siteLinks(text) {
+  const links = [];
+  const body = maskFences(text).replace(/`[^`\n]*`/g, "");
+  for (const match of body.matchAll(/!?\[[^\]]*\]\((\/docs\/[^)\s]*)\)/g))
+    links.push({ index: match.index, target: match[1] });
+  for (const match of frontmatterOf(text).matchAll(/^\s*link:\s*(\S+)\s*$/gm)) {
+    links.push({ index: match.index + 4, target: match[1] });
+  }
+  return links;
+}
+
+function nextLinkOf(frontmatter) {
+  const lines = frontmatter.split("\n");
+  const start = lines.findIndex((line) => /^next:\s*$/.test(line));
+  if (start === -1) return undefined;
+  for (const line of lines.slice(start + 1)) {
+    if (!/^[ \t]/.test(line)) return undefined;
+    const link = line.trim().match(/^link:\s*(\S+)$/);
+    if (link) return link[1];
+  }
+  return undefined;
+}
+
+async function sitePageViolations(root) {
+  const metaFile = path.join(root, PAGE_META_FILE);
+  if (!fs.existsSync(metaFile)) return [];
+  const { QUADRANTS, READERS } = await import(pathToFileURL(metaFile).href);
+  const configFile = path.join(root, SITE_CONFIG_FILE);
+  const redirects = fs.existsSync(configFile) ? ((await import(pathToFileURL(configFile).href)).redirects ?? {}) : {};
+  const redirected = new Set(Object.keys(redirects).map((source) => source.replace(/\/?$/, "/")));
+  const violations = [];
+  const pages = [];
+  const walk = (relative) => {
+    for (const entry of fs.readdirSync(path.join(root, SITE_PAGES, relative), { withFileTypes: true })) {
+      const child = path.posix.join(relative, entry.name);
+      if (entry.isDirectory()) walk(child);
+      else if (/\.mdx?$/.test(entry.name)) pages.push(child);
+    }
+  };
+  walk("");
+  for (const page of pages.sort()) {
+    const file = path.posix.join(SITE_PAGES, page);
+    const text = fs.readFileSync(path.join(root, file), "utf8");
+    const frontmatter = frontmatterOf(text);
+    const unmigrated = UNMIGRATED_PAGES.has(page);
+    if (!unmigrated) {
+      const quadrant = frontmatter.match(/^quadrant:\s*(\S+)\s*$/m)?.[1];
+      const reader = frontmatter.match(/^reader:\s*(\S+)\s*$/m)?.[1];
+      const next = nextLinkOf(frontmatter);
+      if (!quadrant || !Object.hasOwn(QUADRANTS, quadrant)) {
+        violations.push({
+          file,
+          line: 1,
+          message: `declares no quadrant; set quadrant to one of ${Object.keys(QUADRANTS).join(", ")} (${PAGE_META_FILE}).`,
+        });
+      }
+      if (!reader || !Object.hasOwn(READERS, reader)) {
+        violations.push({
+          file,
+          line: 1,
+          message: `declares no reader; set reader to one of ${Object.keys(READERS).join(", ")} (${PAGE_META_FILE}).`,
+        });
+      }
+      if (!next)
+        violations.push({
+          file,
+          line: 1,
+          message: "declares no next step; add next.link and next.label to the frontmatter.",
+        });
+      for (const match of text.matchAll(/—/g)) {
+        violations.push({
+          file,
+          line: lineOf(text, match.index),
+          message: "uses an em dash; rewrite the sentence with a colon, a comma, parentheses or a full stop.",
+        });
+      }
+    }
+    for (const { index, target } of siteLinks(text)) {
+      if (!target.startsWith("/docs/")) continue;
+      const url = target.split("#")[0].split("?")[0];
+      if (pageExists(root, url)) continue;
+      const hint = redirected.has(url.replace(/\/?$/, "/"))
+        ? `points to a redirect; link the page it redirects to (${SITE_CONFIG_FILE}).`
+        : "does not resolve to a page.";
+      if (unmigrated && redirected.has(url.replace(/\/?$/, "/"))) continue;
+      violations.push({ file, line: lineOf(text, index), message: `site link ${target} ${hint}` });
+    }
+  }
+  return violations;
+}
+
 const root = resolveRoot(process.argv.slice(2));
 const kinds = readKinds(readSource(root, KINDS_FILE));
 const tools = readTools(readSource(root, TOOLS_FILE));
@@ -274,6 +381,7 @@ for (const relative of files) {
 
 const links = linkViolations(root, files);
 violations.push(...links.violations);
+violations.push(...(await sitePageViolations(root)).map((violation) => ({ ...violation, site: true })));
 
 if (violations.length > 0) {
   const seen = new Set();
@@ -286,9 +394,10 @@ if (violations.length > 0) {
     })
     .sort((left, right) => (left.file === right.file ? left.line - right.line : left.file.localeCompare(right.file)));
   for (const violation of sorted) {
-    console.error(
-      `${violation.file}:${violation.line}: ${violation.message} Fix the doc from the source of truth (${KINDS_FILE} for kinds, ${TOOLS_FILE} for tools). Do not hardcode a count.`,
-    );
+    const advice = violation.site
+      ? ""
+      : ` Fix the doc from the source of truth (${KINDS_FILE} for kinds, ${TOOLS_FILE} for tools). Do not hardcode a count.`;
+    console.error(`${violation.file}:${violation.line}: ${violation.message}${advice}`);
   }
   console.error(`check-docs: ${sorted.length} contradiction(s) in ${files.length} files`);
   process.exit(1);

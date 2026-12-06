@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const checker = path.join(repoRoot, "apps/web/scripts/check-reference.mjs");
-const reference = "apps/web/src/content/docs/docs/reference/configuration.md";
+const reference = "apps/web/src/content/docs/docs/self-hosting/configuration.md";
 const usage = "Usage: node apps/web/scripts/check-reference.mjs [--root <dir>]";
 
 const configSource = [
