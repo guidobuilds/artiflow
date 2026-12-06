@@ -65,7 +65,11 @@ import { sceneUseCaseOf } from "../adapters/postgres/scene-use-case.ts";
 import { type ArtifactStore } from "../domain/storage/artifact-store.ts";
 import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
 
-export function createMcpBackend(database: Database, artifactStore: ArtifactStore, caps?: Partial<McpCaps>): McpBackend {
+export function createMcpBackend(
+  database: Database,
+  artifactStore: ArtifactStore,
+  caps?: Partial<McpCaps>,
+): McpBackend {
   const resolvedCaps: McpCaps = artifactCapsOf(caps);
   const db = database.db;
   const documents = drizzleDocumentStore(database);

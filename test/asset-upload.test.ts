@@ -20,13 +20,12 @@ import {
   artifacts,
   assets,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
-import type { AppDb, Database } from "../apps/api/src/adapters/postgres/db/client.ts";
+import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createApiApp, type ApiAppDeps } from "../apps/api/src/app.ts";
 import type { AppConfig } from "../apps/api/src/config.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createAssetsApp, type AssetsOptions } from "../apps/api/src/routes/assets.ts";
-import { storeArtifactAsset } from "../apps/api/src/adapters/postgres/asset-store.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
 import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
@@ -203,8 +202,6 @@ function databaseOf(state: World): Database {
   });
   return { db: { select, insert } } as unknown as Database;
 }
-
-const appDbOf = (state: World): AppDb => (databaseOf(state) as unknown as { db: AppDb }).db;
 
 const sessionAuth = (userId: string | null) =>
   ({
@@ -392,7 +389,7 @@ const toolPayload = (result: ToolResult): Record<string, unknown> => jsonPayload
 
 const toolset = async (state: World, scopes: string[] = ["artifacts:write"]) => {
   const server = createArtifactTools({
-    backend: createMcpBackend(databaseOf(state), memoryStore().store),
+    backend: createMcpBackend(databaseOf(state), state.store),
   })({
     userId: OWNER_ID,
     scopes,

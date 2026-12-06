@@ -66,7 +66,13 @@ export function createDocumentExportApp(options: EditingOptions) {
   const sourceOf = async (row: DocRow, tabId: string, tab: TabRecord | null): Promise<ExportSource> => {
     const draft = await documents.readDraft(row.id, tabId);
     if (draft === null) return publishedSource(row, tabId, tab);
-    const resolved = await textAt({ store: documents, artifactStore: store, artifactId: row.id, seq: draft.seq, tabId });
+    const resolved = await textAt({
+      store: documents,
+      artifactStore: store,
+      artifactId: row.id,
+      seq: draft.seq,
+      tabId,
+    });
     if (!resolved.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
     return { ok: true, text: resolved.value.text };
   };
