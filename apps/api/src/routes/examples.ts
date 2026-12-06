@@ -145,12 +145,12 @@ export function createExamplesApp(options: ExamplesOptions): Hono {
 export const exampleWriteOf =
   (
     database: Parameters<typeof writeArtifact>[0]["database"],
-    storage: Parameters<typeof writeArtifact>[0]["storage"],
+    artifactStore: Parameters<typeof writeArtifact>[0]["artifactStore"],
   ): ExampleWriter =>
   async (input) => {
     const written = await writeArtifact({
       database,
-      storage,
+      artifactStore,
       ownerId: input.ownerId,
       artifactId: input.artifactId,
       title: input.title,

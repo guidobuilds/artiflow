@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
+import { artifactStoreFor } from "../adapters/storage/s3.ts";
 import type { Storage } from "../adapters/storage/client.ts";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
@@ -158,7 +159,12 @@ export function createTabsApp(options: TabsOptions) {
     if (wrongKind) return wrongKind;
     const tabId = c.req.param("tabId") ?? "";
     if (!isTabId(tabId)) return c.json({ error: "tab_id_invalid" }, 400);
-    const deleted = await deleteTab({ store: documents, storage: options.storage, artifactId: gate.row.id, tabId });
+    const deleted = await deleteTab({
+      store: documents,
+      artifactStore: artifactStoreFor(options.storage),
+      artifactId: gate.row.id,
+      tabId,
+    });
     if (!deleted.ok) return c.json({ error: deleted.reason }, statusOf(deleted));
     return c.json({ artifactId: gate.row.id, tabId: deleted.value.tabId });
   });

@@ -36,7 +36,7 @@ import {
   type EditingOptions,
 } from "./editing.ts";
 import { publishedAccessOf, publishedSceneResponse, requireScene, type PublishedRevision } from "./published-scene.ts";
-import { getRevisionBytes } from "../adapters/storage/s3.ts";
+import { artifactStoreFor, getRevisionBytes } from "../adapters/storage/s3.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { isUuid } from "../http/index.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";
@@ -122,6 +122,7 @@ export function createSceneApp(options: SceneOptions) {
   const db = database.db;
   const cap = maxBytes(options.maxArtifactBytes);
   const store = options.documentStore ?? drizzleDocumentStore(database);
+  const artifactStore = artifactStoreFor(storage);
   const app = new Hono();
   const { sessionUserId, guard } = editingSession(options);
   const docGate = (c: Context): Promise<DocGate | Response> => docGateFor(c, db, sessionUserId);
@@ -138,7 +139,7 @@ export function createSceneApp(options: SceneOptions) {
     if (notEditor) return notEditor;
     const opened = await openDraft({
       store,
-      storage,
+      artifactStore,
       artifactId: row.id,
     });
     if (!opened.ok) return unavailableDraft(c, opened);
@@ -187,7 +188,7 @@ export function createSceneApp(options: SceneOptions) {
       return c.json({ error: "too_large", maxBytes: cap }, 413);
     const opened = await openDraft({
       store,
-      storage,
+      artifactStore,
       artifactId: row.id,
     });
     if (!opened.ok) return unavailableDraft(c, opened);
@@ -219,7 +220,11 @@ export function createSceneApp(options: SceneOptions) {
             },
             409,
           );
-        const retried = await freezeIfDue({ store, storage, artifactId: row.id });
+        const retried = await freezeIfDue({
+          store,
+          artifactStore: artifactStoreFor(storage),
+          artifactId: row.id,
+        });
         return c.json({
           artifactId: row.id,
           seq: recorded.seq,
@@ -260,7 +265,7 @@ export function createSceneApp(options: SceneOptions) {
     if (operations.length === 0) return unchanged();
     const applied = await applyOperationsAndFreeze({
       store,
-      storage,
+      artifactStore,
       artifactId: row.id,
       authorKind: "person",
       authorId: gate.userId,
@@ -437,7 +442,7 @@ export function createSceneApp(options: SceneOptions) {
     if (notEditor) return notEditor;
     const opened = await openDraft({
       store,
-      storage,
+      artifactStore,
       artifactId: row.id,
     });
     if (!opened.ok) return unavailableDraft(c, opened);
@@ -463,7 +468,7 @@ export function createSceneApp(options: SceneOptions) {
     if (notEditor) return notEditor;
     const opened = await openDraft({
       store,
-      storage,
+      artifactStore,
       artifactId: row.id,
     });
     if (!opened.ok) return unavailableDraft(c, opened);
@@ -524,7 +529,7 @@ export function createSceneApp(options: SceneOptions) {
       return c.json({ error: "too_large", maxBytes: cap }, 413);
     const opened = await openDraft({
       store,
-      storage,
+      artifactStore,
       artifactId: row.id,
     });
     if (!opened.ok) return unavailableDraft(c, opened);
@@ -605,7 +610,7 @@ export function createSceneApp(options: SceneOptions) {
       } satisfies FrameHtmlWrite);
     const applied = await applyOperationsAndFreeze({
       store,
-      storage,
+      artifactStore,
       artifactId: row.id,
       authorKind: "person",
       authorId: gate.userId,
@@ -635,7 +640,7 @@ export function createSceneApp(options: SceneOptions) {
     const settled = replayed
       ? await openDraft({
           store,
-          storage,
+          artifactStore,
           artifactId: row.id,
         })
       : null;
@@ -670,7 +675,7 @@ export function createSceneApp(options: SceneOptions) {
   > => {
     const opened = await openDraft({
       store,
-      storage,
+      artifactStore,
       artifactId: row.id,
     });
     if (!opened.ok) {

@@ -17,6 +17,7 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { createEditingApp } from "../apps/api/src/routes/editing.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { artifactStoreFor } from "../apps/api/src/adapters/storage/s3.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -118,7 +119,7 @@ const seed = async (text: string, kind?: "markdown") => {
   );
   const result = await commitUpload({
     database,
-    storage,
+    artifactStore: artifactStoreFor(storage),
     ownerId: owner.userId,
     uploadId,
     bytes,

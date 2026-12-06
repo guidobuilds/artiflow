@@ -4,8 +4,8 @@ import type { AppDb, Database } from "../adapters/postgres/db/client.ts";
 import { artifacts, artifactAssets, artifactRevisions } from "../adapters/postgres/db/artifact-schema.ts";
 
 import { markArtifactDeleted } from "./commits.ts";
-import { deleteRevisionBytes, type DeletedRevision, type StorageResult } from "../adapters/storage/s3.ts";
-import type { Storage } from "../adapters/storage/client.ts";
+import type { Result } from "../adapters/storage/driver.ts";
+import type { ArtifactStore } from "./storage/artifact-store.ts";
 
 async function revisionKeys(db: AppDb, artifactId: string): Promise<string[]> {
   return (
@@ -30,19 +30,16 @@ async function isLiveOwnedArtifact(db: AppDb, artifactId: string, ownerId: strin
     ).length > 0
   );
 }
-export type DeleteRevisionFn = (input: {
-  storage: Storage;
-  storageKey: string;
-}) => Promise<StorageResult<DeletedRevision>>;
-export type DeletionDeps = { database: Database; storage: Storage; deleteRevisionBytes?: DeleteRevisionFn };
-export type DeletionWiring = { publicOrigin: string; deleteRevisionBytes?: DeleteRevisionFn };
+export type DeleteRevisionFn = (storageKey: string) => Promise<Result<void>>;
+export type DeletionDeps = { database: Database; artifactStore: ArtifactStore; deleteRevision?: DeleteRevisionFn };
+export type DeletionWiring = { publicOrigin: string; deleteRevision?: DeleteRevisionFn };
 export type DeletionOutcome = { ok: true; deletedAt: Date } | { ok: false };
 
 export async function cleanupArtifactBlobs(deps: DeletionDeps, deletedArtifactId: string): Promise<string[]> {
-  const remove: DeleteRevisionFn = deps.deleteRevisionBytes ?? deleteRevisionBytes;
+  const remove: DeleteRevisionFn = deps.deleteRevision ?? ((storageKey) => deps.artifactStore.deleteRevision(storageKey));
   const removed: string[] = [];
   for (const storageKey of await revisionKeys(deps.database.db, deletedArtifactId)) {
-    if ((await remove({ storage: deps.storage, storageKey })).ok) removed.push(storageKey);
+    if ((await remove(storageKey)).ok) removed.push(storageKey);
   }
   return removed;
 }

@@ -10,7 +10,7 @@ import { exportFileStem, renderDocumentExport } from "@artiflow/domain/document-
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 
-import { getRevisionBytes } from "../adapters/storage/s3.ts";
+import { artifactStoreFor, getRevisionBytes } from "../adapters/storage/s3.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import { MAIN_TAB_ID, textAt, type TabRecord } from "../domain/documents/service.ts";
 import { revisionRow } from "../domain/revisions.ts";
@@ -72,7 +72,13 @@ export function createDocumentExportApp(options: EditingOptions) {
   const sourceOf = async (row: DocRow, tabId: string, tab: TabRecord | null): Promise<ExportSource> => {
     const draft = await documents.readDraft(row.id, tabId);
     if (draft === null) return publishedSource(row, tabId, tab);
-    const resolved = await textAt({ store: documents, storage, artifactId: row.id, seq: draft.seq, tabId });
+    const resolved = await textAt({
+      store: documents,
+      artifactStore: artifactStoreFor(storage),
+      artifactId: row.id,
+      seq: draft.seq,
+      tabId,
+    });
     if (!resolved.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
     return { ok: true, text: resolved.value.text };
   };

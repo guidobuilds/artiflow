@@ -6,6 +6,7 @@ import { readPrincipal } from "../../http/principal.ts";
 import { MAX_ARTIFACT_BYTES } from "../../adapters/postgres/db/artifact-schema.ts";
 import { createArtifactRequestSchema, type CreateArtifactResponse } from "@artiflow/contracts/artifacts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
+import { artifactStoreFor } from "../../adapters/storage/s3.ts";
 import type { Storage } from "../../adapters/storage/client.ts";
 
 type Options = { database: Database; storage: Storage };
@@ -46,7 +47,7 @@ export function createArtifactsV1App({ database, storage }: Options): Hono {
     }
     const written = await writeArtifact({
       database,
-      storage,
+      artifactStore: artifactStoreFor(storage),
       ownerId: principal.userId,
       bytes,
       title: parsed.data.title,

@@ -5,7 +5,12 @@ import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import type { AppDb, Database } from "../adapters/postgres/db/client.ts";
 
-import { getRevisionBytes, putRevisionBytes, newRevisionStorageKey } from "../adapters/storage/s3.ts";
+import {
+  artifactStoreFor,
+  getRevisionBytes,
+  putRevisionBytes,
+  newRevisionStorageKey,
+} from "../adapters/storage/s3.ts";
 import { setRevisionCas, type RevisionInput } from "../domain/commits.ts";
 import { revisionHistory, revisionRow, tabHeadRevisionOf } from "../domain/revisions.ts";
 import { editsDocumentInApp, rendersSandboxedHtml, rendersScene } from "@artiflow/domain/kinds";
@@ -266,7 +271,13 @@ export function createEditingApp(options: EditingOptions) {
     if (tab === null && tabId !== MAIN_TAB_ID) return c.json({ error: "unknown_tab" }, 404);
     const draft = await documents.readDraft(row.id, tabId);
     if (draft) {
-      const resolved = await textAt({ store: documents, storage, artifactId: row.id, seq: draft.seq, tabId });
+      const resolved = await textAt({
+        store: documents,
+        artifactStore: artifactStoreFor(storage),
+        artifactId: row.id,
+        seq: draft.seq,
+        tabId,
+      });
       if (!resolved.ok) return c.json({ error: "artifact_unavailable" }, 500);
       const head = await tabHeadOf(row.id, row, tabId, tab);
       if (head === null) return c.json({ error: "tab_unpublished" }, 409);
@@ -417,7 +428,12 @@ export function createEditingApp(options: EditingOptions) {
         publishFailure: null,
       } satisfies SavedRevision);
     }
-    const opened = await openDraft({ store: documents, storage, artifactId: row.id, tabId });
+    const opened = await openDraft({
+      store: documents,
+      artifactStore: artifactStoreFor(storage),
+      artifactId: row.id,
+      tabId,
+    });
     if (!opened.ok)
       return opened.kind === "not_found"
         ? c.json({ error: "not_found" }, 404)
@@ -449,7 +465,12 @@ export function createEditingApp(options: EditingOptions) {
             },
             409,
           );
-        const retried = await freezeIfDue({ store: documents, storage, artifactId: row.id, tabId });
+        const retried = await freezeIfDue({
+          store: documents,
+          artifactStore: artifactStoreFor(storage),
+          artifactId: row.id,
+          tabId,
+        });
         return c.json({
           artifactId: row.id,
           revisionId: retried.ok && retried.value.revisionId !== null ? retried.value.revisionId : head.revisionId,
@@ -483,7 +504,7 @@ export function createEditingApp(options: EditingOptions) {
       } satisfies SavedRevision);
     const applied = await applyOperations({
       store: documents,
-      storage,
+      artifactStore: artifactStoreFor(storage),
       artifactId: row.id,
       tabId,
       authorKind: "person",
@@ -502,7 +523,12 @@ export function createEditingApp(options: EditingOptions) {
       if (applied.kind === "not_found") return c.json({ error: "not_found" }, 404);
       return c.json({ error: "operation_rejected", kind: applied.kind, reason: applied.reason }, 409);
     }
-    const frozen = await freezeIfDue({ store: documents, storage, artifactId: row.id, tabId });
+    const frozen = await freezeIfDue({
+      store: documents,
+      artifactStore: artifactStoreFor(storage),
+      artifactId: row.id,
+      tabId,
+    });
     if (
       frozen.ok &&
       frozen.value.frozen &&
@@ -595,7 +621,7 @@ export function createEditingApp(options: EditingOptions) {
     if (content === null) return c.json({ error: "artifact_unavailable" }, 500);
     const rewound = await restoreDocument({
       store: documents,
-      storage,
+      artifactStore: artifactStoreFor(storage),
       artifactId: row.id,
       tabId,
       authorKind: "person",

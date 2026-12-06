@@ -19,6 +19,7 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { artifactStoreFor } from "../apps/api/src/adapters/storage/s3.ts";
 import { FAVICON_LINK, NOT_FOUND_CSP, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
@@ -92,7 +93,7 @@ const seed = async (owner: Owner, html: string, title: string, kind?: "markdown"
       .ok,
     true,
   );
-  const committed = await commitUpload({ database, storage, ownerId: owner.userId, uploadId, bytes, title, kind });
+  const committed = await commitUpload({ database, artifactStore: artifactStoreFor(storage), ownerId: owner.userId, uploadId, bytes, title, kind });
   if (!committed.ok) throw new Error(`seed refused: ${committed.reason}`);
   usedKeys.push(committed.value.storageKey);
   return { id: committed.value.artifactId, revisionId: committed.value.revisionId, sha256 };

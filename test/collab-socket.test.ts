@@ -10,7 +10,7 @@ import OriginWebSocket from "ws";
 
 import { readMarkdownFromFragment, replaceMarkdownInFragment } from "@artiflow/domain/markdown-doc";
 
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
+import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import {
   applyOperations,
   MAIN_TAB_ID,
@@ -28,6 +28,7 @@ import {
   type Rooms,
 } from "../apps/api/src/collab/rooms.ts";
 import { attachCollabServer, documentAuthorizer, type CollabAuthorizer } from "../apps/api/src/collab/socket.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const DOC_ID = "6f1c2a9e-4b7d-4e3a-9c1f-2d8e5b7a4c10";
 const ORIGIN = "http://127.0.0.1:5173";
@@ -42,43 +43,6 @@ type FakeRevision = SnapshotRecord & { id: string; revision: number };
 type FakeOperation = OperationRecord & { id: string };
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");
-
-function fakeStorage(): Storage & { objects: Map<string, Uint8Array> } {
-  const objects = new Map<string, Uint8Array>();
-  const providerError = (status: number): Error =>
-    Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const key = String(command.input.Key ?? "");
-      const stored = objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "PutObjectCommand") {
-        objects.set(key, Uint8Array.from(command.input.Body as Uint8Array));
-        return {};
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-    objects,
-  };
-}
 
 function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artifactId: DOC_ID }) {
   const artifacts = new Map<string, { publishedSeq: number; currentRevisionId: string | null; kind: string }>();
@@ -211,11 +175,11 @@ function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artif
         currentRevisionId: null,
       });
     },
-    seedSnapshot: (storage: Storage & { objects: Map<string, Uint8Array> }, text: string): void => {
+    seedSnapshot: (driver: MemoryDriver, text: string): void => {
       const artifactId = seed.artifactId;
       const bytes = new TextEncoder().encode(text);
       const storageKey = `artifacts/revision-${revisions.length + 1}`;
-      storage.objects.set(storageKey, bytes);
+      driver.seed(storageKey, bytes);
       const artifact = artifacts.get(artifactId) as {
         publishedSeq: number;
         currentRevisionId: string | null;
@@ -316,8 +280,8 @@ async function startHarness(rooms: Rooms, reauthorizeMs?: number): Promise<Harne
   };
 }
 
-function collabFor(seeded: ReturnType<typeof fakeStore>, storage: Storage) {
-  return createRooms({ store: seeded.store, storage, debounceMs: 25, log: (): void => undefined });
+function collabFor(seeded: ReturnType<typeof fakeStore>, artifactStore: ArtifactStore) {
+  return createRooms({ store: seeded.store, artifactStore, debounceMs: 25, log: (): void => undefined });
 }
 
 type Refusal = { code: number | null; reason: string; messages: number };
@@ -361,9 +325,9 @@ async function upgradeStatus(url: string, origin: string | undefined): Promise<n
 
 test("two clients join the same document, load its draft and converge on an update", async () => {
   const seeded = fakeStore({ artifactId: DOC_ID, publishedSeq: 2 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, START);
-  const rooms = collabFor(seeded, storage);
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const rooms = collabFor(seeded, artifactStore);
   const harness = await startHarness(rooms);
   const first = new Y.Doc();
   const second = new Y.Doc();
@@ -399,9 +363,9 @@ test("two clients join the same document, load its draft and converge on an upda
 
 test("two clients typing at once merge into a single flushed operation that carries both edits", async () => {
   const seeded = fakeStore({ artifactId: DOC_ID });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, START);
-  const rooms = createRooms({ store: seeded.store, storage, debounceMs: 400, log: (): void => undefined });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const rooms = createRooms({ store: seeded.store, artifactStore, debounceMs: 400, log: (): void => undefined });
   const harness = await startHarness(rooms);
   const first = new Y.Doc();
   const second = new Y.Doc();
@@ -444,9 +408,9 @@ test("two clients typing at once merge into a single flushed operation that carr
 
 test("an unauthorized, foreign or read-only socket is closed with a policy code and receives no document", async () => {
   const seeded = fakeStore({ artifactId: DOC_ID, publishedSeq: 2 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, START);
-  const rooms = collabFor(seeded, storage);
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const rooms = collabFor(seeded, artifactStore);
   const harness = await startHarness(rooms);
   const url = `${harness.baseUrl}/${DOC_ID}`;
   try {
@@ -462,8 +426,8 @@ test("an unauthorized, foreign or read-only socket is closed with a policy code 
 
 test("an agent write reaches the room and its connected clients after invalidation", async () => {
   const seeded = fakeStore({ artifactId: DOC_ID });
-  const storage = fakeStorage();
-  const rooms = collabFor(seeded, storage);
+  const { store: artifactStore } = memoryStore();
+  const rooms = collabFor(seeded, artifactStore);
   const detach = attachRoomsToDocumentWrites(rooms);
   const harness = await startHarness(rooms);
   const doc = new Y.Doc();
@@ -477,7 +441,7 @@ test("an agent write reaches the room and its connected clients after invalidati
     await waitFor(() => seeded.operations.length === 1, "the human edit to flush");
     const applied = await applyOperations({
       store: seeded.store,
-      storage,
+      artifactStore,
       artifactId: DOC_ID,
       authorKind: "agent",
       authorId: "agent-1",
@@ -498,8 +462,8 @@ test("an agent write reaches the room and its connected clients after invalidati
 
 test("a human flush that landed first makes the racing agent write refuse instead of merging", async () => {
   const seeded = fakeStore({ artifactId: DOC_ID });
-  const storage = fakeStorage();
-  const rooms = collabFor(seeded, storage);
+  const { store: artifactStore } = memoryStore();
+  const rooms = collabFor(seeded, artifactStore);
   const harness = await startHarness(rooms);
   const doc = new Y.Doc();
   const provider = new WebsocketProvider(harness.baseUrl, DOC_ID, doc, {
@@ -512,7 +476,7 @@ test("a human flush that landed first makes the racing agent write refuse instea
     await waitFor(() => seeded.operations.length === 1, "the human edit to flush");
     const refused = await applyOperations({
       store: seeded.store,
-      storage,
+      artifactStore,
       artifactId: DOC_ID,
       authorKind: "agent",
       authorId: "agent-1",
@@ -535,9 +499,9 @@ test("a human flush that landed first makes the racing agent write refuse instea
 
 test("an upgrade from another origin, or with no origin, is refused before the socket opens", async () => {
   const seeded = fakeStore({ artifactId: DOC_ID });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, START);
-  const rooms = collabFor(seeded, storage);
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const rooms = collabFor(seeded, artifactStore);
   const harness = await startHarness(rooms);
   const url = `${harness.baseUrl}/${DOC_ID}`;
   try {
@@ -551,9 +515,9 @@ test("an upgrade from another origin, or with no origin, is refused before the s
 
 test("a malformed or non-UUID document address is refused and the server keeps serving", async () => {
   const seeded = fakeStore({ artifactId: DOC_ID });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, START);
-  const rooms = collabFor(seeded, storage);
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const rooms = collabFor(seeded, artifactStore);
   const harness = await startHarness(rooms);
   try {
     assert.equal(await upgradeStatus(`${harness.baseUrl}/%E0%A4%A`, ORIGIN), 400);
@@ -567,9 +531,9 @@ test("a malformed or non-UUID document address is refused and the server keeps s
 
 test("an open socket is closed once its access is revoked", async () => {
   const seeded = fakeStore({ artifactId: DOC_ID });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, START);
-  const rooms = collabFor(seeded, storage);
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const rooms = collabFor(seeded, artifactStore);
   const harness = await startHarness(rooms, 20);
   const key = `person-2:${DOC_ID}`;
   const granted = ACCESS.get(key);
@@ -599,9 +563,9 @@ test("an open socket is closed once its access is revoked", async () => {
 
 test("the legacy artifact address and an explicit main address join the same main-tab room", async () => {
   const seeded = fakeStore({ artifactId: DOC_ID, publishedSeq: 2 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, START);
-  const rooms = collabFor(seeded, storage);
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const rooms = collabFor(seeded, artifactStore);
   const harness = await startHarness(rooms);
   const legacy = new Y.Doc();
   const explicit = new Y.Doc();
@@ -635,7 +599,7 @@ test("the legacy artifact address and an explicit main address join the same mai
 
 test("a tab address opens only its own tab's room and its flushes stay in that tab", async () => {
   const seeded = fakeStore({ artifactId: DOC_ID });
-  const storage = fakeStorage();
+  const { store: artifactStore } = memoryStore();
   seeded.addTab(DOC_ID, "notes");
   seeded.drafts.set(draftKey(DOC_ID, "notes"), {
     artifactId: DOC_ID,
@@ -646,7 +610,7 @@ test("a tab address opens only its own tab's room and its flushes stay in that t
     updatedByUserId: null,
     updatedAt: NOW,
   });
-  const rooms = collabFor(seeded, storage);
+  const rooms = collabFor(seeded, artifactStore);
   const harness = await startHarness(rooms);
   const mainDoc = new Y.Doc();
   const notesDoc = new Y.Doc();
@@ -690,8 +654,8 @@ test("a tab address opens only its own tab's room and its flushes stay in that t
 
 test("a malformed tab address is refused and an unknown tab closes the socket", async () => {
   const seeded = fakeStore({ artifactId: DOC_ID });
-  const storage = fakeStorage();
-  const rooms = collabFor(seeded, storage);
+  const { store: artifactStore } = memoryStore();
+  const rooms = collabFor(seeded, artifactStore);
   const harness = await startHarness(rooms);
   try {
     assert.equal(await upgradeStatus(`${harness.baseUrl}/${DOC_ID}/Bad_Tab`, ORIGIN), 400);

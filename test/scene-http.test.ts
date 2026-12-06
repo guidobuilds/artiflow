@@ -21,7 +21,7 @@ import {
 } from "../apps/api/src/domain/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { artifactStoreFor, newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
@@ -165,6 +165,7 @@ function routeWorld(options: WorldOptions = {}) {
   const bytes = new TextEncoder().encode(canonicalScene(PUBLISHED));
   const puts = { failing: false };
   const storage = fakeStorage({}, puts);
+  const artifactStore = artifactStoreFor(storage);
   const storageKey = newRevisionStorageKey();
   storage.objects.set(storageKey, bytes);
   const sha256 = digestOf(bytes);
@@ -319,6 +320,7 @@ function routeWorld(options: WorldOptions = {}) {
     documents,
     database,
     storage,
+    artifactStore,
     puts,
     draftScene,
     user: options.user ?? OWNER_ID,
@@ -578,7 +580,7 @@ test("a deck restore applies one replace_scene and publishes it", async () => {
   const world = routeWorld({ kind: "deck" });
   const restored = await restoreDocument({
     store: world.documents,
-    storage: world.storage,
+    artifactStore: world.artifactStore,
     artifactId: CANVAS_ID,
     authorKind: "person",
     authorId: OWNER_ID,
@@ -607,7 +609,7 @@ test("a markdown restore still rewinds text instead of a scene", async () => {
   const world = routeWorld({ kind: "markdown" });
   const sceneOnly = await restoreDocument({
     store: world.documents,
-    storage: world.storage,
+    artifactStore: world.artifactStore,
     artifactId: CANVAS_ID,
     authorKind: "person",
     authorId: OWNER_ID,
@@ -618,7 +620,7 @@ test("a markdown restore still rewinds text instead of a scene", async () => {
   assert.equal(world.operations.length, 0);
   const restored = await restoreDocument({
     store: world.documents,
-    storage: world.storage,
+    artifactStore: world.artifactStore,
     artifactId: CANVAS_ID,
     authorKind: "person",
     authorId: OWNER_ID,

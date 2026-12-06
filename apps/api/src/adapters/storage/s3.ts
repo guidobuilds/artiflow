@@ -46,6 +46,10 @@ const bridgeFor = (storage: Storage): Bridge => {
 
 const storeFor = (storage: Storage): ArtifactStore => bridgeFor(storage).store;
 
+export function artifactStoreFor(storage: Storage): ArtifactStore {
+  return storeFor(storage);
+}
+
 export async function putRevisionBytes(input: PutRevisionInput): Promise<StorageResult<RevisionRef>> {
   const { storage, storageKey, sha256, bytes } = input;
   return storeFor(storage).putRevisionAtKey(storageKey, bytes, sha256);

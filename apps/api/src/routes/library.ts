@@ -3,7 +3,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 
 import type { AppDb, Database } from "../adapters/postgres/db/client.ts";
 
-import { getRevisionBytes } from "../adapters/storage/s3.ts";
+import { artifactStoreFor, getRevisionBytes } from "../adapters/storage/s3.ts";
 import type { createAuth } from "../auth.ts";
 import {
   artifacts,
@@ -537,7 +537,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
   }
 
   if (options.deletion) {
-    const { publicOrigin, deleteRevisionBytes } = options.deletion;
+    const { publicOrigin, deleteRevision } = options.deletion;
     app.delete("/api/artifacts/:id", async (c) => {
       const principal = options.principal ? readPrincipal(c.req.raw.headers) : null;
       if (!principal) {
@@ -549,7 +549,11 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       if (!ownerId) return c.json({ error: "unauthorized" }, 401);
       const artifactId = c.req.param("id");
       if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
-      const deleted = await deleteArtifact({ database, storage, deleteRevisionBytes }, artifactId, ownerId);
+      const deleted = await deleteArtifact(
+        { database, artifactStore: artifactStoreFor(storage), deleteRevision },
+        artifactId,
+        ownerId,
+      );
       return deleted.ok ? c.json({ ok: true }, 200) : c.json({ error: "not_found" }, 404);
     });
   }

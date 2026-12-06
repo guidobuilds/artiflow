@@ -25,6 +25,7 @@ import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { artifactStoreFor } from "../apps/api/src/adapters/storage/s3.ts";
 import {
   applyOperationsAndFreeze,
   openDraft,
@@ -168,6 +169,7 @@ function fakeStorage(): Storage & { objects: Map<string, Uint8Array> } {
 
 function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }) {
   const storage = fakeStorage();
+  const artifactStore = artifactStoreFor(storage);
   const artifacts = new Map<string, FakeArtifact>();
   const drafts = new Map<string, DraftRecord>();
   const operations: FakeOperation[] = [];
@@ -324,7 +326,7 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
     documentDraft: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentDraft>> => {
       const described = gate(ownerId, artifactId);
       if (!described.ok) return described;
-      const opened = await openDraft({ store, storage, artifactId });
+      const opened = await openDraft({ store, artifactStore, artifactId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
         ok: true,
@@ -356,7 +358,7 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
       if (!described.ok) return described;
       const applied = await applyOperationsAndFreeze({
         store,
-        storage,
+        artifactStore,
         artifactId: input.artifactId,
         authorKind: input.authorKind,
         authorId: input.authorId,
@@ -398,7 +400,7 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
     assert.ok(state, "a draft for the artifact exists");
     return state.scene;
   };
-  return { backend, storage, drafts, operations, revisions, sceneOfDraft };
+  return { backend, storage, artifactStore, drafts, operations, revisions, sceneOfDraft };
 }
 
 const connect = async (

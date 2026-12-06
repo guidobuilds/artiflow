@@ -1,17 +1,17 @@
 import { getCurrentState } from "../../domain/commits.ts";
 import { createSceneUseCase, type SceneUseCase } from "../../domain/scene/use-case.ts";
-import type { Storage } from "../storage/client.ts";
+import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
 import { currentSourceRevisionOf, sourceArtifactOf } from "./artboard-sources.ts";
 import { storeArtifactAsset } from "./asset-store.ts";
 import type { Database } from "./db/client.ts";
 import { drizzleDocumentStore } from "./documents-store.ts";
 import { selectReadRevision } from "./comments-repo.ts";
 
-export function sceneUseCaseOf(database: Database, storage: Storage): SceneUseCase {
+export function sceneUseCaseOf(database: Database, artifactStore: ArtifactStore): SceneUseCase {
   const db = database.db;
   return createSceneUseCase({
     documents: drizzleDocumentStore(database),
-    storage,
+    artifactStore,
     readRevision: async ({ ownerId, artifactId, revisionId }) =>
       (await selectReadRevision(db, ownerId, artifactId, revisionId)) ?? null,
     ownedArtifact: async ({ ownerId, artifactId }) => {
@@ -22,7 +22,7 @@ export function sceneUseCaseOf(database: Database, storage: Storage): SceneUseCa
     sharedSource: ({ viewerId, artifactId, revisionId }) => sourceArtifactOf(db, viewerId, artifactId, revisionId),
     currentSharedRevision: ({ viewerId, artifactId }) => currentSourceRevisionOf(db, viewerId, artifactId),
     storeAsset: async (input) => {
-      const stored = await storeArtifactAsset({ db, storage, ...input });
+      const stored = await storeArtifactAsset({ db, artifactStore, ...input });
       if (stored.ok) return stored;
       return {
         ok: false,

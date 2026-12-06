@@ -32,7 +32,6 @@ import type {
 } from "@artiflow/mcp-server/ports";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import {
   applyOperations,
   applyOperationsAndFreeze,
@@ -58,6 +57,7 @@ import {
   reorderTabs,
   suggestOperations,
 } from "../apps/api/src/domain/documents/service.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import { RULE_BLOCK_TEXT, jsonPayloadOf, textBlocksOf } from "./mcp-reply.ts";
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");
@@ -82,49 +82,8 @@ type FakeArtifact = {
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-function fakeStorage(): Storage & { objects: Map<string, Uint8Array> } {
-  const objects = new Map<string, Uint8Array>();
-  const providerError = (status: number): Error =>
-    Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const key = String(command.input.Key ?? "");
-      const stored = objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "PutObjectCommand") {
-        objects.set(key, Uint8Array.from(command.input.Body as Uint8Array));
-        return {};
-      }
-      if (name === "DeleteObjectCommand") {
-        objects.delete(key);
-        return {};
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-    objects,
-  };
-}
-
 function fakeWorkspace() {
-  const storage = fakeStorage();
+  const storage = memoryStore();
   const artifacts = new Map<string, FakeArtifact>();
   const drafts = new Map<string, DraftRecord>();
   const blockRows = new Map<string, Map<string, BlockRecord>>();
@@ -355,7 +314,7 @@ function fakeWorkspace() {
     const artifactId = `artifact-${artifacts.size + 1}`;
     const bytes = new TextEncoder().encode(input.text);
     const storageKey = `artifacts/${artifactId}-1`;
-    storage.objects.set(storageKey, bytes);
+    storage.driver.seed(storageKey, bytes);
     const revisionId = `revision-${revisions.length + 1}`;
     revisions.push({
       id: revisionId,
@@ -411,14 +370,14 @@ function fakeWorkspace() {
     }: McpDocumentCreateInput): Promise<McpResult<McpDocumentCreated>> => {
       const body = text !== undefined && text.trim().length > 0 ? text : `# ${title}\n`;
       const created = seed({ ownerId, title, kind: kind ?? "markdown", text: body });
-      const opened = await openDraft({ store, storage, artifactId: created.artifactId });
+      const opened = await openDraft({ store, artifactStore: storage.store, artifactId: created.artifactId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return { ok: true, value: { ...created, seq: opened.value.seq } };
     },
     documentOpen: async (ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentState>> => {
       const gated = await gate(ownerId, artifactId);
       if (!gated.ok) return gated;
-      const opened = await openDraft({ store, storage, artifactId, tabId });
+      const opened = await openDraft({ store, artifactStore: storage.store, artifactId, tabId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
         ok: true,
@@ -433,7 +392,7 @@ function fakeWorkspace() {
     ): Promise<McpResult<McpDocumentText>> => {
       const gated = await gate(ownerId, artifactId);
       if (!gated.ok) return gated;
-      const resolved = await textAt({ store, storage, artifactId, seq, tabId });
+      const resolved = await textAt({ store, artifactStore: storage.store, artifactId, seq, tabId });
       if (!resolved.ok) return { ok: false, kind: resolved.kind, reason: resolved.reason };
       return { ok: true, value: { artifactId, seq: resolved.value.seq, text: resolved.value.text } };
     },
@@ -467,7 +426,7 @@ function fakeWorkspace() {
       if (!gated.ok) return gated;
       const artifact = artifacts.get(artifactId);
       if (artifact === undefined) return { ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" };
-      const opened = await openDraft({ store, storage, artifactId, tabId });
+      const opened = await openDraft({ store, artifactStore: storage.store, artifactId, tabId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
         ok: true,
@@ -485,7 +444,7 @@ function fakeWorkspace() {
       if (!gated.ok) return gated;
       const applied = await applyOperationsAndFreeze({
         store,
-        storage,
+        artifactStore: storage.store,
         artifactId: input.artifactId,
         tabId: input.tabId,
         authorKind: input.authorKind,
@@ -530,7 +489,7 @@ function fakeWorkspace() {
       if (!gated.ok) return gated;
       const suggested = await suggestOperations({
         store,
-        storage,
+        artifactStore: storage.store,
         artifactId: input.artifactId,
         tabId: input.tabId,
         authorKind: input.authorKind,
@@ -582,7 +541,7 @@ function fakeWorkspace() {
         return { ok: false, kind: "validation", reason: "unknown_tab" };
       const decided = await decideSuggestion({
         store,
-        storage,
+        artifactStore: storage.store,
         suggestionId: input.suggestionId,
         verdict: input.verdict,
         asOf: input.asOf,
@@ -622,7 +581,7 @@ function fakeWorkspace() {
     documentPublish: async (ownerId: string, artifactId: string, tabId?: string) => {
       const gated = await gate(ownerId, artifactId);
       if (!gated.ok) return gated;
-      const frozen = await publish({ store, storage, artifactId, tabId, now: NOW });
+      const frozen = await publish({ store, artifactStore: storage.store, artifactId, tabId, now: NOW });
       if (!frozen.ok) return { ok: false, kind: frozen.kind, reason: frozen.reason };
       const value = frozen.value;
       if (value.revisionId === null || value.revisionNumber === null || value.seqFrom === null)
@@ -685,7 +644,7 @@ function fakeWorkspace() {
     documentTabDelete: async (input: McpDocumentTabDeleteInput) => {
       const gated = await gate(input.ownerId, input.artifactId);
       if (!gated.ok) return gated;
-      const deleted = await deleteTab({ store, storage, artifactId: input.artifactId, tabId: input.tabId });
+      const deleted = await deleteTab({ store, artifactStore: storage.store, artifactId: input.artifactId, tabId: input.tabId });
       if (!deleted.ok) return { ok: false, kind: deleted.kind, reason: deleted.reason };
       return { ok: true, value: { artifactId: deleted.value.artifactId, tabId: deleted.value.tabId } };
     },
@@ -799,7 +758,7 @@ test("one replace_text on a twenty-thousand-word document appends one operation 
   const indexed = ok(await callTool("document_outline", { artifactId: created.artifactId })).blocks as ToolPayload[];
   assert.equal(indexed.length > 1, true, "the fixture indexes its blocks before the edit");
   const revisionsBefore = workspace.revisions.length;
-  const objectsBefore = workspace.storage.objects.size;
+  const objectsBefore = workspace.storage.driver.objects.size;
   const applied = ok(
     await callTool("document_apply", {
       artifactId: created.artifactId,
@@ -833,7 +792,7 @@ test("one replace_text on a twenty-thousand-word document appends one operation 
   assert.equal(workspace.operations.length, 1, "exactly one operation row");
   assert.equal(workspace.operations[0]?.seq, 1);
   assert.equal(workspace.revisions.length, revisionsBefore, "no new snapshot object");
-  assert.equal(workspace.storage.objects.size, objectsBefore, "nothing reached storage again");
+  assert.equal(workspace.storage.driver.objects.size, objectsBefore, "nothing reached storage again");
   assert.match(textOf(workspace, String(created.artifactId)), /w1-1 edited w1-2/);
 });
 
@@ -842,7 +801,7 @@ test("document_apply below the threshold reports published false and writes no s
   const { callTool } = await connect(workspace);
   const created = ok(await callTool("document_create", { title: "Notes", text: "# Notes\n" }));
   const artifactId = String(created.artifactId);
-  const before = workspace.storage.objects.size;
+  const before = workspace.storage.driver.objects.size;
   const first = ok(
     await callTool("document_apply", {
       artifactId,
@@ -863,7 +822,7 @@ test("document_apply below the threshold reports published false and writes no s
   assert.deepEqual([second.published, second.revisionId], [false, null]);
   assert.equal(workspace.operations.length, 2, "one operation row per accepted write");
   assert.equal(workspace.revisions.length, 1, "no snapshot below the threshold");
-  assert.equal(workspace.storage.objects.size, before, "no snapshot object is written");
+  assert.equal(workspace.storage.driver.objects.size, before, "no snapshot object is written");
   assert.equal(workspace.artifacts.get(artifactId)?.publishedSeq, 0, "the published pointer stays where it was");
 });
 
@@ -899,7 +858,7 @@ test("the operation that crosses the freeze threshold publishes the edited text"
   assert.equal(snapshot.id, crossing.revisionId);
   assert.deepEqual([snapshot.seqFrom, snapshot.seqTo, snapshot.formatVersion], [1, 100, 1]);
   assert.equal(snapshot.revision, 2);
-  const bytes = workspace.storage.objects.get(snapshot.storageKey);
+  const bytes = workspace.storage.driver.objects.get(snapshot.storageKey)?.bytes;
   assert.ok(bytes, "the snapshot reaches storage");
   const published = new TextDecoder().decode(bytes);
   assert.equal(published, textOf(workspace, artifactId), "the snapshot bytes are the canonical text");
@@ -941,7 +900,7 @@ test("document_publish freezes below the threshold and refuses when nothing is p
     seqTo: 2,
     tabId: "main",
   });
-  const bytes = workspace.storage.objects.get((workspace.revisions[1] as FakeRevision).storageKey);
+  const bytes = workspace.storage.driver.objects.get((workspace.revisions[1] as FakeRevision).storageKey)?.bytes;
   assert.ok(bytes, "the published snapshot reaches storage");
   assert.equal(new TextDecoder().decode(bytes), textOf(workspace, artifactId));
   assert.match(new TextDecoder().decode(bytes), /# Published/);
@@ -950,7 +909,7 @@ test("document_publish freezes below the threshold and refuses when nothing is p
   assert.equal(again.message, "no_pending_operations", "the empty publish names its reason");
   assert.equal(workspace.revisions.length, 2, "a refused publish writes no snapshot");
   assert.equal(workspace.operations.length, 2);
-  assert.equal(workspace.storage.objects.size, 2, "a refused publish writes no object");
+  assert.equal(workspace.storage.driver.objects.size, 2, "a refused publish writes no object");
 });
 
 test("the six previously registered document tools keep the answers they already had", async () => {
@@ -1690,7 +1649,7 @@ test("document_diff reports a change made through the service by another author"
   );
   const human = await applyOperations({
     store: workspace.store,
-    storage: workspace.storage,
+    artifactStore: workspace.storage.store,
     artifactId,
     authorKind: "person",
     authorId: "human-1",
@@ -2584,10 +2543,10 @@ test("deleting a tab removes its draft and the revision objects it held, and pub
   assert.equal(published.seqFrom, 1, "the tab publishes the one sequence it held");
   assert.equal(published.seqTo, 1);
   assert.equal(workspace.artifacts.get(artifactId)?.publishedSeq, 0, "the artifact columns stay on main");
-  const before = workspace.storage.objects.size;
+  const before = workspace.storage.driver.objects.size;
   const deleted = ok(await callTool("document_tab_delete", { artifactId, tabId: "b" }));
   assert.deepEqual(deleted, { artifactId, tabId: "b" });
-  assert.equal(workspace.storage.objects.size < before, true, "the tab's stored revision bytes go with it");
+  assert.equal(workspace.storage.driver.objects.size < before, true, "the tab's stored revision bytes go with it");
   refused(await callTool("document_read", { artifactId, tabId: "b" }), "validation");
   assert.deepEqual(
     (ok(await callTool("document_tabs", { artifactId })).tabs as ToolPayload[]).map((tab) => tab.tabId),

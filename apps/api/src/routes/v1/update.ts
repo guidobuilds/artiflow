@@ -8,6 +8,7 @@ import { isUuid } from "../../http/index.ts";
 import { MAX_ARTIFACT_BYTES } from "../../adapters/postgres/db/artifact-schema.ts";
 import { v1ArtifactUpdateRequestSchema, type V1ArtifactUpdateResponse } from "@artiflow/contracts/artifacts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
+import { artifactStoreFor } from "../../adapters/storage/s3.ts";
 import type { Storage } from "../../adapters/storage/client.ts";
 
 type Options = { database: Database; storage: Storage };
@@ -61,7 +62,7 @@ export function createArtifactUpdateV1App({ database, storage }: Options): Hono 
     }
     const written = await writeArtifact({
       database,
-      storage,
+      artifactStore: artifactStoreFor(storage),
       ownerId: principal.userId,
       bytes,
       title: parsed.data.title,

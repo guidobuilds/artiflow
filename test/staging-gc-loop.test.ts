@@ -30,7 +30,7 @@ test("the gc loop sweeps once shortly after start and then on its interval, and 
     const calls: SweepCall[] = [];
     const loop = startStagingGcLoop({
       database,
-      storage: {} as never,
+      artifactStore: {} as never,
       sweepFn: fakeSweep(calls),
     });
     assert.deepEqual(calls, [], "nothing runs before the startup delay");
@@ -59,7 +59,7 @@ test("a pending sweep never overlaps itself", async () => {
     });
     const loop = startStagingGcLoop({
       database,
-      storage: {} as never,
+      artifactStore: {} as never,
       sweepFn: fakeSweep(calls, async () => {
         await gate;
         return { expiredUploads: 0, candidates: 0, deleted: 0, failed: 0 };
@@ -88,7 +88,7 @@ test("a throwing sweep is logged and never breaks the loop", async () => {
     const lines: string[] = [];
     const loop = startStagingGcLoop({
       database,
-      storage: {} as never,
+      artifactStore: {} as never,
       sweepFn: fakeSweep(calls, async (call) => {
         if (call === 1) throw new Error("injected sweep crash");
         return { expiredUploads: 2, candidates: 3, deleted: 3, failed: 0 };

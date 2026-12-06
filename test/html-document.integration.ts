@@ -12,7 +12,7 @@ import { escapeIdentifier, Pool } from "pg";
 
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { newRevisionStorageKey, putRevisionBytes } from "../apps/api/src/adapters/storage/s3.ts";
+import { artifactStoreFor, newRevisionStorageKey, putRevisionBytes } from "../apps/api/src/adapters/storage/s3.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import { markArtifactDeleted, setRevisionCas } from "../apps/api/src/domain/commits.ts";
@@ -94,7 +94,7 @@ const seed = async (user: User, text: string, title: string, kind?: string): Pro
       .ok,
     true,
   );
-  const committed = await commitUpload({ database, storage, ownerId: user.userId, uploadId, bytes, title, kind });
+  const committed = await commitUpload({ database, artifactStore: artifactStoreFor(storage), ownerId: user.userId, uploadId, bytes, title, kind });
   if (!committed.ok) throw new Error(`seed refused: ${committed.reason}`);
   return { id: committed.value.artifactId, revisionId: committed.value.revisionId };
 };

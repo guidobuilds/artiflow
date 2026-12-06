@@ -14,7 +14,7 @@ import { escapeIdentifier, Pool } from "pg";
 import { ARTIFACT_VIEWER_RESOURCE_URI, createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
-import { REVISION_KEY_PREFIX } from "../apps/api/src/adapters/storage/s3.ts";
+import { artifactStoreFor, REVISION_KEY_PREFIX } from "../apps/api/src/adapters/storage/s3.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import {
   MAX_CHUNK_BYTES,
@@ -216,7 +216,7 @@ before(async () => {
     secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
     forcePathStyle: true,
   });
-  const tools = createArtifactTools({ backend: createMcpBackend(database, storage), readScope: "artifacts:read" });
+  const tools = createArtifactTools({ backend: createMcpBackend(database, artifactStoreFor(storage)), readScope: "artifacts:read" });
   harness = await startOAuthHarness(config, {
     mount: ({ auth, baseUrl }) =>
       createMcpApp(auth, {

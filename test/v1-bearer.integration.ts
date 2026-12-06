@@ -11,7 +11,7 @@ import { escapeIdentifier, Pool } from "pg";
 
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
-import { REVISION_KEY_PREFIX } from "../apps/api/src/adapters/storage/s3.ts";
+import { artifactStoreFor, REVISION_KEY_PREFIX } from "../apps/api/src/adapters/storage/s3.ts";
 import { createApiApp } from "../apps/api/src/app.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
@@ -164,7 +164,7 @@ async function seedMarkdownOwnership(ownerIdText: string): Promise<string> {
   );
   const result = await commitUpload({
     database,
-    storage,
+    artifactStore: artifactStoreFor(storage),
     ownerId: ownerIdText,
     uploadId,
     bytes,

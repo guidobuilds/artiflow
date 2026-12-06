@@ -16,6 +16,7 @@ import { escapeIdentifier, Pool } from "pg";
 import { MAX_CHUNK_BYTES } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { artifactStoreFor } from "../apps/api/src/adapters/storage/s3.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
@@ -237,7 +238,7 @@ before(async () => {
           allowedOrigins: [publicOrigin],
           ...mcpAuth,
           mcpServerFactory: createArtifactTools({
-            backend: createMcpBackend(database, storage),
+            backend: createMcpBackend(database, artifactStoreFor(storage)),
             requireScope: "artifacts:write",
             readScope: "artifacts:read",
           }),

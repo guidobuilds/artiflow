@@ -18,7 +18,7 @@ import {
 } from "../apps/api/src/domain/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { artifactStoreFor, newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
 
 const OWNER_ID = "0f0e6d5c-4b3a-4928-8176-655443322110";
 const DESIGN_ID = randomUUID();
@@ -113,6 +113,7 @@ type World = {
   drafts: Map<string, DraftRecord>;
   operations: OperationRecord[];
   storage: ReturnType<typeof fakeStorage>;
+  artifactStore: ReturnType<typeof artifactStoreFor>;
   database: () => Database;
   draftScene: () => SceneV2 | null;
   draftHtml: () => string | null;
@@ -122,6 +123,7 @@ function world(seed: { scene?: SceneV2; seq?: number } = {}): World {
   const scene = seed.scene ?? sceneOf();
   const bytes = new TextEncoder().encode(canonicalScene(scene));
   const storage = fakeStorage();
+  const artifactStore = artifactStoreFor(storage);
   const storageKey = newRevisionStorageKey();
   storage.objects.set(storageKey, bytes);
   const sha256 = digestOf(bytes);
@@ -241,6 +243,7 @@ function world(seed: { scene?: SceneV2; seq?: number } = {}): World {
     drafts,
     operations,
     storage,
+    artifactStore,
     database,
     draftScene,
     draftHtml: () => {
@@ -523,7 +526,7 @@ const EDIT_OPS = [
 
 const editInput = (target: World, overrides: Record<string, unknown> = {}) => ({
   store: target.documents,
-  storage: target.storage,
+  artifactStore: target.artifactStore,
   artifactId: DESIGN_ID,
   authorKind: "person" as const,
   authorId: OWNER_ID,

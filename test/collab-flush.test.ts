@@ -4,7 +4,6 @@ import { test } from "node:test";
 
 import { diffDocumentOperations } from "@artiflow/domain/document-operations";
 
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import {
   applyOperations,
   publish,
@@ -15,6 +14,7 @@ import {
   type SnapshotRecord,
 } from "../apps/api/src/domain/documents/service.ts";
 import { collabFlushKey, flushDocumentText } from "../apps/api/src/collab/flush.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const NOW = new Date("2026-11-22T09:00:00.000Z");
 const MAIN = "main";
@@ -25,43 +25,6 @@ type FakeRevision = SnapshotRecord & { id: string; revision: number };
 type FakeOperation = OperationRecord & { id: string };
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");
-
-function fakeStorage(): Storage & { objects: Map<string, Uint8Array> } {
-  const objects = new Map<string, Uint8Array>();
-  const providerError = (status: number): Error =>
-    Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const key = String(command.input.Key ?? "");
-      const stored = objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "PutObjectCommand") {
-        objects.set(key, Uint8Array.from(command.input.Body as Uint8Array));
-        return {};
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-    objects,
-  };
-}
 
 function fakeStore(seed: { artifactId: string; publishedSeq?: number; snapshotText?: string } = { artifactId: "a1" }) {
   const artifacts = new Map<string, { publishedSeq: number; currentRevisionId: string | null; kind: string }>();
@@ -183,11 +146,11 @@ function fakeStore(seed: { artifactId: string; publishedSeq?: number; snapshotTe
     afterCommit: (hook: () => Promise<void>): void => {
       hooks.push(hook);
     },
-    seedSnapshot: (storage: Storage & { objects: Map<string, Uint8Array> }, text: string): void => {
+    seedSnapshot: (driver: MemoryDriver, text: string): void => {
       const artifactId = seed.artifactId;
       const bytes = new TextEncoder().encode(text);
       const storageKey = `artifacts/revision-${revisions.length + 1}`;
-      storage.objects.set(storageKey, bytes);
+      driver.seed(storageKey, bytes);
       const artifact = artifacts.get(artifactId) as {
         publishedSeq: number;
         currentRevisionId: string | null;
@@ -228,10 +191,10 @@ const seqOf = (seeded: Seeded, artifactId = "a1"): number => {
 
 test("one flush appends exactly one operation row and freezes nothing below the threshold", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const { store: artifactStore } = memoryStore();
   const outcome = await flushDocumentText({
     store: seeded.store,
-    storage,
+    artifactStore,
     artifactId: "a1",
     tabId: MAIN,
     authorId: "person-1",
@@ -260,10 +223,10 @@ test("one flush appends exactly one operation row and freezes nothing below the 
 
 test("flushing the same text twice appends nothing the second time", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const { store: artifactStore } = memoryStore();
   const first = await flushDocumentText({
     store: seeded.store,
-    storage,
+    artifactStore,
     artifactId: "a1",
     tabId: MAIN,
     authorId: "person-1",
@@ -274,7 +237,7 @@ test("flushing the same text twice appends nothing the second time", async () =>
   assert.equal(first.status, "applied");
   const second = await flushDocumentText({
     store: seeded.store,
-    storage,
+    artifactStore,
     artifactId: "a1",
     tabId: MAIN,
     authorId: "person-1",
@@ -288,10 +251,10 @@ test("flushing the same text twice appends nothing the second time", async () =>
 
 test("a flush retried after a crash replays its deterministic key instead of applying twice", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const { store: artifactStore } = memoryStore();
   const input = {
     store: seeded.store,
-    storage,
+    artifactStore,
     artifactId: "a1",
     tabId: MAIN,
     authorId: "person-1",
@@ -307,10 +270,10 @@ test("a flush retried after a crash replays its deterministic key instead of app
 
 test("a flush that loses the sequence race reloads the new base and lands once", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const { store: artifactStore } = memoryStore();
   const agent = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -322,7 +285,7 @@ test("a flush that loses the sequence race reloads the new base and lands once",
   assert.equal(agent.ok, true, agent.ok ? "" : agent.reason);
   const outcome = await flushDocumentText({
     store: seeded.store,
-    storage,
+    artifactStore,
     artifactId: "a1",
     tabId: MAIN,
     authorId: "person-1",
@@ -341,7 +304,7 @@ test("a flush that loses the sequence race reloads the new base and lands once",
 
 test("a flush that loses the sequence race twice is reported instead of dropped", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const { store: artifactStore } = memoryStore();
   let nudges = 0;
   const store = {
     ...seeded.store,
@@ -351,7 +314,7 @@ test("a flush that loses the sequence race twice is reported instead of dropped"
         const draft = seeded.drafts.get("a1");
         const nudged = await applyOperations({
           store: seeded.store,
-          storage,
+          artifactStore,
           artifactId: "a1",
           authorKind: "agent",
           authorId: "agent-1",
@@ -367,7 +330,7 @@ test("a flush that loses the sequence race twice is reported instead of dropped"
   };
   const outcome = await flushDocumentText({
     store,
-    storage,
+    artifactStore,
     artifactId: "a1",
     tabId: MAIN,
     authorId: "person-1",
@@ -386,10 +349,10 @@ test("a flush that loses the sequence race twice is reported instead of dropped"
 
 test("the snapshot after a freeze is byte-identical to the HTTP save path for the same text", async () => {
   const viaHttp = fakeStore({ artifactId: "a1" });
-  const httpStorage = fakeStorage();
+  const httpStorage = memoryStore();
   const httpApplied = await applyOperations({
     store: viaHttp.store,
-    storage: httpStorage,
+    artifactStore: httpStorage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "person-1",
@@ -399,14 +362,14 @@ test("the snapshot after a freeze is byte-identical to the HTTP save path for th
     now: NOW,
   });
   assert.equal(httpApplied.ok, true, httpApplied.ok ? "" : httpApplied.reason);
-  const httpPublished = await publish({ store: viaHttp.store, storage: httpStorage, artifactId: "a1", now: NOW });
+  const httpPublished = await publish({ store: viaHttp.store, artifactStore: httpStorage.store, artifactId: "a1", now: NOW });
   assert.equal(httpPublished.ok, true);
 
   const viaCollab = fakeStore({ artifactId: "a1" });
-  const collabStorage = fakeStorage();
+  const collabStorage = memoryStore();
   const flushed = await flushDocumentText({
     store: viaCollab.store,
-    storage: collabStorage,
+    artifactStore: collabStorage.store,
     artifactId: "a1",
     tabId: MAIN,
     authorId: "person-1",
@@ -415,13 +378,13 @@ test("the snapshot after a freeze is byte-identical to the HTTP save path for th
     now: NOW,
   });
   assert.equal(flushed.status, "applied");
-  const collabPublished = await publish({ store: viaCollab.store, storage: collabStorage, artifactId: "a1", now: NOW });
+  const collabPublished = await publish({ store: viaCollab.store, artifactStore: collabStorage.store, artifactId: "a1", now: NOW });
   assert.equal(collabPublished.ok, true);
   if (!httpPublished.ok || !collabPublished.ok) return;
   assert.equal(collabPublished.value.sha256, httpPublished.value.sha256, "same canonical bytes");
   assert.equal(collabPublished.value.sizeBytes, httpPublished.value.sizeBytes);
-  const httpBytes = httpStorage.objects.get(httpPublished.value.storageKey as string);
-  const collabBytes = collabStorage.objects.get(collabPublished.value.storageKey as string);
+  const httpBytes = httpStorage.driver.objects.get(httpPublished.value.storageKey as string)?.bytes;
+  const collabBytes = collabStorage.driver.objects.get(collabPublished.value.storageKey as string)?.bytes;
   assert.deepEqual(
     [...(collabBytes ?? new Uint8Array())],
     [...(httpBytes ?? new Uint8Array())],

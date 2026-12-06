@@ -12,7 +12,7 @@ import {
 } from "../adapters/postgres/comments-repo.ts";
 import type { createAuth } from "../auth.ts";
 import { MAX_ARTIFACT_BYTES, MAX_COMMENT_BODY, MAX_COMMENT_QUOTE } from "../adapters/postgres/db/artifact-schema.ts";
-import { getRevisionBytes } from "../adapters/storage/s3.ts";
+import { artifactStoreFor, getRevisionBytes } from "../adapters/storage/s3.ts";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { artifactPermissions } from "@artiflow/domain/comment-permissions";
 import { cookieMutationGuard, isUuid, Rollback } from "../http/index.ts";
@@ -70,14 +70,14 @@ export function createCommentsApp({ database, auth, storage, publicOrigin, princ
   const documents = documentStore ?? drizzleDocumentStore(database);
   const app = new Hono();
   const currentScene = async (artifactId: string): Promise<Scene | SceneV2 | null> => {
-    const opened = await openDraft({ store: documents, storage, artifactId });
+    const opened = await openDraft({ store: documents, artifactStore: artifactStoreFor(storage), artifactId });
     return opened.ok ? opened.value.scene : null;
   };
   const currentMarkdown = async (
     artifactId: string,
     tabId?: string,
   ): Promise<{ text: string; blocks: BlockSpan[] } | null> => {
-    const opened = await openDraft({ store: documents, storage, artifactId, tabId });
+    const opened = await openDraft({ store: documents, artifactStore: artifactStoreFor(storage), artifactId, tabId });
     if (!opened.ok || opened.value.scene !== null) return null;
     const ensured = await ensureBlocks({ store: documents, artifactId, tabId });
     if (!ensured.ok) return null;

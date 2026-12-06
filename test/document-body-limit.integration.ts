@@ -16,6 +16,7 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { artifactStoreFor } from "../apps/api/src/adapters/storage/s3.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
@@ -90,7 +91,7 @@ const seed = async (user: Owner, text: string): Promise<Doc> => {
   );
   const committed = await commitUpload({
     database,
-    storage,
+    artifactStore: artifactStoreFor(storage),
     ownerId: user.userId,
     uploadId,
     bytes,

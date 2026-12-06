@@ -9,6 +9,7 @@ import { COLLAB_PATH, attachCollabServer, createSessionAuthorizer } from "./coll
 import { createDatabase } from "./adapters/postgres/db/client.ts";
 import { createApiApp } from "./app.ts";
 import { createStorage } from "./adapters/storage/client.ts";
+import { artifactStoreFor } from "./adapters/storage/s3.ts";
 import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
 import { seedAccessMethods } from "./settings/seed.ts";
 import { seedPasswordPolicy } from "./password-policy/seed.ts";
@@ -26,6 +27,7 @@ function readConfig() {
 const config = readConfig();
 const database = createDatabase(config.databaseUrl);
 const storage = createStorage(config.storage);
+const artifactStore = artifactStoreFor(storage);
 
 await database.check();
 try {
@@ -49,7 +51,7 @@ try {
 const holder = createAuthHolder({ config, database });
 const access = await holder.snapshot();
 
-const app = createApiApp({ config, database, storage, auth: holder });
+const app = createApiApp({ config, database, storage, artifactStore, auth: holder });
 
 const server = serve(
   {
@@ -73,7 +75,7 @@ const server = serve(
   },
 );
 
-const rooms = createRooms({ store: drizzleDocumentStore(database), storage });
+const rooms = createRooms({ store: drizzleDocumentStore(database), artifactStore });
 const collab = attachCollabServer({
   server,
   rooms,
@@ -82,9 +84,9 @@ const collab = attachCollabServer({
 });
 const detachRoomInvalidation = attachRoomsToDocumentWrites(rooms);
 
-const stagingGc = startStagingGcLoop({ database, storage });
-const revisionGc = startRevisionGcLoop({ database, storage });
-const assetGc = startAssetGcLoop({ database, storage });
+const stagingGc = startStagingGcLoop({ database, artifactStore });
+const revisionGc = startRevisionGcLoop({ database, artifactStore });
+const assetGc = startAssetGcLoop({ database, artifactStore });
 
 let shuttingDown = false;
 

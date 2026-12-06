@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
+import { artifactStoreFor } from "../adapters/storage/s3.ts";
 import type { Storage } from "../adapters/storage/client.ts";
 import { DOCUMENT_SUGGESTION_STATUSES } from "../adapters/postgres/db/artifact-schema.ts";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
@@ -186,7 +187,7 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
     const sourceSeq = draft === null ? publishedSeq : draft.seq;
     const resolved = await textAt({
       store: documents,
-      storage: options.storage,
+      artifactStore: artifactStoreFor(options.storage),
       artifactId: row.id,
       seq: sourceSeq,
       tabId,
@@ -246,7 +247,7 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
     if (body?.asOf !== undefined && typeof body.asOf !== "string") return c.json({ error: "as_of_invalid" }, 400);
     const decided = await decideSuggestion({
       store: documents,
-      storage: options.storage,
+      artifactStore: artifactStoreFor(options.storage),
       suggestionId,
       verdict: verdict as SuggestionVerdict,
       asOf: body?.asOf as string | undefined,

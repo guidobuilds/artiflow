@@ -3,8 +3,7 @@ import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { frameNodesOf, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 
-import { putAssetBytes } from "../storage/s3.ts";
-import type { Storage } from "../storage/client.ts";
+import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
 import { ASSET_CONTENT_TYPES, MAX_ASSET_BYTES, artifactAssets, assets } from "./db/artifact-schema.ts";
 import type { AppDb } from "./db/client.ts";
 
@@ -53,7 +52,7 @@ export type AssetStoreRefusal = {
 export type AssetStoreOutcome = { ok: true; value: StoredAssetRef } | AssetStoreRefusal;
 export type AssetStoreInput = {
   db: AppDb;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   artifactId: string;
   contentType: string;
   bytes: Uint8Array;
@@ -78,7 +77,7 @@ export async function storeArtifactAsset(input: AssetStoreInput): Promise<AssetS
     await referenceAsset(input.db, input.artifactId, sha256);
     return { ok: true, value: existing };
   }
-  const stored = await putAssetBytes({ storage: input.storage, sha256, contentType, bytes: input.bytes });
+  const stored = await input.artifactStore.putAsset(input.bytes, sha256, contentType);
   if (!stored.ok) return { ok: false, code: "artifact_unavailable", reason: "asset_storage_failed", status: 500 };
   await recordAsset(input.db, {
     sha256,

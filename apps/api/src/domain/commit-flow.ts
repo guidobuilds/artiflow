@@ -5,15 +5,9 @@ import { MAX_ARTIFACT_BYTES, ARTIFACT_KINDS } from "../adapters/postgres/db/arti
 import { acceptsTextOperations, rendersScene } from "@artiflow/domain/kinds";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { readScene } from "@artiflow/domain/scene";
-import type { Storage } from "../adapters/storage/client.ts";
+import type { StorageErrorKind, StorageResult } from "../adapters/storage/driver.ts";
 import { createArtifactWithRevision, getCurrentState, setRevisionCas, type RevisionInput } from "./commits.ts";
-import {
-  getRevisionBytes,
-  newRevisionStorageKey,
-  putRevisionBytes,
-  type StorageErrorKind,
-  type StorageResult,
-} from "../adapters/storage/s3.ts";
+import { newRevisionStorageKey, type ArtifactStore } from "./storage/artifact-store.ts";
 import { completeUpload, getUpload, listChunks } from "./staging.ts";
 
 export type CommitFlowErrorKind =
@@ -36,7 +30,7 @@ export type CommitOutcome = {
 export type CommitFlowResult = { ok: true; value: CommitOutcome } | CommitFlowFailure | ConcurrentCommit;
 export type CommitUploadInput = {
   database: Database;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   ownerId: string;
   uploadId: string;
   bytes: Uint8Array;
@@ -49,7 +43,7 @@ export type CommitUploadInput = {
 
 export type WriteArtifactInput = Omit<CommitUploadInput, "uploadId" | "now">;
 
-export type CopyRevisionInput = { storage: Storage; storageKey: string; sha256: string; maxBytes?: number };
+export type CopyRevisionInput = { artifactStore: ArtifactStore; storageKey: string; sha256: string; maxBytes?: number };
 export type CopiedRevision = { storageKey: string; sha256: string; sizeBytes: number };
 
 const ok = (value: CommitOutcome): CommitFlowResult => ({ ok: true, value });
@@ -116,15 +110,10 @@ async function persistRevision(
 }
 
 export async function copyRevisionBytes(input: CopyRevisionInput): Promise<StorageResult<CopiedRevision>> {
-  const { storage, storageKey, sha256, maxBytes } = input;
-  const read = await getRevisionBytes({ storage, storageKey, sha256, maxBytes });
+  const { artifactStore, storageKey, sha256, maxBytes } = input;
+  const read = await artifactStore.getRevision(storageKey, sha256, maxBytes);
   if (!read.ok) return read;
-  const stored = await putRevisionBytes({
-    storage,
-    storageKey: newRevisionStorageKey(),
-    sha256,
-    bytes: read.value.bytes,
-  });
+  const stored = await artifactStore.putRevision(read.value.bytes, sha256);
   if (!stored.ok) return stored;
   return { ok: true, value: { storageKey: stored.value.storageKey, sha256, sizeBytes: stored.value.sizeBytes } };
 }
@@ -160,7 +149,8 @@ async function publishRefusal(input: {
 }
 
 export async function commitUpload(input: CommitUploadInput): Promise<CommitFlowResult> {
-  const { database, storage, ownerId, uploadId, bytes: rawBytes, artifactId, title, expectedRevisionId, kind } = input;
+  const { database, artifactStore, ownerId, uploadId, bytes: rawBytes, artifactId, title, expectedRevisionId, kind } =
+    input;
   const now = input.now ?? new Date();
   if (kind !== undefined && !(ARTIFACT_KINDS as readonly string[]).includes(kind))
     return fail("validation", "unknown_artifact_kind");
@@ -186,7 +176,7 @@ export async function commitUpload(input: CommitUploadInput): Promise<CommitFlow
   if (stagedRefusal !== undefined) return stagedRefusal;
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const storageKey = newRevisionStorageKey();
-  const stored = await putRevisionBytes({ storage, storageKey, sha256, bytes });
+  const stored = await artifactStore.putRevisionAtKey(storageKey, bytes, sha256);
   if (!stored.ok) return fail(FLOW_KIND[stored.kind], stored.reason);
   const completed = await completeUpload(database.db, { ownerId, uploadId, now });
   if (!completed.ok) return fail(completed.kind, completed.reason);
@@ -204,7 +194,7 @@ export async function commitUpload(input: CommitUploadInput): Promise<CommitFlow
 }
 
 export async function writeArtifact(input: WriteArtifactInput): Promise<CommitFlowResult> {
-  const { database, storage, ownerId, bytes: rawBytes, artifactId, title, expectedRevisionId, kind } = input;
+  const { database, artifactStore, ownerId, bytes: rawBytes, artifactId, title, expectedRevisionId, kind } = input;
   if (kind !== undefined && !(ARTIFACT_KINDS as readonly string[]).includes(kind))
     return fail("validation", "unknown_artifact_kind");
   if (storesText(kind) && !decodeMarkdownText(rawBytes).ok) return fail("validation", "not_valid_utf8_markdown");
@@ -216,7 +206,7 @@ export async function writeArtifact(input: WriteArtifactInput): Promise<CommitFl
   if (refusal !== undefined) return refusal;
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const storageKey = newRevisionStorageKey();
-  const stored = await putRevisionBytes({ storage, storageKey, sha256, bytes });
+  const stored = await artifactStore.putRevisionAtKey(storageKey, bytes, sha256);
   if (!stored.ok) return fail(FLOW_KIND[stored.kind], stored.reason);
   return persistRevision(database, {
     ownerId,

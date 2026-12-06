@@ -15,6 +15,7 @@ import {
   sweepAssetOrphans,
   type AssetSweepResult,
   type DropAssetRowFn,
+  type ListAssetsFn,
 } from "../apps/api/src/domain/gc.ts";
 import { deleteArtifact } from "../apps/api/src/domain/deletion.ts";
 import {
@@ -25,6 +26,8 @@ import {
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { AppDb, Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { fail, ok, type Result, type StorageDriver } from "../apps/api/src/adapters/storage/driver.ts";
+import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import {
   ASSET_KEY_PREFIX,
   assetStorageKey,
@@ -171,6 +174,47 @@ function storageOf(state: World): Storage {
     destroy: (): void => undefined,
   };
 }
+
+
+function driverOf(state: World): StorageDriver {
+  return {
+    put: async (key, bytes, contentType) => {
+      state.objects.set(key, { bytes: Uint8Array.from(bytes), lastModified: NOW });
+      state.puts.push({ key, contentType });
+      return ok({ size: bytes.length });
+    },
+    get: async (key, maxBytes) => {
+      const stored = state.objects.get(key);
+      if (stored === undefined) return fail("not_found", "object_not_found");
+      if (stored.bytes.length > maxBytes) return fail("too_large", "stored_object_exceeds_read_cap");
+      return ok({ bytes: Uint8Array.from(stored.bytes), size: stored.bytes.length });
+    },
+    head: async (key) => {
+      const stored = state.objects.get(key);
+      if (stored === undefined) return fail("not_found", "object_not_found");
+      return ok({ size: stored.bytes.length });
+    },
+    delete: async (key) => {
+      state.deletes.push(key);
+      state.objects.delete(key);
+      return ok(undefined);
+    },
+    list: async (prefix, cursor, limit) => {
+      const listed = [...state.objects.keys()].filter((key) => key.startsWith(prefix)).sort();
+      const remaining = cursor === undefined ? listed : listed.filter((key) => key > cursor);
+      const page = remaining.slice(0, limit);
+      const objects = page.map((key) => {
+        const stored = state.objects.get(key);
+        return { key, size: stored?.bytes.length ?? 0, lastModified: stored?.lastModified ?? NOW };
+      });
+      return ok({ objects, nextCursor: remaining.length > page.length ? page[page.length - 1] : undefined });
+    },
+    health: async (): Promise<void> => undefined,
+    close: (): void => undefined,
+  };
+}
+
+const storeOf = (state: World): ArtifactStore => new ArtifactStore(driverOf(state));
 
 const paramsOf = (statement: Statement): string[] => statement.params.map((value) => String(value));
 
@@ -339,7 +383,7 @@ test("deleting one of two artifacts that share an asset drops only its reference
   state.revisions.push({ artifactId: ARTIFACT_ID, storageKey: `${REVISION_KEY_PREFIX}rev-a` });
 
   const outcome = await deleteArtifact(
-    { database: databaseOf(state), storage: storageOf(state) },
+    { database: databaseOf(state), artifactStore: storeOf(state) },
     ARTIFACT_ID,
     OWNER_ID,
   );
@@ -362,7 +406,7 @@ test("deleting one of two artifacts that share an asset drops only its reference
     "the deleted artifact's own revision blob is still collected",
   );
 
-  const swept = await sweepAssetOrphans({ db: appDbOf(state), storage: storageOf(state), now: NOW });
+  const swept = await sweepAssetOrphans({ db: appDbOf(state), artifactStore: storeOf(state), now: NOW });
   assert.deepEqual(swept, { examined: 1, candidates: 0, deleted: 0, failed: 0, kept: 0, listFailed: false });
   assert.equal(state.assets.has(shared), true, "the sweep keeps an asset another artifact references");
 });
@@ -374,7 +418,7 @@ test("an unreferenced asset older than the grace window leaves storage and the t
   const oldDigest = seedAsset(state, bytes, { lastModified: aged(2 * DAY_MS) });
   const youngDigest = seedAsset(state, young, { lastModified: aged(HOUR_MS) });
 
-  const result = await sweepAssetOrphans({ db: appDbOf(state), storage: storageOf(state), now: NOW });
+  const result = await sweepAssetOrphans({ db: appDbOf(state), artifactStore: storeOf(state), now: NOW });
   assert.deepEqual(result, {
     examined: 2,
     candidates: 1,
@@ -396,7 +440,7 @@ test("the grace boundary is exclusive and a referenced asset is never a candidat
   seedAsset(state, boundary, { lastModified: new Date(NOW.getTime() - ASSET_GC_GRACE_MS) });
   seedAsset(state, referenced, { lastModified: aged(30 * DAY_MS), referencedBy: [ARTIFACT_ID] });
 
-  const result = await sweepAssetOrphans({ db: appDbOf(state), storage: storageOf(state), now: NOW });
+  const result = await sweepAssetOrphans({ db: appDbOf(state), artifactStore: storeOf(state), now: NOW });
   assert.deepEqual(result, { examined: 2, candidates: 0, deleted: 0, failed: 0, kept: 0, listFailed: false });
   assert.equal(state.objects.has(assetKeyOf(boundary)), true, "only strictly older keys are candidates");
   assert.equal(state.objects.has(assetKeyOf(referenced)), true, "a reference of any age protects the object");
@@ -413,7 +457,7 @@ test("a reference that appears before the row is dropped keeps the object", asyn
   };
   const result = await sweepAssetOrphans({
     db: appDbOf(state),
-    storage: storageOf(state),
+    artifactStore: storeOf(state),
     now: NOW,
     dropAssetRowFn: keptRow,
   });
@@ -433,12 +477,12 @@ test("one failed object delete neither aborts the sweep nor loses the next candi
 
   const first = await sweepAssetOrphans({
     db: appDbOf(state),
-    storage: storageOf(state),
+    artifactStore: storeOf(state),
     now: NOW,
-    deleteAssetBytesFn: async (input) => {
-      if (input.storageKey === failingKey) return { ok: false, kind: "conflict", reason: "injected storage failure" };
-      state.objects.delete(input.storageKey);
-      return { ok: true, value: { storageKey: input.storageKey } };
+    deleteAssetFn: async (storageKey): Promise<Result<void>> => {
+      if (storageKey === failingKey) return { ok: false, kind: "conflict", reason: "injected storage failure" };
+      state.objects.delete(storageKey);
+      return ok(undefined);
     },
   });
   assert.deepEqual(first, { examined: 2, candidates: 2, deleted: 1, failed: 1, kept: 0, listFailed: false });
@@ -446,16 +490,16 @@ test("one failed object delete neither aborts the sweep nor loses the next candi
 
   const second = await sweepAssetOrphans({
     db: appDbOf(state),
-    storage: storageOf(state),
+    artifactStore: storeOf(state),
     now: NOW,
-    deleteAssetBytesFn: async (input) => {
-      state.objects.delete(input.storageKey);
-      return { ok: true, value: { storageKey: input.storageKey } };
+    deleteAssetFn: async (storageKey): Promise<Result<void>> => {
+      state.objects.delete(storageKey);
+      return ok(undefined);
     },
   });
   assert.deepEqual(second, { examined: 1, candidates: 1, deleted: 1, failed: 0, kept: 0, listFailed: false });
   assert.equal(state.objects.has(failingKey), false, "the retry collects the object the first run could not");
-  assert.equal((await sweepAssetOrphans({ db: appDbOf(state), storage: storageOf(state), now: NOW })).examined, 0);
+  assert.equal((await sweepAssetOrphans({ db: appDbOf(state), artifactStore: storeOf(state), now: NOW })).examined, 0);
 });
 
 test("the sweep never lists or deletes anything outside the asset prefix", async () => {
@@ -466,7 +510,7 @@ test("the sweep never lists or deletes anything outside the asset prefix", async
   state.objects.set(stagingStorageKey("a".repeat(64)), { bytes: png(32), lastModified: aged() });
   state.objects.set(`${ASSET_KEY_PREFIX}not-a-digest`, { bytes: png(32), lastModified: aged() });
 
-  const result = await sweepAssetOrphans({ db: appDbOf(state), storage: storageOf(state), now: NOW });
+  const result = await sweepAssetOrphans({ db: appDbOf(state), artifactStore: storeOf(state), now: NOW });
   assert.deepEqual(result, { examined: 1, candidates: 1, deleted: 1, failed: 0, kept: 0, listFailed: false });
   assert.equal(state.objects.has(assetKeyOf(bytes)), false, "the one real orphan key is collected");
   assert.deepEqual(
@@ -483,9 +527,9 @@ test("a failed listing page ends the run with no delete instead of guessing", as
   seedAsset(state, bytes, { lastModified: aged() });
   const result = await sweepAssetOrphans({
     db: appDbOf(state),
-    storage: storageOf(state),
+    artifactStore: storeOf(state),
     now: NOW,
-    listAssetKeysFn: async () => ({ ok: false, kind: "conflict", reason: "injected listing failure" }),
+    listAssetsFn: (async () => fail("conflict", "injected listing failure")) satisfies ListAssetsFn,
   });
   assert.deepEqual(result, { examined: 0, candidates: 0, deleted: 0, failed: 0, kept: 0, listFailed: true });
   assert.equal(state.objects.has(assetKeyOf(bytes)), true, "an unreadable listing deletes nothing");
@@ -496,7 +540,7 @@ test("the per-run cap pages the listing instead of sweeping the whole bucket", a
   const state = world();
   const bytes = Array.from({ length: 6 }, (_, index) => png(48 + index));
   for (const body of bytes) seedAsset(state, body, { lastModified: aged() });
-  const result = await sweepAssetOrphans({ db: appDbOf(state), storage: storageOf(state), now: NOW, maxKeysPerRun: 2 });
+  const result = await sweepAssetOrphans({ db: appDbOf(state), artifactStore: storeOf(state), now: NOW, maxKeysPerRun: 2 });
   assert.deepEqual(result, { examined: 2, candidates: 2, deleted: 2, failed: 0, kept: 0, listFailed: false });
   assert.equal(state.objects.size, 4, "the run stops at the cap and leaves the rest of the bucket");
 });
@@ -506,7 +550,7 @@ test("re-uploading collected bytes stores them again and answers the same digest
   const bytes = png(140);
   const sha256 = digestOf(bytes);
   assert.equal(seedAsset(state, bytes, { lastModified: aged() }), sha256);
-  const collected = await sweepAssetOrphans({ db: appDbOf(state), storage: storageOf(state), now: NOW });
+  const collected = await sweepAssetOrphans({ db: appDbOf(state), artifactStore: storeOf(state), now: NOW });
   assert.equal(collected.deleted, 1);
   assert.equal(state.assets.has(sha256), false, "the row is gone, so the upload cannot assume one exists");
   assert.equal(state.objects.has(assetKeyOf(bytes)), false, "the object is gone too");
@@ -521,7 +565,7 @@ test("re-uploading collected bytes stores them again and answers the same digest
   assert.equal(state.assets.get(sha256)?.storageKey, assetKeyOf(bytes), "the row is recreated");
   assert.deepEqual(state.references, [{ artifactId: ARTIFACT_ID, assetSha256: sha256 }], "and referenced again");
 
-  const after = await sweepAssetOrphans({ db: appDbOf(state), storage: storageOf(state), now: NOW });
+  const after = await sweepAssetOrphans({ db: appDbOf(state), artifactStore: storeOf(state), now: NOW });
   assert.deepEqual(after, { examined: 1, candidates: 0, deleted: 0, failed: 0, kept: 0, listFailed: false });
   assert.equal(state.objects.has(assetKeyOf(bytes)), true, "the fresh upload is younger than the grace window");
 });
@@ -536,7 +580,7 @@ test("the asset sweep has its own grace window and cadence, logged per run and s
     const calls: number[] = [];
     const loop = startAssetGcLoop({
       database: { db: {} } as unknown as Database,
-      storage: {} as never,
+      artifactStore: {} as never,
       sweepFn: async (): Promise<AssetSweepResult> => {
         calls.push(1);
         return { examined: 4, candidates: 2, deleted: 2, failed: 0, kept: 0, listFailed: false };

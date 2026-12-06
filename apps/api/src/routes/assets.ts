@@ -17,6 +17,7 @@ import type { Storage } from "../adapters/storage/client.ts";
 import { isUuid, jsonError, sessionUserId } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 import { isRasterType, storeArtifactAsset } from "../adapters/postgres/asset-store.ts";
+import { artifactStoreFor } from "../adapters/storage/s3.ts";
 import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
 import { hashLinkToken } from "./sharing.ts";
 
@@ -120,7 +121,7 @@ export function createAssetsApp(options: AssetsOptions): Hono {
     if (declaredBytes > MAX_ASSET_BYTES) return tooLarge(c);
     const bytes = new Uint8Array(await c.req.arrayBuffer());
     if (bytes.length !== declaredBytes) return jsonError(c, "size_mismatch", 400);
-    const stored = await storeArtifactAsset({ db, storage, artifactId, contentType, bytes });
+    const stored = await storeArtifactAsset({ db, artifactStore: artifactStoreFor(storage), artifactId, contentType, bytes });
     if (!stored.ok)
       return c.json(
         { error: stored.code, ...(stored.maxBytes === undefined ? {} : { maxBytes: stored.maxBytes }) },

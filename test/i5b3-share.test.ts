@@ -12,7 +12,7 @@ import { escapeIdentifier, Pool } from "pg";
 
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
 import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
-import { REVISION_KEY_PREFIX } from "../apps/api/src/adapters/storage/s3.ts";
+import { artifactStoreFor, REVISION_KEY_PREFIX } from "../apps/api/src/adapters/storage/s3.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
@@ -119,7 +119,7 @@ const seed = async (owner: Owner, html: string, title: string, kind?: "markdown"
       .ok,
     true,
   );
-  const committed = await commitUpload({ database, storage, ownerId: owner.userId, uploadId, bytes, title, kind });
+  const committed = await commitUpload({ database, artifactStore: artifactStoreFor(storage), ownerId: owner.userId, uploadId, bytes, title, kind });
   if (!committed.ok) throw new Error(`seed refused: ${committed.reason}`);
   assert.equal(
     await revisionKeyOf(committed.value.revisionId),

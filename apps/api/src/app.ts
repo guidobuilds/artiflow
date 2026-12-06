@@ -38,6 +38,8 @@ import { jsonError } from "./http/index.ts";
 import { createShareViewerApp, createSharingApp } from "./routes/sharing.ts";
 import type { Database } from "./adapters/postgres/db/client.ts";
 import type { Storage } from "./adapters/storage/client.ts";
+import { artifactStoreFor } from "./adapters/storage/s3.ts";
+import type { ArtifactStore } from "./domain/storage/artifact-store.ts";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import type { appSchema } from "./adapters/postgres/db/app-schema.ts";
@@ -54,14 +56,23 @@ export type ApiAppDeps = {
     checkBucket: () => Promise<void>;
     destroy: () => void;
   };
+  artifactStore?: ArtifactStore;
   auth?: AuthHolder;
   build?: BuildInfo;
 };
 
-export function createApiApp({ config, database, storage, auth: suppliedAuth, build: suppliedBuild }: ApiAppDeps) {
+export function createApiApp({
+  config,
+  database,
+  storage,
+  artifactStore: suppliedArtifactStore,
+  auth: suppliedAuth,
+  build: suppliedBuild,
+}: ApiAppDeps) {
   const mcpNetwork = resolveMcpNetwork(config);
   const databaseView = database as unknown as Database;
   const storageView = storage as unknown as Storage;
+  const artifactStore = suppliedArtifactStore ?? artifactStoreFor(storageView);
   type AppEnv = { Variables: { requestId: string } };
   const app = new Hono<AppEnv>();
 
@@ -177,7 +188,7 @@ export function createApiApp({ config, database, storage, auth: suppliedAuth, bu
     createExamplesApp({
       auth,
       publicOrigin: config.publicOrigin,
-      examples: { write: exampleWriteOf(databaseView, storageView) },
+      examples: { write: exampleWriteOf(databaseView, artifactStore) },
     }),
   );
 
@@ -195,7 +206,7 @@ export function createApiApp({ config, database, storage, auth: suppliedAuth, bu
   );
 
   const artifactTools = createArtifactTools({
-    backend: createMcpBackend(databaseView, storageView),
+    backend: createMcpBackend(databaseView, artifactStore),
     database: databaseView,
     storage: storageView,
     publicOrigin: config.publicOrigin,

@@ -24,7 +24,7 @@ import {
   artifactShares,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { artifactStoreFor, newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
 import {
   applyOperations,
   ensureBlocks,
@@ -187,7 +187,7 @@ function workspace(input: { text: string; kind: string; formatVersion?: number; 
     },
     commitSnapshot: async () => ({ committed: false, revisionId: null, revisionNumber: null }),
   };
-  return { store, storage, revision, drafts, operations };
+  return { store, storage, artifactStore: artifactStoreFor(storage), revision, drafts, operations };
 }
 
 type CanvasWorld = { store: ReturnType<typeof workspace>; id: string; kind: string };
@@ -397,7 +397,7 @@ test("the anchor resolves against the draft, not the published snapshot", async 
   const app = commentsApp(world, state);
   const added = await applyOperations({
     store: world.store.store,
-    storage: world.store.storage,
+    artifactStore: world.store.artifactStore,
     artifactId: CANVAS_ID,
     authorKind: "person",
     authorId: OWNER,
@@ -435,7 +435,7 @@ test("a node an operation removed leaves its thread orphaned, not hidden", async
   assert.equal((await listed(app, CANVAS_ID)).comments[0]?.orphaned, false, "the live node is not orphaned");
   const removed = await applyOperations({
     store: world.store.store,
-    storage: world.store.storage,
+    artifactStore: world.store.artifactStore,
     artifactId: CANVAS_ID,
     authorKind: "person",
     authorId: OWNER,
@@ -455,7 +455,7 @@ const pinPosition = (document: string): { left: number; top: number } | null => 
 };
 
 const draftScene = async (world: ReturnType<typeof workspace>) => {
-  const opened = await openDraft({ store: world.store, storage: world.storage, artifactId: CANVAS_ID });
+  const opened = await openDraft({ store: world.store, artifactStore: world.artifactStore, artifactId: CANVAS_ID });
   assert.equal(opened.ok, true, "the canvas draft opens");
   if (!opened.ok) throw new Error("the canvas draft must open");
   const scene = opened.value.scene;
@@ -471,7 +471,7 @@ test("a pin follows the node move_node moved, and vanishes when the node is gone
 
   const moved = await applyOperations({
     store: world.store.store,
-    storage: world.store.storage,
+    artifactStore: world.store.artifactStore,
     artifactId: CANVAS_ID,
     authorKind: "person",
     authorId: OWNER,
@@ -486,7 +486,7 @@ test("a pin follows the node move_node moved, and vanishes when the node is gone
 
   const removed = await applyOperations({
     store: world.store.store,
-    storage: world.store.storage,
+    artifactStore: world.store.artifactStore,
     artifactId: CANVAS_ID,
     authorKind: "person",
     authorId: OWNER,
@@ -683,7 +683,7 @@ const mcpComments = (
       const tabText = tabId === undefined ? undefined : tabs[tabId];
       if (tabText !== undefined) return { ok: true, value: { artifactId, kind, seq: 1, text: tabText } };
       if (tabId !== undefined) return { ok: false, kind: "validation", reason: "unknown_tab" };
-      const opened = await openDraft({ store: world.store, storage: world.storage, artifactId });
+      const opened = await openDraft({ store: world.store, artifactStore: world.artifactStore, artifactId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return { ok: true, value: { artifactId, kind, seq: opened.value.seq, text: opened.value.text } };
     },
@@ -755,7 +755,7 @@ const mcpComments = (
       title: null,
     }),
     documentDraft: async () => {
-      const opened = await openDraft({ store: world.store, storage: world.storage, artifactId });
+      const opened = await openDraft({ store: world.store, artifactStore: world.artifactStore, artifactId });
       if (!opened.ok) return { ok: false as const, kind: opened.kind, reason: opened.reason };
       return {
         ok: true as const,
@@ -831,7 +831,7 @@ test("the agent surface validates a block anchor against the live block index", 
   const world = workspace({ kind: "markdown", text: MARKDOWN });
   const { backend, comments } = mcpComments(world, MARKDOWN_ID, "markdown");
   const callTool = await connect(backend);
-  const opened = await openDraft({ store: world.store, storage: world.storage, artifactId: MARKDOWN_ID });
+  const opened = await openDraft({ store: world.store, artifactStore: world.artifactStore, artifactId: MARKDOWN_ID });
   assert.equal(opened.ok, true, "the seeded draft opens");
   const rows = await ensureBlocks({ store: world.store, artifactId: MARKDOWN_ID });
   assert.equal(rows.ok, true, JSON.stringify(rows));

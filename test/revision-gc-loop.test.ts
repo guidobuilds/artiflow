@@ -45,7 +45,7 @@ test("the revision gc loop sweeps once shortly after start and then on its inter
     const calls: SweepCall[] = [];
     const loop = startRevisionGcLoop({
       database,
-      storage: {} as never,
+      artifactStore: {} as never,
       sweepFn: fakeSweep(calls),
     });
     assert.deepEqual(calls, [], "nothing runs before the startup delay");
@@ -74,7 +74,7 @@ test("a pending revision sweep never overlaps itself", async () => {
     });
     const loop = startRevisionGcLoop({
       database,
-      storage: {} as never,
+      artifactStore: {} as never,
       sweepFn: fakeSweep(calls, async () => {
         await gate;
         return emptySweep();
@@ -103,7 +103,7 @@ test("a throwing revision sweep is logged and never breaks the loop", async () =
     const lines: string[] = [];
     const loop = startRevisionGcLoop({
       database,
-      storage: {} as never,
+      artifactStore: {} as never,
       sweepFn: fakeSweep(calls, async (call) => {
         if (call === 1) throw new Error("injected sweep crash");
         return { examined: 5, candidates: 2, deleted: 2, failed: 0, listFailed: false };

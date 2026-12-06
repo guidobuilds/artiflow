@@ -11,14 +11,15 @@ import { escapeIdentifier, Pool } from "pg";
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
 import { sweepStagingGarbage, type StagingSweepResult } from "../apps/api/src/domain/gc.ts";
 import {
+  artifactStoreFor,
   deleteRevisionBytes,
   deleteStagingChunk,
   getRevisionBytes,
   putStagingChunk,
   stagingStorageKey,
-  type DeletedRevision,
-  type StorageResult,
 } from "../apps/api/src/adapters/storage/s3.ts";
+import type { Result } from "../apps/api/src/adapters/storage/driver.ts";
+import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { completeUpload, createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
@@ -40,7 +41,13 @@ const ownKeys: { staging: string[]; revisions: { storageKey: string; sha256: str
   revisions: [],
 };
 
-type Harness = { database: Database; storage: Storage; ownerId: string; close: () => Promise<void> };
+type Harness = {
+  database: Database;
+  storage: Storage;
+  artifactStore: ArtifactStore;
+  ownerId: string;
+  close: () => Promise<void>;
+};
 let harness: Harness;
 
 const putStagingBytes = async (bytes: Uint8Array): Promise<string> => {
@@ -161,6 +168,7 @@ before(async () => {
   harness = {
     database,
     storage,
+    artifactStore: artifactStoreFor(storage),
     ownerId,
     close: async (): Promise<void> => {
       for (const sha256 of ownKeys.staging) await deleteStagingChunk({ storage, sha256 });
@@ -190,7 +198,7 @@ after(async () => {
 });
 
 const sweep = async (): Promise<StagingSweepResult> =>
-  sweepStagingGarbage({ db: harness.database.db, storage: harness.storage, now: new Date() });
+  sweepStagingGarbage({ db: harness.database.db, artifactStore: harness.artifactStore, now: new Date() });
 
 const envTest = (name: string, run: () => Promise<void>): void => {
   test(name, { skip: ENV_READY ? SKIP : "DATABASE_URL or S3 missing; run with --env-file=.env.local" }, run);
@@ -239,7 +247,7 @@ envTest("the sweep collects terminal and expired staging bytes and never touches
   const artifactUploadId = await seedUpload(artifactBytes);
   const committed = await commitUpload({
     database: harness.database,
-    storage: harness.storage,
+    artifactStore: harness.artifactStore,
     ownerId: harness.ownerId,
     uploadId: artifactUploadId,
     bytes: artifactBytes,
@@ -287,13 +295,13 @@ envTest("one failed storage delete does not abandon the remaining candidates and
   const okDigest = digestOf(okBytes);
   await seedUpload(failedBytes, { expire: true });
   await seedUpload(okBytes, { expire: true });
-  const failing = async (input: { storage: Storage; sha256: string }): Promise<StorageResult<DeletedRevision>> =>
-    input.sha256 === failedDigest
+  const failing = async (sha256: string): Promise<Result<void>> =>
+    sha256 === failedDigest
       ? { ok: false, kind: "conflict", reason: "injected sweep failure" }
-      : deleteStagingChunk(input);
+      : harness.artifactStore.deleteStagingChunk(sha256);
   const result = await sweepStagingGarbage({
     db: harness.database.db,
-    storage: harness.storage,
+    artifactStore: harness.artifactStore,
     now: new Date(),
     deleteStagingChunkFn: failing,
   });

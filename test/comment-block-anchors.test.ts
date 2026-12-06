@@ -355,7 +355,7 @@ const saveText = async (store: DocumentStore, next: string, key: string): Promis
   const base = (await store.readDraft(artifactId))?.seq ?? 1;
   const applied = await applyOperations({
     store,
-    storage: {} as never,
+    artifactStore: {} as never,
     artifactId,
     authorKind: "person",
     authorId: caller,

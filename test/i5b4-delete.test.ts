@@ -11,12 +11,8 @@ import { Hono } from "hono";
 import { escapeIdentifier, Pool } from "pg";
 
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
-import {
-  deleteRevisionBytes,
-  REVISION_KEY_PREFIX,
-  type DeletedRevision,
-  type StorageResult,
-} from "../apps/api/src/adapters/storage/s3.ts";
+import { artifactStoreFor, REVISION_KEY_PREFIX } from "../apps/api/src/adapters/storage/s3.ts";
+import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
 import { NOT_FOUND_PAGE } from "../apps/api/src/viewer/html.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
@@ -47,7 +43,7 @@ const NOT_FOUND = '{"error":"not_found"}';
 type Owner = { cookie: string; userId: string; email: string };
 type Artifact = { id: string; revisionId: string; sha256: string; storageKey: string };
 type Reply = { status: number; text: string; json: Record<string, unknown> | null };
-let admin: Pool, pool: Pool, storage: Storage, server: ReturnType<typeof serve>;
+let admin: Pool, pool: Pool, storage: Storage, artifactStore: ArtifactStore, server: ReturnType<typeof serve>;
 let database: Database;
 let baseUrl = "",
   databaseName = "",
@@ -135,7 +131,7 @@ const seed = async (
   );
   const committed = await commitUpload({
     database,
-    storage,
+    artifactStore,
     ownerId: owner.userId,
     uploadId,
     bytes,
@@ -194,16 +190,17 @@ before(async () => {
   const config = loadConfig(process.env),
     auth = createAuth(config, database),
     app = new Hono();
-  const deleting: DeleteRevisionFn = async (input): Promise<StorageResult<DeletedRevision>> => {
-    if (input.storageKey === failKey) throw new Error("injected cleanup failure");
-    return deleteRevisionBytes(input);
+  artifactStore = artifactStoreFor(storage);
+  const deleting: DeleteRevisionFn = async (storageKey) => {
+    if (storageKey === failKey) throw new Error("injected cleanup failure");
+    return artifactStore.deleteRevision(storageKey);
   };
   app.route("/", createAuthApp(auth, config));
   app.route("/", createShareViewerApp({ database, storage }));
   app.route("/", createSharingApp({ database, auth, publicOrigin }));
   app.route(
     "/",
-    createLibraryApp({ database, auth, storage, deletion: { publicOrigin, deleteRevisionBytes: deleting } }),
+    createLibraryApp({ database, auth, storage, deletion: { publicOrigin, deleteRevision: deleting } }),
   );
   server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
     const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
