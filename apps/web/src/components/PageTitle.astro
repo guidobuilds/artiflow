@@ -1,0 +1,17 @@
+---
+import Default from "@astrojs/starlight/components/PageTitle.astro";
+
+import { QUADRANTS, READERS } from "../page-meta.mjs";
+
+const { quadrant, reader } = Astro.locals.starlightRoute.entry.data;
+---
+
+<Default />
+{
+  quadrant && reader && (
+    <p class="page-meta">
+      <span class="page-meta__quadrant">{QUADRANTS[quadrant]}</span>
+      <span class="page-meta__reader">For: {READERS[reader]}</span>
+    </p>
+  )
+}

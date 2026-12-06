@@ -164,11 +164,18 @@ test("the visibility preference defaults to visible and remembers hiding", () =>
     setItem: (key: string, value: string) => void store.set(key, value),
   };
   assert.equal(readCommentsVisible(storage), true, "no stored value shows the comments");
+  assert.equal(readCommentsVisible(storage, false), false, "the viewer can start closed when nothing is stored");
   assert.equal(writeCommentsVisible(storage, false), true);
   assert.equal(store.get(COMMENTS_VISIBLE_KEY), "hidden");
   assert.equal(readCommentsVisible(storage), false);
+  assert.equal(readCommentsVisible(storage, false), false);
   assert.equal(writeCommentsVisible(storage, true), true);
   assert.equal(readCommentsVisible(storage), true);
+  assert.equal(readCommentsVisible(storage, false), true, "a stored shown choice wins over the fallback");
+  store.set(COMMENTS_VISIBLE_KEY, "shown");
+  assert.equal(readCommentsVisible(storage, false), true);
+  store.delete(COMMENTS_VISIBLE_KEY);
+  assert.equal(readCommentsVisible(storage, true), true);
 });
 
 test("a failing storage never hides the comments", () => {
@@ -181,9 +188,12 @@ test("a failing storage never hides the comments", () => {
     },
   };
   assert.equal(readCommentsVisible(throwing), true);
+  assert.equal(readCommentsVisible(throwing, false), false, "a read that throws falls back to the caller's choice");
   assert.equal(writeCommentsVisible(throwing, false), false);
   assert.equal(readCommentsVisible(null), true);
   assert.equal(readCommentsVisible(undefined), true);
+  assert.equal(readCommentsVisible(null, false), false, "a missing storage uses the viewer's closed fallback");
+  assert.equal(readCommentsVisible(undefined, false), false);
 });
 
 test("the bar counter and the resolved filter follow the thread state", () => {

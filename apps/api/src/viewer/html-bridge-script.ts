@@ -1,4 +1,14 @@
 import { BRIDGE_CHANNEL, BRIDGE_VERSION } from "@artiflow/domain/html-bridge";
+import {
+  cssEscape,
+  cssString,
+  locate,
+  quoteDigest,
+  rangeAt,
+  textHintOf,
+  textOffsetsOf,
+  uniqueSelectorOf,
+} from "@artiflow/domain/html-locator";
 
 import type { BridgePin } from "./comments-data.ts";
 
@@ -17,12 +27,29 @@ export function htmlBridgeScript({ nonce, pins }: HtmlBridgeOptions): string {
   let PINS = ${literal(pins)};
   const positioned = (pins) => pins.map((pin) => ({ ...pin, stalePixels: pin.stale === true }));
   PINS = positioned(PINS);
-  const HINT_LIMIT = 120;
-  const HINTS = ["h1","h2","h3","h4","p","li","td","th","figcaption","blockquote","button","a","span","div"];
-  const SKIP = new Set(["html","head","body","script","style","meta","link","title"]);
+  const cssEscape = ${cssEscape.toString()};
+  const cssString = ${cssString.toString()};
+  const uniqueSelectorOf = ${uniqueSelectorOf.toString()};
+  const textHintOf = ${textHintOf.toString()};
+  const locate = ${locate.toString()};
+  const textOffsetsOf = ${textOffsetsOf.toString()};
+  const rangeAt = ${rangeAt.toString()};
+  const quoteDigest = ${quoteDigest.toString()};
+  const describe = (element) => ({ selector: uniqueSelectorOf(element, document), textHint: textHintOf(element) });
+  const resolve = (pin) => {
+    try {
+      const element = locate(document, pin);
+      return element ? { element } : { missing: true };
+    } catch (error) {
+      return { missing: true };
+    }
+  };
   const layer = document.createElement("div");
   layer.setAttribute("data-artiflow-pin-layer", "");
   layer.style.cssText = "position:absolute;top:0;left:0;width:0;height:0;pointer-events:none;z-index:2147483647";
+  const rangeLayer = document.createElement("div");
+  rangeLayer.setAttribute("data-artiflow-range-layer", "");
+  rangeLayer.style.cssText = "position:absolute;top:0;left:0;width:0;height:0;pointer-events:none;z-index:2147483645";
   const post = (message) => {
     try { window.parent.postMessage({ channel: CHANNEL, version: VERSION, nonce: NONCE, ...message }, "*"); } catch (error) {}
   };
@@ -30,88 +57,104 @@ export function htmlBridgeScript({ nonce, pins }: HtmlBridgeOptions): string {
   const reducedMotion = () => {
     try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches === true; } catch (error) { return false; }
   };
-  const cssEscape = (value) => {
-    const characters = Array.from(value);
-    return characters.map((character, index) => {
-      const code = character.codePointAt(0) || 0;
-      const leadingDigit = index === 0 && code >= 48 && code <= 57;
-      const secondDigitAfterDash = index === 1 && code >= 48 && code <= 57 && characters[0] === "-";
-      if (code === 0) return "\\uFFFD";
-      if ((code >= 1 && code <= 31) || code === 127 || leadingDigit || secondDigitAfterDash)
-        return "\\\\" + code.toString(16) + " ";
-      if (
-        code >= 128 ||
-        code === 45 ||
-        code === 95 ||
-        (code >= 48 && code <= 57) ||
-        (code >= 65 && code <= 90) ||
-        (code >= 97 && code <= 122)
-      )
-        return character;
-      return "\\\\" + character;
-    }).join("");
-  };
-  const cssString = (value) =>
-    String(value)
-      .replace(/["\\\\]/g, (character) => "\\\\" + character)
-      .replace(/\\n/g, "\\\\a ")
-      .replace(/[\\u0000-\\u001f\\u007f]/g, (character) => "\\\\" + (character.codePointAt(0) || 0).toString(16) + " ");
-  const describe = (element) => {
-    if (element.id) return { selector: "#" + cssEscape(element.id), textHint: "" };
-    const attributes = ["data-block","data-testid","data-widget","data-section","aria-label"];
-    for (const name of attributes) {
-      const value = element.getAttribute(name);
-      if (value) return { selector: "[" + name + '="' + cssString(value) + '"]', textHint: "" };
-    }
-    const text = (element.textContent || "").replace(/\\s+/g, " ").trim().slice(0, HINT_LIMIT);
-    return { selector: "", textHint: SKIP.has(element.tagName.toLowerCase()) ? "" : text };
-  };
-  const resolve = (pin) => {
-    try {
-      const selector = (pin.selector || "").trim();
-      if (selector.startsWith("#")) {
-        const element = document.getElementById(selector.slice(1));
-        return element ? { element } : { missing: true };
+  const cache = new Map();
+  const resolvePin = (pin) => {
+    if (cache.has(pin.id)) return cache.get(pin.id);
+    const element = resolve(pin).element || null;
+    let range = null;
+    let stale = element === null;
+    if (element && pin.range) {
+      const offsets = rangeAt(element, pin.range.start, pin.range.end, document);
+      if (!offsets) {
+        stale = true;
+      } else {
+        const quote = String(element.textContent || "").slice(pin.range.start, pin.range.end);
+        if (quoteDigest(quote) !== pin.range.digest) {
+          stale = true;
+        } else {
+          const selection = document.createRange();
+          selection.setStart(offsets.startNode, offsets.startOffset);
+          selection.setEnd(offsets.endNode, offsets.endOffset);
+          range = selection;
+          stale = false;
+        }
       }
-      if (selector.startsWith("[")) {
-        let matches = [];
-        try { matches = Array.from(document.querySelectorAll(selector)); } catch (error) { matches = []; }
-        return matches.length === 1 ? { element: matches[0] } : { missing: true };
-      }
-      const hint = (pin.textHint || "").replace(/\\s+/g, " ").trim();
-      if (!hint) return { missing: true };
-      const candidates = Array.from(document.querySelectorAll(HINTS.join(","))).filter(
-        (element) => (element.textContent || "").replace(/\\s+/g, " ").trim().startsWith(hint),
-      );
-      return candidates.length === 1 ? { element: candidates[0] } : { missing: true };
-    } catch (error) {
-      return { missing: true };
     }
+    const entry = { element, range, stale };
+    cache.set(pin.id, entry);
+    return entry;
+  };
+  const rangeBoxes = new Map();
+  const drawRange = (pin, range) => {
+    let boxes = rangeBoxes.get(pin.id);
+    if (!boxes) {
+      boxes = [];
+      rangeBoxes.set(pin.id, boxes);
+    }
+    let rects = [];
+    try { rects = Array.from(range.getClientRects()); } catch (error) { rects = []; }
+    if (rects.length === 0) {
+      try { rects = [range.getBoundingClientRect()]; } catch (error) { rects = []; }
+    }
+    const scrollX = window.scrollX || 0;
+    const scrollY = window.scrollY || 0;
+    while (boxes.length < rects.length) {
+      const box = document.createElement("div");
+      box.style.cssText = "position:absolute;top:0;left:0;pointer-events:none;border-radius:2px;transition:background 120ms ease";
+      rangeLayer.appendChild(box);
+      boxes.push(box);
+    }
+    for (let index = 0; index < boxes.length; index++) {
+      const box = boxes[index];
+      const rect = rects[index];
+      if (!rect) {
+        box.style.display = "none";
+        continue;
+      }
+      box.style.display = "block";
+      box.style.transform = "translate(" + Math.round(rect.left + scrollX) + "px," + Math.round(rect.top + scrollY) + "px)";
+      box.style.width = Math.round(rect.width) + "px";
+      box.style.height = Math.round(rect.height) + "px";
+      box.style.background = pin.id === activePinId ? "rgba(255,106,43,.28)" : "rgba(255,106,43,.18)";
+    }
+  };
+  const hideRange = (pin) => {
+    const boxes = rangeBoxes.get(pin.id);
+    if (!boxes) return;
+    for (const box of boxes) box.style.display = "none";
   };
   const marks = new Map();
+  let activePinId = null;
   const place = () => {
+    const scrollX = window.scrollX || 0;
+    const scrollY = window.scrollY || 0;
+    const seen = [];
     for (const pin of PINS) {
       const mark = marks.get(pin.id);
       if (!mark) continue;
-      const found = resolve(pin);
+      const found = resolvePin(pin);
       const previous = mark.dataset.at ? mark.dataset.at.split(",").map(Number) : null;
-      const scrollX = window.scrollX || 0;
-      const scrollY = window.scrollY || 0;
       let left = 0;
       let top = 0;
       let visible = false;
-      if (found.element) {
+      if (found.range) {
+        let first = null;
+        try { first = found.range.getClientRects()[0] || found.range.getBoundingClientRect(); } catch (error) {}
+        if (first) {
+          left = first.left + scrollX;
+          top = first.top + scrollY;
+          visible = true;
+        }
+        if (visible) drawRange(pin, found.range);
+        else hideRange(pin);
+      } else if (found.element) {
         const rect = box(found.element);
         left = rect.left + scrollX + pin.x * rect.width;
         top = rect.top + scrollY + pin.y * rect.height;
-        visible = true;
-        mark.classList.remove("artiflow-pin-stale");
-        mark.style.borderStyle = "solid";
-        mark.style.opacity = "1";
+        visible = !found.stale;
+        hideRange(pin);
       } else {
-        mark.classList.add("artiflow-pin-stale");
-        mark.style.borderStyle = "dashed";
-        mark.style.opacity = "0.6";
+        hideRange(pin);
         if (pin.stalePixels === true) {
           left = pin.x * (window.innerWidth || 1);
           top = pin.y;
@@ -123,6 +166,29 @@ export function htmlBridgeScript({ nonce, pins }: HtmlBridgeOptions): string {
           top = Math.max(24, Math.round(pin.y * (window.innerHeight || 1)));
         }
       }
+      let shifted = true;
+      while (shifted) {
+        shifted = false;
+        for (const other of seen) {
+          const dx = left - other[0];
+          const dy = top - other[1];
+          if (dx * dx + dy * dy < 144) {
+            left += 14;
+            shifted = true;
+            break;
+          }
+        }
+      }
+      seen.push([left, top]);
+      if (visible) {
+        mark.classList.remove("artiflow-pin-stale");
+        mark.style.borderStyle = "solid";
+        mark.style.opacity = "1";
+      } else {
+        mark.classList.add("artiflow-pin-stale");
+        mark.style.borderStyle = "dashed";
+        mark.style.opacity = "0.6";
+      }
       const rounded = Math.round(left) + "," + Math.round(top) + "," + visible;
       mark.style.transform = "translate(" + Math.round(left) + "px," + Math.round(top) + "px)";
       if (visible) mark.dataset.at = Math.round(left) + "," + Math.round(top);
@@ -133,8 +199,11 @@ export function htmlBridgeScript({ nonce, pins }: HtmlBridgeOptions): string {
   };
   const mount = () => {
     if (!layer.isConnected) document.documentElement.appendChild(layer);
+    if (!rangeLayer.isConnected) document.documentElement.appendChild(rangeLayer);
     marks.clear();
     layer.textContent = "";
+    rangeLayer.textContent = "";
+    rangeBoxes.clear();
     for (const pin of PINS) {
       const mark = document.createElement("button");
       mark.type = "button";
@@ -178,9 +247,78 @@ export function htmlBridgeScript({ nonce, pins }: HtmlBridgeOptions): string {
     hovered = event.target;
     showHighlight(hovered);
   };
-  const onClick = (event) => {
+  let swallowClick = false;
+  const onMouseUp = (event) => {
     if (!mode) return;
-    const element = event.target;
+    const selection = window.getSelection ? window.getSelection() : null;
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+    const range = selection.getRangeAt(0);
+    let element = range.commonAncestorContainer;
+    if (element && element.nodeType === 9) element = document.documentElement;
+    if (element && element.nodeType === 3) element = element.parentElement;
+    if (!element || element.nodeType !== 1) element = element && element.parentElement;
+    if (!element || element.nodeType !== 1) return;
+    const tag = String(element.tagName || "").toLowerCase();
+    if (tag === "html" || tag === "body") {
+      const blocks = ["p","li","td","th","h1","h2","h3","h4","h5","h6","blockquote","figcaption","pre","div","section","article"];
+      let node = range.startContainer;
+      if (node && node.nodeType === 3) node = node.parentElement;
+      while (node && node.nodeType === 1) {
+        if (blocks.indexOf(String(node.tagName || "").toLowerCase()) >= 0) { element = node; break; }
+        if (node === document.documentElement) break;
+        node = node.parentElement;
+      }
+    }
+    if (!element || layer.contains(element)) return;
+    const offsets = textOffsetsOf(element, range);
+    if (!offsets) return;
+    const text = String(element.textContent || "");
+    let start = offsets.start;
+    let end = offsets.end;
+    if (start < 0) start = 0;
+    if (start >= text.length || end <= start) return;
+    if (end > text.length) end = text.length;
+    if (end - start > 500) end = start + 500;
+    const quotedText = text.slice(start, end);
+    if (quotedText.trim() === "") return;
+    let first = null;
+    try { first = range.getClientRects()[0] || range.getBoundingClientRect(); } catch (error) {}
+    const rect = box(element);
+    let x = 0;
+    let y = 0;
+    if (first && rect.width > 0 && rect.height > 0) {
+      x = Math.min(1, Math.max(0, (first.left - rect.left) / rect.width));
+      y = Math.min(1, Math.max(0, (first.top - rect.top) / rect.height));
+    }
+    const described = describe(element);
+    post({
+      type: "pick",
+      selector: described.selector,
+      textHint: described.textHint,
+      range: { start, end, quotedText },
+      x,
+      y,
+      viewportWidth: window.innerWidth,
+      viewportX: Math.round(first ? first.left : event.clientX),
+      viewportY: Math.round(first ? first.top : event.clientY),
+    });
+    swallowClick = true;
+    try { selection.removeAllRanges(); } catch (error) {}
+  };
+  const onClick = (event) => {
+    if (swallowClick) {
+      swallowClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    const target = event.target;
+    if (target && layer.contains(target)) return;
+    if (!mode) {
+      post({ type: "dismiss" });
+      return;
+    }
+    const element = target;
     if (!(element instanceof Element)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -193,6 +331,7 @@ export function htmlBridgeScript({ nonce, pins }: HtmlBridgeOptions): string {
       x: rect.width === 0 ? 0 : Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
       y: rect.height === 0 ? 0 : Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)),
       viewportWidth: window.innerWidth,
+      viewportX: Math.round(event.clientX),
       viewportY: Math.round(event.clientY),
     });
   };
@@ -210,15 +349,18 @@ export function htmlBridgeScript({ nonce, pins }: HtmlBridgeOptions): string {
     }
     if (data.type === "pins" && Array.isArray(data.pins)) {
       PINS = positioned(data.pins);
+      cache.clear();
       mount();
       return;
     }
     if (data.type === "focus") {
+      activePinId = data.id || null;
       const mark = data.id ? marks.get(data.id) : null;
       for (const other of marks.values()) other.classList.toggle("artiflow-pin-active", other === mark);
+      place();
       if (!mark) return;
       const pin = PINS.find((candidate) => candidate.id === data.id);
-      const found = pin ? resolve(pin) : { missing: true };
+      const found = pin ? resolvePin(pin) : { missing: true };
       const target = found.element || mark;
       const rect = box(target);
       if (rect.bottom < 0 || rect.top > (window.innerHeight || 0)) {
@@ -237,12 +379,17 @@ export function htmlBridgeScript({ nonce, pins }: HtmlBridgeOptions): string {
   });
   let frame = 0;
   let scrolled = false;
+  let lastScrollX = 0;
   const flush = () => {
     frame = 0;
     place();
     if (scrolled) {
       scrolled = false;
-      post({ type: "scroll", y: Math.round(window.scrollY || 0) });
+      const currentX = Math.round(window.scrollX || 0);
+      if (currentX !== 0 || lastScrollX !== 0)
+        post({ type: "scroll", x: currentX, y: Math.round(window.scrollY || 0) });
+      else post({ type: "scroll", y: Math.round(window.scrollY || 0) });
+      lastScrollX = currentX;
     }
   };
   const schedule = () => {
@@ -256,16 +403,30 @@ export function htmlBridgeScript({ nonce, pins }: HtmlBridgeOptions): string {
   const start = () => {
     if (!document.documentElement) return;
     document.documentElement.appendChild(highlight);
+    document.documentElement.appendChild(rangeLayer);
     mount();
     document.addEventListener("mousemove", onMove, true);
+    document.addEventListener("mouseup", onMouseUp, true);
     document.addEventListener("click", onClick, true);
-    window.addEventListener("load", place);
+    window.addEventListener("load", () => { cache.clear(); place(); });
     window.addEventListener("load", announceScroll);
     setTimeout(place, 120);
     document.addEventListener("DOMContentLoaded", place);
     window.addEventListener("scroll", announceScroll, true);
-    window.addEventListener("resize", schedule, true);
-    if (typeof ResizeObserver === "function") new ResizeObserver(schedule).observe(document.documentElement);
+    window.addEventListener("resize", () => { cache.clear(); schedule(); }, true);
+    if (typeof MutationObserver === "function") {
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          const target = record.target;
+          if (layer.contains(target) || rangeLayer.contains(target) || highlight.contains(target)) continue;
+          cache.clear();
+          schedule();
+          return;
+        }
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    }
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => { cache.clear(); schedule(); }).observe(document.documentElement);
     post({ type: "ready" });
     announceScroll();
   };

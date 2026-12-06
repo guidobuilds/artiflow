@@ -18,7 +18,7 @@ export function SessionRows({
   action: (row: SessionRow) => ReactNode;
 }) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-line bg-bg-raised">
+    <div className="relative overflow-x-auto rounded-lg border border-line bg-bg-raised">
       <table className="w-full border-collapse text-left text-[13.5px]">
         <thead>
           <tr className="border-b border-line text-[12px] text-fg-subtle">

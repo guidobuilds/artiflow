@@ -1,0 +1,64 @@
+---
+import "@scalar/api-reference/style.css";
+---
+
+<div class="api-playground" data-api-playground></div>
+
+<script>
+  import { createApiReference } from "@scalar/api-reference";
+
+  const mount = document.querySelector("[data-api-playground]");
+
+  const isDark = () => document.documentElement.dataset.theme === "dark";
+
+  const syncTheme = () => {
+    const dark = isDark();
+    document.body.classList.toggle("dark-mode", dark);
+    document.body.classList.toggle("light-mode", !dark);
+  };
+
+  if (mount) {
+    syncTheme();
+    createApiReference(mount, {
+      url: "/openapi.json",
+      persistAuth: false,
+      hideClientButton: false,
+      withDefaultFonts: false,
+      hideDarkModeToggle: true,
+      darkMode: isDark(),
+      layout: "modern",
+      authentication: {
+        preferredSecurityScheme: "bearer",
+        securitySchemes: {
+          bearer: {
+            type: "http",
+            scheme: "bearer",
+            bearerFormat: "JWT",
+            token: "",
+          },
+        },
+      },
+    });
+    new MutationObserver(syncTheme).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+  }
+</script>
+
+<style is:global>
+  .sl-container:has(.api-playground) {
+    max-width: 72rem;
+  }
+
+  .api-playground {
+    width: 100%;
+    min-height: 480px;
+    margin-top: 1.5rem;
+  }
+
+  .api-playground .scalar-app {
+    --scalar-font: var(--sl-font);
+    --scalar-font-code: var(--sl-font-mono);
+  }
+</style>

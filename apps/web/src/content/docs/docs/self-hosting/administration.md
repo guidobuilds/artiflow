@@ -1,8 +1,13 @@
 ---
 title: Administer accounts and sign-in
-description: The administrator role, the users directory, access methods, the password policy, invitations, reset links, sessions and the administration log — and what each action does not do.
+description: The administrator role, the users directory, access methods, the password policy, invitations, reset links, sessions and the administration log, and what each action does not do.
+quadrant: how-to
+reader: operator
 sidebar:
-  order: 10
+  order: 8
+next:
+  link: /docs/self-hosting/social-sign-in/
+  label: Social sign-in
 ---
 
 An Artiflow instance is administered from inside the product. One role decides who may do it, one
@@ -12,7 +17,7 @@ it deliberately does not do, and which of those effects are reversed by a later 
 
 ## The administrator role
 
-An account holds one of two roles: `member` or `administrator`. Every account starts as a member —
+An account holds one of two roles: `member` or `administrator`. Every account starts as a member:
 an invitation sets a password, and just-in-time provisioning through the enterprise connection always
 writes a member. Nothing in a provider claim, a group or a `role` field from the identity provider can
 grant the role.
@@ -46,10 +51,9 @@ browser mutation. Refusals are named codes with their own wording on the page, n
 ## Users
 
 The directory lists every account on the instance with its name, email, role, stored status, the
-sign-in methods it holds — password, Google, GitHub, and its enterprise identity once linked — and
-the day it last had a session. Search matches
-name and email, and the role and status filters narrow the same read; all three are applied by the
-server, with pages of 20 rows. An empty page names the next step instead of showing a blank table,
+sign-in methods it holds (password, Google, GitHub, and its enterprise identity once linked) and the
+day it last had a session. Search matches name and email, and the role and status filters narrow the
+same read; all three are applied by the server, with pages of 20 rows. An empty page names the next step instead of showing a blank table,
 and a filter that matches nobody says so rather than claiming the instance has no accounts.
 
 ### Edit a name or an address
@@ -130,8 +134,8 @@ A session token is never rendered, returned or stored by the page. The
 | Google   | Enabled or disabled, its client id, and its client secret |
 | GitHub   | Enabled or disabled, its client id, and its client secret |
 
-The whole path for either social provider — where the OAuth client is created, the exact redirect URI
-to register, what the consent screen decides about who may sign in, and what a refused person sees —
+The whole path for either social provider (where the OAuth client is created, the exact redirect URI
+to register, what the consent screen decides about who may sign in, and what a refused person sees)
 is in [Social sign-in](/docs/self-hosting/social-sign-in/).
 
 Three rules govern what a save stores:
@@ -149,7 +153,7 @@ document on the next request and swaps it atomically, so a sign-in already in fl
 configuration it started with. Nothing on the page says "restart".
 
 Password sign-in has two gates, and the stored one cannot open the first: the deployment profile
-decides whether password authentication exists at all — production and the local demo profile — and
+decides whether password authentication exists at all (production and the local demo profile) and
 the stored switch decides whether it is offered. Disabling it in production removes the form from the
 sign-in page; enabling it in a profile that has no password authentication changes nothing.
 
@@ -160,8 +164,8 @@ of an instance that has no stored access configuration, and written to the datab
 provenance "Adopted from the environment". From then on the database is the only source of truth: a
 variable that stays set changes nothing and produces one structured warning naming the variable, never
 its value. Adding the pair to the environment of an instance that has already booted therefore does
-not add a provider — set it here instead. See the variable table in
-[Configuration](/docs/reference/configuration/).
+not add a provider: set it here instead. See the variable table in
+[Configuration](/docs/self-hosting/configuration/).
 
 The **Provenance** row of the page says which of the two wrote the configuration in force, and the
 first change made here moves it to "Set by an administrator".
@@ -169,7 +173,7 @@ first change made here moves it to "Set by an administrator".
 ### When a method silently disappears
 
 A provider that is enabled and carries a client id whose stored credential can no longer be decrypted
-— the encryption key changed or was removed — is left out of the sign-in page while the document still
+(the encryption key changed or was removed) is left out of the sign-in page while the document still
 says enabled. The credential state on this page answers whether a row exists, not whether it can be
 read. If a provider you enabled stops being offered, check that the encryption key is the one that
 stored it and re-enter the credential if it is not.
@@ -216,7 +220,7 @@ that creates them.
 | From the console   | `bun run user:invite EMAIL`                  | `bun run user:reset-password EMAIL`          |
 | Refused for        | An address that holds an active account      | A deactivated account, from the interface    |
 
-The invitation page lists what is pending — not consumed, not revoked, not expired — with each row's
+The invitation page lists what is pending (not consumed, not revoked, not expired), with each row's
 address, the administrator who issued it (or "Issued from the console" for a link the console printed),
 the day it was issued and the day it expires. **Revoke** kills a link, and **Regenerate** revokes the
 previous invitation and creates the new one in one transaction, so the previous link stops working the
@@ -230,10 +234,11 @@ is never silent.
 
 The console differs in one respect worth knowing before an incident: `user:invite` refuses any
 address that already holds an account, deactivated included, and `user:reset-password` issues a link
-for any existing account, deactivated included — a completed reset changes the password of a
+for any existing account, deactivated included. A completed reset changes the password of a
 deactivated account but grants no access, because the account still cannot create a session. Use the
 interface to bring a deactivated person back. The exact console invocations and refusal rules are in
-[Operate and upgrade](/docs/self-hosting/operations/#invitation-only-registration).
+[Console commands](/docs/self-hosting/console-commands/), and [The first administrator](/docs/self-hosting/first-administrator/)
+covers the invitation flow from the operator's side.
 
 Possession of a link is not proof of a mailbox, the public preview and completion answer one generic
 refusal whatever went wrong with the link, and no email is ever sent.
@@ -257,7 +262,7 @@ by an administrator record one.
 
 Every administrative operation and every use of the emergency fallback writes one JSON object per
 line to standard output: a timestamp, a level, one closed event name, the actor, the actor's role, one
-subject of the change — an account, a settings key, or an account and a session — an outcome, and a
+subject of the change (an account, a settings key, or an account and a session), an outcome, and a
 request identifier when the request carried one. The event set is closed in
 code, so an operation without a registered event is a compile error rather than a typo in production.
 
@@ -282,10 +287,10 @@ A fallback attempt for an address that holds no account is recorded as `unattrib
 
 A refused operation records nothing: the guards answer before any line, and a write that loses a race
 emits nothing. The two console commands that print a link answer it on standard output, so their log
-line goes to standard error instead — a caller that redirects standard output keeps the link and the
+line goes to standard error instead, so a caller that redirects standard output keeps the link and the
 operator keeps the record. Nothing writes these lines to a file, there is no audit page in the product
 and no export: the record is whatever your container or process logging already keeps. See
-[Operate and upgrade](/docs/self-hosting/operations/#health-and-logs) for the rest of the process log.
+[Health, logs and diagnosis](/docs/self-hosting/health-and-logs/) for the rest of the process log.
 
 ## What this build does not do
 

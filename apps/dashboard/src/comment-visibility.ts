@@ -3,11 +3,14 @@ export const COMMENTS_VISIBLE_KEY = "artiflow:comments-visible";
 type Reader = { getItem(key: string): string | null };
 type Writer = { setItem(key: string, value: string): void };
 
-export function readCommentsVisible(storage: Reader | null | undefined): boolean {
+export function readCommentsVisible(storage: Reader | null | undefined, fallback = true): boolean {
   try {
-    return storage?.getItem(COMMENTS_VISIBLE_KEY) !== "hidden";
+    const stored = storage?.getItem(COMMENTS_VISIBLE_KEY);
+    if (stored === "hidden") return false;
+    if (stored === "shown") return true;
+    return fallback;
   } catch {
-    return true;
+    return fallback;
   }
 }
 

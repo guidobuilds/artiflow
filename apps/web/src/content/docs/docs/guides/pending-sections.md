@@ -1,0 +1,62 @@
+---
+title: Fill a pending section
+description: Recognise the placeholder sections an agent leaves in a Doc and get them filled with real content.
+quadrant: how-to
+reader: user
+sidebar:
+  order: 5
+next:
+  link: /docs/guides/suggestions/
+  label: Review a suggested edit
+---
+
+Some Docs are created from an outline: the agent writes the structure and leaves one placeholder per
+section. This guide shows how a placeholder looks, how the owner gets it filled, and how to tell that
+no placeholder is left.
+
+## Prerequisites
+
+- A Doc whose agent created it from an outline, opened in the editor.
+- The agent that wrote the Doc, still connected.
+
+## Steps
+
+1. Open the Doc. A placeholder is a boxed block with **Pending** above the intent, such as
+   **Upgrade steps**. A placeholder with no intent reads **Waiting for content**.
+2. Ask the agent to fill that section, naming it: "Fill the pending section Upgrade steps in Q3
+   release notes, and leave the rest of the document alone."
+3. Let the agent replace the block. It answers with a `pending_ended` notice that names the block it
+   filled.
+4. Reload the Doc, or let the live session pick up the revision. The section now reads as normal text
+   and the **Pending** label is gone.
+5. Repeat for each placeholder you want filled. Ask the agent which sections are still pending if you
+   want a list.
+
+## Why the placeholder is visible
+
+A placeholder is not an empty section. Its marker stays in the document text until the block is
+replaced, so every reader sees that the section is unfinished instead of finding a blank space. A
+public link renders the placeholder as a quote that starts with `[!pending]`. Exports leave a pending
+block out entirely, so a downloaded file never contains a half-written section.
+
+## Verify it worked
+
+- [ ] The boxed block and its **Pending** label are gone.
+- [ ] The section now has the prose you asked for.
+- [ ] The version badge is one higher than before.
+- [ ] A Markdown export includes the new section.
+
+## Troubleshooting
+
+| Symptom                                                      | Likely cause                                                   | Fix                                                           |
+| ------------------------------------------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------- |
+| The section still shows **Pending** after the agent edits it | The agent changed the text without replacing the pending block | Ask it to fill the pending section by replacing that block    |
+| The agent refuses with `stale_block`                         | The block changed after the agent read it                      | Ask the agent to read the document again, then retry the fill |
+| An export still skips the section                            | The block is still pending                                     | Fill it first; an export drops every pending block            |
+| No placeholder is visible, but the document looks short      | The agent never created that section                           | Ask the agent to add it, then fill it                         |
+
+## Related
+
+- [Use tabs in a document](/docs/guides/tabs/) explains where a pending section lives.
+- [Review a suggested edit](/docs/guides/suggestions/) is the other way an agent proposes a change.
+- [Export a document](/docs/guides/export/) covers what the download leaves out.
