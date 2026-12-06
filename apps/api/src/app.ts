@@ -142,30 +142,12 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
       bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
     }),
   );
-  app.route(
-    "/",
-    createCommentsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }),
-  );
-  app.route(
-    "/",
-    createSuggestionsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }),
-  );
-  app.route(
-    "/",
-    createTabsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }),
-  );
-  app.route(
-    "/",
-    createDocumentExportApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }),
-  );
-  app.route(
-    "/",
-    createAssetsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }),
-  );
-  app.route(
-    "/",
-    createShareViewerApp({ database: databaseView, store, maxArtifactBytes: MAX_ARTIFACT_BYTES }),
-  );
+  app.route("/", createCommentsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
+  app.route("/", createSuggestionsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
+  app.route("/", createTabsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
+  app.route("/", createDocumentExportApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
+  app.route("/", createAssetsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
+  app.route("/", createShareViewerApp({ database: databaseView, store, maxArtifactBytes: MAX_ARTIFACT_BYTES }));
   app.route(
     "/",
     createExamplesApp({
@@ -212,10 +194,7 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
   v1Target.route("/", createArtifactBytesV1App({ database: databaseView, store }));
   v1Target.route("/", createArtifactUpdateV1App({ database: databaseView, store }));
   v1Target.route("/", createSceneV1App({ database: databaseView, store }));
-  v1Target.route(
-    "/",
-    createLinksV1App({ database: databaseView, store, publicOrigin: config.publicOrigin }),
-  );
+  v1Target.route("/", createLinksV1App({ database: databaseView, store, publicOrigin: config.publicOrigin }));
   v1Target.route(
     "/",
     createSharingApp({ database: databaseView, auth, publicOrigin: config.publicOrigin, principal: true }),

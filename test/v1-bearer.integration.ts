@@ -517,7 +517,11 @@ test("tampered stored bytes are a typed refusal that carries no content", async 
   const created = await createHtml(text);
   const storageKey = await revisionKeyOf(created.revisionId);
   const tampered = Buffer.from(`${text} `, "utf8");
-  assert.equal((await driver.put(storageKey, tampered, "text/html; charset=utf-8")).ok, true, "the tampered bytes landed");
+  assert.equal(
+    (await driver.put(storageKey, tampered, "text/html; charset=utf-8")).ok,
+    true,
+    "the tampered bytes landed",
+  );
   assert.notEqual(createHash("sha256").update(tampered).digest("hex"), created.sha256);
   const response = await request(bytesPath(created.artifactId), bearer(ownerRead));
   assert.equal(response.status, 500);

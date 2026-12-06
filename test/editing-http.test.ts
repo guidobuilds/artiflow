@@ -16,10 +16,7 @@ import {
 } from "../apps/api/src/domain/documents/service.ts";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import {
-  isRevisionStorageKey,
-  newRevisionStorageKey,
-} from "../apps/api/src/domain/storage/artifact-store.ts";
+import { isRevisionStorageKey, newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { copyRevisionBytes } from "../apps/api/src/domain/commit-flow.ts";
 import { memoryStore, type MemoryDriverOptions } from "./helpers/storage-fakes.ts";
 
@@ -84,7 +81,11 @@ test("a failed read stores nothing and returns the provider's failure kind", asy
     pinnedStore({ [source.storageKey]: source.bytes }, { failGet: "conflict" }),
   ]) {
     const before = new Set(driver.objects.keys());
-    const copied = await copyRevisionBytes({ artifactStore: store, storageKey: source.storageKey, sha256: source.sha256 });
+    const copied = await copyRevisionBytes({
+      artifactStore: store,
+      storageKey: source.storageKey,
+      sha256: source.sha256,
+    });
     assert.equal(copied.ok, false, "an unreadable pinned body fails the copy instead of storing anything");
     assert.deepEqual([...driver.objects.keys()], [...before], "no key was created");
   }
@@ -94,7 +95,11 @@ test("pinned bytes that disagree with the pinned row's digest are never re-store
   const source = pinned(payload(128));
   const tampered = payload(128);
   const { store, driver } = pinnedStore({ [source.storageKey]: tampered });
-  const copied = await copyRevisionBytes({ artifactStore: store, storageKey: source.storageKey, sha256: source.sha256 });
+  const copied = await copyRevisionBytes({
+    artifactStore: store,
+    storageKey: source.storageKey,
+    sha256: source.sha256,
+  });
   assert.equal(copied.ok ? "ok" : copied.kind, "digest_mismatch");
   assert.deepEqual([...driver.objects.keys()], [source.storageKey], "the unverified bytes were not copied");
 });
@@ -102,7 +107,11 @@ test("pinned bytes that disagree with the pinned row's digest are never re-store
 test("a failed put leaves the pinned key untouched and creates no second key", async () => {
   const source = pinned(payload(128));
   const { store, driver } = pinnedStore({ [source.storageKey]: source.bytes }, { failPut: "conflict" });
-  const copied = await copyRevisionBytes({ artifactStore: store, storageKey: source.storageKey, sha256: source.sha256 });
+  const copied = await copyRevisionBytes({
+    artifactStore: store,
+    storageKey: source.storageKey,
+    sha256: source.sha256,
+  });
   assert.equal(copied.ok, false);
   assert.deepEqual([...driver.objects.keys()], [source.storageKey], "only the pinned revision's own object exists");
   const original = await store.getRevision(source.storageKey, source.sha256);
@@ -653,7 +662,11 @@ test("a restore lands one replace operation and publishes the restored revision'
   assert.equal(snapshot.sha256, seeded.sha256, "the published digest is the pinned revision's digest");
   const published = world.driver.objects.get(snapshot.storageKey);
   assert.ok(published, "the snapshot has its own object");
-  assert.equal(new TextDecoder().decode(published.bytes), SEEDED, "the published bytes are the pinned revision's bytes");
+  assert.equal(
+    new TextDecoder().decode(published.bytes),
+    SEEDED,
+    "the published bytes are the pinned revision's bytes",
+  );
   const after = await read(world);
   assert.deepEqual(
     [after.text, after.seq, after.publishedSeq, after.revisionId],
@@ -680,7 +693,9 @@ test("a restore over a published draft moves the draft and keeps the edit in his
   assert.deepEqual([body.seq, body.publishedSeq, body.revisionNumber], [2, 2, 3]);
   assert.equal(world.draftText(), SEEDED, "the draft holds the restored text at the published sequence");
   assert.equal(
-    new TextDecoder().decode(world.driver.objects.get((world.revisions[1] as { storageKey: string }).storageKey)?.bytes),
+    new TextDecoder().decode(
+      world.driver.objects.get((world.revisions[1] as { storageKey: string }).storageKey)?.bytes,
+    ),
     edited,
     "the person's published edit stays in history instead of being destroyed",
   );

@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ConfigError, loadConfig, resolveMcpNetwork, type AppConfig, type S3StorageConfig } from "../apps/api/src/config.ts";
+import {
+  ConfigError,
+  loadConfig,
+  resolveMcpNetwork,
+  type AppConfig,
+  type S3StorageConfig,
+} from "../apps/api/src/config.ts";
 
 const s3Storage = (config: AppConfig): S3StorageConfig => {
   assert.equal(config.storage.driver, "s3", "the fixture profile selects the s3 driver");

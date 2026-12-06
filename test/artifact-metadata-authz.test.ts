@@ -168,7 +168,6 @@ const session = (userId: string | null): LibraryOptions["auth"] =>
     },
   }) as unknown as LibraryOptions["auth"];
 
-
 type Wiring = {
   userId?: string | null;
   origin?: string | null;

@@ -80,8 +80,6 @@ type Chain = Promise<unknown[]> & {
   returning?: () => Chain;
 };
 
-const providerError = (status: number): Error =>
-  Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
 const dialect = new PgDialect();
 
 function world(overrides: Partial<World> = {}): World {
@@ -479,7 +477,12 @@ test("the per-run cap pages the listing instead of sweeping the whole bucket", a
   const state = world();
   const bytes = Array.from({ length: 6 }, (_, index) => png(48 + index));
   for (const body of bytes) seedAsset(state, body, { lastModified: aged() });
-  const result = await sweepAssetOrphans({ db: appDbOf(state), artifactStore: storeOf(state), now: NOW, maxKeysPerRun: 2 });
+  const result = await sweepAssetOrphans({
+    db: appDbOf(state),
+    artifactStore: storeOf(state),
+    now: NOW,
+    maxKeysPerRun: 2,
+  });
   assert.deepEqual(result, { examined: 2, candidates: 2, deleted: 2, failed: 0, kept: 0, listFailed: false });
   assert.equal(state.objects.size, 4, "the run stops at the cap and leaves the rest of the bucket");
 });

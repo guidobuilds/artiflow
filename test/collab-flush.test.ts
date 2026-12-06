@@ -362,7 +362,12 @@ test("the snapshot after a freeze is byte-identical to the HTTP save path for th
     now: NOW,
   });
   assert.equal(httpApplied.ok, true, httpApplied.ok ? "" : httpApplied.reason);
-  const httpPublished = await publish({ store: viaHttp.store, artifactStore: httpStorage.store, artifactId: "a1", now: NOW });
+  const httpPublished = await publish({
+    store: viaHttp.store,
+    artifactStore: httpStorage.store,
+    artifactId: "a1",
+    now: NOW,
+  });
   assert.equal(httpPublished.ok, true);
 
   const viaCollab = fakeStore({ artifactId: "a1" });
@@ -378,7 +383,12 @@ test("the snapshot after a freeze is byte-identical to the HTTP save path for th
     now: NOW,
   });
   assert.equal(flushed.status, "applied");
-  const collabPublished = await publish({ store: viaCollab.store, artifactStore: collabStorage.store, artifactId: "a1", now: NOW });
+  const collabPublished = await publish({
+    store: viaCollab.store,
+    artifactStore: collabStorage.store,
+    artifactId: "a1",
+    now: NOW,
+  });
   assert.equal(collabPublished.ok, true);
   if (!httpPublished.ok || !collabPublished.ok) return;
   assert.equal(collabPublished.value.sha256, httpPublished.value.sha256, "same canonical bytes");

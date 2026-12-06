@@ -242,10 +242,7 @@ function fakeDatabase(world: World): Database {
 
 const appOf = (world: World): Hono => {
   const app = new Hono();
-  app.route(
-    "/",
-    createLinksV1App({ database: fakeDatabase(world), store: world.store, publicOrigin: origin }),
-  );
+  app.route("/", createLinksV1App({ database: fakeDatabase(world), store: world.store, publicOrigin: origin }));
   return app;
 };
 

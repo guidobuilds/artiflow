@@ -521,7 +521,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
   }
 
   if (options.deletion) {
-    const { publicOrigin } = options.deletion;
+    const { publicOrigin, deleteRevision } = options.deletion;
     app.delete("/api/artifacts/:id", async (c) => {
       const principal = options.principal ? readPrincipal(c.req.raw.headers) : null;
       if (!principal) {
@@ -533,7 +533,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       if (!ownerId) return c.json({ error: "unauthorized" }, 401);
       const artifactId = c.req.param("id");
       if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
-      const deleted = await deleteArtifact({ database, artifactStore: store }, artifactId, ownerId);
+      const deleted = await deleteArtifact({ database, artifactStore: store, deleteRevision }, artifactId, ownerId);
       return deleted.ok ? c.json({ ok: true }, 200) : c.json({ error: "not_found" }, 404);
     });
   }

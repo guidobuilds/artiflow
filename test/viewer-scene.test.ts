@@ -231,7 +231,10 @@ const shareView = async (input: {
   const app = new Hono();
   app.route(
     "/",
-    createShareViewerApp({ database: { db: rows } as unknown as Database, store: seededStore(revision.storageKey, input.bytes) }),
+    createShareViewerApp({
+      database: { db: rows } as unknown as Database,
+      store: seededStore(revision.storageKey, input.bytes),
+    }),
   );
   const response = await app.request(`/share/${SHARE_TOKEN}${input.query ?? ""}`);
   return {
@@ -274,7 +277,10 @@ const shareCommentsReply = async (input: {
   const app = new Hono();
   app.route(
     "/",
-    createShareViewerApp({ database: { db: rows } as unknown as Database, store: seededStore(revision.storageKey, input.bytes) }),
+    createShareViewerApp({
+      database: { db: rows } as unknown as Database,
+      store: seededStore(revision.storageKey, input.bytes),
+    }),
   );
   const response = await app.request(`/share/${SHARE_TOKEN}/comments`, { method: input.method ?? "GET" });
   return {

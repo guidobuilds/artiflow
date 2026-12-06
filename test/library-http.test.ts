@@ -23,7 +23,6 @@ const untouched = (): Database =>
     ),
   }) as unknown as Database;
 
-
 const auth = (userId: string | null): LibraryOptions["auth"] =>
   ({
     api: {

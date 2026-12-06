@@ -199,10 +199,7 @@ before(async () => {
   app.route("/", createAuthApp(auth, config));
   app.route("/", createShareViewerApp({ database, store }));
   app.route("/", createSharingApp({ database, auth, publicOrigin }));
-  app.route(
-    "/",
-    createLibraryApp({ database, auth, store, deletion: { publicOrigin, deleteRevision: deleting } }),
-  );
+  app.route("/", createLibraryApp({ database, auth, store, deletion: { publicOrigin, deleteRevision: deleting } }));
   server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
     const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
     started.once("error", reject);

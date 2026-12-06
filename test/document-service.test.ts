@@ -761,7 +761,13 @@ test("a rejected batch appends a rejected row and changes nothing else", async (
 test("a lost commit race refuses with the current sequence and leaves the winner's draft alone", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
   const storage = memoryStore();
-  const base = { artifactStore: storage.store, artifactId: "a1", authorKind: "person" as const, authorId: "u1", now: NOW };
+  const base = {
+    artifactStore: storage.store,
+    artifactId: "a1",
+    authorKind: "person" as const,
+    authorId: "u1",
+    now: NOW,
+  };
   const winner = await applyOperations({
     ...base,
     store: seeded.store,
@@ -1126,7 +1132,13 @@ test("textAt resolves the published sequence, an intermediate one and the live d
 test("textAt replays from the nearest snapshot instead of rescanning the whole log", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
   const storage = memoryStore();
-  const base = { store: seeded.store, artifactStore: storage.store, artifactId: "a1", authorKind: "agent" as const, authorId: "agent-1" };
+  const base = {
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    authorKind: "agent" as const,
+    authorId: "agent-1",
+  };
   for (const index of [1, 2, 3]) {
     await applyOperations({
       ...base,
@@ -2533,7 +2545,13 @@ test("two tabs keep their own draft, sequence, operations, blocks and published 
   assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 3, "tab b takes no publication from main");
   const mainText = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 3 });
   assert.equal(mainText.ok && mainText.value.text, PUBLISHED, "main still reads its own published snapshot");
-  const tabText = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 1, tabId: "b" });
+  const tabText = await textAt({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    seq: 1,
+    tabId: "b",
+  });
   assert.equal(tabText.ok && tabText.value.text, "B body", "tab b replays only its own operations");
   assert.equal(tabText.ok && tabText.value.publishedSeq, 0);
   const mainOpened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
@@ -2585,7 +2603,13 @@ test("publishing tab b writes a tab-scoped revision and leaves the artifact colu
     now: NOW,
   });
   assert.equal(written.ok, true, written.ok ? "" : written.reason);
-  const frozen = await publish({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", tabId: "b", now: NOW });
+  const frozen = await publish({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    tabId: "b",
+    now: NOW,
+  });
   assert.equal(frozen.ok, true, frozen.ok ? "" : frozen.reason);
   if (!frozen.ok) return;
   assert.deepEqual([frozen.value.frozen, frozen.value.publishedSeq], [true, 1]);
@@ -2626,15 +2650,32 @@ test("a tab that does not exist refuses with unknown_tab and a malformed tab id 
   assert.equal(missing.ok, false);
   if (missing.ok) return;
   assert.deepEqual([missing.kind, missing.reason], ["validation", "unknown_tab"]);
-  const malformed = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", tabId: "B tab" });
+  const malformed = await openDraft({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    tabId: "B tab",
+  });
   assert.equal(malformed.ok, false);
   if (malformed.ok) return;
   assert.deepEqual([malformed.kind, malformed.reason], ["validation", "tab_id_invalid"]);
-  const unreadable = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 0, tabId: "b" });
+  const unreadable = await textAt({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    seq: 0,
+    tabId: "b",
+  });
   assert.equal(unreadable.ok, false);
   if (unreadable.ok) return;
   assert.deepEqual([unreadable.kind, unreadable.reason], ["validation", "unknown_tab"]);
-  const unfreezable = await publish({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", tabId: "b", now: NOW });
+  const unfreezable = await publish({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    tabId: "b",
+    now: NOW,
+  });
   assert.equal(unfreezable.ok, false);
   if (unfreezable.ok) return;
   assert.deepEqual([unfreezable.kind, unfreezable.reason], ["validation", "unknown_tab"]);
@@ -2708,7 +2749,13 @@ test("createTab appends an empty draft tab after the live tabs and leaves main u
   assert.deepEqual([draft.seq, draft.formatVersion, draft.state], [0, 1, { formatVersion: 1, text: "" }]);
   assert.equal(seeded.drafts.has(keyOf("a1", MAIN)), false, "creating a tab writes no main draft");
   assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 2, "the artifact columns stay on main");
-  const opened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", tabId: "chapter-2", now: NOW });
+  const opened = await openDraft({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    tabId: "chapter-2",
+    now: NOW,
+  });
   assert.deepEqual(
     opened.ok && [opened.value.text, opened.value.seq, opened.value.publishedSeq],
     ["", 0, 0],
@@ -2830,7 +2877,13 @@ test("deleteTab refuses main and the last tab, then drops a second tab's rows an
     now: NOW,
   });
   assert.equal(written.ok, true, written.ok ? "" : written.reason);
-  const frozen = await publish({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", tabId: "b", now: NOW });
+  const frozen = await publish({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    tabId: "b",
+    now: NOW,
+  });
   assert.equal(frozen.ok, true, frozen.ok ? "" : frozen.reason);
   if (!frozen.ok) return;
   const tabRevisionKeys = seeded.revisions.filter((row) => (row.tabId ?? MAIN) === "b").map((row) => row.storageKey);

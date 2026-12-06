@@ -155,7 +155,6 @@ const session = (userId: string): LibraryOptions["auth"] =>
     },
   }) as unknown as LibraryOptions["auth"];
 
-
 type Wiring = { userId?: string; deletion?: boolean; held?: Held };
 
 const harness = (wiring: Wiring = {}) => {

@@ -36,7 +36,8 @@ export type DeletionWiring = { publicOrigin: string; deleteRevision?: DeleteRevi
 export type DeletionOutcome = { ok: true; deletedAt: Date } | { ok: false };
 
 export async function cleanupArtifactBlobs(deps: DeletionDeps, deletedArtifactId: string): Promise<string[]> {
-  const remove: DeleteRevisionFn = deps.deleteRevision ?? ((storageKey) => deps.artifactStore.deleteRevision(storageKey));
+  const remove: DeleteRevisionFn =
+    deps.deleteRevision ?? ((storageKey) => deps.artifactStore.deleteRevision(storageKey));
   const removed: string[] = [];
   for (const storageKey of await revisionKeys(deps.database.db, deletedArtifactId)) {
     if ((await remove(storageKey)).ok) removed.push(storageKey);

@@ -149,8 +149,17 @@ async function publishRefusal(input: {
 }
 
 export async function commitUpload(input: CommitUploadInput): Promise<CommitFlowResult> {
-  const { database, artifactStore, ownerId, uploadId, bytes: rawBytes, artifactId, title, expectedRevisionId, kind } =
-    input;
+  const {
+    database,
+    artifactStore,
+    ownerId,
+    uploadId,
+    bytes: rawBytes,
+    artifactId,
+    title,
+    expectedRevisionId,
+    kind,
+  } = input;
   const now = input.now ?? new Date();
   if (kind !== undefined && !(ARTIFACT_KINDS as readonly string[]).includes(kind))
     return fail("validation", "unknown_artifact_kind");

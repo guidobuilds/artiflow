@@ -83,7 +83,12 @@ test("an object with no revision row that is older than the grace window is dele
   const [orphan] = freshKeys(1) as [string];
   const storage = fakeStorage([{ key: orphan, lastModified: aged() }]);
   const rows = rowsNaming([]);
-  const result = await sweepRevisionOrphans({ db, artifactStore: storage.store, now: NOW, existingRevisionKeysFn: rows.fn });
+  const result = await sweepRevisionOrphans({
+    db,
+    artifactStore: storage.store,
+    now: NOW,
+    existingRevisionKeysFn: rows.fn,
+  });
   const expected: RevisionSweepResult = { examined: 1, candidates: 1, deleted: 1, failed: 0, listFailed: false };
   assert.deepEqual(result, expected, "the run reports exactly one examined key, one candidate, one delete");
   assert.equal(exists(storage, orphan), false, "the orphaned bytes are gone");
@@ -102,7 +107,12 @@ test("an object a revision row names is never deleted, however old it is", async
     { key: orphan, lastModified: aged() },
   ]);
   const rows = rowsNaming([named]);
-  const result = await sweepRevisionOrphans({ db, artifactStore: storage.store, now: NOW, existingRevisionKeysFn: rows.fn });
+  const result = await sweepRevisionOrphans({
+    db,
+    artifactStore: storage.store,
+    now: NOW,
+    existingRevisionKeysFn: rows.fn,
+  });
   assert.deepEqual(result, { examined: 2, candidates: 1, deleted: 1, failed: 0, listFailed: false });
   assert.equal(exists(storage, named), true, "a named revision keeps its bytes forever");
   assert.equal(exists(storage, orphan), false, "the unnamed key of the same page is still collected");
@@ -117,7 +127,12 @@ test("an object inside the grace window is kept even with no revision row, and t
     { key: boundary, lastModified: atCutoff() },
   ]);
   const rows = rowsNaming([]);
-  const result = await sweepRevisionOrphans({ db, artifactStore: storage.store, now: NOW, existingRevisionKeysFn: rows.fn });
+  const result = await sweepRevisionOrphans({
+    db,
+    artifactStore: storage.store,
+    now: NOW,
+    existingRevisionKeysFn: rows.fn,
+  });
   assert.deepEqual(result, { examined: 2, candidates: 0, deleted: 0, failed: 0, listFailed: false });
   assert.equal(exists(storage, young), true, "a young orphan can still be claimed by its in-flight writer");
   assert.equal(
@@ -138,7 +153,12 @@ test("one failed delete neither aborts the sweep nor loses the remaining candida
     ],
     { failDeletes: [failing] },
   );
-  const result = await sweepRevisionOrphans({ db, artifactStore: storage.store, now: NOW, existingRevisionKeysFn: rowsNaming([]).fn });
+  const result = await sweepRevisionOrphans({
+    db,
+    artifactStore: storage.store,
+    now: NOW,
+    existingRevisionKeysFn: rowsNaming([]).fn,
+  });
   assert.deepEqual(result, { examined: 2, candidates: 2, deleted: 1, failed: 1, listFailed: false });
   assert.equal(exists(storage, healthy), false, "the candidate after the failure is still collected");
   assert.equal(exists(storage, failing), true, "the failed key stays for the next run instead of being assumed gone");
@@ -167,7 +187,12 @@ test("the default cap pages the listing instead of loading the bucket", async ()
   const seeded = freshKeys(total);
   const storage = fakeStorage(seeded.map((key) => ({ key, lastModified: aged() })));
   const rows = rowsNaming([]);
-  const result = await sweepRevisionOrphans({ db, artifactStore: storage.store, now: NOW, existingRevisionKeysFn: rows.fn });
+  const result = await sweepRevisionOrphans({
+    db,
+    artifactStore: storage.store,
+    now: NOW,
+    existingRevisionKeysFn: rows.fn,
+  });
   assert.equal(result.examined, total, "every key of the bounded run is examined");
   assert.equal(result.deleted, total, "every orphaned key is collected");
   assert.equal(result.failed, 0);
@@ -192,7 +217,12 @@ test("the sweep never deletes a key outside the revision prefix or shape", async
     { key: otherPrefix, lastModified: aged() },
   ]);
   const rows = rowsNaming([]);
-  const result = await sweepRevisionOrphans({ db, artifactStore: storage.store, now: NOW, existingRevisionKeysFn: rows.fn });
+  const result = await sweepRevisionOrphans({
+    db,
+    artifactStore: storage.store,
+    now: NOW,
+    existingRevisionKeysFn: rows.fn,
+  });
   assert.deepEqual(result, { examined: 1, candidates: 1, deleted: 1, failed: 0, listFailed: false });
   for (const key of [foreignShape, stagingKey, otherPrefix]) {
     assert.equal(exists(storage, key), true, `a non-revision key is never a delete target: ${key}`);

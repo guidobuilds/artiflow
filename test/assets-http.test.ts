@@ -52,8 +52,6 @@ type Chain = Promise<unknown[]> & {
   where: (expression: unknown) => Chain;
 };
 
-const providerError = (status: number): Error =>
-  Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
 const dialect = new PgDialect();
 
 function world(): World {

@@ -11,7 +11,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool, type PoolClient } from "pg";
 
-import { createApiApp, type ApiAppDeps } from "../../apps/api/src/app.ts";
+import { createApiApp } from "../../apps/api/src/app.ts";
 import { createAuthHolder, type AuthHolder } from "../../apps/api/src/auth-holder.ts";
 import { createDatabase, type Database } from "../../apps/api/src/adapters/postgres/db/client.ts";
 import type { AppConfig } from "../../apps/api/src/config.ts";

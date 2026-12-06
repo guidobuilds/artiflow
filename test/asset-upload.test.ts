@@ -71,9 +71,6 @@ type Chain = Promise<unknown[]> & {
   returning?: () => Chain;
 };
 
-const providerError = (status: number): Error =>
-  Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-
 const dialect = new PgDialect();
 
 function world(overrides: Partial<World> = {}): World {

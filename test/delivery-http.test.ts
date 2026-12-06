@@ -26,9 +26,6 @@ const UNREADABLE_HTML = "<h1>Secret screen</h1>";
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-const providerError = (status: number): Error =>
-  Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-
 const fontedFrame = (id: string, name: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   id,
   name,

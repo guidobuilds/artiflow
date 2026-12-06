@@ -644,7 +644,12 @@ function fakeWorkspace() {
     documentTabDelete: async (input: McpDocumentTabDeleteInput) => {
       const gated = await gate(input.ownerId, input.artifactId);
       if (!gated.ok) return gated;
-      const deleted = await deleteTab({ store, artifactStore: storage.store, artifactId: input.artifactId, tabId: input.tabId });
+      const deleted = await deleteTab({
+        store,
+        artifactStore: storage.store,
+        artifactId: input.artifactId,
+        tabId: input.tabId,
+      });
       if (!deleted.ok) return { ok: false, kind: deleted.kind, reason: deleted.reason };
       return { ok: true, value: { artifactId: deleted.value.artifactId, tabId: deleted.value.tabId } };
     },

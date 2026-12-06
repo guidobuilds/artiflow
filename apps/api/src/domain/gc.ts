@@ -119,10 +119,7 @@ export type RevisionSweepResult = {
 };
 
 export type ExistingRevisionKeysFn = (db: AppDb, storageKeys: readonly string[]) => Promise<string[]>;
-export type ListRevisionsFn = (input: {
-  continuationToken?: string;
-  maxKeys?: number;
-}) => Promise<Result<ListedKeys>>;
+export type ListRevisionsFn = (input: { continuationToken?: string; maxKeys?: number }) => Promise<Result<ListedKeys>>;
 export type DeleteRevisionFn = (storageKey: string) => Promise<Result<void>>;
 
 export async function findExistingRevisionKeys(db: AppDb, storageKeys: readonly string[]): Promise<string[]> {
@@ -246,7 +243,8 @@ export async function sweepAssetOrphans(input: SweepAssetsInput): Promise<AssetS
   const { db, artifactStore, now } = input;
   const list =
     input.listAssetsFn ??
-    ((page: { continuationToken?: string; maxKeys?: number }) => artifactStore.listAssets(page.continuationToken, page.maxKeys));
+    ((page: { continuationToken?: string; maxKeys?: number }) =>
+      artifactStore.listAssets(page.continuationToken, page.maxKeys));
   const referenced = input.referencedAssetDigestsFn ?? findReferencedAssetDigests;
   const removeObject = input.deleteAssetFn ?? ((storageKey: string) => artifactStore.deleteAsset(storageKey));
   const dropRow = input.dropAssetRowFn ?? dropAssetRow;

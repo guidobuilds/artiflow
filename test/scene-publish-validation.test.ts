@@ -283,7 +283,10 @@ test("an empty Design still publishes and stores exactly the scene", async () =>
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(held.artifact?.kind, "canvas");
   assert.equal(held.revisions.length, 1);
-  assert.deepEqual([...held.driver.objects.values()].map((stored) => stored.bytes), [encoder.encode(EMPTY_DESIGN)]);
+  assert.deepEqual(
+    [...held.driver.objects.values()].map((stored) => stored.bytes),
+    [encoder.encode(EMPTY_DESIGN)],
+  );
 });
 
 test("a framed Design still publishes through the staged path", async () => {
@@ -331,7 +334,10 @@ test("a Page keeps publishing without scene validation", async () => {
   });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(held.artifact?.kind, "html", "an omitted kind still creates the default Page");
-  assert.deepEqual([...held.driver.objects.values()].map((stored) => stored.bytes), [html]);
+  assert.deepEqual(
+    [...held.driver.objects.values()].map((stored) => stored.bytes),
+    [html],
+  );
 });
 
 test("scene bytes that are not UTF-8 text are refused", async () => {

@@ -24,7 +24,7 @@ import type {
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import {
   applyOperationsAndFreeze,
   openDraft,

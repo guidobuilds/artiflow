@@ -11,8 +11,11 @@ import { commitUpload, writeArtifact } from "../apps/api/src/domain/commit-flow.
 import { getCurrentState } from "../apps/api/src/domain/commits.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
-import { ARTIFACT_KEY_PREFIX, isRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
-import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import {
+  ARTIFACT_KEY_PREFIX,
+  ArtifactStore,
+  isRevisionStorageKey,
+} from "../apps/api/src/domain/storage/artifact-store.ts";
 import type { StorageDriver } from "../apps/api/src/adapters/storage/driver.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
@@ -48,8 +51,7 @@ type Opts = {
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const expectValue = <T>(result: { ok: true; value: T } | { ok: false; kind: string; reason: string }): T =>
   result.ok ? result.value : assert.fail(`unexpected ${result.kind}: ${result.reason}`);
-const commit = (input: Opts) =>
-  commitUpload({ database, artifactStore, ...input, ownerId: input.ownerId ?? ownerId });
+const commit = (input: Opts) => commitUpload({ database, artifactStore, ...input, ownerId: input.ownerId ?? ownerId });
 const titleOf = async (artifactId: string): Promise<string | null> =>
   (await pool.query<{ title: string | null }>(`select "title" from "artifacts" where "id" = $1`, [artifactId])).rows[0]
     ?.title ?? null;
