@@ -19,10 +19,14 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const readManifest = () => JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
 
+const TESTED_HOST_VERSIONS = { "@opencode/plugin": ["2.2.7", "2.3.0", "2.4.2"] };
+
 const versionAt = (text) => {
   const match = /(\d+)\.(\d+)\.(\d+)/.exec(text);
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
 };
+
+const tupleAt = (match, offset = 1) => [Number(match[offset]), Number(match[offset + 1]), Number(match[offset + 2])];
 
 const compareVersions = (left, right) => {
   for (let index = 0; index < 3; index += 1) {
@@ -31,12 +35,37 @@ const compareVersions = (left, right) => {
   return 0;
 };
 
-const coversDevelopment = (text, development) => {
-  const floor = versionAt(text);
-  if (floor && compareVersions(floor, development) > 0) return false;
-  const upper = /<\s*(\d+\.\d+\.\d+)/.exec(text);
-  return !upper || compareVersions(versionAt(upper[1]), development) > 0;
+const caretUpper = ([major, minor, patch]) =>
+  major > 0 ? [major + 1, 0, 0] : minor > 0 ? [0, minor + 1, 0] : [0, 0, patch + 1];
+
+const parseRange = (text) => {
+  const exact = /^=?\s*(\d+)\.(\d+)\.(\d+)$/.exec(text);
+  if (exact) {
+    const version = tupleAt(exact);
+    return { from: version, until: [version[0], version[1], version[2] + 1] };
+  }
+  const caret = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(text);
+  if (caret) {
+    const version = tupleAt(caret);
+    return { from: version, until: caretUpper(version) };
+  }
+  const tilde = /^~(\d+)\.(\d+)\.(\d+)$/.exec(text);
+  if (tilde) {
+    const version = tupleAt(tilde);
+    return { from: version, until: [version[0], version[1] + 1, 0] };
+  }
+  const floor = /^>=(\d+)\.(\d+)\.(\d+)$/.exec(text);
+  if (floor) return { from: tupleAt(floor), until: null };
+  const window = /^>=(\d+)\.(\d+)\.(\d+) <(\d+)\.(\d+)\.(\d+)$/.exec(text);
+  if (window) return { from: tupleAt(window), until: tupleAt(window, 4) };
+  return null;
 };
+
+const coversVersion = (range, version) =>
+  compareVersions(version, range.from) >= 0 && (range.until === null || compareVersions(version, range.until) < 0);
+
+const isHostSpecifier = (specifier) =>
+  !isBuiltin(specifier) && !specifier.startsWith(".") && !specifier.startsWith("/");
 
 const packageNameOf = (specifier) => {
   const [scope, name] = specifier.split("/");
@@ -52,9 +81,11 @@ const bundleExternals = (target) => {
   const source = readFileSync(path, "utf8");
   const specifiers = [
     ...[...source.matchAll(/^import\s.*?\bfrom\s*"([^"]+)";$/gm)].map((match) => match[1]),
+    ...[...source.matchAll(/^export\s.*?\bfrom\s*"([^"]+)";$/gm)].map((match) => match[1]),
     ...[...source.matchAll(/\brequire\(\s*"([^"]+)"\s*\)/g)].map((match) => match[1]),
+    ...[...source.matchAll(/\bimport\(\s*"([^"]+)"\s*\)/g)].map((match) => match[1]),
   ];
-  return [...new Set(specifiers.filter((specifier) => !isBuiltin(specifier)).map(packageNameOf))].sort();
+  return [...new Set(specifiers.filter(isHostSpecifier).map(packageNameOf))].sort();
 };
 
 const runtimeBundles = (manifest) =>
@@ -84,14 +115,31 @@ const verifyPeers = (manifest) => {
       throw new Error(`Artiflow packaging: bundle external ${name} is not declared in peerDependencies`);
   for (const [name, range] of Object.entries(peers)) {
     const text = typeof range === "string" ? range.trim() : "";
+    if (!externals.includes(name))
+      throw new Error(`Artiflow packaging: peer ${name} is not external in any runtime bundle`);
     if (!/\d/.test(text))
       throw new Error(`Artiflow packaging: peer ${name} must declare a version range, not "${text}"`);
+    const parsed = parseRange(text);
+    if (!parsed)
+      throw new Error(
+        `Artiflow packaging: peer ${name} declares "${text}", which this check cannot interpret; use ^x.y.z, ~x.y.z, >=x.y.z <x.y.z or an exact version`,
+      );
     if (!(name in devDependencies)) throw new Error(`Artiflow packaging: peer ${name} is missing from devDependencies`);
-    const development = versionAt(String(devDependencies[name]));
-    if (development && !coversDevelopment(text, development))
+    const declared = String(devDependencies[name]);
+    const development = versionAt(declared);
+    if (!development)
+      throw new Error(`Artiflow packaging: peer ${name} declares no version in devDependencies ("${declared}")`);
+    if (!coversVersion(parsed, development))
       throw new Error(
         `Artiflow packaging: peer ${name} declares "${text}", which does not cover the development version ${development.join(".")}`,
       );
+    for (const tested of TESTED_HOST_VERSIONS[name] ?? []) {
+      const version = versionAt(tested);
+      if (!version || !coversVersion(parsed, version))
+        throw new Error(
+          `Artiflow packaging: peer ${name} declares "${text}", which does not cover the tested version ${tested}`,
+        );
+    }
   }
   for (const [name, settings] of Object.entries(meta)) {
     if (!(name in peers))

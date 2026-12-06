@@ -29,7 +29,9 @@ const bundleSpecifiers = (name: "server.mjs" | "gui.cjs") => {
   return [
     ...new Set([
       ...[...source.matchAll(/^import\s.*?\bfrom\s*"([^"]+)";$/gm)].map((match) => match[1] as string),
+      ...[...source.matchAll(/^export\s.*?\bfrom\s*"([^"]+)";$/gm)].map((match) => match[1] as string),
       ...[...source.matchAll(/\brequire\(\s*"([^"]+)"\s*\)/g)].map((match) => match[1] as string),
+      ...[...source.matchAll(/\bimport\(\s*"([^"]+)"\s*\)/g)].map((match) => match[1] as string),
     ]),
   ];
 };
@@ -43,7 +45,7 @@ const bundleExternals = (name: "server.mjs" | "gui.cjs") =>
   [
     ...new Set(
       bundleSpecifiers(name)
-        .filter((specifier) => !isBuiltin(specifier))
+        .filter((specifier) => !isBuiltin(specifier) && !specifier.startsWith(".") && !specifier.startsWith("/"))
         .map(packageOf),
     ),
   ].sort();
@@ -131,16 +133,20 @@ test("the package exports the desktop panel as ./gui and keeps ./gui-experimenta
   );
 });
 
+const acceptsGuard = async (root: string) => {
+  const { stdout, stderr } = await run(
+    process.execPath,
+    [join(root, "plugins/opencode/scripts/pack-plugin.mjs"), "verify"],
+    { cwd: join(root, "plugins/opencode") },
+  );
+  assert.equal(stdout.trim(), "");
+  assert.equal(stderr.trim(), "");
+};
+
 test("the prepack guard accepts the plugin-scoped skills", async () => {
   const root = await packLayout();
   try {
-    const { stdout, stderr } = await run(
-      process.execPath,
-      [join(root, "plugins/opencode/scripts/pack-plugin.mjs"), "verify"],
-      { cwd: join(root, "plugins/opencode") },
-    );
-    assert.equal(stdout.trim(), "");
-    assert.equal(stderr.trim(), "");
+    await acceptsGuard(root);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -268,6 +274,105 @@ test("the prepack guard refuses a peer range that drops the version development 
       staged.peerDependencies = { ...staged.peerDependencies, [peer]: ">=999.0.0 <1000.0.0" };
     });
     await refusedByGuard(root, new RegExp(`peer ${peer} declares .* which does not cover the development version`));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+const TESTED_HOST_VERSIONS = ["2.2.7", "2.3.0", "2.4.2"];
+
+test("the declared host range covers every tested host version", async () => {
+  for (const version of TESTED_HOST_VERSIONS) {
+    const root = await packLayout();
+    try {
+      await rewriteManifest(root, (staged) => {
+        staged.devDependencies["@opencode/plugin"] = version;
+      });
+      await acceptsGuard(root);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("the prepack guard interprets every supported range form", async () => {
+  const root = await packLayout();
+  const supported: [peer: string, range: string][] = [
+    ["@opencode/plugin", "^2.2.7"],
+    ["@opencode/plugin", ">=2.2.7"],
+    ["@opencode/plugin", ">=2.2.7 <3.0.0"],
+    ["effect", "~4.1.0"],
+    ["effect", "4.1.0"],
+    ["effect", "=4.1.0"],
+  ];
+  try {
+    for (const [peer, range] of supported) {
+      await rewriteManifest(root, (staged) => {
+        staged.peerDependencies = { ...staged.peerDependencies, [peer]: range };
+      });
+      await acceptsGuard(root);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard refuses a peer range it cannot interpret", async () => {
+  const root = await packLayout();
+  try {
+    const peer = serverExternal();
+    for (const range of [">2.4.2", "2.x", "<3", "2.2.7 - 2.4.1", ">=44.9.1 <45", ">=2.4.2 || ^5.0.0"]) {
+      await rewriteManifest(root, (staged) => {
+        staged.peerDependencies = { ...staged.peerDependencies, [peer]: range };
+      });
+      await refusedByGuard(root, new RegExp(`peer ${peer} declares .* which this check cannot interpret`));
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard refuses a peer that no runtime bundle leaves external", async () => {
+  const root = await packLayout();
+  try {
+    await rewriteManifest(root, (staged) => {
+      staged.peerDependencies = { ...staged.peerDependencies, "left-pad": "^1.0.0" };
+      staged.devDependencies = { ...staged.devDependencies, "left-pad": "^1.0.0" };
+    });
+    await refusedByGuard(root, new RegExp("peer left-pad is not external in any runtime bundle"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard reads every specifier form a bundle can leave external", async () => {
+  const root = await packLayout();
+  const path = join(root, "plugins/opencode/dist/server.mjs");
+  const original = readFileSync(path, "utf8");
+  const forms: [snippet: string, message: string][] = [
+    ['\nexport * from "left-pad";\n', "external left-pad is not declared in peerDependencies"],
+    ['\nawait import("right-pad");\n', "external right-pad is not declared in peerDependencies"],
+  ];
+  try {
+    for (const [snippet, message] of forms) {
+      await writeFile(path, `${original}${snippet}`);
+      await refusedByGuard(root, new RegExp(message));
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard refuses a peer range that drops a tested host version", async () => {
+  const root = await packLayout();
+  try {
+    await rewriteManifest(root, (staged) => {
+      staged.peerDependencies = { ...staged.peerDependencies, "@opencode/plugin": "^2.3.0" };
+    });
+    await refusedByGuard(
+      root,
+      new RegExp("peer @opencode/plugin declares .*, which does not cover the tested version 2\\.2\\.7"),
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }
