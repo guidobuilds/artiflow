@@ -27,6 +27,8 @@
     "check:local": "node scripts/local.mjs check",
     "setup:auth": "node scripts/auth-env.mjs",
     "setup:plugin": "bun install --frozen-lockfile",
+    "arti": "bun apps/api/src/cli/main.ts",
+    "build:cli": "bun build --compile --target=bun-linux-x64 apps/api/src/cli/main.ts --outfile dist/arti",
     "build:plugin": "npm run build --prefix plugins/opencode && npm run build:server --prefix plugins/opencode",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file=.env.local apps/api/src/adapters/postgres/db/migrate.ts",
