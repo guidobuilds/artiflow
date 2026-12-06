@@ -58,10 +58,68 @@ export async function resolveClientImage(
   return { image: `postgres:${major}-alpine` };
 }
 
+const QUERY_VARIABLES: Record<string, string> = {
+  sslmode: "PGSSLMODE",
+  sslrootcert: "PGSSLROOTCERT",
+  sslcert: "PGSSLCERT",
+  sslkey: "PGSSLKEY",
+  sslcrl: "PGSSLCRL",
+  application_name: "PGAPPNAME",
+  connect_timeout: "PGCONNECT_TIMEOUT",
+  options: "PGOPTIONS",
+  target_session_attrs: "PGTARGETSESSIONATTRS",
+  channel_binding: "PGCHANNELBINDING",
+  gssencmode: "PGGSSENCMODE",
+};
+
+export type LibpqEnvResult = { env: Record<string, string> } | { failure: Outcome };
+
+function decodeComponent(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
+export function libpqEnv(url: string, prefix: string): LibpqEnvResult {
+  const invalid = (): LibpqEnvResult => ({
+    failure: fail(EXIT.config, "config", `${prefix}: DATABASE_URL is not a valid postgres URL.`),
+  });
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return invalid();
+  }
+  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") return invalid();
+  const host = decodeComponent(parsed.hostname);
+  const database = decodeComponent(parsed.pathname.replace(/^\//, ""));
+  const user = decodeComponent(parsed.username);
+  const password = decodeComponent(parsed.password);
+  if (host === null || database === null || user === null || password === null) return invalid();
+  if (host === "" || database === "") return invalid();
+  const env: Record<string, string> = { PGHOST: host, PGPORT: parsed.port === "" ? "5432" : parsed.port };
+  if (parsed.username !== "") env.PGUSER = user;
+  if (parsed.password !== "") env.PGPASSWORD = password;
+  env.PGDATABASE = database;
+  for (const [name, value] of parsed.searchParams) {
+    const variable = QUERY_VARIABLES[name];
+    if (variable === undefined) {
+      return {
+        failure: fail(EXIT.config, "config", `${prefix}: DATABASE_URL has an unsupported query parameter "${name}".`),
+      };
+    }
+    env[variable] = value;
+  }
+  return { env };
+}
+
 export function pgContainerArgs(
   network: string,
   apiId: string,
   image: string,
+  envNames: string[],
   command: string[],
   flags: string[] = [],
 ): string[] {
@@ -72,8 +130,7 @@ export function pgContainerArgs(
     network,
     "--volumes-from",
     `${apiId}:ro`,
-    "-e",
-    "DATABASE_URL",
+    ...envNames.flatMap((name) => ["-e", name]),
     ...flags,
     image,
     ...command,

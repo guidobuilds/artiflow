@@ -18,7 +18,7 @@ import {
   processEnv,
   stepFailure,
 } from "../ops/docker.ts";
-import { apiInspect, databaseIdentity, pgContainerArgs, resolveClientImage } from "../ops/postgres.ts";
+import { apiInspect, databaseIdentity, libpqEnv, pgContainerArgs, resolveClientImage } from "../ops/postgres.ts";
 import { resolveStorageDriver } from "../ops/storage.ts";
 
 const USAGE = "restore DUMP [--storage TAR] [--clean] [--yes]";
@@ -85,6 +85,9 @@ async function runRestore(context: CommandContext, words: string[]): Promise<Out
   if (identity === null || describeDatabaseUrl(databaseUrl) === "unknown") {
     return fail(EXIT.config, "config", `${PREFIX}: DATABASE_URL must be a valid postgres:// URL.`);
   }
+  const libpq = libpqEnv(databaseUrl, PREFIX);
+  if ("failure" in libpq) return libpq.failure;
+  const envNames = Object.keys(libpq.env);
 
   const found = await findApiContainer(target, runner);
   if (found.result.code === 127) return dockerUnavailable(PREFIX);
@@ -120,8 +123,8 @@ async function runRestore(context: CommandContext, words: string[]): Promise<Out
 
   const counted = await docker(
     runner,
-    pgContainerArgs(network, id, image.image, ["sh", "-c", `psql -At -d "$DATABASE_URL" -c "${EMPTY_QUERY}"`]),
-    { stdio: "capture", cwd: target.projectDirectory, env: { ...processEnv(io), DATABASE_URL: databaseUrl } },
+    pgContainerArgs(network, id, image.image, envNames, ["psql", "-At", "-c", EMPTY_QUERY]),
+    { stdio: "capture", cwd: target.projectDirectory, env: { ...processEnv(io), ...libpq.env } },
   );
   if (counted.code === 127) return dockerUnavailable(PREFIX);
   if (counted.code !== 0) return stepMessage(`the empty check step failed (exit ${counted.code})`);
@@ -155,19 +158,17 @@ async function runRestore(context: CommandContext, words: string[]): Promise<Out
   const lines = ["stopped api"];
 
   const restoreFlags = parsed.args.has("clean") ? ["--clean", "--if-exists"] : [];
-  const restoreScript = [
-    "pg_restore",
-    "--no-owner",
-    "--no-privileges",
-    ...restoreFlags,
-    "-d",
-    '"$DATABASE_URL"',
-    "/restore/db.dump",
-  ].join(" ");
   const restored = await docker(
     runner,
-    pgContainerArgs(network, id, image.image, ["sh", "-c", restoreScript], ["-v", `${dumpPath}:/restore/db.dump:ro`]),
-    { stdio: "capture", cwd: target.projectDirectory, env: { ...processEnv(io), DATABASE_URL: databaseUrl } },
+    pgContainerArgs(
+      network,
+      id,
+      image.image,
+      envNames,
+      ["pg_restore", "--no-owner", "--no-privileges", ...restoreFlags, `--dbname=${identity.name}`, "/restore/db.dump"],
+      ["-v", `${dumpPath}:/restore/db.dump:ro`],
+    ),
+    { stdio: "capture", cwd: target.projectDirectory, env: { ...processEnv(io), ...libpq.env } },
   );
   if (restored.code !== 0) return stoppedFailure("pg_restore", restored.code);
   lines.push(`restored ${dumpPath}`);

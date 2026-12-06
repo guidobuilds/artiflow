@@ -26,6 +26,7 @@ import { EXIT } from "../apps/api/src/cli/core/exit-codes.ts";
 import type { Io } from "../apps/api/src/cli/core/io.ts";
 import type { RunOptions, Runner } from "../apps/api/src/cli/core/runner.ts";
 import type { ComposeTarget } from "../apps/api/src/cli/core/target.ts";
+import { libpqEnv } from "../apps/api/src/cli/ops/postgres.ts";
 import { runArti } from "../apps/api/src/cli/run.ts";
 
 type FakeIo = Io & { out: string[]; err: string[]; answers: string[]; prompts: string[] };
@@ -517,13 +518,29 @@ test("backup writes a dump and a storage archive with private modes", async () =
     "--volumes-from",
     "api-container-id:ro",
     "-e",
-    "DATABASE_URL",
+    "PGHOST",
+    "-e",
+    "PGPORT",
+    "-e",
+    "PGUSER",
+    "-e",
+    "PGPASSWORD",
+    "-e",
+    "PGDATABASE",
+    "-e",
+    "PGSSLMODE",
     "postgres:16-alpine",
-    "sh",
-    "-c",
-    'pg_dump -Fc --no-owner -d "$DATABASE_URL"',
+    "pg_dump",
+    "-Fc",
+    "--no-owner",
   ]);
-  assert.equal(dump?.options?.env?.DATABASE_URL, DATABASE_SECRET_VALUE);
+  assert.equal(dump?.options?.env?.PGHOST, "postgres");
+  assert.equal(dump?.options?.env?.PGPORT, "5432");
+  assert.equal(dump?.options?.env?.PGUSER, "person");
+  assert.equal(dump?.options?.env?.PGPASSWORD, SECRET);
+  assert.equal(dump?.options?.env?.PGDATABASE, "artiflow");
+  assert.equal(dump?.options?.env?.PGSSLMODE, "disable");
+  assert.equal(dump?.options?.env?.DATABASE_URL, undefined);
   const archive = runner.calls.find((call) => call.args[0] === "run" && call.args.includes("tar"));
   assert.deepEqual(archive?.args, [
     "run",
@@ -716,8 +733,42 @@ test("restore with --clean follows stop, pg_restore, migrate, start and restores
     restoreCall?.args.some((arg) => arg === `-v`) && restoreCall?.args.includes(`${dumpPath}:/restore/db.dump:ro`),
     true,
   );
-  assert.match(restoreCall?.args.join(" ") ?? "", /-d "\$DATABASE_URL"/);
-  assert.equal(restoreCall?.options?.env?.DATABASE_URL, DATABASE_SECRET_VALUE);
+  assert.equal(restoreCall?.args.includes("--dbname=artiflow"), true);
+  assert.equal(
+    restoreCall?.args.some((arg) => arg.includes("DATABASE_URL")),
+    false,
+  );
+  assert.equal(restoreCall?.options?.env?.PGPASSWORD, SECRET);
+  assert.equal(restoreCall?.options?.env?.PGDATABASE, "artiflow");
+  assert.equal(restoreCall?.options?.env?.PGSSLMODE, "disable");
+  const emptyCheck = runner.calls.find((call) => call.args.includes("psql"));
+  assert.deepEqual(emptyCheck?.args, [
+    "run",
+    "--rm",
+    "--network",
+    "artiflow-prod-net",
+    "--volumes-from",
+    "api-container-id:ro",
+    "-e",
+    "PGHOST",
+    "-e",
+    "PGPORT",
+    "-e",
+    "PGUSER",
+    "-e",
+    "PGPASSWORD",
+    "-e",
+    "PGDATABASE",
+    "-e",
+    "PGSSLMODE",
+    "postgres:16-alpine",
+    "psql",
+    "-At",
+    "-c",
+    "select count(*) from pg_tables where schemaname not in ('pg_catalog','information_schema')",
+  ]);
+  assert.equal(emptyCheck?.args.includes("-d"), false);
+  assert.equal(emptyCheck?.options?.env?.PGPASSWORD, SECRET);
   const storageCall = runner.calls.find((call) => call.args[0] === "run" && call.args.includes("tar"));
   assert.equal(storageCall?.args.includes(`${tarPath}:/restore/storage.tar.gz:ro`), true);
   assert.equal(storageCall?.args.includes("api-container-id"), true);
@@ -815,6 +866,60 @@ test("validVersion accepts releases and rejects loose values", () => {
   assert.equal(validVersion("01.2.3"), false);
   assert.equal(validVersion("latest"), false);
   assert.equal(validVersion("1.2"), false);
+});
+
+test("libpqEnv maps the database URL to libpq variables", () => {
+  const result = libpqEnv(
+    "postgres://us%40er:p%40ss%2Fword@db.example.com:6543/arti%20flow?sslmode=verify-full&sslrootcert=%2Fcerts%2Fca.pem&sslcert=%2Fcerts%2Fclient.pem&sslkey=%2Fcerts%2Fclient.key&sslcrl=%2Fcerts%2Froot.crl&application_name=arti&connect_timeout=5&options=-c%20search_path%3Dpublic&target_session_attrs=read-write&channel_binding=require&gssencmode=disable",
+    "arti backup",
+  );
+  assert.equal("failure" in result, false);
+  if ("failure" in result) return;
+  assert.deepEqual(result.env, {
+    PGHOST: "db.example.com",
+    PGPORT: "6543",
+    PGUSER: "us@er",
+    PGPASSWORD: "p@ss/word",
+    PGDATABASE: "arti flow",
+    PGSSLMODE: "verify-full",
+    PGSSLROOTCERT: "/certs/ca.pem",
+    PGSSLCERT: "/certs/client.pem",
+    PGSSLKEY: "/certs/client.key",
+    PGSSLCRL: "/certs/root.crl",
+    PGAPPNAME: "arti",
+    PGCONNECT_TIMEOUT: "5",
+    PGOPTIONS: "-c search_path=public",
+    PGTARGETSESSIONATTRS: "read-write",
+    PGCHANNELBINDING: "require",
+    PGGSSENCMODE: "disable",
+  });
+});
+
+test("libpqEnv defaults the port and omits absent credentials", () => {
+  const result = libpqEnv("postgresql://person@localhost/artiflow", "arti backup");
+  assert.equal("failure" in result, false);
+  if ("failure" in result) return;
+  assert.deepEqual(result.env, { PGHOST: "localhost", PGPORT: "5432", PGUSER: "person", PGDATABASE: "artiflow" });
+});
+
+test("libpqEnv refuses an unsupported query parameter without printing its value", () => {
+  const result = libpqEnv("postgres://person:pw@db.example.com/artiflow?statement_timeout=987654", "arti backup");
+  assert.equal("failure" in result, true);
+  if (!("failure" in result) || result.failure.kind !== "failed") return assert.fail("expected a failure");
+  assert.equal(result.failure.exit, EXIT.config);
+  assert.match(result.failure.message, /unsupported query parameter "statement_timeout"/);
+  assert.equal(result.failure.message.includes("987654"), false);
+});
+
+test("libpqEnv refuses an unparseable URL or another protocol without printing it", () => {
+  const result = libpqEnv("not a postgres url", "arti restore");
+  if (!("failure" in result) || result.failure.kind !== "failed") return assert.fail("expected a failure");
+  assert.equal(result.failure.exit, EXIT.config);
+  assert.equal(result.failure.message.includes("not a postgres url"), false);
+  assert.equal(result.failure.message.includes("secret"), false);
+
+  const protocol = libpqEnv("mysql://person:pw@db.example.com/artiflow", "arti restore");
+  assert.equal("failure" in protocol, true);
 });
 
 test("waitForApiHealthy returns quickly on healthy and fails on the timeout without real waiting", async () => {

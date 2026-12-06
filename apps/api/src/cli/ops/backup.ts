@@ -15,14 +15,12 @@ import {
   processEnv,
   stepFailure,
 } from "./docker.ts";
-import { apiInspect, pgContainerArgs, resolveClientImage } from "./postgres.ts";
+import { apiInspect, libpqEnv, pgContainerArgs, resolveClientImage } from "./postgres.ts";
 import { resolveStorageDriver } from "./storage.ts";
 
 export const S3_STORAGE_REASON = "back up the bucket with your provider's tools";
 
 const PREFIX = "arti backup";
-
-const DUMP_SCRIPT = 'pg_dump -Fc --no-owner -d "$DATABASE_URL"';
 
 export type BackupOptions = {
   output?: string;
@@ -111,6 +109,10 @@ export async function createBackup(
     return fail(EXIT.config, "config", `${PREFIX}: DATABASE_URL is not set in the env file.`);
   }
 
+  const libpq = libpqEnv(databaseUrl, PREFIX);
+  if ("failure" in libpq) return libpq.failure;
+  const envNames = Object.keys(libpq.env);
+
   const driver = resolveStorageDriver(target.env);
   if ("error" in driver) return fail(EXIT.config, "config", `${PREFIX}: ${driver.error}`);
 
@@ -141,12 +143,16 @@ export async function createBackup(
 
   const stamp = timestamp(io.now());
   const dumpPath = resolve(directory, `artiflow-${stamp}.dump`);
-  const dump = await docker(runner, pgContainerArgs(network, id, image.image, ["sh", "-c", DUMP_SCRIPT]), {
-    stdio: "capture",
-    cwd: target.projectDirectory,
-    stdoutFile: dumpPath,
-    env: { ...processEnv(io), DATABASE_URL: databaseUrl },
-  });
+  const dump = await docker(
+    runner,
+    pgContainerArgs(network, id, image.image, envNames, ["pg_dump", "-Fc", "--no-owner"]),
+    {
+      stdio: "capture",
+      cwd: target.projectDirectory,
+      stdoutFile: dumpPath,
+      env: { ...processEnv(io), ...libpq.env },
+    },
+  );
   if (dump.code === 127) {
     removePartial(dumpPath);
     return dockerUnavailable(PREFIX);
