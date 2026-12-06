@@ -212,6 +212,42 @@ integration("dynamic client registration is open for native clients and still CS
   assert.equal(clientCredentials.status, 400);
 });
 
+integration("dynamic client registration infers a native type for loopback redirect URIs", async () => {
+  const response = await postJson(
+    "/api/auth/oauth2/register",
+    {
+      client_name: "Loopback MCP",
+      redirect_uris: ["http://localhost:4920/callback"],
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+    },
+    { "content-type": "application/json" },
+  );
+  assert.equal(response.status, 201);
+  const created = (await response.json()) as { application_type?: string; redirect_uris?: string[] };
+  assert.equal(created.application_type, "native");
+  assert.deepEqual(created.redirect_uris, ["http://localhost:4920/callback"]);
+});
+
+integration("dynamic client registration keeps a missing application_type web for https redirect URIs", async () => {
+  const response = await postJson(
+    "/api/auth/oauth2/register",
+    {
+      client_name: "Remote Web",
+      redirect_uris: ["https://client.example.test/callback"],
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+    },
+    { "content-type": "application/json" },
+  );
+  assert.equal(response.status, 201);
+  const created = (await response.json()) as { application_type?: string; redirect_uris?: string[] };
+  assert.equal(created.application_type, "web");
+  assert.deepEqual(created.redirect_uris, ["https://client.example.test/callback"]);
+});
+
 integration("owner-authorized managed client creation issues a working resource-bound client", async () => {
   const redirectUri = `${harness.baseUrl}/oauth/callback`;
   const attempt = {
