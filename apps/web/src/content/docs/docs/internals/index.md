@@ -61,8 +61,8 @@ document, a Design or a Deck, with the kind changing which validation and viewer
    `createMcpBackend` in `apps/api/src/mcp/backend.ts` implements that port and maps `writeArtifact`
    to `apps/api/src/domain/commit-flow.ts`.
 4. **The domain validates.** `writeArtifact` in `apps/api/src/domain/commit-flow.ts` rejects an unknown
-   kind, an empty payload and a payload over `MAX_ARTIFACT_BYTES` (16 MiB). A text kind must decode as
-   UTF-8 Markdown, and a scene kind must parse with `readScene`, which runs before anything is stored.
+   kind, an empty payload and a payload over `MAX_ARTIFACT_BYTES` (16 MiB). A Markdown document must decode as
+   UTF-8, and a Design or Deck scene must parse with `readScene`, which runs before anything is stored.
 5. **The bytes reach the store first.** `ArtifactStore.putRevisionAtKey` in
    `apps/api/src/domain/storage/artifact-store.ts` builds a key with `newRevisionStorageKey`, recomputes
    the SHA-256, and calls the storage driver's `put`. Revision objects use `artifacts/<uuid>` keys and
