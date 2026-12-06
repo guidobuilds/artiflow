@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import type { UserRole } from "../identity/roles.ts";
 
 export const ADMIN_EVENTS = [
@@ -108,6 +110,12 @@ const writeDiagnosticLine: WriteLine = (line) => {
   process.stderr.write(`${line}\n`);
 };
 
+const auditRouting = new AsyncLocalStorage<WriteLine>();
+
+export async function withAuditOnStderr<T>(fn: () => Promise<T>): Promise<T> {
+  return auditRouting.run(writeDiagnosticLine, fn);
+}
+
 function detailsOf(input: AdminEventInput): Record<string, string> {
   if ("settingKey" in input) return { settingKey: input.settingKey };
   if (input.event === "session.revoked") return { subjectId: input.subjectId, sessionId: input.sessionId };
@@ -130,8 +138,9 @@ export function adminEventLine(input: AdminEventInput, at: Date = new Date()): s
   });
 }
 
-export function recordAdminEvent(input: AdminEventInput, write: WriteLine = writeLine, at: Date = new Date()): void {
-  write(adminEventLine(input, at));
+export function recordAdminEvent(input: AdminEventInput, write?: WriteLine, at: Date = new Date()): void {
+  const target = write ?? auditRouting.getStore() ?? writeLine;
+  target(adminEventLine(input, at));
 }
 
 export function recordConsoleAdminEvent(input: AdminEventInput, at: Date = new Date()): void {
