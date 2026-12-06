@@ -33,7 +33,7 @@ test("the connect docs list the dialog's products in the same order", () => {
   ].map((match) => match[1]);
   assert.deepEqual(headings, products);
   const rows = [...between(mcpPage, "## Validation status", "## Compatible is not").matchAll(/^\| ([^|]+?) +\|/gm)]
-    .map((match) => match[1])
+    .map((match) => match[1] ?? "")
     .filter((cell) => cell !== "Client" && !/^-+$/.test(cell));
   assert.deepEqual(rows, products);
 });
