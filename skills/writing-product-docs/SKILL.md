@@ -63,7 +63,7 @@ that is not listed here.
 A new file inside an existing directory appears in the sidebar automatically. Give it a
 `sidebar.order` that matches the reading order, and renumber neighbors only when the page genuinely
 belongs between them. When a page moves or is renamed, add its old URL to `redirects` in
-`apps/web/astro.config.mjs`: published links must keep working.
+`apps/web/src/redirects.mjs`: published links must keep working.
 
 ## 4. Collect facts before prose
 

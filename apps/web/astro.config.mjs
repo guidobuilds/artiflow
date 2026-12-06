@@ -1,5 +1,6 @@
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
+import { redirects } from "./src/redirects.mjs";
 
 export const sidebar = [
   { label: "Overview", link: "/docs/" },
@@ -25,21 +26,7 @@ export const sidebar = [
   { label: "Self-hosting", items: [{ autogenerate: { directory: "docs/self-hosting" } }] },
 ];
 
-export const redirects = {
-  "/docs/concepts/artifacts": "/docs/use/how-it-works/",
-  "/docs/contributing/development": "/docs/internals/development/",
-  "/docs/guides/editing": "/docs/guides/edit-document/",
-  "/docs/guides/sharing": "/docs/guides/invite-people/",
-  "/docs/guides/tabs-suggestions-pendings": "/docs/guides/tabs/",
-  "/docs/reference/api-authentication": "/docs/api/authentication/",
-  "/docs/reference/http-api": "/docs/api/http-api/",
-  "/docs/reference/mcp-tools": "/docs/api/mcp-tools/",
-  "/docs/reference/mcp-transfers": "/docs/api/mcp-transfers/",
-  "/docs/reference/limits": "/docs/api/limits/",
-  "/docs/reference/configuration": "/docs/self-hosting/configuration/",
-  "/docs/reference/console-commands": "/docs/self-hosting/console-commands/",
-  "/docs/self-hosting/operations": "/docs/self-hosting/health-and-logs/",
-};
+export { redirects };
 
 export default defineConfig({
   site: "https://artiflow.dev",

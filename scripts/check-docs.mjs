@@ -9,7 +9,7 @@ const TOOLS_FILE = "packages/mcp-server/src/server.ts";
 const DOC_ROOTS = ["README.md", "docs", "skills", "apps/web/src/content/docs", "plugins/opencode"];
 const SITE_PAGES = "apps/web/src/content/docs/docs";
 const PAGE_META_FILE = "apps/web/src/page-meta.mjs";
-const SITE_CONFIG_FILE = "apps/web/astro.config.mjs";
+const SITE_CONFIG_FILE = "apps/web/src/redirects.mjs";
 const UNMIGRATED_PAGES = new Set(["connect/mcp.md", "connect/opencode.md"]);
 
 const NUMBER_WORDS = {
