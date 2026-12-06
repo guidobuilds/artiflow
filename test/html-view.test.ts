@@ -187,6 +187,53 @@ test("Share lives only in the viewer's document menu", () => {
   assert.match(page, /<ShareModal artifactId=\{artifactId\}/, "the menu item opens the same modal");
 });
 
+const headerOf = (page: string): string => {
+  const start = page.indexOf('<header className="editor-topbar">');
+  assert.notEqual(start, -1, "the viewer renders the document editor header");
+  const end = page.indexOf("</header>", start);
+  return page.slice(start, end);
+};
+
+test("the viewer header has no loose Share control", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  const header = headerOf(page);
+  assert.equal(header.includes("canvas-topbar-share"), false, "no share class rides in the header");
+  assert.equal(page.includes("canvas-present-button"), false, "both present buttons are gone");
+  assert.equal((page.match(/Share…/g) ?? []).length, 1, "only the menu item says Share");
+  assert.equal((page.match(/label="Share/g) ?? []).length, 0, "no Share icon action");
+  assert.equal((page.match(/>Share</g) ?? []).length, 0, "no Share button text");
+});
+
+test("the viewer header follows the document editor's order", () => {
+  const header = headerOf(read("../apps/dashboard/src/view/HtmlViewPage.tsx"));
+  const order = [
+    "editor-topbar",
+    "editor-topbar-back",
+    "editor-topbar-brand",
+    "editor-topbar-title",
+    "editor-topbar-version",
+    "editor-topbar-actions",
+  ];
+  let previous = -1;
+  for (const part of order) {
+    const at = header.indexOf(part);
+    assert.notEqual(at, -1, `${part} is in the viewer header`);
+    assert.ok(at > previous, `${part} comes after the previous part`);
+    previous = at;
+  }
+});
+
+test("the viewer header keeps comment mode and starts the comments closed", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  const header = headerOf(page);
+  assert.match(header, /data-control="comment"/, "the comment action keeps its control hook");
+  assert.match(
+    page,
+    /readCommentsVisible\(commentStorage\.current, false\)/,
+    "the viewer reads the shared preference with a closed fallback",
+  );
+});
+
 function walk(directory: string): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(directory)) {
