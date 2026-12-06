@@ -10,7 +10,6 @@ const DOC_ROOTS = ["README.md", "docs", "skills", "apps/web/src/content/docs", "
 const SITE_PAGES = "apps/web/src/content/docs/docs";
 const PAGE_META_FILE = "apps/web/src/page-meta.mjs";
 const SITE_CONFIG_FILE = "apps/web/src/redirects.mjs";
-const UNMIGRATED_PAGES = new Set(["connect/mcp.md", "connect/opencode.md"]);
 
 const NUMBER_WORDS = {
   one: 1,
@@ -319,38 +318,35 @@ async function sitePageViolations(root) {
     const file = path.posix.join(SITE_PAGES, page);
     const text = fs.readFileSync(path.join(root, file), "utf8");
     const frontmatter = frontmatterOf(text);
-    const unmigrated = UNMIGRATED_PAGES.has(page);
-    if (!unmigrated) {
-      const quadrant = frontmatter.match(/^quadrant:\s*(\S+)\s*$/m)?.[1];
-      const reader = frontmatter.match(/^reader:\s*(\S+)\s*$/m)?.[1];
-      const next = nextLinkOf(frontmatter);
-      if (!quadrant || !Object.hasOwn(QUADRANTS, quadrant)) {
-        violations.push({
-          file,
-          line: 1,
-          message: `declares no quadrant; set quadrant to one of ${Object.keys(QUADRANTS).join(", ")} (${PAGE_META_FILE}).`,
-        });
-      }
-      if (!reader || !Object.hasOwn(READERS, reader)) {
-        violations.push({
-          file,
-          line: 1,
-          message: `declares no reader; set reader to one of ${Object.keys(READERS).join(", ")} (${PAGE_META_FILE}).`,
-        });
-      }
-      if (!next)
-        violations.push({
-          file,
-          line: 1,
-          message: "declares no next step; add next.link and next.label to the frontmatter.",
-        });
-      for (const match of text.matchAll(/—/g)) {
-        violations.push({
-          file,
-          line: lineOf(text, match.index),
-          message: "uses an em dash; rewrite the sentence with a colon, a comma, parentheses or a full stop.",
-        });
-      }
+    const quadrant = frontmatter.match(/^quadrant:\s*(\S+)\s*$/m)?.[1];
+    const reader = frontmatter.match(/^reader:\s*(\S+)\s*$/m)?.[1];
+    const next = nextLinkOf(frontmatter);
+    if (!quadrant || !Object.hasOwn(QUADRANTS, quadrant)) {
+      violations.push({
+        file,
+        line: 1,
+        message: `declares no quadrant; set quadrant to one of ${Object.keys(QUADRANTS).join(", ")} (${PAGE_META_FILE}).`,
+      });
+    }
+    if (!reader || !Object.hasOwn(READERS, reader)) {
+      violations.push({
+        file,
+        line: 1,
+        message: `declares no reader; set reader to one of ${Object.keys(READERS).join(", ")} (${PAGE_META_FILE}).`,
+      });
+    }
+    if (!next)
+      violations.push({
+        file,
+        line: 1,
+        message: "declares no next step; add next.link and next.label to the frontmatter.",
+      });
+    for (const match of text.matchAll(/—/g)) {
+      violations.push({
+        file,
+        line: lineOf(text, match.index),
+        message: "uses an em dash; rewrite the sentence with a colon, a comma, parentheses or a full stop.",
+      });
     }
     for (const { index, target } of siteLinks(text)) {
       if (!target.startsWith("/docs/")) continue;
@@ -359,7 +355,6 @@ async function sitePageViolations(root) {
       const hint = redirected.has(url.replace(/\/?$/, "/"))
         ? `points to a redirect; link the page it redirects to (${SITE_CONFIG_FILE}).`
         : "does not resolve to a page.";
-      if (unmigrated && redirected.has(url.replace(/\/?$/, "/"))) continue;
       violations.push({ file, line: lineOf(text, index), message: `site link ${target} ${hint}` });
     }
   }
