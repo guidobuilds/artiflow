@@ -36,7 +36,7 @@ arbitrary number. The chunk size keeps one base64 chunk request inside the endpo
 limit, and the base64 length bound allows at most two bytes beyond a legal chunk: the surplus is
 refused by the staging check as `validation` / `chunk_size_out_of_range`.
 
-## Step 1 — declare the upload
+## Step 1: declare the upload
 
 The client computes both numbers from the real file, because the server verifies them at commit:
 
@@ -63,7 +63,7 @@ The reply is `{ uploadId, status, declaredSizeBytes, declaredSha256, expiresAt }
 - `title` is accepted on this call but staging does not persist it: pass the title to
   `artifact_commit`.
 
-## Step 2 — stage the chunks
+## Step 2: stage the chunks
 
 Split the file and encode one chunk per call:
 
@@ -94,7 +94,7 @@ and `storageKey` is the staging key `staging/<sha256>`.
   `expired` / `upload_staging_ttl_elapsed`.
 - A storage write failure is `storage` / `staging write failed`: retry the same chunk.
 
-## Step 3 — commit
+## Step 3: commit
 
 ```json
 {

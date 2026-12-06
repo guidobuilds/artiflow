@@ -1,6 +1,6 @@
 ---
 title: Limits
-description: The caps Artiflow actually enforces — artifact size, uploads, comments, list sizes, token lifetimes and rate limits — and the ones it does not.
+description: The caps Artiflow actually enforces (artifact size, uploads, comments, list sizes, token lifetimes and rate limits) and the ones it does not.
 quadrant: reference
 reader: integrator
 sidebar:
@@ -122,13 +122,13 @@ configuration option:
 
 The caps live in one place in the API, so a single change moves them consistently:
 
-- `apps/api/src/adapters/postgres/db/artifact-schema.ts` — artifact, chunk, staging and comment
+- `apps/api/src/adapters/postgres/db/artifact-schema.ts`: artifact, chunk, staging and comment
   constants, plus the database `CHECK` constraints that refuse an over-cap row even if a route forgot.
-- `apps/api/src/http/body-limit.ts` — the pre-parse `Content-Length` guards named above.
-- `apps/api/src/routes/library.ts`, `routes/editing.ts`, `routes/comments.ts` and `routes/v1/create.ts`
-  — the per-route responses that carry the cap value back to the caller.
-- `packages/mcp-server/src/server.ts` — the tool-level caps and refusals.
-- `apps/api/src/oauth.ts` — token lifetimes and the scope list.
+- `apps/api/src/http/body-limit.ts`: the pre-parse `Content-Length` guards named above.
+- `apps/api/src/routes/library.ts`, `routes/editing.ts`, `routes/comments.ts` and `routes/v1/create.ts`:
+  the per-route responses that carry the cap value back to the caller.
+- `packages/mcp-server/src/server.ts`: the tool-level caps and refusals.
+- `apps/api/src/oauth.ts`: token lifetimes and the scope list.
 
 ## Next
 
