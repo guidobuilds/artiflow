@@ -1,9 +1,9 @@
 ---
 title: Artiflow
-description: Documentation for Artiflow, the self-hosted artifact platform where MCP agents publish HTML pages and Markdown documents that people open, share and control access to.
+description: Documentation for Artiflow, the self-hosted artifact platform where agents publish Pages, Docs, Designs and Decks that people open, edit, share and control access to.
 template: splash
 hero:
-  tagline: Your agents publish self-contained HTML pages and Markdown documents to your own server. People open them, share them, and keep control of who can read them.
+  tagline: Your agents publish Pages, Docs, Designs and Decks to your own server. People open them, edit them, share them, and keep control of who can read them.
   actions:
     - text: Start the quickstart
       link: /docs/start/quickstart/
@@ -19,19 +19,21 @@ next:
   label: Quickstart
 ---
 
-Artiflow is a self-hosted library for artifacts: self-contained HTML pages and Markdown documents
-that agents write over MCP. PostgreSQL holds the metadata, a private S3-compatible bucket holds the
-bytes, and a browser dashboard handles access. Nothing is published to a third-party service, and the
-dashboard never accepts content: agents write, people decide who reads.
+Artiflow is a self-hosted library for artifacts that agents write over MCP: a **Page** is a
+self-contained HTML file, a **Doc** is a Markdown document you can also edit in the browser, and a
+**Design** or a **Deck** is a canvas scene. PostgreSQL holds the metadata, private storage (an
+S3-compatible bucket or a local directory) holds the bytes, and the dashboard decides who can read
+each artifact. Nothing is published to a third-party service.
 
-## Start here
+These docs are split by who is reading. Pick the row that describes you.
 
-| Page                                                 | What it covers                                                      |
-| ---------------------------------------------------- | ------------------------------------------------------------------- |
-| [Quickstart](/docs/start/quickstart/)                | Connect one agent, publish one page, open it, share it              |
-| [Connect an agent](/docs/connect/mcp/)               | The `/mcp` endpoint, OAuth, and the client configurations we ship   |
-| [How it works](/docs/use/how-it-works/)              | The library, owners, invitations, public links and revisions        |
-| [Choose an artifact type](/docs/artifacts/)          | Pages, Docs, Designs and Decks, and when to use each                |
-| [Create an artifact with your agent](/docs/guides/create-with-agent/) | What to ask for, and where the result appears        |
-| [Edit a document in the browser](/docs/guides/edit-document/) | Autosave, live collaboration and conflicts                   |
-| [Share with a person](/docs/guides/invite-people/)   | Invitations, readers, removing access                               |
+| You want to                                         | Start with                                                   | Then                                                                                 |
+| --------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| Publish your first artifact                         | [Quickstart](/docs/start/quickstart/)                        | [Connect an agent](/docs/connect/mcp/)                                               |
+| Read, edit, comment on and share artifacts          | [Use Artiflow](/docs/use/)                                   | [How it works](/docs/use/how-it-works/), [Choose an artifact type](/docs/artifacts/) |
+| Call the HTTP API from a script or CI job           | [Get an API token](/docs/api/authentication/)                | [HTTP API reference](/docs/api/http-api/), [MCP tool reference](/docs/api/mcp-tools/) |
+| Change Artiflow's code                              | [Development setup](/docs/internals/development/)            | The rest of **Developers, How it works** in the sidebar                              |
+| Run an instance for your team                       | [Prerequisites](/docs/self-hosting/prerequisites/)           | [Install Artiflow](/docs/self-hosting/installation/), [Configuration](/docs/self-hosting/configuration/) |
+
+Every page names its type (tutorial, how-to guide, reference or explanation) and its reader under the
+title, and ends with the page to read next.
