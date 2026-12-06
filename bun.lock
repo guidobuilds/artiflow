@@ -210,6 +210,7 @@
         "@artiflow/sdk": "*",
         "@opencode/plugin": "2.4.2",
         "@types/node": "^24.19.4",
+        "effect": "^4.1.0",
         "electron": "^45.5.0",
         "esbuild": "^0.28.0",
         "solid-js": "^1.9.19",
@@ -217,6 +218,15 @@
         "vite": "^8.4.0",
         "vite-plugin-solid": "^2.11.17",
       },
+      "peerDependencies": {
+        "@opencode/plugin": "^2.2.7",
+        "effect": "^4.1.0",
+        "electron": ">=44.9.1 <46.0.0",
+        "solid-js": "^1.9.17",
+      },
+      "optionalPeers": [
+        "electron",
+      ],
     },
   },
   "overrides": {
