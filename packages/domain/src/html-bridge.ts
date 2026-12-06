@@ -120,18 +120,8 @@ export const bridgePins = (threads: readonly PinnableThread[]): BridgePin[] =>
     return [];
   });
 
-export type {
-  ElementLike,
-  PickedAnchor,
-  Resolution,
-  Structure,
-} from "./html-locator.ts";
-export {
-  cssEscape,
-  cssString,
-  describeElement,
-  resolveElement,
-} from "./html-locator.ts";
+export type { ElementLike, PickedAnchor, Resolution, Structure } from "./html-locator.ts";
+export { cssEscape, cssString, describeElement, resolveElement } from "./html-locator.ts";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);

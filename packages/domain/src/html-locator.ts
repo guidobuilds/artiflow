@@ -129,7 +129,22 @@ export function locate(root: unknown, anchor: { selector?: string; textHint?: st
       return [];
     }
   };
-  const tags = ["h1", "h2", "h3", "h4", "p", "li", "td", "th", "figcaption", "blockquote", "button", "a", "span", "div"];
+  const tags = [
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "p",
+    "li",
+    "td",
+    "th",
+    "figcaption",
+    "blockquote",
+    "button",
+    "a",
+    "span",
+    "div",
+  ];
   const byHint = (): unknown => {
     if (hint === "") return null;
     const skip = ["html", "head", "body", "script", "style", "meta", "link", "title"];

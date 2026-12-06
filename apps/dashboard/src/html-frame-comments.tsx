@@ -247,7 +247,9 @@ export function HtmlFrameComments({
             viewportWidth: Math.round(message.viewportWidth),
             ...(message.range === undefined
               ? {}
-              : { range: { start: message.range.start, end: message.range.end, quotedText: message.range.quotedText } }),
+              : {
+                  range: { start: message.range.start, end: message.range.end, quotedText: message.range.quotedText },
+                }),
           },
           x: Math.round((message.viewportX ?? 0) + scrollRef.current.x),
           y: Math.round(message.viewportY + scrollRef.current.y),
@@ -351,25 +353,34 @@ export function HtmlFrameComments({
       ? null
       : (shown.find((thread) => thread.id === activeId && (showResolved || thread.resolvedAt === null)) ?? null);
   const activeGeometry = activeThread === null ? undefined : geometry[activeThread.id];
-  const resolveThread = allowed && writer !== null ? (thread: CommentThread, resolved: boolean) => {
-    mutate(
-      () => writer.resolve(thread.id, resolved),
-      () => {
-        if (resolved && !showResolved) setActiveId(null);
-      },
-    );
-  } : undefined;
-  const replyToThread = allowed && writer !== null ? (thread: CommentThread, body: string) => {
-    mutate(() => writer.reply(thread.id, body));
-  } : undefined;
-  const deleteThread = allowed && writer !== null ? (thread: CommentThread, reply?: ThreadReply) => {
-    mutate(
-      () => writer.remove((reply ?? thread).id),
-      () => {
-        if (reply === undefined) setActiveId(null);
-      },
-    );
-  } : undefined;
+  const resolveThread =
+    allowed && writer !== null
+      ? (thread: CommentThread, resolved: boolean) => {
+          mutate(
+            () => writer.resolve(thread.id, resolved),
+            () => {
+              if (resolved && !showResolved) setActiveId(null);
+            },
+          );
+        }
+      : undefined;
+  const replyToThread =
+    allowed && writer !== null
+      ? (thread: CommentThread, body: string) => {
+          mutate(() => writer.reply(thread.id, body));
+        }
+      : undefined;
+  const deleteThread =
+    allowed && writer !== null
+      ? (thread: CommentThread, reply?: ThreadReply) => {
+          mutate(
+            () => writer.remove((reply ?? thread).id),
+            () => {
+              if (reply === undefined) setActiveId(null);
+            },
+          );
+        }
+      : undefined;
   const onSubmitDraft = (body: string) => {
     if (draft === null || writer === null) return;
     const anchor = draft.anchor;
@@ -503,9 +514,7 @@ function HtmlCommentPopover({
       const stageHeight = stage.clientHeight;
       const hidden = pinTop < 0 || pinTop > (frame?.clientHeight ?? 0);
       if (hidden) {
-        setPosition((current) =>
-          current.hidden ? current : { left: current.left, top: current.top, hidden: true },
-        );
+        setPosition((current) => (current.hidden ? current : { left: current.left, top: current.top, hidden: true }));
         return;
       }
       let left = pinLeft + 12;

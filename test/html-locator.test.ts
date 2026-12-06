@@ -282,16 +282,7 @@ test("quoteDigest is stable and differs for different text", () => {
 
 test("the bridge embeds the locator functions and they run in a fresh context", () => {
   const script = htmlBridgeScript({ nonce: "nonce-1", pins: [] });
-  for (const fn of [
-    cssEscape,
-    cssString,
-    uniqueSelectorOf,
-    textHintOf,
-    locate,
-    textOffsetsOf,
-    rangeAt,
-    quoteDigest,
-  ])
+  for (const fn of [cssEscape, cssString, uniqueSelectorOf, textHintOf, locate, textOffsetsOf, rangeAt, quoteDigest])
     assert.ok(script.includes(fn.toString()), `${fn.name} is embedded verbatim`);
 
   const body = script.slice(script.indexOf(">") + 1, script.lastIndexOf("</script>"));

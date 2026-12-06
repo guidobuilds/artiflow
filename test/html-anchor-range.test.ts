@@ -11,11 +11,7 @@ import {
 } from "@artiflow/domain/html-bridge";
 import { anchorShapeIsValid, type ElementAnchor } from "@artiflow/domain/comment-anchors";
 import { quoteDigest } from "@artiflow/domain/html-locator";
-import {
-  MAX_ELEMENT_QUOTE,
-  commentAnchorSchema,
-  elementAnchorSchema,
-} from "@artiflow/contracts/comments";
+import { MAX_ELEMENT_QUOTE, commentAnchorSchema, elementAnchorSchema } from "@artiflow/contracts/comments";
 
 const nonce = "nonce-1";
 const frame = { id: "frame" };
@@ -30,8 +26,7 @@ const anchor: ElementAnchor = {
   range: { start: 6, end: 11, quotedText: "world" },
 };
 
-const validate = (raw: unknown) =>
-  parseBridgeMessage(raw, { nonce, source: frame, frame });
+const validate = (raw: unknown) => parseBridgeMessage(raw, { nonce, source: frame, frame });
 
 test("an element anchor accepts an optional text range and keeps it through the schema", () => {
   assert.equal(anchorShapeIsValid(anchor), true);
