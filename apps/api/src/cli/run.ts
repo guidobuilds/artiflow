@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 
+import type { AccountsDeps } from "./accounts/types.ts";
 import { COMMANDS } from "./commands/index.ts";
 import { parseGlobalArgs, type GlobalOptions } from "./core/args.ts";
 import type { CommandDef } from "./core/command.ts";
@@ -10,7 +11,7 @@ import { fail, render, type Outcome } from "./core/outcome.ts";
 import type { Runner } from "./core/runner.ts";
 import { resolveTarget, type ComposeTarget } from "./core/target.ts";
 
-export type ArtiDeps = { io: Io; runner: Runner };
+export type ArtiDeps = { io: Io; runner: Runner; accounts?: AccountsDeps };
 
 const GLOBAL_USAGE = "usage: arti [global options] <command> [arguments]";
 
@@ -153,7 +154,13 @@ export async function runArti(argv: string[], deps: ArtiDeps): Promise<number> {
     return forward(command, target, argv, deps, options);
   }
 
-  const context = { io, runner: deps.runner, target, json: options.json };
+  const context = {
+    io,
+    runner: deps.runner,
+    target,
+    json: options.json,
+    ...(deps.accounts === undefined ? {} : { accounts: deps.accounts }),
+  };
   const invoke = async (): Promise<Outcome> => command.run(context, rest);
   const outcome = await audited(options.json, invoke);
   return render(outcome, { json: options.json, command: name }, io);
