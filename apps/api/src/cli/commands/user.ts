@@ -1,3 +1,4 @@
+import { canonicalizeEmail } from "../../invites/token.ts";
 import { runWithAccounts } from "../accounts/context.ts";
 import { executeInvite } from "../accounts/invite.ts";
 import { executeLifecycle } from "../accounts/lifecycle.ts";
@@ -87,6 +88,7 @@ async function runPurge(context: CommandContext, words: string[]): Promise<Outco
           expected: email,
           action: `the purge of ${email}`,
           yes: false,
+          normalize: canonicalizeEmail,
         }),
       notConfirmed: notConfirmedOutcome(PURGE_WORDING.prefix, email, `the purge of ${email}`),
     }),
