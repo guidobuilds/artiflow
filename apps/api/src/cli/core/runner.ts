@@ -21,6 +21,10 @@ function errorCode(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function realRunner(): Runner {
   return {
     run(command: string, args: string[], options: RunOptions = {}): Promise<RunResult> {
@@ -31,13 +35,35 @@ export function realRunner(): Runner {
         let stdout = "";
         let stderr = "";
         let settled = false;
+        let childDone = false;
+        let childCode = 1;
+        let streamDone = outFile === null;
 
         const finish = (result: RunResult): void => {
           if (settled) return;
           settled = true;
-          outFile?.end();
           resolve(result);
         };
+
+        const maybeFinish = (): void => {
+          if (settled || !childDone || !streamDone) return;
+          finish({ code: childCode, stdout, stderr });
+        };
+
+        const failFile = (error: unknown): void => {
+          outFile?.destroy();
+          finish({ code: 1, stdout: "", stderr: errorText(error) });
+        };
+
+        if (outFile !== null) {
+          outFile.on("error", failFile);
+          const settledStream = (): void => {
+            streamDone = true;
+            maybeFinish();
+          };
+          outFile.on("finish", settledStream);
+          outFile.on("close", settledStream);
+        }
 
         let child;
         try {
@@ -46,17 +72,27 @@ export function realRunner(): Runner {
             env: options.env ?? process.env,
             stdio: inherit ? ["inherit", "inherit", "inherit"] : ["pipe", "pipe", "pipe"],
           });
-        } catch (error) {
-          finish({ code: 127, stdout: "", stderr: error instanceof Error ? error.message : String(error) });
+        } catch {
+          childDone = true;
+          childCode = 127;
+          outFile?.end();
+          maybeFinish();
           return;
         }
 
         if (!inherit) {
           child.stdout?.on("data", (chunk: Buffer) => {
-            const text = chunk.toString("utf8");
-            stdout += text;
-            if (outFile !== null) outFile.write(chunk);
+            if (outFile === null) {
+              stdout += chunk.toString("utf8");
+              return;
+            }
+            try {
+              if (!outFile.write(chunk)) child.stdout?.pause();
+            } catch (error) {
+              failFile(error);
+            }
           });
+          if (outFile !== null) outFile.on("drain", () => child.stdout?.resume());
           child.stderr?.on("data", (chunk: Buffer) => {
             stderr += chunk.toString("utf8");
           });
@@ -70,11 +106,16 @@ export function realRunner(): Runner {
         }
 
         child.on("error", (error: unknown) => {
-          const code = errorCode(error) === "ENOENT" ? 127 : 1;
-          finish({ code, stdout, stderr });
+          childDone = true;
+          childCode = errorCode(error) === "ENOENT" ? 127 : 1;
+          outFile?.end();
+          maybeFinish();
         });
         child.on("close", (code: number | null) => {
-          finish({ code: code ?? 1, stdout, stderr });
+          childDone = true;
+          childCode = code ?? 1;
+          outFile?.end();
+          maybeFinish();
         });
       });
     },

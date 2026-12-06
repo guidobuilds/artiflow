@@ -45,7 +45,7 @@ function finish(context: CommandContext, checks: Check[]): Outcome {
     for (const check of checks) context.io.stdout(lineOf(check));
   }
   const summary = failed.map((check) => `${check.name}: ${check.detail}`).join("; ");
-  return fail(EXIT.unavailable, "doctor_failed", `arti doctor: ${summary}`);
+  return fail(EXIT.unavailable, "doctor_failed", `arti doctor: ${summary}`, { checks });
 }
 
 function journalEntries(cwd: string): number | null {
@@ -181,8 +181,11 @@ async function containerChecks(runner: Runner, target: ComposeTarget): Promise<C
     { stdio: "capture", cwd: target.projectDirectory },
   );
   try {
-    const envelope = JSON.parse(result.stdout) as { result?: { checks?: Check[] } };
-    const checks = envelope.result?.checks;
+    const envelope = JSON.parse(result.stdout) as {
+      result?: { checks?: Check[] };
+      error?: { details?: { checks?: Check[] } };
+    };
+    const checks = envelope.result?.checks ?? envelope.error?.details?.checks;
     if (Array.isArray(checks)) return checks;
   } catch {
     return [{ name: "container", status: "fail", detail: "the api container did not return a doctor report" }];

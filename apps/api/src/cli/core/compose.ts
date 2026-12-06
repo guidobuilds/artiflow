@@ -32,12 +32,9 @@ export function forwardedArgv(argv: string[]): string[] {
   return kept;
 }
 
-function childEnv(target: ComposeTarget, io: Io): Record<string, string> {
+function childEnv(io: Io): Record<string, string> {
   const merged: Record<string, string> = {};
   for (const [name, value] of Object.entries(io.env)) {
-    if (value !== undefined) merged[name] = value;
-  }
-  for (const [name, value] of Object.entries(target.env)) {
     if (value !== undefined) merged[name] = value;
   }
   return merged;
@@ -59,7 +56,7 @@ export async function apiIsRunning(target: ComposeTarget, runner: Runner): Promi
 
 export async function forwardToApi(target: ComposeTarget, runner: Runner, argv: string[], io: Io): Promise<number> {
   const base = composeBaseArgs(target);
-  const env = childEnv(target, io);
+  const env = childEnv(io);
   const options = { stdio: "capture" as const, cwd: target.projectDirectory, env };
   const id = await runner.run("docker", [...base, "ps", "-q", "api"], options);
   if (id.code === 127) {
