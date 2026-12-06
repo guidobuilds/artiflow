@@ -203,7 +203,7 @@
     },
     "plugins/opencode": {
       "name": "artiflow-opencode-plugin",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "devDependencies": {
         "@artiflow/domain": "*",
         "@artiflow/plugin-core": "*",
