@@ -57,6 +57,8 @@ export type CommentThreadMarginProps = {
   toggleHost?: HTMLElement | null;
   showResolved?: boolean;
   topControls?: ReactNode;
+  emptyHint?: string;
+  collapsedActiveId?: string | null;
   draftAnchorTop?: number;
   autoFocusDraft?: boolean;
   minTop?: number;
@@ -284,6 +286,8 @@ export default function CommentThreadMargin({
   toggleHost = null,
   showResolved: showResolvedProp,
   topControls,
+  emptyHint = "Select text in the document to start a thread.",
+  collapsedActiveId = null,
   draftAnchorTop = 0,
   autoFocusDraft = false,
   minTop = 0,
@@ -383,7 +387,11 @@ export default function CommentThreadMargin({
     const next = threadHashUrl(href, activeId);
     if (next !== href) window.history.replaceState(window.history.state, "", next);
   }, [activeId]);
-  const sheetOpen = compact && visible && status !== "error" && (draft !== null || activeThread !== null);
+  const sheetOpen =
+    compact &&
+    visible &&
+    status !== "error" &&
+    (draft !== null || (activeThread !== null && activeThread.id !== collapsedActiveId));
   const firstThread = order[0] ?? null;
   const showBar = compact || topControls !== undefined || (toggleHost !== null && chrome.togglePlacement === "inside");
   return (
@@ -429,16 +437,14 @@ export default function CommentThreadMargin({
                 ) : null}
               </div>
             ) : null}
-            {status === "empty" && draft === null ? (
-              <p className="comment-thread-empty">Select text in the document to start a thread.</p>
-            ) : null}
+            {status === "empty" && draft === null ? <p className="comment-thread-empty">{emptyHint}</p> : null}
             {status !== "error" ? (
               <div className="comment-thread-column">
                 {placed.map((thread) => {
                   const placement = placementOf(placements, thread.id);
                   if (!placement) return null;
                   const top = placement.top + layerOffset;
-                  if (thread.id === activeId) {
+                  if (thread.id === activeId && thread.id !== collapsedActiveId) {
                     return (
                       <div key={thread.id} className="comment-thread-slot comment-thread-slot-active" style={{ top }}>
                         <CommentThreadCard
@@ -451,6 +457,18 @@ export default function CommentThreadMargin({
                           onDelete={onDelete}
                         />
                       </div>
+                    );
+                  }
+                  if (thread.id === activeId) {
+                    return (
+                      <ThreadPill
+                        key={thread.id}
+                        thread={thread}
+                        placement={{ ...placement, top }}
+                        active
+                        onActivate={() => onActivate(null)}
+                        onMeasure={onMeasure}
+                      />
                     );
                   }
                   return (

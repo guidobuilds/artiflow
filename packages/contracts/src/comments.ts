@@ -4,6 +4,7 @@ export const MAX_COMMENT_BODY = 4000;
 export const MAX_COMMENT_QUOTE = 2000;
 export const MAX_ELEMENT_TEXT_HINT = 120;
 export const MAX_ELEMENT_SELECTOR = 512;
+export const MAX_ELEMENT_QUOTE = 500;
 export const MAX_ANCHOR_TARGET = 200;
 
 export const COMMENT_ANCHOR_KINDS = [
@@ -48,6 +49,19 @@ export type ResolvedBlockAnchorWire = BlockAnchorWire & {
   endCol: number;
 };
 
+export const elementRangeSchema = z
+  .object({
+    start: z.number().int().min(0),
+    end: z.number().int().min(0),
+    quotedText: z.string().min(1).max(MAX_ELEMENT_QUOTE),
+  })
+  .refine(({ start, end }) => start < end, { message: "element_range_start_after_end" })
+  .refine(({ start, end, quotedText }) => end - start === quotedText.length, {
+    message: "element_range_length_mismatch",
+  })
+  .refine(({ quotedText }) => quotedText.trim() !== "", { message: "element_range_quote_blank" });
+export type ElementRangeWire = z.infer<typeof elementRangeSchema>;
+
 export const elementAnchorSchema = z
   .object({
     kind: z.literal("element"),
@@ -55,6 +69,7 @@ export const elementAnchorSchema = z
     point: at,
     textHint: z.string().max(MAX_ELEMENT_TEXT_HINT),
     viewportWidth,
+    range: elementRangeSchema.optional(),
   })
   .refine(({ selector, textHint }) => selector !== "" || textHint !== "", { message: "element_anchor_needs_locator" });
 export type ElementAnchorWire = z.infer<typeof elementAnchorSchema>;

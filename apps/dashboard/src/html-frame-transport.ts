@@ -11,7 +11,7 @@ export type HtmlFrameReader = {
 };
 
 export type HtmlFrameWriter = {
-  create: (input: { anchor: ElementAnchor; body: string; expectedRevisionId: string }) => Promise<void>;
+  create: (input: { anchor: ElementAnchor; body: string; expectedRevisionId: string }) => Promise<string>;
   reply: (threadId: string, body: string) => Promise<void>;
   resolve: (threadId: string, resolved: boolean) => Promise<void>;
   remove: (commentId: string) => Promise<void>;
