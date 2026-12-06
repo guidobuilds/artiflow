@@ -575,7 +575,12 @@ export default function ConnectDialog({
                           Copy
                         </Button>
                       </div>
-                      <pre className="m-0 overflow-x-auto px-4 py-3.5 font-mono text-[12.5px] leading-[1.65] text-fg select-text">
+                      <pre
+                        className={cn(
+                          "m-0 overflow-x-auto px-4 py-3.5 font-mono text-[12.5px] leading-[1.65] text-fg select-text",
+                          code.includes("\n") && "whitespace-pre-wrap",
+                        )}
+                      >
                         {code}
                       </pre>
                     </div>
