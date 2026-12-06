@@ -21,7 +21,7 @@ The constraint that decides this: a production host has Docker and nothing else 
 
 - Account and database commands run in-process wherever the API configuration resolves. On a host
   they are forwarded into the `api` container with `docker compose exec -T api arti --target direct
-  ...`, or `docker compose run --rm --no-deps -T api arti --target direct ...` when `api` is not
+...`, or `docker compose run --rm --no-deps -T api arti --target direct ...` when `api` is not
   running, so they see exactly the `DATABASE_URL`, network and mounted certificates the API sees.
 - `deploy`, `backup` and `restore` run on the host, because they drive Docker.
 - `bun build --compile` produces a single self-contained `arti` binary for hosts without Bun
