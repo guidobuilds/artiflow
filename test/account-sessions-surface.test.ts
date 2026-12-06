@@ -332,3 +332,9 @@ test("the account page keeps its own frame and centers its column like the admin
   assert.doesNotMatch(page, /gap-3\.5/);
   assert.doesNotMatch(page, /function Box/);
 });
+
+test("the session table scrolls inside its own box so its hidden header labels never widen the page", () => {
+  const rowsSource = read(SESSION_ROWS);
+  assert.match(rowsSource, /<div className="relative overflow-x-auto[^"]*">\s*<table/);
+  assert.match(rowsSource, /className="sr-only"/, "the status and action columns keep their screen reader labels");
+});
