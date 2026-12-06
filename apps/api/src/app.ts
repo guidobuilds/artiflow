@@ -65,8 +65,27 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
     c.header("x-request-id", requestId);
     await next();
   });
+  const corsForApiV1 = async (c: Context, next: () => Promise<void>): Promise<void | Response> => {
+    if (c.req.method === "OPTIONS") {
+      c.header("access-control-allow-origin", "*");
+      c.header("access-control-allow-methods", "GET, HEAD, PUT, POST, DELETE");
+      c.header("access-control-allow-headers", "authorization, content-type");
+      c.header("access-control-max-age", "600");
+      return c.body(null, 204);
+    }
+    await next();
+    c.header("access-control-allow-origin", "*");
+    c.header("access-control-expose-headers", "www-authenticate");
+  };
+  app.use("/api/v1", corsForApiV1);
+  app.use("/api/v1/*", corsForApiV1);
+
   app.onError((error, c) => {
     const requestId = c.get("requestId") ?? "unassigned";
+    if (c.req.path === "/api/v1" || c.req.path.startsWith("/api/v1/")) {
+      c.header("access-control-allow-origin", "*");
+      c.header("access-control-expose-headers", "www-authenticate");
+    }
     console.error(
       `[api] unhandled ${error instanceof Error ? error.name : "non-error"} on ${c.req.path} (${requestId})`,
     );

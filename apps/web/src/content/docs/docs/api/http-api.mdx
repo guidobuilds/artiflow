@@ -1,0 +1,115 @@
+---
+title: HTTP API reference
+description: Every /api/v1 route an Artiflow instance serves, generated from the OpenAPI document, with a playground that sends real requests.
+quadrant: reference
+reader: integrator
+sidebar:
+  order: 2
+next:
+  link: /docs/api/mcp-tools/
+  label: MCP tool reference
+tableOfContents: false
+---
+
+import ApiPlayground from "../../../../components/ApiPlayground.astro";
+
+Every Artiflow instance serves the same JSON API under `/api/v1` on its own origin. Requests
+authenticate with an OAuth 2.1 bearer token, the API never reads a dashboard cookie, and every response
+carries an `x-request-id` header. The OpenAPI 3.1 document at [`openapi.json`](/openapi.json) is the
+source of truth for the routes below. The playground reads that same file, so its request builder
+always matches the committed contract.
+
+Use the API when a script, CI job or non-MCP client has to publish, read, edit or share an artifact.
+The MCP endpoint has its own contract and tools; see [MCP tool reference](/docs/api/mcp-tools/).
+
+## Before you try it
+
+You need a token and your instance origin. [Get an API token](/docs/api/authentication/) walks through
+the browser sign-in that produces the token. Once you have it, either keep it in a shell variable or
+paste it into the playground.
+
+```sh
+ARTIFLOW_ORIGIN="https://artifacts.example.com"
+ARTIFLOW_TOKEN="$(bun run api:token -- --origin "$ARTIFLOW_ORIGIN" --scope "artifacts:read")"
+```
+
+The origin is a placeholder: use the origin of your own instance, without a trailing slash. The API
+document below is generated from the same route table the server enforces, so a path or scope on this
+page is the one the instance checks before it reaches a handler.
+
+## Scopes
+
+Each operation requires exactly one scope. A token that carries several scopes may call each operation
+those scopes cover. A token that lacks the scope answers `403 insufficient_scope` with the missing
+scope in `WWW-Authenticate`.
+
+| Method | Path | Scope |
+| ------ | ---- | ----- |
+| `GET` | `/artifacts` | `artifacts:read` |
+| `GET` | `/artifacts/shared` | `artifacts:read` |
+| `GET` | `/artifacts/{artifactId}` | `artifacts:read` |
+| `GET` | `/artifacts/{artifactId}/document` | `artifacts:read` |
+| `GET` | `/artifacts/{artifactId}/bytes` | `artifacts:read` |
+| `GET` | `/artifacts/{artifactId}/revisions` | `artifacts:read` |
+| `GET` | `/artifacts/{artifactId}/comments` | `artifacts:read` |
+| `GET` | `/artifacts/{artifactId}/scene/system` | `artifacts:read` |
+| `GET` | `/artifacts/{artifactId}/scene/outline` | `artifacts:read` |
+| `GET` | `/artifacts/{artifactId}/scene/read` | `artifacts:read` |
+| `PUT` | `/artifacts/{artifactId}/document` | `artifacts:write` |
+| `PUT` | `/artifacts/{artifactId}` | `artifacts:write` |
+| `POST` | `/artifacts/{artifactId}/revisions/{revisionId}/restore` | `artifacts:write` |
+| `DELETE` | `/artifacts/{artifactId}` | `artifacts:write` |
+| `POST` | `/artifacts` | `artifacts:write` |
+| `POST` | `/artifacts/{artifactId}/comments` | `comments:write` |
+| `POST` | `/artifacts/{artifactId}/scene/apply` | `artifacts:write` |
+| `POST` | `/artifacts/{artifactId}/comments/{commentId}/resolve` | `comments:write` |
+| `POST` | `/artifacts/{artifactId}/comments/{commentId}/unresolve` | `comments:write` |
+| `DELETE` | `/artifacts/{artifactId}/comments/{commentId}` | `comments:write` |
+| `GET` | `/links/resolve` | `artifacts:read` |
+| `GET` | `/artifacts/{artifactId}/shares` | `shares:manage` |
+| `POST` | `/artifacts/{artifactId}/shares` | `shares:manage` |
+| `DELETE` | `/artifacts/{artifactId}/shares/{shareId}` | `shares:manage` |
+| `GET` | `/artifacts/{artifactId}/links` | `shares:manage` |
+| `POST` | `/artifacts/{artifactId}/links` | `shares:manage` |
+| `POST` | `/artifacts/{artifactId}/links/{linkId}/rotate` | `shares:manage` |
+| `DELETE` | `/artifacts/{artifactId}/links/{linkId}` | `shares:manage` |
+
+Any other method or path under `/api/v1` answers `405 {"error":"method_not_allowed"}` before the
+credential is checked. `HEAD` is accepted wherever `GET` is and returns the same headers with an empty
+body.
+
+## Error model
+
+Route refusals are a JSON object with an `error` code, `{"error":"not_found"}`. Some add the field a
+client needs to recover: `maxBytes` on `too_large`, `currentRevisionId` on `concurrent_commit`, and
+`reason` on an internal failure. A permission denial that more scope cannot fix is `403 forbidden` with
+no challenge.
+
+```json
+{ "error": "too_large", "maxBytes": 16777216 }
+```
+
+A missing, malformed, expired or wrong-audience token is `401 invalid_token` with a
+`WWW-Authenticate` header that points at
+`/.well-known/oauth-protected-resource/api/v1`. A token that verifies but lacks the required scope is
+`403 insufficient_scope`; the header names the scope to request.
+
+`/api/v1` is the only surface that sends CORS headers. Every response, including errors, carries
+`Access-Control-Allow-Origin: *` and exposes `WWW-Authenticate`, and an `OPTIONS` preflight answers
+`204` before the bearer check. This is safe because the surface is bearer-only and never reads a
+cookie.
+
+## Try a request
+
+The playground below reads `/openapi.json` and builds requests from the schemas in it. Choose your
+instance origin in the server selector, paste the token into the bearer authentication field, and send
+the request. Requests go directly from your browser to your instance and need no proxy.
+
+<ApiPlayground />
+
+## Related
+
+- [Get an API token](/docs/api/authentication/) covers the OAuth 2.1 flow, scopes and token lifetime.
+- [Limits](/docs/api/limits/) lists the size caps and rates the server enforces.
+- [Artifacts and revisions](/docs/use/how-it-works/) explains revisions, kinds and the access model.
+- [MCP tool reference](/docs/api/mcp-tools/) covers the tool surface for agent clients.

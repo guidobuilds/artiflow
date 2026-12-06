@@ -45,7 +45,7 @@ is enabled, because the client is created at the provider first and enabled here
 - The agent sign-in page is not a provider callback at all. An agent registers its own redirect URI
   (a loopback address or a custom scheme) with this instance's authorization server, and the person
   approves the request on `/consent`. Nothing about that flow is entered at Google or GitHub. See
-  [API authentication](/docs/api/authentication/).
+  [Get an API token](/docs/api/authentication/).
 - GitHub accepts a single callback per application; Google accepts several. A change of public origin
   therefore moves both social addresses and the connection's address at once, so re-register them at
   both providers in the same deployment step.

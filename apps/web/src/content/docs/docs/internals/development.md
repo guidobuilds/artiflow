@@ -7,7 +7,7 @@ sidebar:
   order: 10
 next:
   link: /docs/api/authentication/
-  label: API authentication
+  label: Get an API token
 ---
 
 This page gets a contributor from a clone to a running instance, then explains where code lives and
