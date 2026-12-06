@@ -232,6 +232,7 @@ test("the docs home is served at /docs and every docs link resolves to a real pa
         continue;
       }
       const url = target.split("#")[0] as string;
+      if (!url.startsWith("/docs/") && /\.[a-z]+$/.test(url) && existsSync(path.join(webRoot, "public", url))) continue;
       if (!url.startsWith("/docs/") || !(resolvesToPage(url) || redirected.has(url))) {
         broken.push(`${path.relative(repoRoot, file)}: ${target}`);
       }
