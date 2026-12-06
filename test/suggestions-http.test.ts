@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 
 import { createSuggestionsApp, type SuggestionsOptions } from "../apps/api/src/routes/suggestions.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import {
   ensureBlocks,
   suggestionBasis,
@@ -14,7 +15,6 @@ import {
   type OperationRecord,
 } from "../apps/api/src/domain/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 
 const ORIGIN = "http://127.0.0.1:5173";
 const OWNER_ID = "0f0e6d5c-4b3a-4928-8176-655443322110";
@@ -67,14 +67,6 @@ const databaseOf = (access: string, kind = "markdown"): Database =>
       } satisfies RouteRow,
     ]),
   }) as unknown as Database;
-
-const storageStub = (): Storage =>
-  ({
-    client: {} as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  }) as Storage;
 
 type World = ReturnType<typeof routeWorld>;
 
@@ -170,7 +162,7 @@ const appOf = (world: World, options: Partial<SuggestionsOptions> = {}) =>
   createSuggestionsApp({
     database: world.database,
     auth: sessionAuth(OWNER_ID),
-    storage: storageStub(),
+    store: memoryStore().store,
     publicOrigin: ORIGIN,
     documentStore: world.documents,
     ...options,
@@ -320,7 +312,7 @@ test("the read gate answers unauthorized and not_found before listing anything",
   const missing = createSuggestionsApp({
     database: { db: builder([]) } as unknown as Database,
     auth: sessionAuth(OWNER_ID),
-    storage: storageStub(),
+    store: memoryStore().store,
     publicOrigin: ORIGIN,
     documentStore: routeWorld().documents,
   });

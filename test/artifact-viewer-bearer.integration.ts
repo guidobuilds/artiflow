@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { DeleteObjectCommand, HeadObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { serve } from "@hono/node-server";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -12,10 +11,11 @@ import { escapeIdentifier, Pool } from "pg";
 
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
 import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
-import { REVISION_KEY_PREFIX } from "../apps/api/src/adapters/storage/s3.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
-import { loadConfig } from "../apps/api/src/config.ts";
+import { loadConfig, type AppConfig, type S3StorageConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import {
@@ -30,6 +30,10 @@ import { createStorage, type Storage } from "../apps/api/src/adapters/storage/cl
 import { createPkce } from "./helpers/oauth.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
+const s3StorageOf = (config: AppConfig): S3StorageConfig => {
+  assert.equal(config.storage.driver, "s3", "the integration suite runs on the s3 driver");
+  return config.storage as S3StorageConfig;
+};
 const config = loadConfig(process.env);
 const resource = publicResource(config);
 const apiResource = publicApiResource(config);
@@ -37,7 +41,8 @@ const issuer = publicIssuer(config);
 const html = `<!doctype html><h1>Bearer viewer ${randomUUID()}</h1>`;
 const digest = createHash("sha256").update(html).digest("hex");
 type Identity = { cookie: string; id: string; email: string; token: string };
-let admin: Pool, database: Database, storage: Storage, server: ReturnType<typeof serve>;
+let admin: Pool, database: Database, storage: Storage, driver: S3Driver, store: ArtifactStore;
+let server: ReturnType<typeof serve>;
 let auth: ReturnType<typeof createAuth>;
 let singleAudienceVerifier: McpBearerVerifier, dualAudienceVerifier: McpBearerVerifier;
 let databaseName = "",
@@ -63,11 +68,11 @@ const revisionKeys = async (): Promise<Set<string>> => {
   const keys = new Set<string>();
   let token: string | undefined;
   do {
-    const page = await storage.client.send(
-      new ListObjectsV2Command({ Bucket: storage.bucket, Prefix: REVISION_KEY_PREFIX, ContinuationToken: token }),
-    );
-    for (const object of page.Contents ?? []) if (object.Key) keys.add(object.Key);
-    token = page.IsTruncated === true ? page.NextContinuationToken : undefined;
+    const page = await driver.list(ARTIFACT_KEY_PREFIX, token, 1000);
+    assert.equal(page.ok, true, "the revision listing succeeded");
+    if (!page.ok) return keys;
+    for (const object of page.value.objects) keys.add(object.key);
+    token = page.value.nextCursor;
   } while (token !== undefined);
   return keys;
 };
@@ -180,7 +185,7 @@ async function seed(kind = "html"): Promise<string> {
   );
   const result = await commitUpload({
     database,
-    storage,
+    artifactStore: store,
     ownerId: owner.id,
     uploadId,
     bytes,
@@ -201,7 +206,7 @@ before(async () => {
   const url = new URL(config.databaseUrl);
   assert.ok(["127.0.0.1", "localhost"].includes(url.hostname));
   assert.equal(url.pathname, "/artiflow");
-  assert.ok(["127.0.0.1", "localhost"].includes(new URL(config.storage.endpoint).hostname));
+  assert.ok(["127.0.0.1", "localhost"].includes(new URL(s3StorageOf(config).endpoint).hostname));
   admin = new Pool({ connectionString: config.databaseUrl, max: 1, connectionTimeoutMillis: 5000 });
   databaseName = `artiflow_viewer_test_${randomUUID().replaceAll("-", "")}`;
   assert.match(databaseName, /^artiflow_viewer_test_[0-9a-f]{32}$/);
@@ -209,13 +214,15 @@ before(async () => {
   url.pathname = `/${databaseName}`;
   database = createDatabase(url.toString());
   await migrate(drizzle(database.pool), { migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url)) });
-  storage = createStorage(config.storage);
+  storage = createStorage(s3StorageOf(config));
+  driver = new S3Driver(storage);
+  store = new ArtifactStore(driver);
   baselineKeys = await revisionKeys();
   auth = createAuth(config, database);
   const app = new Hono();
   app.route("/", createAuthApp(auth, config));
   app.route("/", createSharingApp({ database, auth, publicOrigin: config.publicOrigin }));
-  app.route("/", createShareViewerApp({ database, storage }));
+  app.route("/", createShareViewerApp({ database, store }));
   server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
     const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
     started.once("error", reject);
@@ -232,7 +239,7 @@ before(async () => {
     bearerOptions,
     { ...bearerOptions, resource: apiResource, challengeScopes: [...API_RESOURCE_SCOPES] },
   ]);
-  app.route("/", createLibraryApp({ database, auth, storage, bearerVerifier: dualAudienceVerifier }));
+  app.route("/", createLibraryApp({ database, auth, store, bearerVerifier: dualAudienceVerifier }));
   app.route(
     "/",
     createMcpApp(auth, {
@@ -267,12 +274,8 @@ after(async () => {
       ]);
       let remaining = 0;
       for (const key of own) {
-        await storage.client.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: key }));
-        const left = await storage.client.send(new HeadObjectCommand({ Bucket: storage.bucket, Key: key })).then(
-          () => true,
-          () => false,
-        );
-        if (left) remaining += 1;
+        assert.equal((await driver.delete(key)).ok, true, "the cleanup removed its own object");
+        if ((await driver.head(key)).ok) remaining += 1;
       }
       assert.equal(remaining, 0, "every own S3 key was deleted");
       const leftover = [...(await revisionKeys())].filter((key) => !baselineKeys.has(key));

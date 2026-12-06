@@ -3,9 +3,10 @@ import { missingIntegrationEnv, readIntegrationEnvNames } from "./integration-en
 
 const usage = `usage: node --env-file=test/integration-config.example scripts/wait-integration-services.mjs [--timeout-ms N] [--interval-ms N]
 
-Waits until the disposable database answers SELECT 1 and the configured bucket
-answers HeadBucket. Exits 1 when a required variable is missing or the deadline
-passes. Does not create a bucket or a role.`;
+Waits until the disposable database answers SELECT 1 and the configured storage
+backend answers its readiness probe (HeadBucket against the bucket for the s3
+driver). Exits 1 when a required variable is missing or the deadline passes.
+Does not create a bucket or a role.`;
 
 class UsageError extends Error {}
 
@@ -54,12 +55,12 @@ async function probeDatabase(createDatabase, connectionString) {
   }
 }
 
-async function probeBucket(createStorage, storage) {
-  const client = createStorage(storage);
+async function probeStorage(createStorageBackend, storage) {
+  const backend = createStorageBackend(storage);
   try {
-    await client.checkBucket();
+    await backend.store.health();
   } finally {
-    client.destroy();
+    backend.close();
   }
 }
 
@@ -96,11 +97,12 @@ async function main(argv) {
     return 1;
   }
 
-  const secrets = [databasePassword(config.databaseUrl), config.storage.secretAccessKey, config.authSecret].filter(
+  const storageSecret = config.storage.driver === "s3" ? config.storage.secretAccessKey : "";
+  const secrets = [databasePassword(config.databaseUrl), storageSecret, config.authSecret].filter(
     (value) => value.length > 0,
   );
   const { createDatabase } = await import("../apps/api/src/adapters/postgres/db/client.ts");
-  const { createStorage } = await import("../apps/api/src/adapters/storage/client.ts");
+  const { createStorageBackend } = await import("../apps/api/src/adapters/storage/select.ts");
   const deadline = Date.now() + options.timeoutMs;
   let databaseError = "not attempted";
   let storageError = "not attempted";
@@ -113,20 +115,20 @@ async function main(argv) {
       databaseError = describe(error, secrets);
     }
     try {
-      await probeBucket(createStorage, config.storage);
+      await probeStorage(createStorageBackend, config.storage);
       storageError = "";
     } catch (error) {
       storageError = describe(error, secrets);
     }
     if (databaseError === "" && storageError === "") {
-      console.log("integration services: database ok, bucket ok");
+      console.log("integration services: database ok, storage ok");
       return 0;
     }
     if (Date.now() >= deadline) break;
     await sleep(Math.min(options.intervalMs, Math.max(deadline - Date.now(), 0)));
   }
 
-  console.error("integration services: database or bucket did not become ready");
+  console.error("integration services: database or storage did not become ready");
   if (databaseError) console.error(`integration services: database: ${databaseError}`);
   if (storageError) console.error(`integration services: storage: ${storageError}`);
   return 1;

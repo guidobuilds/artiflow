@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createApiApp, type ApiAppDeps } from "../apps/api/src/app.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import type { AppConfig } from "../apps/api/src/config.ts";
 
 function config(): AppConfig {
@@ -16,6 +17,7 @@ function config(): AppConfig {
     authProviders: {},
     databaseUrl: "postgres://stub",
     storage: {
+      driver: "s3",
       endpoint: "http://127.0.0.1:9000",
       region: "us-east-1",
       bucket: "stub",
@@ -31,13 +33,8 @@ function depsWithThrowingSession(): ApiAppDeps {
     db: {},
     check: async () => {},
   } as unknown as ApiAppDeps["database"];
-  const storage = {
-    client: {},
-    bucket: "stub",
-    checkBucket: async () => {},
-    destroy: () => {},
-  } as unknown as ApiAppDeps["storage"];
-  return { config: config(), database, storage };
+  const store = memoryStore().store;
+  return { config: config(), database, store };
 }
 
 test("health keeps its own answer without a failing probe: onError stays out of expected paths", async () => {

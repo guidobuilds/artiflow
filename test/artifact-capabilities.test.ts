@@ -5,8 +5,8 @@ import { Hono } from "hono";
 
 import { artifactDetailSchema } from "@artiflow/contracts/artifacts";
 import { artifacts, artifactRevisions, artifactShares } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
 
 const OWNER = "user-owner";
@@ -155,14 +155,6 @@ const session = (userId: string): LibraryOptions["auth"] =>
     },
   }) as unknown as LibraryOptions["auth"];
 
-const storage = (): Storage =>
-  ({
-    client: {},
-    bucket: "unused",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  }) as unknown as Storage;
-
 type Wiring = { userId?: string; deletion?: boolean; held?: Held };
 
 const harness = (wiring: Wiring = {}) => {
@@ -174,7 +166,7 @@ const harness = (wiring: Wiring = {}) => {
     createLibraryApp({
       database: fakeDb(owner, userId),
       auth: session(userId),
-      storage: storage(),
+      store: memoryStore().store,
       publicOrigin: ORIGIN,
       ...(wiring.deletion === false ? {} : { deletion: { publicOrigin: ORIGIN } }),
     }),

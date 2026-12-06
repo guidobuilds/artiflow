@@ -1,7 +1,6 @@
 import { and, eq } from "drizzle-orm";
 
-import { getRevisionBytes } from "../storage/s3.ts";
-import type { Storage } from "../storage/client.ts";
+import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
 import type { ArtboardReadDeps, SourceArtifactRow } from "../../viewer/artboards.ts";
 import { readableArtifactPredicate } from "./artifact-access.ts";
 import { artifactRevisions, artifacts } from "./db/artifact-schema.ts";
@@ -59,7 +58,7 @@ export async function currentSourceRevisionOf(
 
 export function artboardDepsOf(input: {
   readonly db: AppDb;
-  readonly storage: Storage;
+  readonly artifactStore: ArtifactStore;
   readonly viewerId: string | null;
   readonly origin: string | null;
   readonly maxBytes: number;
@@ -71,12 +70,7 @@ export function artboardDepsOf(input: {
       input.viewerId === null ? null : sourceArtifactOf(input.db, input.viewerId, artifactId, revisionId),
     bytesOf: async (row) => {
       if (row.storageKey === null || row.sha256 === null) return null;
-      const read = await getRevisionBytes({
-        storage: input.storage,
-        storageKey: row.storageKey,
-        sha256: row.sha256,
-        maxBytes: input.maxBytes,
-      });
+      const read = await input.artifactStore.getRevision(row.storageKey, row.sha256, input.maxBytes);
       return read.ok ? read.value.bytes : null;
     },
   };

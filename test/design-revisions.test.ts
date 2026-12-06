@@ -12,8 +12,8 @@ import {
   documentDrafts,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { newRevisionStorageKey, type ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 import type { ArtifactDocumentState, DocumentStore, DraftRecord } from "../apps/api/src/domain/documents/service.ts";
 import { createEditingApp, type EditingOptions } from "../apps/api/src/routes/editing.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
@@ -56,37 +56,6 @@ const BEFORE = sceneOf("Checkout A");
 const AFTER = sceneOf("Checkout B");
 const BEFORE_BYTES = new TextEncoder().encode(canonicalScene(BEFORE));
 const AFTER_BYTES = new TextEncoder().encode(canonicalScene(AFTER));
-
-const storageOf = (objects: Map<string, Uint8Array>): Storage =>
-  ({
-    client: {
-      send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-        const name = command.constructor.name;
-        const stored = objects.get(String(command.input.Key ?? ""));
-        if (name === "HeadObjectCommand") {
-          if (stored === undefined) throw Object.assign(new Error("missing"), { $metadata: { httpStatusCode: 404 } });
-          return { ContentLength: stored.length };
-        }
-        if (name === "PutObjectCommand") {
-          const body = command.input.Body;
-          if (body instanceof Uint8Array) objects.set(String(command.input.Key ?? ""), Uint8Array.from(body));
-          return {};
-        }
-        if (name === "GetObjectCommand") {
-          if (stored === undefined) throw Object.assign(new Error("missing"), { $metadata: { httpStatusCode: 404 } });
-          return {
-            Body: (async function* (): AsyncIterable<Uint8Array> {
-              yield stored;
-            })(),
-          };
-        }
-        throw new Error(`unexpected command ${name}`);
-      },
-    },
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  }) as unknown as Storage;
 
 type Chain = Promise<unknown[]> & {
   leftJoin: () => Chain;
@@ -178,7 +147,8 @@ type World = {
   revisions: Record<string, unknown>[];
   links: Record<string, unknown>[];
   inserts: Record<string, unknown>[];
-  objects: Map<string, Uint8Array>;
+  driver: MemoryDriver;
+  store: ArtifactStore;
 };
 
 const revisionRowOf = (input: {
@@ -206,10 +176,9 @@ const afterKey = newRevisionStorageKey();
 const worldOf = (input: { kind?: string; bytes?: Uint8Array; revisionCount?: number } = {}): World => {
   const kind = input.kind ?? "canvas";
   const currentBytes = input.bytes ?? AFTER_BYTES;
-  const objects = new Map<string, Uint8Array>([
-    [beforeKey, BEFORE_BYTES],
-    [afterKey, currentBytes],
-  ]);
+  const { store, driver } = memoryStore();
+  driver.seed(beforeKey, BEFORE_BYTES);
+  driver.seed(afterKey, currentBytes);
   const artifact = {
     id: ARTIFACT,
     ownerId: OWNER,
@@ -257,7 +226,7 @@ const worldOf = (input: { kind?: string; bytes?: Uint8Array; revisionCount?: num
     }),
     artifactId: OTHER_ARTIFACT,
   };
-  return { artifact, revisions: [...revisions, foreign], links: [], inserts: [], objects };
+  return { artifact, revisions: [...revisions, foreign], links: [], inserts: [], driver, store };
 };
 
 const dbOf = (world: World): Database => {
@@ -330,7 +299,7 @@ const viewerApp = (world: World, userId: string | null = OWNER) => {
     createLibraryApp({
       database: dbOf(world),
       auth: sessionFor(userId),
-      storage: storageOf(world.objects),
+      store: world.store,
     } satisfies LibraryOptions),
   );
   return app;
@@ -343,7 +312,7 @@ const shareView = async (world: World, path: string): Promise<Reply> =>
   replyOf(
     await (() => {
       const app = new Hono();
-      app.route("/", createShareViewerApp({ database: dbOf(world), storage: storageOf(world.objects) }));
+      app.route("/", createShareViewerApp({ database: dbOf(world), store: world.store }));
       return app.request(path);
     })(),
   );
@@ -412,7 +381,7 @@ test("a requested revision is served only when it belongs to this design", async
   const published = worldOf();
   const laterBytes = new TextEncoder().encode(canonicalScene(sceneOf("Checkout C")));
   const laterKey = newRevisionStorageKey();
-  published.objects.set(laterKey, laterBytes);
+  published.driver.seed(laterKey, laterBytes);
   published.revisions = [
     revisionRowOf({
       id: LATER_REVISION,
@@ -657,7 +626,7 @@ const restoreApp = (world: World, store: StoreWorld, userId: string | null = OWN
     createEditingApp({
       database: dbOf(world),
       auth: sessionFor(userId),
-      storage: storageOf(world.objects),
+      store: world.store,
       publicOrigin: ORIGIN,
       documentStore: storeOf(store),
     } satisfies EditingOptions),

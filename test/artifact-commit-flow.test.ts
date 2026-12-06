@@ -3,7 +3,6 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 
-import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool } from "pg";
@@ -11,12 +10,13 @@ import { escapeIdentifier, Pool } from "pg";
 import { commitUpload, writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
 import { getCurrentState } from "../apps/api/src/domain/commits.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import {
-  deleteRevisionBytes,
-  getRevisionBytes,
+  ARTIFACT_KEY_PREFIX,
+  ArtifactStore,
   isRevisionStorageKey,
-  REVISION_KEY_PREFIX,
-} from "../apps/api/src/adapters/storage/s3.ts";
+} from "../apps/api/src/domain/storage/artifact-store.ts";
+import type { StorageDriver } from "../apps/api/src/adapters/storage/driver.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 
@@ -34,6 +34,8 @@ let pool: Pool;
 let database: Database;
 let sdb: Database["db"];
 let storage: Storage;
+let driver: S3Driver;
+let artifactStore: ArtifactStore;
 let databaseName = "";
 let ownerId: string;
 let otherOwnerId: string;
@@ -49,7 +51,7 @@ type Opts = {
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const expectValue = <T>(result: { ok: true; value: T } | { ok: false; kind: string; reason: string }): T =>
   result.ok ? result.value : assert.fail(`unexpected ${result.kind}: ${result.reason}`);
-const commit = (input: Opts) => commitUpload({ database, storage, ...input, ownerId: input.ownerId ?? ownerId });
+const commit = (input: Opts) => commitUpload({ database, artifactStore, ...input, ownerId: input.ownerId ?? ownerId });
 const titleOf = async (artifactId: string): Promise<string | null> =>
   (await pool.query<{ title: string | null }>(`select "title" from "artifacts" where "id" = $1`, [artifactId])).rows[0]
     ?.title ?? null;
@@ -92,17 +94,16 @@ async function ownKeysGone(): Promise<void> {
   );
   let remaining = 0;
   for (const { storageKey, sha256 } of rows.rows) {
-    await deleteRevisionBytes({ storage, storageKey });
-    if ((await getRevisionBytes({ storage, storageKey, sha256 })).ok) remaining += 1;
+    await artifactStore.deleteRevision(storageKey);
+    if ((await artifactStore.getRevision(storageKey, sha256)).ok) remaining += 1;
   }
   assert.equal(remaining, 0, "every own key was deleted");
 }
 
 async function revisionObjectCount(): Promise<number> {
-  const listed = await storage.client.send(
-    new ListObjectsV2Command({ Bucket: storage.bucket, Prefix: REVISION_KEY_PREFIX }),
-  );
-  return listed.KeyCount ?? listed.Contents?.length ?? 0;
+  const listed = await driver.list(ARTIFACT_KEY_PREFIX, undefined, 1000);
+  assert.equal(listed.ok, true, "the revision listing succeeded");
+  return listed.ok ? listed.value.objects.length : 0;
 }
 
 const flowTest = (name: string, run: () => Promise<void>) =>
@@ -119,31 +120,40 @@ const stubDatabase = (): { database: Database; reads: () => number } => {
   return { database, reads: () => reads };
 };
 
-const stubStorage = (): { storage: Storage; requests: () => number } => {
+const stubArtifactStore = (): { store: ArtifactStore; requests: () => number } => {
   let requests = 0;
-  const storage = {
-    client: {
-      send: async (): Promise<never> => {
-        requests += 1;
-        throw new Error("the domain reached storage before refusing the kind");
-      },
-    },
-    bucket: "stub-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  } as unknown as Storage;
-  return { storage, requests: () => requests };
+  const refuse = async (): Promise<never> => {
+    requests += 1;
+    throw new Error("the domain reached storage before refusing the kind");
+  };
+  const driver = {
+    put: refuse,
+    get: refuse,
+    head: refuse,
+    delete: refuse,
+    list: refuse,
+    health: async (): Promise<void> => undefined,
+    close: (): void => undefined,
+  } as unknown as StorageDriver;
+  return { store: new ArtifactStore(driver), requests: () => requests };
 };
 
 test("an unknown kind is a validation refusal before any database or storage access", async () => {
   const bytes = Buffer.from("# Notes\n", "utf8");
   for (const entry of ["write", "commit"] as const) {
     const { database, reads } = stubDatabase();
-    const { storage, requests } = stubStorage();
+    const { store, requests } = stubArtifactStore();
     const result =
       entry === "write"
-        ? await writeArtifact({ database, storage, ownerId: "owner-1", bytes, kind: "pptx" })
-        : await commitUpload({ database, storage, ownerId: "owner-1", uploadId: "upload-1", bytes, kind: "pptx" });
+        ? await writeArtifact({ database, artifactStore: store, ownerId: "owner-1", bytes, kind: "pptx" })
+        : await commitUpload({
+            database,
+            artifactStore: store,
+            ownerId: "owner-1",
+            uploadId: "upload-1",
+            bytes,
+            kind: "pptx",
+          });
     assert.deepEqual(
       result,
       { ok: false, kind: "validation", reason: "unknown_artifact_kind" },
@@ -187,6 +197,8 @@ before(async () => {
     secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
     forcePathStyle: true,
   });
+  driver = new S3Driver(storage);
+  artifactStore = new ArtifactStore(driver);
   [ownerId, otherOwnerId] = [randomUUID(), randomUUID()];
   await pool.query(
     `insert into "user" ("id", "name", "email", "emailVerified") select "id", 'Flow Test Owner', "id" || '@example.test', false from unnest($1::text[]) as "id"`,
@@ -256,7 +268,7 @@ flowTest("commit stores bytes, revision row, pointer and observed size, then adv
     [firstState.currentRevisionId, firstState.observedSizeBytes, firstState.revisionCount],
     [created.revisionId, 8192, 1],
   );
-  const stored = await getRevisionBytes({ storage, storageKey: created.storageKey, sha256: firstDigest });
+  const stored = await artifactStore.getRevision(created.storageKey, firstDigest);
   assert.deepEqual(Buffer.from(stored.ok ? stored.value.bytes : []), first);
   assert.equal(
     (await pool.query<{ status: string }>(`select "status" from "artifactUploads" where "id" = $1`, [uploadId])).rows[0]
@@ -278,11 +290,11 @@ flowTest("commit stores bytes, revision row, pointer and observed size, then adv
     [2, updated.revisionId, 2048, 2],
   );
   assert.equal(
-    (await getRevisionBytes({ storage, storageKey: created.storageKey, sha256: firstDigest })).ok,
+    (await artifactStore.getRevision(created.storageKey, firstDigest)).ok,
     true,
     "the superseded revision stays immutable",
   );
-  assert.equal((await getRevisionBytes({ storage, storageKey: updated.storageKey, sha256: secondDigest })).ok, true);
+  assert.equal((await artifactStore.getRevision(updated.storageKey, secondDigest)).ok, true);
 });
 
 flowTest("a stale expected revision returns concurrent_commit and never moves the pointer", async () => {
@@ -332,7 +344,7 @@ flowTest("identical bytes recommitted to one artifact take a second key without 
       [storageKey],
     );
     assert.equal(shared.rows[0]?.count, 1, "each key belongs to exactly one revision row");
-    assert.equal((await getRevisionBytes({ storage, storageKey, sha256 })).ok, true, "both bodies stay readable");
+    assert.equal((await artifactStore.getRevision(storageKey, sha256)).ok, true, "both bodies stay readable");
   }
 });
 

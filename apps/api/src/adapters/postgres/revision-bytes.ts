@@ -1,14 +1,14 @@
 import { eq } from "drizzle-orm";
 
-import { getRevisionBytes, type RevisionBytes, type StorageResult } from "../storage/s3.ts";
-import type { Storage } from "../storage/client.ts";
+import type { StorageResult } from "../storage/driver.ts";
+import type { ArtifactStore, RevisionBytes } from "../../domain/storage/artifact-store.ts";
 import { artifactRevisions } from "./db/artifact-schema.ts";
 import type { Database } from "./db/client.ts";
 
 export type RevisionBytesQuery = { storageKey: string; maxBytes?: number };
 export type RevisionBytesReader = (query: RevisionBytesQuery) => Promise<StorageResult<RevisionBytes>>;
 
-export function revisionBytesOf(database: Database, storage: Storage): RevisionBytesReader {
+export function revisionBytesOf(database: Database, artifactStore: ArtifactStore): RevisionBytesReader {
   const db = database.db;
   return async (query) => {
     const sha256 = (
@@ -19,6 +19,6 @@ export function revisionBytesOf(database: Database, storage: Storage): RevisionB
         .limit(1)
     )[0]?.sha256;
     if (!sha256) return { ok: false, kind: "not_found", reason: "revision_not_stored" };
-    return getRevisionBytes({ storage, storageKey: query.storageKey, sha256, maxBytes: query.maxBytes });
+    return artifactStore.getRevision(query.storageKey, sha256, query.maxBytes);
   };
 }

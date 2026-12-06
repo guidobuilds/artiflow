@@ -18,9 +18,9 @@ import { readPrincipal } from "../../http/principal.ts";
 import { isUuid } from "../../http/index.ts";
 import { sceneUseCaseOf } from "../../adapters/postgres/scene-use-case.ts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
-import type { Storage } from "../../adapters/storage/client.ts";
+import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
 
-type Options = { database: Database; storage: Storage };
+type Options = { database: Database; store: ArtifactStore };
 
 const failureStatus: Record<string, 400 | 404 | 409 | 413 | 500> = {
   not_found: 404,
@@ -52,8 +52,8 @@ const nodeIdsOf = (value: string | undefined): string[] | undefined => {
   return ids.length === 0 ? undefined : ids;
 };
 
-export function createSceneV1App({ database, storage }: Options): Hono {
-  const useCase = sceneUseCaseOf(database, storage);
+export function createSceneV1App({ database, store }: Options): Hono {
+  const useCase = sceneUseCaseOf(database, store);
   const scenePorts: SceneToolPorts = {
     selectReadRevision: (_executor, ownerId, artifactId, revisionId) =>
       useCase.selectReadRevision(ownerId, artifactId, revisionId),

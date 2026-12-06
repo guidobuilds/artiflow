@@ -3,16 +3,15 @@ import { and, eq, sql } from "drizzle-orm";
 
 import type { AppDb, Database } from "../../adapters/postgres/db/client.ts";
 
-import { getRevisionBytes } from "../../adapters/storage/s3.ts";
 import { artifacts, artifactRevisions, MAX_ARTIFACT_BYTES } from "../../adapters/postgres/db/artifact-schema.ts";
 import { readableArtifactPredicate } from "../../adapters/postgres/artifact-access.ts";
 import { isUuid } from "../../http/index.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { v1ArtifactBytesResponseSchema, type V1ArtifactBytesResponse } from "@artiflow/contracts/artifacts";
 import { wireNameFor } from "@artiflow/domain/kinds";
-import type { Storage } from "../../adapters/storage/client.ts";
+import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
 
-type Options = { database: Database; storage: Storage };
+type Options = { database: Database; store: ArtifactStore };
 
 async function readableRevision(
   db: AppDb,
@@ -42,7 +41,7 @@ async function readableRevision(
   )[0];
 }
 
-export function createArtifactBytesV1App({ database, storage }: Options): Hono {
+export function createArtifactBytesV1App({ database, store }: Options): Hono {
   const db = database.db;
   const app = new Hono();
 
@@ -65,12 +64,7 @@ export function createArtifactBytesV1App({ database, storage }: Options): Hono {
       row.storageKey === null
     )
       return c.json({ error: "not_found" }, 404);
-    const read = await getRevisionBytes({
-      storage,
-      storageKey: row.storageKey,
-      sha256: row.sha256,
-      maxBytes: MAX_ARTIFACT_BYTES,
-    });
+    const read = await store.getRevision(row.storageKey, row.sha256, MAX_ARTIFACT_BYTES);
     if (!read.ok) return c.json({ error: "artifact_unavailable", reason: read.kind }, 500);
     const value = v1ArtifactBytesResponseSchema.parse({
       artifactId: row.id,

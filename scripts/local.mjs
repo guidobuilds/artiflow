@@ -11,6 +11,15 @@ const EXAMPLE_FILE = path.join(ROOT, ".env.example");
 const AUTH_KEY = "ARTIFLOW_AUTH_SECRET";
 const ENCRYPTION_KEY = "ARTIFLOW_SECRET_ENCRYPTION_KEY";
 const MIN_SECRET_LENGTH = 32;
+const DRIVER_KEY = "ARTIFLOW_STORAGE_DRIVER";
+const LOCAL_ROOT_KEY = "ARTIFLOW_STORAGE_LOCAL_ROOT";
+const LOCAL_ROOT_PATH = path.join(WORKSPACE, ".runtime", "storage");
+const S3_REQUIRED_KEYS = [
+  "ARTIFLOW_S3_ENDPOINT",
+  "ARTIFLOW_S3_BUCKET",
+  "ARTIFLOW_S3_ACCESS_KEY_ID",
+  "ARTIFLOW_S3_SECRET_ACCESS_KEY",
+];
 
 function log(message) {
   console.log(`[local] ${message}`);
@@ -43,6 +52,67 @@ function parseEnvFile(text) {
     env[key] = value;
   }
   return env;
+}
+
+function readValue(env, key) {
+  const value = (env[key] ?? "").trim();
+  return value ? value : null;
+}
+
+function storageDriver(env) {
+  const explicit = readValue(env, DRIVER_KEY);
+  if (explicit === "s3" || explicit === "local") return explicit;
+  if (S3_REQUIRED_KEYS.every((key) => readValue(env, key) !== null)) return "s3";
+  if (readValue(env, LOCAL_ROOT_KEY) !== null) return "local";
+  return "s3";
+}
+
+function setEnvValue(text, key, value) {
+  const lines = text.split(/\r?\n/);
+  const index = lines.findIndex((line) => line.trimStart().startsWith(`${key}=`));
+  if (index === -1) {
+    const separator = text.length === 0 || text.endsWith("\n") ? "" : "\n";
+    return `${text}${separator}${key}=${value}\n`;
+  }
+  lines[index] = `${key}=${value}`;
+  return lines.join("\n");
+}
+
+function setupArgs(argv) {
+  let driver = null;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--storage" || arg.startsWith("--storage=")) {
+      const value = arg === "--storage" ? argv[index + 1] : arg.slice("--storage=".length);
+      if (value !== "local" && value !== "s3") {
+        fail(`--storage takes local or s3 (got ${value === undefined ? "nothing" : value})`);
+      }
+      driver = value;
+      if (arg === "--storage") index += 1;
+      continue;
+    }
+    fail(`unknown argument ${arg}; usage: node scripts/local.mjs <setup|check> [--storage local|s3]`);
+  }
+  return driver;
+}
+
+function applyStorageSelection(text, driver) {
+  if (driver === "s3") return { text: setEnvValue(text, DRIVER_KEY, "s3"), root: null };
+  fs.mkdirSync(LOCAL_ROOT_PATH, { recursive: true, mode: 0o700 });
+  return {
+    text: setEnvValue(setEnvValue(text, DRIVER_KEY, "local"), LOCAL_ROOT_KEY, LOCAL_ROOT_PATH),
+    root: LOCAL_ROOT_PATH,
+  };
+}
+
+function reportSelection(selection) {
+  if (selection.root === null) {
+    log(`${DRIVER_KEY}=s3 written to .env.local; fill the ARTIFLOW_S3_* values for your bucket.`);
+  } else {
+    log(`${DRIVER_KEY}=local written to .env.local with ${LOCAL_ROOT_KEY}=${selection.root}.`);
+  }
+  log("Edit DATABASE_URL to point at your PostgreSQL server.");
+  log("Next: bun run check:local");
 }
 
 function assertOwnedEnvFile() {
@@ -96,8 +166,9 @@ function ensureEncryptionKey(text) {
   return { text: `${text}${separator}${ENCRYPTION_KEY}=${key}\n`, generated: true };
 }
 
-function setup() {
+function setup(argv) {
   assertWorkspace();
+  const requested = setupArgs(argv);
 
   if (fs.existsSync(ENV_FILE)) {
     assertOwnedEnvFile();
@@ -105,15 +176,15 @@ function setup() {
     const current = fs.readFileSync(ENV_FILE, "utf8");
     const sealed = ensureSecret(current);
     const { text, generated } = ensureEncryptionKey(sealed.text);
-    if (text !== current) {
-      fs.writeFileSync(ENV_FILE, text, { encoding: "utf8", mode: 0o600 });
+    const selected = applyStorageSelection(text, requested ?? storageDriver(parseEnvFile(text)));
+    if (selected.text !== current) {
+      fs.writeFileSync(ENV_FILE, selected.text, { encoding: "utf8", mode: 0o600 });
       fs.chmodSync(ENV_FILE, 0o600);
     }
     log(".env.local exists; preserved (mode 0600).");
     if (sealed.generated) log(`${AUTH_KEY} added to .env.local; value not printed.`);
     if (generated) log(`${ENCRYPTION_KEY} added to .env.local; value not printed.`);
-    log("Edit DATABASE_URL and ARTIFLOW_S3_* to point at your external services.");
-    log("Next: bun run check:local");
+    reportSelection(selected);
     return;
   }
 
@@ -122,25 +193,30 @@ function setup() {
   }
   const sealed = ensureSecret(fs.readFileSync(EXAMPLE_FILE, "utf8"));
   const { text } = ensureEncryptionKey(sealed.text);
-  fs.writeFileSync(ENV_FILE, text, { encoding: "utf8", mode: 0o600 });
+  const selected = applyStorageSelection(text, requested ?? "local");
+  fs.writeFileSync(ENV_FILE, selected.text, { encoding: "utf8", mode: 0o600 });
   fs.chmodSync(ENV_FILE, 0o600);
   log("wrote .env.local from .env.example (mode 0600); values not printed.");
-  log("Edit DATABASE_URL and ARTIFLOW_S3_* to point at your external services.");
-  log("Next: bun run check:local");
+  reportSelection(selected);
 }
 
-function looksLikePlaceholder(env) {
+function placeholderGroups(env) {
+  const groups = [];
   const database = env.DATABASE_URL ?? "";
-  const endpoint = env.ARTIFLOW_S3_ENDPOINT ?? "";
-  const accessKey = env.ARTIFLOW_S3_ACCESS_KEY_ID ?? "";
-  const bucket = env.ARTIFLOW_S3_BUCKET ?? "";
-  return (
-    database.includes("USER:PASSWORD@HOST") ||
-    database.includes("/DBNAME") ||
-    /S3_ENDPOINT|ACCOUNT_ID|example\.com/.test(endpoint) ||
-    /REPLACE_WITH|YOUR_|your-/.test(accessKey) ||
-    /REPLACE_WITH|YOUR_|your-/.test(bucket)
-  );
+  if (database.includes("USER:PASSWORD@HOST") || database.includes("/DBNAME")) groups.push("DATABASE_URL");
+  if (storageDriver(env) === "s3") {
+    const endpoint = env.ARTIFLOW_S3_ENDPOINT ?? "";
+    const accessKey = env.ARTIFLOW_S3_ACCESS_KEY_ID ?? "";
+    const bucket = env.ARTIFLOW_S3_BUCKET ?? "";
+    if (
+      /S3_ENDPOINT|ACCOUNT_ID|example\.com/.test(endpoint) ||
+      /REPLACE_WITH|YOUR_|your-/.test(accessKey) ||
+      /REPLACE_WITH|YOUR_|your-/.test(bucket)
+    ) {
+      groups.push("ARTIFLOW_S3_*");
+    }
+  }
+  return groups;
 }
 
 async function check() {
@@ -151,16 +227,17 @@ async function check() {
   assertOwnedEnvFile();
   const env = parseEnvFile(fs.readFileSync(ENV_FILE, "utf8"));
 
-  if (looksLikePlaceholder(env)) {
+  const placeholders = placeholderGroups(env);
+  if (placeholders.length > 0) {
     fail(
-      "DATABASE_URL / ARTIFLOW_S3_* still contain template placeholders. " +
+      `${placeholders.join(" and ")} still contain template placeholders. ` +
         "Edit .env.local with the connection details of your external services.",
     );
   }
 
   const { loadConfig, ConfigError } = await import("../apps/api/src/config.ts");
   const { createDatabase } = await import("../apps/api/src/adapters/postgres/db/client.ts");
-  const { createStorage } = await import("../apps/api/src/adapters/storage/client.ts");
+  const { createStorageBackend } = await import("../apps/api/src/adapters/storage/select.ts");
 
   let config;
   try {
@@ -171,7 +248,7 @@ async function check() {
   }
 
   const database = createDatabase(config.databaseUrl);
-  const storage = createStorage(config.storage);
+  const backend = createStorageBackend(config.storage);
   let failed = false;
 
   try {
@@ -183,13 +260,17 @@ async function check() {
   }
 
   try {
-    await storage.checkBucket();
-    log("storage: ok");
+    await backend.store.health();
+    log(`storage: ok (${config.storage.driver} driver)`);
   } catch {
     failed = true;
-    log("storage: error (check ARTIFLOW_S3_ENDPOINT, bucket, region, credentials and forcePathStyle)");
+    log(
+      config.storage.driver === "local"
+        ? `storage: error (check that ${config.storage.root} is writable by this user)`
+        : "storage: error (check ARTIFLOW_S3_ENDPOINT, bucket, region, credentials and forcePathStyle)",
+    );
   } finally {
-    storage.destroy();
+    backend.close();
     await database.close();
   }
 
@@ -199,11 +280,12 @@ async function check() {
   log("external services are reachable.");
 }
 
-const command = process.argv[2];
+const [command, ...rest] = process.argv.slice(2);
 if (command === "setup") {
-  setup();
+  setup(rest);
 } else if (command === "check") {
+  if (rest.length > 0) fail(`check takes no arguments (got ${rest.join(" ")})`);
   await check();
 } else {
-  fail("usage: node scripts/local.mjs <setup|check>");
+  fail("usage: node scripts/local.mjs <setup|check> [--storage local|s3]");
 }

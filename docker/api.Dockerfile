@@ -42,6 +42,9 @@ COPY apps/api ./apps/api
 COPY brand ./brand
 COPY drizzle ./drizzle
 COPY --from=dashboard /app/apps/dashboard/dist/.vite/manifest.json ./apps/dashboard/dist/.vite/manifest.json
+# The local storage driver writes here; the prod compose file mounts a named
+# volume on this path, and Docker seeds a fresh volume with this owner.
+RUN mkdir -p /var/lib/artiflow/storage && chown -R bun:bun /var/lib/artiflow
 USER bun
 EXPOSE 8787
 CMD ["bun", "apps/api/src/server.ts"]

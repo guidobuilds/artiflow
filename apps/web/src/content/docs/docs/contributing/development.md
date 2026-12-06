@@ -11,13 +11,13 @@ and pull-request conventions.
 
 ## Requirements
 
-| Tool                  | Version                           | Used for                                                 |
-| --------------------- | --------------------------------- | -------------------------------------------------------- |
-| Bun                   | `>=1.2` (verified on 1.3.10)      | Package manager, repository scripts, the API runtime     |
-| Node.js               | `>=24.0.0` (verified on v24.17.0) | Vite dev server, check scripts, the `node --test` runner |
-| PostgreSQL 16         | External                          | Metadata and tests that need a database                  |
-| S3-compatible storage | External, private bucket          | Artifact bytes                                           |
-| Docker                | Optional                          | Disposable integration stack and production images       |
+| Tool          | Version                                         | Used for                                                 |
+| ------------- | ----------------------------------------------- | -------------------------------------------------------- |
+| Bun           | `>=1.2` (verified on 1.3.10)                    | Package manager, repository scripts, the API runtime     |
+| Node.js       | `>=24.0.0` (verified on v24.17.0)               | Vite dev server, check scripts, the `node --test` runner |
+| PostgreSQL 16 | External                                        | Metadata and tests that need a database                  |
+| Storage       | A local directory by default, a bucket for `s3` | Artifact bytes                                           |
+| Docker        | Optional                                        | Disposable integration stack and production images       |
 
 `bun.lock` is the single lockfile; do not add a second package manager's lock file. The workspace
 covers `apps/*`, `packages/*` and `plugins/opencode`, and one root install feeds all of them.
@@ -26,12 +26,18 @@ covers `apps/*`, `packages/*` and `plugins/opencode`, and one root install feeds
 
 ```sh
 bun install           # whole workspace, plugin included
-bun run setup:local   # .env.local from .env.example (mode 0600) plus the auth secret
-# edit .env.local: DATABASE_URL and ARTIFLOW_S3_*
-bun run check:local   # SELECT 1 and HeadBucket; creates nothing
+bun run setup:local   # .env.local from .env.example (mode 0600), secrets, local storage root
+# edit .env.local: DATABASE_URL
+bun run check:local   # SELECT 1 and the storage readiness probe; creates only the local root
 bun run db:migrate    # additive and idempotent
 bun run dev           # API on 8787, dashboard on 5173
 ```
+
+`setup:local` selects the `local` storage driver, writes `ARTIFLOW_STORAGE_LOCAL_ROOT` as an absolute
+path under the git-ignored `.runtime/storage` directory and creates it, so a first run needs no bucket.
+`node scripts/local.mjs setup --storage s3` switches an existing `.env.local` to the `s3` driver, which
+reads the four `ARTIFLOW_S3_*` values instead; `docker-compose.yml` runs Garage for the integration
+suites, which stay on the `s3` driver.
 
 Open <http://127.0.0.1:5173/>. `bun run dev` owns only its child processes and refuses to start when
 either port is taken; `ARTIFLOW_DEV_RUNTIME=bun|node` picks the API runtime (default `bun`).

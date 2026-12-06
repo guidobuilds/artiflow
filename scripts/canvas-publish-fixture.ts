@@ -11,6 +11,8 @@ import {
   documentOperations,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createStorage } from "../apps/api/src/adapters/storage/client.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
 import { publish } from "../apps/api/src/domain/documents/service.ts";
@@ -53,6 +55,8 @@ const storage = () =>
     forcePathStyle: true,
   });
 
+const artifactStore = (): ArtifactStore => new ArtifactStore(new S3Driver(storage()));
+
 const scene = (): Scene =>
   ({
     formatVersion: SCENE_FORMAT_VERSION,
@@ -86,11 +90,18 @@ const seed = async (): Promise<void> => {
   const title = flag("title") ?? "Publish fixture";
   const db = database();
   const bytes = sceneBytes(scene());
-  const bucket = storage();
-  const written = await writeArtifact({ database: db, storage: bucket, ownerId, bytes, kind: "canvas", title });
+  const artifacts = artifactStore();
+  const written = await writeArtifact({
+    database: db,
+    artifactStore: artifacts,
+    ownerId,
+    bytes,
+    kind: "canvas",
+    title,
+  });
   if (!written.ok) throw new Error(`the fixture could not be written: ${written.kind} ${written.reason}`);
   const artifactId = written.value.artifactId;
-  const frozen = await publish({ store: drizzleDocumentStore(db), storage: bucket, artifactId });
+  const frozen = await publish({ store: drizzleDocumentStore(db), artifactStore: artifacts, artifactId });
   const alreadyPublished = !frozen.ok && frozen.reason === "no_pending_operations";
   if (!frozen.ok && !alreadyPublished)
     throw new Error(`the fixture baseline could not be published: ${frozen.kind} ${frozen.reason}`);

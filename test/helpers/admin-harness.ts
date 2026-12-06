@@ -11,10 +11,11 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool, type PoolClient } from "pg";
 
-import { createApiApp, type ApiAppDeps } from "../../apps/api/src/app.ts";
+import { createApiApp } from "../../apps/api/src/app.ts";
 import { createAuthHolder, type AuthHolder } from "../../apps/api/src/auth-holder.ts";
 import { createDatabase, type Database } from "../../apps/api/src/adapters/postgres/db/client.ts";
 import type { AppConfig } from "../../apps/api/src/config.ts";
+import { memoryStore } from "./storage-fakes.ts";
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const MIGRATIONS_FOLDER = join(PROJECT_ROOT, "drizzle");
@@ -38,15 +39,6 @@ function bunBinary(): string {
     (candidate): candidate is string => candidate !== undefined && candidate !== "" && existsSync(candidate),
   );
   return found ?? "bun";
-}
-
-function unusedStorage(): ApiAppDeps["storage"] {
-  return {
-    client: {} as ApiAppDeps["storage"]["client"],
-    bucket: "unused-by-administration-routes",
-    checkBucket: async () => undefined,
-    destroy: () => undefined,
-  };
 }
 
 async function freePort(): Promise<number> {
@@ -82,10 +74,11 @@ export async function startAdminHarness(config: AppConfig): Promise<AdminHarness
   const port = await freePort();
   const internalOrigin = `http://127.0.0.1:${port}`;
   const auth = createAuthHolder({ config, database });
+  const store = memoryStore().store;
   const app = createApiApp({
     config: { ...config, internalOrigin, apiPort: port },
     database,
-    storage: unusedStorage(),
+    store,
     auth,
   });
 

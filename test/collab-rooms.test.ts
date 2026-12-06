@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import {
   applyOperations,
   openDraft,
@@ -22,6 +21,7 @@ import {
   type Room,
   type RoomConnection,
 } from "../apps/api/src/collab/rooms.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const NOW = new Date("2026-11-22T09:00:00.000Z");
 const START = "# Start\n\nopening";
@@ -35,43 +35,6 @@ type FakeRevision = SnapshotRecord & { id: string; revision: number };
 type FakeOperation = OperationRecord & { id: string };
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");
-
-function fakeStorage(): Storage & { objects: Map<string, Uint8Array> } {
-  const objects = new Map<string, Uint8Array>();
-  const providerError = (status: number): Error =>
-    Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const key = String(command.input.Key ?? "");
-      const stored = objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "PutObjectCommand") {
-        objects.set(key, Uint8Array.from(command.input.Body as Uint8Array));
-        return {};
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-    objects,
-  };
-}
 
 function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artifactId: "a1" }) {
   const artifacts = new Map<string, { publishedSeq: number; currentRevisionId: string | null; kind: string }>();
@@ -222,11 +185,11 @@ function fakeStore(seed: { artifactId: string; publishedSeq?: number } = { artif
         release();
       };
     },
-    seedSnapshot: (storage: Storage & { objects: Map<string, Uint8Array> }, text: string): void => {
+    seedSnapshot: (driver: MemoryDriver, text: string): void => {
       const artifactId = seed.artifactId;
       const bytes = new TextEncoder().encode(text);
       const storageKey = `artifacts/revision-${revisions.length + 1}`;
-      storage.objects.set(storageKey, bytes);
+      driver.seed(storageKey, bytes);
       const artifact = artifacts.get(artifactId) as {
         publishedSeq: number;
         currentRevisionId: string | null;
@@ -305,9 +268,9 @@ async function joined(
 
 test("the first join loads the current draft and a second join shares the same room", async () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 2 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, START);
-  const rooms = createRooms({ store: seeded.store, storage, debounceMs: 20, log: (): void => undefined });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const rooms = createRooms({ store: seeded.store, artifactStore, debounceMs: 20, log: (): void => undefined });
   const first = await joined(seeded, rooms, "person-1");
   assert.equal(roomText(first.room), START, "the room loads the draft text into its fragment");
   const second = await joined(seeded, rooms, "person-2");
@@ -322,7 +285,7 @@ test("the first join loads the current draft and a second join shares the same r
 
 test("opening and closing a document whose stored text is not canonical appends no operation", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const { store: artifactStore } = memoryStore();
   const raw = "| A | B |\n| --- | --- |\n| 1 | 2 |\n";
   seeded.drafts.set(draftKey("a1"), {
     artifactId: "a1",
@@ -333,7 +296,7 @@ test("opening and closing a document whose stored text is not canonical appends 
     updatedByUserId: null,
     updatedAt: NOW,
   });
-  const rooms = createRooms({ store: seeded.store, storage, debounceMs: 20, log: (): void => undefined });
+  const rooms = createRooms({ store: seeded.store, artifactStore, debounceMs: 20, log: (): void => undefined });
   const { room, socket } = await joined(seeded, rooms, "person-1");
   assert.notEqual(roomText(room), raw, "the fixture is a stored text the editor serialises differently");
   await rooms.leave({ room, connection: socket });
@@ -343,9 +306,9 @@ test("opening and closing a document whose stored text is not canonical appends 
 
 test("an edit is flushed once at quiescence and appends no snapshot", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
-  await openDraft({ store: seeded.store, storage, artifactId: "a1", now: NOW });
-  const rooms = createRooms({ store: seeded.store, storage, debounceMs: 20, log: (): void => undefined });
+  const { store: artifactStore } = memoryStore();
+  await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
+  const rooms = createRooms({ store: seeded.store, artifactStore, debounceMs: 20, log: (): void => undefined });
   const { room } = await joined(seeded, rooms, "person-1");
   editRoom(room, EDITED);
   await waitFor(() => seeded.operations.length === 1, "the debounced flush");
@@ -360,9 +323,9 @@ test("an edit is flushed once at quiescence and appends no snapshot", async () =
 
 test("the last leave flushes the room, destroys it, and the store keeps the client text", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
-  await openDraft({ store: seeded.store, storage, artifactId: "a1", now: NOW });
-  const rooms = createRooms({ store: seeded.store, storage, debounceMs: 60_000, log: (): void => undefined });
+  const { store: artifactStore } = memoryStore();
+  await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
+  const rooms = createRooms({ store: seeded.store, artifactStore, debounceMs: 60_000, log: (): void => undefined });
   const { room, socket } = await joined(seeded, rooms, "person-1");
   editRoom(room, EDITED);
   await rooms.leave({ room, connection: socket });
@@ -375,9 +338,9 @@ test("the last leave flushes the room, destroys it, and the store keeps the clie
 
 test("a room whose final flush is still in flight survives a rejoin", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
-  await openDraft({ store: seeded.store, storage, artifactId: "a1", now: NOW });
-  const rooms = createRooms({ store: seeded.store, storage, debounceMs: 60_000, log: (): void => undefined });
+  const { store: artifactStore } = memoryStore();
+  await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
+  const rooms = createRooms({ store: seeded.store, artifactStore, debounceMs: 60_000, log: (): void => undefined });
   const { room, socket } = await joined(seeded, rooms, "person-1");
   editRoom(room, EDITED);
   const release = seeded.holdCommits();
@@ -397,14 +360,14 @@ test("a room whose final flush is still in flight survives a rejoin", async () =
 
 test("an agent write invalidates the room, reaches its clients and is not flushed twice", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
-  await openDraft({ store: seeded.store, storage, artifactId: "a1", now: NOW });
-  const rooms = createRooms({ store: seeded.store, storage, debounceMs: 20, log: (): void => undefined });
+  const { store: artifactStore } = memoryStore();
+  await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
+  const rooms = createRooms({ store: seeded.store, artifactStore, debounceMs: 20, log: (): void => undefined });
   const detach = attachRoomsToDocumentWrites(rooms);
   const { room, socket } = await joined(seeded, rooms, "person-1");
   const applied = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -426,8 +389,8 @@ test("an agent write invalidates the room, reaches its clients and is not flushe
 
 test("two tabs of one artifact keep independent rooms and a write invalidates only its own tab", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
-  await openDraft({ store: seeded.store, storage, artifactId: "a1", tabId: MAIN_TAB_ID, now: NOW });
+  const { store: artifactStore } = memoryStore();
+  await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", tabId: MAIN_TAB_ID, now: NOW });
   seeded.addTab("a1", "notes");
   seeded.drafts.set(draftKey("a1", "notes"), {
     artifactId: "a1",
@@ -439,7 +402,7 @@ test("two tabs of one artifact keep independent rooms and a write invalidates on
     updatedAt: NOW,
   });
   const editedNotes = `${NOTES}\n\nedited in the notes tab`;
-  const rooms = createRooms({ store: seeded.store, storage, debounceMs: 20, log: (): void => undefined });
+  const rooms = createRooms({ store: seeded.store, artifactStore, debounceMs: 20, log: (): void => undefined });
   const detach = attachRoomsToDocumentWrites(rooms);
   const main = await joined(seeded, rooms, "person-1", MAIN_TAB_ID);
   const notes = await joined(seeded, rooms, "person-1", "notes");
@@ -460,7 +423,7 @@ test("two tabs of one artifact keep independent rooms and a write invalidates on
 
     const applied = await applyOperations({
       store: seeded.store,
-      storage,
+      artifactStore,
       artifactId: "a1",
       tabId: "notes",
       authorKind: "agent",

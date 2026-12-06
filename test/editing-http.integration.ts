@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { DeleteObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { serve } from "@hono/node-server";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -11,7 +10,8 @@ import { Hono } from "hono";
 import { escapeIdentifier, Pool } from "pg";
 
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
-import { getRevisionBytes, REVISION_KEY_PREFIX } from "../apps/api/src/adapters/storage/s3.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
@@ -38,7 +38,8 @@ const MUTATION = { "content-type": "application/json", origin: publicOrigin };
 type User = { cookie: string; userId: string; email: string };
 type Doc = { id: string; revisionId: string };
 
-let admin: Pool, pool: Pool, storage: Storage, server: ReturnType<typeof serve>;
+let admin: Pool, pool: Pool, storage: Storage, driver: S3Driver, store: ArtifactStore;
+let server: ReturnType<typeof serve>;
 let database: Database;
 let baseUrl = "",
   databaseName = "";
@@ -90,7 +91,15 @@ const seed = async (user: User, text: string, title: string, kind?: "markdown"):
       .ok,
     true,
   );
-  const committed = await commitUpload({ database, storage, ownerId: user.userId, uploadId, bytes, title, kind });
+  const committed = await commitUpload({
+    database,
+    artifactStore: store,
+    ownerId: user.userId,
+    uploadId,
+    bytes,
+    title,
+    kind,
+  });
   if (!committed.ok) throw new Error(`seed refused: ${committed.reason}`);
   return { id: committed.value.artifactId, revisionId: committed.value.revisionId };
 };
@@ -147,10 +156,12 @@ before(async () => {
     secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
     forcePathStyle: true,
   });
+  driver = new S3Driver(storage);
+  store = new ArtifactStore(driver);
   const auth = createAuth(config, database);
   const app = new Hono();
   app.route("/", createAuthApp(auth, config));
-  app.route("/", createEditingApp({ database, auth, storage, publicOrigin }));
+  app.route("/", createEditingApp({ database, auth, store, publicOrigin }));
   app.route("/", createSharingApp({ database, auth, publicOrigin }));
   server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
     const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
@@ -175,12 +186,8 @@ after(async () => {
   if (!ENV_READY) return;
   const rows = await pool.query<{ storageKey: string }>(`select distinct "storageKey" from "artifactRevisions"`);
   for (const { storageKey } of rows.rows) {
-    await storage.client.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: storageKey }));
-    const left = await storage.client.send(new HeadObjectCommand({ Bucket: storage.bucket, Key: storageKey })).then(
-      () => true,
-      () => false,
-    );
-    assert.equal(left, false, "every own S3 key was deleted");
+    assert.equal((await driver.delete(storageKey)).ok, true, "the cleanup removed its own object");
+    assert.equal((await driver.head(storageKey)).ok, false, "every own S3 key was deleted");
   }
   storage.destroy();
   await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
@@ -361,10 +368,10 @@ test(
       pinnedRow.storageKey,
       "the restored revision never names the pinned revision's key",
     );
-    assert.equal(restoredRow.storageKey.startsWith(REVISION_KEY_PREFIX), true);
+    assert.equal(restoredRow.storageKey.startsWith(ARTIFACT_KEY_PREFIX), true);
     assert.equal(restoredRow.sha256, pinnedRow.sha256, "restored bytes keep the pinned row's digest");
     for (const row of [pinnedRow, restoredRow]) {
-      const got = await getRevisionBytes({ storage, storageKey: row.storageKey, sha256: row.sha256 });
+      const got = await store.getRevision(row.storageKey, row.sha256);
       assert.equal(got.ok, true, "both revisions remain readable");
       if (got.ok) assert.equal(digestOf(got.value.bytes), row.sha256, "each read verifies against its own row");
     }
@@ -509,7 +516,7 @@ test(
     const keys = new Set(rows.map((row) => row.storageKey));
     assert.equal(keys.size, 3, "no restore reused a key, so no two rows share one object");
     for (const row of rows) {
-      const got = await getRevisionBytes({ storage, storageKey: row.storageKey, sha256: row.sha256 });
+      const got = await store.getRevision(row.storageKey, row.sha256);
       assert.equal(got.ok, true, "every revision of the repeat doc is readable");
     }
   },
@@ -524,7 +531,7 @@ test(
     assert.equal(rows.length, 1, "a freshly seeded document has exactly one revision");
     const onlyRow = rows[0];
     if (!onlyRow) return;
-    await storage.client.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: onlyRow.storageKey }));
+    assert.equal((await driver.delete(onlyRow.storageKey)).ok, true, "the pinned body is gone");
     const reply = await read(
       `/api/artifacts/${victim.id}/revisions/${victim.revisionId}/restore`,
       { method: "POST", headers: MUTATION, body: JSON.stringify({ expectedRevisionId: victim.revisionId }) },

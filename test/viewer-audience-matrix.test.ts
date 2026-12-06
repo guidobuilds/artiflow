@@ -24,8 +24,8 @@ import {
   artifactShares,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { AppDb, Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { seededStore } from "./helpers/storage-fakes.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 import { sceneCsp, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
@@ -255,25 +255,6 @@ const fakeDb = (row: Row, access: string | null, comments: readonly unknown[], o
   return { select } as unknown as AppDb;
 };
 
-const storageWith = (bytes: Uint8Array): Storage =>
-  ({
-    client: {
-      send: async (command: { constructor: { name: string } }): Promise<unknown> => {
-        if (command.constructor.name === "HeadObjectCommand") return { ContentLength: bytes.length };
-        if (command.constructor.name === "GetObjectCommand")
-          return {
-            Body: (async function* (): AsyncIterable<Uint8Array> {
-              yield bytes;
-            })(),
-          };
-        throw new Error(`unexpected command ${command.constructor.name}`);
-      },
-    },
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  }) as unknown as Storage;
-
 const SESSION_AUTH = {
   api: { getSession: async () => ({ user: { id: VIEWER_ID } }) },
 } as unknown as LibraryOptions["auth"];
@@ -297,13 +278,13 @@ const cellOf = async (seat: Seat, kind: ArtifactKind, grant: string | null = acc
   let queries = 0;
   const database = { db: fakeDb(row, grant, comments, () => (queries += 1)) } as unknown as Database;
   const app = new Hono();
-  if (isPublic(seat)) app.route("/", createShareViewerApp({ database, storage: storageWith(bytes) }));
+  if (isPublic(seat)) app.route("/", createShareViewerApp({ database, store: seededStore(row.storageKey, bytes) }));
   else
     app.route(
       "/",
       createLibraryApp({
         database,
-        storage: storageWith(bytes),
+        store: seededStore(row.storageKey, bytes),
         auth: SESSION_AUTH,
         ...(seat === "bearer" ? { bearerVerifier: BEARER } : {}),
       }),

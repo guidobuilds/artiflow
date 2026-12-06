@@ -6,7 +6,6 @@ import { DOCUMENT_FORMAT_VERSION } from "@artiflow/domain/document-operations";
 import { SCENE_FORMAT_VERSION, canonicalScene, sceneBlockIndex, sceneBytes, type Scene } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import {
   FREEZE_INTERVAL_MS,
   FREEZE_OPERATION_THRESHOLD,
@@ -40,6 +39,11 @@ import {
   type SuggestionStatus,
   type TabRecord,
 } from "../apps/api/src/domain/documents/service.ts";
+import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { fail } from "../apps/api/src/adapters/storage/driver.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
+
+type Storage = { store: ArtifactStore; driver: MemoryDriver };
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");
 const PUBLISHED = "# Published\n\nbody";
@@ -62,47 +66,6 @@ const digitOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes
 
 type FakeRevision = SnapshotRecord & { id: string; revision: number };
 type FakeOperation = OperationRecord & { id: string };
-
-function fakeStorage(): Storage & { objects: Map<string, Uint8Array> } {
-  const objects = new Map<string, Uint8Array>();
-  const providerError = (status: number): Error =>
-    Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const key = String(command.input.Key ?? "");
-      const stored = objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "PutObjectCommand") {
-        objects.set(key, Uint8Array.from(command.input.Body as Uint8Array));
-        return {};
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      if (name === "DeleteObjectCommand") {
-        objects.delete(key);
-        return {};
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-    objects,
-  };
-}
 
 const MAIN = "main";
 const keyOf = (artifactId: string, tabId: string): string => `${artifactId}\u0000${tabId}`;
@@ -375,7 +338,7 @@ function fakeStore(
     suggestions,
     seedTab,
     seedSnapshot: (
-      storage: Storage & { objects: Map<string, Uint8Array> },
+      driver: MemoryDriver,
       text: string,
       createdAt = NOW,
       tabId = MAIN,
@@ -384,7 +347,7 @@ function fakeStore(
       const artifactId = seed.artifactId;
       const bytes = new TextEncoder().encode(text);
       const storageKey = `artifacts/revision-${revisions.length + 1}`;
-      storage.objects.set(storageKey, bytes);
+      driver.seed(storageKey, bytes);
       const artifact = artifacts.get(artifactId) as {
         publishedSeq: number;
         currentRevisionId: string | null;
@@ -425,9 +388,9 @@ const textOf = (store: ReturnType<typeof fakeStore>, artifactId = "a1", tabId = 
 
 test("openDraft materialises a draft from the current snapshot at the published sequence", async () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 3 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED);
-  const opened = await openDraft({ store: seeded.store, storage, artifactId: "a1" });
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED);
+  const opened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1" });
   assert.equal(opened.ok, true);
   if (!opened.ok) return;
   assert.deepEqual(opened.value, {
@@ -440,20 +403,20 @@ test("openDraft materialises a draft from the current snapshot at the published 
     scene: null,
   });
   assert.equal(draftOf(seeded).seq, 3, "the draft starts at the published sequence");
-  const reopened = await openDraft({ store: seeded.store, storage, artifactId: "a1" });
+  const reopened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1" });
   assert.equal(reopened.ok && reopened.value.text, PUBLISHED);
   assert.equal(seeded.drafts.size, 1, "the draft is materialised once");
 });
 
 test("openDraft on a document with no snapshot starts empty at sequence zero and refuses an unknown artifact", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
-  const opened = await openDraft({ store: seeded.store, storage, artifactId: "a1" });
+  const storage = memoryStore();
+  const opened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1" });
   assert.deepEqual(opened, {
     ok: true,
     value: { artifactId: "a1", seq: 0, publishedSeq: 0, formatVersion: 1, kind: "markdown", text: "", scene: null },
   });
-  const missing = await openDraft({ store: seeded.store, storage, artifactId: "nope" });
+  const missing = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "nope" });
   assert.equal(missing.ok, false);
   if (missing.ok) return;
   assert.equal(missing.kind, "not_found");
@@ -461,10 +424,10 @@ test("openDraft on a document with no snapshot starts empty at sequence zero and
 
 test("applyOperations appends exactly one operation row and advances the draft with the applied count", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   const applied = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -505,10 +468,10 @@ test("applyOperations appends exactly one operation row and advances the draft w
 
 test("applyOperations with a stale baseSeq refuses and reports the current sequence", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   const base = {
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person" as const,
     authorId: "u1",
@@ -531,16 +494,16 @@ test("applyOperations with a stale baseSeq refuses and reports the current seque
 
 test("the block index persists across applies, survives a reopen and soft-deletes what it loses", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   const base = {
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent" as const,
     authorId: "agent-1",
     now: NOW,
   };
-  const opened = await openDraft({ store: seeded.store, storage, artifactId: "a1" });
+  const opened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1" });
   assert.equal(opened.ok && opened.value.publishedSeq, 0, "no revision exists yet");
   const first = await applyOperations({
     ...base,
@@ -590,7 +553,7 @@ test("the block index persists across applies, survives a reopen and soft-delete
   );
   assert.notEqual(across[1]?.hash, edited.hash, "the edited block carries the new hash");
 
-  const reopened = await openDraft({ store: seeded.store, storage, artifactId: "a1" });
+  const reopened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1" });
   assert.equal(reopened.ok && reopened.value.seq, 2, "the draft reopens where the applies left it");
   const third = await applyOperations({
     ...base,
@@ -633,7 +596,7 @@ test("the block index persists across applies, survives a reopen and soft-delete
 
 test("an artifact whose draft predates the index is backfilled on its next apply", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await seeded.store.insertDraftIfAbsent({
     artifactId: "a1",
     seq: 0,
@@ -644,7 +607,7 @@ test("an artifact whose draft predates the index is backfilled on its next apply
   });
   const applied = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -673,11 +636,11 @@ test("an artifact whose draft predates the index is backfilled on its next apply
 
 test("a block written after a publish records the revision it changed under", async () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 3 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED);
   const applied = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -702,10 +665,10 @@ test("a block written after a publish records the revision it changed under", as
 
 test("replaying the same idempotencyKey applies once and appends one row", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   const input = {
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent" as const,
     authorId: "agent-1",
@@ -737,10 +700,10 @@ test("replaying the same idempotencyKey applies once and appends one row", async
 
 test("a rejected batch appends a rejected row and changes nothing else", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   const before = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -752,7 +715,7 @@ test("a rejected batch appends a rejected row and changes nothing else", async (
   assert.equal(before.ok, true);
   const rejected = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -775,7 +738,7 @@ test("a rejected batch appends a rejected row and changes nothing else", async (
   assert.equal(textOf(seeded), "kept", "the rejected batch does not change the text");
   const emptied = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -792,13 +755,19 @@ test("a rejected batch appends a rejected row and changes nothing else", async (
   assert.equal(seeded.operations[2]?.result, "rejected");
   assert.equal(draftOf(seeded).seq, 1, "the emptied batch does not advance the sequence");
   assert.equal(textOf(seeded), "kept", "the emptied batch does not change the text");
-  assert.equal(storage.objects.size, 0, "an empty document never reaches storage");
+  assert.equal(storage.driver.objects.size, 0, "an empty document never reaches storage");
 });
 
 test("a lost commit race refuses with the current sequence and leaves the winner's draft alone", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
-  const base = { storage, artifactId: "a1", authorKind: "person" as const, authorId: "u1", now: NOW };
+  const storage = memoryStore();
+  const base = {
+    artifactStore: storage.store,
+    artifactId: "a1",
+    authorKind: "person" as const,
+    authorId: "u1",
+    now: NOW,
+  };
   const winner = await applyOperations({
     ...base,
     store: seeded.store,
@@ -834,12 +803,12 @@ test("a lost commit race refuses with the current sequence and leaves the winner
 
 test("restoreDocument records the pinned text as one operation and one snapshot", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   const pinned = "# Restored\n\noriginal bytes";
-  seeded.seedSnapshot(storage, pinned);
+  seeded.seedSnapshot(storage.driver, pinned);
   const restored = await restoreDocument({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -864,7 +833,7 @@ test("restoreDocument records the pinned text as one operation and one snapshot"
   assert.equal(revision.sha256, digitOf(new TextEncoder().encode(pinned)));
   assert.equal(revision.sha256, (seeded.revisions[0] as FakeRevision).sha256, "the pinned digest is preserved");
   assert.equal(
-    new TextDecoder().decode(storage.objects.get(revision.storageKey) as Uint8Array),
+    new TextDecoder().decode(storage.driver.objects.get(revision.storageKey)?.bytes),
     pinned,
     "the published object is the restored markdown",
   );
@@ -878,11 +847,11 @@ test("restoreDocument records the pinned text as one operation and one snapshot"
 
 test("restoreDocument refuses an unpublished draft and names the sequence it would have destroyed", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED);
   const pending = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "someone-else",
@@ -895,7 +864,7 @@ test("restoreDocument refuses an unpublished draft and names the sequence it wou
   const text = textOf(seeded);
   const refused = await restoreDocument({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -910,14 +879,14 @@ test("restoreDocument refuses an unpublished draft and names the sequence it wou
   assert.equal(refused.currentSeq, 1);
   assert.equal(seeded.operations.length, 1, "the refusal appends no operation row");
   assert.equal(seeded.revisions.length, 1, "the refusal writes no snapshot");
-  assert.equal(storage.objects.size, 1, "the refusal stores no object");
+  assert.equal(storage.driver.objects.size, 1, "the refusal stores no object");
   assert.equal(textOf(seeded), text, "the unpublished edit survives");
 });
 
 test("a restore that loses the snapshot race moves no row, pointer or draft", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED);
   const pinned = seeded.revisions[0] as FakeRevision;
   const refusing: DocumentStore = {
     ...seeded.store,
@@ -925,7 +894,7 @@ test("a restore that loses the snapshot race moves no row, pointer or draft", as
   };
   const lost = await restoreDocument({
     store: refusing,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -946,15 +915,15 @@ test("a restore that loses the snapshot race moves no row, pointer or draft", as
     [0, pinned.id],
     "both pointers stayed on the pinned revision",
   );
-  assert.equal(storage.objects.size, 2, "only the object bytes are orphaned for the sweep to collect");
+  assert.equal(storage.driver.objects.size, 2, "only the object bytes are orphaned for the sweep to collect");
 });
 
 test("freezeIfDue waits below both thresholds", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -963,23 +932,23 @@ test("freezeIfDue waits below both thresholds", async () => {
     ops: [{ op: "append_blocks", text: "# One" }],
     now: NOW,
   });
-  const early = await freezeIfDue({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const early = await freezeIfDue({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(early.ok, true, early.ok ? "" : early.reason);
   if (!early.ok) return;
   assert.equal(early.value.frozen, false);
   assert.equal(seeded.revisions.length, 0);
-  assert.equal(storage.objects.size, 0, "nothing is written before a snapshot is due");
+  assert.equal(storage.driver.objects.size, 0, "nothing is written before a snapshot is due");
 });
 
 test("freezeIfDue snapshots at the operation threshold and moves both pointers in one step", async () => {
   assert.equal(FREEZE_OPERATION_THRESHOLD, 100);
   assert.equal(FREEZE_INTERVAL_MS, 600_000);
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   for (let index = 1; index <= 99; index += 1) {
     const applied = await applyOperations({
       store: seeded.store,
-      storage,
+      artifactStore: storage.store,
       artifactId: "a1",
       authorKind: "agent",
       authorId: "agent-1",
@@ -990,11 +959,11 @@ test("freezeIfDue snapshots at the operation threshold and moves both pointers i
     });
     assert.equal(applied.ok, true);
   }
-  const below = await freezeIfDue({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const below = await freezeIfDue({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(below.ok && below.value.frozen, false, "99 operations are below the threshold");
   const applied = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -1004,7 +973,7 @@ test("freezeIfDue snapshots at the operation threshold and moves both pointers i
     now: NOW,
   });
   assert.equal(applied.ok, true);
-  const frozen = await freezeIfDue({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const frozen = await freezeIfDue({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(frozen.ok, true, frozen.ok ? "" : frozen.reason);
   if (!frozen.ok) return;
   assert.equal(frozen.value.frozen, true);
@@ -1015,7 +984,7 @@ test("freezeIfDue snapshots at the operation threshold and moves both pointers i
   assert.equal(Object.keys(revision.blockIndex as Record<string, unknown>).length > 0, true, "the block index travels");
   assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 100, "publishedSeq moves with the snapshot");
   assert.equal(seeded.artifacts.get("a1")?.currentRevisionId, revision.id, "the pointer moves in the same step");
-  const stored = storage.objects.get(revision.storageKey);
+  const stored = storage.driver.objects.get(revision.storageKey)?.bytes;
   assert.ok(stored, "the canonical text reaches storage");
   assert.equal(digitOf(stored), revision.sha256);
   assert.equal(new TextDecoder().decode(stored), textOf(seeded), "the stored object is the canonical markdown");
@@ -1023,11 +992,11 @@ test("freezeIfDue snapshots at the operation threshold and moves both pointers i
 
 test("freezeIfDue is idempotent under two concurrent calls", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   for (let index = 1; index <= 100; index += 1) {
     await applyOperations({
       store: seeded.store,
-      storage,
+      artifactStore: storage.store,
       artifactId: "a1",
       authorKind: "agent",
       authorId: "agent-1",
@@ -1038,8 +1007,8 @@ test("freezeIfDue is idempotent under two concurrent calls", async () => {
     });
   }
   const [first, second] = await Promise.all([
-    freezeIfDue({ store: seeded.store, storage, artifactId: "a1", now: NOW }),
-    freezeIfDue({ store: seeded.store, storage, artifactId: "a1", now: NOW }),
+    freezeIfDue({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW }),
+    freezeIfDue({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW }),
   ]);
   assert.deepEqual([first.ok, second.ok], [true, true]);
   if (!first.ok || !second.ok) return;
@@ -1050,16 +1019,16 @@ test("freezeIfDue is idempotent under two concurrent calls", async () => {
   );
   assert.equal(seeded.revisions.length, 1, "two concurrent calls produce one snapshot");
   assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 100);
-  assert.equal(storage.objects.size, 1, "the losing snapshot leaves no unreferenced bytes");
+  assert.equal(storage.driver.objects.size, 1, "the losing snapshot leaves no unreferenced bytes");
 });
 
 test("freezeIfDue snapshots after the ten minute window since the last snapshot", async () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED, new Date(NOW.getTime() - FREEZE_INTERVAL_MS - 1));
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED, new Date(NOW.getTime() - FREEZE_INTERVAL_MS - 1));
   await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -1068,16 +1037,16 @@ test("freezeIfDue snapshots after the ten minute window since the last snapshot"
     ops: [{ op: "append_blocks", text: "# One" }],
     now: NOW,
   });
-  const frozen = await freezeIfDue({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const frozen = await freezeIfDue({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(frozen.ok && frozen.value.frozen, true, "the elapsed window is enough");
 });
 
 test("publish freezes below the threshold", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -1086,21 +1055,21 @@ test("publish freezes below the threshold", async () => {
     ops: [{ op: "append_blocks", text: "# Published now" }],
     now: NOW,
   });
-  const frozen = await publish({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const frozen = await publish({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(frozen.ok, true, frozen.ok ? "" : frozen.reason);
   if (!frozen.ok) return;
   assert.equal(frozen.value.frozen, true);
   assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 1);
-  const opened = await openDraft({ store: seeded.store, storage, artifactId: "a1" });
+  const opened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1" });
   assert.equal(opened.ok && opened.value.seq, 1, "the draft sequence survives the freeze");
 });
 
 test("a duplicate idempotency key refused by the store is replayed, never applied twice", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   const input = {
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent" as const,
     authorId: "agent-1",
@@ -1118,12 +1087,12 @@ test("a duplicate idempotency key refused by the store is replayed, never applie
 
 test("textAt resolves the published sequence, an intermediate one and the live draft", async () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 3 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED);
   for (const index of [4, 5]) {
     const applied = await applyOperations({
       store: seeded.store,
-      storage,
+      artifactStore: storage.store,
       artifactId: "a1",
       authorKind: "agent",
       authorId: "agent-1",
@@ -1134,7 +1103,7 @@ test("textAt resolves the published sequence, an intermediate one and the live d
     });
     assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
   }
-  const atPublished = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 3 });
+  const atPublished = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 3 });
   assert.deepEqual(atPublished, {
     ok: true,
     value: {
@@ -1147,12 +1116,12 @@ test("textAt resolves the published sequence, an intermediate one and the live d
       scene: null,
     },
   });
-  const atFour = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 4 });
+  const atFour = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 4 });
   assert.equal(atFour.ok, true);
   if (atFour.ok) assert.equal(atFour.value.text, `${PUBLISHED}\n\nline 4`);
-  const atDraft = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 5 });
+  const atDraft = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 5 });
   assert.equal(atDraft.ok && atDraft.value.text, textOf(seeded), "the live draft is the current sequence");
-  const ahead = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 6 });
+  const ahead = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 6 });
   assert.equal(ahead.ok, false);
   if (ahead.ok) return;
   assert.equal(ahead.kind, "validation");
@@ -1162,8 +1131,14 @@ test("textAt resolves the published sequence, an intermediate one and the live d
 
 test("textAt replays from the nearest snapshot instead of rescanning the whole log", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
-  const base = { store: seeded.store, storage, artifactId: "a1", authorKind: "agent" as const, authorId: "agent-1" };
+  const storage = memoryStore();
+  const base = {
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    authorKind: "agent" as const,
+    authorId: "agent-1",
+  };
   for (const index of [1, 2, 3]) {
     await applyOperations({
       ...base,
@@ -1173,7 +1148,7 @@ test("textAt replays from the nearest snapshot instead of rescanning the whole l
       now: NOW,
     });
   }
-  const frozen = await publish({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const frozen = await publish({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(frozen.ok && frozen.value.frozen, true, "the snapshot covers the first three operations");
   await applyOperations({
     ...base,
@@ -1182,31 +1157,31 @@ test("textAt replays from the nearest snapshot instead of rescanning the whole l
     ops: [{ op: "replace_text", find: "line 1", replace: "line one" }],
     now: NOW,
   });
-  const afterFreeze = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 4 });
+  const afterFreeze = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 4 });
   assert.equal(
     afterFreeze.ok && afterFreeze.value.text,
     "line one\n\nline 2\n\nline 3",
     "the replay starts at the snapshot",
   );
-  const atSnapshot = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 3 });
+  const atSnapshot = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 3 });
   assert.equal(atSnapshot.ok && atSnapshot.value.text, "line 1\n\nline 2\n\nline 3");
   assert.equal(seeded.revisions.length, 1, "resolving history writes no snapshot");
 });
 
 test("publish refuses with nothing_to_publish when the draft has no pending operations", async () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED);
-  const empty = await publish({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED);
+  const empty = await publish({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(empty.ok, false);
   if (empty.ok) return;
   assert.equal(empty.kind, "nothing_to_publish");
   assert.equal(empty.reason, "no_pending_operations");
   assert.equal(seeded.revisions.length, 1, "a refused publish writes no snapshot");
-  assert.equal(storage.objects.size, 1, "a refused publish writes no object");
+  assert.equal(storage.driver.objects.size, 1, "a refused publish writes no object");
   await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -1215,28 +1190,28 @@ test("publish refuses with nothing_to_publish when the draft has no pending oper
     ops: [{ op: "append_blocks", text: "pending" }],
     now: NOW,
   });
-  const frozen = await publish({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const frozen = await publish({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(frozen.ok, true, frozen.ok ? "" : frozen.reason);
   if (!frozen.ok) return;
   assert.deepEqual([frozen.value.frozen, frozen.value.seqFrom, frozen.value.publishedSeq], [true, 2, 2]);
-  const again = await publish({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const again = await publish({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(again.ok, false);
   if (again.ok) return;
   assert.equal(again.kind, "nothing_to_publish");
   assert.equal(seeded.revisions.length, 2, "the second publish writes no snapshot");
-  assert.equal(storage.objects.size, 2, "the second publish writes no object");
+  assert.equal(storage.driver.objects.size, 2, "the second publish writes no object");
 });
 
 test("a replace_document restore lands and publishes even with nothing pending", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   const restored = "# Restored\n\noriginal bytes";
-  seeded.seedSnapshot(storage, restored);
-  const opened = await openDraft({ store: seeded.store, storage, artifactId: "a1" });
+  seeded.seedSnapshot(storage.driver, restored);
+  const opened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1" });
   assert.equal(opened.ok && opened.value.text, restored, "the draft starts on the revision being restored");
   const applied = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -1248,7 +1223,7 @@ test("a replace_document restore lands and publishes even with nothing pending",
   assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
   if (!applied.ok) return;
   assert.deepEqual([applied.value.seq, applied.value.applied], [1, 1], "the whole-text replacement lands");
-  const frozen = await publish({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const frozen = await publish({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(frozen.ok && frozen.value.frozen, true, frozen.ok ? "" : frozen.reason);
   if (!frozen.ok) return;
   const revision = seeded.revisions[1] as FakeRevision;
@@ -1256,7 +1231,7 @@ test("a replace_document restore lands and publishes even with nothing pending",
   assert.equal(revision.sha256, digitOf(new TextEncoder().encode(restored)), "the snapshot is the restored text");
   assert.equal(revision.sha256, (seeded.revisions[0] as FakeRevision).sha256, "the bytes are the pinned revision's");
   assert.equal(
-    new TextDecoder().decode(storage.objects.get(revision.storageKey) as Uint8Array),
+    new TextDecoder().decode(storage.driver.objects.get(revision.storageKey)?.bytes),
     restored,
     "the published object is the restored markdown",
   );
@@ -1265,10 +1240,10 @@ test("a replace_document restore lands and publishes even with nothing pending",
 
 test("applyOperationsAndFreeze publishes on the operation that crosses the threshold", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   const base = {
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent" as const,
     authorId: "agent-1",
@@ -1292,7 +1267,7 @@ test("applyOperationsAndFreeze publishes on the operation that crosses the thres
   assert.equal(published[99], true, "the hundredth operation freezes");
   assert.equal(seeded.revisions.length, 1, "one snapshot covers the hundred operations");
   assert.equal(seeded.operations.length, 100, "one row per operation and no extra write");
-  assert.equal(storage.objects.size, 1, "one snapshot object");
+  assert.equal(storage.driver.objects.size, 1, "one snapshot object");
   const revision = seeded.revisions[0] as FakeRevision;
   assert.deepEqual([revision.seqFrom, revision.seqTo], [1, 100]);
   assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 100);
@@ -1301,8 +1276,8 @@ test("applyOperationsAndFreeze publishes on the operation that crosses the thres
 
 const publishableStore = () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED);
   return { seeded, storage };
 };
 
@@ -1313,7 +1288,7 @@ const applyOnce = (
 ) =>
   applyOperationsAndFreeze({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: extra.authorKind,
     authorId: extra.authorKind === "agent" ? "agent-1" : "u1",
@@ -1339,7 +1314,7 @@ test("a batch that publishes at once freezes its own snapshot and moves both poi
   assert.equal(applied.value.publishFailure, null);
   assert.deepEqual([revision.seqFrom, revision.seqTo], [2, 2], "the revision covers exactly this batch");
   assert.equal(seeded.revisions.length, 2, "one snapshot for the batch above the seeded one");
-  assert.equal(storage.objects.size, 2, "and its object");
+  assert.equal(storage.driver.objects.size, 2, "and its object");
   assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 2);
   assert.equal(seeded.artifacts.get("a1")?.currentRevisionId, revision.id);
 });
@@ -1356,7 +1331,7 @@ test("a batch without publishNow leaves the snapshot to the schedule", async () 
   );
   assert.equal(applied.value.revisionId, null);
   assert.equal(seeded.revisions.length, 1, "no snapshot below the schedule");
-  assert.equal(storage.objects.size, 1);
+  assert.equal(storage.driver.objects.size, 1);
   assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 1, "the published pointer stays behind the draft");
 });
 
@@ -1388,7 +1363,7 @@ test("a replay never publishes a person's edits that were still waiting", async 
   if (!first.ok) return;
   const person = await applyOperationsAndFreeze({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -1438,9 +1413,9 @@ const canvasSceneOf = (store: ReturnType<typeof fakeStore>, artifactId = "c1"): 
 
 test("a canvas draft opens from the published scene snapshot at the published sequence", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
-  const opened = await openDraft({ store: seeded.store, storage, artifactId: "c1" });
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
+  const opened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "c1" });
   assert.equal(opened.ok, true);
   if (!opened.ok) return;
   assert.deepEqual(
@@ -1450,14 +1425,14 @@ test("a canvas draft opens from the published scene snapshot at the published se
   assert.deepEqual(opened.value.scene, CANVAS_SCENE, "the draft carries the scene, not the bytes");
   assert.equal(opened.value.text, canonicalScene(CANVAS_SCENE), "the draft text is the canonical scene text");
   assert.deepEqual(draftOf(seeded, "c1").state, { formatVersion: SCENE_FORMAT_VERSION, scene: CANVAS_SCENE });
-  const again = await openDraft({ store: seeded.store, storage, artifactId: "c1" });
+  const again = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "c1" });
   assert.deepEqual(again.ok && again.value.scene, CANVAS_SCENE, "the draft is materialised once");
 });
 
 test("a canvas draft with no snapshot starts from an empty scene", async () => {
   const seeded = fakeStore({ artifactId: "c1", kind: "canvas" });
-  const storage = fakeStorage();
-  const opened = await openDraft({ store: seeded.store, storage, artifactId: "c1" });
+  const storage = memoryStore();
+  const opened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "c1" });
   assert.equal(opened.ok, true);
   if (!opened.ok) return;
   assert.deepEqual(opened.value.scene, {
@@ -1467,7 +1442,7 @@ test("a canvas draft with no snapshot starts from an empty scene", async () => {
   });
   const applied = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "c1",
     authorKind: "person",
     authorId: "u1",
@@ -1500,14 +1475,14 @@ test("a canvas draft with no snapshot starts from an empty scene", async () => {
 
 test("one canvas batch appends one operation row and returns the touched boxes and violations", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const ops = [
     { op: "add_node", frameId: "f1", node: { id: "n2", type: "rect", x: 5, y: 6, w: 7, h: 8, fill: "#0af" } },
   ] as const;
   const applied = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "c1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -1541,11 +1516,11 @@ test("one canvas batch appends one operation row and returns the touched boxes a
 
 test("a stale canvas base refuses with the current sequence and appends no row", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const base = {
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "c1",
     authorKind: "person" as const,
     authorId: "u1",
@@ -1576,11 +1551,11 @@ test("a stale canvas base refuses with the current sequence and appends no row",
 
 test("a canvas idempotency replay applies once and appends one row", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const input = {
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "c1",
     authorKind: "agent" as const,
     authorId: "agent-1",
@@ -1617,14 +1592,14 @@ test("a canvas idempotency replay applies once and appends one row", async () =>
 
 test("a rejected canvas batch names the failing index and leaves the scene byte-identical", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
-  const opened = await openDraft({ store: seeded.store, storage, artifactId: "c1" });
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
+  const opened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "c1" });
   assert.equal(opened.ok, true);
   const before = canonicalScene(canvasSceneOf(seeded));
   const rejected = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "c1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -1647,16 +1622,16 @@ test("a rejected canvas batch names the failing index and leaves the scene byte-
   assert.equal(draftOf(seeded, "c1").seq, 3, "the rejected batch does not advance the sequence");
   assert.equal(canonicalScene(canvasSceneOf(seeded)), before, "the rejected batch does not touch the scene");
   assert.equal(seeded.revisions.length, 1, "the rejected batch writes no snapshot");
-  assert.equal(storage.objects.size, 1, "the rejected batch stores no object");
+  assert.equal(storage.driver.objects.size, 1, "the rejected batch stores no object");
 });
 
 test("publishing a canvas writes the canonical scene bytes with the scene index as the block index", async () => {
   const seeded = fakeStore({ artifactId: "c1", publishedSeq: 3, kind: "canvas" });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const applied = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "c1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -1666,7 +1641,7 @@ test("publishing a canvas writes the canonical scene bytes with the scene index 
     now: NOW,
   });
   assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
-  const frozen = await publish({ store: seeded.store, storage, artifactId: "c1", now: NOW });
+  const frozen = await publish({ store: seeded.store, artifactStore: storage.store, artifactId: "c1", now: NOW });
   assert.equal(frozen.ok, true, frozen.ok ? "" : frozen.reason);
   if (!frozen.ok) return;
   const scene = canvasSceneOf(seeded);
@@ -1674,7 +1649,7 @@ test("publishing a canvas writes the canonical scene bytes with the scene index 
   assert.deepEqual([revision.seqFrom, revision.seqTo], [4, 4]);
   assert.equal(frozen.value.sha256, digitOf(sceneBytes(scene)), "the snapshot is the canonical scene");
   assert.equal(
-    new TextDecoder().decode(storage.objects.get(revision.storageKey) as Uint8Array),
+    new TextDecoder().decode(storage.driver.objects.get(revision.storageKey)?.bytes),
     canonicalScene(scene),
     "the published object is the scene JSON, not markdown",
   );
@@ -1684,19 +1659,19 @@ test("publishing a canvas writes the canonical scene bytes with the scene index 
     [seeded.artifacts.get("c1")?.publishedSeq, seeded.artifacts.get("c1")?.currentRevisionId],
     [4, revision.id],
   );
-  const reopened = await openDraft({ store: seeded.store, storage, artifactId: "c1" });
+  const reopened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "c1" });
   assert.deepEqual(reopened.ok && reopened.value.scene, scene, "the published snapshot describes the same scene");
 });
 
 test("restoring a canvas applies one replace_scene and publishes the pinned scene bytes", async () => {
   const seeded = fakeStore({ artifactId: "c1", kind: "canvas" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   const pinned = canonicalScene(CANVAS_SCENE);
-  seeded.seedSnapshot(storage, pinned);
+  seeded.seedSnapshot(storage.driver, pinned);
   const pinnedRevision = seeded.revisions[0] as FakeRevision;
   const edited = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "c1",
     authorKind: "person",
     authorId: "u1",
@@ -1706,11 +1681,11 @@ test("restoring a canvas applies one replace_scene and publishes the pinned scen
     now: NOW,
   });
   assert.equal(edited.ok, true, edited.ok ? "" : edited.reason);
-  const published = await publish({ store: seeded.store, storage, artifactId: "c1", now: NOW });
+  const published = await publish({ store: seeded.store, artifactStore: storage.store, artifactId: "c1", now: NOW });
   assert.equal(published.ok && published.value.frozen, true, published.ok ? "" : published.reason);
   const rewound = await restoreDocument({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "c1",
     authorKind: "person",
     authorId: "u1",
@@ -1733,7 +1708,7 @@ test("restoring a canvas applies one replace_scene and publishes the pinned scen
   assert.equal(rewound.value.revisionId, revision.id);
   assert.equal(revision.sha256, pinnedRevision.sha256, "the restored bytes keep the pinned scene's digest");
   assert.equal(
-    new TextDecoder().decode(storage.objects.get(revision.storageKey) as Uint8Array),
+    new TextDecoder().decode(storage.driver.objects.get(revision.storageKey)?.bytes),
     pinned,
     "the published object is the pinned revision's scene",
   );
@@ -1748,17 +1723,17 @@ test("restoring a canvas applies one replace_scene and publishes the pinned scen
     [seeded.artifacts.get("c1")?.publishedSeq, seeded.artifacts.get("c1")?.currentRevisionId],
     [2, revision.id],
   );
-  const reopened = await openDraft({ store: seeded.store, storage, artifactId: "c1" });
+  const reopened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "c1" });
   assert.deepEqual(reopened.ok && reopened.value.scene, CANVAS_SCENE, "the applier opens the restored draft");
 });
 
 test("a canvas restore refuses a text restore instead of writing a text draft", async () => {
   const seeded = fakeStore({ artifactId: "c1", kind: "canvas" });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const refusedRestore = await restoreDocument({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "c1",
     authorKind: "person",
     authorId: "u1",
@@ -1773,16 +1748,16 @@ test("a canvas restore refuses a text restore instead of writing a text draft", 
   assert.equal(seeded.operations.length, 0, "the refusal appends no operation row");
   assert.equal(seeded.revisions.length, 1, "the refusal writes no snapshot");
   assert.equal(seeded.drafts.size, 0, "the refusal writes no text draft the applier would reject");
-  assert.equal(storage.objects.size, 1, "the refusal stores no object");
+  assert.equal(storage.driver.objects.size, 1, "the refusal stores no object");
 });
 
 test("a canvas restore refuses an unpublished draft and leaves its scene alone", async () => {
   const seeded = fakeStore({ artifactId: "c1", kind: "canvas" });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, canonicalScene(CANVAS_SCENE), undefined, MAIN, SCENE_FORMAT_VERSION);
   const edited = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "c1",
     authorKind: "person",
     authorId: "someone-else",
@@ -1795,7 +1770,7 @@ test("a canvas restore refuses an unpublished draft and leaves its scene alone",
   const scene = canonicalScene(canvasSceneOf(seeded));
   const refusedRestore = await restoreDocument({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "c1",
     authorKind: "person",
     authorId: "u1",
@@ -1813,33 +1788,28 @@ test("a canvas restore refuses an unpublished draft and leaves its scene alone",
   assert.equal(canonicalScene(canvasSceneOf(seeded)), scene, "the unpublished scene survives");
 });
 
-const withFailingPuts = (storage: Storage & { objects: Map<string, Uint8Array> }) => {
-  const original = storage.client;
+const withFailingPuts = (storage: Storage) => {
+  const original = storage.driver.put.bind(storage.driver);
   const state = { failing: true };
-  (storage as unknown as { client: Storage["client"] }).client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      if (state.failing && command.constructor.name === "PutObjectCommand")
-        throw Object.assign(new Error("provider 500"), { $metadata: { httpStatusCode: 500 } });
-      return original.send(command as never);
-    },
-  } as unknown as Storage["client"];
+  storage.driver.put = async (key, bytes, contentType) =>
+    state.failing ? fail("conflict", "storage_request_failed") : original(key, bytes, contentType);
   return { heal: () => (state.failing = false) };
 };
 
 const agedStore = () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED, new Date(NOW.getTime() - FREEZE_INTERVAL_MS - 1));
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED, new Date(NOW.getTime() - FREEZE_INTERVAL_MS - 1));
   return { seeded, storage };
 };
 
 test("a storage failure between the draft commit and the snapshot keeps the draft and reports a failed publish", async () => {
   const { seeded, storage } = agedStore();
-  const objectsBefore = storage.objects.size;
+  const objectsBefore = storage.driver.objects.size;
   const puts = withFailingPuts(storage);
   const applied = await applyOperationsAndFreeze({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -1859,7 +1829,7 @@ test("a storage failure between the draft commit and the snapshot keeps the draf
   assert.equal(applied.value.revisionId, null);
   assert.equal(draftOf(seeded).seq, 2, "the draft is stored");
   assert.equal(seeded.revisions.length, 1, "no revision describes the failed publish");
-  assert.equal(storage.objects.size, objectsBefore, "no bytes are left without a revision");
+  assert.equal(storage.driver.objects.size, objectsBefore, "no bytes are left without a revision");
   puts.heal();
 });
 
@@ -1868,7 +1838,7 @@ test("a retry with the same identity republishes the pending draft without dupli
   const puts = withFailingPuts(storage);
   const first = await applyOperationsAndFreeze({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -1881,7 +1851,7 @@ test("a retry with the same identity republishes the pending draft without dupli
   puts.heal();
   const retried = await applyOperationsAndFreeze({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -1906,7 +1876,7 @@ test("a retry with a new identity and a stale sequence stays a real conflict", a
   const puts = withFailingPuts(storage);
   await applyOperationsAndFreeze({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -1918,7 +1888,7 @@ test("a retry with a new identity and a stale sequence stays a real conflict", a
   puts.heal();
   const fresh = await applyOperationsAndFreeze({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -1934,14 +1904,14 @@ test("a retry with a new identity and a stale sequence stays a real conflict", a
 
 test("a snapshot that loses the commit race reports a failed publish and leaves no unreferenced bytes", async () => {
   const { seeded, storage } = agedStore();
-  const objectsBefore = storage.objects.size;
+  const objectsBefore = storage.driver.objects.size;
   const store = {
     ...seeded.store,
     commitSnapshot: async () => ({ committed: false as const, revisionId: null, revisionNumber: null }),
   };
   const applied = await applyOperationsAndFreeze({
     store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -1954,7 +1924,7 @@ test("a snapshot that loses the commit race reports a failed publish and leaves 
   if (!applied.ok) return;
   assert.deepEqual([applied.value.publish, applied.value.publishedSeq], ["failed", 1]);
   assert.equal(applied.value.publishFailure, "snapshot_not_committed");
-  assert.equal(storage.objects.size, objectsBefore, "the written bytes are dropped");
+  assert.equal(storage.driver.objects.size, objectsBefore, "the written bytes are dropped");
   assert.equal(seeded.revisions.length, 1);
 });
 
@@ -1973,7 +1943,7 @@ test("a snapshot that loses the race to a writer that published the same draft r
   };
   const applied = await applyOperationsAndFreeze({
     store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -1993,10 +1963,10 @@ test("a snapshot that loses the race to a writer that published the same draft r
 
 test("the same identity with a different batch refuses with a typed error and writes nothing", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   const base = {
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person" as const,
     authorId: "u1",
@@ -2044,12 +2014,12 @@ const liveRows = async (seeded: ReturnType<typeof fakeStore>, artifactId = "a1")
 
 const seedDocument = async (
   seeded: ReturnType<typeof fakeStore>,
-  storage: ReturnType<typeof fakeStorage>,
+  storage: Storage,
   text = BLOCK_SEED,
 ): Promise<void> => {
   const seededOnce = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -2063,7 +2033,7 @@ const seedDocument = async (
 
 test("replace_block rewrites one block in place, keeps its id and reports the batch as applied", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await seedDocument(seeded, storage);
   const before = await liveRows(seeded);
   const target = at(before, 1);
@@ -2071,7 +2041,7 @@ test("replace_block rewrites one block in place, keeps its id and reports the ba
 
   const replaced = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -2095,13 +2065,13 @@ test("replace_block rewrites one block in place, keeps its id and reports the ba
 
 test("insert_blocks writes new blocks before or after the anchor and leaves the anchor alone", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await seedDocument(seeded, storage);
   const before = await liveRows(seeded);
   const anchor = at(before, 2);
   const base = {
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent" as const,
     authorId: "agent-1",
@@ -2137,13 +2107,13 @@ test("insert_blocks writes new blocks before or after the anchor and leaves the 
 
 test("delete_block removes the block, retires its id and refuses anything else", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await seedDocument(seeded, storage);
   const before = await liveRows(seeded);
   const target = at(before, 1);
   const deleted = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -2162,7 +2132,7 @@ test("delete_block removes the block, retires its id and refuses anything else",
 
   const reused = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -2183,7 +2153,7 @@ test("delete_block removes the block, retires its id and refuses anything else",
 
 test("move_block moves one block to the start, to the end and between two blocks, keeping its id", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await seedDocument(seeded, storage);
   const before = await liveRows(seeded);
   const heading = at(before, 0);
@@ -2191,7 +2161,7 @@ test("move_block moves one block to the start, to the end and between two blocks
   const second = at(before, 2);
   const base = {
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent" as const,
     authorId: "agent-1",
@@ -2237,7 +2207,7 @@ test("move_block moves one block to the start, to the end and between two blocks
 
 test("move_block keeps the identity of the moved block when two blocks share their text", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await seedDocument(seeded, storage, "alpha\n\nsame\n\nsame\n\nlast\n");
   const before = await liveRows(seeded);
   const firstSame = at(before, 1);
@@ -2245,7 +2215,7 @@ test("move_block keeps the identity of the moved block when two blocks share the
   const last = at(before, 3);
   const moved = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -2263,14 +2233,14 @@ test("move_block keeps the identity of the moved block when two blocks share the
 
 test("a batch moves a block and replaces it by id in the same call", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await seedDocument(seeded, storage, "alpha\n\nbeta\n\ngamma\n");
   const before = await liveRows(seeded);
   const alpha = at(before, 0);
   const beta = at(before, 1);
   const applied = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -2290,14 +2260,14 @@ test("a batch moves a block and replaces it by id in the same call", async () =>
 
 test("move_block honours its own guard and refuses a stale one", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await seedDocument(seeded, storage, "alpha\n\nbeta\n\ngamma\n");
   const before = await liveRows(seeded);
   const alpha = at(before, 0);
   const beta = at(before, 1);
   const refused = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -2322,12 +2292,12 @@ test("move_block honours its own guard and refuses a stale one", async () => {
 
 test("a stale ifHash or ifRev refuses the whole batch, names the live block and writes nothing", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await seedDocument(seeded, storage);
   const original = at(await liveRows(seeded), 1);
   const base = {
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent" as const,
     authorId: "agent-1",
@@ -2387,12 +2357,12 @@ test("a stale ifHash or ifRev refuses the whole batch, names the live block and 
 
 test("an unknown blockId refuses the batch and reports up to three nearest live blocks", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await seedDocument(seeded, storage);
   const before = await liveRows(seeded);
   const unknown = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -2416,12 +2386,12 @@ test("an unknown blockId refuses the batch and reports up to three nearest live 
 
 test("a batch mixing text operations and block operations applies both in order", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await seedDocument(seeded, storage);
   const before = await liveRows(seeded);
   const mixed = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -2453,12 +2423,12 @@ test("a batch mixing text operations and block operations applies both in order"
 
 test("block operations refuse a malformed anchor instead of guessing one", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   await seedDocument(seeded, storage);
   const before = await liveRows(seeded);
   const base = {
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent" as const,
     authorId: "agent-1",
@@ -2503,10 +2473,10 @@ test("block operations refuse a malformed anchor instead of guessing one", async
 
 test("the five text operations keep their semantics inside one batch", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   const applied = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "agent",
     authorId: "agent-1",
@@ -2550,12 +2520,12 @@ test("isTabId accepts the schema's tab grammar and refuses anything else", () =>
 
 test("two tabs keep their own draft, sequence, operations, blocks and published sequence", async () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 3 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED);
   seeded.seedTab({ tabId: "b" });
   const written = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     tabId: "b",
     authorKind: "person",
@@ -2573,16 +2543,22 @@ test("two tabs keep their own draft, sequence, operations, blocks and published 
   const mainDraft = await seeded.store.readDraft("a1", "main");
   assert.equal(mainDraft, null, "writing tab b materialises no main draft");
   assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 3, "tab b takes no publication from main");
-  const mainText = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 3 });
+  const mainText = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 3 });
   assert.equal(mainText.ok && mainText.value.text, PUBLISHED, "main still reads its own published snapshot");
-  const tabText = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 1, tabId: "b" });
+  const tabText = await textAt({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    seq: 1,
+    tabId: "b",
+  });
   assert.equal(tabText.ok && tabText.value.text, "B body", "tab b replays only its own operations");
   assert.equal(tabText.ok && tabText.value.publishedSeq, 0);
-  const mainOpened = await openDraft({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const mainOpened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(mainOpened.ok && mainOpened.value.text, PUBLISHED, "the main draft still starts from its snapshot");
   const mainAppend = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -2611,12 +2587,12 @@ test("two tabs keep their own draft, sequence, operations, blocks and published 
 
 test("publishing tab b writes a tab-scoped revision and leaves the artifact columns on main", async () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED);
   seeded.seedTab({ tabId: "b" });
   const written = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     tabId: "b",
     authorKind: "person",
@@ -2627,7 +2603,13 @@ test("publishing tab b writes a tab-scoped revision and leaves the artifact colu
     now: NOW,
   });
   assert.equal(written.ok, true, written.ok ? "" : written.reason);
-  const frozen = await publish({ store: seeded.store, storage, artifactId: "a1", tabId: "b", now: NOW });
+  const frozen = await publish({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    tabId: "b",
+    now: NOW,
+  });
   assert.equal(frozen.ok, true, frozen.ok ? "" : frozen.reason);
   if (!frozen.ok) return;
   assert.deepEqual([frozen.value.frozen, frozen.value.publishedSeq], [true, 1]);
@@ -2639,7 +2621,7 @@ test("publishing tab b writes a tab-scoped revision and leaves the artifact colu
   assert.equal(seeded.artifacts.get("a1")?.currentRevisionId, "revision-1", "main keeps its own head revision");
   const mainAgain = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -2649,7 +2631,7 @@ test("publishing tab b writes a tab-scoped revision and leaves the artifact colu
     now: NOW,
   });
   assert.equal(mainAgain.ok, true, mainAgain.ok ? "" : mainAgain.reason);
-  const mainFrozen = await publish({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const mainFrozen = await publish({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(mainFrozen.ok, true, mainFrozen.ok ? "" : mainFrozen.reason);
   if (!mainFrozen.ok) return;
   assert.equal(mainFrozen.value.publishedSeq, 2);
@@ -2663,20 +2645,37 @@ test("publishing tab b writes a tab-scoped revision and leaves the artifact colu
 
 test("a tab that does not exist refuses with unknown_tab and a malformed tab id refuses with tab_id_invalid", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
-  const missing = await openDraft({ store: seeded.store, storage, artifactId: "a1", tabId: "b" });
+  const storage = memoryStore();
+  const missing = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", tabId: "b" });
   assert.equal(missing.ok, false);
   if (missing.ok) return;
   assert.deepEqual([missing.kind, missing.reason], ["validation", "unknown_tab"]);
-  const malformed = await openDraft({ store: seeded.store, storage, artifactId: "a1", tabId: "B tab" });
+  const malformed = await openDraft({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    tabId: "B tab",
+  });
   assert.equal(malformed.ok, false);
   if (malformed.ok) return;
   assert.deepEqual([malformed.kind, malformed.reason], ["validation", "tab_id_invalid"]);
-  const unreadable = await textAt({ store: seeded.store, storage, artifactId: "a1", seq: 0, tabId: "b" });
+  const unreadable = await textAt({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    seq: 0,
+    tabId: "b",
+  });
   assert.equal(unreadable.ok, false);
   if (unreadable.ok) return;
   assert.deepEqual([unreadable.kind, unreadable.reason], ["validation", "unknown_tab"]);
-  const unfreezable = await publish({ store: seeded.store, storage, artifactId: "a1", tabId: "b", now: NOW });
+  const unfreezable = await publish({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    tabId: "b",
+    now: NOW,
+  });
   assert.equal(unfreezable.ok, false);
   if (unfreezable.ok) return;
   assert.deepEqual([unfreezable.kind, unfreezable.reason], ["validation", "unknown_tab"]);
@@ -2685,12 +2684,12 @@ test("a tab that does not exist refuses with unknown_tab and a malformed tab id 
 
 test("a restore on one tab rewinds only that tab", async () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED);
   seeded.seedTab({ tabId: "b" });
   const mainWrite = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -2702,7 +2701,7 @@ test("a restore on one tab rewinds only that tab", async () => {
   assert.equal(mainWrite.ok, true, mainWrite.ok ? "" : mainWrite.reason);
   const rewound = await restoreDocument({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     tabId: "b",
     authorKind: "person",
@@ -2725,8 +2724,8 @@ const tabIds = async (seeded: ReturnType<typeof fakeStore>, artifactId = "a1"): 
 
 test("createTab appends an empty draft tab after the live tabs and leaves main untouched", async () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 2 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED);
   seeded.seedTab({ tabId: MAIN, publishedSeq: 2 });
   const created = await createTab({
     store: seeded.store,
@@ -2750,19 +2749,25 @@ test("createTab appends an empty draft tab after the live tabs and leaves main u
   assert.deepEqual([draft.seq, draft.formatVersion, draft.state], [0, 1, { formatVersion: 1, text: "" }]);
   assert.equal(seeded.drafts.has(keyOf("a1", MAIN)), false, "creating a tab writes no main draft");
   assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 2, "the artifact columns stay on main");
-  const opened = await openDraft({ store: seeded.store, storage, artifactId: "a1", tabId: "chapter-2", now: NOW });
+  const opened = await openDraft({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    tabId: "chapter-2",
+    now: NOW,
+  });
   assert.deepEqual(
     opened.ok && [opened.value.text, opened.value.seq, opened.value.publishedSeq],
     ["", 0, 0],
     "the new tab starts empty at its own zero",
   );
-  const mainOpened = await openDraft({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const mainOpened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(mainOpened.ok && mainOpened.value.text, PUBLISHED, "main still reads its published text");
 });
 
 test("createTab refuses a repeated id, a malformed id, a blank name, a negative position and a non-markdown artifact", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
-  const storage = fakeStorage();
+  const storage = memoryStore();
   seeded.seedTab({ tabId: MAIN });
   const base = { store: seeded.store, artifactId: "a1", tabId: "b", name: "B", now: NOW };
   const created = await createTab(base);
@@ -2797,7 +2802,7 @@ test("createTab refuses a repeated id, a malformed id, a blank name, a negative 
   assert.equal(missing.ok, false);
   if (missing.ok) return;
   assert.equal(missing.kind, "not_found");
-  assert.equal(storage.objects.size, 0);
+  assert.equal(storage.driver.objects.size, 0);
 });
 
 test("renameTab persists a new name and reorderTabs reassigns every position in the given order", async () => {
@@ -2855,13 +2860,13 @@ test("renameTab persists a new name and reorderTabs reassigns every position in 
 
 test("deleteTab refuses main and the last tab, then drops a second tab's rows and bytes without touching main", async () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED);
   seeded.seedTab({ tabId: MAIN, publishedSeq: 1 });
   seeded.seedTab({ tabId: "b" });
   const written = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     tabId: "b",
     authorKind: "person",
@@ -2872,20 +2877,26 @@ test("deleteTab refuses main and the last tab, then drops a second tab's rows an
     now: NOW,
   });
   assert.equal(written.ok, true, written.ok ? "" : written.reason);
-  const frozen = await publish({ store: seeded.store, storage, artifactId: "a1", tabId: "b", now: NOW });
+  const frozen = await publish({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    tabId: "b",
+    now: NOW,
+  });
   assert.equal(frozen.ok, true, frozen.ok ? "" : frozen.reason);
   if (!frozen.ok) return;
   const tabRevisionKeys = seeded.revisions.filter((row) => (row.tabId ?? MAIN) === "b").map((row) => row.storageKey);
-  assert.deepEqual([tabRevisionKeys.length, storage.objects.has(tabRevisionKeys[0] as string)], [1, true]);
-  const fixed = await deleteTab({ store: seeded.store, storage, artifactId: "a1", tabId: MAIN });
+  assert.deepEqual([tabRevisionKeys.length, storage.driver.objects.has(tabRevisionKeys[0] as string)], [1, true]);
+  const fixed = await deleteTab({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", tabId: MAIN });
   assert.equal(fixed.ok, false, "the main tab is part of the document's identity");
   if (fixed.ok) return;
   assert.deepEqual([fixed.kind, fixed.reason], ["validation", "main_tab_is_fixed"]);
-  const deleted = await deleteTab({ store: seeded.store, storage, artifactId: "a1", tabId: "b" });
+  const deleted = await deleteTab({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", tabId: "b" });
   assert.equal(deleted.ok, true, deleted.ok ? "" : deleted.reason);
   if (!deleted.ok) return;
   assert.deepEqual(deleted.value, { artifactId: "a1", tabId: "b", droppedRevisions: tabRevisionKeys });
-  assert.equal(storage.objects.has(tabRevisionKeys[0] as string), false, "the dropped revision bytes are gone");
+  assert.equal(storage.driver.objects.has(tabRevisionKeys[0] as string), false, "the dropped revision bytes are gone");
   assert.deepEqual(await tabIds(seeded), [MAIN], "only main is left");
   assert.equal(seeded.drafts.has(keyOf("a1", "b")), false, "the tab draft is gone");
   assert.equal(
@@ -2901,15 +2912,15 @@ test("deleteTab refuses main and the last tab, then drops a second tab's rows an
   );
   assert.equal(seeded.artifacts.get("a1")?.publishedSeq, 1, "main keeps the artifact sequence");
   assert.equal(seeded.artifacts.get("a1")?.currentRevisionId, "revision-1", "main keeps its head revision");
-  const mainOpened = await openDraft({ store: seeded.store, storage, artifactId: "a1", now: NOW });
+  const mainOpened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", now: NOW });
   assert.equal(mainOpened.ok && mainOpened.value.text, PUBLISHED, "main still opens its published text");
-  const missing = await deleteTab({ store: seeded.store, storage, artifactId: "a1", tabId: "b" });
+  const missing = await deleteTab({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", tabId: "b" });
   assert.equal(missing.ok, false);
   if (missing.ok) return;
   assert.deepEqual([missing.kind, missing.reason], ["validation", "unknown_tab"]);
   const only = fakeStore({ artifactId: "a1" });
   only.seedTab({ tabId: "b" });
-  const last = await deleteTab({ store: only.store, storage, artifactId: "a1", tabId: "b" });
+  const last = await deleteTab({ store: only.store, artifactStore: storage.store, artifactId: "a1", tabId: "b" });
   assert.equal(last.ok, false, "a document keeps one tab");
   if (last.ok) return;
   assert.deepEqual([last.kind, last.reason], ["validation", "last_tab_is_fixed"]);
@@ -2917,13 +2928,13 @@ test("deleteTab refuses main and the last tab, then drops a second tab's rows an
 
 test("a suggestion names its tab, accepting it edits only that tab, and a foreign block is refused", async () => {
   const seeded = fakeStore({ artifactId: "a1", publishedSeq: 1 });
-  const storage = fakeStorage();
-  seeded.seedSnapshot(storage, PUBLISHED);
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, PUBLISHED);
   seeded.seedTab({ tabId: MAIN, publishedSeq: 1 });
   seeded.seedTab({ tabId: "b" });
   const mainWrite = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     authorKind: "person",
     authorId: "u1",
@@ -2935,7 +2946,7 @@ test("a suggestion names its tab, accepting it edits only that tab, and a foreig
   assert.equal(mainWrite.ok, true, mainWrite.ok ? "" : mainWrite.reason);
   const tabWrite = await applyOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     tabId: "b",
     authorKind: "person",
@@ -2952,7 +2963,7 @@ test("a suggestion names its tab, accepting it edits only that tab, and a foreig
   assert.ok(target, "tab b indexes its own block");
   const suggested = await suggestOperations({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     artifactId: "a1",
     tabId: "b",
     authorKind: "agent",
@@ -2969,7 +2980,7 @@ test("a suggestion names its tab, accepting it edits only that tab, and a foreig
   assert.deepEqual(onMain.ok && onMain.value, [], "main lists no suggestion of tab b");
   const decided = await decideSuggestion({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     suggestionId: suggested.value.suggestionId,
     verdict: "accept",
     authorKind: "person",
@@ -3012,7 +3023,7 @@ test("a suggestion names its tab, accepting it edits only that tab, and a foreig
   assert.equal(stray?.inserted, true, "the store keeps a misaddressed suggestion");
   const refused = await decideSuggestion({
     store: seeded.store,
-    storage,
+    artifactStore: storage.store,
     suggestionId: "sg_000000000001",
     verdict: "accept",
     authorKind: "person",

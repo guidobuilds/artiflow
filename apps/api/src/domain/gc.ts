@@ -10,24 +10,8 @@ import {
   assets,
 } from "../adapters/postgres/db/artifact-schema.ts";
 
-import type { Storage } from "../adapters/storage/client.ts";
-import {
-  ASSET_KEY_PREFIX,
-  deleteAssetBytes,
-  deleteRevisionBytes,
-  deleteStagingChunk,
-  listAssetKeys,
-  listRevisionKeys,
-  type DeletedRevision,
-  type DeleteAssetInput,
-  type DeleteRevisionInput,
-  type DeleteStagingChunkInput,
-  type ListAssetKeysInput,
-  type ListedAssetKeys,
-  type ListedRevisionKeys,
-  type ListRevisionKeysInput,
-  type StorageResult,
-} from "../adapters/storage/s3.ts";
+import type { Result } from "../adapters/storage/driver.ts";
+import { ASSET_KEY_PREFIX, type ArtifactStore, type ListedKeys } from "./storage/artifact-store.ts";
 
 export type StagingSweepResult = {
   expiredUploads: number;
@@ -36,18 +20,18 @@ export type StagingSweepResult = {
   failed: number;
 };
 
-export type DeleteStagingChunkFn = (input: DeleteStagingChunkInput) => Promise<StorageResult<DeletedRevision>>;
+export type DeleteStagingChunkFn = (sha256: string) => Promise<Result<void>>;
 
 export type SweepStagingInput = {
   db: AppDb;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   now: Date;
   deleteStagingChunkFn?: DeleteStagingChunkFn;
 };
 
 export async function sweepStagingGarbage(input: SweepStagingInput): Promise<StagingSweepResult> {
-  const { db, storage, now } = input;
-  const deleteChunk = input.deleteStagingChunkFn ?? deleteStagingChunk;
+  const { db, artifactStore, now } = input;
+  const deleteChunk = input.deleteStagingChunkFn ?? ((sha256: string) => artifactStore.deleteStagingChunk(sha256));
 
   const expired = and(lt(artifactUploads.expiresAt, now), ne(artifactUploads.status, "complete"));
   const expiredUploads = await db.select({ id: artifactUploads.id }).from(artifactUploads).where(expired);
@@ -83,7 +67,7 @@ export async function sweepStagingGarbage(input: SweepStagingInput): Promise<Sta
   let failed = 0;
   const collected = new Set<string>();
   for (const sha256 of candidates) {
-    const result = await deleteChunk({ storage, sha256 });
+    const result = await deleteChunk(sha256);
     if (result.ok) {
       deleted += 1;
       collected.add(sha256);
@@ -135,8 +119,8 @@ export type RevisionSweepResult = {
 };
 
 export type ExistingRevisionKeysFn = (db: AppDb, storageKeys: readonly string[]) => Promise<string[]>;
-export type ListRevisionKeysFn = (input: ListRevisionKeysInput) => Promise<StorageResult<ListedRevisionKeys>>;
-export type DeleteRevisionBytesFn = (input: DeleteRevisionInput) => Promise<StorageResult<DeletedRevision>>;
+export type ListRevisionsFn = (input: { continuationToken?: string; maxKeys?: number }) => Promise<Result<ListedKeys>>;
+export type DeleteRevisionFn = (storageKey: string) => Promise<Result<void>>;
 
 export async function findExistingRevisionKeys(db: AppDb, storageKeys: readonly string[]): Promise<string[]> {
   if (storageKeys.length === 0) return [];
@@ -149,21 +133,24 @@ export async function findExistingRevisionKeys(db: AppDb, storageKeys: readonly 
 
 export type SweepRevisionsInput = {
   db: AppDb;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   now: Date;
   graceMs?: number;
   maxKeysPerRun?: number;
   pageSize?: number;
   existingRevisionKeysFn?: ExistingRevisionKeysFn;
-  listRevisionKeysFn?: ListRevisionKeysFn;
-  deleteRevisionBytesFn?: DeleteRevisionBytesFn;
+  listRevisionsFn?: ListRevisionsFn;
+  deleteRevisionFn?: DeleteRevisionFn;
 };
 
 export async function sweepRevisionOrphans(input: SweepRevisionsInput): Promise<RevisionSweepResult> {
-  const { db, storage, now } = input;
-  const list = input.listRevisionKeysFn ?? listRevisionKeys;
+  const { db, artifactStore, now } = input;
+  const list =
+    input.listRevisionsFn ??
+    ((page: { continuationToken?: string; maxKeys?: number }) =>
+      artifactStore.listRevisions(page.continuationToken, page.maxKeys));
   const lookup = input.existingRevisionKeysFn ?? findExistingRevisionKeys;
-  const remove = input.deleteRevisionBytesFn ?? deleteRevisionBytes;
+  const remove = input.deleteRevisionFn ?? ((storageKey: string) => artifactStore.deleteRevision(storageKey));
   const graceMs = input.graceMs ?? REVISION_GC_GRACE_MS;
   const maxKeys = input.maxKeysPerRun ?? REVISION_GC_MAX_KEYS_PER_RUN;
   const pageSize = Math.max(1, Math.min(input.pageSize ?? REVISION_GC_PAGE_SIZE, maxKeys));
@@ -176,7 +163,6 @@ export async function sweepRevisionOrphans(input: SweepRevisionsInput): Promise<
   let continuationToken: string | undefined;
   while (examined < maxKeys) {
     const page = await list({
-      storage,
       continuationToken,
       maxKeys: Math.min(pageSize, maxKeys - examined),
     });
@@ -192,7 +178,7 @@ export async function sweepRevisionOrphans(input: SweepRevisionsInput): Promise<
     for (const object of aged) {
       if (named.has(object.storageKey)) continue;
       candidates += 1;
-      const result = await remove({ storage, storageKey: object.storageKey });
+      const result = await remove(object.storageKey);
       if (result.ok) deleted += 1;
       else failed += 1;
     }
@@ -216,8 +202,8 @@ export type AssetSweepResult = {
 };
 
 export type ReferencedAssetDigestsFn = (db: AppDb, digests: readonly string[]) => Promise<string[]>;
-export type ListAssetKeysFn = (input: ListAssetKeysInput) => Promise<StorageResult<ListedAssetKeys>>;
-export type DeleteAssetBytesFn = (input: DeleteAssetInput) => Promise<StorageResult<DeletedRevision>>;
+export type ListAssetsFn = (input: { continuationToken?: string; maxKeys?: number }) => Promise<Result<ListedKeys>>;
+export type DeleteAssetFn = (storageKey: string) => Promise<Result<void>>;
 export type DropAssetRowFn = (db: AppDb, sha256: string) => Promise<boolean>;
 
 export async function findReferencedAssetDigests(db: AppDb, digests: readonly string[]): Promise<string[]> {
@@ -242,22 +228,25 @@ export async function dropAssetRow(db: AppDb, sha256: string): Promise<boolean> 
 
 export type SweepAssetsInput = {
   db: AppDb;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   now: Date;
   graceMs?: number;
   maxKeysPerRun?: number;
   pageSize?: number;
   referencedAssetDigestsFn?: ReferencedAssetDigestsFn;
-  listAssetKeysFn?: ListAssetKeysFn;
-  deleteAssetBytesFn?: DeleteAssetBytesFn;
+  listAssetsFn?: ListAssetsFn;
+  deleteAssetFn?: DeleteAssetFn;
   dropAssetRowFn?: DropAssetRowFn;
 };
 
 export async function sweepAssetOrphans(input: SweepAssetsInput): Promise<AssetSweepResult> {
-  const { db, storage, now } = input;
-  const list = input.listAssetKeysFn ?? listAssetKeys;
+  const { db, artifactStore, now } = input;
+  const list =
+    input.listAssetsFn ??
+    ((page: { continuationToken?: string; maxKeys?: number }) =>
+      artifactStore.listAssets(page.continuationToken, page.maxKeys));
   const referenced = input.referencedAssetDigestsFn ?? findReferencedAssetDigests;
-  const removeObject = input.deleteAssetBytesFn ?? deleteAssetBytes;
+  const removeObject = input.deleteAssetFn ?? ((storageKey: string) => artifactStore.deleteAsset(storageKey));
   const dropRow = input.dropAssetRowFn ?? dropAssetRow;
   const graceMs = input.graceMs ?? ASSET_GC_GRACE_MS;
   const maxKeys = input.maxKeysPerRun ?? ASSET_GC_MAX_KEYS_PER_RUN;
@@ -271,7 +260,7 @@ export async function sweepAssetOrphans(input: SweepAssetsInput): Promise<AssetS
   let listFailed = false;
   let continuationToken: string | undefined;
   while (examined < maxKeys) {
-    const page = await list({ storage, continuationToken, maxKeys: Math.min(pageSize, maxKeys - examined) });
+    const page = await list({ continuationToken, maxKeys: Math.min(pageSize, maxKeys - examined) });
     if (!page.ok) {
       listFailed = true;
       break;
@@ -289,7 +278,7 @@ export async function sweepAssetOrphans(input: SweepAssetsInput): Promise<AssetS
         kept += 1;
         continue;
       }
-      const result = await removeObject({ storage, storageKey: object.storageKey });
+      const result = await removeObject(object.storageKey);
       if (result.ok) deleted += 1;
       else failed += 1;
     }
@@ -355,7 +344,7 @@ function startSweepLoop<R>(input: SweepLoopInput<R>): SweepLoop {
 
 export type StartStagingGcLoopInput = {
   database: Database;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   sweepFn?: () => Promise<StagingSweepResult>;
   log?: (line: string) => void;
   intervalMs?: number;
@@ -367,7 +356,7 @@ export function startStagingGcLoop(input: StartStagingGcLoopInput): StagingGcLoo
     sweepFn:
       input.sweepFn ??
       ((): Promise<StagingSweepResult> =>
-        sweepStagingGarbage({ db: input.database.db, storage: input.storage, now: new Date() })),
+        sweepStagingGarbage({ db: input.database.db, artifactStore: input.artifactStore, now: new Date() })),
     log: input.log ?? ((line: string): void => console.log(line)),
     tag: "staging-gc",
     describe: (result) =>
@@ -379,7 +368,7 @@ export function startStagingGcLoop(input: StartStagingGcLoopInput): StagingGcLoo
 
 export type StartRevisionGcLoopInput = {
   database: Database;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   sweepFn?: () => Promise<RevisionSweepResult>;
   log?: (line: string) => void;
   intervalMs?: number;
@@ -391,7 +380,7 @@ export function startRevisionGcLoop(input: StartRevisionGcLoopInput): RevisionGc
     sweepFn:
       input.sweepFn ??
       ((): Promise<RevisionSweepResult> =>
-        sweepRevisionOrphans({ db: input.database.db, storage: input.storage, now: new Date() })),
+        sweepRevisionOrphans({ db: input.database.db, artifactStore: input.artifactStore, now: new Date() })),
     log: input.log ?? ((line: string): void => console.log(line)),
     tag: "revision-gc",
     describe: (result) =>
@@ -403,7 +392,7 @@ export function startRevisionGcLoop(input: StartRevisionGcLoopInput): RevisionGc
 
 export type StartAssetGcLoopInput = {
   database: Database;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   sweepFn?: () => Promise<AssetSweepResult>;
   log?: (line: string) => void;
   intervalMs?: number;
@@ -415,7 +404,7 @@ export function startAssetGcLoop(input: StartAssetGcLoopInput): AssetGcLoop {
     sweepFn:
       input.sweepFn ??
       ((): Promise<AssetSweepResult> =>
-        sweepAssetOrphans({ db: input.database.db, storage: input.storage, now: new Date() })),
+        sweepAssetOrphans({ db: input.database.db, artifactStore: input.artifactStore, now: new Date() })),
     log: input.log ?? ((line: string): void => console.log(line)),
     tag: "asset-gc",
     describe: (result) =>

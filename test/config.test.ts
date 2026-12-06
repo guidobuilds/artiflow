@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ConfigError, loadConfig, resolveMcpNetwork } from "../apps/api/src/config.ts";
+import {
+  ConfigError,
+  loadConfig,
+  resolveMcpNetwork,
+  type AppConfig,
+  type S3StorageConfig,
+} from "../apps/api/src/config.ts";
+
+const s3Storage = (config: AppConfig): S3StorageConfig => {
+  assert.equal(config.storage.driver, "s3", "the fixture profile selects the s3 driver");
+  return config.storage as S3StorageConfig;
+};
 
 const DATABASE_URL = "postgres://artiflow:local-db-secret@127.0.0.1:5432/artiflow";
 const TEST_AUTH_SECRET = "test-only-fixed-nonsecret-value-0123456789";
@@ -33,9 +44,9 @@ test("accepts the documented loopback development profile", () => {
   assert.equal(config.demoAuth, true);
   assert.equal(config.databaseUrl, DATABASE_URL);
   assert.equal(config.authSecret, TEST_AUTH_SECRET);
-  assert.equal(config.storage.endpoint, "http://127.0.0.1:9000");
-  assert.equal(config.storage.bucket, "artiflow-local");
-  assert.equal(config.storage.forcePathStyle, true);
+  assert.equal(s3Storage(config).endpoint, "http://127.0.0.1:9000");
+  assert.equal(s3Storage(config).bucket, "artiflow-local");
+  assert.equal(s3Storage(config).forcePathStyle, true);
 });
 
 test("resolves the development MCP authorities and JWKS URL", () => {
@@ -200,11 +211,11 @@ test("rejects an API bind address other than loopback or the wildcard", () => {
 
 test("keeps loopback-derived path style when no override is set", () => {
   const env = validEnv();
-  assert.equal(loadConfig(env).storage.forcePathStyle, true);
+  assert.equal(s3Storage(loadConfig(env)).forcePathStyle, true);
 
   const remoteEnv = validEnv();
   remoteEnv.ARTIFLOW_S3_ENDPOINT = "https://account-id.r2.cloudflarestorage.com";
-  assert.equal(loadConfig(remoteEnv).storage.forcePathStyle, false);
+  assert.equal(s3Storage(loadConfig(remoteEnv)).forcePathStyle, false);
 });
 
 test("forces path style on request for non-loopback S3 endpoints", () => {
@@ -213,8 +224,8 @@ test("forces path style on request for non-loopback S3 endpoints", () => {
   env.ARTIFLOW_S3_FORCE_PATH_STYLE = "1";
 
   const config = loadConfig(env);
-  assert.equal(config.storage.endpoint, "http://s3.internal:9000");
-  assert.equal(config.storage.forcePathStyle, true);
+  assert.equal(s3Storage(config).endpoint, "http://s3.internal:9000");
+  assert.equal(s3Storage(config).forcePathStyle, true);
 });
 
 test("rejects S3 force path style values other than 0 or 1", () => {

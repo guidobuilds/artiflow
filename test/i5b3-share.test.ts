@@ -3,7 +3,6 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 
-import { DeleteObjectCommand, HeadObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { serve } from "@hono/node-server";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -12,7 +11,8 @@ import { escapeIdentifier, Pool } from "pg";
 
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
 import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
-import { REVISION_KEY_PREFIX } from "../apps/api/src/adapters/storage/s3.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
@@ -42,7 +42,8 @@ type Owner = { cookie: string; userId: string; email: string };
 type Artifact = { id: string; revisionId: string };
 type Reply = { status: number; text: string; json: Record<string, unknown> | null; headers: Headers };
 type Link = { id: string; token: string };
-let admin: Pool, pool: Pool, storage: Storage, server: ReturnType<typeof serve>;
+let admin: Pool, pool: Pool, storage: Storage, driver: S3Driver, store: ArtifactStore;
+let server: ReturnType<typeof serve>;
 let database: Database;
 let baseUrl = "",
   databaseName = "";
@@ -61,15 +62,15 @@ const revisionKeyOf = async (revisionId: string): Promise<string> => {
 };
 const revisionKeys = async (): Promise<Set<string>> => {
   const keys = new Set<string>();
-  let token: string | undefined;
-  do {
-    const page = await storage.client.send(
-      new ListObjectsV2Command({ Bucket: storage.bucket, Prefix: REVISION_KEY_PREFIX, ContinuationToken: token }),
-    );
-    for (const object of page.Contents ?? []) if (object.Key) keys.add(object.Key);
-    token = page.IsTruncated === true ? page.NextContinuationToken : undefined;
-  } while (token !== undefined);
-  return keys;
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await driver.list(ARTIFACT_KEY_PREFIX, cursor, 1000);
+    assert.equal(page.ok, true, "the revision listing succeeded");
+    if (!page.ok) return keys;
+    for (const object of page.value.objects) keys.add(object.key);
+    if (page.value.nextCursor === undefined) return keys;
+    cursor = page.value.nextCursor;
+  }
 };
 const read = async (path: string, init: RequestInit = {}, owner?: Owner): Promise<Reply> => {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -119,7 +120,15 @@ const seed = async (owner: Owner, html: string, title: string, kind?: "markdown"
       .ok,
     true,
   );
-  const committed = await commitUpload({ database, storage, ownerId: owner.userId, uploadId, bytes, title, kind });
+  const committed = await commitUpload({
+    database,
+    artifactStore: store,
+    ownerId: owner.userId,
+    uploadId,
+    bytes,
+    title,
+    kind,
+  });
   if (!committed.ok) throw new Error(`seed refused: ${committed.reason}`);
   assert.equal(
     await revisionKeyOf(committed.value.revisionId),
@@ -186,14 +195,16 @@ before(async () => {
     secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
     forcePathStyle: true,
   });
+  driver = new S3Driver(storage);
+  store = new ArtifactStore(driver);
   baselineKeys = await revisionKeys();
   const config = loadConfig(process.env),
     auth = createAuth(config, database),
     app = new Hono();
   app.route("/", createAuthApp(auth, config));
-  app.route("/", createShareViewerApp({ database, storage }));
+  app.route("/", createShareViewerApp({ database, store }));
   app.route("/", createSharingApp({ database, auth, publicOrigin }));
-  app.route("/", createLibraryApp({ database, auth, storage }));
+  app.route("/", createLibraryApp({ database, auth, store }));
   server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
     const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
     started.once("error", reject);
@@ -216,11 +227,8 @@ after(async () => {
   ]);
   let remaining = 0;
   for (const key of own) {
-    await storage.client.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: key }));
-    const left = await storage.client.send(new HeadObjectCommand({ Bucket: storage.bucket, Key: key })).then(
-      () => true,
-      () => false,
-    );
+    assert.equal((await driver.delete(key)).ok, true, "the cleanup removed its own object");
+    const left = (await driver.head(key)).ok;
     if (left) remaining += 1;
   }
   assert.equal(remaining, 0, "every own S3 key was deleted");
@@ -578,12 +586,8 @@ test(
     const gone = await seed(a, HTML_A, "Metadata-only artifact");
     const link = await createLink(a, gone.id);
     const storageKey = await revisionKeyOf(gone.revisionId);
-    await storage.client.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: storageKey }));
-    const removed = await storage.client.send(new HeadObjectCommand({ Bucket: storage.bucket, Key: storageKey })).then(
-      () => false,
-      () => true,
-    );
-    assert.equal(removed, true, "the revision's own object is gone before either read");
+    assert.equal((await driver.delete(storageKey)).ok, true, "the test removed the revision's own object");
+    assert.equal((await driver.head(storageKey)).ok, false, "the revision's own object is gone before either read");
     const revision = await currentRevisionOf(gone.id);
     const meta = await read(`/share/${link.token}?meta=1`);
     assert.deepEqual(

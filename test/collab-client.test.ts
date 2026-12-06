@@ -7,7 +7,6 @@ import { test } from "node:test";
 import OriginWebSocket from "ws";
 
 import { MARKDOWN_DOC_FIELD, readMarkdownFromFragment } from "@artiflow/domain/markdown-doc";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { createRooms } from "../apps/api/src/collab/rooms.ts";
 import { attachCollabServer, COLLAB_CLOSE_FORBIDDEN, type CollabAuthorizer } from "../apps/api/src/collab/socket.ts";
 import type { ArtifactDocumentState, DocumentStore, DraftRecord } from "../apps/api/src/domain/documents/service.ts";
@@ -24,6 +23,7 @@ import {
   type CollabOutcome,
   type CollabSession,
 } from "../apps/dashboard/src/collab.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 
 const ARTIFACT = "0f8f1f0a-1f4b-4c4a-9d5e-0a1b2c3d4e5f";
 const OTHER_ARTIFACT = "7c2d1b3a-4e5f-4a6b-8c9d-0e1f2a3b4c5d";
@@ -35,18 +35,6 @@ type Harness = {
   upgrades: number;
   close: () => Promise<void>;
 };
-
-function stubStorage(): Storage {
-  const unused = (): never => {
-    throw new Error("the client tests never touch stored bytes");
-  };
-  return {
-    client: { send: unused } as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  };
-}
 
 function seededStore(artifactId: string): DocumentStore {
   const drafts = new Map<string, DraftRecord>([
@@ -90,7 +78,7 @@ function seededStore(artifactId: string): DocumentStore {
 async function startHarness(authorize: CollabAuthorizer): Promise<Harness> {
   const rooms = createRooms({
     store: seededStore(ARTIFACT),
-    storage: stubStorage(),
+    artifactStore: memoryStore().store,
     debounceMs: 50,
     log: (): void => undefined,
   });

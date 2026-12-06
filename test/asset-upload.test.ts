@@ -21,13 +21,14 @@ import {
   assets,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { createApiApp, type ApiAppDeps } from "../apps/api/src/app.ts";
 import type { AppConfig } from "../apps/api/src/config.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createAssetsApp, type AssetsOptions } from "../apps/api/src/routes/assets.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
+import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const ORIGIN = "http://127.0.0.1:5173";
 const OWNER_ID = "user-owner";
@@ -53,7 +54,8 @@ type World = {
   inserts: Insert[];
   statements: Statement[];
   puts: { key: string; contentType: string }[];
-  objects: Map<string, Uint8Array>;
+  driver: MemoryDriver;
+  store: ArtifactStore;
 };
 
 type Chain = Promise<unknown[]> & {
@@ -68,12 +70,15 @@ type Chain = Promise<unknown[]> & {
   returning?: () => Chain;
 };
 
-const providerError = (status: number): Error =>
-  Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-
 const dialect = new PgDialect();
 
 function world(overrides: Partial<World> = {}): World {
+  const puts: { key: string; contentType: string }[] = [];
+  const { store, driver } = memoryStore({
+    onPut: (key, _bytes, contentType) => {
+      puts.push({ key, contentType });
+    },
+  });
   return {
     artifacts: {
       [ARTIFACT_ID]: { id: ARTIFACT_ID, ownerId: OWNER_ID },
@@ -84,44 +89,10 @@ function world(overrides: Partial<World> = {}): World {
     references: [],
     inserts: [],
     statements: [],
-    puts: [],
-    objects: new Map(),
+    puts,
+    driver,
+    store,
     ...overrides,
-  };
-}
-
-function storageOf(state: World): Storage {
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const key = String(command.input.Key ?? "");
-      const name = command.constructor.name;
-      if (name === "PutObjectCommand") {
-        const body = Buffer.from(command.input.Body as Uint8Array);
-        state.objects.set(key, body);
-        state.puts.push({ key, contentType: String(command.input.ContentType) });
-        return {};
-      }
-      const stored = state.objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
   };
 }
 
@@ -244,7 +215,7 @@ const appOf = (state: World, userId: string | null): Hono => {
     createAssetsApp({
       database: databaseOf(state),
       auth: sessionAuth(userId),
-      storage: storageOf(state),
+      store: state.store,
       publicOrigin: ORIGIN,
     }),
   );
@@ -289,7 +260,7 @@ test("the same bytes twice store one object and answer one asset id", async () =
   assert.deepEqual([first.status, await json(first)], [201, body], "the first upload answers the content address");
   assert.deepEqual([second.status, await json(second)], [201, body], "the second upload answers the same id");
   assert.deepEqual(
-    [state.puts.length, state.assets.size, state.references.length, state.objects.size],
+    [state.puts.length, state.assets.size, state.references.length, state.driver.objects.size],
     [1, 1, 1, 1],
     "one object, one row and one reference",
   );
@@ -417,7 +388,9 @@ type ToolResult = { isError?: boolean; content?: { text?: string }[]; structured
 const toolPayload = (result: ToolResult): Record<string, unknown> => jsonPayloadOf(result);
 
 const toolset = async (state: World, scopes: string[] = ["artifacts:write"]) => {
-  const server = createArtifactTools({ backend: createMcpBackend(databaseOf(state), storageOf(state)) })({
+  const server = createArtifactTools({
+    backend: createMcpBackend(databaseOf(state), state.store),
+  })({
     userId: OWNER_ID,
     scopes,
   });
@@ -489,7 +462,7 @@ test("the bytes the tool stores are the bytes delivery serves, and HTTP shares t
     "the same bytes through HTTP answer the same id",
   );
   assert.deepEqual(
-    [state.puts.length, state.assets.size, state.objects.size, state.references.length],
+    [state.puts.length, state.assets.size, state.driver.objects.size, state.references.length],
     [1, 1, 1, 1],
     "one object, one row and one reference, whichever surface uploaded first",
   );
@@ -646,6 +619,7 @@ const apiConfig = (): AppConfig => ({
   authProviders: {},
   databaseUrl: "postgres://stub",
   storage: {
+    driver: "s3",
     endpoint: "http://127.0.0.1:9000",
     region: "us-east-1",
     bucket: "stub",
@@ -658,10 +632,5 @@ const apiConfig = (): AppConfig => ({
 const apiDeps = (): ApiAppDeps => ({
   config: apiConfig(),
   database: { db: {}, check: async (): Promise<void> => undefined } as unknown as ApiAppDeps["database"],
-  storage: {
-    client: {},
-    bucket: "stub",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  } as unknown as ApiAppDeps["storage"],
+  store: memoryStore().store,
 });

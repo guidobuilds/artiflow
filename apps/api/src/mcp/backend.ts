@@ -39,7 +39,6 @@ import {
   setCommentResolved,
 } from "../adapters/postgres/comments-repo.ts";
 import { artifacts } from "../adapters/postgres/db/artifact-schema.ts";
-import { getStagingChunk, newRevisionStorageKey, putRevisionBytes, putStagingChunk } from "../adapters/storage/s3.ts";
 import { commitUpload, writeArtifact } from "../domain/commit-flow.ts";
 import { getCurrentState, renameArtifact, setRevisionCas } from "../domain/commits.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
@@ -63,15 +62,19 @@ import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging
 import { artifactCapsOf } from "../adapters/postgres/artifact-caps.ts";
 import { revisionBytesOf } from "../adapters/postgres/revision-bytes.ts";
 import { sceneUseCaseOf } from "../adapters/postgres/scene-use-case.ts";
+import { type ArtifactStore } from "../domain/storage/artifact-store.ts";
 import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
-import type { Storage } from "../adapters/storage/client.ts";
 
-export function createMcpBackend(database: Database, storage: Storage, caps?: Partial<McpCaps>): McpBackend {
+export function createMcpBackend(
+  database: Database,
+  artifactStore: ArtifactStore,
+  caps?: Partial<McpCaps>,
+): McpBackend {
   const resolvedCaps: McpCaps = artifactCapsOf(caps);
   const db = database.db;
   const documents = drizzleDocumentStore(database);
-  const scene = sceneUseCaseOf(database, storage);
-  const readRevisionBytes = revisionBytesOf(database, storage);
+  const scene = sceneUseCaseOf(database, artifactStore);
+  const readRevisionBytes = revisionBytesOf(database, artifactStore);
   const executorOf = (executor: McpExecutor): AppDb | AppTx => (executor ?? db) as AppDb;
   const versionOf = async (
     artifactId: string,
@@ -113,13 +116,15 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
     putChunk: (input) => putChunk(db, input),
     getUpload: (uploadId, ownerId) => getUpload(db, uploadId, ownerId) as Promise<McpResult<McpUploadRow>>,
     listChunks: (uploadId, ownerId) => listChunks(db, uploadId, ownerId) as Promise<McpResult<McpChunkListing>>,
-    commitUpload: (input) => commitUpload({ database, storage, ...input }),
-    writeArtifact: (input) => writeArtifact({ database, storage, ...input }),
-    putRevisionBytes: (input) =>
-      putRevisionBytes({ storage, storageKey: newRevisionStorageKey(), sha256: input.sha256, bytes: input.bytes }),
+    commitUpload: (input) => commitUpload({ database, artifactStore, ...input }),
+    writeArtifact: (input) => writeArtifact({ database, artifactStore, ...input }),
+    putRevisionBytes: (input) => artifactStore.putRevision(input.bytes, input.sha256),
     getRevisionBytes: (input) => readRevisionBytes(input),
-    getStagingChunk: (sha256) => getStagingChunk(storage, sha256),
-    putStagingChunk: (sha256, bytes) => putStagingChunk(storage, sha256, bytes),
+    getStagingChunk: async (sha256) => {
+      const chunk = await artifactStore.getStagingChunk(sha256);
+      return chunk.ok ? chunk.value.bytes : undefined;
+    },
+    putStagingChunk: async (sha256, bytes) => (await artifactStore.putStagingChunk(sha256, bytes)).ok,
     getCurrentState: (artifactId, ownerId) => getCurrentState(db, artifactId, ownerId),
     renameArtifact: (input) => renameArtifact(db, input),
     setRevisionCas: (input) => setRevisionCas(db, input),
@@ -149,7 +154,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
       const bytes = new TextEncoder().encode(body);
       const written = await writeArtifact({
         database,
-        storage,
+        artifactStore,
         ownerId,
         bytes,
         title,
@@ -158,7 +163,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
       if (!written.ok) return { ok: false, kind: written.kind, reason: written.reason };
       const opened = await openDraft({
         store: documents,
-        storage,
+        artifactStore,
         artifactId: written.value.artifactId,
       });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
@@ -180,7 +185,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
       if (!described.ok) return described;
       const opened = await openDraft({
         store: documents,
-        storage,
+        artifactStore,
         artifactId,
         tabId,
       });
@@ -247,7 +252,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         await db.select({ title: artifacts.title }).from(artifacts).where(eq(artifacts.id, artifactId)).limit(1)
       )[0];
       if (!titled) return { ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" };
-      const opened = await openDraft({ store: documents, storage, artifactId, tabId });
+      const opened = await openDraft({ store: documents, artifactStore, artifactId, tabId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
         ok: true,
@@ -263,7 +268,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
     documentTextAt: async (ownerId: string, artifactId: string, seq: number, tabId?: string) => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
-      const resolved = await textAt({ store: documents, storage, artifactId, seq, tabId });
+      const resolved = await textAt({ store: documents, artifactStore, artifactId, seq, tabId });
       if (!resolved.ok) return { ok: false, kind: resolved.kind, reason: resolved.reason };
       return { ok: true, value: { artifactId, seq: resolved.value.seq, text: resolved.value.text } };
     },
@@ -297,7 +302,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
       if (!described.ok) return described;
       const applied = await applyOperationsAndFreeze({
         store: documents,
-        storage,
+        artifactStore,
         artifactId: input.artifactId,
         authorKind: input.authorKind,
         authorId: input.authorId,
@@ -341,7 +346,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
       if (!described.ok) return described;
       const suggested = await suggestOperations({
         store: documents,
-        storage,
+        artifactStore,
         artifactId: input.artifactId,
         authorKind: input.authorKind,
         authorId: input.authorId,
@@ -400,7 +405,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
         return { ok: false, kind: "validation", reason: "unknown_tab" };
       const decided = await decideSuggestion({
         store: documents,
-        storage,
+        artifactStore,
         suggestionId: input.suggestionId,
         verdict: input.verdict,
         asOf: input.asOf,
@@ -440,7 +445,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
     documentPublish: async (ownerId: string, artifactId: string, tabId?: string) => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
-      const frozen = await publish({ store: documents, storage, artifactId, tabId });
+      const frozen = await publish({ store: documents, artifactStore, artifactId, tabId });
       if (!frozen.ok) return { ok: false, kind: frozen.kind, reason: frozen.reason };
       const value = frozen.value;
       if (value.revisionId === null || value.revisionNumber === null || value.seqFrom === null)
@@ -515,7 +520,7 @@ export function createMcpBackend(database: Database, storage: Storage, caps?: Pa
       if (!gated.ok) return gated;
       const deleted = await deleteTab({
         store: documents,
-        storage,
+        artifactStore,
         artifactId: input.artifactId,
         tabId: input.tabId,
       });

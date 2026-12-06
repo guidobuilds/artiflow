@@ -6,6 +6,8 @@ import { canonicalScene, SCENE_FORMAT_VERSION, type Scene } from "@artiflow/doma
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import {
   type ArtifactDocumentState,
   type DocumentStore,
@@ -96,6 +98,7 @@ function fakeStorage(): Storage & { objects: Map<string, Uint8Array> } {
 
 function fakeDocuments(seed: { kind: string; deletedAt?: Date | null }) {
   const storage = fakeStorage();
+  const artifactStore = new ArtifactStore(new S3Driver(storage));
   const artifacts = new Map<string, FakeArtifact>();
   const drafts = new Map<string, DraftRecord>();
   const operations: FakeOperation[] = [];
@@ -210,7 +213,7 @@ function fakeDocuments(seed: { kind: string; deletedAt?: Date | null }) {
     assert.ok(state, "a draft for the artifact exists");
     return state.scene;
   };
-  return { store, storage, artifacts, drafts, operations, revisions, sceneOfDraft };
+  return { store, artifactStore, artifacts, drafts, operations, revisions, sceneOfDraft };
 }
 
 type AssetCall = { artifactId: string; contentType: string; bytes: Uint8Array };
@@ -235,7 +238,7 @@ function portsOf(
     assetCalls,
     revisionQueries,
     documents: fake.store,
-    storage: fake.storage,
+    artifactStore: fake.artifactStore,
     readRevision: async (query) => {
       revisionQueries.push({ ownerId: query.ownerId, artifactId: query.artifactId });
       if (query.ownerId !== OWNER) return null;

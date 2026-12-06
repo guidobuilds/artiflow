@@ -1,14 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { DOCUMENT_AUTHOR_KINDS, DOCUMENT_FORMAT_VERSION, DOCUMENT_SUGGESTION_STATUSES } from "./constants.ts";
-import type { Storage } from "../../adapters/storage/client.ts";
-import {
-  deleteRevisionBytes,
-  getRevisionBytes,
-  newRevisionStorageKey,
-  putRevisionBytes,
-  type StorageErrorKind,
-} from "../../adapters/storage/s3.ts";
+import type { StorageErrorKind } from "../../adapters/storage/driver.ts";
+import { newRevisionStorageKey, type ArtifactStore } from "../storage/artifact-store.ts";
 import {
   applyDocumentOperations,
   canonicalBytes,
@@ -347,7 +341,7 @@ export type FreezeOutcome = {
 
 export type OpenDraftInput = {
   store: DocumentStore;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   artifactId: string;
   tabId?: string;
   now?: Date;
@@ -538,7 +532,7 @@ export type ReorderTabsInput = { store: DocumentStore; artifactId: string; tabId
 
 export type DeleteTabInput = {
   store: DocumentStore;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   artifactId: string;
   tabId: string;
 };
@@ -630,7 +624,7 @@ export async function reorderTabs(input: ReorderTabsInput): Promise<DocumentResu
 }
 
 export async function deleteTab(input: DeleteTabInput): Promise<DocumentResult<DeletedTab>> {
-  const { store, storage, artifactId, tabId } = input;
+  const { store, artifactStore, artifactId, tabId } = input;
   if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
   if (!isTabId(tabId)) return fail("validation", "tab_id_invalid");
   if (tabId === MAIN_TAB_ID) return fail("validation", "main_tab_is_fixed");
@@ -642,7 +636,7 @@ export async function deleteTab(input: DeleteTabInput): Promise<DocumentResult<D
   if (tabs.length <= 1) return fail("validation", "last_tab_is_fixed");
   const removed = await store.deleteTab({ artifactId, tabId });
   if (!removed.deleted) return fail("concurrent_edit", "tab_delete_raced");
-  for (const storageKey of removed.storageKeys) await deleteRevisionBytes({ storage, storageKey });
+  for (const storageKey of removed.storageKeys) await artifactStore.deleteRevision(storageKey);
   return ok({ artifactId, tabId, droppedRevisions: removed.storageKeys });
 }
 
@@ -690,20 +684,16 @@ const draftContentOf = (record: DraftRecord): DocumentResult<DocumentDraftConten
 
 async function materialise(input: {
   store: DocumentStore;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   artifact: ArtifactDocumentState;
   tab: TabDocumentState;
   now: Date;
 }): Promise<DocumentResult<OpenedDraft>> {
-  const { store, storage, artifact, tab, now } = input;
+  const { store, artifactStore, artifact, tab, now } = input;
   const kind = kindOf(artifact);
   let content: DocumentDraftContent = { formatVersion: DOCUMENT_FORMAT_VERSION, text: "" };
   if (tab.latestSnapshot) {
-    const read = await getRevisionBytes({
-      storage,
-      storageKey: tab.latestSnapshot.storageKey,
-      sha256: tab.latestSnapshot.sha256,
-    });
+    const read = await artifactStore.getRevision(tab.latestSnapshot.storageKey, tab.latestSnapshot.sha256);
     if (!read.ok) return fail(storageKind(read.kind), read.reason);
     const decoded = decodeMarkdownText(read.value.bytes);
     if (!decoded.ok) return fail("error", "snapshot_is_not_valid_utf8");
@@ -742,7 +732,7 @@ const contentOfOpened = (opened: OpenedDraft): DocumentDraftContent =>
     : { formatVersion: opened.formatVersion, scene: opened.scene };
 
 export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<OpenedDraft>> {
-  const { store, storage, artifactId } = input;
+  const { store, artifactStore, artifactId } = input;
   if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
   const artifact = await store.readArtifact(artifactId);
   if (!artifact) return fail("not_found", "artifact_not_found");
@@ -751,7 +741,7 @@ export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<O
   if (!tab.ok) return tab;
   const draft = await store.readDraft(artifactId, tab.value.tabId);
   if (!draft) {
-    const materialised = await materialise({ store, storage, artifact, tab: tab.value, now });
+    const materialised = await materialise({ store, artifactStore, artifact, tab: tab.value, now });
     if (!materialised.ok) return materialised;
     return ok(
       openedOf(
@@ -769,7 +759,7 @@ export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<O
 }
 
 export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedDraft>> {
-  const { store, storage, artifactId, seq } = input;
+  const { store, artifactStore, artifactId, seq } = input;
   if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
   if (!Number.isSafeInteger(seq) || seq < 0) return fail("validation", "sequence_out_of_range");
   const artifact = await store.readArtifact(artifactId);
@@ -790,7 +780,7 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
   let text = "";
   let formatVersion = DOCUMENT_FORMAT_VERSION;
   if (snapshot) {
-    const read = await getRevisionBytes({ storage, storageKey: snapshot.storageKey, sha256: snapshot.sha256 });
+    const read = await artifactStore.getRevision(snapshot.storageKey, snapshot.sha256);
     if (!read.ok) return fail(storageKind(read.kind), read.reason);
     const decoded = decodeMarkdownText(read.value.bytes);
     if (!decoded.ok) return fail("error", "snapshot_is_not_valid_utf8");
@@ -1359,7 +1349,7 @@ export async function ensureBlocks(input: EnsureBlocksInput): Promise<DocumentRe
 }
 
 export async function applyOperations(input: ApplyOperationsInput): Promise<DocumentResult<AppliedOperations>> {
-  const { store, storage, artifactId, authorKind, authorId, baseSeq, idempotencyKey, ops } = input;
+  const { store, artifactStore, artifactId, authorKind, authorId, baseSeq, idempotencyKey, ops } = input;
   if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
   if (!isIdentifier(authorId)) return fail("validation", "author_id_required");
   if (!(DOCUMENT_AUTHOR_KINDS as readonly string[]).includes(authorKind))
@@ -1382,7 +1372,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
       ? ok(replayOf(existing))
       : fail("operation_rejected", "request_payload_mismatch", { currentSeq: await liveSeqOr(existing.seq) });
   }
-  const opened = await openDraft({ store, storage, artifactId, tabId, now: input.now });
+  const opened = await openDraft({ store, artifactStore, artifactId, tabId, now: input.now });
   if (!opened.ok) return opened;
   const draft = opened.value;
   if (rendersScene(draft.kind) !== (draft.scene !== null)) return fail("error", "draft_state_invalid");
@@ -1525,7 +1515,13 @@ export async function applyOperationsAndFreeze(
     });
   };
   if (input.publishNow === true && applied.value.replayed) return answered();
-  const freezing = { store: input.store, storage: input.storage, artifactId: input.artifactId, tabId, now: input.now };
+  const freezing = {
+    store: input.store,
+    artifactStore: input.artifactStore,
+    artifactId: input.artifactId,
+    tabId,
+    now: input.now,
+  };
   const frozen = input.publishNow === true ? await publish(freezing) : await freezeIfDue(freezing);
   if (!frozen.ok) {
     if (input.publishNow === true && frozen.kind === "nothing_to_publish") return answered();
@@ -1614,7 +1610,7 @@ export async function suggestOperations(input: SuggestOperationsInput): Promise<
       );
     proposed.push({ opIndex, blockId: anchor, ifHash: raw.ifHash, op: operation });
   }
-  const opened = await openDraft({ store, storage: input.storage, artifactId, tabId, now: input.now });
+  const opened = await openDraft({ store, artifactStore: input.artifactStore, artifactId, tabId, now: input.now });
   if (!opened.ok) return opened;
   if (opened.value.scene !== null) return fail("validation", "suggestions_need_a_markdown_document");
   const ledger = await liveBlockLedger({ store, artifactId, tabId });
@@ -1680,7 +1676,7 @@ export async function listSuggestions(input: ListSuggestionsInput): Promise<Docu
 
 export type DecideSuggestionInput = {
   store: DocumentStore;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   suggestionId: string;
   verdict: SuggestionVerdict;
   asOf?: string;
@@ -1742,7 +1738,7 @@ export async function decideSuggestion(input: DecideSuggestionInput): Promise<Do
         return fail("validation", "suggestion_block_is_in_another_tab", { blockId: stray.blockId });
   const applied = await applyOperations({
     store,
-    storage: input.storage,
+    artifactStore: input.artifactStore,
     artifactId: found.artifactId,
     tabId,
     authorKind,
@@ -1774,17 +1770,17 @@ const unfrozen = (artifactId: string, publishedSeq: number, seq: number): Docume
 
 const dropUnreferencedBytes = async (input: {
   store: DocumentStore;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   artifactId: string;
   storageKey: string;
 }): Promise<void> => {
   const artifact = await input.store.readArtifact(input.artifactId);
   if (artifact?.latestSnapshot?.storageKey === input.storageKey) return;
-  await deleteRevisionBytes({ storage: input.storage, storageKey: input.storageKey });
+  await input.artifactStore.deleteRevision(input.storageKey);
 };
 
 async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>> {
-  const { store, storage, artifactId } = input;
+  const { store, artifactStore, artifactId } = input;
   if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
   const now = input.now ?? new Date();
   const tabId = tabIdOf(input);
@@ -1812,9 +1808,9 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
     : canonicalBytes({ formatVersion: state.value.formatVersion, text: state.value.text });
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const storageKey = newRevisionStorageKey();
-  const stored = await putRevisionBytes({ storage, storageKey, sha256, bytes });
+  const stored = await artifactStore.putRevisionAtKey(storageKey, bytes, sha256);
   if (!stored.ok) {
-    await dropUnreferencedBytes({ store, storage, artifactId, storageKey });
+    await dropUnreferencedBytes({ store, artifactStore, artifactId, storageKey });
     return fail(storageKind(stored.kind), stored.reason);
   }
   const revision: SnapshotRecord = {
@@ -1837,7 +1833,7 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
   if (!committed.committed) {
     const latest = await store.readArtifact(artifactId);
     const after = latest === null ? null : await ensureTab({ store, artifact: latest, tabId });
-    await dropUnreferencedBytes({ store, storage, artifactId, storageKey });
+    await dropUnreferencedBytes({ store, artifactStore, artifactId, storageKey });
     if (after !== null && after.ok && after.value.publishedSeq >= draftSeq)
       return ok({
         artifactId,
@@ -1903,7 +1899,7 @@ async function restoreText(
   input: RestoreDocumentInput,
   tab: TabDocumentState,
 ): Promise<DocumentResult<RestoredDocument>> {
-  const { store, storage, artifactId, authorKind, authorId, idempotencyKey, text } = input;
+  const { store, artifactStore, artifactId, authorKind, authorId, idempotencyKey, text } = input;
   if (typeof text !== "string") return fail("validation", "text_required");
   const draft = await store.readDraft(artifactId, tab.tabId);
   const publishedSeq = tab.publishedSeq;
@@ -1918,7 +1914,7 @@ async function restoreText(
   const bytes = canonicalBytes(document);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const storageKey = newRevisionStorageKey();
-  const stored = await putRevisionBytes({ storage, storageKey, sha256, bytes });
+  const stored = await artifactStore.putRevisionAtKey(storageKey, bytes, sha256);
   if (!stored.ok) return fail(storageKind(stored.kind), stored.reason);
   const now = input.now ?? new Date();
   const revision: SnapshotRecord = {
@@ -1981,13 +1977,13 @@ async function restoreScene(
   input: RestoreDocumentInput,
   tab: TabDocumentState,
 ): Promise<DocumentResult<RestoredDocument>> {
-  const { store, storage, artifactId, authorKind, authorId, idempotencyKey } = input;
+  const { store, artifactStore, artifactId, authorKind, authorId, idempotencyKey } = input;
   const pinned = input.scene;
   if (pinned === undefined) return fail("validation", "scene_required");
   const checked = isRecord(pinned) && pinned.formatVersion === 2 ? validateSceneV2(pinned) : validateScene(pinned);
   if (!checked.ok) return fail("validation", "scene_invalid");
   const now = input.now ?? new Date();
-  const opened = await openDraft({ store, storage, artifactId, tabId: tab.tabId, now });
+  const opened = await openDraft({ store, artifactStore, artifactId, tabId: tab.tabId, now });
   if (!opened.ok) return opened;
   const current = opened.value;
   if (current.scene === null) return fail("error", "draft_state_invalid");
@@ -2002,7 +1998,7 @@ async function restoreScene(
   const bytes = sceneBytes(scene.scene);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const storageKey = newRevisionStorageKey();
-  const stored = await putRevisionBytes({ storage, storageKey, sha256, bytes });
+  const stored = await artifactStore.putRevisionAtKey(storageKey, bytes, sha256);
   if (!stored.ok) return fail(storageKind(stored.kind), stored.reason);
   const revision: SnapshotRecord = {
     artifactId,

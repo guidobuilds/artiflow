@@ -5,7 +5,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -159,21 +158,34 @@ const report = () =>
   rows.map((row) => `  ${row.step.padEnd(22)} ${row.status.padEnd(4)} ${String(row.ms).padStart(6)}ms`).join("\n");
 
 const { loadConfig } = await import("../apps/api/src/config.ts");
-const { createStorage } = await import("../apps/api/src/storage/client.ts");
+const { createStorageBackend } = await import("../apps/api/src/adapters/storage/select.ts");
+const { STAGING_KEY_PREFIX } = await import("../apps/api/src/domain/storage/artifact-store.ts");
 const { Pool } = await import("pg");
-const storage = createStorage(loadConfig(process.env).storage);
+const backend = createStorageBackend(loadConfig(process.env).storage);
+const { driver, store } = backend;
 const db = new Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
-async function keys(prefix) {
+const LISTING_PAGE_KEYS = 1000;
+async function revisionKeys() {
   const found = [];
-  let token;
-  do {
-    const page = await storage.client.send(
-      new ListObjectsV2Command({ Bucket: storage.bucket, Prefix: prefix, ContinuationToken: token }),
-    );
-    for (const object of page.Contents ?? []) if (object.Key) found.push(object.Key);
-    token = page.IsTruncated === true ? page.NextContinuationToken : undefined;
-  } while (token !== undefined);
-  return found;
+  let cursor;
+  while (true) {
+    const page = await store.listRevisions(cursor, LISTING_PAGE_KEYS);
+    if (!page.ok) throw new Error(`storage listing refused: ${page.reason}`);
+    found.push(...page.value.objects.map((object) => object.storageKey));
+    cursor = page.value.nextToken;
+    if (cursor === undefined) return found;
+  }
+}
+async function stagingKeys() {
+  const found = [];
+  let cursor;
+  while (true) {
+    const page = await driver.list(STAGING_KEY_PREFIX, cursor, LISTING_PAGE_KEYS);
+    if (!page.ok) throw new Error(`storage listing refused: ${page.reason}`);
+    found.push(...page.value.objects.map((object) => object.key));
+    cursor = page.value.nextCursor;
+    if (cursor === undefined) return found;
+  }
 }
 const COUNT_SQL = {
   users: `select count(*)::int as n from "user"`,
@@ -201,8 +213,8 @@ const revisionStorageKey = async (artifactId) =>
   ).rows[0]?.storageKey;
 
 const before = await dbCounts();
-const keysBefore = await keys("artifacts/"),
-  stagingBefore = await keys("staging/");
+const keysBefore = await revisionKeys(),
+  stagingBefore = await stagingKeys();
 const state = readPrivate(STATE) ?? { runs: 0 };
 const artifactId = `${ARTIFACT_PREFIX}${String(state.runs + 1).padStart(12, "0")}`;
 const runId = state.runs + 1;
@@ -262,7 +274,7 @@ try {
     } else assert.equal(committed.sha256, digest, "commit digest differs from the local digest");
     revisionKey = await revisionStorageKey(artifactId);
     assert.match(revisionKey ?? "", /^artifacts\/[a-z0-9][a-z0-9-]{0,127}$/, "the revision row names no revision key");
-    keysAfterCommit = await keys("artifacts/");
+    keysAfterCommit = await revisionKeys();
   });
   await step("mcp-read", async () => {
     const read = await callTool(mcp, "artifact_get", { artifactId });
@@ -442,10 +454,10 @@ try {
   await step("storage-bytes", async () => {
     assert.equal(keysBefore.includes(revisionKey), false, "the run's revision key already existed before commit");
     assert.equal(keysAfterCommit.includes(revisionKey), true, "commit stored no revision bytes");
-    const keysAfter = await keys("artifacts/");
+    const keysAfter = await revisionKeys();
     assert.equal(keysAfter.includes(revisionKey), false, "the product DELETE did not remove the revision bytes");
     assert.deepEqual(keysAfter, keysBefore, "revision keys other than this run's must be untouched");
-    const stagingAdded = (await keys("staging/")).filter((key) => !stagingBefore.includes(key));
+    const stagingAdded = (await stagingKeys()).filter((key) => !stagingBefore.includes(key));
     assert.deepEqual(
       stagingAdded.filter((key) => key !== stagingKey),
       [],
@@ -466,6 +478,6 @@ try {
   throw error;
 } finally {
   if (mcp) await mcp.close().catch(() => undefined);
-  storage.destroy();
+  backend.close();
   await db.end().catch(() => undefined);
 }

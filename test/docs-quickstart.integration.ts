@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 
 import { ARTIFACT_KINDS } from "@artiflow/domain/kinds";
-import { DeleteObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -16,7 +15,10 @@ import { escapeIdentifier, Pool } from "pg";
 import { MAX_CHUNK_BYTES } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { loadConfig } from "../apps/api/src/config.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { ok, type StorageDriver } from "../apps/api/src/adapters/storage/driver.ts";
+import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { loadConfig, type AppConfig, type S3StorageConfig } from "../apps/api/src/config.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createMcpApp, createMcpBearerVerifier } from "../apps/api/src/mcp/mount.ts";
@@ -27,6 +29,10 @@ import { FAVICON_LINK, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { startOAuthHarness, type OAuthHarness } from "./helpers/oauth.ts";
 
 const QUICKSTART = fileURLToPath(new URL("../apps/web/src/content/docs/docs/start/quickstart.md", import.meta.url));
+const s3StorageOf = (config: AppConfig): S3StorageConfig => {
+  assert.equal(config.storage.driver, "s3", "the integration suite runs on the s3 driver");
+  return config.storage as S3StorageConfig;
+};
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
 const S3_VARS = [
@@ -53,7 +59,8 @@ let harness: OAuthHarness;
 let admin: Pool;
 let database: Database;
 let blobStore: Storage;
-let storage: Storage;
+let driver: S3Driver;
+let store: ArtifactStore;
 let databaseName = "";
 let cookie = "";
 let writeToken = "";
@@ -68,18 +75,14 @@ const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(byte
 const namespaceObjects = async (): Promise<string[]> => {
   const keys: string[] = [];
   let token: string | undefined;
-  do {
-    const page = await blobStore.client.send(
-      new ListObjectsV2Command({
-        Bucket: blobStore.bucket,
-        Prefix: namespacePrefix,
-        ContinuationToken: token,
-      }),
-    );
-    for (const object of page.Contents ?? []) if (object.Key) keys.push(object.Key);
-    token = page.IsTruncated === true ? page.NextContinuationToken : undefined;
-  } while (token !== undefined);
-  return keys.sort();
+  for (;;) {
+    const page = await driver.list(namespacePrefix, token, 1000);
+    assert.equal(page.ok, true, "the namespaced listing succeeded");
+    if (!page.ok) return keys.sort();
+    for (const object of page.value.objects) keys.push(object.key);
+    if (page.value.nextCursor === undefined) return keys.sort();
+    token = page.value.nextCursor;
+  }
 };
 const revisionKeyOf = async (revisionId: string): Promise<string> => {
   const row = await database.pool.query<{ storageKey: string }>(
@@ -91,24 +94,22 @@ const revisionKeyOf = async (revisionId: string): Promise<string> => {
   return namespacePrefix + storageKey;
 };
 
-function namespacedBlobStore(base: Storage, prefix: string): Storage {
-  const client = new Proxy(base.client, {
-    get(target, property, receiver) {
-      if (property !== "send") {
-        const value: unknown = Reflect.get(target, property, receiver);
-        return typeof value === "function" ? value.bind(target) : value;
-      }
-      return (command: { input?: { Key?: unknown } }) => {
-        const key = command.input?.Key;
-        if (command.input !== undefined && typeof key === "string") {
-          (command.input as { Key: string }).Key = `${prefix}${key}`;
-        }
-        return target.send(command as never);
-      };
-    },
-  });
-  return { ...base, client };
-}
+const namespacedDriver = (base: StorageDriver, prefix: string): StorageDriver => ({
+  put: (key, bytes, contentType) => base.put(`${prefix}${key}`, bytes, contentType),
+  get: (key, maxBytes) => base.get(`${prefix}${key}`, maxBytes),
+  head: (key) => base.head(`${prefix}${key}`),
+  delete: (key) => base.delete(`${prefix}${key}`),
+  list: async (listPrefix, cursor, limit) => {
+    const page = await base.list(`${prefix}${listPrefix}`, cursor, limit);
+    if (!page.ok) return page;
+    return ok({
+      objects: page.value.objects.map((object) => ({ ...object, key: object.key.slice(prefix.length) })),
+      nextCursor: page.value.nextCursor,
+    });
+  },
+  health: () => base.health(),
+  close: () => base.close(),
+});
 
 function loadQuickstart(): QuickstartSample {
   const source = readFileSync(QUICKSTART, "utf8");
@@ -202,9 +203,10 @@ before(async () => {
   ownUrl.pathname = `/${databaseName}`;
   database = createDatabase(ownUrl.toString());
   await migrate(drizzle(database.pool), { migrationsFolder: MIGRATIONS });
-  blobStore = createStorage(config.storage);
+  blobStore = createStorage(s3StorageOf(config));
+  driver = new S3Driver(blobStore);
   namespacePrefix = `docs-quickstart/${randomUUID().replaceAll("-", "")}/`;
-  storage = namespacedBlobStore(blobStore, namespacePrefix);
+  store = new ArtifactStore(namespacedDriver(driver, namespacePrefix));
   assert.deepEqual(await namespaceObjects(), [], "the run-specific storage namespace starts empty");
   const RESOURCE = publicResource(config);
   const ISSUER = publicIssuer(config);
@@ -219,13 +221,13 @@ before(async () => {
       };
       const app = new Hono();
       app.route("/", createSharingApp({ database, auth, publicOrigin }));
-      app.route("/", createShareViewerApp({ database, storage }));
+      app.route("/", createShareViewerApp({ database, store }));
       app.route(
         "/",
         createLibraryApp({
           database,
           auth,
-          storage,
+          store,
           deletion: { publicOrigin },
           bearerVerifier: createMcpBearerVerifier(auth, mcpAuth),
         }),
@@ -237,7 +239,7 @@ before(async () => {
           allowedOrigins: [publicOrigin],
           ...mcpAuth,
           mcpServerFactory: createArtifactTools({
-            backend: createMcpBackend(database, storage),
+            backend: createMcpBackend(database, store),
             requireScope: "artifacts:write",
             readScope: "artifacts:read",
           }),
@@ -270,7 +272,7 @@ after(async () => {
   if (!ENV_READY) return;
   if (blobStore !== undefined && namespacePrefix !== "") {
     for (const key of await namespaceObjects()) {
-      await blobStore.client.send(new DeleteObjectCommand({ Bucket: blobStore.bucket, Key: key }));
+      assert.equal((await driver.delete(key)).ok, true, "the cleanup removed its own object");
     }
     assert.deepEqual(await namespaceObjects(), [], "this run's namespaced objects are gone");
   }

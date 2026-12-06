@@ -13,16 +13,11 @@ import { escapeIdentifier, Pool } from "pg";
 import { createAuth, createAuthApp } from "../../apps/api/src/auth.ts";
 import { createDatabase, type Database } from "../../apps/api/src/adapters/postgres/db/client.ts";
 import { artifactRevisions } from "../../apps/api/src/adapters/postgres/db/artifact-schema.ts";
-import { createStorage, type Storage } from "../../apps/api/src/adapters/storage/client.ts";
-import {
-  deleteRevisionBytes,
-  listRevisionKeys,
-  type DeletedRevision,
-  type StorageResult,
-} from "../../apps/api/src/adapters/storage/s3.ts";
+import { createStorageBackend } from "../../apps/api/src/adapters/storage/select.ts";
 import { loadConfig } from "../../apps/api/src/config.ts";
 import { writeArtifact } from "../../apps/api/src/domain/commit-flow.ts";
 import type { DeleteRevisionFn } from "../../apps/api/src/domain/deletion.ts";
+import type { ArtifactStore } from "../../apps/api/src/domain/storage/artifact-store.ts";
 import { createLibraryApp } from "../../apps/api/src/routes/library.ts";
 import { NOT_FOUND_PAGE } from "../../apps/api/src/viewer/html.ts";
 import { trustedSession } from "../../test/helpers/trusted-accounts.ts";
@@ -51,7 +46,8 @@ type RevisionRow = { storageKey: string; sha256: string };
 let admin!: Pool;
 let pool!: Pool;
 let database!: Database;
-let storage!: Storage;
+let storageBackend!: ReturnType<typeof createStorageBackend>;
+let store!: ArtifactStore;
 let server!: ReturnType<typeof serve>;
 let baseUrl = "";
 let databaseName = "";
@@ -68,13 +64,13 @@ const deferred = <T = void>() => {
 let holdArmed = false;
 const reached = deferred();
 const gate = deferred();
-const holdingDelete: DeleteRevisionFn = async (input): Promise<StorageResult<DeletedRevision>> => {
+const holdingDelete: DeleteRevisionFn = async (storageKey) => {
   if (holdArmed) {
     holdArmed = false;
     reached.resolve();
     await gate.promise;
   }
-  return deleteRevisionBytes(input);
+  return store.deleteRevision(storageKey);
 };
 
 const read = async (path: string, init: RequestInit = {}, owner?: Owner): Promise<Reply> => {
@@ -113,7 +109,7 @@ const seedOwner = async (name: string): Promise<Owner> => {
 const seed = async (owner: Owner): Promise<Artifact> => {
   const written = await writeArtifact({
     database,
-    storage,
+    artifactStore: store,
     ownerId: owner.userId,
     bytes: BYTES,
     title: "shared bytes",
@@ -129,18 +125,14 @@ const revisionsOf = async (artifactId: string): Promise<RevisionRow[]> =>
     .where(eq(artifactRevisions.artifactId, artifactId));
 const storedKeys = async (): Promise<string[]> => {
   const keys: string[] = [];
-  let continuationToken: string | undefined;
+  let cursor: string | undefined;
   while (keys.length < LISTING_MAX_KEYS) {
-    const page = await listRevisionKeys({
-      storage,
-      continuationToken,
-      maxKeys: Math.min(LISTING_PAGE_KEYS, LISTING_MAX_KEYS - keys.length),
-    });
+    const page = await store.listRevisions(cursor, Math.min(LISTING_PAGE_KEYS, LISTING_MAX_KEYS - keys.length));
     if (!page.ok) throw new Error(`storage listing refused: ${page.reason}`);
     const pageKeys = page.value.objects.map((object) => object.storageKey);
     keys.push(...pageKeys);
-    continuationToken = page.value.nextToken;
-    if (continuationToken === undefined) return keys;
+    cursor = page.value.nextToken;
+    if (cursor === undefined) return keys;
     if (pageKeys.length === 0) throw new Error("storage listing reported an empty page as truncated");
   }
   throw new Error(`storage listing exceeded ${LISTING_MAX_KEYS} revision objects: the fixture is not disposable`);
@@ -190,22 +182,16 @@ before(async () => {
     true,
     "fixture storage must be loopback or ARTIFLOW_TEST_S3=1",
   );
-  storage = createStorage({
-    endpoint: endpoint.origin,
-    region: (process.env.ARTIFLOW_S3_REGION ?? "us-east-1").trim() || "us-east-1",
-    bucket: process.env.ARTIFLOW_S3_BUCKET ?? "",
-    accessKeyId: process.env.ARTIFLOW_S3_ACCESS_KEY_ID ?? "",
-    secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
-    forcePathStyle: true,
-  });
   const config = loadConfig(process.env);
+  storageBackend = createStorageBackend(config.storage);
+  store = storageBackend.store;
   publicOrigin = config.publicOrigin;
   const auth = createAuth(config, database);
   const app = new Hono();
   app.route("/", createAuthApp(auth, config));
   app.route(
     "/",
-    createLibraryApp({ database, auth, storage, deletion: { publicOrigin, deleteRevisionBytes: holdingDelete } }),
+    createLibraryApp({ database, auth, store, deletion: { publicOrigin, deleteRevision: holdingDelete } }),
   );
   server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
     const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
@@ -218,9 +204,9 @@ before(async () => {
 after(async () => {
   if (!fixtureReady) return;
   try {
-    for (const storageKey of await storedKeys()) await deleteRevisionBytes({ storage, storageKey });
+    for (const storageKey of await storedKeys()) await store.deleteRevision(storageKey);
   } catch {}
-  storage.destroy();
+  storageBackend.close();
   await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   await pool.end();
   await admin.query("DROP DATABASE IF EXISTS " + escapeIdentifier(databaseName));

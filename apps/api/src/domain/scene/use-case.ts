@@ -2,7 +2,7 @@ import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 import { rendersScene } from "@artiflow/domain/kinds";
 import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/domain/scene-operations";
 
-import type { Storage } from "../../adapters/storage/client.ts";
+import type { ArtifactStore } from "../storage/artifact-store.ts";
 import {
   applyOperationsAndFreeze,
   openDraft,
@@ -104,7 +104,7 @@ export type ScenePorts = {
   currentSharedRevision: (query: { viewerId: string; artifactId: string }) => Promise<SceneSharedRevision | null>;
   storeAsset: (input: SceneAssetInput) => Promise<SceneAssetOutcome>;
   documents: DocumentStore;
-  storage: Storage;
+  artifactStore: ArtifactStore;
 };
 
 export type SceneUseCase = {
@@ -135,7 +135,7 @@ export function createSceneUseCase(ports: ScenePorts): SceneUseCase {
     readDraft: async (ownerId, artifactId, tabId) => {
       const artifact = await owned(ownerId, artifactId);
       if (!artifact.ok) return artifact;
-      const opened = await openDraft({ store: ports.documents, storage: ports.storage, artifactId, tabId });
+      const opened = await openDraft({ store: ports.documents, artifactStore: ports.artifactStore, artifactId, tabId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
       return {
         ok: true,
@@ -153,7 +153,7 @@ export function createSceneUseCase(ports: ScenePorts): SceneUseCase {
       if (!artifact.ok) return artifact;
       const applied = await applyOperationsAndFreeze({
         store: ports.documents,
-        storage: ports.storage,
+        artifactStore: ports.artifactStore,
         artifactId: input.artifactId,
         authorKind: input.authorKind,
         authorId: input.authorId,

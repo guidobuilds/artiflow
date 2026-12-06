@@ -8,7 +8,7 @@ import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import type { DocumentStore } from "../apps/api/src/domain/documents/service.ts";
 import { createCommentsApp } from "../apps/api/src/routes/comments.ts";
 
@@ -146,24 +146,18 @@ async function post(
     }),
   };
   let reads = 0;
-  const storage = {
-    client: {
-      send: async () => {
-        reads += 1;
-        throw new Error("the request path must not read artifact bytes");
-      },
+  const { store } = memoryStore({
+    onGet: () => {
+      reads += 1;
     },
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  } as unknown as Storage;
+  });
   const app = new Hono();
   app.route(
     "/",
     createCommentsApp({
       database: { db } as unknown as Database,
       auth: {} as never,
-      storage,
+      store,
       publicOrigin: "https://app.test",
       principal: true,
       documentStore: documents(input.scene ?? SCENE),
@@ -281,24 +275,18 @@ async function listThreads(
   ];
   const db = { ...queryBuilder(results), transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db) };
   let reads = 0;
-  const storage = {
-    client: {
-      send: async () => {
-        reads += 1;
-        throw new Error("the comments listing must not read artifact bytes");
-      },
+  const { store } = memoryStore({
+    onGet: () => {
+      reads += 1;
     },
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  } as unknown as Storage;
+  });
   const app = new Hono();
   app.route(
     "/",
     createCommentsApp({
       database: { db } as unknown as Database,
       auth: {} as never,
-      storage,
+      store,
       publicOrigin: "https://app.test",
       principal: true,
       documentStore: documents(viewerScene),

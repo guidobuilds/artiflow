@@ -18,6 +18,8 @@ services:
       timeout: 5s
       retries: 30
 
+  # Garage is the s3 driver for local integration: `bun run test:integration` and the
+  # security-sandbox suite read the bucket this service creates.
   garage:
     image: dxflrs/garage:v2.4.1
     pull_policy: never

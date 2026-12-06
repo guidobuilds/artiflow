@@ -16,59 +16,12 @@ import {
 } from "../apps/api/src/domain/documents/service.ts";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { getRevisionBytes, isRevisionStorageKey, newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { isRevisionStorageKey, newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { copyRevisionBytes } from "../apps/api/src/domain/commit-flow.ts";
+import { memoryStore, type MemoryDriverOptions } from "./helpers/storage-fakes.ts";
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const payload = (size = 128): Buffer => randomBytes(size);
-
-type FakeOptions = { failCommands?: readonly string[]; control?: { failPuts: boolean } };
-type FakeStorage = Storage & { objects: Map<string, Uint8Array> };
-
-const providerError = (status: number): Error =>
-  Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-
-function fakeStorage(seed: Record<string, Uint8Array> = {}, options: FakeOptions = {}): FakeStorage {
-  const objects = new Map<string, Uint8Array>(Object.entries(seed));
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      if (options.failCommands?.includes(name)) throw providerError(500);
-      if (name === "PutObjectCommand" && options.control?.failPuts === true) throw providerError(500);
-      const key = String(command.input.Key ?? "");
-      const stored = objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "PutObjectCommand") {
-        objects.set(key, Buffer.from(command.input.Body as Uint8Array));
-        return {};
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      if (name === "DeleteObjectCommand") {
-        objects.delete(key);
-        return {};
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-    objects,
-  };
-}
 
 const pinned = (bytes: Uint8Array = payload()): { storageKey: string; sha256: string; bytes: Uint8Array } => ({
   storageKey: newRevisionStorageKey(),
@@ -76,11 +29,17 @@ const pinned = (bytes: Uint8Array = payload()): { storageKey: string; sha256: st
   bytes,
 });
 
+const pinnedStore = (seed: Record<string, Uint8Array> = {}, options: MemoryDriverOptions = {}) => {
+  const memory = memoryStore(options);
+  for (const [key, bytes] of Object.entries(seed)) memory.driver.seed(key, bytes);
+  return memory;
+};
+
 test("a restored revision is stored under its own key, never the pinned revision's key", async () => {
   const source = pinned(payload(512));
-  const storage = fakeStorage({ [source.storageKey]: source.bytes });
+  const { store, driver } = pinnedStore({ [source.storageKey]: source.bytes });
   const copied = await copyRevisionBytes({
-    storage,
+    artifactStore: store,
     storageKey: source.storageKey,
     sha256: source.sha256,
   });
@@ -89,9 +48,9 @@ test("a restored revision is stored under its own key, never the pinned revision
   assert.notEqual(copied.value.storageKey, source.storageKey, "the restored revision names a different key");
   assert.equal(isRevisionStorageKey(copied.value.storageKey), true, "the new key keeps the revision key shape");
   assert.equal(copied.value.sha256, source.sha256, "identical bytes keep the pinned row's digest");
-  assert.equal(storage.objects.size, 2, "the bytes exist under both keys: the pinned row keeps its own object");
+  assert.equal(driver.objects.size, 2, "the bytes exist under both keys: the pinned row keeps its own object");
   for (const key of [source.storageKey, copied.value.storageKey]) {
-    const got = await getRevisionBytes({ storage, storageKey: key, sha256: source.sha256 });
+    const got = await store.getRevision(key, source.sha256);
     assert.equal(got.ok, true, "both revisions remain readable and digest-verified");
     if (got.ok) assert.deepEqual(Buffer.from(got.value.bytes), source.bytes);
   }
@@ -99,47 +58,63 @@ test("a restored revision is stored under its own key, never the pinned revision
 
 test("a repeated restore allocates a new key every time", async () => {
   const source = pinned(payload(256));
-  const storage = fakeStorage({ [source.storageKey]: source.bytes });
+  const { store, driver } = pinnedStore({ [source.storageKey]: source.bytes });
   const keys = new Set([source.storageKey]);
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const copied = await copyRevisionBytes({ storage, storageKey: source.storageKey, sha256: source.sha256 });
+    const copied = await copyRevisionBytes({
+      artifactStore: store,
+      storageKey: source.storageKey,
+      sha256: source.sha256,
+    });
     assert.equal(copied.ok, true);
     if (!copied.ok) return;
     assert.equal(keys.has(copied.value.storageKey), false, "a key is never reused across restores");
     keys.add(copied.value.storageKey);
   }
-  assert.equal(storage.objects.size, 3, "three revisions of one content value, three objects");
+  assert.equal(driver.objects.size, 3, "three revisions of one content value, three objects");
 });
 
 test("a failed read stores nothing and returns the provider's failure kind", async () => {
   const source = pinned(payload(128));
-  for (const storage of [
-    fakeStorage({}, {}),
-    fakeStorage({ [source.storageKey]: source.bytes }, { failCommands: ["GetObjectCommand"] }),
+  for (const { store, driver } of [
+    pinnedStore(),
+    pinnedStore({ [source.storageKey]: source.bytes }, { failGet: "conflict" }),
   ]) {
-    const before = new Set(storage.objects.keys());
-    const copied = await copyRevisionBytes({ storage, storageKey: source.storageKey, sha256: source.sha256 });
+    const before = new Set(driver.objects.keys());
+    const copied = await copyRevisionBytes({
+      artifactStore: store,
+      storageKey: source.storageKey,
+      sha256: source.sha256,
+    });
     assert.equal(copied.ok, false, "an unreadable pinned body fails the copy instead of storing anything");
-    assert.deepEqual([...storage.objects.keys()], [...before], "no key was created");
+    assert.deepEqual([...driver.objects.keys()], [...before], "no key was created");
   }
 });
 
 test("pinned bytes that disagree with the pinned row's digest are never re-stored", async () => {
   const source = pinned(payload(128));
   const tampered = payload(128);
-  const storage = fakeStorage({ [source.storageKey]: tampered });
-  const copied = await copyRevisionBytes({ storage, storageKey: source.storageKey, sha256: source.sha256 });
+  const { store, driver } = pinnedStore({ [source.storageKey]: tampered });
+  const copied = await copyRevisionBytes({
+    artifactStore: store,
+    storageKey: source.storageKey,
+    sha256: source.sha256,
+  });
   assert.equal(copied.ok ? "ok" : copied.kind, "digest_mismatch");
-  assert.deepEqual([...storage.objects.keys()], [source.storageKey], "the unverified bytes were not copied");
+  assert.deepEqual([...driver.objects.keys()], [source.storageKey], "the unverified bytes were not copied");
 });
 
 test("a failed put leaves the pinned key untouched and creates no second key", async () => {
   const source = pinned(payload(128));
-  const storage = fakeStorage({ [source.storageKey]: source.bytes }, { failCommands: ["PutObjectCommand"] });
-  const copied = await copyRevisionBytes({ storage, storageKey: source.storageKey, sha256: source.sha256 });
+  const { store, driver } = pinnedStore({ [source.storageKey]: source.bytes }, { failPut: "conflict" });
+  const copied = await copyRevisionBytes({
+    artifactStore: store,
+    storageKey: source.storageKey,
+    sha256: source.sha256,
+  });
   assert.equal(copied.ok, false);
-  assert.deepEqual([...storage.objects.keys()], [source.storageKey], "only the pinned revision's own object exists");
-  const original = await getRevisionBytes({ storage, storageKey: source.storageKey, sha256: source.sha256 });
+  assert.deepEqual([...driver.objects.keys()], [source.storageKey], "only the pinned revision's own object exists");
+  const original = await store.getRevision(source.storageKey, source.sha256);
   assert.equal(original.ok, true, "the pinned revision is still readable");
 });
 
@@ -196,9 +171,14 @@ function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: num
   const text = options.text ?? SEEDED;
   const bytes = new TextEncoder().encode(text);
   const control = { failPuts: false };
-  const storage = fakeStorage({}, { control });
+  const { store, driver } = memoryStore({
+    get failPut() {
+      return control.failPuts ? "conflict" : undefined;
+    },
+    failReason: "storage_request_failed",
+  });
   const storageKey = newRevisionStorageKey();
-  storage.objects.set(storageKey, bytes);
+  driver.seed(storageKey, bytes);
   const sha256 = digestOf(bytes);
   const revisionId = randomUUID();
   const artifact: RouteArtifact = {
@@ -395,7 +375,7 @@ function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: num
     const draft = drafts.get(draftKey(DOCUMENT_ID, tabId));
     return draft ? (draft.state as { text: string }).text : null;
   };
-  return { artifact, revisions, drafts, operations, tabs, documents, database, storage, control, draftText };
+  return { artifact, revisions, drafts, operations, tabs, documents, database, store, driver, control, draftText };
 }
 
 type World = ReturnType<typeof routeWorld>;
@@ -410,7 +390,7 @@ const appOf = (world: World, options: Partial<EditingOptions> = {}) =>
   createEditingApp({
     database: world.database(),
     auth: sessionAuth,
-    storage: world.storage,
+    store: world.store,
     publicOrigin: DASHBOARD_ORIGIN,
     documentStore: world.documents,
     ...options,
@@ -470,7 +450,7 @@ test("a person's save appends one operation row and writes no snapshot object", 
     "a one-word change is a range deletion plus an insertion",
   );
   assert.equal(world.revisions.length, 1, "no snapshot is written for an ordinary save");
-  assert.equal(world.storage.objects.size, 1, "no new storage object");
+  assert.equal(world.driver.objects.size, 1, "no new storage object");
   assert.equal(world.draftText(), edited);
   const after = await read(world);
   assert.deepEqual([after.text, after.seq, after.publishedSeq], [edited, 1, 0], "the read serves the draft");
@@ -488,7 +468,7 @@ test("a stale expectedSeq refuses with concurrent_edit and the current sequence,
   assert.equal(body.currentRevisionId, world.artifact.revisionId);
   assert.equal(world.operations.length, 1, "a refused save appends no row");
   assert.equal(world.revisions.length, 1, "a refused save writes no snapshot");
-  assert.equal(world.storage.objects.size, 1, "a refused save writes no object");
+  assert.equal(world.driver.objects.size, 1, "a refused save writes no object");
   assert.equal(world.draftText(), accepted, "the accepted text survives the refusal for the client to retry");
   const retry = await save(world, { text: "# Rewritten by a stale client", expectedSeq: 1 });
   assert.equal(retry.status, 200, "the same text saves once the client catches up");
@@ -507,7 +487,7 @@ test("a save that crosses the freeze threshold reports the new revision", async 
   assert.equal(body.revisionId, world.revisions[1]?.id);
   assert.equal(body.revisionNumber, 2);
   assert.equal(world.revisions.length, 2, "the freeze writes exactly one snapshot");
-  assert.equal(world.storage.objects.size, 2, "the snapshot is its own object");
+  assert.equal(world.driver.objects.size, 2, "the snapshot is its own object");
   assert.equal(body.sizeBytes, world.revisions[1]?.sizeBytes);
   assert.equal(body.sha256, world.revisions[1]?.sha256);
 });
@@ -532,7 +512,7 @@ test("a client that omits expectedSeq on a draftless artifact still gets the who
   assert.equal(typeof body.sizeBytes, "number");
   assert.equal(world.operations.length, 0, "the old path appends no operation row");
   assert.equal(world.drafts.size, 0, "the old path writes no draft");
-  assert.equal(world.storage.objects.size, 2, "the whole document is stored as a new revision object");
+  assert.equal(world.driver.objects.size, 2, "the whole document is stored as a new revision object");
 });
 
 test("a save with no expectedSeq refuses with sequence_required while the draft has pending operations", async () => {
@@ -553,7 +533,7 @@ test("a save with no expectedSeq refuses with sequence_required while the draft 
   }
   assert.equal(world.operations.length, 1, "a refused save appends no row");
   assert.equal(world.revisions.length, 1, "a refused save writes no snapshot");
-  assert.equal(world.storage.objects.size, 1, "a refused save writes no object");
+  assert.equal(world.driver.objects.size, 1, "a refused save writes no object");
   assert.equal(world.draftText(), accepted, "the draft a legacy client would have overwritten survives");
   const retry = await save(world, { text: "# From a client that read first", expectedSeq: 1 });
   assert.equal(retry.status, 200, "the same save lands once the client sends the sequence it read");
@@ -569,7 +549,7 @@ test("a non-markdown kind still refuses with wrong_kind", async () => {
   assert.deepEqual(await response.json(), { error: "wrong_kind" });
   assert.equal(world.operations.length, 0);
   assert.equal(world.drafts.size, 0);
-  assert.equal(world.storage.objects.size, 1);
+  assert.equal(world.driver.objects.size, 1);
 });
 
 test("a malformed expectedRevisionId keeps the refusal the editor already knew", async () => {
@@ -646,7 +626,7 @@ test("a restore refuses with restore_pending_changes instead of destroying an un
   });
   assert.equal(world.operations.length, 1, "the refusal appends no operation row");
   assert.equal(world.revisions.length, 1, "the refusal writes no snapshot");
-  assert.equal(world.storage.objects.size, 1, "the refusal stores no object");
+  assert.equal(world.driver.objects.size, 1, "the refusal stores no object");
   assert.equal(world.draftText(), edited, "the unpublished edit survives the refusal");
   assert.equal((await read(world)).text, edited, "and is still what the next read serves");
   const caughtUp = await restore(world, seeded.id, { expectedRevisionId: world.artifact.revisionId });
@@ -680,9 +660,13 @@ test("a restore lands one replace operation and publishes the restored revision'
   };
   assert.deepEqual([snapshot.seqFrom, snapshot.seqTo], [1, 1], "the snapshot covers the restore operation");
   assert.equal(snapshot.sha256, seeded.sha256, "the published digest is the pinned revision's digest");
-  const published = world.storage.objects.get(snapshot.storageKey);
+  const published = world.driver.objects.get(snapshot.storageKey);
   assert.ok(published, "the snapshot has its own object");
-  assert.equal(new TextDecoder().decode(published), SEEDED, "the published bytes are the pinned revision's bytes");
+  assert.equal(
+    new TextDecoder().decode(published.bytes),
+    SEEDED,
+    "the published bytes are the pinned revision's bytes",
+  );
   const after = await read(world);
   assert.deepEqual(
     [after.text, after.seq, after.publishedSeq, after.revisionId],
@@ -709,7 +693,9 @@ test("a restore over a published draft moves the draft and keeps the edit in his
   assert.deepEqual([body.seq, body.publishedSeq, body.revisionNumber], [2, 2, 3]);
   assert.equal(world.draftText(), SEEDED, "the draft holds the restored text at the published sequence");
   assert.equal(
-    new TextDecoder().decode(world.storage.objects.get((world.revisions[1] as { storageKey: string }).storageKey)),
+    new TextDecoder().decode(
+      world.driver.objects.get((world.revisions[1] as { storageKey: string }).storageKey)?.bytes,
+    ),
     edited,
     "the person's published edit stays in history instead of being destroyed",
   );
@@ -726,7 +712,7 @@ test("a restore over a published draft moves the draft and keeps the edit in his
 test("a restore whose pinned object is missing writes no draft row", async () => {
   const world = routeWorld();
   const seeded = world.revisions[0] as { id: string; storageKey: string };
-  world.storage.objects.delete(seeded.storageKey);
+  world.driver.objects.delete(seeded.storageKey);
   const response = await restore(world, seeded.id, { expectedRevisionId: world.artifact.revisionId });
   assert.deepEqual(
     [response.status, ((await response.json()) as Record<string, unknown>).error],
@@ -736,7 +722,7 @@ test("a restore whose pinned object is missing writes no draft row", async () =>
   assert.equal(world.drafts.size, 0, "the failed read opens no draft row");
   assert.equal(world.operations.length, 0, "the failed read appends no operation row");
   assert.equal(world.revisions.length, 1, "the failed read writes no snapshot");
-  assert.equal(world.storage.objects.size, 0, "the failed read stores no object");
+  assert.equal(world.driver.objects.size, 0, "the failed read stores no object");
   assert.equal(world.artifact.revisionId, seeded.id, "the pointer did not move");
 });
 
@@ -759,7 +745,7 @@ test("the restore refusals keep their codes, statuses and write nothing", async 
   assert.equal(world.operations.length, 0, "a refused restore appends no row");
   assert.equal(world.revisions.length, 1, "a refused restore writes no snapshot");
   assert.equal(world.drafts.size, 0, "a refused restore opens no draft");
-  assert.equal(world.storage.objects.size, 1, "a refused restore writes no object");
+  assert.equal(world.driver.objects.size, 1, "a refused restore writes no object");
   assert.equal(world.artifact.revisionId, seeded.id, "a refused restore leaves the published pointer alone");
 });
 
@@ -903,7 +889,7 @@ const tabsAppOf = (world: World) =>
   createTabsApp({
     database: world.database(),
     auth: sessionAuth,
-    storage: world.storage,
+    store: world.store,
     publicOrigin: DASHBOARD_ORIGIN,
     documentStore: world.documents,
   });
@@ -977,7 +963,7 @@ test("the tabs route lists, creates, renames and reorders a document's tabs", as
   );
   assert.equal(world.artifact.revisionId, world.artifact.revisionId, "reordering touches no revision");
   assert.equal(world.revisions.length, 1, "no tab call writes a snapshot");
-  assert.equal(world.storage.objects.size, 1, "no tab call writes an object");
+  assert.equal(world.driver.objects.size, 1, "no tab call writes an object");
 });
 
 test("every tab refusal keeps the status and error the dashboard already reads", async () => {
@@ -1042,7 +1028,7 @@ test("the tabs route refuses a non-markdown artifact and a left-out principal be
   const anonymous = createTabsApp({
     database: world.database(),
     auth: { api: { getSession: async () => null } } as unknown as EditingOptions["auth"],
-    storage: world.storage,
+    store: world.store,
     publicOrigin: DASHBOARD_ORIGIN,
     documentStore: world.documents,
   });
@@ -1065,7 +1051,7 @@ test("deleting a tab drops its draft and leaves the other tab, the head and the 
   );
   assert.equal(world.draftText("notes"), null, "the tab's draft goes with it");
   assert.equal(world.revisions.length, 1, "the deleted tab had no snapshot, and none was written");
-  assert.equal(world.storage.objects.size, 1, "the surviving revision keeps its object");
+  assert.equal(world.driver.objects.size, 1, "the surviving revision keeps its object");
   assert.equal(world.artifact.revisionId, world.artifact.revisionId, "the artifact head is untouched");
   const mainAfter = await read(world);
   assert.deepEqual([mainAfter.text, mainAfter.seq], [mainBefore.text, mainBefore.seq], "the main tab keeps its text");

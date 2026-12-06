@@ -2,7 +2,7 @@ import { MARKDOWN_DOC_FIELD, readMarkdownFromFragment, replaceMarkdownInFragment
 import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
 
-import type { Storage } from "../adapters/storage/client.ts";
+import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { onOperationsApplied, openDraft, type DocumentStore } from "../domain/documents/service.ts";
 import { flushDocumentText, type FlushBase, type FlushOutcome } from "./flush.ts";
 
@@ -48,14 +48,14 @@ const roomKey = (artifactId: string, tabId: string): string => `${artifactId}:${
 
 export type RoomsInput = {
   store: DocumentStore;
-  storage: Storage;
+  artifactStore: ArtifactStore;
   debounceMs?: number;
   log?: (line: string) => void;
   now?: () => Date;
 };
 
 export function createRooms(input: RoomsInput): Rooms {
-  const { store, storage } = input;
+  const { store, artifactStore } = input;
   const rooms = new Map<string, Room>();
   const opening = new Map<string, Promise<RoomJoin>>();
   const debounceMs = input.debounceMs ?? COLLAB_DEBOUNCE_MS;
@@ -78,7 +78,7 @@ export function createRooms(input: RoomsInput): Rooms {
   }
 
   function open(artifactId: string, tabId: string, userId: string): Promise<RoomJoin> {
-    return openDraft({ store, storage, artifactId, tabId, now: now() }).then((opened) => {
+    return openDraft({ store, artifactStore, artifactId, tabId, now: now() }).then((opened) => {
       if (!opened.ok) return { ok: false as const, reason: opened.reason };
       const doc = new Y.Doc();
       const room: Room = {
@@ -159,7 +159,7 @@ export function createRooms(input: RoomsInput): Rooms {
         if (text === room.baseline) return { status: "unchanged", seq: room.lastFlushed.seq };
         const outcome = await flushDocumentText({
           store,
-          storage,
+          artifactStore,
           artifactId: room.artifactId,
           tabId: room.tabId,
           authorId: room.authorId,
@@ -218,7 +218,7 @@ export function createRooms(input: RoomsInput): Rooms {
       const room = rooms.get(key);
       if (room === undefined) return;
       if (markdownOf(room) !== room.baseline) await flush(room);
-      const opened = await openDraft({ store, storage, artifactId, tabId, now: now() });
+      const opened = await openDraft({ store, artifactStore, artifactId, tabId, now: now() });
       if (!opened.ok) {
         log(`[collab] cannot invalidate ${key}: ${opened.reason}`);
         return;

@@ -1,8 +1,11 @@
+import { isAbsolute } from "node:path";
+
 import { SecretError, decodeSecretKey, type SecretKey } from "./settings/secrets.ts";
 
 export type NodeEnv = "development" | "production" | "test";
 
-export type StorageConfig = {
+export type S3StorageConfig = {
+  driver: "s3";
   endpoint: string;
   region: string;
   bucket: string;
@@ -10,6 +13,12 @@ export type StorageConfig = {
   secretAccessKey: string;
   forcePathStyle: boolean;
 };
+
+export type LocalStorageConfig = { driver: "local"; root: string };
+
+export type StorageConfig = S3StorageConfig | LocalStorageConfig;
+
+export type StorageDriverName = StorageConfig["driver"];
 
 export type ApiHost = "127.0.0.1" | "0.0.0.0";
 
@@ -163,6 +172,77 @@ function parseForcePathStyle(raw: string | undefined, loopbackDefault: boolean):
   );
 }
 
+const S3_REQUIRED_VALUES = [
+  "ARTIFLOW_S3_ENDPOINT",
+  "ARTIFLOW_S3_BUCKET",
+  "ARTIFLOW_S3_ACCESS_KEY_ID",
+  "ARTIFLOW_S3_SECRET_ACCESS_KEY",
+] as const;
+
+const DRIVER_NAMES: readonly string[] = ["s3", "local"];
+
+function storageDriverOf(env: Record<string, string | undefined>): StorageDriverName {
+  const explicit = read(env, "ARTIFLOW_STORAGE_DRIVER");
+  if (explicit !== null) {
+    if (!DRIVER_NAMES.includes(explicit)) {
+      fail(
+        `ARTIFLOW_STORAGE_DRIVER must be s3 or local (got "${explicit}"); ` +
+          "unset it to derive the driver from the configured variables.",
+      );
+    }
+    return explicit as StorageDriverName;
+  }
+  if (S3_REQUIRED_VALUES.every((name) => read(env, name) !== null)) return "s3";
+  if (read(env, "ARTIFLOW_STORAGE_LOCAL_ROOT") !== null) return "local";
+  return "s3";
+}
+
+function localStorageOf(env: Record<string, string | undefined>): LocalStorageConfig {
+  const root = read(env, "ARTIFLOW_STORAGE_LOCAL_ROOT") ?? "";
+  if (!isAbsolute(root)) {
+    fail(
+      "ARTIFLOW_STORAGE_LOCAL_ROOT must be an absolute path such as /var/lib/artiflow/storage; " +
+        "a relative root is rejected because stored bytes must land on a mounted volume.",
+    );
+  }
+  return { driver: "local", root };
+}
+
+function s3StorageOf(env: Record<string, string | undefined>, nodeEnv: NodeEnv): S3StorageConfig {
+  const endpointUrl = parseHttpUrl("ARTIFLOW_S3_ENDPOINT", read(env, "ARTIFLOW_S3_ENDPOINT") ?? "");
+  if (nodeEnv === "production" && endpointUrl.protocol !== "https:") {
+    fail(
+      "ARTIFLOW_S3_ENDPOINT must use https in production; an http endpoint sends credentials and " +
+        "object data unencrypted. Use the provider's https endpoint.",
+    );
+  }
+  const bucket = read(env, "ARTIFLOW_S3_BUCKET") ?? "";
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) {
+    fail("ARTIFLOW_S3_BUCKET must be a lowercase S3 bucket name between 3 and 63 characters.");
+  }
+  return {
+    driver: "s3",
+    endpoint: endpointUrl.origin,
+    region: (env.ARTIFLOW_S3_REGION ?? "us-east-1").trim() || "us-east-1",
+    bucket,
+    accessKeyId: read(env, "ARTIFLOW_S3_ACCESS_KEY_ID") ?? "",
+    secretAccessKey: read(env, "ARTIFLOW_S3_SECRET_ACCESS_KEY") ?? "",
+    forcePathStyle: parseForcePathStyle(env.ARTIFLOW_S3_FORCE_PATH_STYLE, isLoopbackHostname(endpointUrl.hostname)),
+  };
+}
+
+export function localStorageWarning(root: string): string {
+  return (
+    `storage driver local writes artifacts under ${root}. ` +
+    "ARTIFLOW_STORAGE_LOCAL_ROOT must stay an absolute path on a mounted volume: without the volume " +
+    "a rebuilt container loses every stored artifact."
+  );
+}
+
+export function storageWarnings(config: AppConfig): string[] {
+  return config.storage.driver === "local" ? [localStorageWarning(config.storage.root)] : [];
+}
+
 export function loadConfig(env: Record<string, string | undefined>): AppConfig {
   const nodeEnvValue = (env.NODE_ENV ?? "development").trim();
   if (!NODE_ENVS.includes(nodeEnvValue as NodeEnv)) {
@@ -170,12 +250,10 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
   }
   const nodeEnv = nodeEnvValue as NodeEnv;
 
+  const driver = storageDriverOf(env);
   const required = [
     "DATABASE_URL",
-    "ARTIFLOW_S3_ENDPOINT",
-    "ARTIFLOW_S3_BUCKET",
-    "ARTIFLOW_S3_ACCESS_KEY_ID",
-    "ARTIFLOW_S3_SECRET_ACCESS_KEY",
+    ...(driver === "s3" ? S3_REQUIRED_VALUES : (["ARTIFLOW_STORAGE_LOCAL_ROOT"] as const)),
   ];
   const missing = required.filter((name) => read(env, name) === null);
   if (missing.length > 0) {
@@ -294,18 +372,6 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     assertProductionDatabaseTls(databaseUrl);
   }
 
-  const endpointUrl = parseHttpUrl("ARTIFLOW_S3_ENDPOINT", read(env, "ARTIFLOW_S3_ENDPOINT") ?? "");
-  if (nodeEnv === "production" && endpointUrl.protocol !== "https:") {
-    fail(
-      "ARTIFLOW_S3_ENDPOINT must use https in production; an http endpoint sends credentials and " +
-        "object data unencrypted. Use the provider's https endpoint.",
-    );
-  }
-  const bucket = read(env, "ARTIFLOW_S3_BUCKET") ?? "";
-  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) {
-    fail("ARTIFLOW_S3_BUCKET must be a lowercase S3 bucket name between 3 and 63 characters.");
-  }
-
   return {
     nodeEnv,
     apiHost,
@@ -318,13 +384,6 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     authProviders,
     secretEncryptionKey,
     databaseUrl,
-    storage: {
-      endpoint: endpointUrl.origin,
-      region: (env.ARTIFLOW_S3_REGION ?? "us-east-1").trim() || "us-east-1",
-      bucket,
-      accessKeyId: read(env, "ARTIFLOW_S3_ACCESS_KEY_ID") ?? "",
-      secretAccessKey: read(env, "ARTIFLOW_S3_SECRET_ACCESS_KEY") ?? "",
-      forcePathStyle: parseForcePathStyle(env.ARTIFLOW_S3_FORCE_PATH_STYLE, isLoopbackHostname(endpointUrl.hostname)),
-    },
+    storage: driver === "s3" ? s3StorageOf(env, nodeEnv) : localStorageOf(env),
   };
 }

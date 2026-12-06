@@ -12,8 +12,7 @@ import {
   artifacts,
   assets,
 } from "../adapters/postgres/db/artifact-schema.ts";
-import { getAssetBytes } from "../adapters/storage/s3.ts";
-import type { Storage } from "../adapters/storage/client.ts";
+import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { isUuid, jsonError, sessionUserId } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 import { isRasterType, storeArtifactAsset } from "../adapters/postgres/asset-store.ts";
@@ -24,7 +23,7 @@ type AssetsAuth = ReturnType<typeof createAuth>;
 export type AssetsOptions = {
   database: Database;
   auth: AssetsAuth;
-  storage: Storage;
+  store: ArtifactStore;
   publicOrigin: string;
   principal?: true;
 };
@@ -93,7 +92,7 @@ async function deliverableAsset(
 }
 
 export function createAssetsApp(options: AssetsOptions): Hono {
-  const { database, auth, storage, publicOrigin } = options;
+  const { database, auth, store, publicOrigin } = options;
   const db = database.db;
   const app = new Hono();
 
@@ -120,7 +119,7 @@ export function createAssetsApp(options: AssetsOptions): Hono {
     if (declaredBytes > MAX_ASSET_BYTES) return tooLarge(c);
     const bytes = new Uint8Array(await c.req.arrayBuffer());
     if (bytes.length !== declaredBytes) return jsonError(c, "size_mismatch", 400);
-    const stored = await storeArtifactAsset({ db, storage, artifactId, contentType, bytes });
+    const stored = await storeArtifactAsset({ db, artifactStore: store, artifactId, contentType, bytes });
     if (!stored.ok)
       return c.json(
         { error: stored.code, ...(stored.maxBytes === undefined ? {} : { maxBytes: stored.maxBytes }) },
@@ -142,7 +141,7 @@ export function createAssetsApp(options: AssetsOptions): Hono {
     if (userId === null && tokenHash === null) return jsonError(c, "unauthorized", 401);
     const row = await deliverableAsset(db, { artifactId, sha256, userId, tokenHash });
     if (!row) return missing(c);
-    const read = await getAssetBytes({ storage, storageKey: row.storageKey, sha256 });
+    const read = await store.getAsset(row.storageKey, sha256);
     if (!read.ok) return missing(c);
     return c.body(read.value.bytes, 200, { ...IMMUTABLE_HEADERS, "content-type": row.contentType });
   });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createApiApp, type ApiAppDeps } from "../apps/api/src/app.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import type { AppConfig } from "../apps/api/src/config.ts";
 import { requiredScope } from "../apps/api/src/routes/v1/scopes.ts";
 import {
@@ -23,6 +24,7 @@ function config(): AppConfig {
     authProviders: {},
     databaseUrl: "postgres://stub",
     storage: {
+      driver: "s3",
       endpoint: "http://127.0.0.1:9000",
       region: "us-east-1",
       bucket: "stub",
@@ -35,13 +37,8 @@ function config(): AppConfig {
 
 function stubDeps(): ApiAppDeps {
   const database = { db: {}, check: async () => {} } as unknown as ApiAppDeps["database"];
-  const storage = {
-    client: {},
-    bucket: "stub",
-    checkBucket: async () => {},
-    destroy: () => {},
-  } as unknown as ApiAppDeps["storage"];
-  return { config: config(), database, storage };
+  const store = memoryStore().store;
+  return { config: config(), database, store };
 }
 
 test("the scope table maps every phase-1 read to artifacts:read and nothing else", () => {

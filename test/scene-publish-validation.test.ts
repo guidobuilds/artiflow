@@ -8,8 +8,9 @@ import {
   artifactUploads,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { commitUpload, writeArtifact, type CommitFlowResult } from "../apps/api/src/domain/commit-flow.ts";
+import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const OWNER = "3f1e4d5c-6b7a-4891-9a2c-4d5e6f7a8b9c";
 const ARTIFACT = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
@@ -40,7 +41,8 @@ type World = {
   revisions: Record<string, unknown>[];
   upload: Upload | null;
   chunks: { uploadId: string; chunkIndex: number; sizeBytes: number }[];
-  objects: Map<string, Uint8Array>;
+  store: ArtifactStore;
+  driver: MemoryDriver;
   mutations: string[];
 };
 
@@ -62,7 +64,7 @@ const world = (seed: Partial<Row> | null = null): World => ({
   revisions: [],
   upload: null,
   chunks: [],
-  objects: new Map(),
+  ...memoryStore(),
   mutations: [],
 });
 
@@ -183,38 +185,6 @@ const fakeDatabase = (held: World): Database => {
   return { db } as unknown as Database;
 };
 
-const fakeStorage = (held: World): Storage =>
-  ({
-    client: {
-      send: async (command: { constructor: { name: string }; input?: Record<string, unknown> }) => {
-        const name = command.constructor.name;
-        const key = String(command.input?.Key ?? "");
-        const stored = held.objects.get(key);
-        if (name === "PutObjectCommand") {
-          held.objects.set(key, command.input?.Body as Uint8Array);
-          return {};
-        }
-        if (name === "HeadObjectCommand") {
-          if (stored === undefined) throw Object.assign(new Error("not found"), { $metadata: { httpStatusCode: 404 } });
-          return { ContentLength: stored.length };
-        }
-        if (name === "GetObjectCommand") {
-          if (stored === undefined) throw Object.assign(new Error("not found"), { $metadata: { httpStatusCode: 404 } });
-          return {
-            ContentLength: stored.length,
-            Body: (async function* () {
-              yield stored;
-            })(),
-          };
-        }
-        throw new Error(`unexpected command ${name}`);
-      },
-    },
-    bucket: "test-bucket",
-    checkBucket: async () => undefined,
-    destroy: () => undefined,
-  }) as unknown as Storage;
-
 const stage = (held: World, bytes: Uint8Array): void => {
   held.upload = {
     id: UPLOAD,
@@ -235,7 +205,7 @@ test("a Design whose bytes are not a scene is refused before any revision is sto
   const held = world();
   const result = await writeArtifact({
     database: fakeDatabase(held),
-    storage: fakeStorage(held),
+    artifactStore: held.store,
     ownerId: OWNER,
     bytes: encoder.encode("This is an HTML page, not a scene at all"),
     title: "Checkout options",
@@ -246,14 +216,14 @@ test("a Design whose bytes are not a scene is refused before any revision is sto
   assert.equal(refusal.reason, "malformed_scene");
   assert.equal(held.artifact, null, "no artifact row is created");
   assert.deepEqual(held.revisions, [], "no revision row is written");
-  assert.equal(held.objects.size, 0, "no object is stored for bytes the viewer cannot draw");
+  assert.equal(held.driver.objects.size, 0, "no object is stored for bytes the viewer cannot draw");
 });
 
 test("a Design with no formatVersion is refused instead of publishing an unopenable link", async () => {
   const held = world();
   const result = await writeArtifact({
     database: fakeDatabase(held),
-    storage: fakeStorage(held),
+    artifactStore: held.store,
     ownerId: OWNER,
     bytes: encoder.encode('{"frames":[]}'),
     kind: "canvas",
@@ -270,7 +240,7 @@ test("the staged path refuses an invalid scene before the upload is consumed", a
   stage(held, bytes);
   const result = await commitUpload({
     database: fakeDatabase(held),
-    storage: fakeStorage(held),
+    artifactStore: held.store,
     ownerId: OWNER,
     uploadId: UPLOAD,
     bytes,
@@ -279,7 +249,7 @@ test("the staged path refuses an invalid scene before the upload is consumed", a
   assert.equal(refusalOf(result).kind, "validation", "an invalid scene must not complete the staged upload");
   assert.equal(held.upload?.status, "open", "the upload stays open so the client can retry");
   assert.deepEqual(held.revisions, []);
-  assert.equal(held.objects.size, 0);
+  assert.equal(held.driver.objects.size, 0);
 });
 
 test("revising an existing Design with kind omitted refuses invalid scene bytes and keeps the revision", async () => {
@@ -287,7 +257,7 @@ test("revising an existing Design with kind omitted refuses invalid scene bytes 
   const before = held.artifact?.currentRevisionId;
   const result = await writeArtifact({
     database: fakeDatabase(held),
-    storage: fakeStorage(held),
+    artifactStore: held.store,
     ownerId: OWNER,
     bytes: encoder.encode("not a scene at all"),
     artifactId: ARTIFACT,
@@ -297,14 +267,14 @@ test("revising an existing Design with kind omitted refuses invalid scene bytes 
   assert.equal(refusalOf(result).kind, "validation", "the kind of an existing Design still gates its bytes");
   assert.equal(held.artifact?.currentRevisionId, before, "the current revision never moves");
   assert.deepEqual(held.revisions, []);
-  assert.equal(held.objects.size, 0);
+  assert.equal(held.driver.objects.size, 0);
 });
 
 test("an empty Design still publishes and stores exactly the scene", async () => {
   const held = world();
   const result = await writeArtifact({
     database: fakeDatabase(held),
-    storage: fakeStorage(held),
+    artifactStore: held.store,
     ownerId: OWNER,
     bytes: encoder.encode(EMPTY_DESIGN),
     title: "Checkout options",
@@ -313,7 +283,10 @@ test("an empty Design still publishes and stores exactly the scene", async () =>
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(held.artifact?.kind, "canvas");
   assert.equal(held.revisions.length, 1);
-  assert.deepEqual([...held.objects.values()], [encoder.encode(EMPTY_DESIGN)]);
+  assert.deepEqual(
+    [...held.driver.objects.values()].map((stored) => stored.bytes),
+    [encoder.encode(EMPTY_DESIGN)],
+  );
 });
 
 test("a framed Design still publishes through the staged path", async () => {
@@ -322,7 +295,7 @@ test("a framed Design still publishes through the staged path", async () => {
   stage(held, bytes);
   const result = await commitUpload({
     database: fakeDatabase(held),
-    storage: fakeStorage(held),
+    artifactStore: held.store,
     ownerId: OWNER,
     uploadId: UPLOAD,
     bytes,
@@ -338,7 +311,7 @@ test("revising an existing Design with kind omitted still accepts a valid scene"
   const held = world({ currentRevisionId: REVISION });
   const result = await writeArtifact({
     database: fakeDatabase(held),
-    storage: fakeStorage(held),
+    artifactStore: held.store,
     ownerId: OWNER,
     bytes: encoder.encode(FRAMED_DESIGN),
     artifactId: ARTIFACT,
@@ -354,25 +327,28 @@ test("a Page keeps publishing without scene validation", async () => {
   const html = encoder.encode("<!doctype html><html><title>Quarterly report</title></html>");
   const result = await writeArtifact({
     database: fakeDatabase(held),
-    storage: fakeStorage(held),
+    artifactStore: held.store,
     ownerId: OWNER,
     bytes: html,
     title: "Quarterly report",
   });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(held.artifact?.kind, "html", "an omitted kind still creates the default Page");
-  assert.deepEqual([...held.objects.values()], [html]);
+  assert.deepEqual(
+    [...held.driver.objects.values()].map((stored) => stored.bytes),
+    [html],
+  );
 });
 
 test("scene bytes that are not UTF-8 text are refused", async () => {
   const held = world();
   const result = await writeArtifact({
     database: fakeDatabase(held),
-    storage: fakeStorage(held),
+    artifactStore: held.store,
     ownerId: OWNER,
     bytes: new Uint8Array([0xff, 0xfe, 0x00]),
     kind: "canvas",
   });
   assert.equal(refusalOf(result).kind, "validation");
-  assert.equal(held.objects.size, 0);
+  assert.equal(held.driver.objects.size, 0);
 });

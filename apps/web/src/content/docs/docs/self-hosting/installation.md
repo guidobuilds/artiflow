@@ -1,28 +1,29 @@
 ---
 title: Install Artiflow
-description: Run Artiflow on a dedicated hostname, with externally managed PostgreSQL and private S3-compatible storage, then verify the instance before connecting an agent.
+description: Run Artiflow on a dedicated hostname, with externally managed PostgreSQL and private artifact storage, then verify the instance before connecting an agent.
 sidebar:
   order: 8
 ---
 
 Artiflow is self-hosted: one organization runs one instance on one public origin, with its own
-database and bucket. This page covers both supported shapes, the local development instance and the
+database and storage. This page covers both supported shapes, the local development instance and the
 production stack on a VPS, and ends with the checks that prove an instance is ready.
 
 ## What you provide
 
-The application never creates, provisions or owns PostgreSQL or object storage. Both are external
-services with credentials you supply.
+The application never creates, provisions or owns PostgreSQL. The database is an external service with
+credentials you supply. Artifact bytes live either in a private bucket you own or in a local directory
+the API itself writes to.
 
-| Requirement                               | Why                                                                                                     |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Dedicated hostname                        | Artiflow owns the whole origin: the dashboard, `/mcp`, `/api`, discovery and viewer routes share it.    |
-| DNS record + ports 80/443                 | Caddy obtains and renews the TLS certificate over ACME and serves all traffic on 443.                   |
-| PostgreSQL 16                             | Metadata: users, sessions, artifacts, revisions, grants, links and comments.                            |
-| Private S3-compatible bucket              | Artifact bytes, one object per revision under `artifacts/<revision id>`. The bucket must already exist. |
-| Docker + Compose v2                       | The production stack; it runs published images, so nothing is built on the server.                      |
-| Bun `>=1.2` (verified on 1.3.10)          | Local package manager and repository scripts; the API runtime inside the published image.               |
-| Node.js `>=24.0.0` (verified on v24.17.0) | The local Vite dev server, repository scripts and the `node --test` runner.                             |
+| Requirement                                           | Why                                                                                                                                                                         |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dedicated hostname                                    | Artiflow owns the whole origin: the dashboard, `/mcp`, `/api`, discovery and viewer routes share it.                                                                        |
+| DNS record + ports 80/443                             | Caddy obtains and renews the TLS certificate over ACME and serves all traffic on 443.                                                                                       |
+| PostgreSQL 16                                         | Metadata: users, sessions, artifacts, revisions, grants, links and comments.                                                                                                |
+| Private S3-compatible bucket, or a local storage root | Artifact bytes, one object per revision under `artifacts/<revision id>`. A bucket must already exist; a local root only needs a writable absolute path on a mounted volume. |
+| Docker + Compose v2                                   | The production stack; it runs published images, so nothing is built on the server.                                                                                          |
+| Bun `>=1.2` (verified on 1.3.10)                      | Local package manager and repository scripts; the API runtime inside the published image.                                                                                   |
+| Node.js `>=24.0.0` (verified on v24.17.0)             | The local Vite dev server, repository scripts and the `node --test` runner.                                                                                                 |
 
 Use a hostname such as `artifacts.example.com`, not a path prefix. `ARTIFLOW_PUBLIC_ORIGIN` must be a
 bare origin; mounting the application under `example.com/artiflow/` is not supported, because the
@@ -34,17 +35,23 @@ https://artifacts.example.com/mcp
 
 ## Local instance
 
-Local development uses the same external services. The Vite dev server listens on `5173` and proxies
-`/api`, `/mcp`, `/.well-known`, `/share` and `/artifact` to the API on `8787`.
+Local development needs PostgreSQL; artifact bytes stay on disk by default. The Vite dev server
+listens on `5173` and proxies `/api`, `/mcp`, `/.well-known`, `/share` and `/artifact` to the API on
+`8787`.
 
 ```sh
 bun install           # pinned workspace dependencies from bun.lock
-bun run setup:local   # creates .env.local (mode 0600) and the auth secret
-# edit .env.local: DATABASE_URL and ARTIFLOW_S3_*
-bun run check:local   # SELECT 1 and HeadBucket; creates nothing
+bun run setup:local   # creates .env.local (mode 0600), the auth secret and the local storage root
+# edit .env.local: DATABASE_URL
+bun run check:local   # SELECT 1 and the storage readiness probe; creates nothing beyond the root
 bun run db:migrate    # additive migrations, safe to re-run
 bun run dev
 ```
+
+No bucket is required. `setup:local` writes `ARTIFLOW_STORAGE_DRIVER=local` and an absolute
+`ARTIFLOW_STORAGE_LOCAL_ROOT` under the repository's git-ignored `.runtime/storage` directory. To point
+a checkout at a bucket instead, run `node scripts/local.mjs setup --storage s3` and fill the
+`ARTIFLOW_S3_*` values in `.env.local`.
 
 Open <http://127.0.0.1:5173/>. Use that exact IPv4 address: on some machines `localhost` resolves to an
 unrelated IPv6 listener.
@@ -65,7 +72,8 @@ invitations.
 | `api`     | Bun/Hono API plus MCP. No published ports; only the web container reaches it on the private network. |
 | `web`     | Caddy 2: the only public ports (80/443), TLS, static dashboard, reverse proxy to `api`.              |
 
-PostgreSQL and the bucket stay outside the stack, so the containers hold no application state.
+PostgreSQL and the bucket stay outside the stack. With the `s3` driver the containers hold no
+application state; with the `local` driver the `storage-data` volume holds it.
 
 The containers run published images, `ghcr.io/guidobuilds/artiflow-api` and
 `ghcr.io/guidobuilds/artiflow-web`, each built by CI from a release tag and pinned by
@@ -96,6 +104,8 @@ build anything.
    | `ARTIFLOW_PUBLIC_ORIGIN`        | `https://` plus that hostname, with no trailing path.                                            |
    | `ARTIFLOW_AUTH_SECRET`          | At least 32 characters; the value printed by `openssl rand -hex 32`.                             |
    | `DATABASE_URL`                  | `postgres://` URL of the external database, with `?sslmode=require` when the server demands TLS. |
+   | `ARTIFLOW_STORAGE_DRIVER`       | Optional: `s3` or `local`. Leave empty to derive the driver from the values below.               |
+   | `ARTIFLOW_STORAGE_LOCAL_ROOT`   | Only with `local`: absolute root, normally `/var/lib/artiflow/storage` (the mounted volume).     |
    | `ARTIFLOW_S3_ENDPOINT`          | Absolute `http(s)` URL of the storage provider.                                                  |
    | `ARTIFLOW_S3_BUCKET`            | Existing private bucket, lowercase, 3–63 characters.                                             |
    | `ARTIFLOW_S3_ACCESS_KEY_ID`     | Credential with access to that bucket.                                                           |
@@ -128,6 +138,22 @@ The `migrate` container runs with `ARTIFLOW_ALLOW_REMOTE_MIGRATE=1`, the explici
 migrations target the externally managed database. The API starts only after that container exits
 successfully. Invalid configuration fails startup and names the variable, never its value.
 
+### Storage driver
+
+The `api` container stores artifact bytes in one of two places, chosen by `ARTIFLOW_STORAGE_DRIVER`:
+
+- `s3`, the default once the four required `ARTIFLOW_S3_*` values are set: the private bucket you
+  already own. Nothing else about the stack changes.
+- `local`: a directory inside the `storage-data` volume, mounted at `/var/lib/artiflow/storage`. Set
+  `ARTIFLOW_STORAGE_DRIVER=local` and `ARTIFLOW_STORAGE_LOCAL_ROOT=/var/lib/artiflow/storage` in
+  `.env.prod`. Every `ARTIFLOW_S3_*` entry then stops applying.
+
+A local root must be an absolute path, and it must sit on a mounted volume: bytes written to the
+container's own filesystem disappear on the next `up -d`, because the container is recreated from the
+image. The stack mounts `storage-data` at the path above; if you move the root, move that mount with
+it. Back up the volume exactly like the database, and copy the bytes before switching drivers:
+[Operate an instance](/docs/self-hosting/operations/#storage-driver-backup-and-switch) covers both.
+
 ### Proxy and Host headers
 
 TLS and the reverse proxy are Caddy's job, and Caddy passes the original `Host` through. This matters:
@@ -145,10 +171,11 @@ curl -sS https://artifacts.example.com/api/version
 # {"version":"0.4.1","revision":"<git sha>"}
 ```
 
-`/api/health` is `200` only when both probes pass (`SELECT 1` and `HeadBucket`) and `503` with
-`"status":"degraded"` when one is unavailable. The body reports statuses only, never connection
-details. `/api/version` is also uncached and reports the release tag and the git revision the image was
-built from, so it confirms the running containers match the `ARTIFLOW_VERSION` you pinned.
+`/api/health` is `200` only when both probes pass (`SELECT 1` and the storage readiness probe, which is
+`HeadBucket` with the `s3` driver) and `503` with `"status":"degraded"` when one is unavailable. The
+body reports statuses only, never connection details. `/api/version` is also uncached and reports the
+release tag and the git revision the image was built from, so it confirms the running containers match
+the `ARTIFLOW_VERSION` you pinned.
 
 Discovery is public and needs no session:
 
@@ -204,8 +231,8 @@ re-authenticate each harness after the change.
 
 The production compose file, images and reverse-proxy contract exist in the repository, but a
 fresh-machine production bootstrap was **not** run end to end while this page was written. Treat the
-first deployment as a rehearsal against a disposable database and bucket, verify the checks above,
-and only then point the real hostname and data at it.
+first deployment as a rehearsal against a disposable database and a disposable bucket or volume, verify
+the checks above, and only then point the real hostname and data at it.
 
 The docs site is not part of that stack: the published `api` and `web` images carry the API and the
 dashboard. Building the documentation is a separate static output (`bun run web:build`), with no server
