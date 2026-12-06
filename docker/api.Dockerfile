@@ -45,6 +45,7 @@ COPY --from=dashboard /app/apps/dashboard/dist/.vite/manifest.json ./apps/dashbo
 # The local storage driver writes here; the prod compose file mounts a named
 # volume on this path, and Docker seeds a fresh volume with this owner.
 RUN mkdir -p /var/lib/artiflow/storage && chown -R bun:bun /var/lib/artiflow
+RUN printf '#!/bin/sh\nexec bun /app/apps/api/src/cli/main.ts "$@"\n' > /usr/local/bin/arti && chmod 755 /usr/local/bin/arti
 USER bun
 EXPOSE 8787
 CMD ["bun", "apps/api/src/server.ts"]
