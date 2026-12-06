@@ -15,14 +15,18 @@ a person cannot sign in, and a person has to lose access now. Each ends with som
 nearly so, so this page lists the commands, what each one refuses, and exactly what it destroys.
 
 The commands below run inside the `api` container of the production stack, where the API configuration
-exists, and every one carries the same prefix:
+exists, or on a host with the `arti` binary. The examples use the legacy `bun run` scripts, which
+remain as shims with the same output. [The arti command line](/docs/self-hosting/arti/) is the current
+reference, and it has the same procedures with `arti`.
+
+In the container the prefix is:
 
 ```sh
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec api
 ```
 
-From a repository checkout, drop the prefix and run the remaining `bun run <command>` from the
-repository root.
+From a repository checkout, drop the prefix and run `bun run arti -- <command>` in the repository
+root.
 
 Each command loads the full API configuration, so `DATABASE_URL` and the selected storage driver's
 values have to be present (`ARTIFLOW_STORAGE_DRIVER` plus either the four `ARTIFLOW_S3_*` values or
@@ -255,5 +259,6 @@ not exist on the instance any more is a purge.
 ## Next
 
 [Administer accounts and sign-in](/docs/self-hosting/administration/) covers the everyday surface, and
-[Console commands](/docs/self-hosting/console-commands/) lists every operator command with its exact
-refusal wording.
+[The arti command line](/docs/self-hosting/arti/) lists every operator command with its options and
+exit codes. [Console commands](/docs/self-hosting/console-commands/) keeps the exact refusal wording
+of the legacy `bun run` shims.

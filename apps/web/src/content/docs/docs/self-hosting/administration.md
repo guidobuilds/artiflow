@@ -96,13 +96,14 @@ rows were never removed.
 Both directions are also console commands, for when the interface is not an option:
 
 ```sh
-bun run user:deactivate person@example.com
-bun run user:activate person@example.com
+arti user deactivate person@example.com
+arti user activate person@example.com
 ```
 
 They run the same operation this dialog runs, in the same single transaction, and they refuse an
-unknown address and a transition to the state the account already holds. The [Recover access](/docs/self-hosting/recovery/)
-page has the refusals and the exit statuses.
+unknown address and a transition to the state the account already holds. [The arti command line](/docs/self-hosting/arti/)
+has the options and exit codes, and the [Recover access](/docs/self-hosting/recovery/) page has the
+refusals and the procedure.
 
 ### Issue a reset link
 
@@ -217,7 +218,7 @@ that creates them.
 | Address            | The one it was issued for, fixed on the form | The account's own address, fixed on the form |
 | Sets               | Name and password, creating the account      | A new password                               |
 | From the interface | `/admin/invitations`                         | **Password reset** on a user                 |
-| From the console   | `bun run user:invite EMAIL`                  | `bun run user:reset-password EMAIL`          |
+| From the console   | `arti user invite EMAIL`                     | `arti user reset-password EMAIL`             |
 | Refused for        | An address that holds an active account      | A deactivated account, from the interface    |
 
 The invitation page lists what is pending (not consumed, not revoked, not expired), with each row's
@@ -236,9 +237,11 @@ The console differs in one respect worth knowing before an incident: `user:invit
 address that already holds an account, deactivated included, and `user:reset-password` issues a link
 for any existing account, deactivated included. A completed reset changes the password of a
 deactivated account but grants no access, because the account still cannot create a session. Use the
-interface to bring a deactivated person back. The exact console invocations and refusal rules are in
-[Console commands](/docs/self-hosting/console-commands/), and [The first administrator](/docs/self-hosting/first-administrator/)
-covers the invitation flow from the operator's side.
+interface to bring a deactivated person back. The exact invocations and exit codes are in
+[The arti command line](/docs/self-hosting/arti/), the refusal wording of the legacy shims is in
+[Console commands](/docs/self-hosting/console-commands/), and
+[The first administrator](/docs/self-hosting/first-administrator/) covers the invitation flow from the
+operator's side.
 
 Possession of a link is not proof of a mailbox, the public preview and completion answer one generic
 refusal whatever went wrong with the link, and no email is ever sent.

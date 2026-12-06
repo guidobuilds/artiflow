@@ -136,7 +136,7 @@ startup, because the configuration parser reads it before the seed decides anyth
 
 Public account creation stays closed in every profile: registration is `false` in
 `GET /api/auth/capabilities`, and accounts come only from an operator-issued invitation
-(`bun run user:invite EMAIL`) or from just-in-time provisioning through the enterprise connection. The
+(`arti user invite EMAIL`) or from just-in-time provisioning through the enterprise connection. The
 invitation link opens its own fixed-email form and does not change that flag.
 
 The browser reads the live answer from `GET /api/auth/capabilities` instead of guessing: `emailPassword`
