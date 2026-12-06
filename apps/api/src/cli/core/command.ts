@@ -1,3 +1,4 @@
+import type { AccountsDeps } from "../accounts/types.ts";
 import type { Io } from "./io.ts";
 import type { Outcome } from "./outcome.ts";
 import type { Runner } from "./runner.ts";
@@ -8,6 +9,7 @@ export type CommandContext = {
   runner: Runner;
   target: Target;
   json: boolean;
+  accounts?: AccountsDeps;
 };
 
 export type TargetKind = "direct" | "compose";
