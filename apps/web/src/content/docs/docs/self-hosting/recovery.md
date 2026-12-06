@@ -17,8 +17,9 @@ bun run admin:list
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec api bun run admin:list
 ```
 
-Each command loads the full API configuration, so `DATABASE_URL` and the `ARTIFLOW_S3_*` values have
-to be present, exactly as for the API process. They exit `0` on success, and `1` with one line on
+Each command loads the full API configuration, so `DATABASE_URL` and the storage values have to be
+present (`ARTIFLOW_STORAGE_DRIVER` plus either the four `ARTIFLOW_S3_*` values or
+`ARTIFLOW_STORAGE_LOCAL_ROOT`), exactly as for the API process. They exit `0` on success, and `1` with one line on
 standard error on refusal, never a stack trace. `--help` on any of them prints its usage.
 
 | Command                     | What it does                                          | What it prints                             |

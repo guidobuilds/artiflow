@@ -98,8 +98,8 @@ instance.
 These are the caps people ask about that do **not** exist. Nothing below is a promise, a plan or a
 configuration option:
 
-- **No storage quota or artifact count cap.** One account may publish as many artifacts as the bucket
-  and database hold; nothing counts bytes per user.
+- **No storage quota or artifact count cap.** One account may publish as many artifacts as the storage
+  backend and the database hold; nothing counts bytes per user.
 - **No request or bandwidth quota** on reads, deliveries or public-link views.
 - **No artifact expiry.** An artifact stays until it is deleted; a public link stays until it is
   revoked.

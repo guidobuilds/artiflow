@@ -39,9 +39,9 @@ What you walk away with:
 
 ## Set it up
 
-This repository is the application. You bring PostgreSQL and a private S3-compatible bucket. The
-disposable stack in `docker-compose.yml` is for tests and never touches real data. Versions, the
-first publish and day-to-day operation are in the
+This repository is the application. You bring PostgreSQL; artifact bytes stay on disk by default, and
+a private S3-compatible bucket is the alternative. The disposable stack in `docker-compose.yml` is for
+tests and never touches real data. Versions, the first publish and day-to-day operation are in the
 [quickstart](https://artiflow.dev/docs/start/quickstart/), the
 [installation guide](https://artiflow.dev/docs/self-hosting/installation/) and the
 [operations guide](https://artiflow.dev/docs/self-hosting/operations/).
@@ -50,12 +50,17 @@ first publish and day-to-day operation are in the
 git clone https://github.com/guidobuilds/artiflow.git
 cd artiflow
 bun install
-bun run setup:local        # writes .env.local and generates the auth secret
-# edit .env.local: DATABASE_URL and ARTIFLOW_S3_*
+bun run setup:local        # writes .env.local, the auth secret and the local storage root
+# edit .env.local: DATABASE_URL
 bun run check:local
 bun run db:migrate
 bun run dev
 ```
+
+`setup:local` selects the `local` storage driver and an absolute root under the git-ignored
+`.runtime/storage` directory, so no bucket is needed to start. For a bucket instead, run
+`node scripts/local.mjs setup --storage s3` and fill the `ARTIFLOW_S3_*` values; the `garage` service in
+`docker-compose.yml` is what the integration suites use.
 
 Open <http://127.0.0.1:5173/>. Use that IPv4 address: on some machines `localhost` resolves to an
 unrelated IPv6 listener and shows a different application. Create a local account, then connect an

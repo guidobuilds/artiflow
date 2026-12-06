@@ -19,6 +19,24 @@ services:
     environment:
       NODE_ENV: production
       ARTIFLOW_API_HOST: 0.0.0.0
+      # Storage driver. Empty means the env file decides: the four ARTIFLOW_S3_*
+      # values select s3, ARTIFLOW_STORAGE_LOCAL_ROOT alone selects local. Set it
+      # to s3 or local to pin the choice.
+      ARTIFLOW_STORAGE_DRIVER: ${ARTIFLOW_STORAGE_DRIVER:-}
+      # Root of the local driver, mounted from the storage-data volume below.
+      # Empty leaves the choice to the env file's ARTIFLOW_S3_* values.
+      ARTIFLOW_STORAGE_LOCAL_ROOT: ${ARTIFLOW_STORAGE_LOCAL_ROOT:-}
+      # With the s3 driver, ARTIFLOW_S3_* reach the container through env_file, so
+      # they need no entry here. Uncomment to pass them from the shell instead;
+      # interpolating an unset variable would blank a configured value.
+      # ARTIFLOW_S3_ENDPOINT: ${ARTIFLOW_S3_ENDPOINT}
+      # ARTIFLOW_S3_REGION: ${ARTIFLOW_S3_REGION}
+      # ARTIFLOW_S3_BUCKET: ${ARTIFLOW_S3_BUCKET}
+      # ARTIFLOW_S3_ACCESS_KEY_ID: ${ARTIFLOW_S3_ACCESS_KEY_ID}
+      # ARTIFLOW_S3_SECRET_ACCESS_KEY: ${ARTIFLOW_S3_SECRET_ACCESS_KEY}
+      # ARTIFLOW_S3_FORCE_PATH_STYLE: ${ARTIFLOW_S3_FORCE_PATH_STYLE}
+    volumes:
+      - storage-data:/var/lib/artiflow/storage
     # No published ports: only the web container's proxy reaches the API.
     networks:
       - artiflow
@@ -60,6 +78,7 @@ services:
 volumes:
   caddy-data:
   caddy-config:
+  storage-data:
 
 networks:
   artiflow:

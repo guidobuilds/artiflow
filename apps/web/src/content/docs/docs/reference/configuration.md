@@ -13,41 +13,73 @@ Two repository scripts manage that file locally:
 
 ```sh
 bun run setup:local    # create .env.local from the tracked template, mode 0600, with a generated auth secret
-bun run check:local    # confirm the configured PostgreSQL and S3-compatible endpoints are reachable
+bun run check:local    # confirm the configured PostgreSQL and storage backend are reachable
 ```
 
 `setup:local` preserves an existing `.env.local`, refuses a secret shorter than 32 characters instead of
-silently replacing it, and never prints a secret. Neither script provisions PostgreSQL or object
-storage: the operator supplies both.
+silently replacing it, and never prints a secret. Neither script provisions PostgreSQL: the operator
+supplies it, plus either a private bucket or the directory the local storage driver writes to.
 
 ## API process variables
 
 These are read by `apps/api/src` (`config.ts` and the scripts it shares).
 
-| Variable                                                                | Required | Default                   | Rule                                                                                                                                                                                                                                                                                 |
-| ----------------------------------------------------------------------- | -------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `NODE_ENV`                                                              | no       | `development`             | `development`, `production` or `test`                                                                                                                                                                                                                                                |
-| `DATABASE_URL`                                                          | **yes**  | —                         | `postgres://` or `postgresql://` connection string                                                                                                                                                                                                                                   |
-| `ARTIFLOW_AUTH_SECRET`                                                  | **yes**  | —                         | At least 32 characters; keep it stable across restarts or every session is invalidated                                                                                                                                                                                               |
-| `ARTIFLOW_SECRET_ENCRYPTION_KEY`                                        | no       | —                         | 32 bytes as base64 (`openssl rand -base64 32`). Protects the credentials the administration surface stores; without it, saving a credential is refused instead of stored unprotected, and keep it stable because a stored credential encrypted under another key cannot be decrypted |
-| `ARTIFLOW_S3_ENDPOINT`                                                  | **yes**  | —                         | Absolute `http(s)` URL of the S3-compatible endpoint                                                                                                                                                                                                                                 |
-| `ARTIFLOW_S3_BUCKET`                                                    | **yes**  | —                         | Lowercase `[a-z0-9.-]`, 3–63 characters, starting and ending alphanumeric; must already exist and stay private                                                                                                                                                                       |
-| `ARTIFLOW_S3_ACCESS_KEY_ID`                                             | **yes**  | —                         | Access key for the private bucket                                                                                                                                                                                                                                                    |
-| `ARTIFLOW_S3_SECRET_ACCESS_KEY`                                         | **yes**  | —                         | Secret for the same key                                                                                                                                                                                                                                                              |
-| `ARTIFLOW_S3_REGION`                                                    | no       | `us-east-1`               | Any region string your provider expects (`auto` on R2)                                                                                                                                                                                                                               |
-| `ARTIFLOW_S3_FORCE_PATH_STYLE`                                          | no       | derived                   | `1` (path style), `0` (virtual-host) or unset: path style when the endpoint host is loopback, virtual-host otherwise                                                                                                                                                                 |
-| `ARTIFLOW_PUBLIC_ORIGIN`                                                | no       | `http://127.0.0.1:5173`   | Absolute `http(s)` origin with no path, query or fragment                                                                                                                                                                                                                            |
-| `ARTIFLOW_API_HOST`                                                     | no       | `127.0.0.1`               | `127.0.0.1` or `0.0.0.0` only                                                                                                                                                                                                                                                        |
-| `ARTIFLOW_API_PORT`                                                     | no       | `8787`                    | Integer 1–65535                                                                                                                                                                                                                                                                      |
-| `ARTIFLOW_INTERNAL_ORIGIN`                                              | no       | `http://127.0.0.1:<port>` | Bare `http(s)` origin the process uses to fetch its own JWKS; derived on loopback even when the API binds `0.0.0.0`, so set it behind a sidecar or remapped port                                                                                                                     |
-| `ARTIFLOW_ALLOWED_HOSTS`                                                | no       | empty                     | Comma-separated `host[:port]` authorities, no scheme, path or wildcard                                                                                                                                                                                                               |
-| `ARTIFLOW_DEMO_AUTH`                                                    | no       | off                       | `1` enables the local demo login; startup fails unless `NODE_ENV=development` **and** the public origin is loopback                                                                                                                                                                  |
-| `ARTIFLOW_AUTH_GITHUB_CLIENT_ID` / `ARTIFLOW_AUTH_GITHUB_CLIENT_SECRET` | no       | not configured            | Both or neither: a half-set pair fails startup. Read once, on the first boot of an instance with no stored access configuration                                                                                                                                                      |
-| `ARTIFLOW_AUTH_GOOGLE_CLIENT_ID` / `ARTIFLOW_AUTH_GOOGLE_CLIENT_SECRET` | no       | not configured            | Both or neither: a half-set pair fails startup. Read once, on the first boot of an instance with no stored access configuration                                                                                                                                                      |
+| Variable                                                                | Required   | Default                   | Rule                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------------- | ---------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NODE_ENV`                                                              | no         | `development`             | `development`, `production` or `test`                                                                                                                                                                                                                                                |
+| `DATABASE_URL`                                                          | **yes**    | —                         | `postgres://` or `postgresql://` connection string                                                                                                                                                                                                                                   |
+| `ARTIFLOW_STORAGE_DRIVER`                                               | no         | inferred                  | `s3` or `local`; unset derives the driver from the storage variables below                                                                                                                                                                                                           |
+| `ARTIFLOW_STORAGE_LOCAL_ROOT`                                           | with local | —                         | Absolute path the local driver writes under; a relative path is rejected                                                                                                                                                                                                             |
+| `ARTIFLOW_AUTH_SECRET`                                                  | **yes**    | —                         | At least 32 characters; keep it stable across restarts or every session is invalidated                                                                                                                                                                                               |
+| `ARTIFLOW_SECRET_ENCRYPTION_KEY`                                        | no         | —                         | 32 bytes as base64 (`openssl rand -base64 32`). Protects the credentials the administration surface stores; without it, saving a credential is refused instead of stored unprotected, and keep it stable because a stored credential encrypted under another key cannot be decrypted |
+| `ARTIFLOW_S3_ENDPOINT`                                                  | with s3    | —                         | Absolute `http(s)` URL of the S3-compatible endpoint                                                                                                                                                                                                                                 |
+| `ARTIFLOW_S3_BUCKET`                                                    | with s3    | —                         | Lowercase `[a-z0-9.-]`, 3–63 characters, starting and ending alphanumeric; must already exist and stay private                                                                                                                                                                       |
+| `ARTIFLOW_S3_ACCESS_KEY_ID`                                             | with s3    | —                         | Access key for the private bucket                                                                                                                                                                                                                                                    |
+| `ARTIFLOW_S3_SECRET_ACCESS_KEY`                                         | with s3    | —                         | Secret for the same key                                                                                                                                                                                                                                                              |
+| `ARTIFLOW_S3_REGION`                                                    | no         | `us-east-1`               | Any region string your provider expects (`auto` on R2)                                                                                                                                                                                                                               |
+| `ARTIFLOW_S3_FORCE_PATH_STYLE`                                          | no         | derived                   | `1` (path style), `0` (virtual-host) or unset: path style when the endpoint host is loopback, virtual-host otherwise                                                                                                                                                                 |
+| `ARTIFLOW_PUBLIC_ORIGIN`                                                | no         | `http://127.0.0.1:5173`   | Absolute `http(s)` origin with no path, query or fragment                                                                                                                                                                                                                            |
+| `ARTIFLOW_API_HOST`                                                     | no         | `127.0.0.1`               | `127.0.0.1` or `0.0.0.0` only                                                                                                                                                                                                                                                        |
+| `ARTIFLOW_API_PORT`                                                     | no         | `8787`                    | Integer 1–65535                                                                                                                                                                                                                                                                      |
+| `ARTIFLOW_INTERNAL_ORIGIN`                                              | no         | `http://127.0.0.1:<port>` | Bare `http(s)` origin the process uses to fetch its own JWKS; derived on loopback even when the API binds `0.0.0.0`, so set it behind a sidecar or remapped port                                                                                                                     |
+| `ARTIFLOW_ALLOWED_HOSTS`                                                | no         | empty                     | Comma-separated `host[:port]` authorities, no scheme, path or wildcard                                                                                                                                                                                                               |
+| `ARTIFLOW_DEMO_AUTH`                                                    | no         | off                       | `1` enables the local demo login; startup fails unless `NODE_ENV=development` **and** the public origin is loopback                                                                                                                                                                  |
+| `ARTIFLOW_AUTH_GITHUB_CLIENT_ID` / `ARTIFLOW_AUTH_GITHUB_CLIENT_SECRET` | no         | not configured            | Both or neither: a half-set pair fails startup. Read once, on the first boot of an instance with no stored access configuration                                                                                                                                                      |
+| `ARTIFLOW_AUTH_GOOGLE_CLIENT_ID` / `ARTIFLOW_AUTH_GOOGLE_CLIENT_SECRET` | no         | not configured            | Both or neither: a half-set pair fails startup. Read once, on the first boot of an instance with no stored access configuration                                                                                                                                                      |
 
-The four required storage values plus `DATABASE_URL` are reported together when missing, so one run
-lists every gap. Errors mention names only: no password, bucket key or credential ever reaches a log or
-a response body.
+Required is `DATABASE_URL` plus the values of the selected driver. Missing values are reported
+together, so one run lists every gap. Errors mention names only: no password, bucket key or credential
+ever reaches a log or a response body.
+
+## Storage driver
+
+Artifact bytes, assets and upload staging chunks are stored outside PostgreSQL. Two drivers exist and
+`ARTIFLOW_STORAGE_DRIVER` selects one. When it is unset the driver is derived, in this order:
+
+1. all four of `ARTIFLOW_S3_ENDPOINT`, `ARTIFLOW_S3_BUCKET`, `ARTIFLOW_S3_ACCESS_KEY_ID` and
+   `ARTIFLOW_S3_SECRET_ACCESS_KEY` set: `s3`;
+2. otherwise `ARTIFLOW_STORAGE_LOCAL_ROOT` set: `local`;
+3. otherwise `s3`, whose missing values then fail startup with the four names.
+
+An explicit value that is neither `s3` nor `local` fails startup instead of being ignored. The
+`ARTIFLOW_S3_*` values only apply to `s3` and `ARTIFLOW_STORAGE_LOCAL_ROOT` only applies to `local`: a
+value for the other driver is ignored, never a second location.
+
+| Driver  | Where bytes live                          | Readiness probe                                                    |
+| ------- | ----------------------------------------- | ------------------------------------------------------------------ |
+| `s3`    | The private bucket                        | `HeadBucket` against the configured endpoint                       |
+| `local` | Files under `ARTIFLOW_STORAGE_LOCAL_ROOT` | The root is created if missing and must be writable by the process |
+
+Both drivers use the same logical keys — `artifacts/<uuid>`, `assets/<sha256>` and `staging/<sha256>` —
+so the driver is invisible to the database, the API responses and the viewer, and switching drivers
+needs no migration.
+
+The development default is `local`: `bun run setup:local` writes `ARTIFLOW_STORAGE_DRIVER=local` and an
+absolute `ARTIFLOW_STORAGE_LOCAL_ROOT` under the repository's git-ignored `.runtime/storage` directory,
+so no bucket is needed to run the repository. Pass `--storage s3` to `setup:local` to point a checkout
+at a bucket instead. Production usually keeps a bucket; a single-server deployment can use `local` on a
+mounted volume, described on [Install Artiflow](/docs/self-hosting/installation/) and
+[Operate an instance](/docs/self-hosting/operations/).
 
 ## What the public origin decides
 
@@ -135,11 +167,14 @@ development the miss falls back to the Vite dev entries (`/src/viewer-comments.t
 explicit comments or actions asset is used as-is, with no stylesheet and no manifest read.
 
 The production compose file also sets `SITE_ADDRESS` and `API_UPSTREAM` for its own web container, and
-sets `NODE_ENV=production` plus `ARTIFLOW_API_HOST=0.0.0.0` for the API container. Those three are
-compose-owned: do not duplicate them in your env file.
+sets `NODE_ENV=production`, `ARTIFLOW_API_HOST=0.0.0.0`, `ARTIFLOW_STORAGE_DRIVER` and
+`ARTIFLOW_STORAGE_LOCAL_ROOT` for the API container. The first four are compose-owned: do not duplicate
+them in your env file. The two storage values are passed through from the env file, so setting them
+there is the intended way to choose a driver.
 
 The local integration stack (`docker-compose.yml`, PostgreSQL plus a Garage bucket) ships fixed
-credentials that are only ever valid on loopback. They are for the repository's integration tests, not a
+credentials that are only ever valid on loopback. Garage is the `s3` driver for that stack: the
+integration suites read the bucket it creates. The credentials are for the repository's tests, not a
 starting point for a deployment.
 
 ## Secret handling

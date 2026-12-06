@@ -1,13 +1,14 @@
 ---
 title: Operate and upgrade
-description: Health checks, upgrades, backups and restore for a self-hosted Artiflow instance whose PostgreSQL and object storage are managed outside the stack.
+description: Health checks, upgrades, backups and restore for a self-hosted Artiflow instance whose PostgreSQL, bucket or storage volume are managed outside the API.
 sidebar:
   order: 9
 ---
 
-Operating Artiflow is mostly operating two external services. The containers are stateless, PostgreSQL
-holds every record, and the private bucket holds every byte. This page covers the routine work:
-checking health, applying a release, backing up and restoring, and rotating the signing secret.
+Operating Artiflow is mostly operating two services. PostgreSQL holds every record, and artifact bytes
+live in a private bucket or on a mounted volume. With the `s3` driver the containers are stateless. This
+page covers the routine work: checking health, applying a release, backing up and restoring, moving the
+bytes to another driver, and rotating the signing secret.
 
 ## Health and logs
 
@@ -17,7 +18,7 @@ bun run deploy:logs
 ```
 
 `/api/health` returns `200` with `{"status":"ok","checks":{"database":"ok","storage":"ok"}}` when the
-database probe and the bucket probe both pass, and `503` with `"status":"degraded"` when either fails.
+database probe and the storage probe both pass, and `503` with `"status":"degraded"` when either fails.
 It is uncached, reports statuses only, and is the right endpoint for an uptime check. The stack's API
 container runs the same probe as its Docker healthcheck every 30 seconds.
 
@@ -27,7 +28,7 @@ The API log includes a staging sweep line every 15 minutes:
 [staging-gc] expiredUploads=N candidates=M deleted=K failed=F
 ```
 
-`failed` above zero means staging objects could not be deleted; check bucket permissions and storage
+`failed` above zero means staging objects could not be deleted; check storage permissions and
 availability. The sweep only deletes `staging/<sha256>` objects no open or unexpired upload needs.
 
 A second sweep runs once a day, about a minute after start, and logs:
@@ -36,11 +37,11 @@ A second sweep runs once a day, about a minute after start, and logs:
 [revision-gc] examined=N candidates=M deleted=K failed=F listFailed=true|false
 ```
 
-It removes an `artifacts/<revision id>` object only when no revision row names it and the bucket
+It removes an `artifacts/<revision id>` object only when no revision row names it and the storage
 reports it older than 24 hours, so a commit that has written bytes but not yet its metadata row is
 never raced. Each run examines at most 2,000 keys in pages of 200 and keeps no cursor, and it never
 touches the database. `listFailed=true` means a listing page could not be read, so the run stopped
-early and retried nothing: check bucket permissions and storage availability.
+early and retried nothing: check storage permissions and availability.
 
 Administration writes one JSON object per line to standard output, and the console commands that print
 a link write theirs to standard error so standard output stays the link alone. The event set is closed
@@ -86,8 +87,9 @@ line to stderr. It never resets a password and changes no other account. A malfo
 or extra argument, and any `--force`-style flag are refused the same way. No email is sent: delivering
 the link is the operator's job.
 
-It reads the same environment as the API, including the `ARTIFLOW_S3_*` variables that startup
-requires, so run it where that environment exists rather than exporting a partial set by hand.
+It reads the same environment as the API, including `ARTIFLOW_STORAGE_DRIVER` and the values of the
+selected driver (`ARTIFLOW_S3_*` or `ARTIFLOW_STORAGE_LOCAL_ROOT`), so run it where that environment
+exists rather than exporting a partial set by hand.
 
 ## Password reset
 
@@ -178,33 +180,91 @@ people depend on.
 Artiflow has no backup command, no retention policy and no scheduled export. Both backing services are
 external and their backup tools are the supported path:
 
-| Data           | Where                        | What to back up                                           |
-| -------------- | ---------------------------- | --------------------------------------------------------- |
-| Metadata       | External PostgreSQL 16       | Provider snapshots or `pg_dump` of the instance database. |
-| Artifact bytes | Private S3-compatible bucket | Every object, versioning or provider replication.         |
+| Data           | Where                                 | What to back up                                                              |
+| -------------- | ------------------------------------- | ---------------------------------------------------------------------------- |
+| Metadata       | External PostgreSQL 16                | Provider snapshots or `pg_dump` of the instance database.                    |
+| Artifact bytes | Private bucket, or the storage volume | Every object, versioning or provider replication; a volume snapshot locally. |
 
 Bytes are stored per revision: each revision has one object under `artifacts/<revision id>`, and
 identical bytes stored twice occupy two objects. Staging objects under `staging/<sha256>` are
 transient and are garbage collected, so they are not a backup source.
 
-Take the database snapshot and the bucket snapshot close together. A database restored to a point
-before the bucket contents (or the reverse) references revisions whose bytes are missing, and those
-artifacts stop opening even though their metadata exists. Keep bucket backups private; a public copy
-defeats the access model.
+Take the database snapshot and the storage snapshot close together. A database restored to a point
+before the bucket or volume contents (or the reverse) references revisions whose bytes are missing, and
+those artifacts stop opening even though their metadata exists. Keep bucket backups private; a public
+copy defeats the access model.
+
+## Storage driver, backup and switch
+
+Two drivers hold the bytes, and which one is in use lives in the environment, not in the database:
+
+| Driver  | Bytes live in                                                    | Back up with                                       |
+| ------- | ---------------------------------------------------------------- | -------------------------------------------------- |
+| `s3`    | The private bucket, under `artifacts/`, `assets/`, `staging/`    | Provider versioning, snapshots or `rclone sync`    |
+| `local` | A directory under `ARTIFLOW_STORAGE_LOCAL_ROOT`, same key layout | A snapshot of the mounted volume, or `rsync` of it |
+
+A local root holds one file per key and nothing else, so it is both the whole byte store and the thing
+to back up:
+
+- `artifacts/<revision id>`: one file per revision.
+- `assets/<sha256>`: uploaded raster assets, content addressed.
+- `staging/<sha256>`: incomplete uploads, garbage collected, never a backup source.
+
+Treat the directory like the database: same schedule, same retention, same off-host copy. A volume
+snapshot is the cleanest option; for a small instance a stopped copy is enough:
+
+```sh
+cd /path/to/deployment
+docker compose --env-file .env.prod -f docker-compose.prod.yml stop api
+docker run --rm -v artiflow_storage-data:/data -v "$PWD":/backup alpine \
+  tar czf /backup/storage.tar.gz -C /data .
+docker compose --env-file .env.prod -f docker-compose.prod.yml start api
+```
+
+### Move the bytes to another driver
+
+Nothing in the database names the driver, and the rows store logical keys only, so a switch is a copy:
+no schema change, no migration and no re-index.
+
+1. Stop the API so no revision is written while bytes move:
+   `docker compose --env-file .env.prod -f docker-compose.prod.yml stop api`.
+2. Copy the keys under `artifacts/` and `assets/` into the new location. `staging/` holds incomplete
+   uploads the staging sweep already handles, so it can be skipped. Any client that preserves paths
+   works; `rclone` does it in both directions:
+
+   ```sh
+   rclone copy s3remote:artiflow-bucket /var/lib/artiflow/storage
+   rclone copy /var/lib/artiflow/storage s3remote:artiflow-bucket
+   ```
+
+   The equivalent with the AWS CLI is `aws s3 cp <dir> s3://<bucket> --recursive`, plus
+   `--endpoint-url` for a non-AWS provider.
+
+3. Compare counts and sizes on both sides before changing anything: `rclone size <remote>` against
+   `find /var/lib/artiflow/storage -type f | wc -l` and `du -sb /var/lib/artiflow/storage`. A missing
+   object is invisible until someone opens the artifact it belongs to.
+4. Change the driver in `.env.prod`: set `ARTIFLOW_STORAGE_DRIVER`, and for `local` an absolute
+   `ARTIFLOW_STORAGE_LOCAL_ROOT` on the mounted volume. Keep the old location until the instance has
+   served artifacts from the new one.
+5. Start the API and check `/api/health`, then open an old artifact and a recent one with the viewer.
+   The readiness probe only proves the location is reachable, not that every object arrived.
+6. Remove the old copy only after those reads succeed.
 
 ## Restore
 
-Restore into a new, empty database and bucket instead of overwriting the live pair, then verify before
-switching traffic:
+Restore into a new, empty database and an empty bucket or storage directory instead of overwriting the
+live pair, then verify before switching traffic:
 
-1. Provision the replacement database and bucket, and restore both snapshots into them.
-2. Keep the bucket private and give the API credentials that only reach it.
+1. Provision the replacement database and bucket or volume, and restore both snapshots into them.
+2. Keep the bucket private, or the volume writable only by the API user, and give the API credentials
+   that only reach it.
 3. Point `.env.prod` at the restored pair and run `pull` and `up -d`, so pending migrations apply.
 4. Check `/api/health`, open one HTML artifact, one Markdown document and one public share link.
 5. Switch DNS or the proxy only when those checks pass.
 
-`bun run deploy:down` stops and removes the containers and the stack network; the database and bucket
-are untouched because they live outside the stack. Never point the integration suites at restored or
+`bun run deploy:down` stops and removes the containers and the stack network; the database and the
+bucket are untouched because they live outside the stack, and the `storage-data` volume survives
+because `down` runs without `-v`. Never point the integration suites at restored or
 production data: `test:integration`, `test:auth` and `test:oauth` write to the services they are given.
 
 ## Secrets
@@ -238,7 +298,7 @@ production data: `test:integration`, `test:auth` and `test:oauth` write to the s
 
 | Symptom                                            | Check                                                                                                                           |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/health` is `503`                             | Database and bucket probes; credentials, TLS, bucket name and endpoint reachability.                                            |
+| `/api/health` is `503`                             | Database and storage probes; credentials, TLS, bucket name or root path, endpoint reachability.                                 |
 | `403` from `/mcp` while the URL works in a browser | The proxy sends a `Host` the origin does not cover. Preserve `Host` or add it to `ARTIFLOW_ALLOWED_HOSTS`.                      |
 | `401` on every MCP call                            | Sign-in never completed, or the client discarded its token; re-run the client's login.                                          |
 | MCP client fails after the origin changed          | `ARTIFLOW_PUBLIC_ORIGIN` moved the issuer; re-register the client and authenticate it again.                                    |
