@@ -483,6 +483,7 @@ test("applyOperations appends exactly one operation row and advances the draft w
     replayed: false,
     boxes: [],
     violations: [],
+    frames: [],
   });
   assert.deepEqual(notices, [], "appending a block ends no pending block");
   assert.equal(blocks.length >= 1, true, "the appended block is reported as minted");
@@ -725,6 +726,7 @@ test("replaying the same idempotencyKey applies once and appends one row", async
     replayed: true,
     boxes: [],
     violations: [],
+    frames: [],
     blocks: [],
     deletedBlocks: [],
     notices: [],
@@ -1523,6 +1525,7 @@ test("one canvas batch appends one operation row and returns the touched boxes a
     replayed: false,
     boxes: [{ id: "n2", frameId: "f1", x: 105, y: 56, w: 7, h: 8 }],
     violations: [],
+    frames: [],
     blocks: [],
     deletedBlocks: [],
     notices: [],
@@ -1599,6 +1602,7 @@ test("a canvas idempotency replay applies once and appends one row", async () =>
     replayed: true,
     boxes: [],
     violations: [],
+    frames: [],
     blocks: [],
     deletedBlocks: [],
     notices: [],

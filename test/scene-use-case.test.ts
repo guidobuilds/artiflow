@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import { canonicalScene, SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import {
@@ -18,6 +19,8 @@ import { v2Scene } from "./scene-fixtures.ts";
 const NOW = new Date("2026-11-21T12:00:00.000Z");
 const OWNER = "user-1";
 const CANVAS = "artifact-canvas";
+const ARTBOARD_HTML = '<!doctype html><html><body><h1 id="card">Proposal</h1></body></html>';
+const NEXT_ARTBOARD_HTML = '<!doctype html><html><body><h1 id="card">Accepted</h1></body></html>';
 const SCENE_TEXT = canonicalScene(
   v2Scene([
     {
@@ -28,6 +31,16 @@ const SCENE_TEXT = canonicalScene(
       w: 100,
       h: 100,
       nodes: [{ id: "node-1", type: "rect", x: 0, y: 0, w: 10, h: 10, fill: "#eeeeee" }],
+    },
+    {
+      id: "frame-2",
+      name: "Proposal",
+      x: 130,
+      y: 0,
+      w: 390,
+      h: 640,
+      html: ARTBOARD_HTML,
+      mode: "fixed",
     },
   ]),
 );
@@ -286,6 +299,7 @@ test("a canvas apply commits the batch through the injected document store and p
     publishFailure: null,
     boxes: [{ id: "node-1", frameId: "frame-1", x: 10, y: 20, w: 10, h: 10 }],
     violations: [],
+    frames: [],
   });
   assert.equal(fake.drafts.get(CANVAS)?.seq, 1, "the draft sequence advanced once");
   assert.equal(fake.operations.length, 1, "one operation was committed");
@@ -295,6 +309,41 @@ test("a canvas apply commits the batch through the injected document store and p
     .frames.flatMap((frame) => frame.nodes ?? [])
     .find((node) => node.id === "node-1");
   assert.deepEqual([moved?.x, moved?.y], [10, 20], "the draft carries the batch's move");
+});
+
+test("a canvas apply reports the frames whose html it changed and none for a move", async () => {
+  const fake = fakeDocuments({ kind: "canvas" });
+  const useCase = createSceneUseCase(portsOf(fake));
+  const edited = await useCase.sceneApply({
+    artifactId: CANVAS,
+    ownerId: OWNER,
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 0,
+    idempotencyKey: "artboard-1",
+    ops: [{ op: "update_frame", id: "frame-2", props: { html: NEXT_ARTBOARD_HTML } }],
+  });
+  assert.equal(edited.ok, true, JSON.stringify(edited));
+  assert.deepEqual(edited.ok ? edited.value.frames : null, [
+    { id: "frame-2", htmlSha256: sceneArtboardDigest(NEXT_ARTBOARD_HTML) },
+  ]);
+  const stored = fake.sceneOfDraft().frames.find((frame) => frame.id === "frame-2") as { html?: string };
+  assert.equal(
+    sceneArtboardDigest(stored.html ?? ""),
+    sceneArtboardDigest(NEXT_ARTBOARD_HTML),
+    "the report carries the digest of the html the draft holds",
+  );
+  const moved = await useCase.sceneApply({
+    artifactId: CANVAS,
+    ownerId: OWNER,
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 1,
+    idempotencyKey: "artboard-2",
+    ops: [{ op: "update_frame", id: "frame-2", props: { x: 160 } }],
+  });
+  assert.equal(moved.ok, true, JSON.stringify(moved));
+  assert.deepEqual(moved.ok ? moved.value.frames : null, [], "a move reports no frame html");
 });
 
 test("an artifact that is not a canvas is refused before any operation is committed", async () => {
