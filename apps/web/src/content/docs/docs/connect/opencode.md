@@ -1,8 +1,13 @@
 ---
 title: Connect OpenCode
 description: Install the Artiflow plugin for OpenCode and OpenWork in one step, configure your instance inside the product, and keep skills, tools and the artifact viewer native.
+quadrant: how-to
+reader: integrator
 sidebar:
   order: 3
+next:
+  link: /docs/api/mcp-tools/
+  label: MCP tool reference
 ---
 
 The plugin gives OpenCode and OpenWork Desktop native Artiflow tools, skills and an artifact
@@ -83,3 +88,9 @@ Comment-writing tools need the `comments:write` scope. A connection created befo
 existed keeps working for reads and writes, and the first comment it tries to write opens one
 browser consent instead of reusing the older token: approve it and the plugin stores the new
 grant. Running `/artiflow-setup` again does the same thing if the consent window was closed.
+
+## Next
+
+[Connect an agent](/docs/connect/mcp/) covers the MCP server alternative and every other supported
+client, and the [MCP tool reference](/docs/api/mcp-tools/) lists every tool the plugin and the server
+expose.

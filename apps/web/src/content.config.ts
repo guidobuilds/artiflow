@@ -11,6 +11,6 @@ const reader = z.enum(Object.keys(READERS) as [keyof typeof READERS, ...(keyof t
 export const collections = {
   docs: defineCollection({
     loader: docsLoader(),
-    schema: docsSchema({ extend: z.object({ quadrant: quadrant.optional(), reader: reader.optional() }) }),
+    schema: docsSchema({ extend: z.object({ quadrant, reader }) }),
   }),
 };
