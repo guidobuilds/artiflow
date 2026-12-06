@@ -1823,7 +1823,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "scene_apply",
       {
         title: "Apply operations to a canvas scene",
-        description: `Apply a batch of id-addressed operations to one canvas in one atomic call instead of resending the scene: frames, nodes, canvas nodes, pages, edit_artboard, set_scene_delivery, set_system, apply_component, remove_component and replace_scene. baseSeq is the draft sequence you read and idempotencyKey names the operation. Returns the new seq, the computed boxes, the violations and the publish state: a batch publishes as it applies, so the person sees it at once. Requires ${scope}. Rules: howto topic "scenes".`,
+        description: `Apply a batch of id-addressed operations to one canvas in one atomic call instead of resending the scene: frames, nodes, canvas nodes, pages, edit_artboard, set_scene_delivery, set_system, apply_component, remove_component and replace_scene. baseSeq is the draft sequence you read and idempotencyKey names the operation. Returns the new seq, the computed boxes, the violations and the publish state: a batch publishes as it applies, so the person sees it at once. frames lists the frames whose html this batch changed, each with its new htmlSha256, and is absent when the batch changed no frame html. Requires ${scope}. Rules: howto topic "scenes".`,
         inputSchema: sceneApplyInput.shape,
         outputSchema: {
           artifactId: z.string(),
@@ -1848,6 +1848,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             }),
           ),
           violations: z.array(z.looseObject({ reason: z.string(), path: z.string() })),
+          frames: z.array(z.object({ id: z.string(), htmlSha256: z.string().regex(HEX_SHA256) })).optional(),
         },
       },
       async (input) => {

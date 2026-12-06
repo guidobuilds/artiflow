@@ -306,6 +306,7 @@ export type McpSceneApplyInput = {
   idempotencyKey: string;
   ops: SceneOperation[];
 };
+export type McpFrameHtmlChange = { id: string; htmlSha256: string };
 export type McpSceneApplied = {
   artifactId: string;
   seq: number;
@@ -318,6 +319,7 @@ export type McpSceneApplied = {
   publishFailure: string | null;
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
+  frames?: McpFrameHtmlChange[];
 };
 
 export type McpAssetUploadInput = {

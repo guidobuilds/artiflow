@@ -30,12 +30,14 @@ import {
 import {
   SCENE_FORMAT_VERSION,
   canonicalScene,
+  frameHtmlOf,
   readScene,
   sceneBlockIndex,
   sceneBytes,
   validateScene,
   validateSceneV2,
   type Scene,
+  type SceneAnyDocument,
   type SceneV2,
 } from "@artiflow/domain/scene";
 import {
@@ -252,6 +254,7 @@ export type SnapshotAtSeq = {
   formatVersion: number;
   createdAt?: Date;
 };
+export type FrameHtmlChange = { id: string; htmlSha256: string };
 export type AppliedOperations = {
   artifactId: string;
   seq: number;
@@ -259,6 +262,7 @@ export type AppliedOperations = {
   replayed: boolean;
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
+  frames: FrameHtmlChange[];
   blocks: ChangedBlock[];
   deletedBlocks: string[];
   notices: DocumentNotice[];
@@ -813,6 +817,7 @@ const replayOf = (record: OperationRecord): AppliedOperations => ({
   replayed: true,
   boxes: [],
   violations: [],
+  frames: [],
   blocks: [],
   deletedBlocks: [],
   notices: [],
@@ -1099,6 +1104,31 @@ function resolveDocumentBatch(input: {
   return { ok: true, value: { ops: resolved, hints: { keepAtLine, removed } } };
 }
 
+const htmlByFrameId = (scene: SceneAnyDocument): Map<string, string> => {
+  const html = new Map<string, string>();
+  for (const frame of scene.frames) {
+    const value = frameHtmlOf(frame);
+    if (value !== null) html.set(frame.id, value);
+  }
+  return html;
+};
+
+const changedFrameHtml = (before: SceneAnyDocument, after: SceneAnyDocument): FrameHtmlChange[] => {
+  const previous = htmlByFrameId(before);
+  const next = htmlByFrameId(after);
+  const ids = [...previous.keys(), ...[...next.keys()].filter((id) => !previous.has(id))];
+  const changes: FrameHtmlChange[] = [];
+  for (const id of ids) {
+    const was = previous.get(id);
+    const now = next.get(id);
+    if (was === now) continue;
+    const html = now ?? was;
+    if (html === undefined) continue;
+    changes.push({ id, htmlSha256: sceneArtboardDigest(html) });
+  }
+  return changes;
+};
+
 type AttemptedBatch =
   | {
       ok: true;
@@ -1106,6 +1136,7 @@ type AttemptedBatch =
       applied: number;
       boxes: SceneNodeBox[];
       violations: SceneViolation[];
+      frames: FrameHtmlChange[];
       hints?: BlockHints;
       ops?: DocumentOperation[];
     }
@@ -1141,10 +1172,13 @@ function attemptBatch(
       applied: applied.value.applied,
       boxes: [],
       violations: [],
+      frames: [],
       ...(resolved === null ? {} : { hints: resolved.value.hints, ops: resolved.value.ops }),
     };
   }
-  const applied = applySceneOperations(draft.scene, ops as SceneOperation[], { htmlDigest: sceneArtboardDigest });
+  const before = draft.scene;
+  const sceneOperations = ops as SceneOperation[];
+  const applied = applySceneOperations(before, sceneOperations, { htmlDigest: sceneArtboardDigest });
   if (!applied.ok)
     return {
       ok: false,
@@ -1161,6 +1195,7 @@ function attemptBatch(
     applied: applied.value.applied,
     boxes: applied.value.boxes,
     violations: applied.value.violations,
+    frames: changedFrameHtml(before, applied.value.scene),
   };
 }
 
@@ -1450,6 +1485,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     replayed: false,
     boxes: applied.boxes,
     violations: applied.violations,
+    frames: applied.frames,
     blocks: index.changed,
     deletedBlocks: index.deleted,
     notices: index.notices,

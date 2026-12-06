@@ -7,6 +7,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { MAX_SCENE_READ_BYTES, MAX_SCENE_READ_NODES } from "@artiflow/mcp-server/constants";
 
@@ -28,6 +29,9 @@ const READ_PRINCIPAL = JSON.stringify({ userId: OWNER, scopes: ["artifacts:read"
 const WRITE_PRINCIPAL = JSON.stringify({ userId: OWNER, scopes: ["artifacts:read", "artifacts:write"] });
 
 const FRAME = "frame-home";
+const BOARD = "frame-board";
+const BOARD_HTML = '<!doctype html><html><body><h1 id="card">Proposal</h1></body></html>';
+const NEXT_BOARD_HTML = '<!doctype html><html><body><h1 id="card">Accepted</h1></body></html>';
 const NODE = "node-live";
 const LOOSE = "node-canvas";
 const CANVAS_KEY = "artifacts/canvas-1";
@@ -550,6 +554,47 @@ test("apply answers the applied batch with the new sequence and the box it publi
   const publishedScene = JSON.parse(new TextDecoder().decode(object)) as Scene;
   const publishedNode = publishedScene.frames.flatMap((frame) => frame.nodes ?? []).find((node) => node.id === NODE);
   assert.deepEqual([publishedNode?.x, publishedNode?.y], [10, 20], "the published revision carries the batch's move");
+});
+
+test("apply answers the frames whose html the batch changed and nothing for a batch that changed none", async () => {
+  const world = seed();
+  const app = appOf(world);
+  const created = await json(
+    await call(app, "POST", `/api/artifacts/${CANVAS}/scene/apply`, {
+      principal: WRITE_PRINCIPAL,
+      body: applyOf([
+        {
+          op: "add_frame",
+          frame: { id: BOARD, name: "Proposal", x: 500, y: 0, w: 390, h: 640, html: BOARD_HTML, mode: "fixed" },
+        },
+      ]),
+    }),
+  );
+  assert.deepEqual(created.frames, [{ id: BOARD, htmlSha256: sceneArtboardDigest(BOARD_HTML) }]);
+  const edited = await json(
+    await call(app, "POST", `/api/artifacts/${CANVAS}/scene/apply`, {
+      principal: WRITE_PRINCIPAL,
+      body: applyOf(
+        [{ op: "update_frame", id: BOARD, props: { html: NEXT_BOARD_HTML } }],
+        created.seq as number,
+        "op-2",
+      ),
+    }),
+  );
+  assert.deepEqual(edited.frames, [{ id: BOARD, htmlSha256: sceneArtboardDigest(NEXT_BOARD_HTML) }]);
+  const read = await json(await call(app, "GET", `/api/artifacts/${CANVAS}/scene/read?frameId=${BOARD}`));
+  assert.equal(
+    (read.frame as Record<string, unknown>).htmlSha256,
+    sceneArtboardDigest(NEXT_BOARD_HTML),
+    "the reported digest is the digest the read reports for the stored frame",
+  );
+  const moved = await json(
+    await call(app, "POST", `/api/artifacts/${CANVAS}/scene/apply`, {
+      principal: WRITE_PRINCIPAL,
+      body: applyOf([{ op: "update_frame", id: BOARD, props: { y: 40 } }], edited.seq as number, "op-3"),
+    }),
+  );
+  assert.equal("frames" in moved, false, "a batch that changed no html answers no frames field");
 });
 
 test("a replayed apply answers the revision the batch already published", async () => {

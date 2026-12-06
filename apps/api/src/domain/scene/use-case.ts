@@ -8,6 +8,7 @@ import {
   openDraft,
   type DocumentAuthorKind,
   type DocumentStore,
+  type FrameHtmlChange,
   type PublishState,
 } from "../documents/service.ts";
 
@@ -78,6 +79,7 @@ export type SceneApplied = {
   publishFailure: string | null;
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
+  frames: FrameHtmlChange[];
 };
 
 export type SceneArtboardRef = { artifactId: string; revisionId: string };
@@ -175,6 +177,7 @@ export function createSceneUseCase(ports: ScenePorts): SceneUseCase {
           publishFailure: applied.value.publishFailure,
           boxes: applied.value.boxes,
           violations: applied.value.violations,
+          frames: applied.value.frames,
         },
       };
     },

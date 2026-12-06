@@ -11,6 +11,7 @@ import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/doma
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { v2Scene } from "./scene-fixtures.ts";
 import { MAX_SCENE_READ_BYTES, MAX_SCENE_READ_NODES } from "@artiflow/mcp-server/constants";
+import { sceneApplyOf, type SceneToolPorts } from "@artiflow/mcp-server/scene-tools";
 import type {
   McpBackend,
   McpDocumentDraft,
@@ -387,6 +388,7 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
           publishFailure: applied.value.publishFailure,
           boxes: applied.value.boxes,
           violations: applied.value.violations,
+          frames: applied.value.frames,
         },
       };
     },
@@ -436,6 +438,53 @@ const refused = (result: ToolResult, error: string): ToolPayload => {
   assert.equal(payload.error, error, JSON.stringify(payload));
   return payload;
 };
+
+test("sceneApplyOf passes the frames a backend reports and omits the field when it reports none", async () => {
+  const portsReporting = (frames: McpSceneApplied["frames"]): SceneToolPorts => ({
+    selectReadRevision: async () => null,
+    documentDraft: async () => ({ ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" }),
+    sceneApply: async () => ({
+      ok: true,
+      value: {
+        artifactId: ARTIFACT,
+        seq: 1,
+        applied: 1,
+        replayed: false,
+        published: true,
+        revisionId: "revision-2",
+        publishedSeq: 1,
+        publish: "published",
+        publishFailure: null,
+        boxes: [],
+        violations: [],
+        ...(frames === undefined ? {} : { frames }),
+      },
+    }),
+    artboardStates: async () => [],
+  });
+  const command = {
+    artifactId: ARTIFACT,
+    baseSeq: 0,
+    idempotencyKey: "mapping-1",
+    ops: [{ op: "move_node", id: "n1", x: 1, y: 2 }] as McpSceneApplyInput["ops"],
+  };
+  const actor = { ownerId: OWNER, authorKind: "agent" as const, authorId: "agent-1" };
+  const reported = await sceneApplyOf(
+    portsReporting([{ id: "f1", htmlSha256: sceneArtboardDigest(SOURCE_PAGE_HTML) }]),
+    actor,
+    command,
+  );
+  assert.equal(reported.ok, true, JSON.stringify(reported));
+  assert.deepEqual(reported.ok ? reported.value.frames : null, [
+    { id: "f1", htmlSha256: sceneArtboardDigest(SOURCE_PAGE_HTML) },
+  ]);
+  const silent = await sceneApplyOf(portsReporting(undefined), actor, command);
+  assert.equal(silent.ok, true, JSON.stringify(silent));
+  assert.equal("frames" in (silent.ok ? silent.value : {}), false, "a backend that reports no frame adds no field");
+  const empty = await sceneApplyOf(portsReporting([]), actor, command);
+  assert.equal(empty.ok, true, JSON.stringify(empty));
+  assert.equal("frames" in (empty.ok ? empty.value : {}), false, "an empty list is never answered as a field");
+});
 
 test("scene_outline answers one entry per frame and never a node body", async () => {
   const frames = Array.from({ length: 12 }, (_, index) =>
@@ -1555,6 +1604,243 @@ test("scene_apply answers the absolute link that opens the Design", async () => 
   const created = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "board-c" }));
   assert.equal((created.frame as ToolPayload).mode, "fixed");
   assert.equal((created.frame as ToolPayload).htmlSha256, sceneArtboardDigest(SOURCE_PAGE_HTML));
+});
+
+const NEXT_PAGE_HTML = '<!doctype html><html><body><h1 id="card">Accepted</h1></body></html>';
+const THIRD_PAGE_HTML = '<!doctype html><html><body><h1 id="card">Third</h1></body></html>';
+
+const storedHtmlDigest = async (
+  callTool: (name: string, args: ToolPayload) => Promise<ToolResult>,
+  frameId: string,
+): Promise<unknown> =>
+  (ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId })).frame as ToolPayload).htmlSha256;
+
+test("scene_apply reports exactly the artboard whose html it edited, with the stored digest", async () => {
+  const workspace = canvasWorkspace({ text: artboardText() });
+  const { callTool } = await connect(workspace.backend);
+  const applied = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "html-edit-1",
+      ops: [{ op: "update_frame", id: "board-a", props: { html: NEXT_PAGE_HTML } }],
+    }),
+  );
+  assert.deepEqual(applied.frames, [{ id: "board-a", htmlSha256: sceneArtboardDigest(NEXT_PAGE_HTML) }]);
+  assert.equal(
+    await storedHtmlDigest(callTool, "board-a"),
+    sceneArtboardDigest(NEXT_PAGE_HTML),
+    "the reported digest is the digest of the stored frame html",
+  );
+});
+
+test("scene_apply reports an interior element edit as the frame it changed", async () => {
+  const workspace = canvasWorkspace({ text: artboardText() });
+  const { callTool } = await connect(workspace.backend);
+  const applied = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "interior-edit-1",
+      ops: [
+        {
+          op: "edit_artboard",
+          frameId: "board-a",
+          htmlDigest: sceneArtboardDigest(SOURCE_PAGE_HTML),
+          ops: [{ kind: "patch", nodeId: "0/0/0", ops: [{ kind: "inline-style", name: "color", value: "#101010" }] }],
+        },
+      ],
+    }),
+  );
+  const frames = applied.frames as ToolPayload[];
+  assert.equal(frames.length, 1, "one frame carries the edit");
+  assert.equal(frames[0]?.id, "board-a");
+  assert.notEqual(frames[0]?.htmlSha256, sceneArtboardDigest(SOURCE_PAGE_HTML), "the digest moved with the html");
+  assert.equal(await storedHtmlDigest(callTool, "board-a"), frames[0]?.htmlSha256);
+});
+
+test("scene_apply reports every frame whose html it changed in one batch", async () => {
+  const workspace = canvasWorkspace({ text: artboardText() });
+  const { callTool } = await connect(workspace.backend);
+  const applied = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "two-boards-1",
+      ops: [
+        { op: "update_frame", id: "board-a", props: { html: NEXT_PAGE_HTML } },
+        {
+          op: "add_frame",
+          frame: {
+            id: "board-c",
+            name: "Proposal C",
+            x: 860,
+            y: 0,
+            w: 390,
+            h: 640,
+            html: THIRD_PAGE_HTML,
+            mode: "fixed",
+          },
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(applied.frames, [
+    { id: "board-a", htmlSha256: sceneArtboardDigest(NEXT_PAGE_HTML) },
+    { id: "board-c", htmlSha256: sceneArtboardDigest(THIRD_PAGE_HTML) },
+  ]);
+  assert.equal(await storedHtmlDigest(callTool, "board-a"), sceneArtboardDigest(NEXT_PAGE_HTML));
+  assert.equal(await storedHtmlDigest(callTool, "board-c"), sceneArtboardDigest(THIRD_PAGE_HTML));
+});
+
+test("scene_apply reports the artboard a replace_scene changed and not the copy that repeats it", async () => {
+  const workspace = canvasWorkspace({ text: artboardText() });
+  const { callTool } = await connect(workspace.backend);
+  const repeated = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "replace-same-1",
+      ops: [
+        {
+          op: "replace_scene",
+          scene: sceneOf([
+            { id: "board-a", name: "Proposal A", x: 0, y: 0, w: 390, h: 640, html: SOURCE_PAGE_HTML, mode: "fluid" },
+            { id: "board-b", name: "Proposal B", x: 430, y: 0, w: 390, h: 640, nodes: [rectNode("b1")] },
+          ]),
+        },
+      ],
+    }),
+  );
+  assert.equal("frames" in repeated, false, "a replacement that repeats the stored html changes no frame");
+  const changed = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: repeated.seq,
+      idempotencyKey: "replace-changed-1",
+      ops: [
+        {
+          op: "replace_scene",
+          scene: sceneOf([
+            { id: "board-a", name: "Proposal A", x: 0, y: 0, w: 390, h: 640, html: NEXT_PAGE_HTML, mode: "fluid" },
+            { id: "board-b", name: "Proposal B", x: 430, y: 0, w: 390, h: 640, nodes: [rectNode("b1")] },
+          ]),
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(changed.frames, [{ id: "board-a", htmlSha256: sceneArtboardDigest(NEXT_PAGE_HTML) }]);
+  const dropped = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: changed.seq,
+      idempotencyKey: "replace-dropped-1",
+      ops: [
+        {
+          op: "replace_scene",
+          scene: sceneOf([
+            { id: "board-b", name: "Proposal B", x: 430, y: 0, w: 390, h: 640, nodes: [rectNode("b1")] },
+          ]),
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(dropped.frames, [{ id: "board-a", htmlSha256: sceneArtboardDigest(NEXT_PAGE_HTML) }]);
+});
+
+test("scene_apply reports no frame for a move or an edit that leaves the html alone", async () => {
+  const workspace = canvasWorkspace({ text: artboardText() });
+  const { callTool } = await connect(workspace.backend);
+  const moved = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "board-move-1",
+      ops: [{ op: "update_frame", id: "board-a", props: { x: 40 } }],
+    }),
+  );
+  assert.equal("frames" in moved, false, "a move changes no html, so the field is absent");
+  const sameHtml = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: moved.seq,
+      idempotencyKey: "board-same-1",
+      ops: [{ op: "update_frame", id: "board-a", props: { html: SOURCE_PAGE_HTML } }],
+    }),
+  );
+  assert.equal("frames" in sameHtml, false, "re-sending the same html changes no byte, so the field is absent");
+});
+
+test("scene_apply reports a deleted artboard and the artboard a later batch restores", async () => {
+  const workspace = canvasWorkspace({ text: artboardText() });
+  const { callTool } = await connect(workspace.backend);
+  const removed = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "board-delete-1",
+      ops: [{ op: "remove_frame", id: "board-a" }],
+    }),
+  );
+  assert.deepEqual(removed.frames, [{ id: "board-a", htmlSha256: sceneArtboardDigest(SOURCE_PAGE_HTML) }]);
+  const restored = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: removed.seq,
+      idempotencyKey: "board-restore-1",
+      ops: [
+        {
+          op: "add_frame",
+          frame: { id: "board-a", name: "Proposal A", x: 0, y: 0, w: 390, h: 640, html: NEXT_PAGE_HTML, mode: "fixed" },
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(restored.frames, [{ id: "board-a", htmlSha256: sceneArtboardDigest(NEXT_PAGE_HTML) }]);
+  assert.equal(await storedHtmlDigest(callTool, "board-a"), sceneArtboardDigest(NEXT_PAGE_HTML));
+});
+
+test("a node-only, scene-only or replayed apply answers the payload it always answered", async () => {
+  const workspace = canvasWorkspace({ text: canvasText([HOME()]) });
+  const { callTool } = await connect(workspace.backend);
+  const batch = {
+    artifactId: ARTIFACT,
+    baseSeq: 0,
+    idempotencyKey: "node-only-1",
+    ops: [{ op: "move_node", id: "n1", x: 40, y: 30 }],
+  };
+  const applied = ok(await callTool("scene_apply", batch));
+  const expected = {
+    artifactId: ARTIFACT,
+    baseSeq: 0,
+    seq: 1,
+    applied: 1,
+    replayed: false,
+    published: true,
+    revisionId: "revision-2",
+    publishedSeq: 1,
+    publish: "published",
+    publishFailure: null,
+    boxes: [{ id: "n1", frameId: "f1", x: 140, y: 30, w: 10, h: 10 }],
+    violations: [],
+  };
+  assert.deepEqual(applied, expected, "a node-only batch adds no frames key");
+  assert.equal(
+    Buffer.byteLength(JSON.stringify(applied), "utf8"),
+    Buffer.byteLength(JSON.stringify(expected), "utf8"),
+    "the response does not grow by a single byte for a node-only batch",
+  );
+  const replayed = ok(await callTool("scene_apply", batch));
+  assert.equal("frames" in replayed, false, "a replay reports what it stored, and its frames were already stored once");
+  const sceneOnly = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: applied.seq,
+      idempotencyKey: "scene-only-1",
+      ops: [{ op: "set_system", system: DESIGN_SYSTEM }],
+    }),
+  );
+  assert.equal("frames" in sceneOnly, false, "a scene-level operation changes no frame html");
 });
 
 test("an agent organizes a design into pages with notes, guides and a locked artboard", async () => {
