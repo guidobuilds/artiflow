@@ -189,7 +189,7 @@ starting point for a deployment.
 - The production env file is `.env.prod` by default: keep it mode `0600` and out of version control.
 - Generate `ARTIFLOW_AUTH_SECRET` with `openssl rand -hex 32` (or let `bun run setup:local` generate it).
 - A public-link token is not configuration: it is generated per link, shown once, and stored only as a
-  SHA-256 hash. See [Share and publish](/docs/guides/sharing/).
+  SHA-256 hash. See [Share with a person](/docs/guides/invite-people/).
 
 ## Deliberately not configurable
 

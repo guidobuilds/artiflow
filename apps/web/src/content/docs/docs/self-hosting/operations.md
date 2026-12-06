@@ -313,7 +313,7 @@ production data: `test:integration`, `test:auth` and `test:oauth` write to the s
 ## Next
 
 If the instance is healthy but an agent cannot publish, continue with
-[Connect an agent](/docs/connect/mcp/) and [Share and publish](/docs/guides/sharing/). For people
+[Connect an agent](/docs/connect/mcp/) and [Share with a person](/docs/guides/invite-people/). For people
 rather than agents, continue with [Administer accounts and sign-in](/docs/self-hosting/administration/),
 [Identity providers](/docs/self-hosting/identity-providers/) and
 [Recover access and remove a person](/docs/self-hosting/recovery/).

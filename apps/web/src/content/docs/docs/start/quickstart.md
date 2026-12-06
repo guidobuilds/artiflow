@@ -84,7 +84,7 @@ From the library, open the row menu (**⋯**) and choose **Share…**:
   URL opens without an account. Switching back to **Only people invited** revokes it immediately.
 
 Reset and revocation semantics, plus what recipients can see, are in
-[Share and publish](/docs/guides/sharing/).
+[Share with a person](/docs/guides/invite-people/).
 
 ## Check your work
 

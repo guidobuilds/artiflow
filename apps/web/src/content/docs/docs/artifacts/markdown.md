@@ -1,69 +1,89 @@
 ---
-title: Markdown documents
-description: How Artiflow renders Markdown artifacts, what the document viewer shows, and how source, editing and comments relate.
+title: Docs
+description: What a Markdown document artifact is for, how it renders and edits in the browser, and where its comments and exports live.
 quadrant: reference
 reader: user
 sidebar:
-  order: 2
+  order: 3
 next:
   link: /docs/artifacts/canvas/
-  label: Canvas
+  label: Designs
 ---
 
-Publish with `kind: "markdown"`. The stored bytes must be valid UTF-8 text, and Artiflow keeps the
-source rather than a pre-rendered snapshot, which is what makes browser editing and line patches
-possible.
+A **Doc** is a Markdown document. Artiflow keeps the source text, renders it for reading and edits it
+in the browser, so a Doc is the type to choose when the content will change after it is published.
 
-## Rendering rules
+## When to choose a Doc
 
-- Artiflow renders the document on the server and serves the formatted result directly in the viewer
-  page, not inside an iframe: the page has to measure selections to place comment anchors.
-- There is therefore no `sandbox` attribute around it, and none is needed: `html: false` is what keeps a
-  document inert, so the source cannot ship a script, an event handler or an image tag written as raw
-  HTML.
-- Raw HTML in the source is escaped and appears as text. Markdown cannot be used to inject markup.
-- Bare URLs are linkified; `javascript:`, `vbscript:` and `file:` targets are refused.
-- Standard blocks render: headings, paragraphs, lists, tables, fenced code, blockquotes, rules and
-  links.
-- The response policy is `default-src 'none'` with `img-src 'self'`, inline and same-origin scripts
-  and styles, and one `connect-src 'self'` for the viewer page's own metadata poll. Because the document
-  is part of that page rather than a frame of its own, a same-origin image loads; a remote or `data:`
-  image does not, and remote fonts are blocked the same way. Text, tables and code travel well; remote
-  images do not.
+Choose a Doc when the result is text that people will read, review and change: notes, a specification,
+a report that needs comments, a document you will hand over as a Word file or PDF.
 
-The public link renders the same document read-only: no editor, a bar with the brand and **Focus** only
-(no title, no version, no back link), and the document's comment threads only while the owner's **Show
-comments** option is on.
+Choose a [Page](/docs/artifacts/pages/) instead when the result is one visual screen, and a
+[Design](/docs/artifacts/canvas/) when the work has several screens.
 
-## Source stays the source of truth
+## Reading and editing
 
-The stored Markdown is the artifact, and there are three ways to change it:
+Opening a Doc from the library goes straight to the editor. The editor is a rich-text surface with a
+formatting toolbar, a tab switcher, comments, **Version history**, **Export** and, when a proposal is
+waiting, the suggestions panel. A reader who was invited to the artifact opens the same document with
+**View only**, and nothing saves.
 
-| Route          | How                                                                                                 |
-| -------------- | --------------------------------------------------------------------------------------------------- |
-| Agent write    | `artifact_write` with `kind: "markdown"`, replacing the whole document                              |
-| Browser editor | Owner opens the document from the library; autosave appends revisions                               |
-| Line patches   | `artifact_get_markdown` reads numbered lines, `artifact_edit_lines` applies bounded line operations |
+When you can edit, the state next to the title tells you where the document is:
 
-Line patches are how an agent edits a long document without resending it. Each call names the revision
-it read, applies `replace`/`insert`/`delete` operations (1-indexed, inclusive ranges), and can carry the
-exact lines it expects to find: if the text moved, the call refuses with the live window instead of
-guessing. One call produces one revision.
+| State        | Meaning                                                                    |
+| ------------ | -------------------------------------------------------------------------- |
+| **Saved**    | The document and the current revision are the same                          |
+| **Saving**   | A save is in flight                                                         |
+| **Unsaved**  | Changes exist in this tab and the server has not accepted them yet          |
+| **Conflict** | The document moved on while you were editing, so the editor stops writing   |
+| **Live**     | The editor is in a live session, and edits merge with the other sessions    |
 
-## Comments
+Autosave appends a revision as you type. Open the same Doc in a second tab or browser and both
+sessions share one document: you see the other session's cursor and selection in its own colour, with
+its name on it. If live collaboration cannot connect, the editor says so and keeps autosaving, so you
+can keep working.
 
-Markdown documents accept anchored comments. A selection is quoted and bound to its line and column
-range, replies stay one level deep under their root, threads can be resolved and unresolved, and
-comments never create a revision. Comment bodies are capped at 4000 characters and quoted selections at 2000. HTML pages accept comments too: an anchor there names an element or a point in the page, and the
-bridge injected into the page's frame keeps the pin on it.
+## What renders
 
-## Revisions
+- Headings, paragraphs, lists, tables, fenced code blocks, blockquotes, rules and links render as you
+  expect. A bare URL becomes a link.
+- Raw HTML in the source appears as text. Markdown cannot inject markup or a script.
+- Text, tables and code travel well. A remote image or a web font does not load, because the document
+  is served under a policy that allows only the instance's own assets. An image hosted on the
+  instance can load.
 
-Every save, patch or restore appends a revision. The editor's version history lists them newest first,
-marks the current one, and can restore an older version as a new one. Because the artifact keeps its
-history, a public link always shows the current revision and a reader can watch the version badge move.
+## Comments on a Doc
 
-## Next
+Select text and choose **Comment** to start a thread anchored to that selection. The selection is
+quoted as it appears in the source. If the text changes later, the thread is marked **Text changed**
+instead of being moved to different words. You can reply (one level deep), resolve and reopen, and a
+comment never changes the document or adds a revision. Bodies are capped at 4000 characters and quoted
+selections at 2000.
 
-[Edit and revise](/docs/guides/editing/) walks through the editor, autosave conflicts, history and
-comment threads.
+The owner can comment. An invitation from the share dialog does not grant commenting, so an invited
+reader sees the document without the comment tools.
+
+## Versions and copies
+
+**Version history** lists every revision newest first, with the current one marked. **Restore** on an
+older version appends it as a new revision, so earlier versions stay in the list.
+
+**Export** downloads the version you are looking at as **Markdown**, a **Word document (.docx)** or a
+**PDF**. The draft is exported as it stands, so nothing has to be published first, and an unresolved
+pending section is left out of the file. The filename comes from the artifact title, lowercased and
+reduced to letters, digits and single hyphens.
+
+## What it does not do yet
+
+- **No raw HTML or scripts.** The source stays inert.
+- **No remote assets.** A remote image or web font renders as missing.
+- **No page layout.** A Doc is one column of prose; use a Page for a designed screen.
+- **No editor for suggestions.** You review and decide proposals here; an agent writes them.
+- **No per-section access.** Sharing covers the whole document and all of its tabs.
+
+## Related
+
+- [Edit a document in the browser](/docs/guides/edit-document/) covers autosave, live sessions and
+  conflicts step by step.
+- [Export a document](/docs/guides/export/) covers the three download formats.
+- [Pages](/docs/artifacts/pages/) are the type for a single visual screen.

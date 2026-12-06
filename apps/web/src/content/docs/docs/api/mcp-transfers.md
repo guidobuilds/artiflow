@@ -198,4 +198,4 @@ separately and never become visible as artifacts.
 
 - [MCP tool reference](/docs/api/mcp-tools/) for the exact arguments and error kinds.
 - [Markdown documents](/docs/artifacts/markdown/) for what `kind: "markdown"` unlocks.
-- [Edit and revise](/docs/guides/editing/) for the revision model these commits follow.
+- [Edit a document in the browser](/docs/guides/edit-document/) for the revision model these commits follow.
