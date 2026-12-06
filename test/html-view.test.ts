@@ -234,6 +234,19 @@ test("the viewer header keeps comment mode and starts the comments closed", () =
   );
 });
 
+test("the html viewer reads and writes threads in a popover over the page stage", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
+  const styles = read("../apps/dashboard/src/styles/globals.css");
+  assert.match(frame, /<CommentThreadCard/);
+  assert.match(frame, /<HtmlCommentPopover/);
+  assert.match(frame, /className="html-comment-popover"/);
+  assert.match(frame, /emptyHint="Click an element or select text on the page to start a thread\."/);
+  assert.match(styles, /\.html-view-stage \{[^}]*position: relative;/);
+  assert.match(styles, /\.html-comment-popover \{[^}]*position: absolute;/);
+  assert.match(headerOf(page), /data-control="comment"/, "the comment action keeps its control hook");
+});
+
 function walk(directory: string): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(directory)) {

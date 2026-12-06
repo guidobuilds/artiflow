@@ -1425,10 +1425,19 @@
   display: none;
 }
 .html-view-stage {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
   min-width: 0;
+}
+.html-comment-popover {
+  position: absolute;
+  z-index: 6;
+  width: min(340px, calc(100% - 16px));
+}
+.html-comment-popover .comment-thread-dock {
+  max-height: calc(100dvh - 96px);
 }
 .html-view-frame {
   flex: 1;
