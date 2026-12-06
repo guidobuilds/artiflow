@@ -36,7 +36,7 @@ opencode plugin add artiflow-opencode-plugin
 /artiflow-setup https://artifacts.example.com
 ```
 
-Reload the server when OpenCode asks, then open /artiflow. The first Artiflow tool call opens this browser to approve access.
+Reload the server when OpenCode asks, then open /artiflow. The first Artiflow tool call opens your browser to approve access.
 
 [Connect OpenCode](/docs/connect/opencode/) covers the plugin in detail.
 
@@ -54,7 +54,7 @@ Then sign in once:
 opencode mcp auth artiflow
 ```
 
-The auth command opens this browser to approve access.
+The auth command opens your browser to approve access.
 
 ### OpenWork
 
@@ -72,7 +72,7 @@ opencode plugin add artiflow-opencode-plugin
 /artiflow-setup https://artifacts.example.com
 ```
 
-Restart OpenWork so it loads the plugin with your instance. The first Artiflow tool call opens this browser to approve access.
+Restart OpenWork so it loads the plugin with your instance. The first Artiflow tool call opens your browser to approve access.
 
 [Connect OpenCode](/docs/connect/opencode/) covers the plugin in detail.
 
@@ -125,7 +125,7 @@ Then sign in once from your terminal:
 codex mcp login artiflow
 ```
 
-The login command opens this browser to approve access.
+The login command opens your browser to approve access.
 
 ### Cursor
 
@@ -141,7 +141,7 @@ Add the server to your Cursor config.
 }
 ```
 
-Cursor opens this browser the first time a tool needs access.
+Cursor opens your browser the first time a tool needs access.
 
 ### VS Code
 
@@ -157,7 +157,7 @@ Add the server to your MCP configuration for GitHub Copilot.
 }
 ```
 
-VS Code opens this browser the first time it connects.
+VS Code opens your browser the first time it connects.
 
 ### Gemini CLI
 
@@ -175,7 +175,7 @@ Then sign in once inside Gemini CLI:
 /mcp auth artiflow
 ```
 
-The auth command opens this browser to approve access.
+The auth command opens your browser to approve access.
 
 ### Windsurf
 
@@ -191,7 +191,7 @@ Add the server to your Windsurf MCP config, then refresh the server list in Casc
 }
 ```
 
-Windsurf opens this browser the first time a tool needs access.
+Windsurf opens your browser the first time a tool needs access.
 
 ### Zed
 
@@ -207,7 +207,7 @@ Add a context server to your Zed settings.
 }
 ```
 
-Zed asks you to sign in and opens this browser to approve access.
+Zed asks you to sign in and opens your browser to approve access.
 
 ### Kiro
 
@@ -223,7 +223,7 @@ Add the server to your Kiro MCP config.
 }
 ```
 
-Kiro opens this browser the first time it connects.
+Kiro opens your browser the first time it connects.
 
 ### Amp
 
@@ -235,7 +235,7 @@ One command in your terminal.
 amp mcp add artiflow https://artifacts.example.com/mcp
 ```
 
-Amp opens this browser to approve access the next time it starts.
+Amp opens your browser to approve access the next time it starts.
 
 ### Warp
 
@@ -249,7 +249,7 @@ In Settings, open Agents, then MCP servers, choose Add and paste this.
 }
 ```
 
-Starting the server opens this browser to approve access.
+Starting the server opens your browser to approve access.
 
 ### Cline
 
@@ -265,7 +265,7 @@ Add the server to your Cline MCP settings.
 }
 ```
 
-Choose Authorize OAuth for the server and approve access in this browser.
+Choose Authorize OAuth for the server and approve access in your browser.
 
 ### Claude
 
@@ -278,7 +278,7 @@ Name         artiflow
 Server URL   https://artifacts.example.com/mcp
 ```
 
-Choose Connect on the connector and approve access in this browser.
+Choose Connect on the connector and approve access in your browser.
 
 ### ChatGPT
 
@@ -292,7 +292,7 @@ Server URL       https://artifacts.example.com/mcp
 Authentication   OAuth
 ```
 
-ChatGPT opens this browser to approve access when you create the connector.
+ChatGPT opens your browser to approve access when you create the connector.
 
 ### Other client
 
@@ -302,30 +302,30 @@ Any MCP client with Streamable HTTP and OAuth.
 
 ```text
 Server URL   https://artifacts.example.com/mcp
-Auth         OAuth 2.1, approved in this browser
+Auth         OAuth 2.1, approved in your browser
 ```
 
-The client opens this browser the first time it needs access.
+The client opens your browser the first time it needs access.
 
 ## Validation status
 
-| Client | Status |
-| --- | --- |
-| OpenCode | Validated |
-| OpenWork | Compatible, not yet validated |
-| Claude Code | Validated |
-| Codex | Compatible, not yet validated |
-| Cursor | Compatible, not yet validated |
-| VS Code | Compatible, not yet validated |
-| Gemini CLI | Compatible, not yet validated |
-| Windsurf | Compatible, not yet validated |
-| Zed | Compatible, not yet validated |
-| Kiro | Compatible, not yet validated |
-| Amp | Compatible, not yet validated |
-| Warp | Compatible, not yet validated |
-| Cline | Compatible, not yet validated |
-| Claude | Compatible, not yet validated |
-| ChatGPT | Compatible, not yet validated |
+| Client       | Status                                |
+| ------------ | ------------------------------------- |
+| OpenCode     | Validated                             |
+| OpenWork     | Compatible, not yet validated         |
+| Claude Code  | Validated                             |
+| Codex        | Compatible, not yet validated         |
+| Cursor       | Compatible, not yet validated         |
+| VS Code      | Compatible, not yet validated         |
+| Gemini CLI   | Compatible, not yet validated         |
+| Windsurf     | Compatible, not yet validated         |
+| Zed          | Compatible, not yet validated         |
+| Kiro         | Compatible, not yet validated         |
+| Amp          | Compatible, not yet validated         |
+| Warp         | Compatible, not yet validated         |
+| Cline        | Compatible, not yet validated         |
+| Claude       | Compatible, not yet validated         |
+| ChatGPT      | Compatible, not yet validated         |
 | Other client | Any Streamable HTTP client with OAuth |
 
 Roo Code, Continue and JetBrains AI Assistant (2026.3) are not listed. All three support Streamable HTTP, but none documents OAuth for remote servers: Roo Code documents only static headers for auth, and Continue and JetBrains AI Assistant document no sign-in for remote servers. They can still use **Other client** once they add OAuth.
@@ -358,11 +358,11 @@ reports its author as `{ id, name, image }` and never an email address.
 
 | Kind             | Anchor                                                                                         | Document |
 | ---------------- | ---------------------------------------------------------------------------------------------- | -------- |
-| `text-range`     | `{kind, startLine, startCol, endLine, endCol, quotedText}`, 1-indexed, end-exclusive            | Markdown |
+| `text-range`     | `{kind, startLine, startCol, endLine, endCol, quotedText}`, 1-indexed, end-exclusive           | Markdown |
 | `block`          | `{kind, blockId, offset, quotedText}`, where `offset` is 0-indexed inside that block's content | Markdown |
 | `element`        | `{kind, selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`                   | HTML     |
 | `page-point`     | `{kind, x in 0–1, y in pixels, viewportWidth}`                                                 | HTML     |
-| `interior-point` | `{kind, frameId, nodeId, tag, digest, point:{x,y} in 0–1}`, an element inside a live artboard | Canvas   |
+| `interior-point` | `{kind, frameId, nodeId, tag, digest, point:{x,y} in 0–1}`, an element inside a live artboard  | Canvas   |
 
 A `text-range` quote must match the current source exactly, or the call refuses with
 `anchor_mismatch`; a `block` anchor is refused with `unknown_block` when the current draft does not
