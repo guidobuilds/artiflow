@@ -1444,6 +1444,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   max-width: 100%;
   padding: 0;
   border: 0;
@@ -1452,7 +1453,12 @@
   font: inherit;
   cursor: pointer;
 }
+.html-view .editor-topbar-title h1 > span {
+  min-width: 0;
+  max-width: 100%;
+}
 .html-view-doc > span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1469,9 +1475,6 @@
 }
 @media (max-width: 640px) {
   .html-view .editor-topbar-brand {
-    padding-inline: 10px;
-  }
-  .html-view .editor-topbar-brand span {
     display: none;
   }
   .html-view .editor-topbar-title {
@@ -1488,6 +1491,11 @@
     padding-inline: 4px;
   }
   .html-view .editor-comments-resolved span {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .html-view .editor-comments-resolved {
     display: none;
   }
 }
