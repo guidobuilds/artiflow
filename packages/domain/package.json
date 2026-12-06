@@ -29,6 +29,7 @@
     "./examples": "./src/examples.ts",
     "./freshness": "./src/freshness.ts",
     "./html-bridge": "./src/html-bridge.ts",
+    "./html-locator": "./src/html-locator.ts",
     "./interior-appearance": "./src/interior-appearance.ts",
     "./interior-bridge": "./src/interior-bridge.ts",
     "./interior-edit": "./src/interior-edit.ts",

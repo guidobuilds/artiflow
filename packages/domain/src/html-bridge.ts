@@ -16,21 +16,28 @@ export type SelectionLocator = {
   viewportWidth: number;
 };
 
+export type BridgeRange = { start: number; end: number };
+export type BridgeTextRange = BridgeRange & { quotedText: string };
+export type BridgePinRange = BridgeRange & { digest: string };
+
 export type FrameEvent =
   | { type: "geometry"; id: string; x: number; y: number; visible: boolean }
   | {
       type: "pick";
       selector: string;
       textHint: string;
+      range?: BridgeTextRange;
       x: number;
       y: number;
       viewportWidth: number;
+      viewportX?: number;
       viewportY: number;
     }
   | ({ type: "select" } & SelectionLocator)
   | { type: "cancel" }
+  | { type: "dismiss" }
   | { type: "pin-click"; id: string }
-  | { type: "scroll"; y: number }
+  | { type: "scroll"; x?: number; y: number }
   | { type: "ready" };
 
 export type Envelope = { channel: string; version: number; nonce: string };
@@ -45,6 +52,7 @@ export type BridgePin = {
   x: number;
   y: number;
   stale: boolean;
+  range?: BridgePinRange;
 };
 
 export type PinnableThread = { readonly id: string; readonly anchor?: unknown };
@@ -56,6 +64,25 @@ type AnchorShape = {
   point?: { x: number; y: number };
   x?: unknown;
   y?: unknown;
+  range?: unknown;
+};
+
+const quoteDigestOf = (text: string): string => {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index++) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+};
+
+const pinRangeOf = (value: unknown): BridgePinRange | undefined => {
+  if (!isRecord(value)) return undefined;
+  const { start, end, quotedText } = value;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return undefined;
+  if (typeof start !== "number" || typeof end !== "number") return undefined;
+  if (typeof quotedText !== "string" || quotedText.length < 1) return undefined;
+  return { start, end, digest: quoteDigestOf(quotedText) };
 };
 
 export const bridgePins = (threads: readonly PinnableThread[]): BridgePin[] =>
@@ -63,7 +90,8 @@ export const bridgePins = (threads: readonly PinnableThread[]): BridgePin[] =>
     const anchor = thread.anchor;
     if (anchor === null || typeof anchor !== "object") return [];
     const shape = anchor as AnchorShape;
-    if (shape.kind === "element")
+    if (shape.kind === "element") {
+      const range = pinRangeOf(shape.range);
       return [
         {
           id: thread.id,
@@ -73,8 +101,10 @@ export const bridgePins = (threads: readonly PinnableThread[]): BridgePin[] =>
           x: shape.point?.x ?? 0.5,
           y: shape.point?.y ?? 0.5,
           stale: false,
+          ...(range === undefined ? {} : { range }),
         },
       ];
+    }
     if (shape.kind === "page-point")
       return [
         {
@@ -90,12 +120,18 @@ export const bridgePins = (threads: readonly PinnableThread[]): BridgePin[] =>
     return [];
   });
 
-export type Structure = {
-  getElementById(id: string): unknown;
-  querySelector(selector: string): unknown;
-  querySelectorAll(selector: string): Iterable<unknown>;
-  documentElement?: unknown;
-};
+export type {
+  ElementLike,
+  PickedAnchor,
+  Resolution,
+  Structure,
+} from "./html-locator.ts";
+export {
+  cssEscape,
+  cssString,
+  describeElement,
+  resolveElement,
+} from "./html-locator.ts";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -121,6 +157,28 @@ const validSelection = (raw: Record<string, unknown>): boolean =>
   raw.viewportWidth >= 1 &&
   raw.viewportWidth <= MAX_SELECTION_VIEWPORT;
 
+const validPinRange = (value: unknown): boolean => {
+  if (!isRecord(value)) return false;
+  return (
+    Number.isSafeInteger(value.start) &&
+    Number.isSafeInteger(value.end) &&
+    typeof value.start === "number" &&
+    typeof value.end === "number" &&
+    value.start >= 0 &&
+    value.end > value.start &&
+    isString(value.digest) &&
+    /^[0-9a-f]{8}$/.test(value.digest)
+  );
+};
+
+const validPickRange = (value: unknown): boolean => {
+  if (!isRecord(value)) return false;
+  if (!Number.isSafeInteger(value.start) || !Number.isSafeInteger(value.end)) return false;
+  if (typeof value.start !== "number" || typeof value.end !== "number" || value.start < 0) return false;
+  if (!isString(value.quotedText) || value.quotedText.length < 1 || value.quotedText.length > 500) return false;
+  return value.end - value.start === value.quotedText.length;
+};
+
 const validCommand = (raw: Record<string, unknown>): boolean => {
   switch (raw.type) {
     case "pins":
@@ -138,7 +196,8 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
             isString(pin.textHint) &&
             isFiniteNumber(pin.x) &&
             isFiniteNumber(pin.y) &&
-            typeof pin.stale === "boolean",
+            typeof pin.stale === "boolean" &&
+            (pin.range === undefined || validPinRange(pin.range)),
         )
       );
     case "mode":
@@ -159,9 +218,11 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
         raw.selector.length <= 512 &&
         isString(raw.textHint) &&
         raw.textHint.length <= 120 &&
+        (raw.range === undefined || validPickRange(raw.range)) &&
         isFiniteNumber(raw.x) &&
         isFiniteNumber(raw.y) &&
         isFiniteNumber(raw.viewportWidth) &&
+        (raw.viewportX === undefined || isFiniteNumber(raw.viewportX)) &&
         isFiniteNumber(raw.viewportY)
       );
     case "select":
@@ -169,8 +230,9 @@ const validCommand = (raw: Record<string, unknown>): boolean => {
     case "pin-click":
       return isString(raw.id) && raw.id.length > 0;
     case "scroll":
-      return isFiniteNumber(raw.y);
+      return isFiniteNumber(raw.y) && (raw.x === undefined || isFiniteNumber(raw.x));
     case "cancel":
+    case "dismiss":
     case "ready":
       return true;
     default:
@@ -234,114 +296,6 @@ export const FORBIDDEN_PAYLOAD_KEYS = ["body", "quotedText", "author", "text", "
 export function commandCarriesCommentText(command: ParentCommand): boolean {
   const json = JSON.stringify(command);
   return FORBIDDEN_PAYLOAD_KEYS.some((key) => json.includes(`"${key}"`));
-}
-
-export type ElementLike = {
-  id?: string;
-  textContent?: string | null;
-  getAttribute?(name: string): string | null;
-  querySelectorAll?(selector: string): Iterable<ElementLike>;
-  matches?(selector: string): boolean;
-  tagName?: string;
-};
-
-export type PickedAnchor = { selector: string; textHint: string };
-
-const HINT_LIMIT = 120;
-const TEXT_HINTS = [
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "p",
-  "li",
-  "td",
-  "th",
-  "figcaption",
-  "blockquote",
-  "button",
-  "a",
-  "span",
-  "div",
-];
-const SKIP_TAGS = new Set(["html", "head", "body", "script", "style", "meta", "link", "title"]);
-
-const isCandidate = (element: ElementLike): boolean =>
-  !SKIP_TAGS.has((element.tagName ?? "").toLowerCase()) && (element.textContent ?? "").trim().length > 0;
-
-export function describeElement(element: ElementLike): PickedAnchor {
-  const id = element.id ?? "";
-  if (id !== "") return { selector: `#${cssEscape(id)}`, textHint: "" };
-  const attribute = ["data-block", "data-testid", "data-widget", "data-section", "aria-label"]
-    .map((name) => ({ name, value: element.getAttribute?.(name) ?? null }))
-    .find((entry) => entry.value !== null && entry.value !== "");
-  if (attribute !== undefined && attribute.value !== null)
-    return { selector: `[${attribute.name}="${cssString(attribute.value)}"]`, textHint: "" };
-  const hint = (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, HINT_LIMIT);
-  return { selector: "", textHint: isCandidate(element) ? hint : "" };
-}
-
-export const cssEscape = (value: string): string => {
-  const characters = [...value];
-  return characters
-    .map((character, index) => {
-      const code = character.codePointAt(0) ?? 0;
-      const leadingDigit = index === 0 && code >= 0x30 && code <= 0x39;
-      const secondDigitAfterDash = index === 1 && code >= 0x30 && code <= 0x39 && characters[0] === "-";
-      if (code === 0) return "\uFFFD";
-      if ((code >= 0x01 && code <= 0x1f) || code === 0x7f || leadingDigit || secondDigitAfterDash)
-        return `\\${code.toString(16)} `;
-      if (
-        code >= 0x80 ||
-        code === 0x2d ||
-        code === 0x5f ||
-        (code >= 0x30 && code <= 0x39) ||
-        (code >= 0x41 && code <= 0x5a) ||
-        (code >= 0x61 && code <= 0x7a)
-      )
-        return character;
-      return `\\${character}`;
-    })
-    .join("");
-};
-
-export const cssString = (value: string): string =>
-  [...value]
-    .map((character) => {
-      const code = character.codePointAt(0) ?? 0;
-      if (character === '"' || character === "\\") return `\\${character}`;
-      if (character === "\n") return "\\a ";
-      if (code < 0x20 || code === 0x7f) return `\\${code.toString(16)} `;
-      return character;
-    })
-    .join("");
-
-export type Resolution = { status: "resolved"; element: ElementLike } | { status: "missing" } | { status: "ambiguous" };
-
-export function resolveElement(root: Structure, anchor: { selector: string; textHint: string }): Resolution {
-  const selector = anchor.selector.trim();
-  if (selector.startsWith("#")) {
-    const element = root.getElementById(selector.slice(1)) as ElementLike | null;
-    return element === null ? { status: "missing" } : { status: "resolved", element };
-  }
-  if (selector.startsWith("[")) {
-    const matches = [...root.querySelectorAll(selector)] as ElementLike[];
-    return matches.length === 1
-      ? { status: "resolved", element: matches[0]! }
-      : matches.length === 0
-        ? { status: "missing" }
-        : { status: "ambiguous" };
-  }
-  const hint = anchor.textHint.replace(/\s+/g, " ").trim();
-  if (hint === "") return { status: "missing" };
-  const candidates = ([...root.querySelectorAll(TEXT_HINTS.join(","))] as ElementLike[]).filter(
-    (element) => (element.textContent ?? "").replace(/\s+/g, " ").trim().startsWith(hint) && isCandidate(element),
-  );
-  return candidates.length === 1
-    ? { status: "resolved", element: candidates[0]! }
-    : candidates.length === 0
-      ? { status: "missing" }
-      : { status: "ambiguous" };
 }
 
 export const pointInBox = (
