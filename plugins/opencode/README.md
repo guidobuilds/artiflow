@@ -3,6 +3,15 @@
 Native Artiflow tools, skills and an artifact viewer panel for [OpenCode](https://opencode.ai)
 and OpenWork. No MCP connection needed.
 
+## Requirements
+
+`@opencode/plugin` `^2.2.7`. Versions 2.2.7, 2.3.0 and 2.4.2 are the ones this release was
+built and tested against. The plugin declares the modules it loads from its host —
+`@opencode/plugin`, `effect`, `solid-js` and `electron` — as peer dependencies, so your OpenCode
+install provides them and this package keeps no copy of its own. `electron` is optional because
+it only comes from OpenCode Desktop. Installing against a host outside those ranges reports a
+peer warning.
+
 ```sh
 opencode plugin add artiflow-opencode-plugin
 ```
@@ -87,5 +96,9 @@ From the repository root: `bun install --frozen-lockfile`, then
 `npm run build:plugin`. `prepublishOnly` builds `dist/server.mjs` and the desktop
 panel bundle `dist/gui.cjs`; `dist/` is not tracked. `./gui` is the panel export;
 `./gui-experimental` stays as a deprecated alias to the same bundle and is removed
-in a future release. Plugin tests live under `test/opencode-plugin*` and rebuild
-the bundles they need, so they pass from a clean checkout.
+in a future release. `prepack` runs `scripts/pack-plugin.mjs verify`, which checks
+the packaged skills and reads the built bundles to prove the manifest declares
+every module they leave to the host as a peer with a version range, so a bare
+`npm pack` needs those bundles built first. Plugin tests live under
+`test/opencode-plugin*` and rebuild the bundles they need, so they pass from a
+clean checkout.

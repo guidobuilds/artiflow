@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { appendFile, cp, mkdtemp, mkdir, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { appendFile, cp, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { createRequire, isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { before } from "node:test";
@@ -13,10 +13,40 @@ import { skillFilePath } from "../plugins/opencode/src/skill-files.ts";
 const run = promisify(execFile);
 const packageDirectory = fileURLToPath(new URL("../plugins/opencode", import.meta.url));
 const skillsDirectory = fileURLToPath(new URL("../skills", import.meta.url));
-const manifest = JSON.parse(readFileSync(join(packageDirectory, "package.json"), "utf8")) as {
+
+interface PackageManifest {
   exports: Record<string, string>;
   files: string[];
+  devDependencies: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+}
+
+const manifest = JSON.parse(readFileSync(join(packageDirectory, "package.json"), "utf8")) as PackageManifest;
+
+const bundleSpecifiers = (name: "server.mjs" | "gui.cjs") => {
+  const source = readFileSync(join(packageDirectory, "dist", name), "utf8");
+  return [
+    ...new Set([
+      ...[...source.matchAll(/^import\s.*?\bfrom\s*"([^"]+)";$/gm)].map((match) => match[1] as string),
+      ...[...source.matchAll(/\brequire\(\s*"([^"]+)"\s*\)/g)].map((match) => match[1] as string),
+    ]),
+  ];
 };
+
+const packageOf = (specifier: string) => {
+  const [scope, name] = specifier.split("/");
+  return specifier.startsWith("@") ? `${scope}/${name}` : (scope as string);
+};
+
+const bundleExternals = (name: "server.mjs" | "gui.cjs") =>
+  [
+    ...new Set(
+      bundleSpecifiers(name)
+        .filter((specifier) => !isBuiltin(specifier))
+        .map(packageOf),
+    ),
+  ].sort();
 
 const SKILLS = ["creating-artifacts", "designing-artifacts", "using-artiflow", "opencode-large-artifacts"];
 
@@ -127,6 +157,117 @@ test("the prepack guard refuses a skill that reintroduces the MCP surface", asyn
       }),
       /plugin skill creating-artifacts is not plugin-scoped/,
     );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+async function rewriteManifest(root: string, mutate: (manifest: PackageManifest) => void) {
+  const path = join(root, "plugins/opencode/package.json");
+  const staged = JSON.parse(readFileSync(path, "utf8")) as PackageManifest;
+  mutate(staged);
+  await writeFile(path, `${JSON.stringify(staged, null, 2)}\n`);
+}
+
+const refusedByGuard = (root: string, pattern: RegExp) =>
+  assert.rejects(
+    run(process.execPath, [join(root, "plugins/opencode/scripts/pack-plugin.mjs"), "verify"], {
+      cwd: join(root, "plugins/opencode"),
+    }),
+    (error: unknown) => {
+      assert.match(String(error), pattern);
+      return true;
+    },
+  );
+
+const serverExternal = () => {
+  const [external] = bundleExternals("server.mjs");
+  assert.ok(external, "the server bundle declares no external package");
+  return external;
+};
+
+test("the manifest declares every built bundle external as a peer with a version range", () => {
+  const peers = manifest.peerDependencies ?? {};
+  assert.deepEqual(
+    [...bundleExternals("server.mjs"), ...bundleExternals("gui.cjs")].filter((name) => !(name in peers)),
+    [],
+    "every external the bundles leave to the host must be declared as a peer",
+  );
+  for (const [name, range] of Object.entries(peers)) {
+    assert.match(range, /\d/, `peer ${name} must declare a version range, not "${range}"`);
+    assert.ok(manifest.devDependencies[name], `peer ${name} must stay in devDependencies`);
+  }
+  for (const name of bundleExternals("server.mjs"))
+    assert.notEqual(
+      manifest.peerDependenciesMeta?.[name]?.optional,
+      true,
+      `the server bundle requires ${name}, so it must not be optional`,
+    );
+  assert.equal(manifest.peerDependenciesMeta?.electron?.optional, true, "electron comes from OpenCode Desktop");
+});
+
+test("the prepack guard refuses a wildcard peer range", async () => {
+  const root = await packLayout();
+  try {
+    const peer = serverExternal();
+    await rewriteManifest(root, (staged) => {
+      staged.peerDependencies = { ...staged.peerDependencies, [peer]: "*" };
+    });
+    await refusedByGuard(root, new RegExp(`peer ${peer} must declare a version range`));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard refuses a bundle external the manifest does not declare as a peer", async () => {
+  const root = await packLayout();
+  try {
+    const peer = serverExternal();
+    await rewriteManifest(root, (staged) => {
+      const { [peer]: _dropped, ...rest } = staged.peerDependencies ?? {};
+      staged.peerDependencies = rest;
+    });
+    await refusedByGuard(root, new RegExp(`external ${peer} is not declared in peerDependencies`));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard refuses a server external marked optional", async () => {
+  const root = await packLayout();
+  try {
+    const peer = serverExternal();
+    await rewriteManifest(root, (staged) => {
+      staged.peerDependenciesMeta = { ...staged.peerDependenciesMeta, [peer]: { optional: true } };
+    });
+    await refusedByGuard(root, new RegExp(`peer ${peer} is optional but the server bundle requires it`));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard refuses a peer that development and CI would not install", async () => {
+  const root = await packLayout();
+  try {
+    const peer = serverExternal();
+    await rewriteManifest(root, (staged) => {
+      const { [peer]: _dropped, ...rest } = staged.devDependencies;
+      staged.devDependencies = rest;
+    });
+    await refusedByGuard(root, new RegExp(`peer ${peer} is missing from devDependencies`));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard refuses a peer range that drops the version development uses", async () => {
+  const root = await packLayout();
+  try {
+    const peer = serverExternal();
+    await rewriteManifest(root, (staged) => {
+      staged.peerDependencies = { ...staged.peerDependencies, [peer]: ">=999.0.0 <1000.0.0" };
+    });
+    await refusedByGuard(root, new RegExp(`peer ${peer} declares .* which does not cover the development version`));
   } finally {
     await rm(root, { recursive: true, force: true });
   }
