@@ -1,10 +1,10 @@
 ---
 title: Console commands
-description: Every operator command on an Artiflow instance — syntax, options, what each one writes to stdout and stderr, its exit codes, and the exact wording of each refusal.
+description: Every operator command on an Artiflow instance, with its syntax, options, what it writes to stdout and stderr, its exit codes, and the exact wording of each refusal.
 quadrant: reference
 reader: operator
 sidebar:
-  order: 8
+  order: 12
 next:
   link: /docs/self-hosting/recovery/
   label: Recover access and remove a person
@@ -12,8 +12,8 @@ next:
 
 An Artiflow instance has eight operator commands. They cover what no page can do: name an
 administrator when the instance has none, remove a person from it, and issue a link or change a role
-from a shell. Everything else — access methods, the password policy, the enterprise connection,
-sessions — is an interface setting, and no command writes it.
+from a shell. Everything else (access methods, the password policy, the enterprise connection and
+sessions) is an interface setting, and no command writes it.
 
 This page is the reference: one table, then one section per command with its syntax, an example, what
 it writes, and every refusal in its own words. The procedures that use them are in
@@ -45,9 +45,11 @@ Two behaviours are worth knowing before you reach for one of these under pressur
 
 ## Running a command
 
-Every command is a repository script, runs from the repository root, and loads the full API
-configuration. `DATABASE_URL` and the `ARTIFLOW_S3_*` values have to be present exactly as they are for
-the API process; a partial set is refused with the configuration message of that command.
+Every command is a repository script and loads the full API configuration. Run it from the repository
+root of a checkout, or inside the `api` container of the production stack. `DATABASE_URL` and the
+selected storage driver's values (`ARTIFLOW_S3_*` or `ARTIFLOW_STORAGE_LOCAL_ROOT`) have to be present
+exactly as they are for the API process; a partial set is refused with the configuration message of
+that command.
 
 In the production stack the container is the `api` service:
 
@@ -73,7 +75,7 @@ bun run admin:grant person@example.com
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec api bun run admin:grant person@example.com
 ```
 
-**Syntax.** `bun run admin:grant EMAIL` — one address, no options.
+**Syntax.** `bun run admin:grant EMAIL`: one address, no options.
 
 **What it changes.** The stored role of that account becomes `administrator`, in one transaction that
 also writes the `role.granted` line. It never creates an account and never changes a status: a grant to
@@ -98,7 +100,7 @@ bun run admin:revoke person@example.com
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec api bun run admin:revoke person@example.com
 ```
 
-**Syntax.** `bun run admin:revoke EMAIL` — one address, no options.
+**Syntax.** `bun run admin:revoke EMAIL`: one address, no options.
 
 **What it changes.** The stored role returns to `member`, in one transaction with the `role.revoked`
 line. The account keeps everything else: its content, its sessions, its methods, and its ability to
@@ -122,7 +124,7 @@ bun run admin:list
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec api bun run admin:list
 ```
 
-**Syntax.** `bun run admin:list` — no arguments, no options.
+**Syntax.** `bun run admin:list`: no arguments, no options.
 
 **What it writes.** One address per line on standard output, sorted by address, and nothing else. An
 instance with no administrator prints nothing at all and exits `0`: the empty output _is_ the answer,
@@ -143,7 +145,7 @@ bun run user:invite person@example.com
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec api bun run user:invite person@example.com
 ```
 
-**Syntax.** `bun run user:invite EMAIL` — one address, no options. Registration is invitation-only, so
+**Syntax.** `bun run user:invite EMAIL`: one address, no options. Registration is invitation-only, so
 this is the only way an account is created by hand; the enterprise connection may provision one too, and
 nothing here sends an email.
 
@@ -152,7 +154,7 @@ SHA-256 digest of the token and nothing more.
 
 **What it writes.** Standard error carries one `invitation.created` line naming the invitation
 identifier, never the link. Standard output carries exactly one line, the link, and the page that link
-opens is described in [Operate and upgrade](/docs/self-hosting/operations/#invitation-only-registration).
+opens is described in [The first administrator](/docs/self-hosting/first-administrator/).
 
 **Refusals.** One line to standard error, nothing to standard output, no change, exit `1`:
 
@@ -175,7 +177,7 @@ bun run user:reset-password person@example.com
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec api bun run user:reset-password person@example.com
 ```
 
-**Syntax.** `bun run user:reset-password EMAIL` — one address, no options.
+**Syntax.** `bun run user:reset-password EMAIL`: one address, no options.
 
 **What it changes.** It deletes the pending unconsumed reset links of that account and stores one new
 link, valid 1 hour, again as a digest only. It never creates an account and never sets a password: the
@@ -183,7 +185,7 @@ person completes the link.
 
 **What it writes.** Standard error carries one `password.reset.issued` line naming the account, never
 the link. Standard output carries exactly one line, the link, and the page it opens is described in
-[Operate and upgrade](/docs/self-hosting/operations/#password-reset).
+[Recover access and remove a person](/docs/self-hosting/recovery/#issue-a-password-reset-link).
 
 **Refusals.** One line to standard error, nothing to standard output, no change, exit `1`:
 
@@ -205,7 +207,7 @@ bun run user:deactivate person@example.com
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec api bun run user:deactivate person@example.com
 ```
 
-**Syntax.** `bun run user:deactivate EMAIL` — one address, no options. There is no confirmation prompt:
+**Syntax.** `bun run user:deactivate EMAIL`: one address, no options. There is no confirmation prompt:
 the address is the whole command.
 
 **What it changes.** The same transaction the users directory applies: the account is marked
@@ -232,7 +234,7 @@ bun run user:activate person@example.com
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec api bun run user:activate person@example.com
 ```
 
-**Syntax.** `bun run user:activate EMAIL` — one address, no options.
+**Syntax.** `bun run user:activate EMAIL`: one address, no options.
 
 **What it changes.** It clears the deactivated state, `deactivated_at` and `deactivated_by` in one
 transaction with the `user.reactivated` line. It restores neither the sessions that ended nor the public
@@ -256,7 +258,7 @@ bun run user:purge person@example.com --reassign-to owner@example.com
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec api bun run user:purge person@example.com --delete-content --yes
 ```
 
-**Syntax.** `bun run user:purge EMAIL (--reassign-to EMAIL | --delete-content) [--yes]` — one address,
+**Syntax.** `bun run user:purge EMAIL (--reassign-to EMAIL | --delete-content) [--yes]`: one address,
 exactly one content choice, and the optional flag that skips the prompt.
 
 **Options.**
@@ -312,6 +314,6 @@ The purge is never reachable from the interface: no administrative route deletes
 
 [Recover access and remove a person](/docs/self-hosting/recovery/) is the procedure for an instance
 without an administrator and for a person who has to lose access today.
-[Operate and upgrade](/docs/self-hosting/operations/) covers the invitation and reset pages these
+[The first administrator](/docs/self-hosting/first-administrator/) covers the invitation flow these
 commands issue links for, and [Social sign-in](/docs/self-hosting/social-sign-in/) covers the methods a
 person signs in with afterwards.
