@@ -68,19 +68,35 @@ export function writeVersionToEnvFile(envFile: string, version: string, now: Dat
   return copy;
 }
 
-export function projectName(target: ComposeTarget): string {
-  const first = target.composeFiles[0];
-  if (first !== undefined) {
-    try {
-      const text = readFileSync(first, "utf8");
-      const match = /^name:\s*(.+?)\s*$/m.exec(text);
-      if (match !== null) {
-        const value = (match[1] ?? "").replace(/^["']|["']$/g, "").trim();
-        if (value !== "") return value;
-      }
-    } catch {
-      return basename(target.projectDirectory);
-    }
+function declaredName(file: string): string | null {
+  try {
+    const text = readFileSync(file, "utf8");
+    const match = /^name:\s*(.+?)\s*$/m.exec(text);
+    if (match === null) return null;
+    const value = (match[1] ?? "").replace(/^["']|["']$/g, "").trim();
+    return value === "" ? null : value;
+  } catch {
+    return null;
+  }
+}
+
+function environmentName(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed === undefined || trimmed === "" ? null : trimmed;
+}
+
+export function projectName(target: ComposeTarget, processEnv: Record<string, string | undefined>): string {
+  const fromProcess = environmentName(processEnv.COMPOSE_PROJECT_NAME);
+  if (fromProcess !== null) return fromProcess;
+
+  const fromEnvFile = environmentName(target.env.COMPOSE_PROJECT_NAME);
+  if (fromEnvFile !== null) return fromEnvFile;
+
+  for (let index = target.composeFiles.length - 1; index >= 0; index -= 1) {
+    const file = target.composeFiles[index];
+    if (file === undefined) continue;
+    const name = declaredName(file);
+    if (name !== null) return name;
   }
   return basename(target.projectDirectory);
 }
@@ -338,7 +354,7 @@ async function deployLogs(context: CommandContext, target: ComposeTarget, words:
 async function deployDown(context: CommandContext, target: ComposeTarget, words: string[]): Promise<Outcome> {
   const parsed = parseCommandArgs(words, { booleans: ["yes"], maxPositionals: 0 });
   if (!parsed.ok) return usageFailure(DOWN_USAGE);
-  const name = projectName(target);
+  const name = projectName(target, context.io.env);
   const answered = await confirm(context.io, {
     prefix: DOWN_PREFIX,
     expected: name,

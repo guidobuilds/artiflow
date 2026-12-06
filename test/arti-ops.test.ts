@@ -840,22 +840,64 @@ test("writeVersionToEnvFile appends a missing version line", () => {
   assert.equal(readFileSync(envFile, "utf8"), "FIRST=1\nLAST=3\nARTIFLOW_VERSION=1.0.0\n");
 });
 
-test("projectName reads the first compose file and falls back to the project directory", () => {
-  const prepared = stack({ name: "custom-name" });
-  assert.equal(projectName(prepared.target), "custom-name");
-  const directory = temporaryDirectory();
-  const composeFile = join(directory, "compose.yml");
-  writeFileSync(composeFile, "services: {}\n");
-  assert.equal(
-    projectName({
+function namedTarget(
+  directory: string,
+  env: Record<string, string> = {},
+): { target: ComposeTarget; base: string; overlay: string } {
+  const base = join(directory, "docker-compose.prod.yml");
+  const overlay = join(directory, "compose.arti-local.yml");
+  writeFileSync(base, "name: artiflow\nservices: {}\n");
+  writeFileSync(overlay, "name: arti-local\nservices: {}\n");
+  return {
+    base,
+    overlay,
+    target: {
       kind: "compose",
-      envFile: join(directory, "env"),
-      composeFiles: [composeFile],
+      envFile: join(directory, "stack.env"),
+      composeFiles: [base, overlay],
       projectDirectory: directory,
       checkout: false,
-      env: {},
+      env,
       cwd: directory,
-    }),
+    },
+  };
+}
+
+test("projectName lets the last compose file that declares a name win", () => {
+  const directory = temporaryDirectory();
+  const { target, overlay } = namedTarget(directory);
+  assert.equal(projectName(target, {}), "arti-local");
+
+  writeFileSync(overlay, "services: {}\n");
+  assert.equal(projectName(target, {}), "artiflow");
+});
+
+test("projectName prefers COMPOSE_PROJECT_NAME from the process and then from the env file", () => {
+  const directory = temporaryDirectory();
+  const fromEnvFile = namedTarget(directory, { COMPOSE_PROJECT_NAME: "from-env-file" });
+  assert.equal(projectName(fromEnvFile.target, { COMPOSE_PROJECT_NAME: "from-process" }), "from-process");
+  assert.equal(projectName(fromEnvFile.target, {}), "from-env-file");
+});
+
+test("projectName falls back to the project directory basename", () => {
+  const directory = temporaryDirectory();
+  const base = join(directory, "docker-compose.prod.yml");
+  const overlay = join(directory, "compose.arti-local.yml");
+  writeFileSync(base, "services: {}\n");
+  writeFileSync(overlay, "services: {}\n");
+  assert.equal(
+    projectName(
+      {
+        kind: "compose",
+        envFile: join(directory, "env"),
+        composeFiles: [base, overlay],
+        projectDirectory: directory,
+        checkout: false,
+        env: {},
+        cwd: directory,
+      },
+      {},
+    ),
     basename(directory),
   );
 });
