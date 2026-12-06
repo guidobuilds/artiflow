@@ -1,13 +1,18 @@
 ---
 title: Staged transfers and commit
 description: Upload artifacts up to 16 MiB in 1 MiB chunks, verify them at commit, and update an existing artifact with an explicit compare-and-set revision.
+quadrant: reference
+reader: integrator
 sidebar:
-  order: 9
+  order: 4
+next:
+  link: /docs/api/limits/
+  label: Limits
 ---
 
 Use the staged path when the content is larger than a single `artifact_write` call, when it is
 binary, or when it already exists as a file on disk. Anywhere else, one `artifact_write` call is
-shorter and cheaper: see the [tool reference](/docs/reference/mcp-tools/).
+shorter and cheaper: see the [tool reference](/docs/api/mcp-tools/).
 
 Three calls make one artifact:
 
@@ -31,7 +36,7 @@ arbitrary number. The chunk size keeps one base64 chunk request inside the endpo
 limit, and the base64 length bound allows at most two bytes beyond a legal chunk: the surplus is
 refused by the staging check as `validation` / `chunk_size_out_of_range`.
 
-## Step 1 — declare the upload
+## Step 1: declare the upload
 
 The client computes both numbers from the real file, because the server verifies them at commit:
 
@@ -58,7 +63,7 @@ The reply is `{ uploadId, status, declaredSizeBytes, declaredSha256, expiresAt }
 - `title` is accepted on this call but staging does not persist it: pass the title to
   `artifact_commit`.
 
-## Step 2 — stage the chunks
+## Step 2: stage the chunks
 
 Split the file and encode one chunk per call:
 
@@ -89,7 +94,7 @@ and `storageKey` is the staging key `staging/<sha256>`.
   `expired` / `upload_staging_ttl_elapsed`.
 - A storage write failure is `storage` / `staging write failed`: retry the same chunk.
 
-## Step 3 — commit
+## Step 3: commit
 
 ```json
 {
@@ -191,6 +196,6 @@ separately and never become visible as artifacts.
 
 ## Next
 
-- [MCP tool reference](/docs/reference/mcp-tools/) for the exact arguments and error kinds.
+- [MCP tool reference](/docs/api/mcp-tools/) for the exact arguments and error kinds.
 - [Markdown documents](/docs/artifacts/markdown/) for what `kind: "markdown"` unlocks.
-- [Edit and revise](/docs/guides/editing/) for the revision model these commits follow.
+- [Edit a document in the browser](/docs/guides/edit-document/) for the revision model these commits follow.

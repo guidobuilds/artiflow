@@ -90,3 +90,18 @@ h1#_top {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+.page-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-top: 0.5rem;
+  font-size: var(--sl-text-sm);
+  color: var(--fg-muted);
+}
+.page-meta__quadrant {
+  padding: 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--fg);
+}
