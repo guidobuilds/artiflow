@@ -26,6 +26,10 @@ export function HtmlFrameComments({
   shell = null,
   host = null,
   toggleHost = null,
+  visible: visibleProp,
+  onVisibleChange,
+  showResolved: showResolvedProp,
+  onShowResolvedChange,
   commenting,
   onCommentingChange,
   republished = false,
@@ -40,6 +44,10 @@ export function HtmlFrameComments({
   shell?: HTMLElement | null;
   host?: HTMLElement | null;
   toggleHost?: HTMLElement | null;
+  visible?: boolean;
+  onVisibleChange?: (next: boolean) => void;
+  showResolved?: boolean;
+  onShowResolvedChange?: (next: boolean) => void;
   commenting?: boolean;
   onCommentingChange?: (on: boolean) => void;
   republished?: boolean;
@@ -53,8 +61,8 @@ export function HtmlFrameComments({
   const activeRef = useRef<string | null>(null);
   const [ownedCommenting, setOwnedCommenting] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [visible, setVisible] = useState(true);
-  const [showResolved, setShowResolved] = useState(false);
+  const [visibleState, setVisibleState] = useState(true);
+  const [showResolvedState, setShowResolvedState] = useState(false);
   const [geometry, setGeometry] = useState<Record<string, number>>({});
   const [staleIds, setStaleIds] = useState<string[]>([]);
   const [scrollY, setScrollY] = useState(0);
@@ -66,6 +74,24 @@ export function HtmlFrameComments({
   const [allowed, setAllowed] = useState(canComment);
   const [shellRepublished, setShellRepublished] = useState(false);
   const scrollRef = useRef(0);
+  const visible = visibleProp ?? visibleState;
+  const showResolved = showResolvedProp ?? showResolvedState;
+  const visibilityControlled = onVisibleChange !== undefined;
+  const setVisible = useCallback(
+    (next: boolean) => {
+      if (!visibilityControlled) setVisibleState(next);
+      onVisibleChange?.(next);
+      if (!next) setActiveId(null);
+    },
+    [onVisibleChange, visibilityControlled],
+  );
+  const setShowResolved = useCallback(
+    (next: boolean) => {
+      if (showResolvedProp === undefined) setShowResolvedState(next);
+      onShowResolvedChange?.(next);
+    },
+    [onShowResolvedChange, showResolvedProp],
+  );
   const controlled = onCommentingChange !== undefined;
   const commentMode = controlled ? commenting === true : ownedCommenting;
   frameRef.current = frame;
@@ -89,13 +115,17 @@ export function HtmlFrameComments({
     [controlled, onCommentingChange],
   );
 
+  useEffect(() => {
+    if (!visible && commentMode) setCommentMode(false);
+  }, [commentMode, setCommentMode, visible]);
+
   const send = useCallback((command: ParentCommand) => {
     const target = frameRef.current?.contentWindow;
     if (target === null || target === undefined || nonceRef.current === "") return;
     target.postMessage(encodeFrameCommand(command, nonceRef.current), "*");
   }, []);
 
-  const pins = useCallback(() => bridgePins(rows), [rows]);
+  const pins = useCallback(() => (visible ? bridgePins(rows) : []), [rows, visible]);
 
   const writer = useMemo<HtmlFrameWriter | null>(() => {
     const { create, reply, resolve, remove } = transport;
@@ -229,12 +259,13 @@ export function HtmlFrameComments({
       if (event.target !== document.body && event.target !== document.documentElement) return;
       event.preventDefault();
       const next = !commentingRef.current;
+      if (next && !visible) setVisible(true);
       setCommentMode(next);
       send({ type: "mode", on: next });
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [activeId, allowed, commentMode, draft, send, setCommentMode]);
+  }, [activeId, allowed, commentMode, draft, send, setCommentMode, setVisible, visible]);
 
   useEffect(() => {
     send({ type: "mode", on: commentMode && visible });
@@ -341,25 +372,21 @@ export function HtmlFrameComments({
         canComment={allowed}
         publishError={error}
         visible={visible}
-        onVisibleChange={(next) => {
-          setVisible(next);
-          if (!next) setActiveId(null);
-        }}
+        onVisibleChange={setVisible}
         toggleHost={toggleHost}
         republished={republished || shellRepublished}
         showResolved={showResolved}
         topControls={
-          <CommentTopbarControl
-            openCount={openThreadCount([...rows])}
-            visible={visible}
-            onVisibleChange={(next) => {
-              setVisible(next);
-              if (!next) setActiveId(null);
-            }}
-            showResolved={showResolved}
-            onShowResolvedChange={setShowResolved}
-            controls="document-comments"
-          />
+          onVisibleChange === undefined ? (
+            <CommentTopbarControl
+              openCount={openThreadCount([...rows])}
+              visible={visible}
+              onVisibleChange={setVisible}
+              showResolved={showResolved}
+              onShowResolvedChange={setShowResolved}
+              controls="document-comments"
+            />
+          ) : undefined
         }
         draft={
           draft === null
