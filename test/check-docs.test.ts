@@ -100,7 +100,7 @@ test("check-docs requires every site page to declare its quadrant, reader and ne
       "apps/web/src/content/docs/docs/ready.md": page(
         "quadrant: tutorial\nreader: operator\nnext:\n  link: /docs/ready/\n  label: Ready\n",
       ),
-      "apps/web/src/content/docs/docs/bare.md": page("quadrant: guide\n", "See [nowhere](/docs/nowhere/).\n"),
+      "apps/web/src/content/docs/docs/bare.md": page("quadrant: guide\n", "See [nowhere](/docs/nowhere/).\n\nOne idea — then another.\n"),
     });
     const result = runChecker(fixture, ["--root", fixture]);
     const output = `${result.stdout}${result.stderr}`;
@@ -110,6 +110,7 @@ test("check-docs requires every site page to declare its quadrant, reader and ne
       "apps/web/src/content/docs/docs/bare.md:1: declares no reader",
       "apps/web/src/content/docs/docs/bare.md:1: declares no next step",
       "site link /docs/nowhere/ does not resolve to a page.",
+      "apps/web/src/content/docs/docs/bare.md:8: uses an em dash",
     ]) {
       assert.ok(output.includes(snippet), `missing ${snippet} in:\n${output}`);
     }

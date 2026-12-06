@@ -318,6 +318,9 @@ async function sitePageViolations(root) {
         violations.push({ file, line: 1, message: `declares no reader; set reader to one of ${Object.keys(READERS).join(", ")} (${PAGE_META_FILE}).` });
       }
       if (!next) violations.push({ file, line: 1, message: "declares no next step; add next.link and next.label to the frontmatter." });
+      for (const match of text.matchAll(/—/g)) {
+        violations.push({ file, line: lineOf(text, match.index), message: "uses an em dash; rewrite the sentence with a colon, a comma, parentheses or a full stop." });
+      }
     }
     for (const { index, target } of siteLinks(text)) {
       if (!target.startsWith("/docs/")) continue;
