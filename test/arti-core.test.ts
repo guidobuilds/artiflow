@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -248,6 +248,105 @@ test("exit code 4 comes from an unreachable docker host", async () => {
   assert.match(io.err[0] ?? "", /^arti doctor: docker: /);
 });
 
+test("a failing doctor json envelope carries its checks", async () => {
+  const directory = temporaryDirectory();
+  const envFile = join(directory, ".env.prod");
+  const composeFile = join(directory, "compose.yml");
+  writeFileSync(envFile, "ARTIFLOW_VERSION=0.9.0\n");
+  writeFileSync(composeFile, "services: {}\n");
+  const io = fakeIo({ cwd: directory });
+  const code = await runArti(
+    ["doctor", "--target", "compose", "--env-file", envFile, "--compose-file", composeFile, "--json"],
+    { io, runner: fakeRunner(() => ({ code: 127 })) },
+  );
+  assert.equal(code, EXIT.unavailable);
+  assert.equal(io.out.length, 1);
+  const envelope = JSON.parse(io.out[0] ?? "") as {
+    error?: { details?: { checks?: { name: string; status: string }[] } };
+  };
+  const checks = envelope.error?.details?.checks ?? [];
+  assert.equal(
+    checks.some((check) => check.name === "docker" && check.status === "fail"),
+    true,
+  );
+  assert.deepEqual(io.err, []);
+});
+
+test("the compose doctor merges checks from a failing container doctor", async () => {
+  const directory = temporaryDirectory();
+  const envFile = join(directory, ".env.prod");
+  const composeFile = join(directory, "compose.yml");
+  writeFileSync(envFile, "ARTIFLOW_VERSION=0.9.0\n");
+  writeFileSync(composeFile, "services: {}\n");
+  const inner = JSON.stringify({
+    ok: false,
+    command: "doctor",
+    exitCode: 4,
+    error: {
+      code: "doctor_failed",
+      message: "arti doctor: database: unreachable",
+      details: { checks: [{ name: "database", status: "fail", detail: "unreachable" }] },
+    },
+  });
+  const runner = fakeRunner((call) => {
+    if (call.args.includes("exec")) return { code: 4, stdout: inner };
+    if (call.args.includes("ps")) return { code: 0, stdout: "container-id\n" };
+    if (call.args[0] === "inspect") {
+      return { code: 0, stdout: JSON.stringify([{ State: { Status: "running", Health: { Status: "healthy" } } }]) };
+    }
+    return { code: 0 };
+  });
+  const io = fakeIo({ cwd: directory });
+  const code = await runArti(
+    ["doctor", "--target", "compose", "--env-file", envFile, "--compose-file", composeFile, "--json"],
+    { io, runner },
+  );
+  assert.equal(code, EXIT.unavailable);
+  const envelope = JSON.parse(io.out[0] ?? "") as {
+    error?: { details?: { checks?: { name: string; status: string }[] } };
+  };
+  const checks = envelope.error?.details?.checks ?? [];
+  assert.equal(
+    checks.some((check) => check.name === "database" && check.status === "fail"),
+    true,
+  );
+});
+
+test("the compose doctor merges checks from a healthy container doctor", async () => {
+  const directory = temporaryDirectory();
+  const envFile = join(directory, ".env.prod");
+  const composeFile = join(directory, "compose.yml");
+  writeFileSync(envFile, "ARTIFLOW_VERSION=0.9.0\n");
+  writeFileSync(composeFile, "services: {}\n");
+  const inner = JSON.stringify({
+    ok: true,
+    command: "doctor",
+    result: { checks: [{ name: "database", status: "ok", detail: "db.example.com:5432/artiflow" }] },
+  });
+  const runner = fakeRunner((call) => {
+    if (call.args.includes("exec")) return { code: 0, stdout: inner };
+    if (call.args.includes("ps")) return { code: 0, stdout: "container-id\n" };
+    if (call.args[0] === "inspect") {
+      return { code: 0, stdout: JSON.stringify([{ State: { Status: "running", Health: { Status: "healthy" } } }]) };
+    }
+    return { code: 0 };
+  });
+  const io = fakeIo({ cwd: directory });
+  const code = await runArti(
+    ["doctor", "--target", "compose", "--env-file", envFile, "--compose-file", composeFile, "--json"],
+    { io, runner },
+  );
+  assert.equal(code, EXIT.ok);
+  const envelope = JSON.parse(io.out[0] ?? "") as {
+    result?: { checks?: { name: string; status: string }[] };
+  };
+  const checks = envelope.result?.checks ?? [];
+  assert.equal(
+    checks.some((check) => check.name === "database" && check.status === "ok"),
+    true,
+  );
+});
+
 test("exit code 5 comes from a declined confirmation", async () => {
   const io = fakeIo({ cwd: temporaryDirectory() });
   const definition: CommandDef = {
@@ -467,14 +566,22 @@ test("target discovery follows the precedence rules", () => {
   assert.equal(fromStack.backupDirectory, join(directory, "backups"));
 });
 
-test("docker-compose.prod.yml in the working directory selects compose", () => {
+test("docker-compose.prod.yml and .env.prod in the working directory select compose", () => {
   const directory = temporaryDirectory();
   writeFileSync(join(directory, "docker-compose.prod.yml"), "services: {}\n");
+  writeFileSync(join(directory, ".env.prod"), "ARTIFLOW_VERSION=1.0.0\n");
   const target = resolveTarget({ options: parseOptions(), env: {}, cwd: directory });
   assert.equal(target.kind, "compose");
   if (target.kind !== "compose") return;
   assert.deepEqual(target.composeFiles, [join(directory, "docker-compose.prod.yml")]);
   assert.equal(target.envFile, join(directory, ".env.prod"));
+});
+
+test("docker-compose.prod.yml alone keeps the direct target", () => {
+  const directory = temporaryDirectory();
+  writeFileSync(join(directory, "docker-compose.prod.yml"), "services: {}\n");
+  const target = resolveTarget({ options: parseOptions(), env: {}, cwd: directory });
+  assert.equal(target.kind, "direct");
 });
 
 test("the env file precedence puts the flag before ARTI_ENV_FILE and ARTIFLOW_PROD_ENV_FILE", () => {
@@ -577,7 +684,7 @@ function parseOptions(overrides: Partial<GlobalOptions> = {}): GlobalOptions {
   };
 }
 
-test("forwardToApi uses exec when api runs and drops host options", async () => {
+test("forwardToApi uses exec when api runs, drops host options and env file values", async () => {
   const target: ComposeTarget = {
     kind: "compose",
     envFile: "/secret/env",
@@ -627,7 +734,10 @@ test("forwardToApi uses exec when api runs and drops host options", async () => 
   const allArguments = runner.calls.flatMap((call) => call.args).join(" ");
   assert.equal(allArguments.includes("top-secret-value"), false);
   assert.equal(allArguments.includes("host-secret"), false);
-  assert.equal(runner.calls[1]?.options?.env?.TARGET_SECRET, "top-secret-value");
+  assert.equal(runner.calls[1]?.options?.env?.TARGET_SECRET, undefined);
+  assert.equal(runner.calls[1]?.options?.env?.ARTIFLOW_VERSION, undefined);
+  assert.equal(runner.calls[0]?.options?.env?.TARGET_SECRET, undefined);
+  assert.equal(runner.calls[1]?.options?.env?.HOST_VALUE, "host-secret");
   assert.equal(runner.calls[1]?.options?.stdio, "inherit");
 });
 
@@ -655,6 +765,25 @@ test("forwardToApi runs a one-off container when api is stopped", async () => {
     "version",
     "--json",
   ]);
+});
+
+test("forwardToApi passes only the process environment to docker", async () => {
+  const target: ComposeTarget = {
+    kind: "compose",
+    envFile: "/env",
+    composeFiles: ["/compose.yml"],
+    projectDirectory: "/project",
+    checkout: false,
+    env: { FILE_SECRET: "file-secret", ARTIFLOW_VERSION: "0.9.0" },
+    cwd: "/project",
+  };
+  const runner = fakeRunner((call) => (call.args.includes("ps") ? { code: 0, stdout: "container-id\n" } : { code: 0 }));
+  await forwardToApi(target, runner, ["version"], fakeIo({ env: { HOST_SECRET: "host-secret" } }));
+  for (const call of runner.calls) {
+    assert.equal(call.options?.env?.FILE_SECRET, undefined);
+    assert.equal(call.options?.env?.ARTIFLOW_VERSION, undefined);
+    assert.equal(call.options?.env?.HOST_SECRET, "host-secret");
+  }
 });
 
 test("forwardToApi maps a missing docker and a missing arti to exit 4", async () => {
@@ -689,6 +818,25 @@ test("forwardToApi maps a missing docker and a missing arti to exit 4", async ()
 test("the real runner resolves a missing binary to code 127", async () => {
   const result = await realRunner().run("arti-definitely-missing-binary", [], { stdio: "capture" });
   assert.equal(result.code, 127);
+});
+
+test("the real runner streams stdoutFile without buffering stdout", async () => {
+  const file = join(temporaryDirectory(), "dump.bin");
+  const script = 'process.stdout.write("x".repeat(300000))';
+  const result = await realRunner().run(process.execPath, ["-e", script], { stdio: "capture", stdoutFile: file });
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout, "");
+  assert.equal(statSync(file).size, 300000);
+});
+
+test("the real runner reports a stdoutFile write error", async () => {
+  const file = join(temporaryDirectory(), "missing", "dump.bin");
+  const result = await realRunner().run(process.execPath, ["-e", 'process.stdout.write("data")'], {
+    stdio: "capture",
+    stdoutFile: file,
+  });
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /ENOENT|no such file/i);
 });
 
 test("composeBaseArgs puts the project directory and each compose file", () => {

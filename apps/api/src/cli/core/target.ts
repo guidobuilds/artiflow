@@ -127,6 +127,7 @@ export function resolveTarget(input: TargetInput): TargetResult {
       : splitComposeFiles(readText(env, "ARTI_COMPOSE_FILE") ?? "").map((file) => absolute(cwd, file));
   const stackComposeFiles = (stack?.composeFiles ?? []).map((file) => absolute(stackBase, file));
   const prodCompose = join(cwd, "docker-compose.prod.yml");
+  const prodEnv = join(cwd, ".env.prod");
 
   const requested = options.target ?? readText(env, "ARTI_TARGET") ?? undefined;
   if (requested !== undefined && requested !== "direct" && requested !== "compose") {
@@ -138,7 +139,7 @@ export function resolveTarget(input: TargetInput): TargetResult {
   const kind: "direct" | "compose" =
     requested === "direct" || requested === "compose"
       ? requested
-      : namedComposeFiles.length > 0 || stack !== null || isFile(prodCompose)
+      : namedComposeFiles.length > 0 || stack !== null || (isFile(prodCompose) && isFile(prodEnv))
         ? "compose"
         : "direct";
 
