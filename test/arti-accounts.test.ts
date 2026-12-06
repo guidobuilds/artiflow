@@ -336,6 +336,29 @@ test("purge confirms with the address and changes nothing without it", async () 
   assert.deepEqual(yesStore.calls, [`find:${email}`, "purge:user-1"]);
 });
 
+test("purge accepts the confirmation in any letter case and with surrounding spaces", async () => {
+  const email = "person@example.test";
+
+  const mixedCaseStore = fakeStore({ accounts: { [email]: "user-1" } });
+  const mixedCase = await runAccountCommand(["user", "purge", email, "--delete-content"], {
+    store: mixedCaseStore,
+    answers: ["  Person@Example.Test  "],
+  });
+  assert.equal(mixedCase.code, EXIT.ok);
+  assert.deepEqual(mixedCaseStore.calls, [`find:${email}`, "purge:user-1"]);
+
+  const otherStore = fakeStore({ accounts: { [email]: "user-1" } });
+  const other = await runAccountCommand(["user", "purge", email, "--delete-content"], {
+    store: otherStore,
+    answers: ["  Other@Example.Test  "],
+  });
+  assert.equal(other.code, EXIT.notConfirmed);
+  assert.deepEqual(
+    otherStore.calls.filter((call) => call.startsWith("purge:")),
+    [],
+  );
+});
+
 test("purge checks the account and the reassignment target before the prompt", async () => {
   const email = "person@example.test";
 
