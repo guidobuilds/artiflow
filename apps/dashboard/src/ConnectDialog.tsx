@@ -28,62 +28,340 @@ export function setupPrompt(): string {
 
 const TRY_PROMPT = "Publish a page called “Hello” on artiflow with one paragraph about what this server is for.";
 
-type Client = {
-  name: string;
-  mark?: AgentMarkName;
-  letters?: string;
+type Method = {
+  kind: "plugin" | "mcp";
+  label: "Plugin" | "MCP server";
+  recommended?: boolean;
   lead: string;
-  where: string;
-  code: (url: string) => string;
-  after?: { text: string; code: string };
+  blocks: { where: string; code: (origin: string, url: string) => string }[];
+  after?: { text: string; code?: string };
   signIn: string;
 };
 
-const CLIENTS: Client[] = [
+type Product = {
+  name: string;
+  mark?: AgentMarkName;
+  letters?: string;
+  methods: Method[];
+};
+
+const PRODUCTS: Product[] = [
   {
     name: "OpenCode",
     mark: "opencode",
-    lead: "Add a remote server to opencode.json.",
-    where: "opencode.json",
-    code: (url) => `{\n  "mcp": {\n    "artiflow": { "type": "remote", "url": "${url}" }\n  }\n}`,
-    signIn: "OpenCode opens this browser the first time a tool needs access.",
+    methods: [
+      {
+        kind: "plugin",
+        label: "Plugin",
+        recommended: true,
+        lead: "Install the Artiflow plugin. It adds native tools, skills and the /artiflow panel, with no MCP setup.",
+        blocks: [
+          { where: "Terminal", code: () => "opencode plugin add artiflow-opencode-plugin" },
+          { where: "Inside OpenCode", code: (origin) => `/artiflow-setup ${origin}` },
+        ],
+        after: { text: "Reload the server when OpenCode asks, then open /artiflow." },
+        signIn: "The first Artiflow tool call opens this browser to approve access.",
+      },
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "Add a remote MCP server with one command instead of the plugin.",
+        blocks: [
+          {
+            where: "Terminal",
+            code: (_origin, url) => `opencode mcp add artiflow --url ${url} --global`,
+          },
+        ],
+        after: { text: "Then sign in once:", code: "opencode mcp auth artiflow" },
+        signIn: "The auth command opens this browser to approve access.",
+      },
+    ],
+  },
+  {
+    name: "OpenWork",
+    letters: "OW",
+    methods: [
+      {
+        kind: "plugin",
+        label: "Plugin",
+        recommended: true,
+        lead: "OpenWork runs OpenCode plugins, so it uses the same Artiflow plugin.",
+        blocks: [
+          { where: "Terminal", code: () => "opencode plugin add artiflow-opencode-plugin" },
+          { where: "Inside OpenWork", code: (origin) => `/artiflow-setup ${origin}` },
+        ],
+        after: { text: "Restart OpenWork so it loads the plugin with your instance." },
+        signIn: "The first Artiflow tool call opens this browser to approve access.",
+      },
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "Add a remote server to the OpenWork engine config, then restart OpenWork.",
+        blocks: [
+          {
+            where: "opencode.jsonc",
+            code: (_origin, url) =>
+              `{\n  "mcp": {\n    "servers": {\n      "artiflow": { "type": "remote", "url": "${url}" }\n    }\n  }\n}`,
+          },
+        ],
+        signIn: "OpenWork opens this browser the first time a tool needs access.",
+      },
+    ],
   },
   {
     name: "Claude Code",
     mark: "claude",
-    lead: "One command in your terminal.",
-    where: "Terminal",
-    code: (url) => `claude mcp add --transport http artiflow ${url}`,
-    signIn: "Run /mcp inside Claude Code and follow the sign-in prompt.",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "One command in your terminal.",
+        blocks: [
+          {
+            where: "Terminal",
+            code: (_origin, url) => `claude mcp add --transport http artiflow ${url}`,
+          },
+        ],
+        signIn: "Run /mcp inside Claude Code and follow the sign-in prompt.",
+      },
+    ],
   },
   {
     name: "Codex",
     mark: "codex",
-    lead: "Add the server to your Codex config, then sign in once.",
-    where: "~/.codex/config.toml",
-    code: (url) => `[mcp_servers.artiflow]\nurl = "${url}"`,
-    after: { text: "Then sign in once from your terminal:", code: "codex mcp login artiflow" },
-    signIn: "The login command opens this browser to approve access.",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "Add the server to your Codex config, then sign in once.",
+        blocks: [
+          {
+            where: "~/.codex/config.toml",
+            code: (_origin, url) => `[mcp_servers.artiflow]\nurl = "${url}"`,
+          },
+        ],
+        after: { text: "Then sign in once from your terminal:", code: "codex mcp login artiflow" },
+        signIn: "The login command opens this browser to approve access.",
+      },
+    ],
   },
   {
     name: "Cursor",
     mark: "cursor",
-    lead: "Add the server to your Cursor config.",
-    where: "~/.cursor/mcp.json",
-    code: (url) => `{\n  "mcpServers": {\n    "artiflow": { "url": "${url}" }\n  }\n}`,
-    signIn: "Cursor opens this browser the first time a tool needs access.",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "Add the server to your Cursor config.",
+        blocks: [
+          {
+            where: "~/.cursor/mcp.json",
+            code: (_origin, url) => `{\n  "mcpServers": {\n    "artiflow": { "url": "${url}" }\n  }\n}`,
+          },
+        ],
+        signIn: "Cursor opens this browser the first time a tool needs access.",
+      },
+    ],
+  },
+  {
+    name: "VS Code",
+    letters: "VS",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "Add the server to your MCP configuration for GitHub Copilot.",
+        blocks: [
+          {
+            where: "MCP: Open User Configuration",
+            code: (_origin, url) => `{\n  "servers": {\n    "artiflow": { "type": "http", "url": "${url}" }\n  }\n}`,
+          },
+        ],
+        signIn: "VS Code opens this browser the first time it connects.",
+      },
+    ],
+  },
+  {
+    name: "Gemini CLI",
+    letters: "GE",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "One command in your terminal.",
+        blocks: [
+          {
+            where: "Terminal",
+            code: (_origin, url) => `gemini mcp add --transport http artiflow ${url}`,
+          },
+        ],
+        after: { text: "Then sign in once inside Gemini CLI:", code: "/mcp auth artiflow" },
+        signIn: "The auth command opens this browser to approve access.",
+      },
+    ],
+  },
+  {
+    name: "Windsurf",
+    letters: "WS",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "Add the server to your Windsurf MCP config, then refresh the server list in Cascade.",
+        blocks: [
+          {
+            where: "~/.codeium/windsurf/mcp_config.json",
+            code: (_origin, url) => `{\n  "mcpServers": {\n    "artiflow": { "serverUrl": "${url}" }\n  }\n}`,
+          },
+        ],
+        signIn: "Windsurf opens this browser the first time a tool needs access.",
+      },
+    ],
+  },
+  {
+    name: "Zed",
+    letters: "ZE",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "Add a context server to your Zed settings.",
+        blocks: [
+          {
+            where: "settings.json",
+            code: (_origin, url) => `{\n  "context_servers": {\n    "artiflow": { "url": "${url}" }\n  }\n}`,
+          },
+        ],
+        signIn: "Zed asks you to sign in and opens this browser to approve access.",
+      },
+    ],
+  },
+  {
+    name: "Kiro",
+    letters: "KI",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "Add the server to your Kiro MCP config.",
+        blocks: [
+          {
+            where: "~/.kiro/settings/mcp.json",
+            code: (_origin, url) => `{\n  "mcpServers": {\n    "artiflow": { "url": "${url}" }\n  }\n}`,
+          },
+        ],
+        signIn: "Kiro opens this browser the first time it connects.",
+      },
+    ],
+  },
+  {
+    name: "Amp",
+    letters: "AM",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "One command in your terminal.",
+        blocks: [{ where: "Terminal", code: (_origin, url) => `amp mcp add artiflow ${url}` }],
+        signIn: "Amp opens this browser to approve access the next time it starts.",
+      },
+    ],
+  },
+  {
+    name: "Warp",
+    letters: "WA",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "In Settings, open Agents, then MCP servers, choose Add and paste this.",
+        blocks: [
+          {
+            where: "Settings › Agents › MCP servers",
+            code: (_origin, url) => `{\n  "artiflow": { "url": "${url}" }\n}`,
+          },
+        ],
+        signIn: "Starting the server opens this browser to approve access.",
+      },
+    ],
+  },
+  {
+    name: "Cline",
+    letters: "CL",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "Add the server to your Cline MCP settings.",
+        blocks: [
+          {
+            where: "cline_mcp_settings.json",
+            code: (_origin, url) =>
+              `{\n  "mcpServers": {\n    "artiflow": { "type": "streamableHttp", "url": "${url}" }\n  }\n}`,
+          },
+        ],
+        signIn: "Choose Authorize OAuth for the server and approve access in this browser.",
+      },
+    ],
+  },
+  {
+    name: "Claude",
+    letters: "CA",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "Add a custom connector in Claude on the web or in Claude Desktop. Your instance must be reachable from the internet over HTTPS.",
+        blocks: [
+          {
+            where: "Customize › Connectors › Add custom connector",
+            code: (_origin, url) => `Name         artiflow\nServer URL   ${url}`,
+          },
+        ],
+        signIn: "Choose Connect on the connector and approve access in this browser.",
+      },
+    ],
+  },
+  {
+    name: "ChatGPT",
+    letters: "GP",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "Add a custom MCP server in ChatGPT. Your instance must be reachable from the internet over HTTPS.",
+        blocks: [
+          {
+            where: "Plugins › Add custom MCP server",
+            code: (_origin, url) => `Name             artiflow\nServer URL       ${url}\nAuthentication   OAuth`,
+          },
+        ],
+        signIn: "ChatGPT opens this browser to approve access when you create the connector.",
+      },
+    ],
   },
   {
     name: "Other client",
     letters: "···",
-    lead: "Any MCP client with Streamable HTTP and OAuth.",
-    where: "Settings",
-    code: (url) => `Server URL   ${url}\nAuth         OAuth 2.1, approved in this browser`,
-    signIn: "The client opens this browser the first time it needs access.",
+    methods: [
+      {
+        kind: "mcp",
+        label: "MCP server",
+        lead: "Any MCP client with Streamable HTTP and OAuth.",
+        blocks: [
+          {
+            where: "Settings",
+            code: (_origin, url) => `Server URL   ${url}\nAuth         OAuth 2.1, approved in this browser`,
+          },
+        ],
+        signIn: "The client opens this browser the first time it needs access.",
+      },
+    ],
   },
 ];
 
-const STEPS = ["Add server", "Approve", "Try it"] as const;
+const PLUGIN_STEPS = ["Install plugin", "Approve", "Try it"] as const;
+const MCP_STEPS = ["Add server", "Approve", "Try it"] as const;
 
 export default function ConnectDialog({
   open,
@@ -95,14 +373,18 @@ export default function ConnectDialog({
   artifactCount?: number;
 }) {
   const [clientIndex, setClientIndex] = useState(0);
+  const [methodIndex, setMethodIndex] = useState(0);
   const [step, setStep] = useState(0);
   const [baseline, setBaseline] = useState<number | null>(null);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const methodTabs = useRef<(HTMLButtonElement | null)[]>([]);
   const id = useId();
   const { toast } = useToast();
-  const client = CLIENTS[clientIndex]!;
+  const client = PRODUCTS[clientIndex]!;
+  const method = client.methods[methodIndex] ?? client.methods[0]!;
+  const steps = method.kind === "plugin" ? PLUGIN_STEPS : MCP_STEPS;
+  const origin = window.location.origin;
   const url = mcpUrl();
-  const code = client.code(url);
   const arrived = baseline !== null && artifactCount !== undefined && artifactCount > baseline;
 
   useEffect(() => {
@@ -124,6 +406,17 @@ export default function ConnectDialog({
     }
   };
 
+  const selectProduct = (index: number) => {
+    setClientIndex(index);
+    setMethodIndex(0);
+    setStep(0);
+  };
+
+  const selectMethod = (index: number) => {
+    setMethodIndex(index);
+    setStep(0);
+  };
+
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent
@@ -139,9 +432,9 @@ export default function ConnectDialog({
             role="tablist"
             aria-label="Agent"
             aria-orientation="vertical"
-            className="flex flex-col gap-0.5 max-sm:flex-row max-sm:overflow-x-auto"
+            className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto max-sm:flex-none max-sm:flex-row max-sm:overflow-x-auto max-sm:overflow-y-hidden"
           >
-            {CLIENTS.map((option, index) => (
+            {PRODUCTS.map((option, index) => (
               <button
                 key={option.name}
                 ref={(node) => {
@@ -154,15 +447,12 @@ export default function ConnectDialog({
                 aria-controls={`${id}-panel`}
                 tabIndex={clientIndex === index ? 0 : -1}
                 className={cn(
-                  "flex h-[42px] flex-none cursor-pointer items-center gap-2.5 rounded-[10px] px-2 text-left text-[13.5px] text-fg transition-colors duration-120",
+                  "flex h-9 flex-none cursor-pointer items-center gap-2.5 rounded-[10px] px-2 text-left text-[13.5px] text-fg transition-colors duration-120",
                   clientIndex === index ? "bg-hover font-medium" : "hover:bg-hover",
                 )}
-                onClick={() => {
-                  setClientIndex(index);
-                  setStep(0);
-                }}
+                onClick={() => selectProduct(index)}
                 onKeyDown={(event) => {
-                  const last = CLIENTS.length - 1;
+                  const last = PRODUCTS.length - 1;
                   let next: number;
                   if (event.key === "ArrowDown" || event.key === "ArrowRight") next = index === last ? 0 : index + 1;
                   else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = index === 0 ? last : index - 1;
@@ -170,8 +460,7 @@ export default function ConnectDialog({
                   else if (event.key === "End") next = last;
                   else return;
                   event.preventDefault();
-                  setClientIndex(next);
-                  setStep(0);
+                  selectProduct(next);
                   tabs.current[next]?.focus();
                 }}
               >
@@ -180,7 +469,7 @@ export default function ConnectDialog({
               </button>
             ))}
           </div>
-          <span className="mt-auto px-2 text-[12px] text-fg-subtle max-sm:hidden">
+          <span className="px-2 text-[12px] text-fg-subtle max-sm:hidden">
             Any client that speaks MCP over HTTP works.
           </span>
         </div>
@@ -193,7 +482,7 @@ export default function ConnectDialog({
         >
           <DialogHead />
           <ol aria-label="Steps" className="flex items-center gap-2.5 px-6 pt-[18px] pr-14 max-sm:px-4 max-sm:pr-12">
-            {STEPS.map((label, index) => (
+            {steps.map((label, index) => (
               <li
                 key={label}
                 aria-current={index === step ? "step" : undefined}
@@ -212,10 +501,50 @@ export default function ConnectDialog({
                   {index < step ? <Icon name="check" className="size-3" /> : index + 1}
                 </span>
                 <span className={index === step ? undefined : "max-sm:sr-only"}>{label}</span>
-                {index < STEPS.length - 1 ? <span aria-hidden="true" className="h-px w-5 bg-line" /> : null}
+                {index < steps.length - 1 ? <span aria-hidden="true" className="h-px w-5 bg-line" /> : null}
               </li>
             ))}
           </ol>
+
+          {client.methods.length > 1 ? (
+            <div
+              role="radiogroup"
+              aria-label="Connection method"
+              className="mx-6 mt-3 inline-flex items-center gap-0.5 self-start rounded-lg border border-line bg-surface p-0.5 max-sm:mx-4"
+            >
+              {client.methods.map((option, index) => (
+                <button
+                  key={option.kind}
+                  ref={(node) => {
+                    methodTabs.current[index] = node;
+                  }}
+                  type="button"
+                  role="radio"
+                  aria-checked={methodIndex === index}
+                  tabIndex={methodIndex === index ? 0 : -1}
+                  className={cn(
+                    "flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-[12.5px] transition-colors duration-120",
+                    methodIndex === index ? "bg-bg font-medium text-fg shadow-sm" : "text-fg-muted hover:text-fg",
+                  )}
+                  onClick={() => selectMethod(index)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                    event.preventDefault();
+                    const next = index === 0 ? 1 : 0;
+                    selectMethod(next);
+                    methodTabs.current[next]?.focus();
+                  }}
+                >
+                  {option.label}
+                  {option.recommended ? (
+                    <span className="rounded-full bg-surface-2 px-1.5 py-px text-[10px] font-medium text-fg-subtle">
+                      Recommended
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-8 pt-7 pb-6 max-sm:px-4 max-sm:pt-5">
             {step === 0 ? (
@@ -223,26 +552,46 @@ export default function ConnectDialog({
                 <div className="grid gap-1.5">
                   <h3 className="text-[22px] font-semibold tracking-[-0.03em]">Add artiflow to {client.name}</h3>
                   <p id={`${id}-lead`} className="text-fg-muted">
-                    {client.lead}
+                    {method.lead}
                   </p>
                 </div>
-                <div className="overflow-hidden rounded-[10px] border border-line">
-                  <div className="flex items-center justify-between gap-3 border-b border-line bg-surface py-2 pr-2 pl-3">
-                    <span className="truncate font-mono text-[12px] text-fg-subtle">{client.where}</span>
-                    <Button size="sm" variant="primary" onClick={() => void copy(code)}>
-                      Copy
-                    </Button>
-                  </div>
-                  <pre className="m-0 overflow-x-auto px-4 py-3.5 font-mono text-[12.5px] leading-[1.65] text-fg select-text">
-                    {code}
-                  </pre>
-                </div>
-                {client.after ? (
+                {method.blocks.map((block, index) => {
+                  const code = block.code(origin, url);
+                  return (
+                    <div key={`${block.where}-${index}`} className="overflow-hidden rounded-[10px] border border-line">
+                      <div className="flex items-center justify-between gap-3 border-b border-line bg-surface py-2 pr-2 pl-3">
+                        <span className="flex min-w-0 items-center gap-2">
+                          {method.blocks.length > 1 ? (
+                            <span
+                              aria-hidden="true"
+                              className="grid size-[18px] flex-none place-items-center rounded-full bg-surface-2 font-mono text-[10.5px] text-fg-subtle"
+                            >
+                              {index + 1}
+                            </span>
+                          ) : null}
+                          <span className="truncate font-mono text-[12px] text-fg-subtle">{block.where}</span>
+                        </span>
+                        <Button size="sm" variant="primary" onClick={() => void copy(code)}>
+                          Copy
+                        </Button>
+                      </div>
+                      <pre className="m-0 overflow-x-auto px-4 py-3.5 font-mono text-[12.5px] leading-[1.65] text-fg select-text">
+                        {code}
+                      </pre>
+                    </div>
+                  );
+                })}
+                {method.after ? (
                   <p className="text-fg-muted">
-                    {client.after.text}{" "}
-                    <code className="rounded-xs bg-surface px-1.5 py-px font-mono text-[12.5px] text-fg">
-                      {client.after.code}
-                    </code>
+                    {method.after.text}
+                    {method.after.code ? (
+                      <>
+                        {" "}
+                        <code className="rounded-xs bg-surface px-1.5 py-px font-mono text-[12.5px] text-fg">
+                          {method.after.code}
+                        </code>
+                      </>
+                    ) : null}
                   </p>
                 ) : null}
               </>
@@ -272,7 +621,7 @@ export default function ConnectDialog({
                     </span>
                   </div>
                 </figure>
-                <p className="text-fg-muted">{client.signIn}</p>
+                <p className="text-fg-muted">{method.signIn}</p>
               </>
             ) : null}
 
@@ -314,8 +663,8 @@ export default function ConnectDialog({
             <Button className={step === 0 ? "invisible" : undefined} onClick={() => setStep(step - 1)}>
               Back
             </Button>
-            <Button variant="primary" onClick={() => (step === STEPS.length - 1 ? onClose() : setStep(step + 1))}>
-              {step === STEPS.length - 1 ? "Done" : "Next"}
+            <Button variant="primary" onClick={() => (step === steps.length - 1 ? onClose() : setStep(step + 1))}>
+              {step === steps.length - 1 ? "Done" : "Next"}
             </Button>
           </div>
         </div>
