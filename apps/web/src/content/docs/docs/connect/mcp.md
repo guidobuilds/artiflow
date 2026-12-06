@@ -1,8 +1,13 @@
 ---
 title: Connect an agent
 description: Connect OpenCode, OpenWork, Claude Code, Codex, Cursor, VS Code, Gemini CLI, Windsurf, Zed, Kiro, Amp, Warp, Cline, Claude, ChatGPT or any other Streamable HTTP client to an Artiflow instance, with OAuth 2.1 sign-in.
+quadrant: how-to
+reader: integrator
 sidebar:
   order: 2
+next:
+  link: /docs/connect/opencode/
+  label: Connect OpenCode
 ---
 
 Artiflow exposes one MCP endpoint per instance:
@@ -396,8 +401,9 @@ only and record who resolved the thread. Comments never create document revision
 | `insufficient_scope` and nothing published     | Consent approved without `artifacts:write`; re-authenticate and approve the full request.     |
 | `403` on connect while the URL works elsewhere | The host the client sends is not in the instance's allowed host list.                         |
 | No tools listed at all                         | The entry is not a remote/HTTP MCP server, so the client never requests the tool list.        |
-| `too_large` from `artifact_write`              | The document exceeds the single-call cap; see [Limits](/docs/reference/limits/).              |
+| `too_large` from `artifact_write`              | The document exceeds the single-call cap; see [Limits](/docs/api/limits/).                    |
 
 ## Next
 
-[Quickstart](/docs/start/quickstart/) publishes a first page over this connection.
+[Connect OpenCode](/docs/connect/opencode/) installs the plugin, and [Quickstart](/docs/start/quickstart/)
+publishes a first page over this connection.
