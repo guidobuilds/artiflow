@@ -82,8 +82,8 @@ string:
 A successful call answers with `artifactId`, `revisionId`, `revisionNumber` (`1` on the first
 publication), `sizeBytes`, `observedSizeBytes` and `sha256`, plus a viewer `url` when your instance
 sets a public origin. The agent may show the result inline or only the JSON; either way the artifact
-exists. A `title` is 1–200 characters, and one call carries at most 1 MiB of decoded text. Larger
-pages use the upload tools described in [Limits](/docs/api/limits/).
+exists. A `title` is 1 to 200 characters, and one call carries at most 1 MiB of decoded text.
+Larger pages go through the [staged upload tools](/docs/api/mcp-transfers/).
 
 ## 3. Open the page
 
