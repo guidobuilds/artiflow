@@ -202,4 +202,4 @@ handing back a partial file.
 
 - [Edit and revise](/docs/guides/editing/) for autosave, history and comments.
 - [MCP tools reference](/docs/api/mcp-tools/) for the full input of every tool named here.
-- [HTTP API](/docs/api/http-api/) for the cookie routes behind the editor.
+- [HTTP API reference](/docs/api/http-api/) for the API a script or agent calls.

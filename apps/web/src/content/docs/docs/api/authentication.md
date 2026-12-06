@@ -1,108 +1,149 @@
 ---
-title: API authentication
-description: >-
-  How a client authenticates against the public /api/v1 API of an Artiflow instance: resource
-  discovery, OAuth 2.1 with PKCE, scopes, and token lifetimes.
-quadrant: reference
+title: Get an API token
+description: Obtain an OAuth 2.1 access token for your Artiflow instance with the bundled CLI, then use it from curl or the API playground.
+quadrant: how-to
 reader: integrator
 sidebar:
   order: 1
 next:
   link: /docs/api/http-api/
-  label: HTTP API
+  label: HTTP API reference
 ---
 
-Every Artiflow instance publishes a JSON HTTP API under `/api/v1` on its own origin, and every request
-to it is **bearer-only**: it authenticates with an OAuth 2.1 access token issued by that same instance.
-There is no static API key to copy, and the API never reads a dashboard cookie.
+The public `/api/v1` API is bearer-only, and the token comes from the same instance you call. This
+guide gets you a working access token with the bundled `api:token` command, then shows the two places
+you use it: a `curl` request and the playground on the [HTTP API reference](/docs/api/http-api/).
 
-This page covers the credential on its own: discover the resource, register a client, get a token, and
-know which scope an operation needs. A client that already holds a token needs nothing more than the
-`Authorization` header form below.
+## Prerequisites
 
-## Shell variables used below
+- An account on the instance, with a role that can see the artifacts you want to call.
+- A browser where you can sign in to that instance.
+- Node.js 24 or Bun on the machine that runs the command.
+
+## Get a token
+
+1. Run the command from the repository root. Replace the origin and pass the scopes your calls need.
+
+   ```sh
+   bun run api:token -- --origin https://artifacts.example.com --scope "artifacts:read artifacts:write"
+   ```
+
+   The command discovers the instance's OAuth configuration, registers a public client on your behalf,
+   and prints an authorization URL. It listens on a loopback port for the redirect.
+
+2. Open the printed URL in a browser and sign in to the instance. Approve the consent screen for the
+   scopes you requested. The browser returns to the loopback address and shows a short completion page;
+   you can close it.
+
+3. Read the token from standard output. Diagnostics and the authorization URL go to standard error, so
+   only the access token reaches standard output:
+
+   ```text
+   Open this URL in your browser to authorize:
+   https://artifacts.example.com/api/auth/oauth2/authorize?response_type=code&client_id=...&redirect_uri=http%3A%2F%2F127.0.0.1%3A4919%2Fcallback&scope=artifacts%3Aread+artifacts%3Awrite&state=...&code_challenge=...&code_challenge_method=S256&resource=https%3A%2F%2Fartifacts.example.com%2Fapi%2Fv1
+   <access token>
+   ```
+
+   Capture it in a shell variable without printing the diagnostics:
+
+   ```sh
+   ARTIFLOW_TOKEN="$(bun run api:token -- --origin https://artifacts.example.com --scope "artifacts:read" 2>/dev/null)"
+   ```
+
+The command never writes to disk. Run `bun run api:token -- --help` for the option list. Exit code `0`
+means the token was printed, `1` means the authorization server refused the request, and `2` is a usage
+error.
+
+## What the command does
+
+The command is a small OAuth 2.1 client, and doing it by hand means the same requests:
+
+1. It reads `/.well-known/oauth-protected-resource/api/v1` to find the resource identifier and the
+   authorization server for `/api/v1`.
+2. It reads the authorization server metadata at
+   `/.well-known/oauth-authorization-server/api/auth`, which publishes the authorization, token and
+   registration endpoints.
+3. It registers a public native client (`application_type: "native"`,
+   `token_endpoint_auth_method: "none"`) with an `http://127.0.0.1` loopback redirect URI, then starts a
+   listener on that port.
+4. It builds an authorization URL with PKCE `S256`, a random `state`, and
+   `resource=<origin>/api/v1`. The resource parameter is required: without it the instance refuses the
+   request instead of issuing a token that `/api/v1` would reject.
+5. When the browser redirects back, it checks `state` and exchanges the code and PKCE verifier at the
+   token endpoint.
+
+The instance issues a self-contained JWT. It is audience-bound to `<origin>/api/v1` and valid for
+**900 seconds**.
+
+## Scopes
+
+Request only the scopes the calls need. A token that lacks the scope an operation requires is refused
+with `403 insufficient_scope`, and the `WWW-Authenticate` header names the missing scope.
+
+| Scope | Grants |
+| ----- | ------ |
+| `artifacts:read` | List, detail, document source, bytes, revisions, comments and scene reads on readable artifacts |
+| `artifacts:write` | Create an artifact; save a document, replace bytes, restore a revision, apply scene operations and delete an artifact you own |
+| `comments:write` | Create, resolve, unresolve and delete comments |
+| `shares:manage` | List, grant and revoke invitations; list, create, rotate and revoke public links |
+| `offline_access` | A refresh token. Authorization-server only, so the API resource document does not list it |
+
+The [HTTP API reference](/docs/api/http-api/) has the scope for every operation in one table.
+
+## Refresh and lifetime
+
+An access token lasts 900 seconds. The instance cannot revoke an access token server-side, so request
+only the scopes you need and keep the token out of shared logs.
+
+A refresh token lasts 14 days and is issued only when the authorization request includes
+`offline_access`. Refresh tokens rotate on every use: each refresh returns a new refresh token, and
+replaying the previous one is `invalid_grant`. The `api:token` command prints only the access token, so
+a client that needs to refresh without another browser sign-in has to keep the refresh token itself.
+
+## Use the token
+
+Send the token in the `Authorization` header. No cookie, API key or query parameter carries it.
 
 ```sh
-ARTIFLOW_ORIGIN="https://artifacts.example.com"   # your instance origin, no trailing slash
-ARTIFLOW_TOKEN="..."                              # access token obtained by your OAuth client
-```
-
-The token comes from your OAuth client; nothing here asks you to paste a secret into a committed file.
-
-## Discover the API resource
-
-```sh
-curl -sS "$ARTIFLOW_ORIGIN/.well-known/oauth-protected-resource/api/v1"
+curl -sS "https://artifacts.example.com/api/v1/artifacts" \
+  -H "Authorization: Bearer $ARTIFLOW_TOKEN"
 ```
 
 ```json
 {
-  "resource": "https://artifacts.example.com/api/v1",
-  "authorization_servers": ["https://artifacts.example.com/api/auth"],
-  "scopes_supported": ["artifacts:read", "artifacts:write", "comments:write", "shares:manage"],
-  "bearer_methods_supported": ["header"]
+  "artifacts": [
+    {
+      "id": "3f0f0b1e-2b6b-4a5e-9b7b-6a1c2d3e4f50",
+      "title": "Release checklist",
+      "kind": "html",
+      "createdAt": "2026-02-04T09:12:44.001Z",
+      "updatedAt": "2026-02-04T09:12:44.001Z",
+      "observedSizeBytes": 132,
+      "revisionCount": 1,
+      "currentRevisionId": "8c2d4a10-9e3f-4b6a-8f1d-2c3b4a596877",
+      "sha256": "0b1e...c9a"
+    }
+  ]
 }
 ```
 
-The document is served with `cache-control: no-store`. The authorization server publishes its own
-metadata at `/.well-known/oauth-authorization-server/api/auth`, listing the same scopes plus
-`offline_access`, a `refresh_token` grant, and the client registration endpoint. The MCP endpoint has a
-separate resource document; see [Connect an agent](/docs/connect/mcp/).
+On the [HTTP API reference](/docs/api/http-api/), paste the token into the bearer authentication field
+in the playground, choose your instance origin in the server selector, and send a request. The browser
+calls your instance directly; no third-party proxy sees the token.
 
-## Get an access token
+## Troubleshooting
 
-Building a client means three requests, all against `$ARTIFLOW_ORIGIN`:
+| Symptom | Likely cause | Fix |
+| ------- | ------------ | --- |
+| `api-token: --origin and --scope are required` | A required flag is missing | Pass both flags; exit code `2` confirms a usage error |
+| `api-token: unknown option` | The flag name is misspelled | Use `--origin` and `--scope`, or run `--help` |
+| `api-token: invalid_target` | The instance does not serve the `/api/v1` resource the command requested | Use an instance that publishes `/.well-known/oauth-protected-resource/api/v1` |
+| `401 invalid_token` from the API | The token is missing, expired or issued for another resource | Get a fresh token with the same command |
+| `403 insufficient_scope` from the API | The token does not carry the operation's scope | Re-run the command with the scope named in `WWW-Authenticate` |
+| The browser shows an authorization error | Consent was denied, or the redirect did not return to the loopback address | Re-run the command and approve the consent screen |
 
-1. **Register** — `POST /api/auth/oauth2/register` with RFC 7591 JSON client metadata. Registration is
-   open to anonymous public clients (`token_endpoint_auth_method: "none"`), which is what a native or
-   CLI client is. It grants no access by itself.
-2. **Authorize** — open `/api/auth/oauth2/authorize` in a browser with `response_type=code`,
-   `client_id`, `redirect_uri`, `state`, a PKCE `code_challenge` (S256) and
-   `resource=$ARTIFLOW_ORIGIN/api/v1`. The `resource` parameter is **required**: without it the
-   instance answers `400` with `{"error":"invalid_target"}` instead of issuing a token that no resource
-   accepts. The user approves in the instance's consent page.
-3. **Exchange** — `POST /api/auth/oauth2/token` form-encoded with `grant_type=authorization_code`,
-   `code`, `redirect_uri` and the PKCE `code_verifier`. A verifier that does not match the challenge is
-   refused with `400 {"error":"invalid_grant"}`.
+## Related
 
-Token behavior, from the instance's OAuth provider:
-
-| Property               | Value                                                                                              |
-| ---------------------- | -------------------------------------------------------------------------------------------------- |
-| Access token           | Self-contained JWT, audience-bound to `$ARTIFLOW_ORIGIN/api/v1`, valid **900 seconds**             |
-| Revocation             | Access tokens cannot be revoked server-side; keep their lifetime short and store them carefully    |
-| Refresh token          | 14 days, issued only when `offline_access` is granted                                              |
-| Refresh rotation       | Single use: each refresh returns a new refresh token, and replaying the old one is `invalid_grant` |
-| Credential in requests | `Authorization: Bearer <access token>`; `bearer_methods_supported` is `header` only                |
-
-Clients that only need MCP should request the MCP resource instead; the API resource is never linked
-to a client automatically.
-
-## Scopes
-
-| Scope             | Grants                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------ |
-| `artifacts:read`  | List, detail, Markdown source, revisions and comments on readable artifacts                |
-| `artifacts:write` | Create an artifact; save, restore and delete one you own                                   |
-| `comments:write`  | Create, resolve, unresolve and delete comments                                             |
-| `shares:manage`   | List, grant and revoke invitations; list, create, rotate and revoke public links           |
-| `offline_access`  | A refresh token. Authorization-server only, so it is absent from the API resource document |
-
-A token that lacks the scope a route needs is refused with `403 insufficient_scope`, not `401`, so the
-client knows to request more scope rather than re-authenticate.
-
-## Use the token
-
-```sh
-curl -sS "$ARTIFLOW_ORIGIN/api/v1/artifacts" -H "Authorization: Bearer $ARTIFLOW_TOKEN"
-```
-
-Send the credential only in that header: no cookie, no API key, no query parameter. A missing, expired
-or wrong-audience token answers `401` with a `WWW-Authenticate` challenge that points at the resource
-metadata above, and the client should repeat discovery and sign-in, or redeem the refresh token when it
-holds one.
-
-## Next
-
-[Connect an agent](/docs/connect/mcp/) covers the MCP endpoint, which uses the same authorization server
-with its own resource document and scopes.
+- [HTTP API reference](/docs/api/http-api/) lists every route, its request body and its responses.
+- [Limits](/docs/api/limits/) covers token lifetimes, size caps and request limits.
+- [Connect an agent](/docs/connect/mcp/) shows the separate MCP resource and its scopes.
