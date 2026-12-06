@@ -49,7 +49,7 @@ The first rule that matches picks the target:
 
 1. `--target direct|compose`, or `ARTI_TARGET`.
 2. `compose` when a compose file is named (`--compose-file`, `ARTI_COMPOSE_FILE`), when `arti.json`
-   exists in the working directory, or when `docker-compose.prod.yml` exists in the working directory.
+   exists in the working directory, or when both `docker-compose.prod.yml` and `.env.prod` exist in the working directory. A repository checkout has the compose file but not `.env.prod`, so it stays `direct`.
 3. `direct` otherwise.
 
 The env file, first match wins: `--env-file`, `ARTI_ENV_FILE`, `ARTIFLOW_PROD_ENV_FILE`,
