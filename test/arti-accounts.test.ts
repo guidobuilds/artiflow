@@ -552,6 +552,8 @@ test("a compose target forwards the account command with the exact argv", async 
     "-T",
     "api",
     "arti",
+    "--target",
+    "direct",
     "admin",
     "grant",
     "person@example.test",

@@ -65,7 +65,7 @@ export async function forwardToApi(target: ComposeTarget, runner: Runner, argv: 
   }
   const running = id.code === 0 && id.stdout.trim() !== "";
   const mode = running ? ["exec", "-T", "api"] : ["run", "--rm", "--no-deps", "-T", "api"];
-  const result = await runner.run("docker", [...base, ...mode, "arti", ...forwardedArgv(argv)], {
+  const result = await runner.run("docker", [...base, ...mode, "arti", "--target", "direct", ...forwardedArgv(argv)], {
     stdio: "inherit",
     cwd: target.projectDirectory,
     env,

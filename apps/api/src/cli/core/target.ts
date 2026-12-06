@@ -143,7 +143,14 @@ export function resolveTarget(input: TargetInput): TargetResult {
         ? "compose"
         : "direct";
 
-  const explicitEnvFile = (() => {
+  const directEnvFile = (() => {
+    if (options.envFile !== undefined) return absolute(cwd, options.envFile);
+    const fromEnv = readText(env, "ARTI_ENV_FILE");
+    if (fromEnv !== null) return absolute(cwd, fromEnv);
+    return stackEnvFile;
+  })();
+
+  const composeEnvFile = (() => {
     if (options.envFile !== undefined) return absolute(cwd, options.envFile);
     const fromEnv = readText(env, "ARTI_ENV_FILE") ?? readText(env, "ARTIFLOW_PROD_ENV_FILE");
     if (fromEnv !== null) return absolute(cwd, fromEnv);
@@ -152,8 +159,8 @@ export function resolveTarget(input: TargetInput): TargetResult {
 
   if (kind === "direct") {
     const fallback = join(cwd, ".env.local");
-    const envFile = explicitEnvFile ?? (existsSync(fallback) ? fallback : undefined);
-    if (envFile !== undefined && explicitEnvFile !== undefined && !isFile(envFile)) {
+    const envFile = directEnvFile ?? (existsSync(fallback) ? fallback : undefined);
+    if (envFile !== undefined && directEnvFile !== undefined && !isFile(envFile)) {
       return configFailure(`arti: the env file ${envFile} does not exist.`);
     }
     if (envFile === undefined) {
@@ -162,8 +169,8 @@ export function resolveTarget(input: TargetInput): TargetResult {
     return { kind: "direct", env: { ...readEnvFile(envFile), ...env }, envFile, cwd };
   }
 
-  const envFile = explicitEnvFile ?? join(cwd, ".env.prod");
-  if (explicitEnvFile !== undefined && !isFile(envFile)) {
+  const envFile = composeEnvFile ?? join(cwd, ".env.prod");
+  if (composeEnvFile !== undefined && !isFile(envFile)) {
     return configFailure(`arti: the env file ${envFile} does not exist.`);
   }
 
