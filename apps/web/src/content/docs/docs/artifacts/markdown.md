@@ -1,8 +1,13 @@
 ---
 title: Markdown documents
 description: How Artiflow renders Markdown artifacts, what the document viewer shows, and how source, editing and comments relate.
+quadrant: reference
+reader: user
 sidebar:
-  order: 5
+  order: 2
+next:
+  link: /docs/artifacts/canvas/
+  label: Canvas
 ---
 
 Publish with `kind: "markdown"`. The stored bytes must be valid UTF-8 text, and Artiflow keeps the

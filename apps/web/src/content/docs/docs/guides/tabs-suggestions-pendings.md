@@ -1,8 +1,13 @@
 ---
 title: Tabs, pending sections and suggestions
 description: Split a Markdown document into tabs, leave skeleton sections for an agent to fill, and review a proposed edit before it reaches the draft.
+quadrant: how-to
+reader: user
 sidebar:
-  order: 8
+  order: 3
+next:
+  link: /docs/connect/mcp/
+  label: Connect an agent
 ---
 
 A Markdown document can hold several tabs, can start with sections that are only an intent, and can
@@ -196,5 +201,5 @@ handing back a partial file.
 ## Next
 
 - [Edit and revise](/docs/guides/editing/) for autosave, history and comments.
-- [MCP tools reference](/docs/reference/mcp-tools/) for the full input of every tool named here.
-- [HTTP API](/docs/reference/http-api/) for the cookie routes behind the editor.
+- [MCP tools reference](/docs/api/mcp-tools/) for the full input of every tool named here.
+- [HTTP API](/docs/api/http-api/) for the cookie routes behind the editor.

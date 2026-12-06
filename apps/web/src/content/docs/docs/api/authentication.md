@@ -3,8 +3,13 @@ title: API authentication
 description: >-
   How a client authenticates against the public /api/v1 API of an Artiflow instance: resource
   discovery, OAuth 2.1 with PKCE, scopes, and token lifetimes.
+quadrant: reference
+reader: integrator
 sidebar:
   order: 1
+next:
+  link: /docs/api/http-api/
+  label: HTTP API
 ---
 
 Every Artiflow instance publishes a JSON HTTP API under `/api/v1` on its own origin, and every request

@@ -1,8 +1,13 @@
 ---
 title: Share and publish
 description: Invite an existing account, publish a public link, and revoke either one from the Artiflow dashboard.
+quadrant: how-to
+reader: user
 sidebar:
-  order: 7
+  order: 2
+next:
+  link: /docs/guides/tabs-suggestions-pendings/
+  label: Tabs, pending sections and suggestions
 ---
 
 Access is managed in the dashboard, never over MCP: the MCP server has no share, publish or delete

@@ -78,7 +78,7 @@ The site in [`apps/web`](apps/web/README.md) is the guide for using and hosting 
 
 - [Quickstart](https://artiflow.dev/docs/start/quickstart/) — connect an agent, publish, share.
 - [Connect an agent](https://artiflow.dev/docs/connect/mcp/) — how an agent signs in.
-- [Artifacts](https://artiflow.dev/docs/concepts/artifacts/) — versions, kinds and access.
+- [How it works](https://artiflow.dev/docs/use/how-it-works/) — versions, kinds and access.
 - [Share](https://artiflow.dev/docs/guides/sharing/) — invitations, public links, revocation.
 - [Install](https://artiflow.dev/docs/self-hosting/installation/) and
   [operate](https://artiflow.dev/docs/self-hosting/operations/) — hosting, upgrades, backups.
@@ -86,7 +86,7 @@ The site in [`apps/web`](apps/web/README.md) is the guide for using and hosting 
 The tool and kind contracts are the code:
 [`packages/domain/src/kinds.ts`](packages/domain/src/kinds.ts) and
 [`packages/mcp-server/src/server.ts`](packages/mcp-server/src/server.ts), with the narrative reference
-at [MCP tools](https://artiflow.dev/docs/reference/mcp-tools/). Copy those, not a count from prose.
+at [MCP tools](https://artiflow.dev/docs/api/mcp-tools/). Copy those, not a count from prose.
 
 ## Contributing
 

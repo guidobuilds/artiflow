@@ -1,8 +1,13 @@
 ---
 title: MCP tool reference
 description: All 37 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+quadrant: reference
+reader: integrator
 sidebar:
-  order: 8
+  order: 3
+next:
+  link: /docs/api/mcp-transfers/
+  label: Staged transfers and commit
 ---
 
 Artiflow registers **37** MCP tools on one endpoint, `POST /mcp`. This page is the
@@ -151,7 +156,7 @@ topic first.
 ## Staged transfer tools
 
 The three-tool upload path, with a worked example, is on
-[staged transfers](/docs/reference/mcp-transfers/). Signature summary:
+[staged transfers](/docs/api/mcp-transfers/). Signature summary:
 
 - `artifact_start_upload` — `declaredSizeBytes` (1–16,777,216), `declaredSha256` (64 lowercase hex),
   optional `title` (1–200) and `uploadId` (1–100, default `upload-<uuid>`). Returns
@@ -181,7 +186,7 @@ The shortest path from content an agent already holds to a published artifact.
 
 The server encodes `text` as UTF-8 and measures the bytes: more than **1,048,576 bytes** is refused
 with `too_large`, carrying `{ maxBytes, observedBytes }`. Larger or binary content goes through
-[the staged transfer](/docs/reference/mcp-transfers/).
+[the staged transfer](/docs/api/mcp-transfers/).
 
 `canvas` and `deck` artifacts take a scene as their `text`; the [scene tools](#scene-tools) then read
 and edit it by operation. The kind commits the output the person asked for, so name it plainly in
@@ -1533,8 +1538,8 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 
 The single-call cap and the artifact cap are different limits on purpose:
 `artifact_write` keeps one tool argument bounded to a single chunk, while an artifact itself may
-grow to 16 MiB through [the chunk stream](/docs/reference/mcp-transfers/). The instance-wide caps
-are collected on [Limits](/docs/reference/limits/).
+grow to 16 MiB through [the chunk stream](/docs/api/mcp-transfers/). The instance-wide caps
+are collected on [Limits](/docs/api/limits/).
 
 ## What the tools cannot do
 
@@ -1558,7 +1563,7 @@ document, so a file a client produces is not evidence of what the draft holds.
 
 ## Next
 
-- [Staged transfers and compare-and-set commits](/docs/reference/mcp-transfers/) for content above
+- [Staged transfers and compare-and-set commits](/docs/api/mcp-transfers/) for content above
   1 MiB.
 - [Connect an agent](/docs/connect/mcp/) for client configuration and sign-in.
-- [Artifacts and revisions](/docs/concepts/artifacts/) for the model behind these tools.
+- [Artifacts and revisions](/docs/use/how-it-works/) for the model behind these tools.

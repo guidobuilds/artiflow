@@ -90,6 +90,35 @@ test("check-docs accepts docs that match the source of truth", async () => {
   }
 });
 
+test("check-docs requires every site page to declare its quadrant, reader and next step", async () => {
+  const fixture = await mkdtemp(path.join(tmpdir(), "artiflow-docs-"));
+  try {
+    const page = (frontmatter: string, body = "Text.\n") => `---\ntitle: Page\n${frontmatter}---\n\n${body}`;
+    await writeFixture(fixture, {
+      "apps/web/src/page-meta.mjs":
+        'export const QUADRANTS = { tutorial: "Tutorial" };\nexport const READERS = { operator: "Operators" };\n',
+      "apps/web/src/content/docs/docs/ready.md": page(
+        "quadrant: tutorial\nreader: operator\nnext:\n  link: /docs/ready/\n  label: Ready\n",
+      ),
+      "apps/web/src/content/docs/docs/bare.md": page("quadrant: guide\n", "See [nowhere](/docs/nowhere/).\n"),
+    });
+    const result = runChecker(fixture, ["--root", fixture]);
+    const output = `${result.stdout}${result.stderr}`;
+    assert.equal(result.status, 1, output);
+    for (const snippet of [
+      "apps/web/src/content/docs/docs/bare.md:1: declares no quadrant",
+      "apps/web/src/content/docs/docs/bare.md:1: declares no reader",
+      "apps/web/src/content/docs/docs/bare.md:1: declares no next step",
+      "site link /docs/nowhere/ does not resolve to a page.",
+    ]) {
+      assert.ok(output.includes(snippet), `missing ${snippet} in:\n${output}`);
+    }
+    assert.ok(!output.includes("ready.md"), output);
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});
+
 test("check-docs rejects a missing --root directory and exits 2", () => {
   const result = runChecker(repoRoot, ["--root"]);
   assert.equal(result.status, 2, `${result.stdout}${result.stderr}`);

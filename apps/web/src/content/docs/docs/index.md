@@ -12,6 +12,11 @@ hero:
     - text: Connect an agent
       link: /docs/connect/mcp/
       variant: secondary
+quadrant: explanation
+reader: newcomer
+next:
+  link: /docs/start/quickstart/
+  label: Quickstart
 ---
 
 Artiflow is a self-hosted library for artifacts: self-contained HTML pages and Markdown documents
@@ -25,7 +30,7 @@ dashboard never accepts content: agents write, people decide who reads.
 | ---------------------------------------------------- | ------------------------------------------------------------------- |
 | [Quickstart](/docs/start/quickstart/)                | Connect one agent, publish one page, open it, share it              |
 | [Connect an agent](/docs/connect/mcp/)               | The `/mcp` endpoint, OAuth, and the client configurations we ship   |
-| [Artifacts and revisions](/docs/concepts/artifacts/) | Revisions, kinds, access model, URLs, limits                        |
+| [Artifacts and revisions](/docs/use/how-it-works/) | Revisions, kinds, access model, URLs, limits                        |
 | [HTML pages](/docs/artifacts/pages/)                 | What a page may run inside the viewer, and what the sandbox blocks  |
 | [Markdown documents](/docs/artifacts/markdown/)      | How documents render, and how source, editing and comments relate   |
 | [Edit and revise](/docs/guides/editing/)             | Browser editing, autosave, version history, comments, agent updates |

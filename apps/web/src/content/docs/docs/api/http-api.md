@@ -3,8 +3,13 @@ title: HTTP API
 description: >-
   Every supported /api/v1 route of an Artiflow instance: paths, scopes, request and response
   fields, status codes, and the error model.
+quadrant: reference
+reader: integrator
 sidebar:
-  order: 1.5
+  order: 2
+next:
+  link: /docs/api/mcp-tools/
+  label: MCP tool reference
 ---
 
 Every Artiflow instance publishes a JSON HTTP API under `/api/v1` on its own origin. Requests
@@ -17,7 +22,7 @@ to the browser app and are not part of this reference.
 
 ## Before the examples
 
-Credentials are covered in [API authentication](/docs/reference/api-authentication/): resource
+Credentials are covered in [API authentication](/docs/api/authentication/): resource
 discovery, client registration, PKCE, token lifetimes and the scope each operation needs. The examples
 here assume a token carrying the scope named in the route table, plus two shell variables you set
 yourself:
@@ -29,7 +34,7 @@ ARTIFLOW_TOKEN="..."                              # access token obtained by you
 
 ## Quick path
 
-1. Get an access token with `artifacts:write` ([API authentication](/docs/reference/api-authentication/)).
+1. Get an access token with `artifacts:write` ([API authentication](/docs/api/authentication/)).
 2. `POST /api/v1/artifacts` with the document text.
 3. `GET /api/v1/artifacts/{artifactId}` to confirm what was stored.
 
@@ -909,8 +914,8 @@ Two request rules round this out:
 
 ## Next
 
-- [API authentication](/docs/reference/api-authentication/) covers discovery, the OAuth 2.1 flow and scopes.
-- [Artifacts and revisions](/docs/concepts/artifacts/) explains revisions, kinds and the access model.
+- [API authentication](/docs/api/authentication/) covers discovery, the OAuth 2.1 flow and scopes.
+- [Artifacts and revisions](/docs/use/how-it-works/) explains revisions, kinds and the access model.
 - [Share and publish](/docs/guides/sharing/) shows the same invitations and links in the dashboard.
 - [Connect an agent](/docs/connect/mcp/) covers the MCP surface, including the write tool whose 1 MiB
   single-call cap differs from this API's artifact cap.

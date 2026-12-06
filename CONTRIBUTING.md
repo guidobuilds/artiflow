@@ -22,7 +22,7 @@ external services that you provide; nothing here creates or provisions them.
 Read, in this order:
 
 - [`README.md`](README.md) — requirements, quick path and deployment overview.
-- [Development](https://artiflow.dev/docs/contributing/development/) — repository
+- [Development](https://artiflow.dev/docs/internals/development/) — repository
   layout, tests and the checks that run in CI.
 - [`skills/writing-product-docs/SKILL.md`](skills/writing-product-docs/SKILL.md) — how
   to update the product documentation.

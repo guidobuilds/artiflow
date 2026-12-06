@@ -1,8 +1,13 @@
 ---
 title: Development setup
 description: Run Artiflow locally with Bun and Node, know which tests cover what, and add a documentation page to the Astro + Starlight site.
+quadrant: how-to
+reader: contributor
 sidebar:
   order: 10
+next:
+  link: /docs/api/authentication/
+  label: API authentication
 ---
 
 This page gets a contributor from a clone to a running instance, then explains where code lives and

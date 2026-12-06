@@ -1,12 +1,19 @@
 ---
 title: Canvas
 description: What a Design is, how its self-contained scene is shaped, what a person can do on the canvas, and what it does not do yet.
+quadrant: reference
+reader: user
+sidebar:
+  order: 3
+next:
+  link: /docs/artifacts/deck/
+  label: Deck
 ---
 
 A canvas is a **Design**: one self-contained artifact that gathers the proposals of a piece of work.
 A Design owns its pages and the HTML of every artboard, so opening it never depends on another
 artifact. An agent publishes the scene, and a person opens it in the dashboard to move between pages,
-work with artboards, and edit what is inside them. A [Page](/docs/concepts/artifacts/) and a Markdown
+work with artboards, and edit what is inside them. A [Page](/docs/use/how-it-works/) and a Markdown
 document are the other outputs; a [deck](/docs/artifacts/deck/) is the frame-and-node scene presented
 as slides.
 
@@ -83,7 +90,7 @@ newer client survives a reader that does not know that property yet.
 
 An artboard's HTML belongs to the Design's revision. Three limits keep a scene publishable: **1 MiB per
 artboard**, **8 MiB of HTML across the scene**, and the **16 MiB** revision cap. See
-[limits](/docs/reference/limits/).
+[limits](/docs/api/limits/).
 
 Because the HTML is inline, the bytes a person sees are the bytes that were published. There is no second
 artifact to consult, and no permission that has to be re-checked against a source page: the Design's own

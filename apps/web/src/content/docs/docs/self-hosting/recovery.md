@@ -1,8 +1,13 @@
 ---
 title: Recover access and remove a person
 description: Console commands for an instance with no administrator, what deactivating does that purging does not, how to purge an account with or without its content, and what each choice takes with it.
+quadrant: how-to
+reader: operator
 sidebar:
-  order: 12
+  order: 6
+next:
+  link: /docs/self-hosting/configuration/
+  label: Configuration
 ---
 
 Two situations need a procedure rather than a page of settings: nobody can administer the instance
@@ -36,7 +41,7 @@ standard error on refusal, never a stack trace. `--help` on any of them prints i
 The two commands that print a link write their record line to standard error instead, so a caller
 that redirects standard output keeps the link and the operator keeps the record. Neither `admin:list`
 nor a refusal records anything. Each command's exact syntax, options, exit codes and refusal wording is
-in [Console commands](/docs/reference/console-commands/); this page is the procedure that uses them.
+in [Console commands](/docs/self-hosting/console-commands/); this page is the procedure that uses them.
 
 ## An instance with no administrator
 

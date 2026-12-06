@@ -1,6 +1,13 @@
 ---
 title: Deck
 description: What a deck artifact is, how its slides work, how it is presented, and what it does not do yet.
+quadrant: reference
+reader: user
+sidebar:
+  order: 4
+next:
+  link: /docs/guides/editing/
+  label: Edit and revise
 ---
 
 A deck is a versioned scene of frames and nodes with an order and a way to present it: the frames are

@@ -1,8 +1,13 @@
 ---
 title: Edit and revise
 description: Edit Markdown in the browser with live collaboration and autosave, resolve save conflicts, restore versions, comment on selections, edit a canvas, and update HTML pages through the agent.
+quadrant: how-to
+reader: user
 sidebar:
-  order: 6
+  order: 1
+next:
+  link: /docs/guides/sharing/
+  label: Share and publish
 ---
 
 Artifacts are versioned documents, and there are two ways to move one forward: the browser for

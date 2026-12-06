@@ -1,13 +1,18 @@
 ---
 title: Staged transfers and commit
 description: Upload artifacts up to 16 MiB in 1 MiB chunks, verify them at commit, and update an existing artifact with an explicit compare-and-set revision.
+quadrant: reference
+reader: integrator
 sidebar:
-  order: 9
+  order: 4
+next:
+  link: /docs/api/limits/
+  label: Limits
 ---
 
 Use the staged path when the content is larger than a single `artifact_write` call, when it is
 binary, or when it already exists as a file on disk. Anywhere else, one `artifact_write` call is
-shorter and cheaper: see the [tool reference](/docs/reference/mcp-tools/).
+shorter and cheaper: see the [tool reference](/docs/api/mcp-tools/).
 
 Three calls make one artifact:
 
@@ -191,6 +196,6 @@ separately and never become visible as artifacts.
 
 ## Next
 
-- [MCP tool reference](/docs/reference/mcp-tools/) for the exact arguments and error kinds.
+- [MCP tool reference](/docs/api/mcp-tools/) for the exact arguments and error kinds.
 - [Markdown documents](/docs/artifacts/markdown/) for what `kind: "markdown"` unlocks.
 - [Edit and revise](/docs/guides/editing/) for the revision model these commits follow.

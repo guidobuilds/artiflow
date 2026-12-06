@@ -76,7 +76,7 @@ protocol-relative) are skipped, and nothing is written to `dist/`.
 
 `check-reference.mjs` compares the environment names read in
 `apps/api/src/config.ts` with the "API process variables" section of
-`src/content/docs/docs/reference/configuration.md` in both directions, so an
+`src/content/docs/docs/self-hosting/configuration.md` in both directions, so an
 undocumented variable and a stale row both fail. Its `--root <dir>` option
 resolves both files from another checkout and exists for the fixture tests in
 `test/web-reference.test.ts`.

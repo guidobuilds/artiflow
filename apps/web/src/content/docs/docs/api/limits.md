@@ -1,8 +1,13 @@
 ---
 title: Limits
 description: The caps Artiflow actually enforces — artifact size, uploads, comments, list sizes, token lifetimes and rate limits — and the ones it does not.
+quadrant: reference
+reader: integrator
 sidebar:
-  order: 3
+  order: 5
+next:
+  link: /docs/self-hosting/installation/
+  label: Install Artiflow
 ---
 
 Every number on this page comes from the running code. Where this page says "no limit is enforced",
@@ -30,8 +35,8 @@ self-contained document. Sizes are counted in bytes of the stored text, not char
 
 The 16 MiB artifact cap and the 1 MiB single-call cap are different limits: the HTTP API and
 `artifact_edit_lines` take a whole document up to 16 MiB, while `artifact_write` accepts at most 1 MiB
-because it is a one-shot tool call. See [Artifacts and revisions](/docs/concepts/artifacts/) for the
-tools themselves, and the [MCP tool reference](/docs/reference/mcp-tools/) for the per-tool read
+because it is a one-shot tool call. See [Artifacts and revisions](/docs/use/how-it-works/) for the
+tools themselves, and the [MCP tool reference](/docs/api/mcp-tools/) for the per-tool read
 windows: 20 blocks or 200 lines for a document, 200 nodes for a frame.
 
 An over-cap write is refused, never truncated: `413` with `{"error":"too_large","maxBytes":N}` on the
@@ -127,7 +132,7 @@ The caps live in one place in the API, so a single change moves them consistentl
 
 ## Next
 
-- [HTTP API](/docs/reference/http-api/) shows which response carries each cap and refusal.
-- [Configuration](/docs/reference/configuration/) lists the variables that exist, none of which tune the
+- [HTTP API](/docs/api/http-api/) shows which response carries each cap and refusal.
+- [Configuration](/docs/self-hosting/configuration/) lists the variables that exist, none of which tune the
   numbers above.
 - [Connect an agent](/docs/connect/mcp/) explains the 1 MiB single-call cap in the MCP flow.

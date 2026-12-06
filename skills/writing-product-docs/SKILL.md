@@ -11,33 +11,35 @@ product documentation in `README.md` (install steps and pointers), in a new wiki
 repository document. Those pages may summarize behavior for a different audience; the website page
 is the one that must stay true.
 
-This skill follows the Diátaxis split — tutorials, how-to guides, reference and explanation — and
+This skill follows the Diátaxis split (tutorials, how-to guides, reference and explanation) and
 the habits that keep docs accurate: classify the page, verify facts at their source, use a template,
 write plainly, then run the checks.
 
 ## 1. Name the reader and the question
 
-"Users" is not an audience. Name the role and the single question it arrives with before writing.
+"Users" is not an audience. Every page declares one reader in its frontmatter, from the list in
+`apps/web/src/page-meta.mjs`, and answers the single question that reader arrives with.
 
-| Reader          | Arrives asking                                               | Starts at                                         |
-| --------------- | ------------------------------------------------------------ | ------------------------------------------------- |
-| Evaluator       | Does Artiflow do this, and what does it cost me to run it?   | `/docs/` and `/docs/start/quickstart/`            |
-| Agent builder   | How do I connect a client and call the tools?                | `/docs/connect/` and `/docs/reference/mcp-tools/` |
-| Artifact author | How do I write, render or edit this kind of artifact?        | `/docs/concepts/` and `/docs/artifacts/`          |
-| Owner           | How do I edit, share, revoke or delete?                      | `/docs/guides/`                                   |
-| Operator        | How do I install, configure, back up or recover an instance? | `/docs/self-hosting/`                             |
-| Contributor     | How do I build, test and change the repository?              | `/docs/contributing/`                             |
+| `reader`      | Who it is                                             | Arrives asking                                                | Starts at                                     |
+| ------------- | ----------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------- |
+| `newcomer`    | Has an instance and an agent, first time with Artiflow | How do I get from nothing to a shared artifact?               | `/docs/start/quickstart/`                     |
+| `user`        | Publishes, reads and shares artifacts; not technical  | Who can see this, which kind do I need, how do I do X?        | `/docs/use/`                                  |
+| `contributor` | Reads and changes the code                            | Which module owns this, and how does a write reach the viewer? | `/docs/internals/`                            |
+| `integrator`  | Calls Artiflow over HTTP or MCP from a script or a client | Which route or tool, which scope, which payload?          | `/docs/api/`                                  |
+| `operator`    | Runs the instance                                     | How do I install, upgrade, back up, recover or administer it? | `/docs/self-hosting/installation/`            |
 
 If a sentence serves none of these readers, it belongs on a different page or nowhere.
 
 ## 2. Classify the page before writing a word
 
-| Type        | Reader is…                     | Page job                                              | Section                   |
-| ----------- | ------------------------------ | ----------------------------------------------------- | ------------------------- |
-| Tutorial    | Learning, first contact        | One path to a working result, no branches             | `start/`                  |
-| How-to      | Competent, has a specific goal | Recipe that solves one task and stops                 | `guides/`                 |
-| Reference   | Consulting                     | Exact, complete facts: routes, tools, limits, options | `reference/`              |
-| Explanation | Wants understanding            | Why it works this way, how the pieces relate          | `concepts/`, `artifacts/` |
+Every page declares one Diátaxis quadrant in its `quadrant` frontmatter field.
+
+| `quadrant`    | Reader is…                     | Page job                                              |
+| ------------- | ------------------------------ | ----------------------------------------------------- |
+| `tutorial`    | Learning, first contact        | One path to a working result, no branches             |
+| `how-to`      | Competent, has a specific goal | Recipe that solves one task and stops                 |
+| `reference`   | Consulting                     | Exact, complete facts: routes, tools, limits, options |
+| `explanation` | Wants understanding            | Why it works this way, how the pieces relate          |
 
 One page, one type. A page that teaches, instructs and specifies at once does all three badly; split
 it and link the parts. This classification is also a maintenance decision: reference facts are
@@ -45,20 +47,23 @@ derived from code and checked in CI, while tutorials, guides and explanations ne
 
 ## 3. Put the page in the right place
 
-| Directory       | Holds                                                            |
-| --------------- | ---------------------------------------------------------------- |
-| `start/`        | The first successful run: connect, publish, open, share          |
-| `connect/`      | The `/mcp` endpoint, OAuth, and each client configuration        |
-| `concepts/`     | Artifacts, revisions, access model, URLs, limits as ideas        |
-| `artifacts/`    | What each artifact kind may contain and how it renders           |
-| `guides/`       | Editing, comments, sharing, public links, revocation, deletion   |
-| `reference/`    | HTTP routes, MCP tools, auth, configuration, limits, error codes |
-| `self-hosting/` | Install, configure, operate, back up, recover, administer        |
-| `contributing/` | Development setup, layout, tests, docs contributions             |
+The sidebar in `apps/web/astro.config.mjs` follows the reader, not the format. Add no top-level group
+that is not listed here.
+
+| Sidebar                                 | Directory       | Reader        | Holds                                                         |
+| --------------------------------------- | --------------- | ------------- | ------------------------------------------------------------- |
+| Quickstart                              | `start/`        | `newcomer`    | The one tutorial: connect, publish, open, share               |
+| Use Artiflow › Overview, How it works   | `use/`          | `user`        | The section entry and the mental model: library, owner, guest, link, revisions |
+| Use Artiflow › Artifact types           | `artifacts/`    | `user`        | What each kind is for and what its viewer can do              |
+| Use Artiflow › Guides                   | `guides/`, `connect/` | `user`  | One task per page: create with an agent, edit, comment, share, revoke, restore |
+| Developers › How it works               | `internals/`    | `contributor` | Modules, boundaries, and the technical flow of each kind      |
+| Developers › Public API                 | `api/`          | `integrator`  | Authentication, the HTTP API, MCP tools, transfers, limits    |
+| Self-hosting                            | `self-hosting/` | `operator`    | Install, operate, upgrade, back up, recover, administer, configuration and console reference |
 
 A new file inside an existing directory appears in the sidebar automatically. Give it a
 `sidebar.order` that matches the reading order, and renumber neighbors only when the page genuinely
-belongs between them. A new top-level section needs a group in `apps/web/astro.config.mjs`.
+belongs between them. When a page moves or is renamed, add its old URL to `redirects` in
+`apps/web/astro.config.mjs`: published links must keep working.
 
 ## 4. Collect facts before prose
 
@@ -83,14 +88,23 @@ describe a roadmap item as current behavior. Write the honest state of the produ
 ---
 title: Share and publish
 description: Invite an existing account, publish a public link, and revoke either one from the Artiflow dashboard.
+quadrant: how-to
+reader: user
 sidebar:
-  order: 7
+  order: 2
+next:
+  link: /docs/guides/tabs-suggestions-pendings/
+  label: Tabs, pending sections and suggestions
 ---
 ```
 
 - `title`: sentence case, 2–6 words, names the task or the object. Unique across the site.
 - `description`: one sentence that states the outcome, ends with a period, and reads well in search
   results. Do not start it with "This page…".
+- `quadrant` and `reader`: required, values from `apps/web/src/page-meta.mjs`. The page title shows
+  both, so the reader knows at once whether the page is for them.
+- `next`: required. The one page the reader should open after this one, as `link` and `label`. It
+  replaces the automatic "Next" link in the footer.
 - `sidebar.order`: only when position matters. Keep the section's existing numbering meaningful.
 
 ### Templates
@@ -98,7 +112,7 @@ sidebar:
 Use the template that matches the page type. Borrow headings, not filler: a short page with two
 sections is better than a full skeleton with empty boxes.
 
-**Tutorial** — the reader finishes with a working result.
+**Tutorial:** the reader finishes with a working result.
 
 ```markdown
 <One paragraph: what the reader will have at the end, and what they need before starting.>
@@ -121,7 +135,7 @@ sections is better than a full skeleton with empty boxes.
 - [<The guide that continues from here>](/docs/...)
 ```
 
-**How-to guide** — the reader already knows the system and has one task.
+**How-to guide:** the reader already knows the system and has one task.
 
 ```markdown
 <One paragraph: the task and where it happens.>
@@ -149,7 +163,7 @@ sections is better than a full skeleton with empty boxes.
 - [<Page that owns a fact used above>](/docs/...)
 ```
 
-**Explanation** — the reader wants the model, not a procedure.
+**Explanation:** the reader wants the model, not a procedure.
 
 ```markdown
 <One paragraph: what this is and why it matters.>
@@ -165,7 +179,7 @@ sections is better than a full skeleton with empty boxes.
 ## Related
 ```
 
-**Reference** — consulted, not read.
+**Reference:** consulted, not read.
 
 ```markdown
 <One paragraph: which surface this page covers and the file that owns it.>
@@ -182,7 +196,7 @@ sections is better than a full skeleton with empty boxes.
 
 ## Source of truth
 
-- `<path/to/source.ts>` — <what this file owns>
+- `<path/to/source.ts>`: <what this file owns>
 ```
 
 ## 6. Write sentences that survive skimming
@@ -219,7 +233,7 @@ Wrap prose at about 100 characters, matching the existing pages. Do not hard-wra
 - **Bold** UI labels, buttons, menu paths and the one fact that matters. Keep emphasized text under
   roughly 10% of the page; never bold a whole sentence.
 - `Backticks` for code, commands, paths, routes, environment variables, tool names and literal values.
-- Use tables for enumerable facts — caps, options, roles, errors, response fields. Write complete
+- Use tables for enumerable facts: caps, options, roles, errors, response fields. Write complete
   phrases in cells, not fragments.
 - Use a list for parallel items, not for prose chopped into lines. Introduce every list or table with
   a sentence that says what it is.
@@ -244,7 +258,7 @@ Wrap prose at about 100 characters, matching the existing pages. Do not hard-wra
 ## 9. Link like the site depends on it
 
 - Site links are absolute and end with a slash: `/docs/guides/sharing/`. Link to a heading with
-  `/docs/reference/limits/#size-caps`.
+  `/docs/api/limits/#size-caps`.
 - Link to the page that owns a fact instead of copying the fact. Duplicated numbers drift.
 - Do not link unpublished pages or pages you have not created yet. The built-site check fails on dead
   routes.
@@ -276,13 +290,14 @@ dashboard" over "the UI", and "the docs" only for this site.
 - [ ] Every claim was read from code or observed on a running instance; no route, option, tool or
       limit was invented.
 - [ ] The page is one type, sits in the right section, and its `sidebar.order` fits the neighbors.
-- [ ] `title` and `description` exist and follow the rules above.
+- [ ] `title`, `description`, `quadrant`, `reader` and `next` exist and follow the rules above.
+- [ ] No em dash (`—`) anywhere on the page. Use a comma, a colon or parentheses.
 - [ ] Every step has an observable result; destructive actions state what cannot be undone.
 - [ ] Links resolve, and no existing page already owns the same fact.
 - [ ] No hardcoded count of artifact kinds or MCP tools. Refer to the source file and the current
       checker output instead.
 - [ ] `bun run check:docs` passes.
-- [ ] `bun run web:verify` passes — Astro check, build, built links and configuration parity.
+- [ ] `bun run web:verify` passes: Astro check, build, built links and configuration parity.
 
 Preview the rendered page before review:
 
@@ -305,7 +320,7 @@ a step assumes knowledge the page did not provide, add the prerequisite or link 
 - **Split before it sprawls.** When a page stops fitting one type or one task, split it and link the
   parts rather than adding another section.
 - **Capture the support question.** Every question a page is likely to generate becomes a
-  troubleshooting row, a prerequisite or a note — whichever prevents the question.
+  troubleshooting row, a prerequisite or a note, whichever prevents the question.
 - **When code and docs disagree, code wins.** Fix the page in the same change that moves the code, or
   open an issue that names both files.
 
@@ -314,9 +329,9 @@ a step assumes knowledge the page did not provide, add the prerequisite or link 
 The rules above adapt three guides:
 
 - [Documentation done right: A developer's guide](https://github.blog/developer-skills/documentation-done-right-a-developers-guide/)
-  — clarity, concision, structure, the Diátaxis split, and the 10% emphasis budget.
+  covers clarity, concision, structure, the Diátaxis split, and the 10% emphasis budget.
 - [How to write technical documentation](https://buildwithfern.com/post/how-to-write-technical-documentation)
-  — audience mapping, templates, imperative steps, runnable examples, local constraints, CI gates.
+  covers audience mapping, templates, imperative steps, runnable examples, local constraints, CI gates.
 - [Writing Better Documentation](https://www.aleksandrhovhannisyan.com/blog/writing-better-documentation/)
-  — document why over what, keep a glossary, answer the recurring questions, and document how to
+  says to document why over what, keep a glossary, answer the recurring questions, and document how to
   document.

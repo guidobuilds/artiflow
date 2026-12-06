@@ -1,8 +1,13 @@
 ---
 title: Administer accounts and sign-in
 description: The administrator role, the users directory, access methods, the password policy, invitations, reset links, sessions and the administration log — and what each action does not do.
+quadrant: how-to
+reader: operator
 sidebar:
-  order: 10
+  order: 3
+next:
+  link: /docs/self-hosting/social-sign-in/
+  label: Social sign-in
 ---
 
 An Artiflow instance is administered from inside the product. One role decides who may do it, one
@@ -161,7 +166,7 @@ provenance "Adopted from the environment". From then on the database is the only
 variable that stays set changes nothing and produces one structured warning naming the variable, never
 its value. Adding the pair to the environment of an instance that has already booted therefore does
 not add a provider — set it here instead. See the variable table in
-[Configuration](/docs/reference/configuration/).
+[Configuration](/docs/self-hosting/configuration/).
 
 The **Provenance** row of the page says which of the two wrote the configuration in force, and the
 first change made here moves it to "Set by an administrator".

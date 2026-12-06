@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const defaultRoot = path.resolve(webRoot, "..", "..");
 const CONFIG_SOURCE = "apps/api/src/config.ts";
-const CONFIG_REFERENCE = "apps/web/src/content/docs/docs/reference/configuration.md";
+const CONFIG_REFERENCE = "apps/web/src/content/docs/docs/self-hosting/configuration.md";
 const USAGE = "Usage: node apps/web/scripts/check-reference.mjs [--root <dir>]";
 const NAME = "[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+";
 const HELP = `check-reference: verify the published configuration reference.

@@ -1,8 +1,13 @@
 ---
 title: Install Artiflow
 description: Run Artiflow on a dedicated hostname, with externally managed PostgreSQL and private artifact storage, then verify the instance before connecting an agent.
+quadrant: how-to
+reader: operator
 sidebar:
-  order: 8
+  order: 1
+next:
+  link: /docs/self-hosting/operations/
+  label: Operate and upgrade
 ---
 
 Artiflow is self-hosted: one organization runs one instance on one public origin, with its own

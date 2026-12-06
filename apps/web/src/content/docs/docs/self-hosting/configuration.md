@@ -1,8 +1,13 @@
 ---
 title: Configuration
 description: Every environment variable an Artiflow instance reads, its default, its validation rule, and what changing the public origin affects.
+quadrant: reference
+reader: operator
 sidebar:
-  order: 2
+  order: 7
+next:
+  link: /docs/self-hosting/console-commands/
+  label: Console commands
 ---
 
 The API process reads its configuration from the environment once, at startup, and validates every
@@ -200,6 +205,6 @@ environment:
 - Session lifetime: seven days with a one-day activity refresh, fixed in code. There is no variable and
   no administration setting for it.
 - A purge, a password policy or a stored credential: none of them has a variable.
-- Rate limits and request/body caps (see [Limits](/docs/reference/limits/)).
+- Rate limits and request/body caps (see [Limits](/docs/api/limits/)).
 - CORS and browser origins: the single trusted origin is `ARTIFLOW_PUBLIC_ORIGIN`.
 - The `/docs` and `/mcp` paths.

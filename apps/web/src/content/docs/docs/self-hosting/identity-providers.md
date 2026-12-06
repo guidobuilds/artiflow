@@ -1,8 +1,13 @@
 ---
 title: Identity providers
 description: Connect one enterprise OIDC provider, register the redirect URI, restrict Entra ID to one tenant and Google Workspace or GitHub to your organisation, and verify that a foreign or personal account cannot get in.
+quadrant: how-to
+reader: operator
 sidebar:
-  order: 11
+  order: 5
+next:
+  link: /docs/self-hosting/recovery/
+  label: Recover access and remove a person
 ---
 
 An instance offers three kinds of sign-in: password, Google and GitHub as social methods, and one
@@ -43,7 +48,7 @@ The credential needs `ARTIFLOW_SECRET_ENCRYPTION_KEY`. Without it the connection
 saved but not enabled with a secret, and the page says so instead of storing it unprotected. Keep that
 key stable: a stored credential that can no longer be decrypted leaves the connection unable to start
 a sign-in, and re-entering the secret is the way back. See
-[Configuration](/docs/reference/configuration/).
+[Configuration](/docs/self-hosting/configuration/).
 
 ## What is checked when you save
 

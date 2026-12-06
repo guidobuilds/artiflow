@@ -1,8 +1,13 @@
 ---
 title: Social sign-in
 description: Register the Google and GitHub OAuth clients, paste the client id and secret on the Access page, and know which redirect URI belongs to which path, which accounts a button can open, and what a refused person sees.
+quadrant: how-to
+reader: operator
 sidebar:
-  order: 10.5
+  order: 4
+next:
+  link: /docs/self-hosting/identity-providers/
+  label: Identity providers
 ---
 
 Google and GitHub are the two social methods an instance can offer. They are not the enterprise
@@ -40,7 +45,7 @@ is enabled, because the client is created at the provider first and enabled here
 - The agent sign-in page is not a provider callback at all. An agent registers its own redirect URI —
   a loopback address or a custom scheme — with this instance's authorization server, and the person
   approves the request on `/consent`. Nothing about that flow is entered at Google or GitHub. See
-  [API authentication](/docs/reference/api-authentication/).
+  [API authentication](/docs/api/authentication/).
 - GitHub accepts a single callback per application; Google accepts several. A change of public origin
   therefore moves both social addresses and the connection's address at once, so re-register them at
   both providers in the same deployment step.
@@ -118,7 +123,7 @@ client secret as a write-only field. The save rules are the Access section's and
 - Supplying a secret needs `ARTIFLOW_SECRET_ENCRYPTION_KEY`. Without it the save is refused rather than
   storing the secret unprotected, and a secret encrypted under a key that is no longer configured is
   left out of the sign-in page while the document still says enabled. Keep that key stable and in the
-  same backup as the database; see [Configuration](/docs/reference/configuration/).
+  same backup as the database; see [Configuration](/docs/self-hosting/configuration/).
 
 The first save made here moves the provenance line to "Set by an administrator". The
 `ARTIFLOW_AUTH_GOOGLE_*` and `ARTIFLOW_AUTH_GITHUB_*` pairs are a first-boot seed only; setting them on
@@ -227,4 +232,4 @@ directory and the administration log. [Identity providers](/docs/self-hosting/id
 covers the enterprise connection, an alternative to the social methods that binds an identity by its
 claim rather than by the address a social provider asserts.
 [Recover access](/docs/self-hosting/recovery/) covers what to do when nobody can sign in, and
-[Console commands](/docs/reference/console-commands/) lists every operator command.
+[Console commands](/docs/self-hosting/console-commands/) lists every operator command.

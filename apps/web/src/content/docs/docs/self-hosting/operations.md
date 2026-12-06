@@ -1,8 +1,13 @@
 ---
 title: Operate and upgrade
 description: Health checks, upgrades, backups and restore for a self-hosted Artiflow instance whose PostgreSQL, bucket or storage volume are managed outside the API.
+quadrant: how-to
+reader: operator
 sidebar:
-  order: 9
+  order: 2
+next:
+  link: /docs/self-hosting/administration/
+  label: Administer accounts and sign-in
 ---
 
 Operating Artiflow is mostly operating two services. PostgreSQL holds every record, and artifact bytes
@@ -49,7 +54,7 @@ in code, every line carries no credential, token, link or request body, and the 
 for operators in
 [Administer accounts and sign-in](/docs/self-hosting/administration/#the-administration-log). Every
 command's output, exit status and refusals are in
-[Console commands](/docs/reference/console-commands/). Nothing
+[Console commands](/docs/self-hosting/console-commands/). Nothing
 writes these lines to a file: retention is whatever your container logging keeps.
 
 ## Invitation-only registration
@@ -67,7 +72,7 @@ It prints exactly one URL and nothing else. Hand that URL to the person directly
 shared channel. The link is single use, expires 24 hours after it is issued, and opens a registration
 form whose email address is fixed. Only a SHA-256 digest of the token is stored, so a database read
 never yields a usable link. The command's syntax, exit status and every refusal are in
-[Console commands](/docs/reference/console-commands/).
+[Console commands](/docs/self-hosting/console-commands/).
 
 The URL looks like `https://artifacts.example.com/register#token=…`, and the token travels in the
 fragment: the page reads it there and sends it to the API in the request body, so it never appears in a

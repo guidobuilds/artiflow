@@ -1,8 +1,13 @@
 ---
 title: Artifacts and revisions
 description: How Artiflow stores artifacts, what a revision is, which kinds exist today, who can read an artifact, and how its URLs behave.
+quadrant: explanation
+reader: user
 sidebar:
-  order: 3
+  order: 2
+next:
+  link: /docs/artifacts/pages/
+  label: HTML pages
 ---
 
 An **artifact** is one published document owned by one account. It has a kind, an optional title, a

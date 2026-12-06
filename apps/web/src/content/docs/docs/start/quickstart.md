@@ -1,8 +1,13 @@
 ---
 title: Quickstart
 description: Connect one MCP agent, publish a first HTML artifact, open it in the browser, and share it from the dashboard.
+quadrant: tutorial
+reader: newcomer
 sidebar:
   order: 1
+next:
+  link: /docs/use/
+  label: Use Artiflow
 ---
 
 This walkthrough takes one agent from "no connection" to a shared artifact. It assumes you already

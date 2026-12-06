@@ -1,8 +1,13 @@
 ---
 title: Console commands
 description: Every operator command on an Artiflow instance — syntax, options, what each one writes to stdout and stderr, its exit codes, and the exact wording of each refusal.
+quadrant: reference
+reader: operator
 sidebar:
-  order: 4
+  order: 8
+next:
+  link: /docs/self-hosting/recovery/
+  label: Recover access and remove a person
 ---
 
 An Artiflow instance has eight operator commands. They cover what no page can do: name an

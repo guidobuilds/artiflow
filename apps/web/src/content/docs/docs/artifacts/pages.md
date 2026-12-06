@@ -1,8 +1,13 @@
 ---
 title: HTML pages
 description: What a self-contained HTML artifact can do inside the Artiflow viewer, and exactly which capabilities the sandbox blocks.
+quadrant: reference
+reader: user
 sidebar:
-  order: 4
+  order: 1
+next:
+  link: /docs/artifacts/markdown/
+  label: Markdown documents
 ---
 
 An HTML artifact is a single file. Everything the page needs travels inside it: markup, styles and
