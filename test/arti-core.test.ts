@@ -584,7 +584,7 @@ test("docker-compose.prod.yml alone keeps the direct target", () => {
   assert.equal(target.kind, "direct");
 });
 
-test("the env file precedence puts the flag before ARTI_ENV_FILE and ARTIFLOW_PROD_ENV_FILE", () => {
+test("the env file precedence puts the flag before ARTI_ENV_FILE and keeps the stack variable for compose", () => {
   const directory = temporaryDirectory();
   writeFileSync(join(directory, "flag.env"), "FLAG=1\n");
   writeFileSync(join(directory, "arti.env"), "ARTI=1\n");
@@ -611,12 +611,37 @@ test("the env file precedence puts the flag before ARTI_ENV_FILE and ARTIFLOW_PR
 
   const fromProd = resolveTarget({
     options: parseOptions(),
-    env: { ARTIFLOW_PROD_ENV_FILE: "prod.env" },
+    env: { ARTIFLOW_PROD_ENV_FILE: "prod.env", PROCESS_ONLY: "kept" },
     cwd: directory,
   });
   assert.equal(fromProd.kind, "direct");
   if (fromProd.kind !== "direct") return;
-  assert.equal(fromProd.envFile, join(directory, "prod.env"));
+  assert.equal(fromProd.envFile, undefined);
+  assert.equal(fromProd.env.PROCESS_ONLY, "kept");
+  assert.equal("PROD" in fromProd.env, false);
+
+  const compose = resolveTarget({
+    options: parseOptions({ composeFiles: [join(directory, "compose.yml")] }),
+    env: { ARTIFLOW_PROD_ENV_FILE: "prod.env" },
+    cwd: directory,
+  });
+  assert.equal(compose.kind, "compose");
+  if (compose.kind !== "compose") return;
+  assert.equal(compose.envFile, join(directory, "prod.env"));
+  assert.equal(compose.env.PROD, "1");
+});
+
+test("a direct target ignores ARTIFLOW_PROD_ENV_FILE even when the named file is missing", () => {
+  const directory = temporaryDirectory();
+  const target = resolveTarget({
+    options: parseOptions(),
+    env: { ARTIFLOW_PROD_ENV_FILE: join(directory, "missing-host.env"), PROCESS_ONLY: "kept" },
+    cwd: directory,
+  });
+  assert.equal(target.kind, "direct");
+  if (target.kind !== "direct") return;
+  assert.equal(target.envFile, undefined);
+  assert.equal(target.env.PROCESS_ONLY, "kept");
 });
 
 test("an explicit target wins over the compose files", () => {
@@ -726,6 +751,8 @@ test("forwardToApi uses exec when api runs, drops host options and env file valu
     "-T",
     "api",
     "arti",
+    "--target",
+    "direct",
     "--json",
     "admin",
     "grant",
@@ -762,6 +789,8 @@ test("forwardToApi runs a one-off container when api is stopped", async () => {
     "-T",
     "api",
     "arti",
+    "--target",
+    "direct",
     "version",
     "--json",
   ]);

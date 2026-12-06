@@ -20,9 +20,9 @@ The constraint that decides this: a production host has Docker and nothing else 
 `pg_dump`), and the `api` image has Bun but no Docker CLI and no `pg_dump`. So:
 
 - Account and database commands run in-process wherever the API configuration resolves. On a host
-  they are forwarded into the `api` container with `docker compose exec -T api arti ...`, or
-  `docker compose run --rm --no-deps -T api arti ...` when `api` is not running, so they see exactly
-  the `DATABASE_URL`, network and mounted certificates the API sees.
+  they are forwarded into the `api` container with `docker compose exec -T api arti --target direct
+  ...`, or `docker compose run --rm --no-deps -T api arti --target direct ...` when `api` is not
+  running, so they see exactly the `DATABASE_URL`, network and mounted certificates the API sees.
 - `deploy`, `backup` and `restore` run on the host, because they drive Docker.
 - `bun build --compile` produces a single self-contained `arti` binary for hosts without Bun
   (`bun run build:cli`, written to `dist/arti`). Releases attach it as `arti-linux-x64`.
@@ -52,9 +52,11 @@ The first rule that matches picks the target:
    exists in the working directory, or when both `docker-compose.prod.yml` and `.env.prod` exist in the working directory. A repository checkout has the compose file but not `.env.prod`, so it stays `direct`.
 3. `direct` otherwise.
 
-The env file, first match wins: `--env-file`, `ARTI_ENV_FILE`, `ARTIFLOW_PROD_ENV_FILE`,
-`arti.json` `envFile`, then `.env.prod` for `compose` and `.env.local` for `direct`. A `direct` run
-with no env file uses the process environment, which is the case inside the container.
+The env file, first match wins. For a `compose` target: `--env-file`, `ARTI_ENV_FILE`,
+`ARTIFLOW_PROD_ENV_FILE`, `arti.json` `envFile`, then `.env.prod`. For a `direct` target:
+`--env-file`, `ARTI_ENV_FILE`, `arti.json` `envFile`, then `.env.local` if it exists.
+`ARTIFLOW_PROD_ENV_FILE` names the env file of a compose stack, so a direct run ignores it. A `direct`
+run with no env file uses the process environment, which is the case inside the container.
 
 `arti.json` holds the stack topology and never a secret:
 
