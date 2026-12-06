@@ -1,22 +1,27 @@
 ---
 title: Console commands
-description: Every operator command on an Artiflow instance, with its syntax, options, what it writes to stdout and stderr, its exit codes, and the exact wording of each refusal.
+description: The legacy bun run console scripts on an Artiflow instance, kept as shims over arti, with their syntax, output, refusals and exit status.
 quadrant: reference
 reader: operator
 sidebar:
   order: 12
 next:
-  link: /docs/self-hosting/recovery/
-  label: Recover access and remove a person
+  link: /docs/self-hosting/arti/
+  label: The arti command line
 ---
 
-An Artiflow instance has eight operator commands. They cover what no page can do: name an
-administrator when the instance has none, remove a person from it, and issue a link or change a role
-from a shell. Everything else (access methods, the password policy, the enterprise connection and
-sessions) is an interface setting, and no command writes it.
+The operator command line on an Artiflow instance is [`arti`](/docs/self-hosting/arti/). This page
+documents the legacy `bun run` console scripts that remain as shims over the same implementation. Use
+it when an existing script or runbook still names one of these commands; use the
+[arti reference](/docs/self-hosting/arti/) for new work.
 
-This page is the reference: one table, then one section per command with its syntax, an example, what
-it writes, and every refusal in its own words. The procedures that use them are in
+The legacy scripts cover what no page can do: name an administrator when the instance has none, remove
+a person from it, and issue a link or change a role from a shell. Everything else (access methods, the
+password policy, the enterprise connection and sessions) is an interface setting, and no command
+writes it.
+
+This page is the legacy reference: one table, then one section per script with its syntax, an example,
+what it writes, and every refusal in its own words. The procedures that use them are in
 [Recover access and remove a person](/docs/self-hosting/recovery/), and the everyday surfaces are in
 [Administer accounts and sign-in](/docs/self-hosting/administration/).
 
@@ -45,23 +50,25 @@ Two behaviours are worth knowing before you reach for one of these under pressur
 
 ## Running a command
 
-Every command is a repository script and loads the full API configuration. Run it from the repository
-root of a checkout, or inside the `api` container of the production stack. `DATABASE_URL` and the
-selected storage driver's values (`ARTIFLOW_S3_*` or `ARTIFLOW_STORAGE_LOCAL_ROOT`) have to be present
-exactly as they are for the API process; a partial set is refused with the configuration message of
-that command.
-
-In the production stack the container is the `api` service:
+The current path is [`arti`](/docs/self-hosting/arti/). In the production stack the container is the
+`api` service:
 
 ```sh
-docker compose --env-file .env.prod -f docker-compose.prod.yml exec api bun run admin:list
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec api arti admin list
 ```
 
-Every command exits `0` on success, and `1` on any refusal. A refusal writes exactly one line to
-standard error and nothing to standard output, changes nothing in the database and records nothing in
-the administration log. `--help` as the only argument prints the command's usage summary on standard
-output and exits `0`; a `--help` anywhere else in the argument list is a usage refusal like any other
-unknown argument.
+From a repository checkout, run `bun run arti -- admin list`. The legacy `bun run` examples on this
+page remain valid as shims: each one loads the full API configuration in the same way and keeps its
+old output and its `0` or `1` exit status. `DATABASE_URL` and the selected storage driver's values
+(`ARTIFLOW_S3_*` or `ARTIFLOW_STORAGE_LOCAL_ROOT`) have to be present exactly as they are for the API
+process; a partial set is refused with the configuration message of that command.
+
+Every legacy command exits `0` on success, and `1` on any refusal. A refusal writes exactly one line
+to standard error and nothing to standard output, changes nothing in the database and records nothing
+in the administration log. `--help` as the only argument prints the command's usage summary on
+standard output and exits `0`; a `--help` anywhere else in the argument list is a usage refusal like
+any other unknown argument. `arti` uses the finer exit codes in
+[the arti reference](/docs/self-hosting/arti/#exit-codes).
 
 The audit lines are the JSON objects described in
 [the administration log](/docs/self-hosting/administration/#the-administration-log). Every console

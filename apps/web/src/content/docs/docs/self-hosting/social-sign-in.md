@@ -231,5 +231,6 @@ nothing, and no line of any of them carries an address.
 directory and the administration log. [Identity providers](/docs/self-hosting/identity-providers/)
 covers the enterprise connection, an alternative to the social methods that binds an identity by its
 claim rather than by the address a social provider asserts.
-[Recover access](/docs/self-hosting/recovery/) covers what to do when nobody can sign in, and
-[Console commands](/docs/self-hosting/console-commands/) lists every operator command.
+[Recover access](/docs/self-hosting/recovery/) covers what to do when nobody can sign in,
+[The arti command line](/docs/self-hosting/arti/) lists every operator command, and
+[Console commands](/docs/self-hosting/console-commands/) keeps the legacy shims.

@@ -15,8 +15,10 @@ every profile and the API refuses `POST /api/auth/sign-up/email`. You create the
 invitation, then grant it the administrator role. Every later account starts the same way, with an
 invitation and an optional role.
 
-The commands run in the `api` container of the production stack. From a repository checkout, run the
-same script as `bun run <command>` in the repository root.
+The commands run in the `api` container of the production stack as `arti <command>`, or from a
+repository checkout as `bun run arti -- <command>`. The examples below use the legacy `bun run`
+scripts, which remain as shims with the same output; [The arti command line](/docs/self-hosting/arti/)
+has the same steps with `arti`.
 
 ## 1. Invite the address
 
@@ -38,7 +40,8 @@ link is not treated as proof of the mailbox.
 
 The command refuses an address that already holds an account, a malformed address, and a missing or
 extra argument. Each refusal writes one line to standard error and exits `1`, and nothing changes.
-[Console commands](/docs/self-hosting/console-commands/) has the exact wording.
+[Console commands](/docs/self-hosting/console-commands/) has the exact wording of the legacy shims,
+and [The arti command line](/docs/self-hosting/arti/) has the current command and exit codes.
 
 ## 2. The person completes the invitation
 
