@@ -4,7 +4,7 @@ description: Register the Google and GitHub OAuth clients, paste the client id a
 quadrant: how-to
 reader: operator
 sidebar:
-  order: 4
+  order: 9
 next:
   link: /docs/self-hosting/identity-providers/
   label: Identity providers
@@ -13,7 +13,7 @@ next:
 Google and GitHub are the two social methods an instance can offer. They are not the enterprise
 connection: a social provider asserts who a person is by matching an address, while the connection
 brings its own trust rules and its own redirect URI. This page follows one provider from the console
-that creates it to a button somebody can press, and states which accounts that button can open — which
+that creates it to a button somebody can press, and states which accounts that button can open, which
 is narrower than the name suggests.
 
 The Access page, its save rules and its provenance line are described in
@@ -29,8 +29,8 @@ administration page, with a copy action.
 
 | Path                         | Where it is shown                          | Registered at                   |
 | ---------------------------- | ------------------------------------------ | ------------------------------- |
-| Social — Google              | `/admin/access`, in the registration block | The Google OAuth client         |
-| Social — GitHub              | `/admin/access`, in the registration block | The GitHub OAuth app            |
+| Social: Google               | `/admin/access`, in the registration block | The Google OAuth client         |
+| Social: GitHub               | `/admin/access`, in the registration block | The GitHub OAuth app            |
 | Enterprise connection (OIDC) | `/admin/sso`, above the connection fields  | The application registration    |
 | Agent sign-in                | Not a provider callback                    | Nothing: see the next paragraph |
 
@@ -42,8 +42,8 @@ is enabled, because the client is created at the provider first and enabled here
 - The two social callbacks are the auth library's own callback paths for the providers named `google`
   and `github`. They are not interchangeable with the connection's callback, which is shown on
   `/admin/sso` and ends in `/api/auth/sso/callback/artiflow`.
-- The agent sign-in page is not a provider callback at all. An agent registers its own redirect URI —
-  a loopback address or a custom scheme — with this instance's authorization server, and the person
+- The agent sign-in page is not a provider callback at all. An agent registers its own redirect URI
+  (a loopback address or a custom scheme) with this instance's authorization server, and the person
   approves the request on `/consent`. Nothing about that flow is entered at Google or GitHub. See
   [API authentication](/docs/api/authentication/).
 - GitHub accepts a single callback per application; Google accepts several. A change of public origin
@@ -66,7 +66,7 @@ registration block at the top: the **JavaScript origin**, which goes into **Auth
 origins**, and the **Google redirect URI**, which goes into **Authorised redirect URIs**. Both are
 compared literally: a trailing slash, a different port or a path prefix does not match, and the callback
 then fails at Google before Artiflow is reached. A local instance shows its loopback origin instead of
-the production one, and the address you open the instance at has to be the one you registered —
+the production one, and the address you open the instance at has to be the one you registered:
 `localhost` and `127.0.0.1` are two different origins.
 
 **The consent screen decides who may sign in at all.** Two settings on that screen are the only
@@ -171,13 +171,13 @@ provider stops authorising them.
 The provider's refusals and the product's refusals happen at different moments, and they look
 different:
 
-- **The provider refuses first** — a Google account outside an Internal app, a GitHub account the
+- **The provider refuses first**: a Google account outside an Internal app, a GitHub account the
   organisation has not approved, a test-user list that does not include the person. Google or GitHub
   shows its own error page, Artiflow is never reached, and nothing is recorded on the instance.
 - **Artiflow refuses the sign-in.** The browser comes back to the auth library's own error page at
   `<public origin>/api/auth/error?error=<code>`, which is not a page of this product: it shows the raw
-  code, one button back to the site root — which lands on the sign-in page again while nobody is signed
-  in — and a link to the library's documentation for that code. There are two codes on this path.
+  code, one button back to the site root (which lands on the sign-in page again while nobody is signed
+  in) and a link to the library's documentation for that code. There are two codes on this path.
   `signup_disabled` means no stored account matched, and `account_not_linked` means a matching address
   exists but the provider did not assert it as verified, so nothing was linked. Either way the person
   is not signed in, no account, identity or session is written, and the table on `/admin/users` does
@@ -202,7 +202,7 @@ nothing, and no line of any of them carries an address.
 2. Reload `/login` in a second browser, without restarting anything. The button is there, and
    `GET /api/auth/capabilities` lists the provider in `socialProviders`. A configuration change is a new
    revision, so the running process rebuilds its authentication instance on the next request and swaps
-   it atomically — a sign-in already in flight finishes on the configuration it started with, and
+   it atomically: a sign-in already in flight finishes on the configuration it started with, and
    nothing on any page says "restart".
 3. Sign in with an account that already carries that identity, or with an account created through an
    invitation. Expect the library, the account's own page, and the method listed on that person's row

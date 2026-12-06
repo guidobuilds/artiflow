@@ -44,7 +44,7 @@ a private S3-compatible bucket is the alternative. The disposable stack in `dock
 tests and never touches real data. Versions, the first publish and day-to-day operation are in the
 [quickstart](https://artiflow.dev/docs/start/quickstart/), the
 [installation guide](https://artiflow.dev/docs/self-hosting/installation/) and the
-[operations guide](https://artiflow.dev/docs/self-hosting/operations/).
+[operations guide](https://artiflow.dev/docs/self-hosting/health-and-logs/).
 
 ```bash
 git clone https://github.com/guidobuilds/artiflow.git
@@ -81,7 +81,7 @@ The site in [`apps/web`](apps/web/README.md) is the guide for using and hosting 
 - [How it works](https://artiflow.dev/docs/use/how-it-works/) — versions, kinds and access.
 - [Share](https://artiflow.dev/docs/guides/sharing/) — invitations, public links, revocation.
 - [Install](https://artiflow.dev/docs/self-hosting/installation/) and
-  [operate](https://artiflow.dev/docs/self-hosting/operations/) — hosting, upgrades, backups.
+  [operate](https://artiflow.dev/docs/self-hosting/health-and-logs/) for hosting, upgrades and backups.
 
 The tool and kind contracts are the code:
 [`packages/domain/src/kinds.ts`](packages/domain/src/kinds.ts) and

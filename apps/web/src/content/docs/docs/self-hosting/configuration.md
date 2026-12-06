@@ -4,7 +4,7 @@ description: Every environment variable an Artiflow instance reads, its default,
 quadrant: reference
 reader: operator
 sidebar:
-  order: 7
+  order: 11
 next:
   link: /docs/self-hosting/console-commands/
   label: Console commands
@@ -32,15 +32,15 @@ These are read by `apps/api/src` (`config.ts` and the scripts it shares).
 | Variable                                                                | Required   | Default                   | Rule                                                                                                                                                                                                                                                                                 |
 | ----------------------------------------------------------------------- | ---------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `NODE_ENV`                                                              | no         | `development`             | `development`, `production` or `test`                                                                                                                                                                                                                                                |
-| `DATABASE_URL`                                                          | **yes**    | —                         | `postgres://` or `postgresql://` connection string                                                                                                                                                                                                                                   |
+| `DATABASE_URL`                                                          | **yes**    | none                         | `postgres://` or `postgresql://` connection string; production requires `sslmode=require`, `verify-ca` or `verify-full`                                                                                                                                                                                                                                   |
 | `ARTIFLOW_STORAGE_DRIVER`                                               | no         | inferred                  | `s3` or `local`; unset derives the driver from the storage variables below                                                                                                                                                                                                           |
-| `ARTIFLOW_STORAGE_LOCAL_ROOT`                                           | with local | —                         | Absolute path the local driver writes under; a relative path is rejected                                                                                                                                                                                                             |
-| `ARTIFLOW_AUTH_SECRET`                                                  | **yes**    | —                         | At least 32 characters; keep it stable across restarts or every session is invalidated                                                                                                                                                                                               |
-| `ARTIFLOW_SECRET_ENCRYPTION_KEY`                                        | no         | —                         | 32 bytes as base64 (`openssl rand -base64 32`). Protects the credentials the administration surface stores; without it, saving a credential is refused instead of stored unprotected, and keep it stable because a stored credential encrypted under another key cannot be decrypted |
-| `ARTIFLOW_S3_ENDPOINT`                                                  | with s3    | —                         | Absolute `http(s)` URL of the S3-compatible endpoint                                                                                                                                                                                                                                 |
-| `ARTIFLOW_S3_BUCKET`                                                    | with s3    | —                         | Lowercase `[a-z0-9.-]`, 3–63 characters, starting and ending alphanumeric; must already exist and stay private                                                                                                                                                                       |
-| `ARTIFLOW_S3_ACCESS_KEY_ID`                                             | with s3    | —                         | Access key for the private bucket                                                                                                                                                                                                                                                    |
-| `ARTIFLOW_S3_SECRET_ACCESS_KEY`                                         | with s3    | —                         | Secret for the same key                                                                                                                                                                                                                                                              |
+| `ARTIFLOW_STORAGE_LOCAL_ROOT`                                           | with local | none                         | Absolute path the local driver writes under; a relative path is rejected                                                                                                                                                                                                             |
+| `ARTIFLOW_AUTH_SECRET`                                                  | **yes**    | none                         | At least 32 characters, and a placeholder-looking value is rejected at startup; keep it stable across restarts or every session is invalidated                                                                                                                                                                                               |
+| `ARTIFLOW_SECRET_ENCRYPTION_KEY`                                        | no         | none                         | 32 bytes as base64 (`openssl rand -base64 32`). Protects the credentials the administration surface stores; without it, saving a credential is refused instead of stored unprotected, and keep it stable because a stored credential encrypted under another key cannot be decrypted |
+| `ARTIFLOW_S3_ENDPOINT`                                                  | with s3    | none                         | Absolute `http(s)` URL of the S3-compatible endpoint; it must be `https` in production                                                                                                                                                                                                                                 |
+| `ARTIFLOW_S3_BUCKET`                                                    | with s3    | none                         | Lowercase `[a-z0-9.-]`, 3–63 characters, starting and ending alphanumeric; must already exist and stay private                                                                                                                                                                       |
+| `ARTIFLOW_S3_ACCESS_KEY_ID`                                             | with s3    | none                         | Access key for the private bucket                                                                                                                                                                                                                                                    |
+| `ARTIFLOW_S3_SECRET_ACCESS_KEY`                                         | with s3    | none                         | Secret for the same key                                                                                                                                                                                                                                                              |
 | `ARTIFLOW_S3_REGION`                                                    | no         | `us-east-1`               | Any region string your provider expects (`auto` on R2)                                                                                                                                                                                                                               |
 | `ARTIFLOW_S3_FORCE_PATH_STYLE`                                          | no         | derived                   | `1` (path style), `0` (virtual-host) or unset: path style when the endpoint host is loopback, virtual-host otherwise                                                                                                                                                                 |
 | `ARTIFLOW_PUBLIC_ORIGIN`                                                | no         | `http://127.0.0.1:5173`   | Absolute `http(s)` origin with no path, query or fragment                                                                                                                                                                                                                            |
@@ -75,7 +75,7 @@ value for the other driver is ignored, never a second location.
 | `s3`    | The private bucket                        | `HeadBucket` against the configured endpoint                       |
 | `local` | Files under `ARTIFLOW_STORAGE_LOCAL_ROOT` | The root is created if missing and must be writable by the process |
 
-Both drivers use the same logical keys — `artifacts/<uuid>`, `assets/<sha256>` and `staging/<sha256>` —
+Both drivers use the same logical keys (`artifacts/<uuid>`, `assets/<sha256>` and `staging/<sha256>`),
 so the driver is invisible to the database, the API responses and the viewer, and switching drivers
 needs no migration.
 
@@ -83,8 +83,8 @@ The development default is `local`: `bun run setup:local` writes `ARTIFLOW_STORA
 absolute `ARTIFLOW_STORAGE_LOCAL_ROOT` under the repository's git-ignored `.runtime/storage` directory,
 so no bucket is needed to run the repository. Pass `--storage s3` to `setup:local` to point a checkout
 at a bucket instead. Production usually keeps a bucket; a single-server deployment can use `local` on a
-mounted volume, described on [Install Artiflow](/docs/self-hosting/installation/) and
-[Operate an instance](/docs/self-hosting/operations/).
+mounted volume, described on [Prerequisites](/docs/self-hosting/prerequisites/) and
+[Back up and restore](/docs/self-hosting/backups/).
 
 ## What the public origin decides
 
@@ -101,7 +101,7 @@ mounted volume, described on [Install Artiflow](/docs/self-hosting/installation/
 
 Changing it re-points discovery, the JWT issuer and every resource identifier at once. Clients
 registered and tokens issued under the previous origin stop matching, so treat a change of origin as a
-deployment step: re-register clients and re-authenticate them afterwards. Use a bare origin — a value
+deployment step: re-register clients and re-authenticate them afterwards. Use a bare origin: a value
 with a path or query is rejected at startup rather than half-working later.
 
 `ARTIFLOW_ALLOWED_HOSTS` exists for the one case the derived set cannot cover: a proxy that sends a
@@ -110,7 +110,7 @@ string equality, and the trusted set is:
 
 1. the public origin's host and port,
 2. every entry in `ARTIFLOW_ALLOWED_HOSTS`,
-3. the loopback API authority (`127.0.0.1:8787` by default) — **outside production only**.
+3. the loopback API authority (`127.0.0.1:8787` by default), **outside production only**.
 
 ## Login availability
 
@@ -162,6 +162,8 @@ configuration:
 | `ARTIFLOW_DASHBOARD_DIST`        | `apps/api/src/viewer/assets.ts`       | `apps/dashboard/dist`   | Directory the API reads `.vite/manifest.json` from, to find the viewer's browser bundles |
 | `ARTIFLOW_VIEWER_COMMENTS_ASSET` | `apps/api/src/viewer/assets.ts`       | unset                   | Serve this one script URL as the comments bundle; the manifest is not read               |
 | `ARTIFLOW_VIEWER_ACTIONS_ASSET`  | `apps/api/src/viewer/assets.ts`       | unset                   | Serve this one script URL as the owner's management bundle; the manifest is not read     |
+| `ARTIFLOW_BUILD_VERSION`         | `apps/api/src/routes/version.ts`      | `dev`                   | Release the API image was built from; `/api/version` reports it                          |
+| `ARTIFLOW_BUILD_REVISION`        | `apps/api/src/routes/version.ts`      | `unknown`               | Git commit the API image was built from; `/api/version` reports it                       |
 
 Nothing here fails a page. When the manifest names no comment bundle, the viewer logs `[viewer] no
 comment bundle in <path>; production serves the viewer without comments` and serves the page anyway:
@@ -188,13 +190,17 @@ starting point for a deployment.
   shape.
 - The production env file is `.env.prod` by default: keep it mode `0600` and out of version control.
 - Generate `ARTIFLOW_AUTH_SECRET` with `openssl rand -hex 32` (or let `bun run setup:local` generate it).
+  Rotating it invalidates every session and refresh token issued under the old value, so plan for
+  everyone to sign in again.
+- Keep `ARTIFLOW_SECRET_ENCRYPTION_KEY` stable and in the same backup as the database. A credential
+  encrypted under a different key cannot be decrypted: the provider or connection it belongs to stops
+  being offered until the credential is entered again.
 - A public-link token is not configuration: it is generated per link, shown once, and stored only as a
   SHA-256 hash. See [Share and publish](/docs/guides/sharing/).
 
 ## Deliberately not configurable
 
-The following are fixed in code, so no variable exists for them — do not expect to tune them from the
-environment:
+No variable exists for the following, so do not expect to tune them from the environment:
 
 - OAuth client registration: dynamic registration is on for public clients, and the API v1 resource is
   opt-in per client, never auto-linked.

@@ -35,6 +35,7 @@ export const redirects = {
   "/docs/reference/limits": "/docs/api/limits/",
   "/docs/reference/configuration": "/docs/self-hosting/configuration/",
   "/docs/reference/console-commands": "/docs/self-hosting/console-commands/",
+  "/docs/self-hosting/operations": "/docs/self-hosting/health-and-logs/",
 };
 
 export default defineConfig({

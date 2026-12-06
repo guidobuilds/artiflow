@@ -4,10 +4,10 @@ description: Connect one enterprise OIDC provider, register the redirect URI, re
 quadrant: how-to
 reader: operator
 sidebar:
-  order: 5
+  order: 10
 next:
-  link: /docs/self-hosting/recovery/
-  label: Recover access and remove a person
+  link: /docs/self-hosting/configuration/
+  label: Configuration
 ---
 
 An instance offers three kinds of sign-in: password, Google and GitHub as social methods, and one
@@ -61,7 +61,7 @@ one fires.
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `sso_issuer_insecure`            | The issuer must be HTTPS.                                                                                                              |
 | `sso_issuer_invalid`             | One concrete URL, without a query or a fragment.                                                                                       |
-| `sso_issuer_templated`           | A multi-tenant authority — `/common`, `/organizations`, `/consumers` — or a placeholder.                                               |
+| `sso_issuer_templated`           | A multi-tenant authority (`/common`, `/organizations`, `/consumers`) or a placeholder.                                                 |
 | `sso_discovery_unreachable`      | `<issuer>/.well-known/openid-configuration` failed, timed out or answered an error status.                                             |
 | `sso_discovery_invalid`          | The answer is not JSON, or carries no `issuer`.                                                                                        |
 | `sso_issuer_mismatch`            | The advertised issuer differs from the address you gave.                                                                               |
@@ -106,7 +106,7 @@ issuer differs from the address you gave is refused, so the parameter cannot dri
 registration.
 
 **At sign-in.** The saved issuer is the pin. The product derives the tenant from its last path segment
-— dropping a version segment such as `v2.0`, lower-cased — and requires the ID token's `iss` to equal
+(dropping a version segment such as `v2.0`, lower-cased) and requires the ID token's `iss` to equal
 the saved issuer and its `tid`, when present, to equal that derived tenant. A token from another
 tenant, from an issuer this build did not pin, or that asserts a tenant while the issuer names none, is
 refused with `sso_tenant_mismatch` before any account is looked up. An allowed domain never rescues
@@ -191,13 +191,13 @@ emergency link is rendered, because there is nothing behind it.
 ## Just-in-time provisioning and linking
 
 The connection decides admission in one place, and every refusal is a named code the sign-in page
-renders in its own words — never text supplied by the identity provider.
+renders in its own words, never text supplied by the identity provider.
 
 | Existing account       | Evidence                                                    | Outcome                              |
 | ---------------------- | ----------------------------------------------------------- | ------------------------------------ |
 | none, provisioning on  | address on an allowed domain, or any-account accepted       | create `member`, `active`, then link |
 | none, provisioning on  | domain not allowed, any-account not accepted                | `sso_domain_not_allowed`             |
-| none, provisioning off | —                                                           | `sso_account_unknown`                |
+| none, provisioning off | No evidence is consulted                                    | `sso_account_unknown`                |
 | same address           | verified email claim, no other enterprise identity          | link, keeping the stored profile     |
 | same address           | no verified claim, issuer pinned and domain allowed         | link                                 |
 | same address           | identity bound to another account, or account holds another | `sso_identity_conflict`              |
@@ -208,7 +208,7 @@ renders in its own words — never text supplied by the identity provider.
 A created account is always a member, active, with the address lower-cased and the verified flag taken
 from the ID token claim; a `role`, `groups` or `roles` claim grants nothing. A linked account keeps its
 name, address, role and status: linking an enterprise identity never rewrites a profile. Accepting any
-account lifts the domain barrier for new accounts only — linking an existing account without a verified
+account lifts the domain barrier for new accounts only: linking an existing account without a verified
 claim still needs an allowed domain. Two simultaneous first sign-ins end with one account, one identity
 and two sessions.
 
