@@ -67,10 +67,13 @@ unrelated IPv6 listener and shows a different application. Create a local accoun
 agent.
 
 Production — domain, TLS, the proxy and upgrades — is covered in the
-[self-hosting guide](https://artiflow.dev/docs/self-hosting/installation/). `bun run deploy:up` pulls the release images
-pinned by `ARTIFLOW_VERSION` from GHCR, migrates the database you named and starts the stack.
-`deploy:build` builds the same stack from a checkout instead, and `bun run deploy:logs` follows it while
-`bun run deploy:down` stops it.
+[self-hosting guide](https://artiflow.dev/docs/self-hosting/installation/). The operator CLI, `arti`, runs
+deploys, backups, restores, migrations and account administration: `bun run arti -- --help` from a
+checkout, or the `arti-linux-x64` binary attached to each release on a host with only Docker
+([design and commands](apps/api/src/cli/README.md)). `bun run deploy:up` is `arti deploy up`: it pulls
+the release images pinned by `ARTIFLOW_VERSION` from GHCR, migrates the database you named, starts the
+stack and waits for the API health check. `deploy:build` builds the same stack from a checkout instead,
+`bun run deploy:logs` follows it and `bun run deploy:down` stops it, each through `arti`.
 
 ## Documentation
 
