@@ -25,15 +25,14 @@ import {
   assets,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { AppDb, Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { fail, ok, type Result, type StorageDriver } from "../apps/api/src/adapters/storage/driver.ts";
-import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import {
+  ARTIFACT_KEY_PREFIX,
   ASSET_KEY_PREFIX,
+  ArtifactStore,
   assetStorageKey,
-  REVISION_KEY_PREFIX,
   stagingStorageKey,
-} from "../apps/api/src/adapters/storage/s3.ts";
+} from "../apps/api/src/domain/storage/artifact-store.ts";
 import { createAssetsApp, type AssetsOptions } from "../apps/api/src/routes/assets.ts";
 
 const ORIGIN = "http://127.0.0.1:5173";
@@ -115,66 +114,6 @@ const seedAsset = (
   for (const artifactId of options.referencedBy ?? []) state.references.push({ artifactId, assetSha256: sha256 });
   return sha256;
 };
-
-function storageOf(state: World): Storage {
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const key = String(command.input.Key ?? "");
-      if (name === "PutObjectCommand") {
-        const bytes = Buffer.from(command.input.Body as Uint8Array);
-        state.objects.set(key, { bytes, lastModified: NOW });
-        state.puts.push({ key, contentType: String(command.input.ContentType) });
-        return {};
-      }
-      if (name === "ListObjectsV2Command") {
-        const prefix = String(command.input.Prefix ?? "");
-        const maxKeys = Number(command.input.MaxKeys ?? 1000);
-        const cursor = String(command.input.ContinuationToken ?? "");
-        const listed = [...state.objects.keys()]
-          .filter((candidate) => candidate.startsWith(prefix) && candidate > cursor)
-          .sort();
-        const page = listed.slice(0, maxKeys);
-        const truncated = listed.length > page.length;
-        return {
-          Contents: page.map((candidate) => ({
-            Key: candidate,
-            LastModified: state.objects.get(candidate)?.lastModified,
-            Size: state.objects.get(candidate)?.bytes.length,
-          })),
-          IsTruncated: truncated,
-          NextContinuationToken: truncated ? page[page.length - 1] : undefined,
-        };
-      }
-      const stored = state.objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.bytes.length };
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored.bytes;
-          })(),
-        };
-      }
-      if (name === "DeleteObjectCommand") {
-        state.deletes.push(key);
-        state.objects.delete(key);
-        return {};
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  };
-}
-
 
 function driverOf(state: World): StorageDriver {
   return {
@@ -356,7 +295,7 @@ const uploadApp = (state: World): Hono => {
     createAssetsApp({
       database: databaseOf(state),
       auth: sessionAuth(OWNER_ID),
-      storage: storageOf(state),
+      store: storeOf(state),
       publicOrigin: ORIGIN,
     }),
   );
@@ -380,7 +319,7 @@ test("deleting one of two artifacts that share an asset drops only its reference
   const state = world();
   const bytes = png();
   const shared = seedAsset(state, bytes, { lastModified: aged(), referencedBy: [ARTIFACT_ID, OTHER_ARTIFACT_ID] });
-  state.revisions.push({ artifactId: ARTIFACT_ID, storageKey: `${REVISION_KEY_PREFIX}rev-a` });
+  state.revisions.push({ artifactId: ARTIFACT_ID, storageKey: `${ARTIFACT_KEY_PREFIX}rev-a` });
 
   const outcome = await deleteArtifact(
     { database: databaseOf(state), artifactStore: storeOf(state) },
@@ -402,7 +341,7 @@ test("deleting one of two artifacts that share an asset drops only its reference
   );
   assert.deepEqual(
     state.deletes,
-    [`${REVISION_KEY_PREFIX}rev-a`],
+    [`${ARTIFACT_KEY_PREFIX}rev-a`],
     "the deleted artifact's own revision blob is still collected",
   );
 
@@ -506,7 +445,7 @@ test("the sweep never lists or deletes anything outside the asset prefix", async
   const state = world();
   const bytes = png();
   const digest = seedAsset(state, bytes, { lastModified: aged() });
-  state.objects.set(`${REVISION_KEY_PREFIX}rev-a`, { bytes: png(32), lastModified: aged() });
+  state.objects.set(`${ARTIFACT_KEY_PREFIX}rev-a`, { bytes: png(32), lastModified: aged() });
   state.objects.set(stagingStorageKey("a".repeat(64)), { bytes: png(32), lastModified: aged() });
   state.objects.set(`${ASSET_KEY_PREFIX}not-a-digest`, { bytes: png(32), lastModified: aged() });
 
@@ -515,7 +454,7 @@ test("the sweep never lists or deletes anything outside the asset prefix", async
   assert.equal(state.objects.has(assetKeyOf(bytes)), false, "the one real orphan key is collected");
   assert.deepEqual(
     [...state.objects.keys()].sort(),
-    [`${ASSET_KEY_PREFIX}not-a-digest`, `${REVISION_KEY_PREFIX}rev-a`, stagingStorageKey("a".repeat(64))].sort(),
+    [`${ASSET_KEY_PREFIX}not-a-digest`, `${ARTIFACT_KEY_PREFIX}rev-a`, stagingStorageKey("a".repeat(64))].sort(),
     "a revision key, a staging key and a malformed asset key are out of scope",
   );
   assert.equal(state.assets.has(digest), false, "the collected row is gone");

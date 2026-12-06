@@ -14,7 +14,7 @@ import type {
   SnapshotRecord,
 } from "../apps/api/src/domain/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 
 const OWNER_ID = "0f0e6d5c-4b3a-4928-8176-655443322110";
 const DASHBOARD_ORIGIN = "http://127.0.0.1:5173";
@@ -28,47 +28,6 @@ const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(byte
 
 const providerError = (status: number): Error =>
   Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-
-type FakeStorage = Storage & { objects: Map<string, Uint8Array> };
-
-function fakeStorage(seed: Record<string, Uint8Array> = {}): FakeStorage {
-  const objects = new Map<string, Uint8Array>(Object.entries(seed));
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const key = String(command.input.Key ?? "");
-      const stored = objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "PutObjectCommand") {
-        objects.set(key, Uint8Array.from(command.input.Body as Uint8Array));
-        return {};
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      if (name === "DeleteObjectCommand") {
-        objects.delete(key);
-        return {};
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-    objects,
-  };
-}
 
 const fontedFrame = (id: string, name: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   id,
@@ -145,11 +104,11 @@ function worldOf(options: WorldOptions = {}) {
   const scene = options.scene ?? DELIVERY_SCENE;
   const designBytes = new TextEncoder().encode(canonicalScene(scene));
   const sourceBytes = new TextEncoder().encode(SOURCE_HTML);
-  const storage = fakeStorage();
+  const { store, driver } = memoryStore();
   const designKey = "artifacts/design-1";
   const sourceKey = "artifacts/source-1";
-  storage.objects.set(designKey, designBytes);
-  storage.objects.set(sourceKey, sourceBytes);
+  driver.seed(designKey, designBytes);
+  driver.seed(sourceKey, sourceBytes);
   const designSha = digestOf(designBytes);
   const sourceSha = digestOf(sourceBytes);
   const revisionId = randomUUID();
@@ -237,7 +196,7 @@ function worldOf(options: WorldOptions = {}) {
     return all[index++] ?? [];
   };
   const database = { db: builder(next) } as unknown as Database;
-  return { artifact, scene, storage, documents, database, revisionId, sourceSha, user: options.user ?? OWNER_ID };
+  return { artifact, scene, driver, store, documents, database, revisionId, sourceSha, user: options.user ?? OWNER_ID };
 }
 
 type World = ReturnType<typeof worldOf>;
@@ -249,7 +208,7 @@ const delivery = (world: World, query = "", options: Partial<EditingOptions> = {
   createSceneApp({
     database: world.database,
     auth: sessionFor(world.user),
-    storage: world.storage,
+    store: world.store,
     publicOrigin: DASHBOARD_ORIGIN,
     documentStore: world.documents,
     ...options,
@@ -392,7 +351,7 @@ test("a persisted draft keeps both marks and the handoff for the export", async 
   const sceneResponse = await createSceneApp({
     database: world.database,
     auth: sessionFor(world.user),
-    storage: world.storage,
+    store: world.store,
     publicOrigin: DASHBOARD_ORIGIN,
     documentStore: world.documents,
   }).request(`/api/artifacts/${CANVAS_ID}/scene`, { method: "GET", headers: { origin: DASHBOARD_ORIGIN } });

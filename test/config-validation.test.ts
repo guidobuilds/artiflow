@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { ConfigError, loadConfig } from "../apps/api/src/config.ts";
+import { ConfigError, loadConfig, type AppConfig, type S3StorageConfig } from "../apps/api/src/config.ts";
+
+const s3Storage = (config: AppConfig): S3StorageConfig => {
+  assert.equal(config.storage.driver, "s3", "the fixture profile selects the s3 driver");
+  return config.storage as S3StorageConfig;
+};
 
 const TEST_AUTH_SECRET = "3f9c1d7a5b2e8046c9f1a3d5e7b90246";
 
@@ -95,7 +100,7 @@ test("accepts the documented production profile", () => {
 
   assert.equal(config.nodeEnv, "production");
   assert.equal(config.databaseUrl, productionEnv().DATABASE_URL);
-  assert.equal(config.storage.endpoint, "https://account-id.r2.cloudflarestorage.com");
+  assert.equal(s3Storage(config).endpoint, "https://account-id.r2.cloudflarestorage.com");
 });
 
 test("accepts sslmode=require for the production database", () => {
@@ -147,7 +152,7 @@ test("keeps development and test accepting loopback http storage and a TLS-less 
     const config = loadConfig(env);
 
     assert.equal(config.nodeEnv, nodeEnv);
-    assert.equal(config.storage.endpoint, "http://127.0.0.1:9000");
+    assert.equal(s3Storage(config).endpoint, "http://127.0.0.1:9000");
     assert.equal(config.databaseUrl, env.DATABASE_URL);
   }
 });

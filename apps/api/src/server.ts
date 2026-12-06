@@ -8,8 +8,7 @@ import { attachRoomsToDocumentWrites, createRooms } from "./collab/rooms.ts";
 import { COLLAB_PATH, attachCollabServer, createSessionAuthorizer } from "./collab/socket.ts";
 import { createDatabase } from "./adapters/postgres/db/client.ts";
 import { createApiApp } from "./app.ts";
-import { createStorage } from "./adapters/storage/client.ts";
-import { artifactStoreFor } from "./adapters/storage/s3.ts";
+import { createStorageBackend } from "./adapters/storage/select.ts";
 import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
 import { seedAccessMethods } from "./settings/seed.ts";
 import { seedPasswordPolicy } from "./password-policy/seed.ts";
@@ -26,8 +25,10 @@ function readConfig() {
 
 const config = readConfig();
 const database = createDatabase(config.databaseUrl);
-const storage = createStorage(config.storage);
-const artifactStore = artifactStoreFor(storage);
+const backend = createStorageBackend(config.storage);
+const store = backend.store;
+
+for (const warning of backend.warnings) console.warn(`[api] ${warning}`);
 
 await database.check();
 try {
@@ -51,7 +52,7 @@ try {
 const holder = createAuthHolder({ config, database });
 const access = await holder.snapshot();
 
-const app = createApiApp({ config, database, storage, artifactStore, auth: holder });
+const app = createApiApp({ config, database, store, auth: holder });
 
 const server = serve(
   {
@@ -75,7 +76,7 @@ const server = serve(
   },
 );
 
-const rooms = createRooms({ store: drizzleDocumentStore(database), artifactStore });
+const rooms = createRooms({ store: drizzleDocumentStore(database), artifactStore: store });
 const collab = attachCollabServer({
   server,
   rooms,
@@ -84,9 +85,9 @@ const collab = attachCollabServer({
 });
 const detachRoomInvalidation = attachRoomsToDocumentWrites(rooms);
 
-const stagingGc = startStagingGcLoop({ database, artifactStore });
-const revisionGc = startRevisionGcLoop({ database, artifactStore });
-const assetGc = startAssetGcLoop({ database, artifactStore });
+const stagingGc = startStagingGcLoop({ database, artifactStore: store });
+const revisionGc = startRevisionGcLoop({ database, artifactStore: store });
+const assetGc = startAssetGcLoop({ database, artifactStore: store });
 
 let shuttingDown = false;
 
@@ -107,7 +108,7 @@ async function shutdown(signal: string): Promise<void> {
   await database.close().catch((error: unknown) => {
     console.error(`[api] database pool shutdown failed: ${error instanceof Error ? error.name : "unknown error"}`);
   });
-  storage.destroy();
+  backend.close();
   process.exitCode = 0;
 }
 

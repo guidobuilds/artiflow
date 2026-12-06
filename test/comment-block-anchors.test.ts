@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { Hono } from "hono";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import {
   artifactComments,
   artifactRevisions,
@@ -410,20 +411,10 @@ test("a save upgrades a text-range anchor that lands inside exactly one live blo
   });
 });
 
-const fakeStorage = {
-  bucket: "test",
-  client: {
-    send: async (command: object) => {
-      if (command.constructor.name === "HeadObjectCommand") return { ContentLength: textBytes.length };
-      return {
-        Body: (async function* () {
-          yield textBytes;
-        })(),
-      };
-    },
-  },
-  checkBucket: async () => {},
-  destroy: () => {},
+const annotationStore = () => {
+  const { store, driver } = memoryStore();
+  driver.seed("artifacts/one", textBytes);
+  return store;
 };
 
 const appFor = (world: World, store: DocumentStore): Hono => {
@@ -433,7 +424,7 @@ const appFor = (world: World, store: DocumentStore): Hono => {
     createCommentsApp({
       database: { db: fakeDatabase(world) } as unknown as Database,
       auth: { api: { getSession: async () => ({ user: { id: caller } }) } } as never,
-      storage: fakeStorage as never,
+      store: annotationStore(),
       publicOrigin: origin,
       principal: true,
       documentStore: store,

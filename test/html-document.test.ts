@@ -12,8 +12,8 @@ import {
   artifacts,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import { createEditingApp, type EditingOptions } from "../apps/api/src/routes/editing.ts";
 import { withDocumentPolicy } from "../apps/api/src/viewer/artifact.ts";
 import { htmlBridgeScript } from "../apps/api/src/viewer/html-bridge-script.ts";
@@ -62,15 +62,15 @@ type WorldInput = {
 };
 
 const worldOf = (input: WorldInput = {}) => {
-  const objects = new Map<string, Uint8Array>();
-  const store = (text: string) => {
+  const { store: artifactStore, driver } = memoryStore();
+  const seeded = (text: string) => {
     const bytes = new TextEncoder().encode(text);
     const key = newRevisionStorageKey();
-    objects.set(key, bytes);
+    driver.seed(key, bytes);
     return { key, sha256: digestOf(bytes), bytes };
   };
-  const current = store(input.html ?? "<h1>current</h1>");
-  const older = store(input.older ?? "<h1>older</h1>");
+  const current = seeded(input.html ?? "<h1>current</h1>");
+  const older = seeded(input.older ?? "<h1>older</h1>");
   const kind = input.kind ?? "html";
   const visible = input.visible !== false;
   const artifact = {
@@ -122,30 +122,7 @@ const worldOf = (input: WorldInput = {}) => {
       }),
     },
   } as unknown as Database;
-  const storage = {
-    client: {
-      send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-        const bytes = objects.get(String(command.input.Key ?? ""));
-        if (command.constructor.name === "HeadObjectCommand") {
-          if (!bytes) throw new Error("missing");
-          return { ContentLength: bytes.length };
-        }
-        if (command.constructor.name === "GetObjectCommand") {
-          if (!bytes) throw new Error("missing");
-          return {
-            Body: (async function* (): AsyncIterable<Uint8Array> {
-              yield bytes;
-            })(),
-          };
-        }
-        throw new Error(`unexpected command ${command.constructor.name}`);
-      },
-    },
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  } as unknown as Storage;
-  return { database, storage, current, older };
+  return { database, store: artifactStore, driver, current, older };
 };
 
 const sessionAuth = {
@@ -165,7 +142,7 @@ const appOf = (input: WorldInput = {}, bearer?: McpClaims) => {
     createEditingApp({
       database: world.database,
       auth: sessionAuth,
-      storage: world.storage,
+      store: world.store,
       publicOrigin: ORIGIN,
       ...(bearer === undefined ? {} : { bearerVerifier: bearerOf(bearer) }),
     }),

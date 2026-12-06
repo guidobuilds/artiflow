@@ -10,7 +10,6 @@ import { exportFileStem, renderDocumentExport } from "@artiflow/domain/document-
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 
-import { artifactStoreFor, getRevisionBytes } from "../adapters/storage/s3.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import { MAIN_TAB_ID, textAt, type TabRecord } from "../domain/documents/service.ts";
 import { revisionRow } from "../domain/revisions.ts";
@@ -35,7 +34,7 @@ type ExportSource =
   { ok: true; text: string } | { ok: false; status: 409 | 500; error: "no_current_revision" | "artifact_unavailable" };
 
 export function createDocumentExportApp(options: EditingOptions) {
-  const { database, storage } = options;
+  const { database, store } = options;
   const db = database.db;
   const cap = maxBytes(options.maxArtifactBytes);
   const documents = options.documentStore ?? drizzleDocumentStore(database);
@@ -57,12 +56,7 @@ export function createDocumentExportApp(options: EditingOptions) {
           : await revisionRow(db, row.id, tab.currentRevisionId);
     if (pinned === null || pinned === undefined || pinned.storageKey === null || pinned.sha256 === null)
       return { ok: false, status: 409, error: "no_current_revision" };
-    const read = await getRevisionBytes({
-      storage,
-      storageKey: pinned.storageKey,
-      sha256: pinned.sha256,
-      maxBytes: cap,
-    });
+    const read = await store.getRevision(pinned.storageKey, pinned.sha256, cap);
     if (!read.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
     const decoded = decodeMarkdownText(read.value.bytes);
     if (!decoded.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
@@ -72,13 +66,7 @@ export function createDocumentExportApp(options: EditingOptions) {
   const sourceOf = async (row: DocRow, tabId: string, tab: TabRecord | null): Promise<ExportSource> => {
     const draft = await documents.readDraft(row.id, tabId);
     if (draft === null) return publishedSource(row, tabId, tab);
-    const resolved = await textAt({
-      store: documents,
-      artifactStore: artifactStoreFor(storage),
-      artifactId: row.id,
-      seq: draft.seq,
-      tabId,
-    });
+    const resolved = await textAt({ store: documents, artifactStore: store, artifactId: row.id, seq: draft.seq, tabId });
     if (!resolved.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
     return { ok: true, text: resolved.value.text };
   };

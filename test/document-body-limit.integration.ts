@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { DeleteObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { serve } from "@hono/node-server";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -16,7 +15,8 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { artifactStoreFor } from "../apps/api/src/adapters/storage/s3.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
@@ -37,7 +37,8 @@ const OVER_CAP_BY = 512;
 type Owner = { cookie: string; userId: string };
 type Doc = { id: string; revisionId: string };
 
-let admin: Pool, pool: Pool, storage: Storage, server: ReturnType<typeof serve>;
+let admin: Pool, pool: Pool, storage: Storage, driver: S3Driver, store: ArtifactStore;
+let server: ReturnType<typeof serve>;
 let database: Database;
 let baseUrl = "",
   databaseName = "";
@@ -91,7 +92,7 @@ const seed = async (user: Owner, text: string): Promise<Doc> => {
   );
   const committed = await commitUpload({
     database,
-    artifactStore: artifactStoreFor(storage),
+    artifactStore: store,
     ownerId: user.userId,
     uploadId,
     bytes,
@@ -143,7 +144,9 @@ before(async () => {
     secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
     forcePathStyle: true,
   });
-  const app = createApiApp({ config, database, storage });
+  driver = new S3Driver(storage);
+  store = new ArtifactStore(driver);
+  const app = createApiApp({ config, database, store });
   server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
     const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
     started.once("error", reject);
@@ -157,12 +160,8 @@ after(async () => {
   if (!ENV_READY) return;
   const rows = await pool.query<{ storageKey: string }>(`select distinct "storageKey" from "artifactRevisions"`);
   for (const { storageKey } of rows.rows) {
-    await storage.client.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: storageKey }));
-    const left = await storage.client.send(new HeadObjectCommand({ Bucket: storage.bucket, Key: storageKey })).then(
-      () => true,
-      () => false,
-    );
-    assert.equal(left, false, "every own S3 key was deleted");
+    assert.equal((await driver.delete(storageKey)).ok, true, "the cleanup removed its own object");
+    assert.equal((await driver.head(storageKey)).ok, false, "every own S3 key was deleted");
   }
   storage.destroy();
   await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));

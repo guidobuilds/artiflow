@@ -16,8 +16,8 @@ import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { editsDocumentInApp, editsSceneInApp, presentsSlides } from "@artiflow/domain/kinds";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { seededStore } from "./helpers/storage-fakes.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 import { DOCUMENT_CSP, NOT_FOUND_PAGE, SANDBOX, sceneHeaders, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
@@ -64,25 +64,6 @@ const queryBuilder = (results: readonly unknown[], onRead: () => void) => {
   };
   return { select: chain };
 };
-
-const storageWith = (bytes: Uint8Array): Storage =>
-  ({
-    client: {
-      send: async (command: { constructor: { name: string } }): Promise<unknown> => {
-        if (command.constructor.name === "HeadObjectCommand") return { ContentLength: bytes.length };
-        if (command.constructor.name === "GetObjectCommand")
-          return {
-            Body: (async function* (): AsyncIterable<Uint8Array> {
-              yield bytes;
-            })(),
-          };
-        throw new Error(`unexpected command ${command.constructor.name}`);
-      },
-    },
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  }) as unknown as Storage;
 
 const sessionAuth = {
   api: { getSession: async () => ({ user: { id: VIEWER_ID } }) },
@@ -190,7 +171,7 @@ const ownerView = async (input: {
     createLibraryApp({
       database: { db: rows } as unknown as Database,
       auth: sessionAuth,
-      storage: storageWith(input.bytes),
+      store: seededStore(revision.storageKey, input.bytes),
       ...(input.bearer === true
         ? {
             bearerVerifier: (async (request, handler) =>
@@ -250,7 +231,7 @@ const shareView = async (input: {
   const app = new Hono();
   app.route(
     "/",
-    createShareViewerApp({ database: { db: rows } as unknown as Database, storage: storageWith(input.bytes) }),
+    createShareViewerApp({ database: { db: rows } as unknown as Database, store: seededStore(revision.storageKey, input.bytes) }),
   );
   const response = await app.request(`/share/${SHARE_TOKEN}${input.query ?? ""}`);
   return {
@@ -293,7 +274,7 @@ const shareCommentsReply = async (input: {
   const app = new Hono();
   app.route(
     "/",
-    createShareViewerApp({ database: { db: rows } as unknown as Database, storage: storageWith(input.bytes) }),
+    createShareViewerApp({ database: { db: rows } as unknown as Database, store: seededStore(revision.storageKey, input.bytes) }),
   );
   const response = await app.request(`/share/${SHARE_TOKEN}/comments`, { method: input.method ?? "GET" });
   return {

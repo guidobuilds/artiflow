@@ -6,19 +6,19 @@ import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { ARTBOARD_MAX_INLINE_BYTES, resolveSceneArtboards } from "../viewer/artboards.ts";
 import { renderSceneDocument, type SceneImages } from "../viewer/views/scene.ts";
-import type { Storage } from "../adapters/storage/client.ts";
+import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 
 export { ARTIFACT_VIEWER_RESOURCE_URI } from "@artiflow/mcp-server/constants";
 
 export function createArtifactTools(options: {
   backend: import("@artiflow/mcp-server/ports").McpBackend;
   database?: Database;
-  storage?: Storage;
+  store?: ArtifactStore;
   publicOrigin?: string;
   requireScope?: string;
   readScope?: string;
 }) {
-  const { backend, database, storage, publicOrigin, requireScope, readScope } = options;
+  const { backend, database, store, publicOrigin, requireScope, readScope } = options;
   const imagesOf = async (artifactId: string, scene: Scene | SceneV2): Promise<SceneImages | undefined> => {
     const images: SceneImages | undefined =
       database === undefined || publicOrigin === undefined
@@ -27,13 +27,13 @@ export function createArtifactTools(options: {
     return images;
   };
   const artboardsOf = async (userId: string, scene: Scene | SceneV2) => {
-    if (database === undefined || storage === undefined) return {};
+    if (database === undefined || store === undefined) return {};
     return resolveSceneArtboards(
       scene,
       userId,
       artboardDepsOf({
         db: database.db,
-        storage,
+        artifactStore: store,
         viewerId: userId,
         origin: publicOrigin ?? null,
         maxBytes: ARTBOARD_MAX_INLINE_BYTES,

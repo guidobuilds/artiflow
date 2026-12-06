@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 
 import { artifactMetadataSchema, type ArtifactMetadata } from "@artiflow/contracts/artifacts";
-import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -14,7 +13,8 @@ import { escapeIdentifier, Pool } from "pg";
 import { ARTIFACT_VIEWER_RESOURCE_URI, createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
-import { artifactStoreFor, REVISION_KEY_PREFIX } from "../apps/api/src/adapters/storage/s3.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import {
   MAX_CHUNK_BYTES,
@@ -94,6 +94,8 @@ let admin: Pool;
 let database: Database;
 let pool: Pool;
 let storage: Storage;
+let driver: S3Driver;
+let store: ArtifactStore;
 let databaseName = "";
 let ownerId = "";
 let writeToken = "";
@@ -116,14 +118,14 @@ const recordRevisionKey = async (revisionId: unknown): Promise<void> => {
 const revisionObjects = async (): Promise<string[]> => {
   const keys: string[] = [];
   let token: string | undefined;
-  do {
-    const page = await storage.client.send(
-      new ListObjectsV2Command({ Bucket: storage.bucket, Prefix: REVISION_KEY_PREFIX, ContinuationToken: token }),
-    );
-    for (const object of page.Contents ?? []) if (object.Key) keys.push(object.Key);
-    token = page.IsTruncated === true ? page.NextContinuationToken : undefined;
-  } while (token !== undefined);
-  return keys;
+  for (;;) {
+    const page = await driver.list(ARTIFACT_KEY_PREFIX, token, 1000);
+    assert.equal(page.ok, true, "the revision listing succeeded");
+    if (!page.ok) return keys;
+    for (const object of page.value.objects) keys.push(object.key);
+    if (page.value.nextCursor === undefined) return keys;
+    token = page.value.nextCursor;
+  }
 };
 const payload = (): Uint8Array => randomBytes(3 * CHUNK + 17);
 const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
@@ -216,7 +218,9 @@ before(async () => {
     secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
     forcePathStyle: true,
   });
-  const tools = createArtifactTools({ backend: createMcpBackend(database, artifactStoreFor(storage)), readScope: "artifacts:read" });
+  driver = new S3Driver(storage);
+  store = new ArtifactStore(driver);
+  const tools = createArtifactTools({ backend: createMcpBackend(database, store), readScope: "artifacts:read" });
   harness = await startOAuthHarness(config, {
     mount: ({ auth, baseUrl }) =>
       createMcpApp(auth, {
@@ -250,12 +254,8 @@ after(async () => {
   if (!ENV_READY) return;
   let remaining = 0;
   for (const key of usedKeys) {
-    await storage.client.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: key }));
-    const status = await storage.client.send(new GetObjectCommand({ Bucket: storage.bucket, Key: key })).then(
-      () => 200,
-      (error: unknown) => (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode,
-    );
-    if (status !== 404) remaining += 1;
+    await driver.delete(key);
+    if ((await driver.head(key)).ok) remaining += 1;
   }
   assert.equal(remaining, 0, "every own S3 key was deleted");
   storage.destroy();
@@ -358,16 +358,9 @@ toolTest("artifact_commit concatenates staged bytes into a byte-exact revision",
   });
   await recordRevisionKey(expectOk(structuredCommit).revisionId);
   await recordRevisionKey(committed.revisionId);
-  const stored = await storage.client.send(
-    new GetObjectCommand({ Bucket: storage.bucket, Key: await revisionKeyOf(committed.revisionId) }),
-  );
-  const storedBytes = Buffer.concat(
-    await (async () => {
-      const parts: Buffer[] = [];
-      for await (const part of stored.Body as AsyncIterable<Uint8Array>) parts.push(Buffer.from(part));
-      return parts;
-    })(),
-  );
+  const stored = await driver.get(await revisionKeyOf(committed.revisionId), 64 * 1024 * 1024);
+  assert.equal(stored.ok, true, "the committed body is readable");
+  const storedBytes = Buffer.from(stored.ok ? stored.value.bytes : new Uint8Array());
   assert.equal(storedBytes.equals(Buffer.from(bytes)), true, "stored revision bytes are byte-exact");
   const rows = await pool.query<{ id: string }>(
     `select "currentRevisionId" as id from "artifacts" where "id" = $1 and "ownerId" = $2`,
@@ -882,9 +875,7 @@ toolTest("artifact_get metadataOnly returns exactly the row projection and reads
   });
   assert.deepEqual(result.structuredContent, metadata, "structuredContent carries the same projection");
   assert.equal(JSON.stringify(result).includes("contentBase64"), false, "the metadata reply carries no bytes");
-  await storage.client.send(
-    new DeleteObjectCommand({ Bucket: storage.bucket, Key: await revisionKeyOf(committed.revisionId) }),
-  );
+  await driver.delete(await revisionKeyOf(committed.revisionId));
   expectError(await callTool(readToken, "artifact_get", { artifactId }), "not_found");
   assert.deepEqual(expectOk(await callTool(readToken, "artifact_get", { artifactId, metadataOnly: true })), metadata);
 });

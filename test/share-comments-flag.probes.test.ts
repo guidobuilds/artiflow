@@ -7,8 +7,8 @@ import { Hono } from "hono";
 
 import { artifactComments, artifactPublicLinks } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { seededStore } from "./helpers/storage-fakes.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
@@ -86,25 +86,6 @@ const commentRow = (anchor: unknown) => ({
   updatedAt: new Date("2026-01-01T00:00:00.000Z"),
 });
 
-const storageOf = (bytes: Uint8Array): Storage =>
-  ({
-    client: {
-      send: async (command: { constructor: { name: string } }): Promise<unknown> => {
-        if (command.constructor.name === "HeadObjectCommand") return { ContentLength: bytes.length };
-        if (command.constructor.name === "GetObjectCommand")
-          return {
-            Body: (async function* (): AsyncIterable<Uint8Array> {
-              yield bytes;
-            })(),
-          };
-        throw new Error(`unexpected command ${command.constructor.name}`);
-      },
-    },
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  }) as unknown as Storage;
-
 const bytesFor = (kind: string): Uint8Array =>
   kind === "markdown"
     ? KIND_SOURCE
@@ -138,7 +119,7 @@ const sharePage = async (kind: string, showComments: boolean, query = ""): Promi
     },
   } as unknown as Database;
   const app = new Hono();
-  app.route("/", createShareViewerApp({ database, storage: storageOf(bytes) }));
+  app.route("/", createShareViewerApp({ database, store: seededStore(link.storageKey, bytes) }));
   const response = await app.request(`/share/${TOKEN}${query}`);
   const body = await response.text();
   return {
@@ -287,7 +268,7 @@ const ownerPageFor = async (kind: string): Promise<{ status: number; page: strin
     createLibraryApp({
       database,
       auth: { api: { getSession: async () => ({ user: { id: VIEWER } }) } } as never,
-      storage: storageOf(bytes),
+      store: seededStore(artifact.storageKey, bytes),
       bearerVerifier: async (request, handler) => handler(request, { userId: VIEWER, scopes: ["artifacts:read"] }),
     }),
   );
@@ -322,7 +303,7 @@ test("the owner meta route is unchanged and carries no comments flag", async () 
     createLibraryApp({
       database,
       auth: { api: { getSession: async () => ({ user: { id: VIEWER } }) } } as never,
-      storage: storageOf(bytes),
+      store: seededStore(artifact.storageKey, bytes),
     }),
   );
   const response = await app.request(`/api/artifacts/${ARTIFACT}`);

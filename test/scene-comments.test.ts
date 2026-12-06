@@ -23,8 +23,8 @@ import {
   artifacts,
   artifactShares,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { artifactStoreFor, newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import {
   applyOperations,
   ensureBlocks,
@@ -84,47 +84,11 @@ const ANCHOR = { kind: "board-point", boardId: FRAME, nodeId: LIVE, x: 0.25, y: 
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-const providerError = (status: number): Error =>
-  Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-
-type FakeStorage = Storage & { objects: Map<string, Uint8Array> };
-
-function fakeStorage(): FakeStorage {
-  const objects = new Map<string, Uint8Array>();
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const key = String(command.input.Key ?? "");
-      const stored = objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-    objects,
-  };
-}
-
 function workspace(input: { text: string; kind: string; formatVersion?: number; tabs?: readonly string[] }) {
-  const storage = fakeStorage();
+  const { store: artifactStore, driver } = memoryStore();
   const bytes = new TextEncoder().encode(input.text);
   const storageKey = newRevisionStorageKey();
-  storage.objects.set(storageKey, bytes);
+  driver.seed(storageKey, bytes);
   const revision: SnapshotRecord & { id: string; revision: number } = {
     id: "revision-1",
     revision: 1,
@@ -187,7 +151,7 @@ function workspace(input: { text: string; kind: string; formatVersion?: number; 
     },
     commitSnapshot: async () => ({ committed: false, revisionId: null, revisionNumber: null }),
   };
-  return { store, storage, artifactStore: artifactStoreFor(storage), revision, drafts, operations };
+  return { store, driver, artifactStore, revision, drafts, operations };
 }
 
 type CanvasWorld = { store: ReturnType<typeof workspace>; id: string; kind: string };
@@ -305,7 +269,7 @@ const commentsApp = (world: CanvasWorld, state: CommentWorld) => {
     createCommentsApp({
       database: { db: commentsDatabase(state) } as unknown as Database,
       auth: {} as never,
-      storage: world.store.storage,
+      store: world.store.artifactStore,
       publicOrigin: "https://app.test",
       principal: true,
       documentStore: world.store.store,
@@ -707,10 +671,10 @@ const mcpComments = (
       };
     },
     getRevisionBytes: async (input: { storageKey: string; maxBytes: number }) => {
-      const bytes = world.storage.objects.get(input.storageKey);
-      return bytes === undefined
+      const stored = world.driver.objects.get(input.storageKey);
+      return stored === undefined
         ? { ok: false as const, kind: "not_found", reason: "revision_not_found" }
-        : { ok: true as const, value: { bytes, sizeBytes: bytes.length } };
+        : { ok: true as const, value: { bytes: stored.bytes, sizeBytes: stored.bytes.length } };
     },
     findComment: async () => null,
     insertComment: async (_executor: unknown, input: McpCommentInsert): Promise<{ id: string }> => {

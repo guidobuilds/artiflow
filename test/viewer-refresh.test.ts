@@ -7,8 +7,8 @@ import { test } from "node:test";
 import { Hono } from "hono";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { seededStore } from "./helpers/storage-fakes.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 
 import {
@@ -797,25 +797,6 @@ const shareRows = (results: readonly unknown[]) => {
   return { select: chain };
 };
 
-const shareStorage = (bytes: Uint8Array): Storage =>
-  ({
-    client: {
-      send: async (command: { constructor: { name: string } }): Promise<unknown> => {
-        if (command.constructor.name === "HeadObjectCommand") return { ContentLength: bytes.length };
-        if (command.constructor.name === "GetObjectCommand")
-          return {
-            Body: (async function* (): AsyncIterable<Uint8Array> {
-              yield bytes;
-            })(),
-          };
-        throw new Error(`unexpected command ${command.constructor.name}`);
-      },
-    },
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  }) as unknown as Storage;
-
 const SHARE_MARKDOWN = new TextEncoder().encode("# Notas\n\nUn párrafo\n");
 const SHARE_HTML = new TextEncoder().encode("<!doctype html><p>body</p>");
 
@@ -830,7 +811,7 @@ const shareProbe = async (input: {
     db: shareRows([[{ ...SHARE_ROW, showComments: input.showComments, kind: input.kind, sha256 }], []]),
   } as unknown as Database;
   const app = new Hono();
-  app.route("/", createShareViewerApp({ database, storage: shareStorage(input.bytes) }));
+  app.route("/", createShareViewerApp({ database, store: seededStore(SHARE_ROW.storageKey, input.bytes) }));
   const response = await app.request(`/share/${SHARE_LINK}${input.query ?? ""}`);
   const text = await response.text();
   return {

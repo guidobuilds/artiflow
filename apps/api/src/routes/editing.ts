@@ -5,12 +5,6 @@ import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import type { AppDb, Database } from "../adapters/postgres/db/client.ts";
 
-import {
-  artifactStoreFor,
-  getRevisionBytes,
-  putRevisionBytes,
-  newRevisionStorageKey,
-} from "../adapters/storage/s3.ts";
 import { setRevisionCas, type RevisionInput } from "../domain/commits.ts";
 import { revisionHistory, revisionRow, tabHeadRevisionOf } from "../domain/revisions.ts";
 import { editsDocumentInApp, rendersSandboxedHtml, rendersScene } from "@artiflow/domain/kinds";
@@ -42,13 +36,13 @@ import {
   artifactShares,
   MAX_ARTIFACT_BYTES,
 } from "../adapters/postgres/db/artifact-schema.ts";
-import type { Storage } from "../adapters/storage/client.ts";
+import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 
 type EditingAuth = ReturnType<typeof createAuth>;
 export type EditingOptions = {
   database: Database;
   auth: EditingAuth;
-  storage: Storage;
+  store: ArtifactStore;
   publicOrigin: string;
   principal?: true;
   maxArtifactBytes?: number;
@@ -197,7 +191,7 @@ export const tabIdFromBody = (body: { tabId?: unknown } | null): string | null =
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
 export function createEditingApp(options: EditingOptions) {
-  const { database, storage } = options;
+  const { database, store } = options;
   const db = database.db;
   const cap = maxBytes(options.maxArtifactBytes);
   const documents = options.documentStore ?? drizzleDocumentStore(database);
@@ -240,12 +234,7 @@ export function createEditingApp(options: EditingOptions) {
     if (!isUuid(requested)) return c.json({ error: "revision_not_found" }, 404);
     const revision = await revisionRow(db, row.id, requested);
     if (revision === undefined) return c.json({ error: "revision_not_found" }, 404);
-    const read = await getRevisionBytes({
-      storage,
-      storageKey: revision.storageKey,
-      sha256: revision.sha256,
-      maxBytes: cap,
-    });
+    const read = await store.getRevision(revision.storageKey, revision.sha256, cap);
     if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
     const decoded = decodeMarkdownText(read.value.bytes);
     if (!decoded.ok) return c.json({ error: "artifact_unavailable" }, 500);
@@ -273,7 +262,7 @@ export function createEditingApp(options: EditingOptions) {
     if (draft) {
       const resolved = await textAt({
         store: documents,
-        artifactStore: artifactStoreFor(storage),
+        artifactStore: store,
         artifactId: row.id,
         seq: draft.seq,
         tabId,
@@ -293,12 +282,7 @@ export function createEditingApp(options: EditingOptions) {
       } satisfies DocumentResponse);
     }
     if (tabId !== MAIN_TAB_ID) return c.json({ error: "tab_has_no_draft" }, 409);
-    const read = await getRevisionBytes({
-      storage,
-      storageKey: row.storageKey as string,
-      sha256: row.sha256 as string,
-      maxBytes: cap,
-    });
+    const read = await store.getRevision(row.storageKey as string, row.sha256 as string, cap);
     if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
     const decoded = decodeMarkdownText(read.value.bytes);
     if (!decoded.ok) return c.json({ error: "artifact_unavailable" }, 500);
@@ -318,7 +302,7 @@ export function createEditingApp(options: EditingOptions) {
     const artifactId = c.req.param("id") ?? "";
     const row = await documentFor(db, userId, artifactId);
     if (!row) return c.json({ error: "not_found" }, 404);
-    if (rendersSandboxedHtml(row.kind)) return htmlDocumentResponse(c, { db, storage, maxBytes: cap, userId, row });
+    if (rendersSandboxedHtml(row.kind)) return htmlDocumentResponse(c, { db, store, maxBytes: cap, userId, row });
     if (!editsDocumentInApp(row.kind)) return c.json({ error: "not_html" }, 409);
     return markdownDocumentOf(c, row);
   };
@@ -390,7 +374,7 @@ export function createEditingApp(options: EditingOptions) {
     if (baseSeqInput === undefined) {
       if (tabId !== MAIN_TAB_ID) return c.json({ error: "tab_has_no_draft" }, 409);
       const sha256 = sha256Of(bytes);
-      const stored = await putRevisionBytes({ storage, storageKey: newRevisionStorageKey(), sha256, bytes });
+      const stored = await store.putRevision(bytes, sha256);
       if (!stored.ok) return c.json({ error: "artifact_unavailable" }, 500);
       const count = await revisionCount(db, row.id);
       const next: RevisionInput = {
@@ -430,7 +414,7 @@ export function createEditingApp(options: EditingOptions) {
     }
     const opened = await openDraft({
       store: documents,
-      artifactStore: artifactStoreFor(storage),
+      artifactStore: store,
       artifactId: row.id,
       tabId,
     });
@@ -467,7 +451,7 @@ export function createEditingApp(options: EditingOptions) {
           );
         const retried = await freezeIfDue({
           store: documents,
-          artifactStore: artifactStoreFor(storage),
+          artifactStore: store,
           artifactId: row.id,
           tabId,
         });
@@ -504,7 +488,7 @@ export function createEditingApp(options: EditingOptions) {
       } satisfies SavedRevision);
     const applied = await applyOperations({
       store: documents,
-      artifactStore: artifactStoreFor(storage),
+      artifactStore: store,
       artifactId: row.id,
       tabId,
       authorKind: "person",
@@ -525,7 +509,7 @@ export function createEditingApp(options: EditingOptions) {
     }
     const frozen = await freezeIfDue({
       store: documents,
-      artifactStore: artifactStoreFor(storage),
+      artifactStore: store,
       artifactId: row.id,
       tabId,
     });
@@ -610,18 +594,13 @@ export function createEditingApp(options: EditingOptions) {
     }
     const pinned = await revisionRow(db, row.id, revisionId);
     if (!pinned?.sha256) return c.json({ error: "revision_not_found" }, 404);
-    const read = await getRevisionBytes({
-      storage,
-      storageKey: pinned.storageKey,
-      sha256: pinned.sha256,
-      maxBytes: cap,
-    });
+    const read = await store.getRevision(pinned.storageKey, pinned.sha256, cap);
     if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
     const content = revisionContent(row.kind, read.value.bytes);
     if (content === null) return c.json({ error: "artifact_unavailable" }, 500);
     const rewound = await restoreDocument({
       store: documents,
-      artifactStore: artifactStoreFor(storage),
+      artifactStore: store,
       artifactId: row.id,
       tabId,
       authorKind: "person",

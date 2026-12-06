@@ -1,8 +1,7 @@
 import { Hono, type Context } from "hono";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
-import { artifactStoreFor } from "../adapters/storage/s3.ts";
-import type { Storage } from "../adapters/storage/client.ts";
+import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import {
@@ -21,7 +20,7 @@ import { docGateFor, editingSession, requireEditor, type DocRow } from "./editin
 export type TabsOptions = {
   database: Database;
   auth: ReturnType<typeof createAuth>;
-  storage: Storage;
+  store: ArtifactStore;
   publicOrigin: string;
   principal?: true;
   documentStore?: DocumentStore;
@@ -161,7 +160,7 @@ export function createTabsApp(options: TabsOptions) {
     if (!isTabId(tabId)) return c.json({ error: "tab_id_invalid" }, 400);
     const deleted = await deleteTab({
       store: documents,
-      artifactStore: artifactStoreFor(options.storage),
+      artifactStore: options.store,
       artifactId: gate.row.id,
       tabId,
     });

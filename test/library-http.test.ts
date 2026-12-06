@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { Hono } from "hono";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
 
 const ARTIFACT = "11111111-1111-4111-8111-111111111111";
@@ -23,13 +23,6 @@ const untouched = (): Database =>
     ),
   }) as unknown as Database;
 
-const storage = (): Storage =>
-  ({
-    client: {},
-    bucket: "unused",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  }) as unknown as Storage;
 
 const auth = (userId: string | null): LibraryOptions["auth"] =>
   ({
@@ -50,7 +43,7 @@ const harness = (wiring: Wiring = {}) => {
     createLibraryApp({
       database: untouched(),
       auth: auth(userId),
-      storage: storage(),
+      store: memoryStore().store,
       ...(origin === null ? {} : { publicOrigin: origin }),
       ...(wiring.deletion === true ? { deletion: { publicOrigin: origin ?? ORIGIN } } : {}),
     }),

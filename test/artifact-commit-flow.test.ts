@@ -3,7 +3,6 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 
-import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool } from "pg";
@@ -11,7 +10,8 @@ import { escapeIdentifier, Pool } from "pg";
 import { commitUpload, writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
 import { getCurrentState } from "../apps/api/src/domain/commits.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
-import { artifactStoreFor, isRevisionStorageKey, REVISION_KEY_PREFIX } from "../apps/api/src/adapters/storage/s3.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { ARTIFACT_KEY_PREFIX, isRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import type { StorageDriver } from "../apps/api/src/adapters/storage/driver.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
@@ -31,6 +31,7 @@ let pool: Pool;
 let database: Database;
 let sdb: Database["db"];
 let storage: Storage;
+let driver: S3Driver;
 let artifactStore: ArtifactStore;
 let databaseName = "";
 let ownerId: string;
@@ -98,10 +99,9 @@ async function ownKeysGone(): Promise<void> {
 }
 
 async function revisionObjectCount(): Promise<number> {
-  const listed = await storage.client.send(
-    new ListObjectsV2Command({ Bucket: storage.bucket, Prefix: REVISION_KEY_PREFIX }),
-  );
-  return listed.KeyCount ?? listed.Contents?.length ?? 0;
+  const listed = await driver.list(ARTIFACT_KEY_PREFIX, undefined, 1000);
+  assert.equal(listed.ok, true, "the revision listing succeeded");
+  return listed.ok ? listed.value.objects.length : 0;
 }
 
 const flowTest = (name: string, run: () => Promise<void>) =>
@@ -195,7 +195,8 @@ before(async () => {
     secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
     forcePathStyle: true,
   });
-  artifactStore = artifactStoreFor(storage);
+  driver = new S3Driver(storage);
+  artifactStore = new ArtifactStore(driver);
   [ownerId, otherOwnerId] = [randomUUID(), randomUUID()];
   await pool.query(
     `insert into "user" ("id", "name", "email", "emailVerified") select "id", 'Flow Test Owner', "id" || '@example.test', false from unnest($1::text[]) as "id"`,

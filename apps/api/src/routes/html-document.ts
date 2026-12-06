@@ -8,8 +8,7 @@ import type { HtmlDocumentResponse } from "@artiflow/contracts/document";
 
 import { listComments } from "../adapters/postgres/comments-repo.ts";
 import type { AppDb } from "../adapters/postgres/db/client.ts";
-import type { Storage } from "../adapters/storage/client.ts";
-import { getRevisionBytes } from "../adapters/storage/s3.ts";
+import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { MAIN_TAB_ID } from "../domain/documents/service.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { isUuid } from "../http/index.ts";
@@ -94,7 +93,7 @@ export async function htmlDocumentResponse(
   c: Context,
   input: {
     db: AppDb;
-    storage: Storage;
+    store: ArtifactStore;
     maxBytes: number;
     userId: string;
     row: ReadableRow;
@@ -105,12 +104,7 @@ export async function htmlDocumentResponse(
     const status = revision.error === "revision_not_found" ? 404 : 409;
     return c.json({ error: revision.error }, status, HTML_DOCUMENT_HEADERS);
   }
-  const read = await getRevisionBytes({
-    storage: input.storage,
-    storageKey: revision.storageKey,
-    sha256: revision.sha256,
-    maxBytes: input.maxBytes,
-  });
+  const read = await input.store.getRevision(revision.storageKey, revision.sha256, input.maxBytes);
   if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500, HTML_DOCUMENT_HEADERS);
   const canComment = artifactPermissions(input.row.access).comment;
   const nonce = randomUUID();

@@ -36,7 +36,6 @@ import {
   type EditingOptions,
 } from "./editing.ts";
 import { publishedAccessOf, publishedSceneResponse, requireScene, type PublishedRevision } from "./published-scene.ts";
-import { artifactStoreFor, getRevisionBytes } from "../adapters/storage/s3.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { isUuid } from "../http/index.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";
@@ -118,11 +117,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export type SceneOptions = EditingOptions & { bearerVerifier?: McpBearerVerifier };
 
 export function createSceneApp(options: SceneOptions) {
-  const { database, storage } = options;
+  const { database, store: artifactStore } = options;
   const db = database.db;
   const cap = maxBytes(options.maxArtifactBytes);
   const store = options.documentStore ?? drizzleDocumentStore(database);
-  const artifactStore = artifactStoreFor(storage);
   const app = new Hono();
   const { sessionUserId, guard } = editingSession(options);
   const docGate = (c: Context): Promise<DocGate | Response> => docGateFor(c, db, sessionUserId);
@@ -220,11 +218,7 @@ export function createSceneApp(options: SceneOptions) {
             },
             409,
           );
-        const retried = await freezeIfDue({
-          store,
-          artifactStore: artifactStoreFor(storage),
-          artifactId: row.id,
-        });
+        const retried = await freezeIfDue({ store, artifactStore, artifactId: row.id });
         return c.json({
           artifactId: row.id,
           seq: recorded.seq,
@@ -336,7 +330,7 @@ export function createSceneApp(options: SceneOptions) {
     const revision = await publishedRevisionOf(c, artifactId, row);
     if (revision instanceof Response) return revision;
     return publishedSceneResponse(c, {
-      storage,
+      store: artifactStore,
       maxArtifactBytes: options.maxArtifactBytes,
       revision,
       access: publishedAccessOf(row.access),
@@ -372,7 +366,7 @@ export function createSceneApp(options: SceneOptions) {
               input.userId,
               artboardDepsOf({
                 db,
-                storage,
+                artifactStore,
                 viewerId: input.userId,
                 origin: originOf(c.req.url),
                 maxBytes: cap,
@@ -407,12 +401,7 @@ export function createSceneApp(options: SceneOptions) {
     if (wrongKind) return wrongKind;
     const revision = await publishedRevisionOf(c, artifactId, row);
     if (revision instanceof Response) return revision;
-    const read = await getRevisionBytes({
-      storage,
-      storageKey: revision.storageKey,
-      sha256: revision.sha256,
-      maxBytes: cap,
-    });
+    const read = await artifactStore.getRevision(revision.storageKey, revision.sha256, cap);
     if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
     const parsed = readScene(new TextDecoder().decode(read.value.bytes));
     if (!parsed.ok) return c.json({ error: "artifact_unavailable" }, 500);
@@ -698,7 +687,7 @@ export function createSceneApp(options: SceneOptions) {
     const single = { ...current.scene, frames: included } as unknown as Scene | SceneV2;
     const deps = artboardDepsOf({
       db,
-      storage,
+      artifactStore,
       viewerId: userId,
       origin: null,
       maxBytes: cap,

@@ -6,8 +6,8 @@ import { createDocumentExportApp } from "../apps/api/src/routes/export.ts";
 import type { EditingOptions } from "../apps/api/src/routes/editing.ts";
 import type { DocumentStore, TabRecord } from "../apps/api/src/domain/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { newRevisionStorageKey, type ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const OWNER_ID = randomUUID();
 const DOCUMENT_ID = randomUUID();
@@ -24,38 +24,6 @@ const pinned = (text: string): { storageKey: string; sha256: string; bytes: Uint
   return { storageKey: newRevisionStorageKey(), sha256: digestOf(bytes), bytes };
 };
 
-type FakeStorage = Storage & { objects: Map<string, Uint8Array> };
-
-function fakeStorage(seed: Record<string, Uint8Array>): FakeStorage {
-  const objects = new Map<string, Uint8Array>(Object.entries(seed));
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const stored = objects.get(String(command.input.Key ?? ""));
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw new Error("missing object");
-        return { ContentLength: stored.length };
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw new Error("missing object");
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-    objects,
-  };
-}
-
 type WorldInput = {
   access?: string;
   kind?: string;
@@ -65,7 +33,8 @@ type WorldInput = {
 };
 
 type World = {
-  storage: FakeStorage;
+  driver: MemoryDriver;
+  store: ArtifactStore;
   documents: DocumentStore;
   database: Database;
   row: Record<string, unknown>;
@@ -75,7 +44,9 @@ type World = {
 function world(input: WorldInput = {}): World {
   const main = pinned(MARKDOWN);
   const notes = pinned(input.tabBody ?? NOTES_MARKDOWN);
-  const storage = fakeStorage({ [main.storageKey]: main.bytes, [notes.storageKey]: notes.bytes });
+  const { store, driver } = memoryStore();
+  driver.seed(main.storageKey, main.bytes);
+  driver.seed(notes.storageKey, notes.bytes);
   const row = {
     id: DOCUMENT_ID,
     ownerId: OWNER_ID,
@@ -120,7 +91,7 @@ function world(input: WorldInput = {}): World {
       },
     },
   } as unknown as Database;
-  return { storage, documents, database, row, notesRevisionId: NOTES_REVISION_ID };
+  return { driver, store, documents, database, row, notesRevisionId: NOTES_REVISION_ID };
 }
 
 const sessionAuth = {
@@ -131,7 +102,7 @@ const appOf = (world: World) =>
   createDocumentExportApp({
     database: world.database,
     auth: sessionAuth,
-    storage: world.storage,
+    store: world.store,
     publicOrigin: DASHBOARD_ORIGIN,
     documentStore: world.documents,
   });

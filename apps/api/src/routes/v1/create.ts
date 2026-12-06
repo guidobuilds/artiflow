@@ -6,10 +6,9 @@ import { readPrincipal } from "../../http/principal.ts";
 import { MAX_ARTIFACT_BYTES } from "../../adapters/postgres/db/artifact-schema.ts";
 import { createArtifactRequestSchema, type CreateArtifactResponse } from "@artiflow/contracts/artifacts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
-import { artifactStoreFor } from "../../adapters/storage/s3.ts";
-import type { Storage } from "../../adapters/storage/client.ts";
+import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
 
-type Options = { database: Database; storage: Storage };
+type Options = { database: Database; store: ArtifactStore };
 
 const failureStatus: Record<string, 400 | 409 | 413 | 500> = {
   validation: 400,
@@ -24,7 +23,7 @@ const failureStatus: Record<string, 400 | 409 | 413 | 500> = {
   not_found: 500,
 };
 
-export function createArtifactsV1App({ database, storage }: Options): Hono {
+export function createArtifactsV1App({ database, store }: Options): Hono {
   const app = new Hono();
   app.post("/api/artifacts", async (c: Context) => {
     const principal = readPrincipal(c.req.raw.headers);
@@ -47,7 +46,7 @@ export function createArtifactsV1App({ database, storage }: Options): Hono {
     }
     const written = await writeArtifact({
       database,
-      artifactStore: artifactStoreFor(storage),
+      artifactStore: store,
       ownerId: principal.userId,
       bytes,
       title: parsed.data.title,

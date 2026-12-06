@@ -20,58 +20,10 @@ import {
   type SnapshotRecord,
 } from "../apps/api/src/domain/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { artifactStoreFor, newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore, type MemoryDriverOptions } from "./helpers/storage-fakes.ts";
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
-
-type FakeStorage = Storage & { objects: Map<string, Uint8Array> };
-
-const providerError = (status: number): Error =>
-  Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-
-function fakeStorage(
-  seed: Record<string, Uint8Array> = {},
-  puts: { failing: boolean } = { failing: false },
-): FakeStorage {
-  const objects = new Map<string, Uint8Array>(Object.entries(seed));
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const key = String(command.input.Key ?? "");
-      const stored = objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "PutObjectCommand") {
-        if (puts.failing) throw providerError(500);
-        objects.set(key, Uint8Array.from(command.input.Body as Uint8Array));
-        return {};
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      if (name === "DeleteObjectCommand") {
-        objects.delete(key);
-        return {};
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-    objects,
-  };
-}
 
 const OWNER_ID = "0f0e6d5c-4b3a-4928-8176-655443322110";
 const STRANGER_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
@@ -164,10 +116,14 @@ const builder = (results: () => unknown[]) => {
 function routeWorld(options: WorldOptions = {}) {
   const bytes = new TextEncoder().encode(canonicalScene(PUBLISHED));
   const puts = { failing: false };
-  const storage = fakeStorage({}, puts);
-  const artifactStore = artifactStoreFor(storage);
+  const failures: MemoryDriverOptions = {
+    get failPut() {
+      return puts.failing ? "conflict" : undefined;
+    },
+  };
+  const { store, driver } = memoryStore(failures);
   const storageKey = newRevisionStorageKey();
-  storage.objects.set(storageKey, bytes);
+  driver.seed(storageKey, bytes);
   const sha256 = digestOf(bytes);
   const revisionId = randomUUID();
   const artifact: RouteArtifact = {
@@ -319,8 +275,8 @@ function routeWorld(options: WorldOptions = {}) {
     operations,
     documents,
     database,
-    storage,
-    artifactStore,
+    driver,
+    store,
     puts,
     draftScene,
     user: options.user ?? OWNER_ID,
@@ -328,6 +284,12 @@ function routeWorld(options: WorldOptions = {}) {
 }
 
 type World = ReturnType<typeof routeWorld>;
+
+const storedBytes = (world: World, key: string): string => {
+  const stored = world.driver.objects.get(key);
+  assert.ok(stored, "the published object exists");
+  return new TextDecoder().decode(stored.bytes);
+};
 
 const sessionFor = (userId: string) =>
   ({ api: { getSession: async () => ({ user: { id: userId } }) } }) as unknown as EditingOptions["auth"];
@@ -338,7 +300,7 @@ const appOf = (world: World, options: Partial<EditingOptions> = {}) =>
   createSceneApp({
     database: world.database(),
     auth: sessionFor(world.user),
-    storage: world.storage,
+    store: world.store,
     publicOrigin: DASHBOARD_ORIGIN,
     documentStore: world.documents,
     ...options,
@@ -471,7 +433,7 @@ test("a PUT that changes one node's position appends one move and no snapshot", 
     "the row carries the difference, not the scene",
   );
   assert.equal(world.revisions.length, 1, "a drag writes no snapshot");
-  assert.equal(world.storage.objects.size, 1, "a drag stores no object");
+  assert.equal(world.driver.objects.size, 1, "a drag stores no object");
   assert.deepEqual(world.draftScene(), DRAGGED);
   const after = await bodyOf(await read(world));
   assert.deepEqual([after.seq, after.publishedSeq], [1, 0]);
@@ -490,7 +452,7 @@ test("a stale sequence refuses with concurrent_edit and the current sequence, an
   });
   assert.equal(world.operations.length, 1, "a refused save appends no row");
   assert.equal(world.revisions.length, 1, "a refused save writes no snapshot");
-  assert.equal(world.storage.objects.size, 1, "a refused save stores no object");
+  assert.equal(world.driver.objects.size, 1, "a refused save stores no object");
   assert.deepEqual(world.draftScene(), DRAFTED, "the accepted scene survives the refusal");
   const retry = await save(world, { scene: DRAGGED, expectedSeq: 1 });
   assert.equal(retry.status, 200, "the same scene lands once the client catches up");
@@ -533,9 +495,9 @@ test("a PUT that crosses the freeze threshold reports the new revision id", asyn
   assert.notEqual(body.revisionId, publishedBefore, "the frozen save reports the new revision");
   assert.equal(body.revisionId, world.revisions[1]?.id);
   assert.equal(world.revisions.length, 2, "the freeze writes exactly one snapshot");
-  assert.equal(world.storage.objects.size, 2, "the snapshot is its own object");
+  assert.equal(world.driver.objects.size, 2, "the snapshot is its own object");
   assert.equal(
-    new TextDecoder().decode(world.storage.objects.get((world.revisions[1] as { storageKey: string }).storageKey)),
+    storedBytes(world, (world.revisions[1] as { storageKey: string }).storageKey),
     canonicalScene(DRAGGED),
     "the snapshot publishes the scene the editor asked for",
   );
@@ -549,7 +511,7 @@ test("a markdown artifact refuses with wrong_kind on both routes", async () => {
   assert.deepEqual([saveResponse.status, await bodyOf(saveResponse)], [409, { error: "wrong_kind" }]);
   assert.equal(world.operations.length, 0);
   assert.equal(world.drafts.size, 0, "neither refusal opens a draft");
-  assert.equal(world.storage.objects.size, 1);
+  assert.equal(world.driver.objects.size, 1);
 });
 
 test("a deck opens the same scene draft and saves through the same route", async () => {
@@ -580,7 +542,7 @@ test("a deck restore applies one replace_scene and publishes it", async () => {
   const world = routeWorld({ kind: "deck" });
   const restored = await restoreDocument({
     store: world.documents,
-    artifactStore: world.artifactStore,
+    artifactStore: world.store,
     artifactId: CANVAS_ID,
     authorKind: "person",
     authorId: OWNER_ID,
@@ -598,7 +560,7 @@ test("a deck restore applies one replace_scene and publishes it", async () => {
   assert.equal(world.revisions.length, 2, "a restore publishes exactly one snapshot");
   assert.equal(world.artifact.publishedSeq, restored.value.seq, "the restore publishes the deck it restored");
   assert.equal(
-    new TextDecoder().decode(world.storage.objects.get((world.revisions[1] as { storageKey: string }).storageKey)),
+    storedBytes(world, (world.revisions[1] as { storageKey: string }).storageKey),
     canonicalScene(REORDERED),
     "the published bytes are the restored deck",
   );
@@ -609,7 +571,7 @@ test("a markdown restore still rewinds text instead of a scene", async () => {
   const world = routeWorld({ kind: "markdown" });
   const sceneOnly = await restoreDocument({
     store: world.documents,
-    artifactStore: world.artifactStore,
+    artifactStore: world.store,
     artifactId: CANVAS_ID,
     authorKind: "person",
     authorId: OWNER_ID,
@@ -620,7 +582,7 @@ test("a markdown restore still rewinds text instead of a scene", async () => {
   assert.equal(world.operations.length, 0);
   const restored = await restoreDocument({
     store: world.documents,
-    artifactStore: world.artifactStore,
+    artifactStore: world.store,
     artifactId: CANVAS_ID,
     authorKind: "person",
     authorId: OWNER_ID,
@@ -645,7 +607,7 @@ test("a caller without the editor grant refuses with forbidden on both routes", 
   assert.deepEqual([saveResponse.status, await bodyOf(saveResponse)], [403, { error: "forbidden" }]);
   assert.equal(world.operations.length, 0);
   assert.equal(world.drafts.size, 0);
-  assert.equal(world.storage.objects.size, 1);
+  assert.equal(world.driver.objects.size, 1);
 });
 
 test("a reader cannot change the design system: the save refuses and writes nothing", async () => {

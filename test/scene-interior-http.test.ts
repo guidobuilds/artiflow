@@ -17,8 +17,8 @@ import {
   type SnapshotRecord,
 } from "../apps/api/src/domain/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { artifactStoreFor, newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { newRevisionStorageKey, type ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const OWNER_ID = "0f0e6d5c-4b3a-4928-8176-655443322110";
 const DESIGN_ID = randomUUID();
@@ -34,41 +34,6 @@ const sceneOf = (html = HTML): SceneV2 => ({
 });
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
-
-const fakeStorage = (): Storage & { objects: Map<string, Uint8Array> } => {
-  const objects = new Map<string, Uint8Array>();
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const key = String(command.input.Key ?? "");
-      const stored = objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw Object.assign(new Error("404"), { $metadata: { httpStatusCode: 404 } });
-        return { ContentLength: stored.length };
-      }
-      if (name === "PutObjectCommand") {
-        objects.set(key, Uint8Array.from(command.input.Body as Uint8Array));
-        return {};
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw Object.assign(new Error("404"), { $metadata: { httpStatusCode: 404 } });
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-    objects,
-  };
-};
 
 type Query = Promise<unknown[]> & Record<string, unknown>;
 
@@ -112,8 +77,8 @@ type World = {
   documents: DocumentStore;
   drafts: Map<string, DraftRecord>;
   operations: OperationRecord[];
-  storage: ReturnType<typeof fakeStorage>;
-  artifactStore: ReturnType<typeof artifactStoreFor>;
+  driver: MemoryDriver;
+  store: ArtifactStore;
   database: () => Database;
   draftScene: () => SceneV2 | null;
   draftHtml: () => string | null;
@@ -122,10 +87,9 @@ type World = {
 function world(seed: { scene?: SceneV2; seq?: number } = {}): World {
   const scene = seed.scene ?? sceneOf();
   const bytes = new TextEncoder().encode(canonicalScene(scene));
-  const storage = fakeStorage();
-  const artifactStore = artifactStoreFor(storage);
+  const { store, driver } = memoryStore();
   const storageKey = newRevisionStorageKey();
-  storage.objects.set(storageKey, bytes);
+  driver.seed(storageKey, bytes);
   const sha256 = digestOf(bytes);
   const revisionId = randomUUID();
   const artifact = {
@@ -242,8 +206,8 @@ function world(seed: { scene?: SceneV2; seq?: number } = {}): World {
     documents,
     drafts,
     operations,
-    storage,
-    artifactStore,
+    driver,
+    store,
     database,
     draftScene,
     draftHtml: () => {
@@ -258,7 +222,7 @@ const appOf = (target: World) =>
   createSceneApp({
     database: target.database(),
     auth: { api: { getSession: async () => ({ user: { id: OWNER_ID } }) } } as unknown as EditingOptions["auth"],
-    storage: target.storage,
+    store: target.store,
     publicOrigin: ORIGIN,
     documentStore: target.documents,
   });
@@ -526,7 +490,7 @@ const EDIT_OPS = [
 
 const editInput = (target: World, overrides: Record<string, unknown> = {}) => ({
   store: target.documents,
-  artifactStore: target.artifactStore,
+  artifactStore: target.store,
   artifactId: DESIGN_ID,
   authorKind: "person" as const,
   authorId: OWNER_ID,

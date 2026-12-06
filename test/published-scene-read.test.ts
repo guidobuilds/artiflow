@@ -13,8 +13,8 @@ import {
   artifacts,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 import type { DocumentStore } from "../apps/api/src/domain/documents/service.ts";
 import type { McpClaims } from "../apps/api/src/mcp/mount.ts";
 import { createSceneApp, type SceneOptions } from "../apps/api/src/routes/scene.ts";
@@ -50,10 +50,10 @@ const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(byte
 type Stored = { key: string; sha256: string };
 type Reply = { status: number; json: Record<string, unknown> | null; headers: Headers; text: string };
 
-const stored = (objects: Map<string, Uint8Array>, scene: Scene): Stored => {
+const stored = (driver: MemoryDriver, scene: Scene): Stored => {
   const bytes = new TextEncoder().encode(canonicalScene(scene));
   const key = newRevisionStorageKey();
-  objects.set(key, bytes);
+  driver.seed(key, bytes);
   return { key, sha256: digestOf(bytes) };
 };
 
@@ -104,9 +104,9 @@ const chainOf = (read: (where?: unknown) => unknown[]): Chain =>
   ) as unknown as Chain;
 
 const worldOf = (options: WorldOptions = {}) => {
-  const objects = new Map<string, Uint8Array>();
-  const older = stored(objects, OLDER);
-  const current = stored(objects, options.scene ?? PUBLISHED);
+  const { store, driver } = memoryStore();
+  const older = stored(driver, OLDER);
+  const current = stored(driver, options.scene ?? PUBLISHED);
   const draftReads = { count: 0 };
   const draftStore = {
     readDraft: async () => {
@@ -195,31 +195,7 @@ const worldOf = (options: WorldOptions = {}) => {
       }),
     },
   } as unknown as Database;
-  const storage = {
-    client: {
-      send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-        const name = command.constructor.name;
-        const bytes = objects.get(String(command.input.Key ?? ""));
-        if (name === "HeadObjectCommand") {
-          if (!bytes) throw new Error("missing");
-          return { ContentLength: bytes.length };
-        }
-        if (name === "GetObjectCommand") {
-          if (!bytes) throw new Error("missing");
-          return {
-            Body: (async function* (): AsyncIterable<Uint8Array> {
-              yield bytes;
-            })(),
-          };
-        }
-        throw new Error(`unexpected command ${name}`);
-      },
-    },
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  } as unknown as Storage;
-  return { database, storage, documents: draftStore, draftReads };
+  return { database, store, documents: draftStore, draftReads };
 };
 
 type World = ReturnType<typeof worldOf>;
@@ -237,7 +213,7 @@ const bearerOf =
 const sceneOptions = (world: World, userId: string | null, bearerVerifier?: McpClaims): SceneOptions => ({
   database: world.database,
   auth: sessionAuth(userId),
-  storage: world.storage,
+  store: world.store,
   publicOrigin: ORIGIN,
   documentStore: world.documents,
   ...(bearerVerifier === undefined ? {} : { bearerVerifier: bearerOf(bearerVerifier) }),
@@ -251,7 +227,7 @@ const sessionApp = (world: World, userId: string | null = OWNER_ID): Hono => {
 
 const shareApp = (world: World): Hono => {
   const app = new Hono();
-  app.route("/", createShareViewerApp({ database: world.database, storage: world.storage }));
+  app.route("/", createShareViewerApp({ database: world.database, store: world.store }));
   return app;
 };
 

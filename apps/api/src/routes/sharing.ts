@@ -3,7 +3,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 
-import { getRevisionBytes } from "../adapters/storage/s3.ts";
 import type { createAuth } from "../auth.ts";
 import {
   artifacts,
@@ -17,7 +16,7 @@ import { user } from "../adapters/postgres/db/schema.ts";
 import { listComments } from "../adapters/postgres/comments-repo.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { MAIN_TAB_ID } from "../domain/documents/service.ts";
-import type { Storage } from "../adapters/storage/client.ts";
+import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { originOf } from "../viewer/artifact.ts";
 import { missingTargetPage, NOT_FOUND_HEADERS, NOT_FOUND_PAGE } from "../viewer/chrome/theme.ts";
 import { commentThreads } from "../viewer/model.ts";
@@ -220,7 +219,7 @@ async function publicArtifact(db: AppDb, tokenHash: string) {
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 export type ShareViewerOptions = {
   database: Database;
-  storage: Storage;
+  store: ArtifactStore;
   maxArtifactBytes?: number;
 };
 
@@ -443,7 +442,7 @@ export function createSharingApp(options: SharingOptions): Hono {
 }
 
 export function createShareViewerApp(options: ShareViewerOptions): Hono {
-  const { database, storage } = options;
+  const { database, store } = options;
   const db = database.db;
   const maxBytes = Math.min(options.maxArtifactBytes ?? MAX_ARTIFACT_BYTES, MAX_ARTIFACT_BYTES);
   const app = new Hono();
@@ -507,7 +506,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     if (!storageKey || !sha256 || revisionNumber === null || revisionId === null)
       return c.json({ error: "no_current_revision" }, 409, publicHeaders);
     return publishedSceneResponse(c, {
-      storage,
+      store,
       maxArtifactBytes: options.maxArtifactBytes,
       revision: { artifactId: row.artifactId, revisionId, revisionNumber, storageKey, sha256 },
       access: "view",
@@ -550,7 +549,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         200,
         { "cache-control": "no-store", "x-content-type-options": "nosniff", "x-robots-tag": "noindex" },
       );
-    const read = await getRevisionBytes({ storage, storageKey, sha256, maxBytes });
+    const read = await store.getRevision(storageKey, sha256, maxBytes);
     if (!read.ok) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
     const artifact = {
       ...row,

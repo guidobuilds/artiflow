@@ -5,8 +5,8 @@ import { test } from "node:test";
 import { Hono } from "hono";
 
 import { artifacts, artifactRevisions } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
 import { compareView } from "../apps/api/src/viewer/views/compare.ts";
 import { escapeJsonText } from "../apps/api/src/viewer/chrome/theme.ts";
@@ -168,13 +168,6 @@ const session = (userId: string | null): LibraryOptions["auth"] =>
     },
   }) as unknown as LibraryOptions["auth"];
 
-const storage = (): Storage =>
-  ({
-    client: {},
-    bucket: "unused",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  }) as unknown as Storage;
 
 type Wiring = {
   userId?: string | null;
@@ -196,7 +189,7 @@ const harness = (wiring: Wiring = {}) => {
     createLibraryApp({
       database,
       auth: session(sessionUser),
-      storage: storage(),
+      store: memoryStore().store,
       ...(origin === null ? {} : { publicOrigin: origin }),
       ...(wiring.principal === true ? { principal: true as const } : {}),
     }),

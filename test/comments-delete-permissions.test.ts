@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { Hono } from "hono";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import {
   artifactComments,
   artifactRevisions,
@@ -175,7 +176,7 @@ const appFor = (world: World, principal = true): Hono => {
     createCommentsApp({
       database: { db: fakeDatabase(world) } as unknown as Database,
       auth: { api: { getSession: async () => ({ user: { id: CALLER } }) } } as never,
-      storage: {} as never,
+      store: memoryStore().store,
       publicOrigin: ORIGIN,
       ...(principal ? { principal: true as const } : {}),
     }),

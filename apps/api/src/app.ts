@@ -37,8 +37,6 @@ import { readPasswordPolicyView } from "./password-policy/policy.ts";
 import { jsonError } from "./http/index.ts";
 import { createShareViewerApp, createSharingApp } from "./routes/sharing.ts";
 import type { Database } from "./adapters/postgres/db/client.ts";
-import type { Storage } from "./adapters/storage/client.ts";
-import { artifactStoreFor } from "./adapters/storage/s3.ts";
 import type { ArtifactStore } from "./domain/storage/artifact-store.ts";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
@@ -50,29 +48,14 @@ export type ApiAppDeps = {
     db: NodePgDatabase<typeof appSchema>;
     check: () => Promise<void>;
   };
-  storage: {
-    client: Storage["client"];
-    bucket: string;
-    checkBucket: () => Promise<void>;
-    destroy: () => void;
-  };
-  artifactStore?: ArtifactStore;
+  store: ArtifactStore;
   auth?: AuthHolder;
   build?: BuildInfo;
 };
 
-export function createApiApp({
-  config,
-  database,
-  storage,
-  artifactStore: suppliedArtifactStore,
-  auth: suppliedAuth,
-  build: suppliedBuild,
-}: ApiAppDeps) {
+export function createApiApp({ config, database, store, auth: suppliedAuth, build: suppliedBuild }: ApiAppDeps) {
   const mcpNetwork = resolveMcpNetwork(config);
   const databaseView = database as unknown as Database;
-  const storageView = storage as unknown as Storage;
-  const artifactStore = suppliedArtifactStore ?? artifactStoreFor(storageView);
   type AppEnv = { Variables: { requestId: string } };
   const app = new Hono<AppEnv>();
 
@@ -94,7 +77,7 @@ export function createApiApp({
     "/",
     createHealthApp({
       checkDatabase: database.check,
-      checkStorage: storage.checkBucket,
+      checkStorage: () => store.health(),
     }),
   );
   app.route("/", createVersionApp(suppliedBuild ?? buildInfoFromEnv()));
@@ -144,7 +127,7 @@ export function createApiApp({
     createEditingApp({
       database: databaseView,
       auth,
-      storage: storageView,
+      store,
       publicOrigin: config.publicOrigin,
       bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
     }),
@@ -154,41 +137,41 @@ export function createApiApp({
     createSceneApp({
       database: databaseView,
       auth,
-      storage: storageView,
+      store,
       publicOrigin: config.publicOrigin,
       bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
     }),
   );
   app.route(
     "/",
-    createCommentsApp({ database: databaseView, auth, storage: storageView, publicOrigin: config.publicOrigin }),
+    createCommentsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }),
   );
   app.route(
     "/",
-    createSuggestionsApp({ database: databaseView, auth, storage: storageView, publicOrigin: config.publicOrigin }),
+    createSuggestionsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }),
   );
   app.route(
     "/",
-    createTabsApp({ database: databaseView, auth, storage: storageView, publicOrigin: config.publicOrigin }),
+    createTabsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }),
   );
   app.route(
     "/",
-    createDocumentExportApp({ database: databaseView, auth, storage: storageView, publicOrigin: config.publicOrigin }),
+    createDocumentExportApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }),
   );
   app.route(
     "/",
-    createAssetsApp({ database: databaseView, auth, storage: storageView, publicOrigin: config.publicOrigin }),
+    createAssetsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }),
   );
   app.route(
     "/",
-    createShareViewerApp({ database: databaseView, storage: storageView, maxArtifactBytes: MAX_ARTIFACT_BYTES }),
+    createShareViewerApp({ database: databaseView, store, maxArtifactBytes: MAX_ARTIFACT_BYTES }),
   );
   app.route(
     "/",
     createExamplesApp({
       auth,
       publicOrigin: config.publicOrigin,
-      examples: { write: exampleWriteOf(databaseView, artifactStore) },
+      examples: { write: exampleWriteOf(databaseView, store) },
     }),
   );
 
@@ -197,7 +180,7 @@ export function createApiApp({
     createLibraryApp({
       database: databaseView,
       auth,
-      storage: storageView,
+      store,
       maxArtifactBytes: MAX_ARTIFACT_BYTES,
       deletion: { publicOrigin: config.publicOrigin },
       publicOrigin: config.publicOrigin,
@@ -206,9 +189,9 @@ export function createApiApp({
   );
 
   const artifactTools = createArtifactTools({
-    backend: createMcpBackend(databaseView, artifactStore),
+    backend: createMcpBackend(databaseView, store),
     database: databaseView,
-    storage: storageView,
+    store,
     publicOrigin: config.publicOrigin,
     requireScope: "artifacts:write",
     readScope: "artifacts:read",
@@ -225,13 +208,13 @@ export function createApiApp({
   );
 
   const v1Target = new Hono();
-  v1Target.route("/", createArtifactsV1App({ database: databaseView, storage: storageView }));
-  v1Target.route("/", createArtifactBytesV1App({ database: databaseView, storage: storageView }));
-  v1Target.route("/", createArtifactUpdateV1App({ database: databaseView, storage: storageView }));
-  v1Target.route("/", createSceneV1App({ database: databaseView, storage: storageView }));
+  v1Target.route("/", createArtifactsV1App({ database: databaseView, store }));
+  v1Target.route("/", createArtifactBytesV1App({ database: databaseView, store }));
+  v1Target.route("/", createArtifactUpdateV1App({ database: databaseView, store }));
+  v1Target.route("/", createSceneV1App({ database: databaseView, store }));
   v1Target.route(
     "/",
-    createLinksV1App({ database: databaseView, storage: storageView, publicOrigin: config.publicOrigin }),
+    createLinksV1App({ database: databaseView, store, publicOrigin: config.publicOrigin }),
   );
   v1Target.route(
     "/",
@@ -242,7 +225,7 @@ export function createApiApp({
     createEditingApp({
       database: databaseView,
       auth,
-      storage: storageView,
+      store,
       publicOrigin: config.publicOrigin,
       principal: true,
     }),
@@ -252,7 +235,7 @@ export function createApiApp({
     createCommentsApp({
       database: databaseView,
       auth,
-      storage: storageView,
+      store,
       publicOrigin: config.publicOrigin,
       principal: true,
     }),
@@ -262,7 +245,7 @@ export function createApiApp({
     createLibraryApp({
       database: databaseView,
       auth,
-      storage: storageView,
+      store,
       maxArtifactBytes: MAX_ARTIFACT_BYTES,
       deletion: { publicOrigin: config.publicOrigin },
       publicOrigin: config.publicOrigin,

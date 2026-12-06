@@ -20,8 +20,8 @@ import {
   artifactShares,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 
@@ -180,25 +180,6 @@ const fakeDb = (held: Store, viewer: string | null): Database => {
   return { db } as unknown as Database;
 };
 
-const storage = (): Storage =>
-  ({
-    client: {
-      send: async (command: { constructor: { name: string } }): Promise<unknown> => {
-        if (command.constructor.name === "HeadObjectCommand") return { ContentLength: BYTES.length };
-        if (command.constructor.name === "GetObjectCommand")
-          return {
-            Body: (async function* (): AsyncIterable<Uint8Array> {
-              yield BYTES;
-            })(),
-          };
-        throw new Error(`unexpected command ${command.constructor.name}`);
-      },
-    },
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  }) as unknown as Storage;
-
 type Session = { userId: string } | null;
 const sessionOf = (value: { userId: string } | null): Session => value;
 
@@ -214,10 +195,11 @@ type Reply = { status: number; text: string; json: Record<string, unknown> | nul
 
 const harness = (held: Store, session: Session) => {
   const database = fakeDb(held, session?.userId ?? null);
-  const files = storage();
+  const { store, driver } = memoryStore();
+  driver.seed(STORAGE_KEY, BYTES);
   const app = new Hono();
-  app.route("/", createShareViewerApp({ database, storage: files }));
-  app.route("/", createLibraryApp({ database, auth: authFor(session), storage: files, publicOrigin: ORIGIN }));
+  app.route("/", createShareViewerApp({ database, store }));
+  app.route("/", createLibraryApp({ database, auth: authFor(session), store, publicOrigin: ORIGIN }));
   const read = async (path: string, init: RequestInit = {}): Promise<Reply> => {
     const response = await app.request(path, { ...init, headers: { ...init.headers, cookie: "session=one" } });
     const text = await response.text();

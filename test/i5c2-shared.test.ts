@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { after, afterEach, before, test } from "node:test";
 
-import { DeleteObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { serve } from "@hono/node-server";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -11,7 +10,8 @@ import { Hono } from "hono";
 import { escapeIdentifier, Pool } from "pg";
 
 import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
-import { newRevisionStorageKey, putRevisionBytes } from "../apps/api/src/adapters/storage/s3.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { ArtifactStore, newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
@@ -38,7 +38,8 @@ type Owner = { cookie: string; userId: string; email: string };
 type Artifact = { id: string; sha256: string | null };
 type Reply = { status: number; text: string; json: Record<string, unknown> | null; headers: Headers };
 
-let admin: Pool, pool: Pool, storage: Storage, server: ReturnType<typeof serve>;
+let admin: Pool, pool: Pool, storage: Storage, driver: S3Driver, store: ArtifactStore;
+let server: ReturnType<typeof serve>;
 let database: Database;
 let baseUrl = "",
   databaseName = "";
@@ -78,7 +79,7 @@ const seed = async (owner: Owner, title: string, withBytes = false): Promise<Art
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const storageKey = newRevisionStorageKey();
   assert.equal(
-    (await putRevisionBytes({ storage, storageKey, sha256, bytes })).ok,
+    (await store.putRevisionAtKey(storageKey, bytes, sha256)).ok,
     true,
     "owned S3 accepts one revision body",
   );
@@ -139,11 +140,13 @@ before(async () => {
     secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
     forcePathStyle: true,
   });
+  driver = new S3Driver(storage);
+  store = new ArtifactStore(driver);
   const auth = createAuth(config, database);
   const app = new Hono();
   app.route("/", createAuthApp(auth, config));
   app.route("/", createSharingApp({ database, auth, publicOrigin: config.publicOrigin }));
-  app.route("/", createLibraryApp({ database, auth, storage }));
+  app.route("/", createLibraryApp({ database, auth, store }));
   server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
     const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
     started.once("error", reject);
@@ -161,15 +164,8 @@ before(async () => {
 after(async () => {
   if (!ENV_READY) return;
   for (const key of usedKeys) {
-    await storage.client.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: key }));
-    assert.equal(
-      await storage.client.send(new HeadObjectCommand({ Bucket: storage.bucket, Key: key })).then(
-        () => true,
-        () => false,
-      ),
-      false,
-      "every own S3 key was deleted",
-    );
+    assert.equal((await driver.delete(key)).ok, true, "the cleanup removed its own object");
+    assert.equal((await driver.head(key)).ok, false, "every own S3 key was deleted");
   }
   storage.destroy();
   await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));

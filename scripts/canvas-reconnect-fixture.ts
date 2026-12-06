@@ -13,6 +13,8 @@ import {
   documentOperations,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createStorage } from "../apps/api/src/adapters/storage/client.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
 import { applyOperationsAndFreeze, openDraft, publish } from "../apps/api/src/domain/documents/service.ts";
@@ -55,6 +57,8 @@ const storage = () =>
     forcePathStyle: true,
   });
 
+const artifactStore = (): ArtifactStore => new ArtifactStore(new S3Driver(storage()));
+
 const HOME_HTML =
   '<!doctype html>\n<html><head><title>Home</title></head><body><main><h1 id="hero">Reconnect</h1><p id="lead">Local edits stay here</p></main></body></html>';
 const scene = (): Scene =>
@@ -96,10 +100,10 @@ const seed = async (): Promise<void> => {
   const ownerId = required(flag("owner"), "the owner user id (--owner)");
   const title = flag("title") ?? "Reconnect fixture";
   const handle = database();
-  const bucket = storage();
+  const artifacts = artifactStore();
   const written = await writeArtifact({
     database: handle,
-    storage: bucket,
+    artifactStore: artifacts,
     ownerId,
     bytes: sceneBytes(scene()),
     kind: "canvas",
@@ -108,9 +112,9 @@ const seed = async (): Promise<void> => {
   if (!written.ok) throw new Error(`the fixture could not be written: ${written.kind} ${written.reason}`);
   const artifactId = written.value.artifactId;
   const store = drizzleDocumentStore(handle);
-  const opened = await openDraft({ store, storage: bucket, artifactId });
+  const opened = await openDraft({ store, artifactStore: artifacts, artifactId });
   if (!opened.ok) throw new Error(`the fixture draft could not be opened: ${opened.kind} ${opened.reason}`);
-  const frozen = await publish({ store, storage: bucket, artifactId });
+  const frozen = await publish({ store, artifactStore: artifacts, artifactId });
   const db = handle.db;
   const alreadyPublished = !frozen.ok && frozen.reason === "no_pending_operations";
   if (!frozen.ok && !alreadyPublished)
@@ -169,7 +173,7 @@ const moveHead = async (): Promise<void> => {
   const next = movedHead(current);
   const applied = await applyOperationsAndFreeze({
     store,
-    storage: storage(),
+    artifactStore: artifactStore(),
     artifactId,
     authorKind: "person",
     authorId,

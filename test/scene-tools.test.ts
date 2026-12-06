@@ -24,8 +24,7 @@ import type {
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { artifactStoreFor } from "../apps/api/src/adapters/storage/s3.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 import {
   applyOperationsAndFreeze,
   openDraft,
@@ -130,46 +129,8 @@ type FakeArtifact = {
   deletedAt: Date | null;
 };
 
-function fakeStorage(): Storage & { objects: Map<string, Uint8Array> } {
-  const objects = new Map<string, Uint8Array>();
-  const providerError = (status: number): Error =>
-    Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const key = String(command.input.Key ?? "");
-      const stored = objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "PutObjectCommand") {
-        objects.set(key, Uint8Array.from(command.input.Body as Uint8Array));
-        return {};
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-    objects,
-  };
-}
-
 function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }) {
-  const storage = fakeStorage();
-  const artifactStore = artifactStoreFor(storage);
+  const { store: artifactStore, driver } = memoryStore();
   const artifacts = new Map<string, FakeArtifact>();
   const drafts = new Map<string, DraftRecord>();
   const operations: FakeOperation[] = [];
@@ -274,7 +235,7 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
 
   const bytes = new TextEncoder().encode(seed.text);
   const storageKey = "artifacts/artifact-1-1";
-  storage.objects.set(storageKey, bytes);
+  driver.seed(storageKey, bytes);
   revisions.push({
     id: "revision-1",
     revision: 1,
@@ -400,7 +361,7 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
     assert.ok(state, "a draft for the artifact exists");
     return state.scene;
   };
-  return { backend, storage, artifactStore, drafts, operations, revisions, sceneOfDraft };
+  return { backend, driver, artifactStore, drafts, operations, revisions, sceneOfDraft };
 }
 
 const connect = async (
@@ -904,7 +865,7 @@ test("scene_apply applies a batch, answers the boxes and both reads show the cha
   );
   assert.deepEqual([nodes[0]?.x, nodes[0]?.y], [40, 30], "the moved node reads at its new position");
   assert.equal(workspace.revisions.length, 2, "the batch's own revision, and the one the canvas opened with");
-  assert.equal(workspace.storage.objects.size, 2, "and its snapshot object");
+  assert.equal(workspace.driver.objects.size, 2, "and its snapshot object");
 });
 
 test("scene_system answers the empty design system of a design that has none", async () => {

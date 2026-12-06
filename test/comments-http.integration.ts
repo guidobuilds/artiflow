@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { serve } from "@hono/node-server";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -17,7 +16,8 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { createEditingApp } from "../apps/api/src/routes/editing.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { artifactStoreFor } from "../apps/api/src/adapters/storage/s3.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -41,7 +41,8 @@ type Comment = {
   replies: Comment[];
   canDelete: boolean;
 };
-let admin: Pool, pool: Pool, storage: Storage, server: ReturnType<typeof serve>;
+let admin: Pool, pool: Pool, storage: Storage, driver: S3Driver, store: ArtifactStore;
+let server: ReturnType<typeof serve>;
 let database: Database;
 let baseUrl = "",
   databaseName = "",
@@ -119,7 +120,7 @@ const seed = async (text: string, kind?: "markdown") => {
   );
   const result = await commitUpload({
     database,
-    artifactStore: artifactStoreFor(storage),
+    artifactStore: store,
     ownerId: owner.userId,
     uploadId,
     bytes,
@@ -165,13 +166,15 @@ before(async () => {
     secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
     forcePathStyle: true,
   });
+  driver = new S3Driver(storage);
+  store = new ArtifactStore(driver);
   const auth = createAuth(config, database);
   const app = new Hono();
   app.route("/", createAuthApp(auth, config));
-  app.route("/", createCommentsApp({ database, auth, storage, publicOrigin }));
-  app.route("/", createEditingApp({ database, auth, storage, publicOrigin }));
+  app.route("/", createCommentsApp({ database, auth, store, publicOrigin }));
+  app.route("/", createEditingApp({ database, auth, store, publicOrigin }));
   app.route("/", createSharingApp({ database, auth, publicOrigin }));
-  app.route("/", createShareViewerApp({ database, storage }));
+  app.route("/", createShareViewerApp({ database, store }));
   server = await new Promise<ReturnType<typeof serve>>((resolve) => {
     const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
   });
@@ -202,7 +205,7 @@ before(async () => {
 });
 after(async () => {
   if (!ENV_READY) return;
-  for (const key of usedKeys) await storage.client.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: key }));
+  for (const key of usedKeys) assert.equal((await driver.delete(key)).ok, true, "the cleanup removed its own object");
   storage.destroy();
   await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   await pool.end();

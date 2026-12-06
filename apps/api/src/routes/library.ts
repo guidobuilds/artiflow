@@ -3,7 +3,6 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 
 import type { AppDb, Database } from "../adapters/postgres/db/client.ts";
 
-import { artifactStoreFor, getRevisionBytes } from "../adapters/storage/s3.ts";
 import type { createAuth } from "../auth.ts";
 import {
   artifacts,
@@ -17,7 +16,7 @@ import { deleteArtifact, type DeletionWiring } from "../domain/deletion.ts";
 import { renameArtifact } from "../domain/commits.ts";
 import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
-import type { Storage } from "../adapters/storage/client.ts";
+import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";
 import type {
   ArtifactDetail,
@@ -71,7 +70,7 @@ type LibraryAuth = ReturnType<typeof createAuth>;
 export type LibraryOptions = {
   database: Database;
   auth: LibraryAuth;
-  storage: Storage;
+  store: ArtifactStore;
   bearerVerifier?: McpBearerVerifier;
   maxArtifactBytes?: number;
   deletion?: DeletionWiring;
@@ -152,7 +151,7 @@ async function readableArtifact(db: AppDb, artifactId: string, userId: string) {
 }
 
 export function createLibraryApp(options: LibraryOptions): Hono {
-  const { database, auth, storage } = options;
+  const { database, auth, store } = options;
   const db = database.db;
   const maxBytes = Math.min(options.maxArtifactBytes ?? MAX_ARTIFACT_BYTES, MAX_ARTIFACT_BYTES);
   const app = new Hono();
@@ -220,7 +219,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
   });
 
   const publishedSceneOf = (storageKey: string, sha256: string) => async (): Promise<Scene | SceneV2 | null> => {
-    const read = await getRevisionBytes({ storage, storageKey, sha256, maxBytes });
+    const read = await store.getRevision(storageKey, sha256, maxBytes);
     if (!read.ok) return null;
     const parsed = readScene(new TextDecoder().decode(read.value.bytes));
     return parsed.ok ? parsed.value : null;
@@ -264,12 +263,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     const artifact = { ...row, revisionId: shown.id, revisionNumber: shown.revisionNumber, sha256: shown.sha256 };
     const request =
       transport === "bearer" ? ({ kind: "bearer", viewerId } as const) : ({ kind: "session", viewerId } as const);
-    const read = await getRevisionBytes({
-      storage,
-      storageKey: shown.storageKey,
-      sha256: shown.sha256,
-      maxBytes,
-    });
+    const read = await store.getRevision(shown.storageKey, shown.sha256, maxBytes);
     if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
     const search = new URL(c.req.url).searchParams;
     const shared = { db, artifact, request, embed };
@@ -308,7 +302,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
         artboards: await resolveSceneArtboards(
           scene.value,
           viewerId,
-          artboardDepsOf({ db, storage, viewerId, origin, maxBytes }),
+          artboardDepsOf({ db, artifactStore: store, viewerId, origin, maxBytes }),
         ),
       });
       return c.html(page.html, 200, page.headers);
@@ -400,12 +394,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     const [before, after] = await Promise.all([revisionRow(db, artifactId, from), revisionRow(db, artifactId, to)]);
     if (before === undefined || after === undefined) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
     const sceneOf = async (revision: RevisionRow): Promise<Scene | SceneV2 | null> => {
-      const read = await getRevisionBytes({
-        storage,
-        storageKey: revision.storageKey,
-        sha256: revision.sha256,
-        maxBytes,
-      });
+      const read = await store.getRevision(revision.storageKey, revision.sha256, maxBytes);
       if (!read.ok) return null;
       const parsed = readScene(new TextDecoder().decode(read.value.bytes));
       return parsed.ok ? parsed.value : null;
@@ -431,7 +420,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       const artboards = await resolveSceneArtboards(
         scene,
         viewerId,
-        artboardDepsOf({ db, storage, viewerId, origin, maxBytes }),
+        artboardDepsOf({ db, artifactStore: store, viewerId, origin, maxBytes }),
       );
       const document = renderSceneDocumentAndFrames(
         scene,
@@ -478,12 +467,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     if (gate.kind !== "ok") return c.json({ error: "not_found" }, 404);
     let source: string | null = null;
     if (acceptsTextOperations(gate.artifact.kind)) {
-      const read = await getRevisionBytes({
-        storage,
-        storageKey: gate.storageKey,
-        sha256: gate.sha256,
-        maxBytes,
-      });
+      const read = await store.getRevision(gate.storageKey, gate.sha256, maxBytes);
       if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
       const decoded = decodeMarkdownText(read.value.bytes);
       if (!decoded.ok) return c.json({ error: "artifact_unavailable" }, 500);
@@ -537,7 +521,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
   }
 
   if (options.deletion) {
-    const { publicOrigin, deleteRevision } = options.deletion;
+    const { publicOrigin } = options.deletion;
     app.delete("/api/artifacts/:id", async (c) => {
       const principal = options.principal ? readPrincipal(c.req.raw.headers) : null;
       if (!principal) {
@@ -549,11 +533,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       if (!ownerId) return c.json({ error: "unauthorized" }, 401);
       const artifactId = c.req.param("id");
       if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
-      const deleted = await deleteArtifact(
-        { database, artifactStore: artifactStoreFor(storage), deleteRevision },
-        artifactId,
-        ownerId,
-      );
+      const deleted = await deleteArtifact({ database, artifactStore: store }, artifactId, ownerId);
       return deleted.ok ? c.json({ ok: true }, 200) : c.json({ error: "not_found" }, 404);
     });
   }

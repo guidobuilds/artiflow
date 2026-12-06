@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { serve } from "@hono/node-server";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -11,8 +10,9 @@ import { Hono } from "hono";
 import { escapeIdentifier, Pool } from "pg";
 
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
-import { artifactStoreFor, REVISION_KEY_PREFIX } from "../apps/api/src/adapters/storage/s3.ts";
-import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { MAX_ARTIFACT_BYTES } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
 import { NOT_FOUND_PAGE } from "../apps/api/src/viewer/html.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
@@ -43,7 +43,8 @@ const NOT_FOUND = '{"error":"not_found"}';
 type Owner = { cookie: string; userId: string; email: string };
 type Artifact = { id: string; revisionId: string; sha256: string; storageKey: string };
 type Reply = { status: number; text: string; json: Record<string, unknown> | null };
-let admin: Pool, pool: Pool, storage: Storage, artifactStore: ArtifactStore, server: ReturnType<typeof serve>;
+let admin: Pool, pool: Pool, storage: Storage, driver: S3Driver, store: ArtifactStore;
+let server: ReturnType<typeof serve>;
 let database: Database;
 let baseUrl = "",
   databaseName = "",
@@ -60,10 +61,9 @@ const revisionKeyOf = async (revisionId: string): Promise<string> => {
   return storageKey;
 };
 const bytesOf = async (key: string): Promise<Buffer> => {
-  const object = await storage.client.send(new GetObjectCommand({ Bucket: storage.bucket, Key: key }));
-  const parts: Buffer[] = [];
-  for await (const part of object.Body as AsyncIterable<Uint8Array>) parts.push(Buffer.from(part));
-  return Buffer.concat(parts);
+  const got = await driver.get(key, MAX_ARTIFACT_BYTES);
+  assert.equal(got.ok, true, "the stored object is readable");
+  return got.ok ? Buffer.from(got.value.bytes) : Buffer.alloc(0);
 };
 const read = async (path: string, init: RequestInit = {}, owner?: Owner): Promise<Reply> => {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -87,15 +87,15 @@ const srcdocOf = (html: string): string =>
     .replaceAll("&amp;", "&");
 const revisionKeys = async (): Promise<string[]> => {
   const keys: string[] = [];
-  let token: string | undefined;
-  do {
-    const page = await storage.client.send(
-      new ListObjectsV2Command({ Bucket: storage.bucket, Prefix: REVISION_KEY_PREFIX, ContinuationToken: token }),
-    );
-    for (const object of page.Contents ?? []) if (object.Key) keys.push(object.Key);
-    token = page.IsTruncated === true ? page.NextContinuationToken : undefined;
-  } while (token !== undefined);
-  return keys;
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await driver.list(ARTIFACT_KEY_PREFIX, cursor, 1000);
+    assert.equal(page.ok, true, "the revision listing succeeded");
+    if (!page.ok) return keys;
+    for (const object of page.value.objects) keys.push(object.key);
+    if (page.value.nextCursor === undefined) return keys;
+    cursor = page.value.nextCursor;
+  }
 };
 const seedOwner = async (name: string): Promise<Owner> => {
   const owner = await trustedSession(
@@ -131,7 +131,7 @@ const seed = async (
   );
   const committed = await commitUpload({
     database,
-    artifactStore,
+    artifactStore: store,
     ownerId: owner.userId,
     uploadId,
     bytes,
@@ -187,20 +187,21 @@ before(async () => {
     secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
     forcePathStyle: true,
   });
+  driver = new S3Driver(storage);
+  store = new ArtifactStore(driver);
   const config = loadConfig(process.env),
     auth = createAuth(config, database),
     app = new Hono();
-  artifactStore = artifactStoreFor(storage);
   const deleting: DeleteRevisionFn = async (storageKey) => {
     if (storageKey === failKey) throw new Error("injected cleanup failure");
-    return artifactStore.deleteRevision(storageKey);
+    return store.deleteRevision(storageKey);
   };
   app.route("/", createAuthApp(auth, config));
-  app.route("/", createShareViewerApp({ database, storage }));
+  app.route("/", createShareViewerApp({ database, store }));
   app.route("/", createSharingApp({ database, auth, publicOrigin }));
   app.route(
     "/",
-    createLibraryApp({ database, auth, storage, deletion: { publicOrigin, deleteRevision: deleting } }),
+    createLibraryApp({ database, auth, store, deletion: { publicOrigin, deleteRevision: deleting } }),
   );
   server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
     const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
@@ -212,12 +213,8 @@ before(async () => {
 after(async () => {
   if (!ENV_READY) return;
   for (const key of usedKeys) {
-    await storage.client.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: key }));
-    const left = await storage.client.send(new HeadObjectCommand({ Bucket: storage.bucket, Key: key })).then(
-      () => true,
-      () => false,
-    );
-    assert.equal(left, false, "every own S3 key was deleted");
+    assert.equal((await driver.delete(key)).ok, true, "the cleanup removed its own object");
+    assert.equal((await driver.head(key)).ok, false, "every own S3 key was deleted");
   }
   storage.destroy();
   await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));

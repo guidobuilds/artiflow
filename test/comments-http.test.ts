@@ -7,8 +7,8 @@ import { Hono } from "hono";
 import { ARTIFACT_KINDS, acceptsTextOperations, type ArtifactKind } from "@artiflow/domain/kinds";
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
 
 const ARTIFACT_ID = "artifact-one";
@@ -130,26 +130,17 @@ async function commentsFor(
     db: queryBuilder([[artifact], [{ access: "owner" }], input.rows ?? [commentRow]]),
   } as unknown as Database;
   let reads = 0;
-  const storage = {
-    client: {
-      send: async (command: { constructor: { name: string } }): Promise<unknown> => {
-        reads += 1;
-        if (command.constructor.name === "HeadObjectCommand") return { ContentLength: bytes.length };
-        if (command.constructor.name === "GetObjectCommand")
-          return {
-            Body: (async function* (): AsyncIterable<Uint8Array> {
-              yield bytes;
-            })(),
-          };
-        throw new Error(`unexpected command ${command.constructor.name}`);
-      },
+  const { store, driver } = memoryStore({
+    onGet: () => {
+      reads += 1;
     },
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  } as unknown as Storage;
+    onHead: () => {
+      reads += 1;
+    },
+  });
+  driver.seed(artifact.storageKey, bytes);
   const app = new Hono();
-  app.route("/", createLibraryApp({ database, auth: sessionAuth, storage }));
+  app.route("/", createLibraryApp({ database, auth: sessionAuth, store }));
   const response = await app.request(`/artifact/${ARTIFACT_ID}/comments`, { headers: { cookie: "session=one" } });
   return { reads, status: response.status, body: await response.text() };
 }
@@ -185,7 +176,7 @@ test("markdown comments quote the anchored text and html comments keep the eleme
     [false, 0],
     "decoding keeps staleness and occurrence resolution working",
   );
-  assert.equal(markdown.reads, 2, "one head and one get for the decoded source");
+  assert.equal(markdown.reads, 1, "one read of the decoded source");
 
   const html = await commentsFor("html");
   const pinned = JSON.parse(html.body) as { threads: { quotedText: string; occurrence: number; anchor: unknown }[] };

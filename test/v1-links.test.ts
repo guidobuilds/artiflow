@@ -10,8 +10,9 @@ import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { artifactRevisions, artifacts } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { createLinksV1App } from "../apps/api/src/routes/v1/links.ts";
+import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const CANVAS = "11111111-1111-4111-8111-111111111111";
 const PAGE = "22222222-2222-4222-8222-222222222222";
@@ -69,7 +70,8 @@ type RevisionRow = {
 type World = {
   artifacts: Map<string, ArtifactRow>;
   revisions: RevisionRow[];
-  objects: Map<string, Uint8Array>;
+  driver: MemoryDriver;
+  store: ArtifactStore;
 };
 
 const CANVAS_KEY = "artifacts/canvas-1";
@@ -77,12 +79,13 @@ const CANVAS_OLD_KEY = "artifacts/canvas-0";
 const PAGE_KEY = "artifacts/page-1";
 
 function seed(): World {
-  const world: World = { artifacts: new Map(), revisions: [], objects: new Map() };
+  const { store, driver } = memoryStore();
+  const world: World = { artifacts: new Map(), revisions: [], driver, store };
   const sceneBytes = new TextEncoder().encode(canonicalScene(SCENE));
   const pageBytes = new TextEncoder().encode("<!doctype html><h1>Landing</h1>");
-  world.objects.set(CANVAS_KEY, sceneBytes);
-  world.objects.set(CANVAS_OLD_KEY, sceneBytes);
-  world.objects.set(PAGE_KEY, pageBytes);
+  driver.seed(CANVAS_KEY, sceneBytes);
+  driver.seed(CANVAS_OLD_KEY, sceneBytes);
+  driver.seed(PAGE_KEY, pageBytes);
   world.revisions.push(
     {
       id: REV_NEW,
@@ -237,42 +240,11 @@ function fakeDatabase(world: World): Database {
   return { db } as unknown as Database;
 }
 
-function fakeStorage(world: World): Storage {
-  const providerError = (status: number): Error =>
-    Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const key = String(command.input.Key ?? "");
-      const stored = world.objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  };
-}
-
 const appOf = (world: World): Hono => {
   const app = new Hono();
   app.route(
     "/",
-    createLinksV1App({ database: fakeDatabase(world), storage: fakeStorage(world), publicOrigin: origin }),
+    createLinksV1App({ database: fakeDatabase(world), store: world.store, publicOrigin: origin }),
   );
   return app;
 };
@@ -364,10 +336,10 @@ test("a pinned revision the artifact lacks is revision_not_found", async () => {
 test("resolving is read-only: no revision and no stored object is written", async () => {
   const world = seed();
   const revisions = world.revisions.length;
-  const objects = world.objects.size;
+  const objects = world.driver.objects.size;
   await call(appOf(world), `/artifact/${CANVAS}?frame=checkout`);
   assert.equal(world.revisions.length, revisions);
-  assert.equal(world.objects.size, objects);
+  assert.equal(world.driver.objects.size, objects);
 });
 
 test("a credential without artifacts:read is refused before anything is read", async () => {

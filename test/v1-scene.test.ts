@@ -18,8 +18,9 @@ import {
   documentDrafts,
   documentOperations,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { createSceneV1App } from "../apps/api/src/routes/v1/scene.ts";
+import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const CANVAS = "11111111-1111-4111-8111-111111111111";
 const MARKDOWN = "22222222-2222-4222-8222-222222222222";
@@ -113,21 +114,24 @@ type World = {
   revisions: RevisionRow[];
   drafts: Map<string, DraftRow>;
   operations: OperationRow[];
-  objects: Map<string, Uint8Array>;
+  driver: MemoryDriver;
+  store: ArtifactStore;
 };
 
 function seed(): World {
+  const { store, driver } = memoryStore();
   const world: World = {
     artifacts: new Map(),
     revisions: [],
     drafts: new Map(),
     operations: [],
-    objects: new Map(),
+    driver,
+    store,
   };
   const canvasBytes = new TextEncoder().encode(canonicalScene(SCENE_V2));
   const markdownBytes = new TextEncoder().encode(MARKDOWN_TEXT);
-  world.objects.set(CANVAS_KEY, canvasBytes);
-  world.objects.set(MARKDOWN_KEY, markdownBytes);
+  world.driver.seed(CANVAS_KEY, canvasBytes);
+  world.driver.seed(MARKDOWN_KEY, markdownBytes);
   world.revisions.push({
     id: "revision-1",
     artifactId: CANVAS,
@@ -339,44 +343,9 @@ function fakeDatabase(world: World): Database {
   return { db } as unknown as Database;
 }
 
-function fakeStorage(world: World): Storage {
-  const providerError = (status: number): Error =>
-    Object.assign(new Error(`provider ${status}`), { $metadata: { httpStatusCode: status } });
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      const name = command.constructor.name;
-      const key = String(command.input.Key ?? "");
-      const stored = world.objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      if (name === "PutObjectCommand") {
-        world.objects.set(key, Uint8Array.from(command.input.Body as Uint8Array));
-        return {};
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  };
-}
-
 const appOf = (world: World): Hono => {
   const app = new Hono();
-  app.route("/", createSceneV1App({ database: fakeDatabase(world), storage: fakeStorage(world) }));
+  app.route("/", createSceneV1App({ database: fakeDatabase(world), store: world.store }));
   return app;
 };
 
@@ -549,8 +518,8 @@ test("apply answers the applied batch with the new sequence and the box it publi
   const revision = world.revisions.find((row) => row.id === revisionId);
   assert.deepEqual([revision?.seqFrom, revision?.seqTo], [1, 1], "the revision covers the batch that published it");
   assert.equal(world.artifacts.get(CANVAS)?.publishedSeq, 1, "the published pointer moved with the batch");
-  assert.equal(world.objects.has(revision?.storageKey ?? ""), true, "and the snapshot bytes are stored");
-  const object = world.objects.get(revision?.storageKey ?? "");
+  assert.equal(world.driver.objects.has(revision?.storageKey ?? ""), true, "and the snapshot bytes are stored");
+  const object = world.driver.objects.get(revision?.storageKey ?? "")?.bytes;
   const publishedScene = JSON.parse(new TextDecoder().decode(object)) as Scene;
   const publishedNode = publishedScene.frames.flatMap((frame) => frame.nodes ?? []).find((node) => node.id === NODE);
   assert.deepEqual([publishedNode?.x, publishedNode?.y], [10, 20], "the published revision carries the batch's move");
@@ -690,7 +659,7 @@ test("a malformed apply body is invalid_request and a malformed id is not_found"
 function canvasWith(scene: Scene): World {
   const world = seed();
   const bytes = new TextEncoder().encode(canonicalScene(scene));
-  world.objects.set(CANVAS_KEY, bytes);
+  world.driver.seed(CANVAS_KEY, bytes);
   for (const revision of world.revisions) {
     if (revision.storageKey !== CANVAS_KEY) continue;
     revision.sizeBytes = bytes.length;

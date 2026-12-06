@@ -7,11 +7,11 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { createApiApp, type ApiAppDeps } from "../apps/api/src/app.ts";
 import type { AppConfig } from "../apps/api/src/config.ts";
 import { assets } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
-import { assetStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { assetStorageKey, type ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 import { createAssetsApp, type AssetsOptions } from "../apps/api/src/routes/assets.ts";
 import { hashLinkToken } from "../apps/api/src/routes/sharing.ts";
 
@@ -38,7 +38,8 @@ type World = {
   assets: Map<string, { storageKey: string; contentType: string; sizeBytes: number }>;
   references: { artifactId: string; assetSha256: string }[];
   statements: Statement[];
-  objects: Map<string, Uint8Array>;
+  driver: MemoryDriver;
+  store: ArtifactStore;
   reads: number;
 };
 
@@ -56,7 +57,19 @@ const providerError = (status: number): Error =>
 const dialect = new PgDialect();
 
 function world(): World {
+  const counts = { reads: 0 };
+  const { store, driver } = memoryStore({
+    onGet: () => {
+      counts.reads += 1;
+    },
+    onHead: () => {
+      counts.reads += 1;
+    },
+  });
   return {
+    get reads(): number {
+      return counts.reads;
+    },
     artifacts: {
       [ARTIFACT_ID]: { id: ARTIFACT_ID, ownerId: OWNER_ID },
       [OTHER_ARTIFACT_ID]: { id: OTHER_ARTIFACT_ID, ownerId: OWNER_ID },
@@ -66,8 +79,8 @@ function world(): World {
     assets: new Map(),
     references: [],
     statements: [],
-    objects: new Map(),
-    reads: 0,
+    driver,
+    store,
   };
 }
 
@@ -118,36 +131,6 @@ function databaseOf(state: World): Database {
   return { db: { select } } as unknown as Database;
 }
 
-function storageOf(state: World): Storage {
-  const client = {
-    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
-      state.reads += 1;
-      const key = String(command.input.Key ?? "");
-      const name = command.constructor.name;
-      const stored = state.objects.get(key);
-      if (name === "HeadObjectCommand") {
-        if (!stored) throw providerError(404);
-        return { ContentLength: stored.length };
-      }
-      if (name === "GetObjectCommand") {
-        if (!stored) throw providerError(404);
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield stored;
-          })(),
-        };
-      }
-      throw new Error(`unexpected command ${name}`);
-    },
-  };
-  return {
-    client: client as unknown as Storage["client"],
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  };
-}
-
 const sessionAuth = (userId: string | null) =>
   ({
     api: { getSession: async () => (userId === null ? null : { user: { id: userId } }) },
@@ -160,7 +143,7 @@ const appOf = (state: World, userId: string | null): Hono => {
     createAssetsApp({
       database: databaseOf(state),
       auth: sessionAuth(userId),
-      storage: storageOf(state),
+      store: state.store,
       publicOrigin: ORIGIN,
     }),
   );
@@ -174,7 +157,7 @@ const seed = (state: World, bytes: Uint8Array, artifactId = ARTIFACT_ID): string
   const storageKey = assetStorageKey(sha256);
   state.assets.set(sha256, { storageKey, contentType: "image/png", sizeBytes: bytes.length });
   state.references.push({ artifactId, assetSha256: sha256 });
-  state.objects.set(storageKey, bytes);
+  state.driver.seed(storageKey, bytes);
   return sha256;
 };
 
@@ -288,7 +271,7 @@ test("an asset referenced by another artifact is not reachable through this one"
 test("a referenced row whose bytes are gone answers 404, never a broken 200", async () => {
   const state = world();
   const sha256 = seed(state, png());
-  state.objects.delete(assetStorageKey(sha256));
+  state.driver.objects.delete(assetStorageKey(sha256));
   const response = await delivered(state, OWNER_ID, assetPath(sha256));
   assert.deepEqual([response.status, await response.json()], [404, { error: "not_found" }]);
 });
@@ -314,6 +297,7 @@ const apiConfig = (): AppConfig => ({
   authProviders: {},
   databaseUrl: "postgres://stub",
   storage: {
+    driver: "s3",
     endpoint: "http://127.0.0.1:9000",
     region: "us-east-1",
     bucket: "stub",
@@ -326,12 +310,7 @@ const apiConfig = (): AppConfig => ({
 const apiDeps = (): ApiAppDeps => ({
   config: apiConfig(),
   database: { db: {}, check: async (): Promise<void> => undefined } as unknown as ApiAppDeps["database"],
-  storage: {
-    client: {},
-    bucket: "stub",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  } as unknown as ApiAppDeps["storage"],
+  store: memoryStore().store,
 });
 
 test("the mount reaches the asset routes before the library's method guard", async () => {

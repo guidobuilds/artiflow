@@ -9,8 +9,8 @@ import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/adapters/storage/s3.ts";
+import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 
 const DESIGN_ID = "design-one";
@@ -114,28 +114,15 @@ async function afterListing(
   const database = {
     db: queryBuilder([[artifact], [{ access: "commenter" }], [ROW], source]),
   } as unknown as Database;
-  const storage = {
-    client: {
-      send: async (command: { constructor: { name: string } }): Promise<unknown> => {
-        if (command.constructor.name === "HeadObjectCommand") return { ContentLength: bytes.length };
-        return {
-          Body: (async function* (): AsyncIterable<Uint8Array> {
-            yield bytes;
-          })(),
-        };
-      },
-    },
-    bucket: "test-bucket",
-    checkBucket: async (): Promise<void> => undefined,
-    destroy: (): void => undefined,
-  } as unknown as Storage;
+  const { store, driver } = memoryStore();
+  driver.seed(artifact.storageKey, bytes);
   const app = new Hono();
   app.route(
     "/",
     createLibraryApp({
       database,
       auth: { api: { getSession: async () => ({ user: { id: VIEWER } }) } } as never,
-      storage,
+      store,
     }),
   );
   const response = await app.request(`/artifact/${DESIGN_ID}/comments`, { headers: { cookie: "session=one" } });

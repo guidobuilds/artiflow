@@ -10,6 +10,7 @@ import {
   artifactShares,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import { createCommentsApp } from "../apps/api/src/routes/comments.ts";
 
 const ARTIFACT = "11111111-1111-4111-8111-111111111111";
@@ -112,7 +113,7 @@ const appFor = (world: World) => {
     createCommentsApp({
       database: databaseFor(world),
       auth: { api: { getSession: async () => ({ user: { id: CALLER } }) } } as never,
-      storage: {} as never,
+      store: memoryStore().store,
       publicOrigin: "https://app.test",
       principal: true,
     }),

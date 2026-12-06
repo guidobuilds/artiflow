@@ -5,13 +5,12 @@ import type { SceneRefusalBody } from "@artiflow/mcp-server/scene-tools";
 
 import { artifactCapsOf } from "../../adapters/postgres/artifact-caps.ts";
 import { revisionBytesOf } from "../../adapters/postgres/revision-bytes.ts";
-import { artifactStoreFor } from "../../adapters/storage/s3.ts";
 import { sceneUseCaseOf } from "../../adapters/postgres/scene-use-case.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
-import type { Storage } from "../../adapters/storage/client.ts";
+import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
 
-type Options = { database: Database; storage: Storage; publicOrigin?: string };
+type Options = { database: Database; store: ArtifactStore; publicOrigin?: string };
 
 const failureStatus: Record<string, 400 | 404 | 409 | 413 | 500> = {
   invalid_link: 400,
@@ -24,9 +23,9 @@ const failureStatus: Record<string, 400 | 404 | 409 | 413 | 500> = {
 const refused = (c: Context, refusal: SceneRefusalBody): Response =>
   c.json(refusal, failureStatus[refusal.error] ?? 500);
 
-export function createLinksV1App({ database, storage, publicOrigin }: Options): Hono {
-  const scene = sceneUseCaseOf(database, artifactStoreFor(storage));
-  const readRevisionBytes = revisionBytesOf(database, artifactStoreFor(storage));
+export function createLinksV1App({ database, store, publicOrigin }: Options): Hono {
+  const scene = sceneUseCaseOf(database, store);
+  const readRevisionBytes = revisionBytesOf(database, store);
   const ports: LinkResolutionPorts = {
     caps: artifactCapsOf(),
     selectReadRevision: async (_executor, ownerId, artifactId, revisionId) =>
