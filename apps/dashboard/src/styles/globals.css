@@ -277,9 +277,9 @@
   z-index: 20;
   display: flex;
   align-items: stretch;
-  flex: 0 0 48px;
+  flex: 0 0 32px;
   min-width: 0;
-  height: 48px;
+  height: 32px;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
@@ -288,7 +288,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
+  width: 32px;
   flex: none;
   border-right: 1px solid var(--line);
   color: var(--fg-muted);
@@ -312,7 +312,7 @@
   align-items: center;
   gap: 9px;
   flex-shrink: 0;
-  padding: 0 16px;
+  padding: 0 12px;
   border-right: 1px solid var(--line);
   font-size: 15px;
   font-weight: 500;
@@ -330,7 +330,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 0 16px;
+  padding: 0 12px;
   border-right: 1px solid var(--line);
 }
 
@@ -383,7 +383,7 @@
   align-items: center;
   gap: 12px;
   flex: none;
-  padding: 0 16px;
+  padding: 0 12px;
   border-right: 1px solid var(--line);
   white-space: nowrap;
 }
@@ -419,6 +419,19 @@
   min-width: 0;
   margin-left: auto;
   padding: 0 10px;
+}
+
+.artifact-topbar .editor-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.artifact-topbar .editor-export {
+  height: 28px;
+}
+
+.artifact-topbar .editor-comments-toggle {
+  height: 28px;
 }
 
 .artifact-topbar-back:focus-visible,
@@ -807,7 +820,7 @@
 .editor-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  min-height: calc(100dvh - 96px);
+  min-height: calc(100dvh - 80px);
 }
 .editor-workspace.editor-panel-open {
   grid-template-columns: minmax(0, 1fr) 320px;
