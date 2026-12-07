@@ -211,7 +211,6 @@ test("the viewer header follows the document editor's order", () => {
     "editor-topbar-back",
     "editor-topbar-brand",
     "editor-topbar-title",
-    "editor-topbar-version",
     "editor-topbar-actions",
   ];
   let previous = -1;
@@ -221,6 +220,11 @@ test("the viewer header follows the document editor's order", () => {
     assert.ok(at > previous, `${part} comes after the previous part`);
     previous = at;
   }
+  assert.equal(
+    header.includes("editor-topbar-version"),
+    false,
+    "the revision chip is gone like in the document editor",
+  );
 });
 
 test("the viewer header keeps comment mode and starts the comments closed", () => {

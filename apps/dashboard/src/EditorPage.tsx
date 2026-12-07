@@ -306,7 +306,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
   );
 }
 
-type EditorChrome = { revisionNumber: number; status: SaveState["status"]; code?: string; openThreads: number };
+type EditorChrome = { status: SaveState["status"]; code?: string; openThreads: number };
 type EditorLive = { editor: Editor | null; readOnly: boolean };
 const NO_EDITOR: EditorLive = { editor: null, readOnly: false };
 
@@ -367,7 +367,6 @@ function DocumentShell({
     window.addEventListener("hashchange", reveal);
     return () => window.removeEventListener("hashchange", reveal);
   }, []);
-  const revisionNumber = reported?.revisionNumber ?? initial.revisionNumber;
   const status = reported?.status ?? (collab === null ? "saved" : "live");
   const panelOpen = historyOpen || suggestionsOpen;
   const frame = `editor-chrome ${panelOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`;
@@ -387,7 +386,6 @@ function DocumentShell({
         </div>
         <div className="editor-topbar-title">
           <h1 id="editor-title">{initial.title}</h1>
-          <span className="editor-topbar-version">v{revisionNumber}</span>
         </div>
         {canEdit ? (
           <span role="status" aria-live="polite" className="editor-save-state" data-state={status}>
@@ -818,12 +816,11 @@ function DocumentEditor({
   const busy = state.status === "saving" || state.status === "restoring";
   useEffect(() => {
     onState({
-      revisionNumber: state.revisionNumber,
       status: state.status,
       code: state.code,
       openThreads: openThreadCount(comments.list.comments),
     });
-  }, [onState, state.revisionNumber, state.status, state.code, comments.list.comments]);
+  }, [onState, state.status, state.code, comments.list.comments]);
   useEffect(() => {
     editor?.setEditable(!readOnly, false);
   }, [editor, readOnly]);
