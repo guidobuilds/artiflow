@@ -59,31 +59,46 @@ test("the chevron is one round button that is reachable and labelled in both sta
   assert.match(railCss, /\.comment-margin-rail-edge \{[^}]*width: 16px;/);
 });
 
-test("the line and the chevron stay invisible until hover or keyboard focus", () => {
+test("the line and the chevron stay invisible until the comment rail is hovered or focused", () => {
   assert.match(railCss, /\.comment-margin-rail-line \{[^}]*opacity: 0;/);
   assert.match(railCss, /\.comment-margin-rail-toggle \{[^}]*opacity: 0;/);
   assert.match(
     railCss,
-    /\.comment-margin-rail-edge:hover \.comment-margin-rail-line,\n\.comment-margin-rail-edge:focus-within \.comment-margin-rail-line \{\n  opacity: 1;/,
+    /\.comment-margin-rail:hover \.comment-margin-rail-line,\n\.comment-margin-rail:focus-within \.comment-margin-rail-line \{\n  opacity: 1;/,
   );
   assert.match(
     railCss,
-    /\.comment-margin-rail-edge:hover \.comment-margin-rail-toggle,\n\.comment-margin-rail-edge:focus-within \.comment-margin-rail-toggle \{\n  opacity: 1;/,
+    /\.comment-margin-rail:hover \.comment-margin-rail-toggle,\n\.comment-margin-rail:focus-within \.comment-margin-rail-toggle \{\n  opacity: 1;/,
   );
   assert.match(railCss, /\.comment-margin-rail-toggle:focus-visible \{[^}]*opacity: 1;/);
+  assert.equal(
+    railCss.includes(".comment-margin-rail-collapsed .comment-margin-rail-toggle"),
+    false,
+    "leaving the hover hides the chevron even while the rail is collapsed",
+  );
 });
 
 test("a hidden chevron never swallows a click meant for a card", () => {
+  assert.match(railCss, /\.comment-margin-rail-edge \{[^}]*pointer-events: none;/);
   assert.match(railCss, /\.comment-margin-rail-toggle \{[^}]*pointer-events: none;/);
   assert.match(
     railCss,
-    /\.comment-margin-rail-edge:focus-within \.comment-margin-rail-toggle \{\n  opacity: 1;\n  pointer-events: auto;/,
+    /\.comment-margin-rail:hover \.comment-margin-rail-toggle,\n\.comment-margin-rail:focus-within \.comment-margin-rail-toggle \{\n  opacity: 1;\n  pointer-events: auto;/,
+  );
+  assert.match(railCss, /\.comment-margin-rail-toggle:focus-visible \{\n  opacity: 1;\n  pointer-events: auto;/);
+});
+
+test("the chevron fades and slides in from the document side", () => {
+  assert.match(railCss, /\.comment-margin-rail-toggle \{[^}]*transform: translateX\(-4px\);/);
+  assert.match(
+    railCss,
+    /\.comment-margin-rail-toggle \{[^}]*transition:\n    opacity 140ms var\(--ease\),\n    transform 140ms var\(--ease\);/,
   );
   assert.match(
     railCss,
-    /\.comment-margin-rail-collapsed \.comment-margin-rail-toggle \{\n  opacity: 1;\n  pointer-events: auto;/,
+    /\.comment-margin-rail:hover \.comment-margin-rail-toggle[\s\S]*?transform: translateX\(0\);/,
+    "the revealed chevron settles at its resting position",
   );
-  assert.match(railCss, /\.comment-margin-rail-toggle:focus-visible \{\n  opacity: 1;\n  pointer-events: auto;/);
 });
 
 test("without a hover-capable pointer the line and the chevron are always visible", () => {
@@ -96,7 +111,6 @@ test("without a hover-capable pointer the line and the chevron are always visibl
 test("hiding collapses the rail and flips the chevron, never the document", () => {
   assert.match(rail, /visible \? "comment-margin-rail-open" : "comment-margin-rail-collapsed"/);
   assert.match(railCss, /\.comment-margin-rail-collapsed \.comment-margin-rail-body \{[^}]*display: none;/);
-  assert.match(railCss, /\.comment-margin-rail-collapsed \.comment-margin-rail-toggle \{[^}]*opacity: 1;/);
   assert.match(
     railCss,
     /\.comment-margin-rail-collapsed \.comment-margin-rail-chevron \{[^}]*transform: rotate\(90deg\);/,
@@ -124,6 +138,7 @@ test("the text and the rail form one centred unit of 72ch plus 24px plus 300px",
 
 test("the viewer mounts the same rail so its document column collapses too", () => {
   assert.match(viewer, /<CommentMarginRail\s+visible=\{state\.visible\}/);
+  assert.match(panel, /\.viewer-comments\{display:flex;min-width:0;padding:0\}/);
   assert.match(panel, /\.viewer-comments \.comment-margin-rail\{width:300px;margin-left:24px\}/);
   assert.match(panel, /\.viewer-comments \.comment-margin-rail-collapsed\{width:28px\}/);
   assert.match(panel, /\.docshell\{grid-template-columns:minmax\(0,72ch\) auto;justify-content:center\}/);
