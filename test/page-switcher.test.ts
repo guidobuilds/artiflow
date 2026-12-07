@@ -101,31 +101,31 @@ test("the stylesheet draws the pill, the popover and the pinned panel", () => {
   );
 });
 
-test("the open popover is laid out in the page and never floats over the sheet", () => {
+test("the switcher floats over the page and the sheet keeps its own top gap", () => {
   const styles = css();
-  assert.match(styles, /\.editor-page-switcher \{[^}]*position: relative;[^}]*grid-column: 1 \/ -1;/);
   assert.match(
     styles,
-    /\.page-switcher:has\(\.page-switcher-popover\) \{[^}]*flex-direction: column;[^}]*width: 100%;/,
-    "the pill and the popover stack in the same column",
+    /\.editor-page-switcher \{[^}]*position: absolute;[^}]*top: 12px;[^}]*left: 12px;/,
+    "the compact pill floats in the page corner again",
   );
   assert.match(
     styles,
-    /\.page-switcher-popover \{[^}]*position: static;[^}]*width: 100%;[^}]*max-width: 244px;/,
-    "the popover is a layout box, not an overlay",
+    /\.page-switcher-popover \{[^}]*position: absolute;[^}]*top: calc\(100% \+ 6px\);[^}]*z-index: 12;/,
+    "the open menu is a transient overlay anchored under the pill",
   );
-  assert.doesNotMatch(styles, /\.page-switcher-popover \{[^}]*position: absolute;/);
   assert.match(
     styles,
-    /\.editor-chrome-page:has\(\.page-switcher-popover\) \{\n  padding-bottom: 8px;\n\}/,
-    "the open popover reserves the page bottom instead of covering the sheet",
+    /\.editor-chrome-page \{[^}]*padding: clamp\(44px, 7vh, 88px\) clamp\(24px, 6vw, 88px\) 0;/,
+    "the sheet starts at the original top gap, with no reserved band",
   );
+  assert.doesNotMatch(styles, /--tabs-popover-space/);
+  assert.doesNotMatch(styles, /\.editor-chrome-page:has\(\.page-switcher-popover\)/);
 });
 
-test("the tab pill sits at the top of the page and the closed page keeps its height", () => {
-  assert.match(
-    css(),
-    /\.editor-chrome-page \{[^}]*padding: 12px clamp\(24px, 6vw, 88px\) calc\(clamp\(44px, 7vh, 88px\) - 44px\);/,
-    "12px puts the pill at the top and the bottom padding restores the old gap",
-  );
+test("the open menu is transient: outside pointer down, scroll and Escape close it", () => {
+  const page = switcher();
+  assert.match(page, /document\.addEventListener\("pointerdown", outside, true\)/);
+  assert.match(page, /window\.addEventListener\("scroll", outside, \{ capture: true, passive: true \}\)/);
+  assert.match(page, /if \(event\.target instanceof Node && rootRef\.current\?\.contains\(event\.target\)\) return;/);
+  assert.match(page, /useDismissLayer\(popoverOpen, closeList, DISMISS_LEVEL\.popover\)/);
 });
