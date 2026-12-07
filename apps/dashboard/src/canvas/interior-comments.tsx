@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import type { InteriorPointAnchor } from "@artiflow/domain/comment-anchors";
 import type { InteriorSnapshot } from "@artiflow/domain/interior-protocol";
@@ -128,17 +128,25 @@ export function InteriorCommentLayer({
     if (!canComment || snapshot !== null) return;
     onRequestSnapshot();
   }, [canComment, onRequestSnapshot, snapshot]);
+  const autoResolve = useMutation({
+    mutationFn: async (id: string) => {
+      const result = await resolveComment(artifactId, id, true);
+      if (result.ok) await invalidateComments(client, artifactId);
+      return { id, ok: result.ok };
+    },
+    onSettled: (outcome, _error, id) => {
+      if (outcome?.ok !== true) resolving.current.delete(id);
+    },
+  });
+  const resolvePending = autoResolve.mutate;
   useEffect(() => {
     if (!canComment || status === "loading" || status === "error") return;
     for (const id of interiorCommentResolveOf({ snapshot, frameId, threads, savedDigest })) {
       if (resolving.current.has(id)) continue;
       resolving.current.add(id);
-      void resolveComment(artifactId, id, true).then(async (result) => {
-        if (result.ok) await invalidateComments(client, artifactId);
-        else resolving.current.delete(id);
-      });
+      resolvePending(id);
     }
-  }, [artifactId, canComment, client, frameId, savedDigest, snapshot, status, threads]);
+  }, [canComment, frameId, resolvePending, savedDigest, snapshot, status, threads]);
 
   if (!canComment) return null;
 
