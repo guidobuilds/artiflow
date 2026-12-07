@@ -78,8 +78,10 @@ from `@artiflow/domain/scene`, so the browser and the server serialize a scene w
 function. The dashboard does not import a database, the API, `node:fs`, `node:child_process`, `node:net`,
 `pg` or `@aws-sdk/`; the boundary check rejects those imports.
 
-Dashboard effects do not fetch. `bun run check:effects` (`scripts/check-effect-fetches.mjs`) rejects a
-`fetch` or HTTP client inside `useEffect` or `useLayoutEffect`; loads belong in TanStack Query.
+Dashboard effects do not fetch. `bun run check:effects` (`scripts/check-effect-fetches.mjs`) rejects
+HTTP reached inside `useEffect` or `useLayoutEffect`, including through a module imported by name
+(`artboard-source.ts`) or through a cached wrapper (`artboardPreviews.request`); loads belong in
+TanStack Query.
 
 ## apps/web
 
