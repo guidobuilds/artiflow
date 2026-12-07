@@ -10,8 +10,7 @@ export const EMERGENCY_COPY =
 export const EMERGENCY_REACHABLE = "Administrators can sign in through the emergency access.";
 
 export const CONNECTION_UNNAMED = "Single sign-on";
-export const METHODS_UNAVAILABLE =
-  "Could not load the sign-in methods. Reload the page and try again.";
+export const METHODS_UNAVAILABLE = "Could not load the sign-in methods. Reload the page and try again.";
 
 export const SSO_UNKNOWN_ACCOUNT = "No account signs in with that address. Ask the administrator to create one.";
 export const SSO_DEACTIVATED_ACCOUNT = "This account is deactivated. Ask the administrator to reactivate it.";

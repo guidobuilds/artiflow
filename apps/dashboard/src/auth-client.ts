@@ -240,8 +240,7 @@ export function followConsent(url: string, target: LocationTarget): boolean {
 
 export type Continuation = { ok: true; url: string } | { ok: false; error: string; restartable: boolean };
 
-const EXPIRED_QUERY =
-  "This sign-in link is invalid or has expired. Restart the sign-in for a fresh link.";
+const EXPIRED_QUERY = "This sign-in link is invalid or has expired. Restart the sign-in for a fresh link.";
 const INVALID_LINK = "This sign-in link has no authorization request. Open the link your MCP client gave you.";
 export const FOLLOW_FAILED = "The authorization server returned a redirect this browser cannot follow.";
 const SIGNED_ONLY = new Set(["sig", "exp", "ba_iat", "ba_pl"]);

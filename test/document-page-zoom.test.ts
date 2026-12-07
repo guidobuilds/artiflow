@@ -186,7 +186,10 @@ test("the shared toolbar keeps every existing control and its grouped layout", (
 
 test("the shell keeps one comment writer and the earlier anchor dependencies", () => {
   assert.equal((page.match(/writeCommentsVisible\(commentStorage\.current, next\)/g) ?? []).length, 1);
-  assert.match(page, /revealCommentsForHash\(readCommentsVisible\(commentStorage\.current, false\), window\.location\.hash\)/);
+  assert.match(
+    page,
+    /revealCommentsForHash\(readCommentsVisible\(commentStorage\.current, false\), window\.location\.hash\)/,
+  );
   assert.match(
     page,
     /<CommentMarginRail\s+visible=\{commentsVisible\}\s+onVisibleChange=\{revealComments\}/,
