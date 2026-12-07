@@ -135,7 +135,7 @@ export default function AuthScreen({
       return;
     }
     if (newAccount && invitation === undefined && values.password.length < 8) {
-      setError("Passwords have at least 8 characters.");
+      setError("Use at least 8 characters for the password.");
       return;
     }
     submitting.current = true;
@@ -203,10 +203,10 @@ export default function AuthScreen({
             </h1>
             <p className="text-fg-muted">
               {invitation !== undefined
-                ? "This invitation fixes the email below. Choose a name and password to finish."
+                ? "This invitation is for the email below. Choose a name and a password to continue."
                 : signup
-                  ? "Your artifacts stay on this server."
-                  : `Welcome back to ${window.location.host}.`}
+                  ? "Your artifacts stay in the library you own."
+                  : "Welcome back."}
             </p>
           </div>
           {readError ? (
