@@ -329,7 +329,10 @@ test("the editor page binds the collaboration document and caret instead of auto
   );
   assert.match(page, /if \(collab !== null\) setState\(/);
   assert.match(page, /if \(!editor \|\| collab !== null \|\| !canEdit\) return;\n\s*const controller = new Autosave\(/);
-  assert.match(page, /if \(collab !== null \|\| !editor \|\| pinnedRevision !== null\) return;/);
+  assert.match(
+    page,
+    /if \(collab !== null \|\| !editor \|\| pinnedRevision !== null \|\| initial\.revisionId === null\) return;/,
+  );
 });
 
 test("presence lives in awareness only and joining never rewrites the document", async () => {

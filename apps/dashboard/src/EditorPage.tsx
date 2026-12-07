@@ -143,7 +143,7 @@ const documentReader = (artifactId: string, kind: Document["kind"], tabId: strin
   readRemoteText(artifactId, kind, tabId);
 
 const documentSaver =
-  (artifactId: string, tabId: string) => (text: string, revision: string, expectedSeq: number | undefined) =>
+  (artifactId: string, tabId: string) => (text: string, revision: string | null, expectedSeq: number | undefined) =>
     saveDocument(artifactId, text, revision, expectedSeq, tabId);
 
 const readRemoteText = (artifactId: string, kind: Document["kind"], tabId: string) =>
@@ -733,13 +733,14 @@ function DocumentEditor({
     };
   }, [canEdit, collab, editor, initial, tabId, refreshDocument]);
   useEffect(() => {
-    if (collab !== null || !editor || pinnedRevision !== null) return;
+    if (collab !== null || !editor || pinnedRevision !== null || initial.revisionId === null) return;
+    const revisionId = initial.revisionId;
     let cancelled = false;
     let handle: EditorFreshness | null = null;
     void createEditorFreshness({
       artifactId: initial.artifactId,
       kind: initial.kind,
-      initial: { revisionId: initial.revisionId, revisionNumber: initial.revisionNumber },
+      initial: { revisionId, revisionNumber: initial.revisionNumber },
       readMetadata: metadataReader(initial.kind),
       readDocument: documentReader(initial.artifactId, initial.kind, tabId),
       isDirty: () => session.current?.state.dirty === true,

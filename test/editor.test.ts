@@ -1000,6 +1000,39 @@ test("autosave sends the sequence it read and adopts the sequence the save repor
   }
 });
 
+test("an unpublished tab saves with no revision and adopts the revision its first save created", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const calls: unknown[] = [];
+  const session = new Autosave(
+    { ...doc, revisionId: null, revisionNumber: 0, text: "", seq: 0, publishedSeq: 0 },
+    async (text, revision, expectedSeq) => {
+      calls.push([text, revision, expectedSeq]);
+      return { ok: true as const, value: { revisionId: "r1", revisionNumber: 1, seq: 1 } };
+    },
+    () => {},
+    () => {},
+  );
+  try {
+    assert.equal(session.state.revisionId, null, "a freshly created tab has no revision yet");
+    session.change("first draft");
+    t.mock.timers.tick(AUTOSAVE_MS);
+    await flush();
+    assert.deepEqual(calls, [["first draft", null, 0]], "the first save names no revision and the sequence it read");
+    assert.deepEqual(
+      [session.state.revisionId, session.state.revisionNumber, session.state.seq],
+      ["r1", 1, 1],
+      "the response publishes revision 1 and the editor adopts it",
+    );
+    assert.deepEqual([session.state.status, session.state.dirty], ["saved", false]);
+    session.change("second draft");
+    t.mock.timers.tick(AUTOSAVE_MS);
+    await flush();
+    assert.deepEqual(calls[1], ["second draft", "r1", 1], "the next save guards against the adopted revision");
+  } finally {
+    session.dispose();
+  }
+});
+
 test("a conflict keeps the sequence and the local text for the retry", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const session = new Autosave(
@@ -1041,7 +1074,7 @@ test("the page passes the read sequence to the save and the remote sequence to t
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(
     page,
-    /\(text: string, revision: string, expectedSeq: number \| undefined\) =>\s*saveDocument\(artifactId, text, revision, expectedSeq, tabId\)/,
+    /\(text: string, revision: string \| null, expectedSeq: number \| undefined\) =>\s*saveDocument\(artifactId, text, revision, expectedSeq, tabId\)/,
   );
   assert.match(page, /seq: remote\.seq/);
   assert.match(page, /seq: result\.value\.seq/);
@@ -1087,6 +1120,42 @@ test("a tab-scoped read, save and restore name the tab while the main tab keeps 
       JSON.parse(calls[4]!.init.body as string),
       { text: "whole", expectedRevisionId: "r1" },
       "the main tab sends no tab field, because its absence already names the main document",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("an unpublished tab reads, saves and restores without a revision guard", async () => {
+  const original = globalThis.fetch;
+  const calls: { url: string; init: RequestInit }[] = [];
+  const unpublished = { ...doc, revisionId: null, revisionNumber: 0, text: "", seq: 0, publishedSeq: 0 };
+  const replies = [
+    unpublished,
+    { revisionId: "r1", revisionNumber: 1, seq: 1 },
+    { revisionId: "r2", revisionNumber: 2 },
+  ];
+  globalThis.fetch = (async (url, init) => {
+    calls.push({ url: String(url), init: init! });
+    return Response.json(replies.shift());
+  }) as typeof fetch;
+  try {
+    assert.deepEqual(
+      await getDocument("a"),
+      { ok: true, value: unpublished },
+      "a tab that was never published reads as an empty editable document",
+    );
+    assert.equal((await saveDocument("a", "first", null)).ok, true, "the first save publishes revision 1");
+    assert.equal((await restoreRevision("a", "r1", null)).ok, true);
+    assert.deepEqual(
+      JSON.parse(calls[1]!.init.body as string),
+      { text: "first" },
+      "a save with no revision never sends a null guard",
+    );
+    assert.deepEqual(
+      JSON.parse(calls[2]!.init.body as string),
+      {},
+      "a restore with no revision never sends a null guard",
     );
   } finally {
     globalThis.fetch = original;
