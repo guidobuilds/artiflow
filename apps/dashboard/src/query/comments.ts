@@ -22,3 +22,17 @@ export function commentStatus(result: ManageResult<CommentList> | undefined): Co
   if (!result.ok) return "error";
   return result.value.comments.length === 0 ? "empty" : "ready";
 }
+
+export function commentQueryStatus({
+  enabled,
+  revisionId,
+  result,
+}: {
+  enabled: boolean;
+  revisionId: string | null;
+  result: { data: ManageResult<CommentList> | undefined; isError: boolean };
+}): CommentStatus {
+  if (!enabled || revisionId === null) return "empty";
+  if (result.data !== undefined) return commentStatus(result.data);
+  return result.isError ? "error" : "loading";
+}

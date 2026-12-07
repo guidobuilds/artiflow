@@ -113,3 +113,22 @@ test("the popover is bounded so it never reaches the comment rail", () => {
     /\.document-editor:has\(\.editor-margin-open\) \.editor-page-switcher:has\(\.page-switcher-unpinned\) \{\n    width: min\(244px, calc\(100% - clamp\(24px, 6vw, 88px\) - 300px - 24px - 20px\)\);/,
   );
 });
+
+test("the open popover pushes the document down instead of covering it", () => {
+  const page = switcher();
+  assert.match(page, /onPopoverHeight\?: \(height: number\) => void/);
+  assert.match(page, /new ResizeObserver\(report\)/, "the open popover reports the size it reserves");
+  assert.match(page, /onPopoverHeight\(0\)/, "closing the popover releases the space");
+  assert.match(page, /ref=\{popoverRef\}/);
+  const tabs = source("apps/dashboard/src/components/editor/document-tabs.tsx");
+  assert.match(tabs, /onPopoverHeightChange\?: \(height: number\) => void/);
+  assert.match(tabs, /onPopoverHeight=\{onPopoverHeightChange\}/);
+  const editor = source("apps/dashboard/src/EditorPage.tsx");
+  assert.match(editor, /style=\{\{ "--tabs-popover-space": `\$\{tabsPopoverSpace\}px` \} as CSSProperties\}/);
+  assert.match(editor, /onPopoverHeightChange=\{setTabsPopoverSpace\}/);
+  assert.match(
+    css(),
+    /\.editor-chrome-page \{[^}]*min-height: max\(clamp\(44px, 7vh, 88px\), calc\(58px \+ var\(--tabs-popover-space, 0px\)\)\);/,
+    "the page reserves the popover height so the sheet starts below it",
+  );
+});

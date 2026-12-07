@@ -349,6 +349,7 @@ function DocumentShell({
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [tabsPopoverSpace, setTabsPopoverSpace] = useState(0);
   const [reported, setReported] = useState<EditorChrome | null>(null);
   const [live, setLive] = useState<EditorLive>(NO_EDITOR);
   const revealComments = useCallback((next: boolean) => {
@@ -434,13 +435,17 @@ function DocumentShell({
         onPageZoomChange={changePageZoom}
       />
       <div className={frame}>
-        <div className="editor-chrome-page">
+        <div
+          className="editor-chrome-page"
+          style={{ "--tabs-popover-space": `${tabsPopoverSpace}px` } as CSSProperties}
+        >
           {pinnedRevision === null ? (
             <DocumentTabSwitcher
               artifactId={initial.artifactId}
               tabs={tabs}
               activeTabId={tabId}
               readOnly={!canEdit || live.readOnly}
+              onPopoverHeightChange={setTabsPopoverSpace}
             />
           ) : null}
         </div>

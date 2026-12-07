@@ -4,7 +4,12 @@ import test from "node:test";
 import { QueryObserver } from "@tanstack/react-query";
 
 import { createQueryClient } from "../apps/dashboard/src/query/client.ts";
-import { commentStatus, commentsQuery, invalidateComments } from "../apps/dashboard/src/query/comments.ts";
+import {
+  commentQueryStatus,
+  commentStatus,
+  commentsQuery,
+  invalidateComments,
+} from "../apps/dashboard/src/query/comments.ts";
 import { queryKeys } from "../apps/dashboard/src/query/keys.ts";
 import { invalidateShareList, shareRows } from "../apps/dashboard/src/query/shares.ts";
 
@@ -93,6 +98,31 @@ test("comment status follows the list, and a new revision does not reuse the pre
   stop();
 });
 
+test("an unstarted comment query reads as empty instead of a permanent skeleton", () => {
+  const list = { ok: true as const, value: { canComment: true, comments: [] } };
+  assert.equal(
+    commentQueryStatus({ enabled: true, revisionId: null, result: { data: undefined, isError: false } }),
+    "empty",
+    "an unsaved tab has no revision to query and must not spin forever",
+  );
+  assert.equal(
+    commentQueryStatus({ enabled: false, revisionId: "rev-1", result: { data: undefined, isError: false } }),
+    "empty",
+  );
+  assert.equal(
+    commentQueryStatus({ enabled: true, revisionId: "rev-1", result: { data: undefined, isError: false } }),
+    "loading",
+  );
+  assert.equal(
+    commentQueryStatus({ enabled: true, revisionId: "rev-1", result: { data: undefined, isError: true } }),
+    "error",
+  );
+  assert.equal(
+    commentQueryStatus({ enabled: true, revisionId: "rev-1", result: { data: list, isError: false } }),
+    "empty",
+  );
+});
+
 test("the share dialog and the comment column query by artifact and invalidate after a write", () => {
   const share = source("../apps/dashboard/src/ShareModal.tsx");
   assert.match(share, /queryKey: queryKeys\.artifact\.shares\(artifactId\)/);
@@ -107,6 +137,11 @@ test("the share dialog and the comment column query by artifact and invalidate a
     "the comment column still reads the shared per-revision cache entry",
   );
   assert.match(column, /invalidateComments\(client, artifactId\)/);
+  assert.match(
+    column,
+    /commentQueryStatus\(\{ enabled, revisionId, result \}\)/,
+    "a disabled query is empty, not loading",
+  );
   assert.doesNotMatch(column, /listComments\(/);
   const comments = source("../apps/dashboard/src/components/comments/markdown-comments.tsx");
   assert.match(comments, /useArtifactComments\(\{/, "the column takes its data from the hook, not its own query");
