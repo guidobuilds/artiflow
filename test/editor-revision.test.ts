@@ -155,8 +155,8 @@ test("the editor keeps one version list, links each version and never refetches 
   assert.match(banner, /Back to current/);
   assert.match(
     page,
-    /if \(collab !== null \|\| !editor \|\| pinnedRevision !== null\) return;/,
-    "no refresh while pinned",
+    /if \(collab !== null \|\| !editor \|\| pinnedRevision !== null \|\| initial\.revisionId === null\) return;/,
+    "no refresh while pinned or before an unpublished tab has a revision",
   );
   assert.match(page, /queryKeys\.artifact\.revisionDocument\(artifactId, pinnedRevision\)/);
   assert.match(page, /getRevisionDocument\(artifactId, pinnedRevision\)/);

@@ -2,7 +2,13 @@ import type { ManageResult } from "./auth-client.ts";
 import type { Document, SavedRevision } from "./editor-api.ts";
 
 export type SaveStatus = "saved" | "unsaved" | "saving" | "conflict" | "readonly" | "error" | "restoring" | "live";
-export type SaveState = SavedRevision & { text: string; status: SaveStatus; dirty: boolean; code?: string };
+export type SaveState = Omit<SavedRevision, "revisionId"> & {
+  revisionId: string | null;
+  text: string;
+  status: SaveStatus;
+  dirty: boolean;
+  code?: string;
+};
 export type AutosaveDocument = Partial<Document> & Pick<Document, "text" | "revisionId" | "revisionNumber">;
 export const AUTOSAVE_MS = 1500;
 
@@ -24,14 +30,18 @@ export class Autosave {
   private forbidden = false;
   private save: (
     text: string,
-    revisionId: string,
+    revisionId: string | null,
     expectedSeq: number | undefined,
   ) => Promise<ManageResult<SavedRevision>>;
   private changed: (state: SaveState) => void;
   private committed: () => void;
   constructor(
     document: AutosaveDocument,
-    save: (text: string, revisionId: string, expectedSeq: number | undefined) => Promise<ManageResult<SavedRevision>>,
+    save: (
+      text: string,
+      revisionId: string | null,
+      expectedSeq: number | undefined,
+    ) => Promise<ManageResult<SavedRevision>>,
     changed: (state: SaveState) => void,
     committed: () => void,
     serializedBaseline = document.text,

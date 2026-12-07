@@ -1063,16 +1063,73 @@ test("deleting a tab drops its draft and leaves the other tab, the head and the 
   );
 });
 
-test("a fresh tab refuses a save until it is published, and the save writes nothing", async () => {
+const tabHeadRow = (world: World, tabId: string): unknown[] => {
+  const tab = world.tabs.find((row) => row.tabId === tabId) as TabRecord;
+  const head = world.revisions.find((row) => row.id === tab.currentRevisionId) as RouteRevision;
+  return [
+    {
+      id: head.id,
+      revisionNumber: head.revision,
+      sizeBytes: head.sizeBytes,
+      storageKey: head.storageKey,
+      sha256: head.sha256,
+      createdAt: head.createdAt,
+    },
+  ];
+};
+
+const tabRead = (world: World, tabId: string, results: unknown[][]) =>
+  appOf(world, { database: world.database(results) }).request(`/api/artifacts/${DOCUMENT_ID}/document?tabId=${tabId}`, {
+    headers,
+  });
+
+test("a fresh tab reads its empty draft instead of refusing the read", async () => {
   const world = routeWorld();
   await created(world, "notes", "Notes");
-  const refused = await saveOnTab(world, { text: "# Notes\n\nBody.\n", expectedSeq: 0, tabId: "notes" }, [
-    [world.artifact],
-  ]);
-  assert.equal(refused.status, 409);
-  assert.deepEqual(await refused.json(), { error: "tab_unpublished" });
-  assert.equal(world.operations.length, 0, "the refusal appends no operation");
-  assert.equal(world.draftText("notes"), "", "the tab keeps its empty draft");
+  const response = await tabRead(world, "notes", [[world.artifact]]);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    artifactId: DOCUMENT_ID,
+    title: "Notes",
+    kind: "markdown",
+    revisionId: null,
+    revisionNumber: 0,
+    text: "",
+    seq: 0,
+    publishedSeq: 0,
+  });
+  assert.equal(world.operations.length, 0, "a fresh read appends no operation");
+  assert.equal(world.revisions.length, 1, "a fresh read writes no snapshot");
+});
+
+test("a first save on a fresh tab publishes the tab's first revision", async () => {
+  const world = routeWorld();
+  await created(world, "notes", "Notes");
+  const text = "# Notes\n\nBody.\n";
+  const response = await saveOnTab(world, { text, expectedSeq: 0, tabId: "notes" }, [[world.artifact]]);
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as Record<string, unknown>;
+  assert.equal(typeof body.revisionId, "string", "the save names the revision it wrote");
+  assert.notEqual(body.revisionId, "", "the revision id is never empty");
+  assert.deepEqual(
+    [body.revisionNumber, body.seq, body.publishedSeq, body.publish],
+    [1, 1, 1, "published"],
+    "the first save is the tab's first published revision",
+  );
+  assert.equal(world.operations.length, 1, "the first save appends one operation");
+  assert.equal(world.revisions.length, 2, "the tab keeps its own snapshot beside the main tab's");
+  const served = await tabRead(world, "notes", [[world.artifact], tabHeadRow(world, "notes")]);
+  assert.equal(served.status, 200);
+  assert.deepEqual(await served.json(), {
+    artifactId: DOCUMENT_ID,
+    title: "Notes",
+    kind: "markdown",
+    revisionId: body.revisionId,
+    revisionNumber: 1,
+    text,
+    seq: 1,
+    publishedSeq: 1,
+  });
 });
 
 const revisionRead = (world: World, query: string, results: unknown[][]) =>

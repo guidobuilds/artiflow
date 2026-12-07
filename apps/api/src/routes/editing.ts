@@ -21,6 +21,7 @@ import {
   MAIN_TAB_ID,
   openDraft,
   operationDigest,
+  publish,
   restoreDocument,
   textAt,
   type DocumentStore,
@@ -269,13 +270,12 @@ export function createEditingApp(options: EditingOptions) {
       });
       if (!resolved.ok) return c.json({ error: "artifact_unavailable" }, 500);
       const head = await tabHeadOf(row.id, row, tabId, tab);
-      if (head === null) return c.json({ error: "tab_unpublished" }, 409);
       return c.json({
         artifactId: row.id,
         title: row.title,
         kind: row.kind as DocumentResponse["kind"],
-        revisionId: head.revisionId,
-        revisionNumber: head.revisionNumber,
+        revisionId: head?.revisionId ?? null,
+        revisionNumber: head?.revisionNumber ?? 0,
         text: resolved.value.text,
         seq: draft.seq,
         publishedSeq: resolved.value.publishedSeq,
@@ -357,17 +357,42 @@ export function createEditingApp(options: EditingOptions) {
     if (tab === null && tabId !== MAIN_TAB_ID) return c.json({ error: "unknown_tab" }, 404);
     const publishedSeq = publishedSeqOf(row, tabId, tab);
     const head = await tabHeadOf(row.id, row, tabId, tab);
-    if (head === null) return c.json({ error: "tab_unpublished" }, 409);
+    const headId = head?.revisionId ?? null;
+    const headNumber = head?.revisionNumber ?? 0;
+    const publishFirst = async (): Promise<
+      | Response
+      | {
+          revisionId: string;
+          revisionNumber: number;
+          sizeBytes: number | null;
+          sha256: string | null;
+          publishedSeq: number;
+        }
+    > => {
+      const first = await publish({ store: documents, artifactStore: store, artifactId: row.id, tabId });
+      if (!first.ok) return c.json({ error: "publish_failed", reason: first.reason }, 500);
+      if (first.value.revisionId === null || first.value.revisionNumber === null)
+        return c.json({ error: "publish_failed", reason: "revision_missing" }, 500);
+      return {
+        revisionId: first.value.revisionId,
+        revisionNumber: first.value.revisionNumber,
+        sizeBytes: first.value.sizeBytes,
+        sha256: first.value.sha256,
+        publishedSeq: first.value.publishedSeq,
+      };
+    };
     const draft = await documents.readDraft(row.id, tabId);
     let baseSeqInput: number | undefined = expectedSeq as number | undefined;
     if (expectedSeq === undefined && draft !== null && draft.seq !== publishedSeq)
-      return c.json({ error: "sequence_required", currentSeq: draft.seq, currentRevisionId: head.revisionId }, 409);
+      return c.json({ error: "sequence_required", currentSeq: draft.seq, currentRevisionId: headId }, 409);
     if (expectedSeq === undefined && draft !== null) baseSeqInput = draft.seq;
+    if (expectedSeq === undefined && head === null)
+      return c.json({ error: "concurrent_edit", currentSeq: publishedSeq, currentRevisionId: headId }, 409);
     if (expectedSeq === undefined) {
       if (draft === null && expectedRevisionId === undefined)
         return c.json({ error: "expected_revision_id_required" }, 400);
-      if (expectedRevisionId !== head.revisionId)
-        return c.json({ error: "concurrent_edit", currentSeq: publishedSeq, currentRevisionId: head.revisionId }, 409);
+      if (expectedRevisionId !== headId)
+        return c.json({ error: "concurrent_edit", currentSeq: publishedSeq, currentRevisionId: headId }, 409);
     }
     const bytes = Buffer.from(body.text, "utf8");
     if (bytes.length > cap) return c.json({ error: "too_large", maxBytes: cap }, 413);
@@ -434,7 +459,7 @@ export function createEditingApp(options: EditingOptions) {
               kind: "operation_rejected",
               reason: "replayed_rejection",
               currentSeq: opened.value.seq,
-              currentRevisionId: head.revisionId,
+              currentRevisionId: headId,
             },
             409,
           );
@@ -445,10 +470,26 @@ export function createEditingApp(options: EditingOptions) {
               kind: "operation_rejected",
               reason: "request_payload_mismatch",
               currentSeq: opened.value.seq,
-              currentRevisionId: head.revisionId,
+              currentRevisionId: headId,
             },
             409,
           );
+        if (head === null) {
+          const first = await publishFirst();
+          if (first instanceof Response) return first;
+          return c.json({
+            artifactId: row.id,
+            revisionId: first.revisionId,
+            revisionNumber: first.revisionNumber,
+            sizeBytes: first.sizeBytes ?? undefined,
+            sha256: first.sha256 ?? undefined,
+            seq: recorded.seq,
+            headSeq: opened.value.seq,
+            publishedSeq: first.publishedSeq,
+            publish: "published",
+            publishFailure: null,
+          } satisfies SavedRevision);
+        }
         const retried = await freezeIfDue({
           store: documents,
           artifactStore: store,
@@ -459,7 +500,7 @@ export function createEditingApp(options: EditingOptions) {
           artifactId: row.id,
           revisionId: retried.ok && retried.value.revisionId !== null ? retried.value.revisionId : head.revisionId,
           revisionNumber:
-            retried.ok && retried.value.revisionNumber !== null ? retried.value.revisionNumber : head.revisionNumber,
+            retried.ok && retried.value.revisionNumber !== null ? retried.value.revisionNumber : headNumber,
           sizeBytes: retried.ok && retried.value.sizeBytes !== null ? retried.value.sizeBytes : undefined,
           sha256: retried.ok && retried.value.sha256 !== null ? retried.value.sha256 : undefined,
           seq: recorded.seq,
@@ -471,21 +512,32 @@ export function createEditingApp(options: EditingOptions) {
       }
     }
     if (baseSeq !== opened.value.seq)
-      return c.json(
-        { error: "concurrent_edit", currentSeq: opened.value.seq, currentRevisionId: head.revisionId },
-        409,
-      );
+      return c.json({ error: "concurrent_edit", currentSeq: opened.value.seq, currentRevisionId: headId }, 409);
     const operations = diffDocumentOperations(opened.value.text, body.text);
-    if (operations.length === 0)
+    if (operations.length === 0) {
+      if (head === null) {
+        const first = await publishFirst();
+        if (first instanceof Response) return first;
+        return c.json({
+          artifactId: row.id,
+          revisionId: first.revisionId,
+          revisionNumber: first.revisionNumber,
+          seq: opened.value.seq,
+          publishedSeq: first.publishedSeq,
+          publish: "published",
+          publishFailure: null,
+        } satisfies SavedRevision);
+      }
       return c.json({
         artifactId: row.id,
         revisionId: head.revisionId,
-        revisionNumber: head.revisionNumber,
+        revisionNumber: headNumber,
         seq: opened.value.seq,
         publishedSeq,
         publish: opened.value.seq > publishedSeq ? "pending" : "published",
         publishFailure: null,
       } satisfies SavedRevision);
+    }
     const applied = await applyOperations({
       store: documents,
       artifactStore: store,
@@ -500,12 +552,24 @@ export function createEditingApp(options: EditingOptions) {
     });
     if (!applied.ok) {
       if (applied.kind === "concurrent_edit")
-        return c.json(
-          { error: "concurrent_edit", currentSeq: applied.currentSeq, currentRevisionId: head.revisionId },
-          409,
-        );
+        return c.json({ error: "concurrent_edit", currentSeq: applied.currentSeq, currentRevisionId: headId }, 409);
       if (applied.kind === "not_found") return c.json({ error: "not_found" }, 404);
       return c.json({ error: "operation_rejected", kind: applied.kind, reason: applied.reason }, 409);
+    }
+    if (head === null) {
+      const first = await publishFirst();
+      if (first instanceof Response) return first;
+      return c.json({
+        artifactId: row.id,
+        revisionId: first.revisionId,
+        revisionNumber: first.revisionNumber,
+        sizeBytes: first.sizeBytes ?? undefined,
+        sha256: first.sha256 ?? undefined,
+        seq: applied.value.seq,
+        publishedSeq: first.publishedSeq,
+        publish: "published",
+        publishFailure: null,
+      } satisfies SavedRevision);
     }
     const frozen = await freezeIfDue({
       store: documents,
@@ -535,7 +599,7 @@ export function createEditingApp(options: EditingOptions) {
     return c.json({
       artifactId: row.id,
       revisionId: head.revisionId,
-      revisionNumber: head.revisionNumber,
+      revisionNumber: headNumber,
       seq: applied.value.seq,
       publishedSeq: frozen.ok ? frozen.value.publishedSeq : publishedSeq,
       publish: frozen.ok ? "pending" : "failed",

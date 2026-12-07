@@ -8,7 +8,7 @@ export type Document = {
   artifactId: string;
   title: string;
   kind: ArtifactKind;
-  revisionId: string;
+  revisionId: string | null;
   revisionNumber: number;
   text: string;
   seq?: number;
@@ -20,6 +20,12 @@ const record = (value: unknown): value is Record<string, unknown> => typeof valu
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value > 0;
 const sequence = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0;
+const documentRevisionOf = (body: unknown): { revisionId: string | null; revisionNumber: number } | null =>
+  record(body) &&
+  (body.revisionId === null || (typeof body.revisionId === "string" && body.revisionId !== "")) &&
+  sequence(body.revisionNumber)
+    ? { revisionId: body.revisionId, revisionNumber: body.revisionNumber }
+    : null;
 const saved = (body: unknown): SavedRevision | null =>
   record(body) && typeof body.revisionId === "string" && body.revisionId !== "" && positive(body.revisionNumber)
     ? {
@@ -32,6 +38,8 @@ const path = (id: string) => `/api/artifacts/${encodeURIComponent(id)}`;
 const tabQuery = (tabId: string | undefined): string =>
   tabId === undefined ? "" : `?tabId=${encodeURIComponent(tabId)}`;
 const tabBody = (tabId: string | undefined): { tabId?: string } => (tabId === undefined ? {} : { tabId });
+const revisionGuard = (expectedRevisionId: string | null): { expectedRevisionId?: string } =>
+  expectedRevisionId === null ? {} : { expectedRevisionId };
 
 const editableKind = (value: unknown): ArtifactKind | null => {
   const kind = typeof value === "string" ? value : "";
@@ -45,7 +53,7 @@ const capabilitiesOf = (value: unknown): ArtifactCapabilities | null =>
 
 export const getDocument = (id: string, tabId?: string) =>
   manageRequest<Document>(`${path(id)}/document${tabQuery(tabId)}`, "GET", (body) => {
-    const revision = saved(body);
+    const revision = documentRevisionOf(body);
     const kind = record(body) ? editableKind(body.kind) : null;
     return record(body) &&
       revision &&
@@ -115,7 +123,7 @@ export const getArtifactDetail = (id: string) =>
 export const saveDocument = (
   id: string,
   text: string,
-  expectedRevisionId: string,
+  expectedRevisionId: string | null,
   expectedSeq?: number,
   tabId?: string,
 ) =>
@@ -124,12 +132,12 @@ export const saveDocument = (
     "PUT",
     saved,
     expectedSeq === undefined
-      ? { text, expectedRevisionId, ...tabBody(tabId) }
+      ? { text, ...revisionGuard(expectedRevisionId), ...tabBody(tabId) }
       : { text, expectedSeq, ...tabBody(tabId) },
   );
-export const restoreRevision = (id: string, revisionId: string, expectedRevisionId: string, tabId?: string) =>
+export const restoreRevision = (id: string, revisionId: string, expectedRevisionId: string | null, tabId?: string) =>
   manageRequest(`${path(id)}/revisions/${encodeURIComponent(revisionId)}/restore`, "POST", saved, {
-    expectedRevisionId,
+    ...revisionGuard(expectedRevisionId),
     ...tabBody(tabId),
   });
 

@@ -24,7 +24,7 @@ export type DetailWire = {
 
 export type RemoteText = { text: string; metadata: ArtifactMetadata; seq?: number };
 
-export type EditorRevision = { revisionId: string; revisionNumber: number };
+export type EditorRevision = { revisionId: string | null; revisionNumber: number };
 
 export function metadataFromDetail(detail: DetailWire, kind: ArtifactKind): ArtifactMetadata | null {
   const revision = detail.revision;
@@ -106,7 +106,10 @@ export async function createEditorFreshness(deps: EditorFreshnessDeps): Promise<
 
   const poller: PollerHandle<RemoteText> = createArtifactPoller<RemoteText>({
     transport,
-    target: { artifactId: deps.artifactId, revisionId: deps.initial.revisionId },
+    target: {
+      artifactId: deps.artifactId,
+      ...(deps.initial.revisionId === null ? {} : { revisionId: deps.initial.revisionId }),
+    },
     followLatest: deps.followLatest === true,
     freshness: decisions,
     initialReference,
@@ -149,7 +152,7 @@ export async function createEditorFreshness(deps: EditorFreshnessDeps): Promise<
     start: () => poller.start(),
     stop: () => poller.stop(),
     flush: () => poller.flush(),
-    expectedRevisionId: () => poller.state().reference?.revisionId ?? deps.initial.revisionId,
+    expectedRevisionId: () => poller.state().reference?.revisionId ?? deps.initial.revisionId ?? "",
     resolve: async (resolution) => {
       const decision = decisions.decideAfterDirtyResolution(poller.state(), resolution);
       if (decision.intent === "idle") return "idle";
