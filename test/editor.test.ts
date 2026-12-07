@@ -135,6 +135,28 @@ test("the formatting toolbar and the tab list outlive a tab switch because the s
   );
 });
 
+test("the document topbar stays quiet while live and carries no revision chip", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const page = read("apps/dashboard/src/EditorPage.tsx");
+  const styles = read("apps/dashboard/src/styles/globals.css");
+  const viewer = read("apps/dashboard/src/view/HtmlViewPage.tsx");
+  assert.match(
+    page,
+    /<span role="status" aria-live="polite" className="editor-save-state" data-state=\{status\}>/,
+    "the save status keeps its live region",
+  );
+  assert.match(page, /\{labels\[status\]\}/, "the other statuses keep their text");
+  assert.match(
+    styles,
+    /\.editor-save-state\[data-state="live"\] \{\s*display: none;\s*\}/,
+    "a live session paints nothing in the topbar",
+  );
+  assert.equal(page.includes("editor-topbar-version"), false, "the document topbar renders no revision chip");
+  assert.equal(viewer.includes("editor-topbar-version"), false, "the html viewer follows the same header");
+  assert.equal(styles.includes(".editor-topbar-version"), false, "the chip style is gone");
+  assert.equal(page.includes("v{revisionNumber}"), false);
+});
+
 test("toolbar active predicates follow marks, lists, link and table selections", () => {
   assert.ok("toolbarGroups" in insertMenu);
   const expected: Record<string, string> = {
