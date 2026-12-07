@@ -130,6 +130,11 @@
   overflow-wrap: anywhere;
   line-height: 1.75;
 }
+.markdown-editor:focus-visible {
+  outline: 1px solid var(--page-outline);
+  outline-offset: 10px;
+  border-radius: 2px;
+}
 .markdown-editor > * + * {
   margin-top: 1em;
 }
