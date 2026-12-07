@@ -186,7 +186,11 @@ test("the editor highlights follow the thread state and hide with the margin", (
   assert.match(page, /live\.current\.showResolved \|\| thread\.resolvedAt === null/);
   assert.match(page, /"comment-marker-active"/);
   assert.match(page, /"comment-marker-resolved"/);
-  assert.match(page, /readCommentsVisible\(commentStorage\.current\)/);
+  assert.match(
+    page,
+    /readCommentsVisible\(commentStorage\.current, false\)/,
+    "the document opens with the margin closed",
+  );
   assert.match(page, /writeCommentsVisible\(commentStorage\.current, next\)/);
   assert.match(styles, /\.comment-marker-active \{/);
   assert.match(styles, /\.comment-marker-stale \{[^}]*border-bottom: 1px dotted var\(--fg-subtle\)/);

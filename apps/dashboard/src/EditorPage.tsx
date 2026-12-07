@@ -340,7 +340,7 @@ function DocumentShell({
 }) {
   const commentStorage = useRef(browserCommentStorage());
   const [commentsVisible, setCommentsVisible] = useState(() =>
-    revealCommentsForHash(readCommentsVisible(commentStorage.current), window.location.hash),
+    revealCommentsForHash(readCommentsVisible(commentStorage.current, false), window.location.hash),
   );
   const [historyOpen, setHistoryOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
