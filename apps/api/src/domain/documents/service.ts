@@ -1798,7 +1798,8 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
   }
   const elapsed = tab.latestSnapshot ? now.getTime() - tab.latestSnapshot.createdAt.getTime() : 0;
   const pending = draftSeq - publishedSeq;
-  if (input.force !== true && pending < FREEZE_OPERATION_THRESHOLD && elapsed < FREEZE_INTERVAL_MS)
+  const firstRevision = tabId !== MAIN_TAB_ID && tab.currentRevisionId === null;
+  if (input.force !== true && !firstRevision && pending < FREEZE_OPERATION_THRESHOLD && elapsed < FREEZE_INTERVAL_MS)
     return unfrozen(artifactId, publishedSeq, draftSeq);
   const state = draftContentOf(draft);
   if (!state.ok) return state;

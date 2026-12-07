@@ -174,7 +174,7 @@ test("restoring a pinned version keeps the tab it was pinned over and returns to
   );
   assert.match(
     restore,
-    /const restored = await restoreRevision\(\n\s+initial\.artifactId,\n\s+revision\.id,\n\s+currentRevisionId \?\? state\.revisionId,\n\s+tabId,\n\s+\);/,
+    /const restored = await restoreRevision\(\n\s+initial\.artifactId,\n\s+revision\.id,\n\s+currentRevisionId \?\? knownRevisionId,\n\s+tabId,\n\s+\);/,
     "a pinned restore names the tab it was pinned over",
   );
   assert.match(restore, /setPinnedNotice\(restoreRefusal\(restored\.code\)\)/, "a refusal is named");

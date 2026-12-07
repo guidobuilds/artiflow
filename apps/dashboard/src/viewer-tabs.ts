@@ -1,5 +1,10 @@
 export type DocumentTab = { tabId: string; name: string; position: number };
 
+export type TabWithRevision = { tabId: string; currentRevisionId: string | null };
+
+export const tabRevisionIdOf = (tabs: readonly TabWithRevision[], tabId: string): string | null =>
+  tabs.find((tab) => tab.tabId === tabId)?.currentRevisionId ?? null;
+
 export type ExportFormat = "markdown" | "docx" | "pdf";
 
 export const DEFAULT_TAB_ID = "main";
