@@ -430,7 +430,7 @@ function HtmlNotice({
             {text}
           </p>
           {retry === undefined ? null : (
-            <button type="button" className="canvas-topbar-share" onClick={retry}>
+            <button type="button" className="artifact-action-button" onClick={retry}>
               Retry
             </button>
           )}

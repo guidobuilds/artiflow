@@ -1568,7 +1568,7 @@ test("the canvas chrome is one 48px shared bar, a pages panel, an edit pill, the
     "only a design whose capability allows it sees Share, inside the document menu",
   );
   assert.equal(
-    /className="canvas-topbar-share"[^\n]*\n\s*Share\n/.test(page),
+    /className="artifact-action-button"[^\n]*\n\s*Share\n/.test(page),
     false,
     "the bar offers no loose Share button beside the menu item",
   );

@@ -39,7 +39,8 @@ older version back as a new version, so the change is visible and can itself be 
 
 ### Restore a Design or a Deck
 
-1. Open the Design on its canvas, or the Deck on its deck screen, and open **Revisions** in the top bar.
+1. Open the Design on its canvas, or the Deck on its deck screen, and choose **Revisions** in the bar
+   under the top bar.
 2. Choose an older version. The canvas or deck opens it read-only with a banner.
 3. Choose **Restore**. The content is published again as a new version.
 

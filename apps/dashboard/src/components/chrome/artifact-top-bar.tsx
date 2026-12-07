@@ -27,7 +27,11 @@ export function ArtifactTopBar({ title, titleId, menu, status, actions, actionsL
       </span>
       <div className="artifact-topbar-title">
         {menu === undefined ? (
-          <h1 id={titleId}>{title}</h1>
+          <h1>
+            <span id={titleId} className="artifact-topbar-title-text">
+              {title}
+            </span>
+          </h1>
         ) : (
           <h1>
             <Menu
@@ -35,7 +39,9 @@ export function ArtifactTopBar({ title, titleId, menu, status, actions, actionsL
               width={260}
               trigger={
                 <button type="button" className="artifact-topbar-doc">
-                  <span id={titleId}>{title}</span>
+                  <span id={titleId} className="artifact-topbar-title-text">
+                    {title}
+                  </span>
                   <Icon name="chev" />
                 </button>
               }

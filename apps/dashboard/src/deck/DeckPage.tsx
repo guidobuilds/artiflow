@@ -325,11 +325,7 @@ function DeckNotice({
             {text}
           </p>
           {retry === undefined ? null : (
-            <button
-              type="button"
-              className="h-7 rounded-[7px] bg-fg px-2.5 text-[12px] font-medium text-bg"
-              onClick={retry}
-            >
+            <button type="button" className="artifact-action-button" onClick={retry}>
               Retry
             </button>
           )}

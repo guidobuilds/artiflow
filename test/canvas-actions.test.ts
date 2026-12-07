@@ -115,12 +115,12 @@ test("A4 the shared top bar offers each action on its own capability, plus the a
     "Delete follows its own capability, and a reader mode does not offer it at all",
   );
   assert.equal(
-    topbar.includes('className="canvas-topbar-share"'),
+    topbar.includes('className="artifact-action-button"'),
     true,
-    "the retry button keeps the old class until the cleanup",
+    "the retry button uses the shared action button",
   );
   assert.equal(
-    /className="canvas-topbar-share"[^\n]*\n\s*Share\n/.test(topbar),
+    /className="artifact-action-button"[^\n]*\n\s*Share\n/.test(topbar),
     false,
     "Share no longer sits loose in the bar; it lives only in the document menu",
   );

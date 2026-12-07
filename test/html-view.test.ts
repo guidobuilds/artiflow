@@ -180,7 +180,7 @@ test("Share lives only in the viewer's document menu", () => {
     "the menu item is the one entry gated by the capability",
   );
   assert.equal(
-    /className="canvas-topbar-share"[^\n]*\n\s*Share\n/.test(page),
+    /className="artifact-action-button"[^\n]*\n\s*Share\n/.test(page),
     false,
     "no loose Share button sits in the viewer header",
   );
@@ -221,7 +221,7 @@ test("the viewer menu keeps the version head and the same conditional items", ()
 test("the viewer header has no loose Share control", () => {
   const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
   const bar = topBarOf(page);
-  assert.equal(bar.includes("canvas-topbar-share"), false, "no share class rides in the header");
+  assert.equal(bar.includes("artifact-action-button"), false, "no action button rides in the header");
   assert.equal(page.includes("canvas-present-button"), false, "both present buttons are gone");
   assert.equal((page.match(/Share…/g) ?? []).length, 1, "only the menu item says Share");
   assert.equal((page.match(/label="Share/g) ?? []).length, 0, "no Share icon action");
