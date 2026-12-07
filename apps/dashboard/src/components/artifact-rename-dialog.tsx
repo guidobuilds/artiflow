@@ -12,11 +12,6 @@ import {
 import { Field, Input } from "@/components/ui/input.tsx";
 import { renameArtifact, renameNotice, renameState } from "@/artifact-api.ts";
 
-/**
- * Rename dialog shared by the HTML viewer, the document editor and the design
- * canvas. It only patches artifact metadata: the document H1 and the canvas
- * scene are never touched.
- */
 export function ArtifactRenameDialog({
   id,
   title,
