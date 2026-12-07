@@ -388,12 +388,6 @@ export default function ConnectDialog({
   const arrived = baseline !== null && artifactCount !== undefined && artifactCount > baseline;
 
   useEffect(() => {
-    if (!open) {
-      setStep(0);
-      setBaseline(null);
-    }
-  }, [open]);
-  useEffect(() => {
     if (step === 2 && baseline === null && artifactCount !== undefined) setBaseline(artifactCount);
   }, [step, baseline, artifactCount]);
 
@@ -417,8 +411,19 @@ export default function ConnectDialog({
     setStep(0);
   };
 
+  const dismiss = () => {
+    setStep(0);
+    setBaseline(null);
+    onClose();
+  };
+
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) dismiss();
+      }}
+    >
       <DialogContent
         aria-describedby={`${id}-lead`}
         className="top-[9dvh] h-[min(620px,82dvh)] max-w-[860px] flex-row max-sm:h-[88dvh] max-sm:flex-col"

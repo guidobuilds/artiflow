@@ -80,8 +80,8 @@ export function PageSwitcher({
   className,
   pendingRenameId = null,
 }: PageSwitcherProps) {
-  const [open, setOpen] = useState(false);
-  const [renaming, setRenaming] = useState<string | null>(null);
+  const [open, setOpen] = useState(() => pendingRenameId !== null);
+  const [renaming, setRenaming] = useState<string | null>(() => pendingRenameId);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const active = items.find((item) => item.id === activeId) ?? null;
@@ -120,12 +120,6 @@ export function PageSwitcher({
     const marked = listRef.current?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]');
     (marked ?? optionsIn(listRef.current)[0])?.focus({ preventScroll: true });
   }, [popoverOpen]);
-
-  useEffect(() => {
-    if (pendingRenameId === null) return;
-    setOpen(true);
-    setRenaming(pendingRenameId);
-  }, [pendingRenameId]);
 
   const move = (delta: 1 | -1) => {
     const options = optionsIn(listRef.current);

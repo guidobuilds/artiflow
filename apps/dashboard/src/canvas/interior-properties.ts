@@ -1,4 +1,4 @@
-import { createElement, useEffect, useState, type ReactElement } from "react";
+import { createElement, useState, type ReactElement } from "react";
 import type { InteriorFailure, InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import {
   INTERIOR_EDIT_MAX_TEXT_BYTES,
@@ -412,10 +412,14 @@ export function InteriorProperties({
   const [exportTarget, setExportTarget] = useState<ArtboardExportTarget>("selection");
   const [exportScale, setExportScale] = useState<ArtboardExportScale>(1);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
+  const [derivedNodeId, setDerivedNodeId] = useState<string | null>(() => node?.id ?? null);
+  const [derivedDigest, setDerivedDigest] = useState<string | null>(() => digest);
+  if ((node?.id ?? null) !== derivedNodeId || digest !== derivedDigest) {
+    setDerivedNodeId(node?.id ?? null);
+    setDerivedDigest(digest);
     setDraft(node === null ? null : interiorPropertiesDraftOf(node));
     setError(null);
-  }, [node, digest]);
+  }
   if (node === null || draft === null) return null;
   const commit = () => {
     const result = interiorPropertiesCommitOf(node, draft);

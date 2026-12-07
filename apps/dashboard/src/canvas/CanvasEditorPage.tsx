@@ -121,10 +121,9 @@ function DraftCanvas({ artifactId, route }: { artifactId: string; route: CanvasR
     refetchOnWindowFocus: true,
   });
   const [opened, setOpened] = useState<SceneDraft | null>(() => retainedDraftOf(artifactId));
-  useEffect(() => {
-    if (opened !== null || scene.data?.ok !== true) return;
-    setOpened(scene.data.value);
-  }, [opened, scene.data]);
+  const loaded = scene.data?.ok === true ? scene.data.value : null;
+  const openedDraft = opened ?? loaded;
+  if (opened === null && loaded !== null) setOpened(loaded);
   const answer = useMemo<SceneRefetchAnswer>(() => {
     if (scene.data === undefined) return { kind: "pending" };
     return scene.data.ok ? { kind: "scene", draft: scene.data.value } : { kind: "failed", code: scene.data.code };
@@ -132,14 +131,14 @@ function DraftCanvas({ artifactId, route }: { artifactId: string; route: CanvasR
   const retryRemote = useCallback(() => {
     void scene.refetch();
   }, [scene]);
-  if (opened !== null) {
+  if (openedDraft !== null) {
     return (
       <TooltipProvider>
         <div className="min-w-0 flex-1">
           <EditingCanvas
             key={artifactId}
             access="edit"
-            initial={opened}
+            initial={openedDraft}
             answer={answer}
             retryRemote={retryRemote}
             route={route}
