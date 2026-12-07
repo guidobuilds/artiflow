@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
@@ -26,7 +26,6 @@ export type PageSwitcherProps = {
   readOnly?: boolean;
   pinned: boolean;
   onPinnedChange: (pinned: boolean) => void;
-  onPopoverHeight?: (height: number) => void;
   children?: ReactNode;
   className?: string;
   pendingRenameId?: string | null;
@@ -77,7 +76,6 @@ export function PageSwitcher({
   readOnly = false,
   pinned,
   onPinnedChange,
-  onPopoverHeight,
   children,
   className,
   pendingRenameId = null,
@@ -86,7 +84,6 @@ export function PageSwitcher({
   const [renaming, setRenaming] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const popoverRef = useRef<HTMLDivElement | null>(null);
   const active = items.find((item) => item.id === activeId) ?? null;
   const popoverOpen = !pinned && open;
 
@@ -119,24 +116,6 @@ export function PageSwitcher({
     setOpen(true);
     setRenaming(pendingRenameId);
   }, [pendingRenameId]);
-
-  useLayoutEffect(() => {
-    if (onPopoverHeight === undefined) return;
-    const node = popoverRef.current;
-    if (!popoverOpen || node === null) {
-      onPopoverHeight(0);
-      return;
-    }
-    const report = () => onPopoverHeight(Math.ceil(node.getBoundingClientRect().height));
-    report();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(report);
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-      onPopoverHeight(0);
-    };
-  }, [popoverOpen, onPopoverHeight]);
 
   const move = (delta: 1 | -1) => {
     const options = optionsIn(listRef.current);
@@ -319,7 +298,7 @@ export function PageSwitcher({
             <Icon name="chev" className="page-switcher-pill-chev" />
           </button>
           {open ? (
-            <div className="page-switcher-popover" ref={popoverRef}>
+            <div className="page-switcher-popover">
               {items.length === 0 ? null : rows}
               {showCreate ? (
                 <button type="button" className="page-switcher-create" onClick={onCreate}>

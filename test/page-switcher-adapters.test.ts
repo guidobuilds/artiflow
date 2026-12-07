@@ -84,13 +84,14 @@ test("the stylesheet drops the old tab bar and canvas page rows for the shared s
     assert.equal(styles.includes(dead), false, `the stylesheet no longer draws ${dead}`);
   assert.match(
     styles,
-    /\.editor-page-switcher \{[^}]*position: absolute;[^}]*top: 12px;[^}]*left: 12px;/,
-    "the document switcher floats in the page corner",
+    /\.editor-page-switcher \{[^}]*position: relative;[^}]*grid-column: 1 \/ -1;[^}]*justify-self: start;/,
+    "the document switcher sits in the page flow so its popover pushes the sheet",
   );
+  assert.doesNotMatch(styles, /\.editor-page-switcher \{[^}]*position: absolute;/);
   assert.match(
     styles,
-    /\.editor-chrome-page \{[^}]*position: relative;[^}]*grid-template-columns: minmax\(0, 72ch\) 28px;[^}]*padding: clamp\(44px, 7vh, 88px\) clamp\(24px, 6vw, 88px\) 0;/,
-    "the shell row reuses the canvas columns so the tab list keeps its place",
+    /\.editor-chrome-page \{[^}]*position: relative;[^}]*grid-template-columns: minmax\(0, 72ch\) 28px;[^}]*padding: 12px clamp\(24px, 6vw, 88px\) calc\(clamp\(44px, 7vh, 88px\) - 44px\);/,
+    "the shell row reserves the top band and the old gap for the tab list",
   );
   assert.match(
     styles,

@@ -101,34 +101,31 @@ test("the stylesheet draws the pill, the popover and the pinned panel", () => {
   );
 });
 
-test("the popover is bounded so it never reaches the comment rail", () => {
+test("the open popover is laid out in the page and never floats over the sheet", () => {
   const styles = css();
-  assert.match(styles, /\.page-switcher-popover \{[^}]*width: 244px;[^}]*max-width: 100%;/);
+  assert.match(styles, /\.editor-page-switcher \{[^}]*position: relative;[^}]*grid-column: 1 \/ -1;/);
   assert.match(
     styles,
-    /\.editor-page-switcher:has\(\.page-switcher-unpinned\) \{\n    width: min\(244px, calc\(100% - clamp\(24px, 6vw, 88px\) - 28px - 20px\)\);/,
+    /\.page-switcher:has\(\.page-switcher-popover\) \{[^}]*flex-direction: column;[^}]*width: 100%;/,
+    "the pill and the popover stack in the same column",
   );
   assert.match(
     styles,
-    /\.document-editor:has\(\.editor-margin-open\) \.editor-page-switcher:has\(\.page-switcher-unpinned\) \{\n    width: min\(244px, calc\(100% - clamp\(24px, 6vw, 88px\) - 300px - 24px - 20px\)\);/,
+    /\.page-switcher-popover \{[^}]*position: static;[^}]*width: 100%;[^}]*max-width: 244px;/,
+    "the popover is a layout box, not an overlay",
+  );
+  assert.doesNotMatch(styles, /\.page-switcher-popover \{[^}]*position: absolute;/);
+  assert.match(
+    styles,
+    /\.editor-chrome-page:has\(\.page-switcher-popover\) \{\n  padding-bottom: 8px;\n\}/,
+    "the open popover reserves the page bottom instead of covering the sheet",
   );
 });
 
-test("the open popover pushes the document down instead of covering it", () => {
-  const page = switcher();
-  assert.match(page, /onPopoverHeight\?: \(height: number\) => void/);
-  assert.match(page, /new ResizeObserver\(report\)/, "the open popover reports the size it reserves");
-  assert.match(page, /onPopoverHeight\(0\)/, "closing the popover releases the space");
-  assert.match(page, /ref=\{popoverRef\}/);
-  const tabs = source("apps/dashboard/src/components/editor/document-tabs.tsx");
-  assert.match(tabs, /onPopoverHeightChange\?: \(height: number\) => void/);
-  assert.match(tabs, /onPopoverHeight=\{onPopoverHeightChange\}/);
-  const editor = source("apps/dashboard/src/EditorPage.tsx");
-  assert.match(editor, /style=\{\{ "--tabs-popover-space": `\$\{tabsPopoverSpace\}px` \} as CSSProperties\}/);
-  assert.match(editor, /onPopoverHeightChange=\{setTabsPopoverSpace\}/);
+test("the tab pill sits at the top of the page and the closed page keeps its height", () => {
   assert.match(
     css(),
-    /\.editor-chrome-page \{[^}]*min-height: max\(clamp\(44px, 7vh, 88px\), calc\(58px \+ var\(--tabs-popover-space, 0px\)\)\);/,
-    "the page reserves the popover height so the sheet starts below it",
+    /\.editor-chrome-page \{[^}]*padding: 12px clamp\(24px, 6vw, 88px\) calc\(clamp\(44px, 7vh, 88px\) - 44px\);/,
+    "12px puts the pill at the top and the bottom padding restores the old gap",
   );
 });
