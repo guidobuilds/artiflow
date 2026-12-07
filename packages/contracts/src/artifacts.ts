@@ -125,6 +125,19 @@ export const artifactMetadataUpdateResponseSchema = z.object({
 });
 export type ArtifactMetadataUpdateResponse = z.infer<typeof artifactMetadataUpdateResponseSchema>;
 
+export const manualArtifactRequestSchema = z.object({
+  kind: z.enum(["markdown", "canvas"]),
+});
+export type ManualArtifactRequest = z.infer<typeof manualArtifactRequestSchema>;
+
+export const manualArtifactResponseSchema = z.object({
+  artifactId: z.string().min(1),
+  kind: z.enum(["markdown", "canvas"]),
+  title: z.string().min(1),
+  revisionId: z.string().min(1),
+});
+export type ManualArtifactResponse = z.infer<typeof manualArtifactResponseSchema>;
+
 export const ARTIFACT_TOOL_NAMES = [
   "artifact_start_upload",
   "artifact_put_chunk",
