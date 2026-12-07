@@ -161,7 +161,7 @@ export function TopBar({
         }
         actions={
           state.publish === "failed" && published ? (
-            <button type="button" className="canvas-topbar-share" onClick={retrySave}>
+            <button type="button" className="artifact-action-button" onClick={retrySave}>
               Retry publish
             </button>
           ) : undefined
@@ -206,7 +206,7 @@ export function TopBar({
             This canvas changed on the server. Saving is paused so neither version is overwritten
             {remote.interiorPending ? ", and the artboard edit waits with it" : ""}.
           </p>
-          <button type="button" className="canvas-topbar-share" onClick={remote.keep}>
+          <button type="button" className="artifact-action-button" onClick={remote.keep}>
             Keep in this tab
           </button>
           <IconAction icon="refresh" label="Load from server" onClick={remote.load} />

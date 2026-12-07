@@ -32,8 +32,13 @@ test("the artifact top bar carries the back link, the brand and the title id", (
   assert.match(source, /<Icon name="left" \/>/);
   assert.match(source, /<Logo withWordmark=\{false\} aria-hidden="true" \/>/);
   assert.match(source, /<span>artiflow<\/span>/);
-  assert.match(source, /<h1 id=\{titleId\}>\{title\}<\/h1>/);
-  assert.match(source, /<span id=\{titleId\}>\{title\}<\/span>/);
+  assert.match(source, /<span id=\{titleId\} className="artifact-topbar-title-text">/);
+  assert.equal(
+    (source.match(/<span id=\{titleId\} className="artifact-topbar-title-text">/g) ?? []).length,
+    2,
+    "both title shapes hold the text in the truncating span",
+  );
+  assert.equal(source.includes("<h1 id={titleId}>"), false, "the title id lives on the text span");
 });
 
 test("the title opens the shared document menu only when a menu is given", () => {
@@ -81,10 +86,34 @@ test("the artifact top bar is 48px tall in a flex parent and on its own", () => 
   assert.match(bar, /border-bottom: 1px solid var\(--line\);/);
   assert.match(css, /\.artifact-topbar-back \{[^}]*width: 48px;/);
   assert.match(css, /\.artifact-topbar-title h1 \{[^}]*max-width: min\(45vw, 40ch\);/);
-  assert.match(css, /\.artifact-topbar-title h1 \{[^}]*text-overflow: ellipsis;/);
-  assert.match(css, /\.artifact-topbar-doc > span \{[^}]*text-overflow: ellipsis;/);
+  assert.match(css, /\.artifact-topbar-title-text \{[^}]*text-overflow: ellipsis;/);
   assert.match(css, /\.artifact-topbar-actions \{[^}]*margin-left: auto;/);
   assert.match(css, /\.artifact-topbar-actions \{[^}]*padding: 0 10px;/);
+});
+
+test("the title cell never clips the open document menu", () => {
+  const css = read(CSS);
+  for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selector = match[1];
+    const body = match[2];
+    if (selector === undefined || body === undefined) continue;
+    if (!/(^|[\s,>+~])\.artifact-topbar-title(?![\w-])/.test(selector)) continue;
+    assert.doesNotMatch(body, /overflow\s*:\s*hidden/, `${selector.trim()} must not clip the title menu`);
+  }
+  assert.match(css, /\.artifact-topbar-title-text \{[^}]*overflow: hidden;/);
+  assert.match(css, /\.artifact-topbar-title-text \{[^}]*text-overflow: ellipsis;/);
+  const source = read(CONTROL);
+  assert.equal(
+    (source.match(/className="artifact-topbar-title-text"/g) ?? []).length,
+    2,
+    "the plain and the menu titles both truncate inside a span",
+  );
+});
+
+test("the status cell keeps its chips apart and still hides a live cell", () => {
+  const css = read(CSS);
+  assert.match(css, /\.artifact-topbar-status \{[^}]*gap: 12px;/);
+  assert.match(css, /\.artifact-topbar-status:has\(\.artifact-status\[data-state="live"\]\) \{\s*display: none;\s*\}/);
 });
 
 test("the artifact top bar keeps visible focus and the responsive cells", () => {
@@ -97,8 +126,17 @@ test("the artifact top bar keeps visible focus and the responsive cells", () => 
   assert.match(css, /\.artifact-topbar \.editor-comments-resolved \{\s*display: none;/);
 });
 
-test("the old top bars stay for the pages that still use them", () => {
+test("the migrated bars leave no dead top bar rules behind", () => {
   const css = read(CSS);
-  assert.match(css, /\.editor-topbar \{/);
-  assert.match(css, /\.canvas-topbar \{/);
+  for (const selector of [
+    ".editor-topbar",
+    ".editor-save-state",
+    ".editor-view-only",
+    ".canvas-save-state",
+    ".canvas-save-dot",
+  ])
+    assert.equal(css.includes(selector), false, `${selector} rules are gone`);
+  assert.equal(css.includes(".canvas-topbar"), false, "no canvas top bar rule or class survives");
+  assert.match(css, /\.artifact-action-button \{[^}]*background: var\(--fg\);/);
+  assert.match(css, /\.artifact-action-button \{[^}]*color: var\(--bg\);/);
 });
