@@ -79,7 +79,7 @@ const PRODUCTS: Product[] = [
   },
   {
     name: "OpenWork",
-    letters: "OW",
+    mark: "openwork",
     methods: [
       {
         kind: "plugin",
@@ -165,7 +165,7 @@ const PRODUCTS: Product[] = [
   },
   {
     name: "VS Code",
-    letters: "VS",
+    mark: "vscode",
     methods: [
       {
         kind: "mcp",
@@ -183,7 +183,7 @@ const PRODUCTS: Product[] = [
   },
   {
     name: "Gemini CLI",
-    letters: "GE",
+    mark: "gemini",
     methods: [
       {
         kind: "mcp",
@@ -202,7 +202,7 @@ const PRODUCTS: Product[] = [
   },
   {
     name: "Windsurf",
-    letters: "WS",
+    mark: "windsurf",
     methods: [
       {
         kind: "mcp",
@@ -220,7 +220,7 @@ const PRODUCTS: Product[] = [
   },
   {
     name: "Zed",
-    letters: "ZE",
+    mark: "zed",
     methods: [
       {
         kind: "mcp",
@@ -238,7 +238,7 @@ const PRODUCTS: Product[] = [
   },
   {
     name: "Kiro",
-    letters: "KI",
+    mark: "kiro",
     methods: [
       {
         kind: "mcp",
@@ -256,7 +256,7 @@ const PRODUCTS: Product[] = [
   },
   {
     name: "Amp",
-    letters: "AM",
+    mark: "amp",
     methods: [
       {
         kind: "mcp",
@@ -269,7 +269,7 @@ const PRODUCTS: Product[] = [
   },
   {
     name: "Warp",
-    letters: "WA",
+    mark: "warp",
     methods: [
       {
         kind: "mcp",
@@ -287,7 +287,7 @@ const PRODUCTS: Product[] = [
   },
   {
     name: "Cline",
-    letters: "CL",
+    mark: "cline",
     methods: [
       {
         kind: "mcp",
@@ -306,7 +306,7 @@ const PRODUCTS: Product[] = [
   },
   {
     name: "Claude",
-    letters: "CA",
+    mark: "claude",
     methods: [
       {
         kind: "mcp",
@@ -324,7 +324,7 @@ const PRODUCTS: Product[] = [
   },
   {
     name: "ChatGPT",
-    letters: "GP",
+    mark: "openai",
     methods: [
       {
         kind: "mcp",
