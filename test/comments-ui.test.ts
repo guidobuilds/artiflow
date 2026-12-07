@@ -35,9 +35,8 @@ test("every editor chrome, selection and comment action uses the shared noninter
     (match) => [match[1], match[2]],
   );
   assert.deepEqual(
-    [...actions.slice(0, 2), ...toolbarActions, ...actions.slice(2)],
+    [...actions.slice(0, 1), ...toolbarActions, ...actions.slice(1)],
     [
-      ["users", '"Share…"'],
       ["history", '"Version history"'],
       ["plus", '"Add row"'],
       ["plus", '"Add column"'],

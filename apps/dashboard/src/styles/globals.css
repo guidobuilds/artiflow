@@ -483,6 +483,10 @@
   white-space: nowrap;
 }
 
+.artifact-topbar-status:has(.artifact-status[data-state="live"]) {
+  display: none;
+}
+
 .artifact-status {
   display: inline-flex;
   align-items: center;
@@ -898,7 +902,7 @@
 .editor-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  min-height: calc(100dvh - 80px);
+  min-height: calc(100dvh - 96px);
 }
 .editor-workspace.editor-panel-open {
   grid-template-columns: minmax(0, 1fr) 320px;
