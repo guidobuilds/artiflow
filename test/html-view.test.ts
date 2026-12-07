@@ -298,7 +298,13 @@ test("the html viewer gives the comments rail a real column while it is open", (
 test("the framed viewer pins only the threads it shows", () => {
   const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
   assert.match(frame, /openPins\(bridgePins\(rows\), rows, showResolved\)/);
-  assert.match(frame, /\[rows, showResolved, visible\]/);
+  assert.match(frame, /\[showResolved, visible\]/);
+  assert.match(
+    frame,
+    /const pins = useCallback\(\(\) => pinsFor\(threads\)/,
+    "the pins are derived from the query the page was given, never from a copy of it",
+  );
+  assert.doesNotMatch(frame, /useState<readonly HtmlFrameThread\[\]>/, "no state mirrors the thread query");
   assert.match(frame, /shown\.find\(\(thread\) => thread\.id === activeId/);
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { UserAvatar } from "@/components/ui/avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -62,12 +62,10 @@ export function CommentThreadCard({
   const resolved = thread.resolvedAt !== null;
   useDismissLayer(true, onClose, DISMISS_LEVEL.panel);
   const rootRef = useRef<HTMLDivElement>(null);
-  const report = useRef(onMeasure);
-  report.current = onMeasure;
+  const publish = useEffectEvent((height: number) => onMeasure?.(height));
   useEffect(() => {
     const element = rootRef.current;
     if (!element || typeof ResizeObserver === "undefined") return;
-    const publish = (height: number) => report.current?.(height);
     publish(element.offsetHeight);
     const observer = new ResizeObserver((entries) => {
       const entry = entries[entries.length - 1];

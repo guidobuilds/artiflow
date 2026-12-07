@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
@@ -354,31 +355,28 @@ export default function CommentThreadMargin({
   const draftTop = draft === null ? 0 : draftPlacement(placements, draftAnchorTop, collapsed, minTop).top;
   const columnTop = marginHeight(placements, PILL_GAP);
   const compact = useCompactViewport();
-  const live = useRef({ activeId, onActivate, visible, threads });
-  live.current = { activeId, onActivate, visible, threads };
   const pendingLink = useRef(typeof window !== "undefined" && parseThreadHash(window.location.hash) !== null);
-  useEffect(() => {
-    const onHashChange = () => {
-      const current = live.current;
-      if (!current.visible) return;
-      const id = resolveDeepLink(
-        window.location.hash,
-        current.threads.map((thread) => thread.id),
-      );
-      if (id !== null && id !== current.activeId) current.onActivate(id);
-    };
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
-  useEffect(() => {
-    if (!pendingLink.current || !visible || (status !== "ready" && status !== "empty")) return;
+  const followDeepLink = useEffectEvent(() => {
+    if (!visible) return;
     const id = resolveDeepLink(
       window.location.hash,
       threads.map((thread) => thread.id),
     );
+    if (id !== null && id !== activeId) onActivate(id);
+  });
+  const resolvePendingLink = useEffectEvent(() => {
+    if (!pendingLink.current || !visible || (status !== "ready" && status !== "empty")) return;
     pendingLink.current = false;
-    if (id !== null && id !== live.current.activeId) live.current.onActivate(id);
-  }, [threads, status, visible]);
+    followDeepLink();
+  });
+  useEffect(() => {
+    const onHashChange = () => followDeepLink();
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+  useEffect(() => {
+    resolvePendingLink();
+  }, [status, threads, visible]);
   useEffect(() => {
     if (pendingLink.current || typeof window === "undefined") return;
     const href = window.location.href;

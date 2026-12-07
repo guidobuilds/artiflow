@@ -213,7 +213,7 @@ test("commenting from an element closes in the order the layers stack", () => {
   assert.match(card, /useDismissLayer\(true, onClose, DISMISS_LEVEL\.panel\);/, "the open thread closes first");
   assert.match(
     composer,
-    /useDismissLayer\(onCancel !== undefined, \(\) => onCancel\?\.\(\), DISMISS_LEVEL\.panel\);/,
+    /useDismissLayer\(onCancel !== undefined, cancel, DISMISS_LEVEL\.panel\);/,
     "and the draft above it closes first too",
   );
   const chrome = between(canvasTreeSource(), "export function SceneCommentChrome", "\n}\n");

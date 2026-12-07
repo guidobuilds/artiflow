@@ -57,7 +57,7 @@ test("the frame transport still serves the in-app viewer, whose writes the page 
   const comments = read(`${SRC}/html-frame-comments.tsx`);
   assert.match(comments, /const writer = useMemo<HtmlFrameWriter \| null>\(/, "the writer is narrowed once");
   assert.match(comments, /const next = await transport\.reload\(\);/, "a page that cannot write still reads");
-  assert.match(comments, /allowed && writer !== null/, "no writer, no resolve, reply or delete control");
+  assert.match(comments, /canComment && writer !== null/, "no writer, no resolve, reply or delete control");
   assert.doesNotMatch(comments, /\w+!\s*[,)(]/, "no non-null assertion stands in for the narrowed writer");
   const view = read(`${SRC}/view/HtmlViewPage.tsx`);
   assert.match(view, /transport=\{frameTransport\}/, "the signed-in viewer still supplies every write");
