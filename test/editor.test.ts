@@ -105,7 +105,7 @@ test("the formatting toolbar and the tab list outlive a tab switch because the s
   );
   assert.match(
     shell,
-    /<DocumentFormattingToolbar editor=\{live\.editor\} readOnly=\{!ready \|\| !canEdit \|\| live\.readOnly\} \/>/,
+    /<DocumentFormattingToolbar\s+editor=\{live\.editor\}\s+readOnly=\{!ready \|\| !canEdit \|\| live\.readOnly\}\s+pageZoom=\{pageZoom\}\s+onPageZoomChange=\{changePageZoom\}\s+\/>/,
   );
   const keyed = page.slice(page.indexOf("function DocumentEditor"));
   assert.doesNotMatch(keyed, /role="toolbar"/, "the keyed editor no longer redraws the toolbar");
@@ -115,7 +115,10 @@ test("the formatting toolbar and the tab list outlive a tab switch because the s
     "an unmounting editor reports no editor",
   );
   assert.match(keyed, /onLive\(\{ editor, readOnly \}\)/);
-  assert.match(toolbar, /\{ editor: Editor \| null; readOnly: boolean \}/);
+  assert.match(
+    toolbar,
+    /\{\s*editor: Editor \| null;\s*readOnly: boolean;\s*pageZoom: number;\s*onPageZoomChange: \(zoom: number\) => void;\s*\}/,
+  );
   assert.match(
     toolbar,
     /const blocked = readOnly \|\| !editor \|\| editor\.isDestroyed;/,

@@ -123,9 +123,9 @@
   min-height: 55dvh;
   padding: 0;
   width: 100%;
-  max-width: 72ch;
-  margin-inline: auto;
-  font-size: 17px;
+  max-width: 100%;
+  margin-inline: 0;
+  font-size: var(--doc-page-font);
   color: var(--fg);
   overflow-wrap: anywhere;
   line-height: 1.75;
@@ -227,9 +227,30 @@
 }
 
 .document-editor {
+  --doc-page-gutter: clamp(24px, 6vw, 88px);
+  --doc-page-min: 34rem;
+  --doc-page-max: 56rem;
+  --doc-page-zoom: 1;
+  --doc-page-base: clamp(var(--doc-page-min), 68vw, var(--doc-page-max));
+  --doc-page-rail: 28px;
+  --doc-page-gap: 0px;
+  --doc-page-panel: 0px;
+  --doc-page-fit: calc(
+    100vw - var(--doc-page-gutter) - var(--doc-page-gutter) - var(--doc-page-rail) - var(--doc-page-gap) -
+      var(--doc-page-panel) - 20px
+  );
+  --doc-page-width: max(0px, min(calc(var(--doc-page-base) * var(--doc-page-zoom)), var(--doc-page-fit)));
+  --doc-page-font: calc(17px * var(--doc-page-zoom));
   min-height: 100dvh;
   width: 100%;
   background: var(--bg);
+}
+.document-editor:has(.editor-margin-open) {
+  --doc-page-rail: 300px;
+  --doc-page-gap: 24px;
+}
+.document-editor:has(.editor-panel-open) {
+  --doc-page-panel: 320px;
 }
 .editor-topbar {
   display: flex;
@@ -409,7 +430,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
-  max-width: min(72ch, calc(100% - 24px));
+  max-width: min(var(--doc-page-width), calc(100% - 24px));
 }
 .page-switcher {
   display: inline-flex;
@@ -706,33 +727,27 @@
   position: relative;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 72ch) 28px;
+  grid-template-columns: minmax(0, var(--doc-page-width)) 28px;
   justify-content: center;
   column-gap: 0;
-  padding: clamp(44px, 7vh, 88px) clamp(24px, 6vw, 88px) 0;
+  padding: clamp(44px, 7vh, 88px) var(--doc-page-gutter) 0;
 }
 .editor-chrome.editor-margin-open .editor-chrome-page {
-  grid-template-columns: minmax(0, 72ch) 300px;
+  grid-template-columns: minmax(0, var(--doc-page-width)) 300px;
   column-gap: 24px;
-}
-.editor-chrome.editor-panel-open.editor-margin-open .editor-chrome-page {
-  grid-template-columns: minmax(0, 1fr) 300px;
 }
 .editor-canvas {
   position: relative;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 72ch) 28px;
+  grid-template-columns: minmax(0, var(--doc-page-width)) 28px;
   justify-content: center;
   column-gap: 0;
-  padding: 0 clamp(24px, 6vw, 88px) 120px;
+  padding: 0 var(--doc-page-gutter) 120px;
 }
 .editor-workspace.editor-margin-open .editor-canvas {
-  grid-template-columns: minmax(0, 72ch) 300px;
+  grid-template-columns: minmax(0, var(--doc-page-width)) 300px;
   column-gap: 24px;
-}
-.editor-workspace.editor-panel-open.editor-margin-open .editor-canvas {
-  grid-template-columns: minmax(0, 1fr) 300px;
 }
 .comment-margin-rail {
   position: relative;
@@ -841,7 +856,7 @@
   background: var(--bg-raised);
 }
 .editor-notice {
-  max-width: 72ch;
+  max-width: var(--doc-page-width);
   margin: 12px auto;
   padding: 8px 24px;
   font-size: 12px;
@@ -878,6 +893,31 @@
 }
 .editor-formatting-group + .editor-formatting-group {
   border-left: 1px solid var(--line);
+}
+.editor-zoom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding-inline: 6px;
+  border-left: 1px solid var(--line);
+}
+.editor-zoom-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  height: 32px;
+  padding-inline: 6px;
+  border-radius: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.editor-zoom-value:hover {
+  background: var(--selected);
+  color: var(--fg);
 }
 .editor-block-type {
   display: inline-flex;
@@ -918,6 +958,16 @@
   }
 }
 @media (max-width: 800px) {
+  .document-editor {
+    --doc-page-gutter: 24px;
+  }
+  .document-editor:has(.editor-margin-open) {
+    --doc-page-rail: 28px;
+    --doc-page-gap: 0px;
+  }
+  .document-editor:has(.editor-panel-open) {
+    --doc-page-panel: 0px;
+  }
   .editor-workspace.editor-panel-open {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -926,9 +976,6 @@
     grid-row: 2;
     border-left: 0;
     border-top: 1px solid var(--line);
-  }
-  .editor-canvas {
-    padding-inline: 24px;
   }
   .editor-page-switcher {
     position: static;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch, useNavigate } from "@tanstack/react-router";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
@@ -82,6 +82,7 @@ import {
   readCommentsVisible,
   writeCommentsVisible,
 } from "./comment-visibility.ts";
+import { browserPageZoomStorage, clampPageZoom, readPageZoom, writePageZoom } from "./document-page.ts";
 
 const labels = {
   saved: "Saved",
@@ -339,6 +340,8 @@ function DocumentShell({
   ready: boolean;
 }) {
   const commentStorage = useRef(browserCommentStorage());
+  const pageZoomStorage = useRef(browserPageZoomStorage());
+  const [pageZoom, setPageZoom] = useState(() => readPageZoom(pageZoomStorage.current));
   const [commentsVisible, setCommentsVisible] = useState(() =>
     revealCommentsForHash(readCommentsVisible(commentStorage.current), window.location.hash),
   );
@@ -352,6 +355,11 @@ function DocumentShell({
     setCommentsVisible(next);
     writeCommentsVisible(commentStorage.current, next);
   }, []);
+  const changePageZoom = useCallback((next: number) => {
+    const clamped = clampPageZoom(next);
+    setPageZoom(clamped);
+    writePageZoom(pageZoomStorage.current, clamped);
+  }, []);
   useEffect(() => {
     const reveal = () => {
       if (revealCommentsForHash(false, window.location.hash)) setCommentsVisible(true);
@@ -364,7 +372,11 @@ function DocumentShell({
   const panelOpen = historyOpen || suggestionsOpen;
   const frame = `editor-chrome ${panelOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`;
   return (
-    <section aria-labelledby="editor-title" className="document-editor">
+    <section
+      aria-labelledby="editor-title"
+      className="document-editor"
+      style={{ "--doc-page-zoom": String(pageZoom) } as CSSProperties}
+    >
       <header className="editor-topbar">
         <a className="editor-topbar-back" href="/library" aria-label="Back to library">
           <Icon name="left" />
@@ -417,7 +429,12 @@ function DocumentShell({
           />
         </nav>
       </header>
-      <DocumentFormattingToolbar editor={live.editor} readOnly={!ready || !canEdit || live.readOnly} />
+      <DocumentFormattingToolbar
+        editor={live.editor}
+        readOnly={!ready || !canEdit || live.readOnly}
+        pageZoom={pageZoom}
+        onPageZoomChange={changePageZoom}
+      />
       <div className={frame}>
         <div className="editor-chrome-page">
           {pinnedRevision === null ? (
@@ -444,6 +461,7 @@ function DocumentShell({
           commentsVisible={commentsVisible}
           revealComments={revealComments}
           showResolved={showResolved}
+          pageZoom={pageZoom}
           historyOpen={historyOpen}
           onHistoryOpen={setHistoryOpen}
           suggestionsOpen={suggestionsOpen}
@@ -483,6 +501,7 @@ function DocumentEditor({
   commentsVisible,
   revealComments,
   showResolved,
+  pageZoom,
   historyOpen,
   onHistoryOpen: setHistoryOpen,
   suggestionsOpen,
@@ -504,6 +523,7 @@ function DocumentEditor({
   commentsVisible: boolean;
   revealComments: (next: boolean) => void;
   showResolved: boolean;
+  pageZoom: number;
   historyOpen: boolean;
   onHistoryOpen: (next: boolean) => void;
   suggestionsOpen: boolean;
@@ -982,7 +1002,7 @@ function DocumentEditor({
   }, [editor]);
   useEffect(() => {
     measureAnchors();
-  }, [measureAnchors, comments.list, state.text, commentsVisible, showResolved]);
+  }, [measureAnchors, comments.list, state.text, commentsVisible, showResolved, pageZoom]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;

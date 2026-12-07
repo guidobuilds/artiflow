@@ -89,27 +89,27 @@ test("the stylesheet drops the old tab bar and canvas page rows for the shared s
   );
   assert.match(
     styles,
-    /\.editor-chrome-page \{[^}]*position: relative;[^}]*grid-template-columns: minmax\(0, 72ch\) 28px;[^}]*padding: clamp\(44px, 7vh, 88px\) clamp\(24px, 6vw, 88px\) 0;/,
+    /\.editor-chrome-page \{[^}]*position: relative;[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\) 28px;[^}]*padding: clamp\(44px, 7vh, 88px\) var\(--doc-page-gutter\) 0;/,
     "the shell row reuses the canvas columns so the tab list keeps its place",
   );
   assert.match(
     styles,
-    /\.editor-chrome\.editor-margin-open \.editor-chrome-page \{[^}]*grid-template-columns: minmax\(0, 72ch\) 300px;\s*column-gap: 24px;/,
+    /\.editor-chrome\.editor-margin-open \.editor-chrome-page \{[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\) 300px;\s*column-gap: 24px;/,
     "the shell row follows the open comment rail",
   );
   assert.match(
     styles,
-    /\.editor-chrome\.editor-panel-open\.editor-margin-open \.editor-chrome-page \{[^}]*grid-template-columns: minmax\(0, 1fr\) 300px;/,
-    "and the open side panel",
+    /\.document-editor:has\(\.editor-panel-open\) \{[^}]*--doc-page-panel: 320px;/,
+    "and the open side panel narrows the page measure instead of the columns",
   );
   assert.match(
     styles,
-    /\.editor-canvas \{[^}]*padding: 0 clamp\(24px, 6vw, 88px\) 120px;/,
+    /\.editor-canvas \{[^}]*padding: 0 var\(--doc-page-gutter\) 120px;/,
     "the shell row owns the top gap once, so the text column does not move",
   );
   assert.match(
     styles,
-    /@media \(max-width: 800px\) \{\s*\.editor-workspace[\s\S]{0,600}?\.editor-page-switcher \{\s*position: static;/,
+    /@media \(max-width: 800px\) \{\s*\.document-editor \{\s*--doc-page-gutter: 24px;[\s\S]{0,900}?\.editor-page-switcher \{\s*position: static;/,
     "a narrow screen puts the switcher back in the flow above the text",
   );
   assert.match(

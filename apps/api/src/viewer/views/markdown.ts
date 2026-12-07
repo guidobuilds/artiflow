@@ -22,7 +22,7 @@ export function renderMarkdownFragment(text: string): string {
 const DOCUMENT_CSS = `:root{color-scheme:dark light;--doc-bg:#1c1c1c;--doc-fg:#f5f5f5;--doc-fg-muted:#b3b3b3;--doc-surface:#262626;--doc-line:#3d3d3d;--doc-line-strong:#565656;--doc-link:#8ab4f8}
 @media(prefers-color-scheme:light){:root{--doc-bg:#ffffff;--doc-fg:#111111;--doc-fg-muted:#555555;--doc-surface:#f2f2f2;--doc-line:#d9d9d9;--doc-line-strong:#bfbfbf;--doc-link:#0a529c}}
 *{box-sizing:border-box}html{background:var(--doc-bg)}body{margin:0}
-.mdpage{max-width:72ch;margin:0 auto;padding:32px 24px 64px;font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--doc-fg)}
+.mdpage{max-width:56rem;margin:0 auto;padding:32px 24px 64px;font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--doc-fg)}
 .mdpage h1,.mdpage h2,.mdpage h3,.mdpage h4{font-weight:600;line-height:1.2;letter-spacing:-0.02em;margin:1.4em 0 .5em}
 .mdpage h1{font-size:1.7em;margin-top:0}
 .mdpage a{color:var(--doc-link)}
