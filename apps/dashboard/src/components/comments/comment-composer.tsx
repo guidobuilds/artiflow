@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button.tsx";
 import { IconAction } from "@/components/ui/icon.tsx";
@@ -29,16 +29,17 @@ export function CommentComposer({
   const inputId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const empty = body.trim() === "";
-  useDismissLayer(onCancel !== undefined, () => onCancel?.(), DISMISS_LEVEL.panel);
+  const cancel = useCallback(() => onCancel?.(), [onCancel]);
+  useDismissLayer(onCancel !== undefined, cancel, DISMISS_LEVEL.panel);
   useEffect(() => {
     if (!empty) return;
     const dismiss = (event: PointerEvent) => {
       if (event.target instanceof Node && formRef.current?.contains(event.target)) return;
-      onCancel?.();
+      cancel();
     };
     document.addEventListener("pointerdown", dismiss);
     return () => document.removeEventListener("pointerdown", dismiss);
-  }, [empty, onCancel]);
+  }, [empty, cancel]);
   return (
     <form
       ref={formRef}
@@ -59,7 +60,7 @@ export function CommentComposer({
     >
       <header className="comment-thread-dock-head">
         <h3 className="comment-thread-dock-title">New comment</h3>
-        <IconAction icon="x" label="Cancel comment" onClick={() => onCancel?.()} />
+        <IconAction icon="x" label="Cancel comment" onClick={cancel} />
       </header>
       <div className="comment-thread-dock-body">
         <blockquote className="comment-thread-quote">{draft.quotedText}</blockquote>
