@@ -144,7 +144,8 @@ test("every pill state has a surface and the dock has header, body and footer", 
 test("view states cover loading, empty, load errors, publish errors and hidden", () => {
   assert.match(component, /status === "loading" \? <Skeleton \/> : null/);
   assert.match(component, /status === "error" \?/);
-  assert.match(component, /status === "empty"/);
+  assert.doesNotMatch(component, /status === "empty"/, "the empty margin renders no placeholder");
+  assert.doesNotMatch(component, /emptyHint/, "the empty state has no text");
   assert.match(component, /Could not load comments\./);
   assert.match(component, />\s*Retry\s*<\/Button>/);
   assert.match(component, /role="alert"[\s\S]{0,120}publishError/);

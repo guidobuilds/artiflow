@@ -2467,17 +2467,16 @@ test("a second tab keeps its own draft, and the tab tools create, list, rename a
   );
   assert.equal(applied.tabId, "b", "the apply names the tab it wrote");
   assert.equal(applied.seq, 1);
+  assert.equal(applied.published, true, "the first write publishes the tab's first revision");
   assert.equal(ok(await callTool("document_read", { artifactId })).seq, 0, "the main tab keeps sequence 0");
   const read = ok(await callTool("document_read", { artifactId, tabId: "b", from: 1 }));
   assert.match(String((read.lines as string[]).join("\n")), /second tab body/);
+  const head = (ok(await callTool("document_tabs", { artifactId })).tabs as ToolPayload[]).find(
+    (tab) => tab.tabId === "b",
+  );
+  assert.ok(head, "the published tab stays in the list");
   const renamed = ok(await callTool("document_tab_rename", { artifactId, tabId: "b", name: "  Body  " }));
-  assert.deepEqual(renamed, {
-    tabId: "b",
-    name: "Body",
-    position: 1,
-    publishedSeq: 0,
-    currentRevisionId: null,
-  });
+  assert.deepEqual(renamed, { ...head, name: "Body" }, "a rename keeps the revision the first write published");
   assert.equal(ok(await callTool("document_read", { artifactId, tabId: "b" })).seq, 1, "a rename keeps the draft");
   const reordered = ok(await callTool("document_tab_reorder", { artifactId, tabIds: ["b", "main"] }));
   assert.deepEqual(
@@ -2534,7 +2533,7 @@ test("deleting a tab removes its draft and the revision objects it held, and pub
   const created = ok(await callTool("document_create", { title: "Notes", text: "# Title\n\nparagraph\n" }));
   const artifactId = String(created.artifactId);
   ok(await callTool("document_tab_create", { artifactId, tabId: "b", name: "Second" }));
-  ok(
+  const first = ok(
     await callTool("document_apply", {
       artifactId,
       tabId: "b",
@@ -2543,10 +2542,21 @@ test("deleting a tab removes its draft and the revision objects it held, and pub
       ops: [{ op: "append_blocks", text: "second tab body" }],
     }),
   );
+  assert.equal(first.published, true, "the first write publishes the tab's first revision");
+  const second = ok(
+    await callTool("document_apply", {
+      artifactId,
+      tabId: "b",
+      baseSeq: 1,
+      idempotencyKey: "tab-b-2",
+      ops: [{ op: "append_blocks", text: "and a pending edit" }],
+    }),
+  );
+  assert.equal(second.published, false, "later writes wait for the freeze threshold or an explicit publish");
   const published = ok(await callTool("document_publish", { artifactId, tabId: "b" }));
   assert.equal(published.tabId, "b");
-  assert.equal(published.seqFrom, 1, "the tab publishes the one sequence it held");
-  assert.equal(published.seqTo, 1);
+  assert.equal(published.seqFrom, 2, "the tab publishes the pending sequence it held");
+  assert.equal(published.seqTo, 2);
   assert.equal(workspace.artifacts.get(artifactId)?.publishedSeq, 0, "the artifact columns stay on main");
   const before = workspace.storage.driver.objects.size;
   const deleted = ok(await callTool("document_tab_delete", { artifactId, tabId: "b" }));

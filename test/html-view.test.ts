@@ -211,7 +211,6 @@ test("the viewer header follows the document editor's order", () => {
     "editor-topbar-back",
     "editor-topbar-brand",
     "editor-topbar-title",
-    "editor-topbar-version",
     "editor-topbar-actions",
   ];
   let previous = -1;
@@ -221,6 +220,11 @@ test("the viewer header follows the document editor's order", () => {
     assert.ok(at > previous, `${part} comes after the previous part`);
     previous = at;
   }
+  assert.equal(
+    header.includes("editor-topbar-version"),
+    false,
+    "the revision chip is gone like in the document editor",
+  );
 });
 
 test("the viewer header keeps comment mode and starts the comments closed", () => {
@@ -241,7 +245,7 @@ test("the html viewer reads and writes threads in a popover over the page stage"
   assert.match(frame, /<CommentThreadCard/);
   assert.match(frame, /<HtmlCommentPopover/);
   assert.match(frame, /className="html-comment-popover"/);
-  assert.match(frame, /emptyHint="Click an element or select text on the page to start a thread\."/);
+  assert.doesNotMatch(frame, /emptyHint=/, "the empty margin says nothing");
   assert.match(styles, /\.html-view-stage \{[^}]*position: relative;/);
   assert.match(styles, /\.html-comment-popover \{[^}]*position: absolute;/);
   assert.match(headerOf(page), /data-control="comment"/, "the comment action keeps its control hook");

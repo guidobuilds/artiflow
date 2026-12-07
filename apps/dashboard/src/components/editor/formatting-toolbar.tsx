@@ -5,8 +5,19 @@ import { Icon, IconAction } from "@/components/ui/icon.tsx";
 import { Menu, MenuItem } from "@/components/ui/menu.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { blockTypes, currentBlockType, toolbarGroups } from "@/editor-markdown.ts";
+import { PageZoomControl } from "@/components/editor/page-zoom-control.tsx";
 
-export function DocumentFormattingToolbar({ editor, readOnly }: { editor: Editor | null; readOnly: boolean }) {
+export function DocumentFormattingToolbar({
+  editor,
+  readOnly,
+  pageZoom,
+  onPageZoomChange,
+}: {
+  editor: Editor | null;
+  readOnly: boolean;
+  pageZoom: number;
+  onPageZoomChange: (zoom: number) => void;
+}) {
   const active = useEditorState({
     editor,
     selector: ({ editor }): ({ blockType: string } & Record<string, boolean | string>) | null =>
@@ -119,6 +130,7 @@ export function DocumentFormattingToolbar({ editor, readOnly }: { editor: Editor
           />
         </div>
       ) : null}
+      <PageZoomControl zoom={pageZoom} onChange={onPageZoomChange} />
     </div>
   );
 }

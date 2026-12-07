@@ -105,7 +105,7 @@ test("the formatting toolbar and the tab list outlive a tab switch because the s
   );
   assert.match(
     shell,
-    /<DocumentFormattingToolbar editor=\{live\.editor\} readOnly=\{!ready \|\| !canEdit \|\| live\.readOnly\} \/>/,
+    /<DocumentFormattingToolbar\s+editor=\{live\.editor\}\s+readOnly=\{!ready \|\| !canEdit \|\| live\.readOnly\}\s+pageZoom=\{pageZoom\}\s+onPageZoomChange=\{changePageZoom\}\s+\/>/,
   );
   const keyed = page.slice(page.indexOf("function DocumentEditor"));
   assert.doesNotMatch(keyed, /role="toolbar"/, "the keyed editor no longer redraws the toolbar");
@@ -115,7 +115,10 @@ test("the formatting toolbar and the tab list outlive a tab switch because the s
     "an unmounting editor reports no editor",
   );
   assert.match(keyed, /onLive\(\{ editor, readOnly \}\)/);
-  assert.match(toolbar, /\{ editor: Editor \| null; readOnly: boolean \}/);
+  assert.match(
+    toolbar,
+    /\{\s*editor: Editor \| null;\s*readOnly: boolean;\s*pageZoom: number;\s*onPageZoomChange: \(zoom: number\) => void;\s*\}/,
+  );
   assert.match(
     toolbar,
     /const blocked = readOnly \|\| !editor \|\| editor\.isDestroyed;/,
@@ -130,6 +133,28 @@ test("the formatting toolbar and the tab list outlive a tab switch because the s
     shell.indexOf('<p role="status">Loading document…</p>') > shell.indexOf("{ready ? ("),
     "only the canvas area falls back to the loading status",
   );
+});
+
+test("the document topbar stays quiet while live and carries no revision chip", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const page = read("apps/dashboard/src/EditorPage.tsx");
+  const styles = read("apps/dashboard/src/styles/globals.css");
+  const viewer = read("apps/dashboard/src/view/HtmlViewPage.tsx");
+  assert.match(
+    page,
+    /<span role="status" aria-live="polite" className="editor-save-state" data-state=\{status\}>/,
+    "the save status keeps its live region",
+  );
+  assert.match(page, /\{labels\[status\]\}/, "the other statuses keep their text");
+  assert.match(
+    styles,
+    /\.editor-save-state\[data-state="live"\] \{\s*display: none;\s*\}/,
+    "a live session paints nothing in the topbar",
+  );
+  assert.equal(page.includes("editor-topbar-version"), false, "the document topbar renders no revision chip");
+  assert.equal(viewer.includes("editor-topbar-version"), false, "the html viewer follows the same header");
+  assert.equal(styles.includes(".editor-topbar-version"), false, "the chip style is gone");
+  assert.equal(page.includes("v{revisionNumber}"), false);
 });
 
 test("toolbar active predicates follow marks, lists, link and table selections", () => {
@@ -794,10 +819,7 @@ test("editor wiring keeps explicit discard confirmations, history and reader con
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(page, /window\.confirm\("Reload from server and discard your unsaved local edits\?"\)/);
   assert.match(page, /window\.confirm\(\s*`Restore version/);
-  assert.match(
-    page,
-    /restoreRevision\(\s*initial\.artifactId,\s*revision\.id,\s*controller\.state\.revisionId,\s*tabId\)/,
-  );
+  assert.match(page, /restoreRevision\(\s*initial\.artifactId,\s*revision\.id,\s*knownRevisionId,\s*tabId\)/);
   assert.match(page, /editor\?\.setEditable\(!readOnly, false\)/);
   assert.match(page, /emitUpdate: false/);
   assert.match(page, /beforeunload/);
@@ -1000,6 +1022,39 @@ test("autosave sends the sequence it read and adopts the sequence the save repor
   }
 });
 
+test("an unpublished tab saves with no revision and adopts the revision its first save created", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const calls: unknown[] = [];
+  const session = new Autosave(
+    { ...doc, revisionId: null, revisionNumber: 0, text: "", seq: 0, publishedSeq: 0 },
+    async (text, revision, expectedSeq) => {
+      calls.push([text, revision, expectedSeq]);
+      return { ok: true as const, value: { revisionId: "r1", revisionNumber: 1, seq: 1 } };
+    },
+    () => {},
+    () => {},
+  );
+  try {
+    assert.equal(session.state.revisionId, null, "a freshly created tab has no revision yet");
+    session.change("first draft");
+    t.mock.timers.tick(AUTOSAVE_MS);
+    await flush();
+    assert.deepEqual(calls, [["first draft", null, 0]], "the first save names no revision and the sequence it read");
+    assert.deepEqual(
+      [session.state.revisionId, session.state.revisionNumber, session.state.seq],
+      ["r1", 1, 1],
+      "the response publishes revision 1 and the editor adopts it",
+    );
+    assert.deepEqual([session.state.status, session.state.dirty], ["saved", false]);
+    session.change("second draft");
+    t.mock.timers.tick(AUTOSAVE_MS);
+    await flush();
+    assert.deepEqual(calls[1], ["second draft", "r1", 1], "the next save guards against the adopted revision");
+  } finally {
+    session.dispose();
+  }
+});
+
 test("a conflict keeps the sequence and the local text for the retry", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const session = new Autosave(
@@ -1037,11 +1092,28 @@ test("reload and remote replacement adopt the sequence of the document they read
   }
 });
 
+test("a tab that publishes its first revision arms the comment menu", () => {
+  const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
+  assert.match(page, /const knownRevisionId = state\.revisionId \?\? tabRevisionId;/);
+  assert.match(page, /useArtifactComments\(\{[\s\S]*?revisionId: knownRevisionId/);
+  assert.match(page, /<MarkdownComments[\s\S]*?revisionId=\{knownRevisionId\}/);
+  assert.match(
+    page,
+    /const awaitingRevision =[\s\S]*?knownRevisionId === null;/,
+    "a collaborative edit without a revision waits for the first flush",
+  );
+  assert.match(
+    page,
+    /if \(!awaitingRevision\) return;[\s\S]*?setInterval\([\s\S]*?invalidateQueries\(\{ queryKey: queryKeys\.artifact\.tabs\(initial\.artifactId\) \}\)/,
+    "the tab list refreshes until the first flush's revision reaches the comments",
+  );
+});
+
 test("the page passes the read sequence to the save and the remote sequence to the replacement", () => {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(
     page,
-    /\(text: string, revision: string, expectedSeq: number \| undefined\) =>\s*saveDocument\(artifactId, text, revision, expectedSeq, tabId\)/,
+    /\(text: string, revision: string \| null, expectedSeq: number \| undefined\) =>\s*saveDocument\(artifactId, text, revision, expectedSeq, tabId\)/,
   );
   assert.match(page, /seq: remote\.seq/);
   assert.match(page, /seq: result\.value\.seq/);
@@ -1087,6 +1159,42 @@ test("a tab-scoped read, save and restore name the tab while the main tab keeps 
       JSON.parse(calls[4]!.init.body as string),
       { text: "whole", expectedRevisionId: "r1" },
       "the main tab sends no tab field, because its absence already names the main document",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("an unpublished tab reads, saves and restores without a revision guard", async () => {
+  const original = globalThis.fetch;
+  const calls: { url: string; init: RequestInit }[] = [];
+  const unpublished = { ...doc, revisionId: null, revisionNumber: 0, text: "", seq: 0, publishedSeq: 0 };
+  const replies = [
+    unpublished,
+    { revisionId: "r1", revisionNumber: 1, seq: 1 },
+    { revisionId: "r2", revisionNumber: 2 },
+  ];
+  globalThis.fetch = (async (url, init) => {
+    calls.push({ url: String(url), init: init! });
+    return Response.json(replies.shift());
+  }) as typeof fetch;
+  try {
+    assert.deepEqual(
+      await getDocument("a"),
+      { ok: true, value: unpublished },
+      "a tab that was never published reads as an empty editable document",
+    );
+    assert.equal((await saveDocument("a", "first", null)).ok, true, "the first save publishes revision 1");
+    assert.equal((await restoreRevision("a", "r1", null)).ok, true);
+    assert.deepEqual(
+      JSON.parse(calls[1]!.init.body as string),
+      { text: "first" },
+      "a save with no revision never sends a null guard",
+    );
+    assert.deepEqual(
+      JSON.parse(calls[2]!.init.body as string),
+      {},
+      "a restore with no revision never sends a null guard",
     );
   } finally {
     globalThis.fetch = original;

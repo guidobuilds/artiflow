@@ -29,7 +29,7 @@ export type MarkdownCommentsProps = {
   artifactId: string;
   source: string;
   tabId: string;
-  revisionId: string;
+  revisionId: string | null;
   saved: boolean;
   selection: CommentSelection | null;
   readOnly: boolean;
@@ -181,7 +181,7 @@ export default function MarkdownComments({
           error: error || (outdatedDraft ? "The document changed; select the text again." : "") || blockedReason || "",
         };
   const submitDraft = (body: string) => {
-    if (draft === null) return;
+    if (draft === null || revisionId === null) return;
     if (blockedReason !== null) {
       setError(blockedReason);
       return;

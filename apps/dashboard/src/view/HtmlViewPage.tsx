@@ -253,7 +253,6 @@ export default function HtmlViewPage({
                 ) : null}
               </Menu>
             </h1>
-            <span className="editor-topbar-version">{`v${value.revisionNumber}`}</span>
           </div>
           <nav aria-label="Page actions" className="editor-topbar-actions">
             <IconAction icon="max" label="Focus mode (F)" aria-pressed={focus} onClick={() => setFocus(!focus)} />

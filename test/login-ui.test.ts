@@ -114,7 +114,8 @@ test("the sign-in panel shows a terminal sample with the real tool name and no c
   for (const title of ["Any agent", "Any model", "Share with anyone", "Yours"]) {
     assert.match(screen, new RegExp(`<dt className="text-\\[14px\\] font-medium text-fg">${title}</dt>`));
   }
-  assert.doesNotMatch(screen, /Self-hosted|Your server|window\.location\.host\}<\/p>/);
+  assert.doesNotMatch(screen, /Self-hosted|Your server|window\.location\.host|this server/i);
+  assert.match(screen, /Your artifacts stay in the library you own\./);
   assert.doesNotMatch(screen, /agent-icons|AGENT_MARKS|"Terms"|Privacy/);
 });
 

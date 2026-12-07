@@ -10,18 +10,16 @@ export const EMERGENCY_COPY =
 export const EMERGENCY_REACHABLE = "Administrators can sign in through the emergency access.";
 
 export const CONNECTION_UNNAMED = "Single sign-on";
-export const METHODS_UNAVAILABLE =
-  "Could not load the sign-in methods for this instance. Reload the page and try again.";
+export const METHODS_UNAVAILABLE = "Could not load the sign-in methods. Reload the page and try again.";
 
-export const SSO_UNKNOWN_ACCOUNT =
-  "No account on this instance signs in with that address. Ask the administrator to create one.";
+export const SSO_UNKNOWN_ACCOUNT = "No account signs in with that address. Ask the administrator to create one.";
 export const SSO_DEACTIVATED_ACCOUNT = "This account is deactivated. Ask the administrator to reactivate it.";
 export const SSO_DOMAIN_NOT_ALLOWED =
-  "This instance only creates accounts on the domains the administrator allowed. Ask the administrator to allow " +
-  "that domain, or to accept any account this identity provider authenticates.";
+  "Accounts can only be created on the domains the administrator allowed. Ask the administrator to allow that " +
+  "domain, or to accept any account this identity provider authenticates.";
 export const SSO_TENANT_MISMATCH =
-  "The identity provider answered for a tenant this connection does not pin. Ask the administrator to review the " +
-  "enterprise connection.";
+  "The identity provider answered for a tenant this connection does not accept. Ask the administrator to review " +
+  "the enterprise connection.";
 export const SSO_REFUSED = "The single sign-on sign-in was refused. Ask the administrator for access.";
 
 export function ssoFailure(search: string): string {

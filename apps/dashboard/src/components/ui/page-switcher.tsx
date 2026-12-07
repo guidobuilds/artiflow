@@ -96,13 +96,23 @@ export function PageSwitcher({
 
   useEffect(() => {
     if (!popoverOpen) return;
-    const onDown = (event: MouseEvent) => {
-      if (rootRef.current?.contains(event.target as Node)) return;
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      settled = true;
+    }, 150);
+    const outside = (event: Event) => {
+      if (event.target instanceof Node && rootRef.current?.contains(event.target)) return;
+      if (event.type === "scroll" && !settled) return;
       setOpen(false);
       setRenaming(null);
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    document.addEventListener("pointerdown", outside, true);
+    window.addEventListener("scroll", outside, { capture: true, passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("scroll", outside, true);
+    };
   }, [popoverOpen]);
 
   useEffect(() => {

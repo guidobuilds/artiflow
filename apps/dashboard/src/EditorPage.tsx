@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch, useNavigate } from "@tanstack/react-router";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
@@ -58,7 +58,7 @@ import { queryKeys } from "./query/keys.ts";
 import { useSession } from "./query/session.ts";
 import { currentBlockType, toolbarGroups, markdownExtensions } from "./editor-markdown.ts";
 import { listTabs, type TabSummary } from "./tabs-api.ts";
-import { DEFAULT_TAB_ID } from "./viewer-tabs.ts";
+import { DEFAULT_TAB_ID, tabRevisionIdOf } from "./viewer-tabs.ts";
 import { DocumentTabSwitcher, ExportMenu } from "./components/editor/document-tabs.tsx";
 import { DocumentFormattingToolbar } from "./components/editor/formatting-toolbar.tsx";
 import ShareModal from "./ShareModal.tsx";
@@ -82,6 +82,7 @@ import {
   readCommentsVisible,
   writeCommentsVisible,
 } from "./comment-visibility.ts";
+import { browserPageZoomStorage, clampPageZoom, readPageZoom, writePageZoom } from "./document-page.ts";
 
 const labels = {
   saved: "Saved",
@@ -143,7 +144,7 @@ const documentReader = (artifactId: string, kind: Document["kind"], tabId: strin
   readRemoteText(artifactId, kind, tabId);
 
 const documentSaver =
-  (artifactId: string, tabId: string) => (text: string, revision: string, expectedSeq: number | undefined) =>
+  (artifactId: string, tabId: string) => (text: string, revision: string | null, expectedSeq: number | undefined) =>
     saveDocument(artifactId, text, revision, expectedSeq, tabId);
 
 const readRemoteText = (artifactId: string, kind: Document["kind"], tabId: string) =>
@@ -305,7 +306,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
   );
 }
 
-type EditorChrome = { revisionNumber: number; status: SaveState["status"]; code?: string; openThreads: number };
+type EditorChrome = { status: SaveState["status"]; code?: string; openThreads: number };
 type EditorLive = { editor: Editor | null; readOnly: boolean };
 const NO_EDITOR: EditorLive = { editor: null, readOnly: false };
 
@@ -339,8 +340,10 @@ function DocumentShell({
   ready: boolean;
 }) {
   const commentStorage = useRef(browserCommentStorage());
+  const pageZoomStorage = useRef(browserPageZoomStorage());
+  const [pageZoom, setPageZoom] = useState(() => readPageZoom(pageZoomStorage.current));
   const [commentsVisible, setCommentsVisible] = useState(() =>
-    revealCommentsForHash(readCommentsVisible(commentStorage.current), window.location.hash),
+    revealCommentsForHash(readCommentsVisible(commentStorage.current, false), window.location.hash),
   );
   const [historyOpen, setHistoryOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
@@ -352,6 +355,11 @@ function DocumentShell({
     setCommentsVisible(next);
     writeCommentsVisible(commentStorage.current, next);
   }, []);
+  const changePageZoom = useCallback((next: number) => {
+    const clamped = clampPageZoom(next);
+    setPageZoom(clamped);
+    writePageZoom(pageZoomStorage.current, clamped);
+  }, []);
   useEffect(() => {
     const reveal = () => {
       if (revealCommentsForHash(false, window.location.hash)) setCommentsVisible(true);
@@ -359,12 +367,15 @@ function DocumentShell({
     window.addEventListener("hashchange", reveal);
     return () => window.removeEventListener("hashchange", reveal);
   }, []);
-  const revisionNumber = reported?.revisionNumber ?? initial.revisionNumber;
   const status = reported?.status ?? (collab === null ? "saved" : "live");
   const panelOpen = historyOpen || suggestionsOpen;
   const frame = `editor-chrome ${panelOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`;
   return (
-    <section aria-labelledby="editor-title" className="document-editor">
+    <section
+      aria-labelledby="editor-title"
+      className="document-editor"
+      style={{ "--doc-page-zoom": String(pageZoom) } as CSSProperties}
+    >
       <header className="editor-topbar">
         <a className="editor-topbar-back" href="/library" aria-label="Back to library">
           <Icon name="left" />
@@ -375,7 +386,6 @@ function DocumentShell({
         </div>
         <div className="editor-topbar-title">
           <h1 id="editor-title">{initial.title}</h1>
-          <span className="editor-topbar-version">v{revisionNumber}</span>
         </div>
         {canEdit ? (
           <span role="status" aria-live="polite" className="editor-save-state" data-state={status}>
@@ -417,7 +427,12 @@ function DocumentShell({
           />
         </nav>
       </header>
-      <DocumentFormattingToolbar editor={live.editor} readOnly={!ready || !canEdit || live.readOnly} />
+      <DocumentFormattingToolbar
+        editor={live.editor}
+        readOnly={!ready || !canEdit || live.readOnly}
+        pageZoom={pageZoom}
+        onPageZoomChange={changePageZoom}
+      />
       <div className={frame}>
         <div className="editor-chrome-page">
           {pinnedRevision === null ? (
@@ -444,12 +459,14 @@ function DocumentShell({
           commentsVisible={commentsVisible}
           revealComments={revealComments}
           showResolved={showResolved}
+          pageZoom={pageZoom}
           historyOpen={historyOpen}
           onHistoryOpen={setHistoryOpen}
           suggestionsOpen={suggestionsOpen}
           onSuggestionsOpen={setSuggestionsOpen}
           currentHref={currentHref}
           onOpenRevision={onOpenRevision}
+          tabRevisionId={tabRevisionIdOf(tabs, tabId)}
           multipleTabs={tabs.length > 1}
           onState={setReported}
           onLive={setLive}
@@ -483,12 +500,14 @@ function DocumentEditor({
   commentsVisible,
   revealComments,
   showResolved,
+  pageZoom,
   historyOpen,
   onHistoryOpen: setHistoryOpen,
   suggestionsOpen,
   onSuggestionsOpen: setSuggestionsOpen,
   currentHref,
   onOpenRevision,
+  tabRevisionId,
   multipleTabs,
   onState,
   onLive,
@@ -504,12 +523,14 @@ function DocumentEditor({
   commentsVisible: boolean;
   revealComments: (next: boolean) => void;
   showResolved: boolean;
+  pageZoom: number;
   historyOpen: boolean;
   onHistoryOpen: (next: boolean) => void;
   suggestionsOpen: boolean;
   onSuggestionsOpen: (next: boolean) => void;
   currentHref: string;
   onOpenRevision: (revisionId: string | null) => void;
+  tabRevisionId: string | null;
   multipleTabs: boolean;
   onState: (next: EditorChrome) => void;
   onLive: (next: EditorLive) => void;
@@ -522,6 +543,15 @@ function DocumentEditor({
   });
   const [notice, setNotice] = useState<CollabFallback | null>(fallback);
   const client = useQueryClient();
+  const knownRevisionId = state.revisionId ?? tabRevisionId;
+  const awaitingRevision = collab !== null && state.text !== initial.text && knownRevisionId === null;
+  useEffect(() => {
+    if (!awaitingRevision) return;
+    const timer = window.setInterval(() => {
+      void client.invalidateQueries({ queryKey: queryKeys.artifact.tabs(initial.artifactId) });
+    }, 2_000);
+    return () => window.clearInterval(timer);
+  }, [awaitingRevision, client, initial.artifactId]);
   const suggestionView = useQuery({
     queryKey: queryKeys.artifact.documentView(initial.artifactId, tabId),
     queryFn: () => documentView(initial.artifactId, tabId),
@@ -562,7 +592,7 @@ function DocumentEditor({
   const readOnly = !canEdit || editRefused;
   const comments = useArtifactComments({
     artifactId: initial.artifactId,
-    revisionId: state.revisionId,
+    revisionId: knownRevisionId,
     tabId,
     commentLocked: editRefused || pinnedRevision !== null,
   });
@@ -733,13 +763,14 @@ function DocumentEditor({
     };
   }, [canEdit, collab, editor, initial, tabId, refreshDocument]);
   useEffect(() => {
-    if (collab !== null || !editor || pinnedRevision !== null) return;
+    if (collab !== null || !editor || pinnedRevision !== null || initial.revisionId === null) return;
+    const revisionId = initial.revisionId;
     let cancelled = false;
     let handle: EditorFreshness | null = null;
     void createEditorFreshness({
       artifactId: initial.artifactId,
       kind: initial.kind,
-      initial: { revisionId: initial.revisionId, revisionNumber: initial.revisionNumber },
+      initial: { revisionId, revisionNumber: initial.revisionNumber },
       readMetadata: metadataReader(initial.kind),
       readDocument: documentReader(initial.artifactId, initial.kind, tabId),
       isDirty: () => session.current?.state.dirty === true,
@@ -797,12 +828,11 @@ function DocumentEditor({
   const busy = state.status === "saving" || state.status === "restoring";
   useEffect(() => {
     onState({
-      revisionNumber: state.revisionNumber,
       status: state.status,
       code: state.code,
       openThreads: openThreadCount(comments.list.comments),
     });
-  }, [onState, state.revisionNumber, state.status, state.code, comments.list.comments]);
+  }, [onState, state.status, state.code, comments.list.comments]);
   useEffect(() => {
     editor?.setEditable(!readOnly, false);
   }, [editor, readOnly]);
@@ -853,7 +883,7 @@ function DocumentEditor({
         )
       )
         return;
-      const restored = await restoreRevision(initial.artifactId, revision.id, state.revisionId, tabId);
+      const restored = await restoreRevision(initial.artifactId, revision.id, knownRevisionId, tabId);
       if (!restored.ok) {
         setHistoryError(restoreRefusal(restored.code));
         return;
@@ -869,7 +899,7 @@ function DocumentEditor({
       const restored = await restoreRevision(
         initial.artifactId,
         revision.id,
-        currentRevisionId ?? state.revisionId,
+        currentRevisionId ?? knownRevisionId,
         tabId,
       );
       setRestoringPinned(false);
@@ -888,7 +918,7 @@ function DocumentEditor({
       !controller.beginRestore()
     )
       return;
-    const result = await restoreRevision(initial.artifactId, revision.id, controller.state.revisionId, tabId);
+    const result = await restoreRevision(initial.artifactId, revision.id, knownRevisionId, tabId);
     if (session.current !== controller) return;
     if (!result.ok) {
       controller.reject(result.code);
@@ -981,7 +1011,7 @@ function DocumentEditor({
   }, [editor]);
   useEffect(() => {
     measureAnchors();
-  }, [measureAnchors, comments.list, state.text, commentsVisible, showResolved]);
+  }, [measureAnchors, comments.list, state.text, commentsVisible, showResolved, pageZoom]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1123,7 +1153,7 @@ function DocumentEditor({
                   artifactId={initial.artifactId}
                   source={state.text}
                   tabId={tabId}
-                  revisionId={state.revisionId}
+                  revisionId={knownRevisionId}
                   saved={
                     collab !== null || (!state.dirty && state.status !== "restoring" && state.status !== "conflict")
                   }
@@ -1166,7 +1196,7 @@ function DocumentEditor({
                 <li key={revision.id} className="border-t border-line pt-3">
                   <p className="font-mono text-xs">
                     Version {revision.revisionNumber}
-                    {revision.id === (currentRevisionId ?? state.revisionId) ? " · current" : ""}
+                    {revision.id === (currentRevisionId ?? knownRevisionId) ? " · current" : ""}
                   </p>
                   <time dateTime={revision.createdAt} className="mt-1 block text-xs text-fg-muted">
                     {new Date(revision.createdAt).toLocaleString()}
@@ -1180,9 +1210,7 @@ function DocumentEditor({
                     <IconAction
                       icon="history"
                       label={`Restore version ${revision.revisionNumber}`}
-                      disabled={
-                        busy || readOnly || state.code === "reload_required" || revision.id === state.revisionId
-                      }
+                      disabled={busy || readOnly || state.code === "reload_required" || revision.id === knownRevisionId}
                       onClick={() => {
                         void restore(revision);
                       }}

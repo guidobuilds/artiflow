@@ -186,13 +186,17 @@ test("the editor highlights follow the thread state and hide with the margin", (
   assert.match(page, /live\.current\.showResolved \|\| thread\.resolvedAt === null/);
   assert.match(page, /"comment-marker-active"/);
   assert.match(page, /"comment-marker-resolved"/);
-  assert.match(page, /readCommentsVisible\(commentStorage\.current\)/);
+  assert.match(
+    page,
+    /readCommentsVisible\(commentStorage\.current, false\)/,
+    "the document opens with the margin closed",
+  );
   assert.match(page, /writeCommentsVisible\(commentStorage\.current, next\)/);
   assert.match(styles, /\.comment-marker-active \{/);
   assert.match(styles, /\.comment-marker-stale \{[^}]*border-bottom: 1px dotted var\(--fg-subtle\)/);
   assert.match(
     styles,
-    /\.editor-workspace\.editor-margin-open \.editor-canvas \{[^}]*grid-template-columns: minmax\(0, 72ch\) 300px;/,
+    /\.editor-workspace\.editor-margin-open \.editor-canvas \{[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\) 300px;/,
   );
   assert.match(styles, /\.editor-workspace\.editor-margin-open \.editor-canvas \{[^}]*column-gap: 24px;/);
   assert.equal(
@@ -208,7 +212,7 @@ test("anchor positions recompute on resize, scroll, content and font load", () =
   assert.match(page, /canvas\.addEventListener\("scroll", frame\)/);
   assert.match(page, /window\.addEventListener\("resize", frame\)/);
   assert.match(page, /document\.fonts\?\.ready\.then\(frame\)/);
-  assert.match(page, /\[measureAnchors, comments\.list, state\.text, commentsVisible, showResolved\]/);
+  assert.match(page, /\[measureAnchors, comments\.list, state\.text, commentsVisible, showResolved, pageZoom\]/);
 });
 
 test("a typed draft is advertised on the shell the poller reads and the framed viewer watches it", () => {

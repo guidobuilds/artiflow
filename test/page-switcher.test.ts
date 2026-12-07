@@ -100,3 +100,32 @@ test("the stylesheet draws the pill, the popover and the pinned panel", () => {
     "the active page is neutral; the accent stays with the canvas selection",
   );
 });
+
+test("the switcher floats over the page and the sheet keeps its own top gap", () => {
+  const styles = css();
+  assert.match(
+    styles,
+    /\.editor-page-switcher \{[^}]*position: absolute;[^}]*top: 12px;[^}]*left: 12px;/,
+    "the compact pill floats in the page corner again",
+  );
+  assert.match(
+    styles,
+    /\.page-switcher-popover \{[^}]*position: absolute;[^}]*top: calc\(100% \+ 6px\);[^}]*z-index: 12;/,
+    "the open menu is a transient overlay anchored under the pill",
+  );
+  assert.match(
+    styles,
+    /\.editor-chrome-page \{[^}]*padding: clamp\(44px, 7vh, 88px\) var\(--doc-page-gutter\) 0;/,
+    "the sheet starts at the original top gap, with no reserved band",
+  );
+  assert.doesNotMatch(styles, /--tabs-popover-space/);
+  assert.doesNotMatch(styles, /\.editor-chrome-page:has\(\.page-switcher-popover\)/);
+});
+
+test("the open menu is transient: outside pointer down, scroll and Escape close it", () => {
+  const page = switcher();
+  assert.match(page, /document\.addEventListener\("pointerdown", outside, true\)/);
+  assert.match(page, /window\.addEventListener\("scroll", outside, \{ capture: true, passive: true \}\)/);
+  assert.match(page, /if \(event\.target instanceof Node && rootRef\.current\?\.contains\(event\.target\)\) return;/);
+  assert.match(page, /useDismissLayer\(popoverOpen, closeList, DISMISS_LEVEL\.popover\)/);
+});

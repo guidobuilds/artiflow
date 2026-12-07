@@ -13,12 +13,15 @@ import {
   artifactShares,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createCommentsApp } from "../apps/api/src/routes/comments.ts";
+import { flushDocumentText } from "../apps/api/src/collab/flush.ts";
 import {
   applyOperations,
+  createTab,
   type BlockRecord,
   type DocumentStore,
   type DraftRecord,
   type OperationRecord,
+  type TabRecord,
 } from "../apps/api/src/domain/documents/service.ts";
 import {
   blockAnchorRefusalOf,
@@ -172,7 +175,7 @@ const threadOf = (anchor: unknown, tabId: string | null = null): CommentRow => (
 type World = {
   doc: { id: string; ownerId: string; kind: string; access: string; deletedAt: Date | null };
   revision: { id: string; storageKey: string; sha256: string };
-  revisions: readonly { id: string }[];
+  revisions: readonly { id: string; revisionNumber?: number }[];
   comments: CommentRow[];
 };
 
@@ -604,6 +607,114 @@ test("a root on another tab compares its revision with that tab rather than with
   assert.equal(conflict.status, 409, "main's revision never stands for another tab's");
   assert.deepEqual(await conflict.json(), { error: "revision_conflict" });
   assert.deepEqual(stale.comments, [], "a refused revision stores nothing");
+});
+
+const FIRST_FLUSH_REVISION = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+test("a first collaborative flush publishes the tab so its draft accepts a comment", async () => {
+  const tabId = "nueva";
+  let tab: TabRecord | null = null;
+  let draft: DraftRecord | null = null;
+  let blocks: BlockRecord[] = [];
+  const store: DocumentStore = {
+    async readArtifact(id) {
+      if (id !== artifactId) return null;
+      return {
+        artifactId,
+        kind: "markdown",
+        publishedSeq: 0,
+        currentRevisionId: null,
+        revisionCount: 1,
+        latestSnapshot: null,
+      };
+    },
+    async readTabs() {
+      return tab === null ? [] : [{ ...tab }];
+    },
+    async insertTab({ tab: created }) {
+      if (tab !== null) return { inserted: false };
+      tab = { ...created };
+      return { inserted: true };
+    },
+    async readDraft(id, requested) {
+      return id === artifactId && requested === tabId ? draft : null;
+    },
+    async insertDraftIfAbsent(record) {
+      if (draft === null && record.tabId === tabId) draft = record;
+      return draft ?? record;
+    },
+    async readOperation() {
+      return null;
+    },
+    async readBlocks() {
+      return [...blocks];
+    },
+    async insertBlocks({ blocks: rows }) {
+      blocks = [...rows];
+      return { inserted: true };
+    },
+    async readSnapshotAtOrBefore() {
+      return null;
+    },
+    async readAppliedOperations() {
+      return [];
+    },
+    async commitOperation({ draft: next, blocks: rows }) {
+      if (next !== null) draft = next;
+      if (rows !== undefined) blocks = [...rows];
+      return { committed: true };
+    },
+    async commitSnapshot({ revision }) {
+      if (tab === null) return { committed: false, revisionId: null, revisionNumber: null };
+      tab = { ...tab, publishedSeq: revision.seqTo, currentRevisionId: FIRST_FLUSH_REVISION };
+      return { committed: true, revisionId: FIRST_FLUSH_REVISION, revisionNumber: 1 };
+    },
+  };
+  const made = await createTab({ store, artifactId, tabId, name: "Nueva", now });
+  assert.equal(made.ok, true, made.ok ? "" : made.reason);
+  const { store: artifactStore } = memoryStore();
+  const written = "Hola desde la tab\n";
+  const outcome = await flushDocumentText({
+    store,
+    artifactStore,
+    artifactId,
+    tabId,
+    authorId: caller,
+    text: written,
+    base: { text: "", seq: 0 },
+    now,
+  });
+  assert.deepEqual(outcome, { status: "applied", seq: 1, text: written, frozen: true, attempts: 1 });
+  const publishedTab = tab as TabRecord | null;
+  assert.ok(publishedTab, "the new tab exists");
+  assert.equal(publishedTab.currentRevisionId, FIRST_FLUSH_REVISION);
+  assert.equal(publishedTab.publishedSeq, 1);
+
+  const world: World = {
+    ...worldOf([]),
+    revisions: [{ id: revisionId }, { id: FIRST_FLUSH_REVISION, revisionNumber: 1 }],
+  };
+  const anchor: TextRangeAnchor = {
+    kind: "text-range",
+    startLine: 1,
+    startCol: 1,
+    endLine: 1,
+    endCol: 5,
+    quotedText: "Hola",
+  };
+  const created = await appFor(world, store).request(commentsPath, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ anchor, body: "una nota", tabId, expectedRevisionId: FIRST_FLUSH_REVISION }),
+  });
+  assert.equal(created.status, 201);
+  assert.equal(world.comments[0]?.tabId, tabId);
+
+  const listed = await appFor(world, store).request(`${commentsPath}?tab=${tabId}`, { headers });
+  assert.equal(listed.status, 200);
+  const body = (await listed.json()) as { canComment: boolean; comments: { tabId: string }[] };
+  assert.equal(body.canComment, true);
+  assert.equal(body.comments.length, 1);
 });
 
 test("the main tab keeps comparing the artifact's current revision", async () => {

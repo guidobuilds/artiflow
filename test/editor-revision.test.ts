@@ -155,8 +155,8 @@ test("the editor keeps one version list, links each version and never refetches 
   assert.match(banner, /Back to current/);
   assert.match(
     page,
-    /if \(collab !== null \|\| !editor \|\| pinnedRevision !== null\) return;/,
-    "no refresh while pinned",
+    /if \(collab !== null \|\| !editor \|\| pinnedRevision !== null \|\| initial\.revisionId === null\) return;/,
+    "no refresh while pinned or before an unpublished tab has a revision",
   );
   assert.match(page, /queryKeys\.artifact\.revisionDocument\(artifactId, pinnedRevision\)/);
   assert.match(page, /getRevisionDocument\(artifactId, pinnedRevision\)/);
@@ -174,7 +174,7 @@ test("restoring a pinned version keeps the tab it was pinned over and returns to
   );
   assert.match(
     restore,
-    /const restored = await restoreRevision\(\n\s+initial\.artifactId,\n\s+revision\.id,\n\s+currentRevisionId \?\? state\.revisionId,\n\s+tabId,\n\s+\);/,
+    /const restored = await restoreRevision\(\n\s+initial\.artifactId,\n\s+revision\.id,\n\s+currentRevisionId \?\? knownRevisionId,\n\s+tabId,\n\s+\);/,
     "a pinned restore names the tab it was pinned over",
   );
   assert.match(restore, /setPinnedNotice\(restoreRefusal\(restored\.code\)\)/, "a refusal is named");

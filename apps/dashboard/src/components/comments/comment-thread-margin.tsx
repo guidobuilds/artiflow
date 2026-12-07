@@ -57,7 +57,6 @@ export type CommentThreadMarginProps = {
   toggleHost?: HTMLElement | null;
   showResolved?: boolean;
   topControls?: ReactNode;
-  emptyHint?: string;
   collapsedActiveId?: string | null;
   draftAnchorTop?: number;
   autoFocusDraft?: boolean;
@@ -286,7 +285,6 @@ export default function CommentThreadMargin({
   toggleHost = null,
   showResolved: showResolvedProp,
   topControls,
-  emptyHint = "Select text in the document to start a thread.",
   collapsedActiveId = null,
   draftAnchorTop = 0,
   autoFocusDraft = false,
@@ -437,7 +435,6 @@ export default function CommentThreadMargin({
                 ) : null}
               </div>
             ) : null}
-            {status === "empty" && draft === null ? <p className="comment-thread-empty">{emptyHint}</p> : null}
             {status !== "error" ? (
               <div className="comment-thread-column">
                 {placed.map((thread) => {
