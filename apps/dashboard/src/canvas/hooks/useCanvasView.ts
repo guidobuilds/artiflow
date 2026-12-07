@@ -26,8 +26,8 @@ export type CanvasView = {
   readonly setGuidesVisible: Dispatch<SetStateAction<boolean>>;
   readonly utility: CanvasUtility | null;
   readonly setUtility: Dispatch<SetStateAction<CanvasUtility | null>>;
-  readonly panel: "share" | "delete" | null;
-  readonly setPanel: Dispatch<SetStateAction<"share" | "delete" | null>>;
+  readonly panel: "share" | "rename" | "delete" | null;
+  readonly setPanel: Dispatch<SetStateAction<"share" | "rename" | "delete" | null>>;
 };
 
 export type CanvasSceneView = {
@@ -63,7 +63,7 @@ export function useCanvasView({ firstFrame }: { firstFrame: string | null }): Ca
   const [interaction, setInteraction] = useState<ArtboardInteraction | null>(null);
   const [guidesVisible, setGuidesVisible] = useState(false);
   const [utility, setUtility] = useState<CanvasUtility | null>(null);
-  const [panel, setPanel] = useState<"share" | "delete" | null>(null);
+  const [panel, setPanel] = useState<"share" | "rename" | "delete" | null>(null);
   return {
     activePage,
     setActivePage,

@@ -8,6 +8,7 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { ArtifactRenameDialog } from "@/components/artifact-rename-dialog.tsx";
 import { ArtifactTopBar, TopBarStatus } from "@/components/chrome/artifact-top-bar.tsx";
 import { IconAction } from "@/components/ui/icon.tsx";
 import { MenuItem } from "@/components/ui/menu.tsx";
@@ -349,6 +350,9 @@ function DocumentShell({
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [title, setTitle] = useState(initial.title);
+  const client = useQueryClient();
   const [reported, setReported] = useState<EditorChrome | null>(null);
   const [live, setLive] = useState<EditorLive>(NO_EDITOR);
   const revealComments = useCallback((next: boolean) => {
@@ -379,16 +383,25 @@ function DocumentShell({
       style={{ "--doc-page-zoom": String(pageZoom) } as CSSProperties}
     >
       <ArtifactTopBar
-        title={initial.title}
+        title={title}
         titleId="editor-title"
         actionsLabel="Document actions"
         menu={{
           head: versionLabel,
-          children: canShare ? (
-            <MenuItem icon="link" onClick={() => setShareOpen(true)}>
-              Share…
-            </MenuItem>
-          ) : null,
+          children: (
+            <>
+              {canShare ? (
+                <MenuItem icon="link" onClick={() => setShareOpen(true)}>
+                  Share…
+                </MenuItem>
+              ) : null}
+              {canShare ? (
+                <MenuItem icon="pencil" onClick={() => setRenameOpen(true)}>
+                  Rename…
+                </MenuItem>
+              ) : null}
+            </>
+          ),
         }}
         status={
           canEdit ? (
@@ -481,6 +494,18 @@ function DocumentShell({
           <p role="status">Loading document…</p>
         </div>
       )}
+      {renameOpen ? (
+        <ArtifactRenameDialog
+          id={initial.artifactId}
+          title={title}
+          onClose={() => setRenameOpen(false)}
+          onSaved={(next) => {
+            setTitle(next);
+            setRenameOpen(false);
+            void client.invalidateQueries({ queryKey: queryKeys.artifact.detail(initial.artifactId) });
+          }}
+        />
+      ) : null}
       {shareOpen ? (
         <ShareModal
           artifactId={initial.artifactId}
