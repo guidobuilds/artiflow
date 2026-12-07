@@ -38,5 +38,8 @@ export function useArtifactComments({
   const refetch = useCallback(() => {
     void invalidateComments(client, artifactId);
   }, [artifactId, client]);
-  return { list, status, canComment: list.canComment && !commentLocked, refetch };
+  return useMemo(
+    () => ({ list, status, canComment: list.canComment && !commentLocked, refetch }),
+    [commentLocked, list, refetch, status],
+  );
 }

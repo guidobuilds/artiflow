@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -128,9 +128,11 @@ export default function LibraryPage({
     void invalidateLibrary(client);
   };
   const selectFilter = (next: LibraryFilter) => {
+    setSelectedHref(null);
     void navigate({ to: "/", search: librarySearch(next, kind) });
   };
   const selectKind = (next: Kind) => {
+    setSelectedHref(null);
     void navigate({ to: "/", search: librarySearch(filter, next) });
   };
   const artifacts = (view.kind === "ready" ? view.artifacts : []).filter((artifact) => !removed.includes(artifact.id));
@@ -164,60 +166,56 @@ export default function LibraryPage({
     void openArtifact(artifact, window.location);
   };
 
-  useEffect(() => {
-    setSelectedHref(null);
-  }, [filter, kind, sort, layout]);
-  useEffect(() => {
-    if (selectedHref && !rows.some(({ artifact }) => artifact.viewerHref === selectedHref)) setSelectedHref(null);
-  }, [rows, selectedHref]);
+  const selected =
+    selectedHref !== null && rows.some(({ artifact }) => artifact.viewerHref === selectedHref) ? selectedHref : null;
   useEffect(() => {
     collection.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [selectedHref]);
+  }, [selected]);
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || document.querySelector('[role="dialog"]')) return;
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
+    )
+      return;
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      setPaletteOpen(true);
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "/") {
+      event.preventDefault();
+      setPaletteOpen(true);
+      return;
+    }
+    if (target instanceof Element && target.closest('button, a, [role="menu"]')) return;
+    if (event.key === "Escape") {
+      setSelectedHref(null);
+    } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && rows.length) {
+      event.preventDefault();
+      const index = rows.findIndex(({ artifact }) => artifact.viewerHref === selected);
+      const next =
+        index < 0
+          ? event.key === "ArrowDown"
+            ? 0
+            : rows.length - 1
+          : Math.max(0, Math.min(rows.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)));
+      setSelectedHref(rows[next]!.artifact.viewerHref);
+      collection.current?.querySelectorAll<HTMLElement>('[role="row"]')[next]?.focus({ preventScroll: true });
+    } else if (event.key === "Enter" && selected) {
+      const row = rows.find(({ artifact }) => artifact.viewerHref === selected);
+      if (row) {
+        event.preventDefault();
+        open(row.artifact);
+      }
+    }
+  });
   useEffect(() => {
-    const keydown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || document.querySelector('[role="dialog"]')) return;
-      const target = event.target;
-      if (
-        target instanceof HTMLElement &&
-        (target.isContentEditable ||
-          target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
-      )
-        return;
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setPaletteOpen(true);
-        return;
-      }
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.key === "/") {
-        event.preventDefault();
-        setPaletteOpen(true);
-        return;
-      }
-      if (target instanceof Element && target.closest('button, a, [role="menu"]')) return;
-      if (event.key === "Escape") {
-        setSelectedHref(null);
-      } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && rows.length) {
-        event.preventDefault();
-        const index = rows.findIndex(({ artifact }) => artifact.viewerHref === selectedHref);
-        const next =
-          index < 0
-            ? event.key === "ArrowDown"
-              ? 0
-              : rows.length - 1
-            : Math.max(0, Math.min(rows.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)));
-        setSelectedHref(rows[next]!.artifact.viewerHref);
-        collection.current?.querySelectorAll<HTMLElement>('[role="row"]')[next]?.focus({ preventScroll: true });
-      } else if (event.key === "Enter" && selectedHref) {
-        const row = rows.find(({ artifact }) => artifact.viewerHref === selectedHref);
-        if (row) {
-          event.preventDefault();
-          open(row.artifact);
-        }
-      }
-    };
-    const attach = () => document.addEventListener("keydown", keydown);
-    const detach = () => document.removeEventListener("keydown", keydown);
+    const attach = () => document.addEventListener("keydown", onKeyDown);
+    const detach = () => document.removeEventListener("keydown", onKeyDown);
     if (document.hasFocus()) attach();
     window.addEventListener("focus", attach);
     window.addEventListener("blur", detach);
@@ -226,7 +224,7 @@ export default function LibraryPage({
       window.removeEventListener("focus", attach);
       window.removeEventListener("blur", detach);
     };
-  }, [rows, selectedHref]);
+  }, []);
 
   if (view.kind === "loading") return null;
 
@@ -355,7 +353,14 @@ export default function LibraryPage({
               }
             >
               {SORTS.map((item) => (
-                <MenuItem key={item.value} checked={sort === item.value} onClick={() => setSort(item.value)}>
+                <MenuItem
+                  key={item.value}
+                  checked={sort === item.value}
+                  onClick={() => {
+                    setSelectedHref(null);
+                    setSort(item.value);
+                  }}
+                >
                   {item.label}
                 </MenuItem>
               ))}
@@ -365,7 +370,10 @@ export default function LibraryPage({
                 aria-label="Grid layout"
                 className="px-2"
                 pressed={layout === "grid"}
-                onClick={() => setLayout("grid")}
+                onClick={() => {
+                  setSelectedHref(null);
+                  setLayout("grid");
+                }}
               >
                 <Icon name="grid" className="size-[15px]" />
               </SegmentedItem>
@@ -373,7 +381,10 @@ export default function LibraryPage({
                 aria-label="List layout"
                 className="px-2"
                 pressed={layout === "list"}
-                onClick={() => setLayout("list")}
+                onClick={() => {
+                  setSelectedHref(null);
+                  setLayout("list");
+                }}
               >
                 <Icon name="list" className="size-[15px]" />
               </SegmentedItem>
@@ -446,7 +457,7 @@ export default function LibraryPage({
                         }
                         meta={`${owner ? `${owner} · ` : ""}${artifact.relLabel}`}
                         trailing={actions(artifact, owner)}
-                        selected={selectedHref === artifact.viewerHref}
+                        selected={selected === artifact.viewerHref}
                         tabIndex={0}
                         onFocus={(event) => {
                           if (event.target === event.currentTarget) setSelectedHref(artifact.viewerHref);
@@ -479,7 +490,7 @@ export default function LibraryPage({
                         key={`${owner ?? "mine"}:${artifact.id}`}
                         tabIndex={0}
                         onClick={() => open(artifact)}
-                        selected={selectedHref === artifact.viewerHref}
+                        selected={selected === artifact.viewerHref}
                         onFocus={(event) => {
                           if (event.target === event.currentTarget) setSelectedHref(artifact.viewerHref);
                         }}
