@@ -129,7 +129,8 @@ test("the admin directory reads the route filter and writes changes through navi
     /void navigate\(\{ to: "\/admin\/users", search: adminUsersSearch\(\{ \.\.\.filter, \.\.\.next \}\) \}\);/,
   );
   assert.match(page, /queryKey: queryKeys\.admin\.users\(filter\)/);
-  assert.match(page, /useState\(filter\.search\)/);
+  assert.match(page, /key=\{filter\.search\}/, "the field resets from the route search, so back and forward stay coherent");
+  assert.match(page, /defaultValue=\{filter\.search\}/);
 });
 
 test("the library reads the route filter and navigates when the filter changes", () => {

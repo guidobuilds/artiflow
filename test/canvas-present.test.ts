@@ -79,8 +79,14 @@ test("the canvas route carries the presented artboard in its search", () => {
     /<CanvasEditorPage artifactId=\{artifactId\} route=\{canvasRouteOf\(search\)\} \/>/,
     "a reload of that URL opens the presentation again",
   );
-  assert.match(ROUTER, /presentMigrationOf\(Object\.fromEntries\(new URLSearchParams\(searchStr\)\)\)/);
+  assert.match(ROUTER, /loader: prefetchScene,/, "the canvas route normalizes its search where it loads");
+  assert.match(ROUTER, /presentMigrationOf\(Object\.fromEntries\(new URLSearchParams\(location\.searchStr\)\)\)/);
   assert.match(ROUTER, /search: canvasSearch\(migrated\),\s*replace: true,/);
+  assert.equal(
+    ROUTER.includes("const navigate = useNavigate();"),
+    false,
+    "the canvas route no longer rewrites its own URL from the component",
+  );
 });
 
 test("Play presents in the editor and never leaves for the old viewer", () => {
