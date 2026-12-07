@@ -36,6 +36,7 @@ const paths = {
   ),
   send: <path d="m3 3 18 9-18 9 4-9-4-9zm4 9h14" />,
   plus: <path d="M12 4v16M4 12h16" />,
+  minus: <path d="M4 12h16" />,
   refresh: <path d="M20 4v6h-6M4 20v-6h6M20 10A8 8 0 0 0 5 7M4 14a8 8 0 0 0 15 3" />,
   quote: <path d="M4 6h6v7H5c0 3 2 5 4 5M14 6h6v7h-5c0 3 2 5 4 5" />,
   redo: <path d="m16 4 5 5-5 5m5-5H11a7 7 0 0 0-7 7v4" />,

@@ -104,19 +104,16 @@ test("hiding collapses the rail and flips the chevron, never the document", () =
   assert.match(railCss, /\.comment-margin-rail-chevron \{[^}]*transform: rotate\(-90deg\);/);
 });
 
-test("the text and the rail form one centred unit of 72ch plus 24px plus 300px", () => {
+test("the text and the rail form one centred unit of the page measure plus 24px plus 300px", () => {
   assert.match(
     canvasCss,
-    /\.editor-canvas \{[^}]*display: grid;[^}]*grid-template-columns: minmax\(0, 72ch\) 28px;[^}]*justify-content: center;/,
+    /\.editor-canvas \{[^}]*display: grid;[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\) 28px;[^}]*justify-content: center;/,
   );
   assert.match(
     canvasCss,
-    /\.editor-workspace\.editor-margin-open \.editor-canvas \{[^}]*grid-template-columns: minmax\(0, 72ch\) 300px;[^}]*column-gap: 24px;/,
+    /\.editor-workspace\.editor-margin-open \.editor-canvas \{[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\) 300px;[^}]*column-gap: 24px;/,
   );
-  assert.match(
-    canvasCss,
-    /\.editor-workspace\.editor-panel-open\.editor-margin-open \.editor-canvas \{[^}]*grid-template-columns: minmax\(0, 1fr\) 300px;/,
-  );
+  assert.match(styles, /\.document-editor:has\(\.editor-panel-open\) \{[^}]*--doc-page-panel: 320px;/);
   assert.match(page, /<CommentMarginRail[\s\S]*className="editor-docs-rail"/);
   assert.match(narrow, /\.editor-docs-rail \{\s*grid-column: 1;/);
   assert.match(narrow, /\.comment-margin-rail-edge \{[^}]*display: none;/);
@@ -126,5 +123,5 @@ test("the viewer mounts the same rail so its document column collapses too", () 
   assert.match(viewer, /<CommentMarginRail\s+visible=\{state\.visible\}/);
   assert.match(panel, /\.viewer-comments \.comment-margin-rail\{width:300px;margin-left:24px\}/);
   assert.match(panel, /\.viewer-comments \.comment-margin-rail-collapsed\{width:28px\}/);
-  assert.match(panel, /\.docshell\{grid-template-columns:minmax\(0,72ch\) auto;justify-content:center\}/);
+  assert.match(panel, /\.docshell\{grid-template-columns:minmax\(0,56rem\) auto;justify-content:center\}/);
 });
