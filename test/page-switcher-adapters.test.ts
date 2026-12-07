@@ -49,10 +49,15 @@ test("the document tabs are the shared switcher, pinned the same way inside the 
 test("export moves to the document actions while the tab rules stay with the tabs", () => {
   const editor = editorPage();
   const page = documentTabs();
-  const actions = between(editor, '<nav aria-label="Document actions" className="editor-topbar-actions">', "</nav>");
+  const shell = between(editor, "function DocumentShell", "function DocumentEditor");
   assert.match(
-    actions,
-    /<ExportMenu artifactId=\{initial\.artifactId\} tabId=\{tabId\} \/>/,
+    editor,
+    /actionsLabel="Document actions"/,
+    "the actions nav keeps its accessible name through the shared bar",
+  );
+  assert.match(
+    shell,
+    /actions=\{\s*<>[\s\S]*?<ExportMenu artifactId=\{initial\.artifactId\} tabId=\{tabId\} \/>/,
     "export is a document action",
   );
   assert.doesNotMatch(
