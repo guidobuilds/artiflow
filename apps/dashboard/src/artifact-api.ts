@@ -48,6 +48,47 @@ export async function renameArtifact(artifactId: string, title: string): Promise
   return message === undefined ? result : { ...result, error: message };
 }
 
+export type ManualArtifactKind = "markdown" | "canvas";
+
+export type ManualArtifactOutcome = {
+  readonly artifactId: string;
+  readonly kind: ManualArtifactKind;
+  readonly title: string;
+  readonly revisionId: string;
+};
+
+const MANUAL_MESSAGES: Record<string, string> = {
+  unauthorized: "Sign in to create an artifact.",
+  origin_not_allowed: "This page was not opened from the app's own address, so the artifact was refused.",
+  json_content_type_required: "The request was refused because it was not a JSON one.",
+  invalid_kind: "That artifact type cannot be created here.",
+};
+
+const MANUAL_FAILED = "The server did not confirm the creation, so nothing was created.";
+
+const manualKindOf = (value: unknown): ManualArtifactKind | null =>
+  value === "markdown" || value === "canvas" ? value : null;
+
+const filled = (value: unknown): value is string => typeof value === "string" && value !== "";
+
+export function parseManualArtifact(body: unknown): ManualArtifactOutcome | null {
+  if (!record(body)) return null;
+  const kind = manualKindOf(body.kind);
+  if (kind === null) return null;
+  if (!filled(body.artifactId) || !filled(body.title) || !filled(body.revisionId)) return null;
+  return { artifactId: body.artifactId, kind, title: body.title, revisionId: body.revisionId };
+}
+
+export function manualArtifactMessage(code: string): string {
+  return MANUAL_MESSAGES[code] ?? MANUAL_FAILED;
+}
+
+export async function createManualArtifact(kind: ManualArtifactKind): Promise<ManageResult<ManualArtifactOutcome>> {
+  const result = await manageRequest("/api/artifacts/new", "POST", parseManualArtifact, { kind });
+  if (result.ok) return result;
+  return { ...result, error: manualArtifactMessage(result.code) };
+}
+
 export type ExampleOutcome = {
   readonly id: string;
   readonly kind: string;
