@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { CommentList } from "@/comments-api.ts";
-import { commentStatus, commentsQuery, invalidateComments } from "@/query/comments.ts";
+import { commentQueryStatus, commentsQuery, invalidateComments } from "@/query/comments.ts";
 import type { CommentThreadsStatus } from "./comment-types.ts";
 
 export type ArtifactComments = {
@@ -28,12 +28,13 @@ export function useArtifactComments({
   enabled?: boolean;
 }): ArtifactComments {
   const client = useQueryClient();
+  const active = enabled && revisionId !== null;
   const result = useQuery({
     ...commentsQuery(artifactId, revisionId ?? "", tabId),
-    enabled: enabled && revisionId !== null,
+    enabled: active,
   });
   const list = useMemo(() => (result.data?.ok === true ? result.data.value : NO_COMMENTS), [result.data]);
-  const status = commentStatus(result.data);
+  const status = commentQueryStatus({ enabled, revisionId, result });
   const refetch = useCallback(() => {
     void invalidateComments(client, artifactId);
   }, [artifactId, client]);

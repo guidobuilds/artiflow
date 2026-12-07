@@ -124,6 +124,14 @@ test("the chevron stays centred in the visible rail while the document scrolls",
   assert.equal(railCss.includes("margin-top: 2px"), false, "nothing pins the chevron to the top of the rail");
 });
 
+test("the gutter to the right of the rail is part of its hover target", () => {
+  assert.match(
+    railCss,
+    /\.comment-margin-rail::after \{[^}]*right: calc\(-1 \* clamp\(24px, 6vw, 88px\)\);/,
+    "the collapsed rail answers a hover in the empty gutter, not only on its 28px line",
+  );
+});
+
 test("the text and the rail form one centred unit of 72ch plus 24px plus 300px", () => {
   assert.match(
     canvasCss,

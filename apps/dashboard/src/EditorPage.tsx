@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch, useNavigate } from "@tanstack/react-router";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
@@ -346,6 +346,7 @@ function DocumentShell({
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [tabsPopoverSpace, setTabsPopoverSpace] = useState(0);
   const [reported, setReported] = useState<EditorChrome | null>(null);
   const [live, setLive] = useState<EditorLive>(NO_EDITOR);
   const revealComments = useCallback((next: boolean) => {
@@ -419,13 +420,17 @@ function DocumentShell({
       </header>
       <DocumentFormattingToolbar editor={live.editor} readOnly={!ready || !canEdit || live.readOnly} />
       <div className={frame}>
-        <div className="editor-chrome-page">
+        <div
+          className="editor-chrome-page"
+          style={{ "--tabs-popover-space": `${tabsPopoverSpace}px` } as CSSProperties}
+        >
           {pinnedRevision === null ? (
             <DocumentTabSwitcher
               artifactId={initial.artifactId}
               tabs={tabs}
               activeTabId={tabId}
               readOnly={!canEdit || live.readOnly}
+              onPopoverHeightChange={setTabsPopoverSpace}
             />
           ) : null}
         </div>

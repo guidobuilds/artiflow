@@ -89,11 +89,13 @@ export function DocumentTabSwitcher({
   tabs,
   activeTabId,
   readOnly,
+  onPopoverHeightChange,
 }: {
   artifactId: string;
   tabs: readonly DocumentTab[];
   activeTabId: string;
   readOnly: boolean;
+  onPopoverHeightChange?: (height: number) => void;
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -195,6 +197,7 @@ export function DocumentTabSwitcher({
           writePinned(next);
         }}
         pendingRenameId={pendingRenameId}
+        onPopoverHeight={onPopoverHeightChange}
       />
       {error !== null && deleting === null ? (
         <p role="alert" className="page-switcher-error">
