@@ -63,17 +63,18 @@ export function EditingCanvas({
   const interiorKey = interiorKeyOf(frame);
   const writes = useInteriorWrites({ artifactId: initial.artifactId, frame, session });
   const bindPick = writes.bindPick;
+  const pickFrameId = frame !== null && frameHtmlOf(frame) !== null ? frame.id : null;
+  const pick = useQuery({
+    queryKey: queryKeys.artifact.artboardPick(initial.artifactId, pickFrameId, state.seq),
+    queryFn: () => (pickFrameId === null ? Promise.resolve(null) : fetchArtboardPick(initial.artifactId, pickFrameId)),
+    enabled: pickFrameId !== null,
+    gcTime: 0,
+    retry: false,
+  });
   useEffect(() => {
-    if (frame === null || frameHtmlOf(frame) === null) return;
-    const frameId = frame.id;
-    let active = true;
-    void fetchArtboardPick(initial.artifactId, frameId).then((pick) => {
-      if (active) bindPick(frameId, pick?.htmlSha256 ?? null);
-    });
-    return () => {
-      active = false;
-    };
-  }, [bindPick, frame, initial.artifactId, state.seq]);
+    if (pickFrameId === null || pick.data === undefined) return;
+    bindPick(pickFrameId, pick.data?.htmlSha256 ?? null);
+  }, [bindPick, pick.data, pickFrameId]);
   const writesSettled =
     !writes.holdsEdits && writes.status !== "saving" && writes.status !== "conflict" && writes.status !== "error";
   const interior = useInteriorSession({
