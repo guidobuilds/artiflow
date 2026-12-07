@@ -118,6 +118,12 @@ test("hiding collapses the rail and flips the chevron, never the document", () =
   assert.match(railCss, /\.comment-margin-rail-chevron \{[^}]*transform: rotate\(-90deg\);/);
 });
 
+test("the chevron stays centred in the visible rail while the document scrolls", () => {
+  assert.match(railCss, /\.comment-margin-rail-toggle \{[^}]*position: sticky;/);
+  assert.match(railCss, /\.comment-margin-rail-toggle \{[^}]*top: calc\(50dvh - 14px\);/);
+  assert.equal(railCss.includes("margin-top: 2px"), false, "nothing pins the chevron to the top of the rail");
+});
+
 test("the text and the rail form one centred unit of 72ch plus 24px plus 300px", () => {
   assert.match(
     canvasCss,

@@ -100,3 +100,16 @@ test("the stylesheet draws the pill, the popover and the pinned panel", () => {
     "the active page is neutral; the accent stays with the canvas selection",
   );
 });
+
+test("the popover is bounded so it never reaches the comment rail", () => {
+  const styles = css();
+  assert.match(styles, /\.page-switcher-popover \{[^}]*width: 244px;[^}]*max-width: 100%;/);
+  assert.match(
+    styles,
+    /\.editor-page-switcher:has\(\.page-switcher-unpinned\) \{\n    width: min\(244px, calc\(100% - clamp\(24px, 6vw, 88px\) - 28px - 20px\)\);/,
+  );
+  assert.match(
+    styles,
+    /\.document-editor:has\(\.editor-margin-open\) \.editor-page-switcher:has\(\.page-switcher-unpinned\) \{\n    width: min\(244px, calc\(100% - clamp\(24px, 6vw, 88px\) - 300px - 24px - 20px\)\);/,
+  );
+});
