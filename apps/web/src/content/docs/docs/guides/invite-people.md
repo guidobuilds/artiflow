@@ -22,8 +22,8 @@ that person, checks the list, and removes access again.
 
 1. Open the share dialog:
    - In the library, open the row menu (**⋯**, "More actions for the title") and choose **Share…**.
-   - In the Markdown editor, choose **Share…** in the top bar.
-   - On a Page or a Design, open the document menu on the title and choose **Share…**.
+   - In the Markdown editor, on a Page, on a Design or on a Deck, open the document menu on the
+     title and choose **Share…**.
 2. In **Share “title”**, type the person's email address under **Invite by email**. The hint reads
    **They need an account on this server. They can read, not edit.**
 3. Choose **Share**. The address appears under **People with access** as **Reader**, with you as

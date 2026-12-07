@@ -153,6 +153,29 @@ test("a deck opens at /deck and is never sent to the canvas editor", () => {
   assert.equal(ownArtifactOpenHref("deck", id), `/deck/${id}`);
 });
 
+test("the deck header is the shared artifact top bar with capability-gated menu actions", () => {
+  const page = source("../apps/dashboard/src/deck/DeckPage.tsx");
+  assert.match(page, /import \{ ArtifactTopBar \} from "@\/components\/chrome\/artifact-top-bar\.tsx";/);
+  assert.match(page, /<ArtifactTopBar/);
+  assert.match(page, /titleId="deck-title"/);
+  assert.match(page, /actionsLabel="Deck actions"/);
+  assert.match(page, /aria-labelledby="deck-title"/);
+  assert.match(page, /head: revisionLabel,/);
+  assert.match(page, /published\.revisionNumber > 0 \? `Version \$\{published\.revisionNumber\}` : "Unpublished"/);
+  assert.match(page, /capabilities\?\.share === true/);
+  assert.match(page, /capabilities\?\.delete === true/);
+  assert.match(page, /\{canShare \? \(\s*<MenuItem icon="link" onClick=\{\(\) => setPanel\("share"\)\}>/);
+  assert.match(
+    page,
+    /\{canDelete \? \(\s*<>\s*<MenuSeparator \/>\s*<MenuItem icon="trash" danger onClick=\{\(\) => setPanel\("delete"\)\}>/,
+  );
+  assert.match(page, /<ShareModal artifactId=\{artifactId\} title=\{title\} kind="deck"/);
+  assert.match(page, /<DeleteModal/);
+  assert.match(page, /window\.location\.assign\("\/library"\)/);
+  assert.equal(page.includes("canvas-topbar"), false, "the deck no longer draws the canvas bar");
+  assert.equal(page.includes("getScene("), false, "a deck never loads the editor draft");
+});
+
 test("focus stays an overlay on the mounted stage, and the deck reuses the canvas renderers", () => {
   const workspace = source("../apps/dashboard/src/canvas/canvas-workspace.tsx");
   const focus = source("../apps/dashboard/src/canvas/stage/FocusMode.tsx");

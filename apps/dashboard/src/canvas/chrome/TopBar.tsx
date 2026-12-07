@@ -1,7 +1,6 @@
-import { Icon, IconAction } from "@/components/ui/icon.tsx";
-import { Logo } from "@/components/ui/logo.tsx";
-import { Menu, MenuHead, MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
+import { ArtifactTopBar, TopBarStatus } from "@/components/chrome/artifact-top-bar.tsx";
+import { IconAction } from "@/components/ui/icon.tsx";
+import { MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
 
 import { interiorWriteNoticeOf } from "../interior-write.ts";
 import type { CanvasControls } from "../canvas-access.ts";
@@ -70,104 +69,104 @@ export function TopBar({
   const interiorPending = interior !== undefined && interior.state !== "saved";
   const saveState = interiorPending ? (interior.state as SceneSaveStatus) : state.status;
   const saveLabel = interiorPending ? interior.label : labels[state.status];
+  const publicationState =
+    state.status === "stale"
+      ? "stale"
+      : state.publish === "failed"
+        ? "failed"
+        : state.seq > state.publishedSeq
+          ? "unpublished"
+          : "published";
+  const publicationTitle =
+    state.status === "stale"
+      ? "Someone else saved this canvas after your last confirmed save. Reload to continue from the newer head; your local edit is kept until you decide."
+      : state.publish === "failed"
+        ? "The draft is saved on the server but the publish step failed. Retrying publishes it without saving twice."
+        : state.seq > state.publishedSeq
+          ? "The viewer keeps showing the published version until this draft is published."
+          : "The viewer shows this version.";
+  const publicationText =
+    revisionNumber === null
+      ? "Not published yet"
+      : state.status === "stale"
+        ? `Changed elsewhere · published v${revisionNumber} · reload`
+        : state.publish === "failed"
+          ? `Draft saved · publish failed · published v${revisionNumber}`
+          : state.seq > state.publishedSeq
+            ? `Unpublished changes · published v${revisionNumber}`
+            : `Published · v${revisionNumber}`;
 
   return (
     <>
-      <header className="canvas-topbar">
-        <Tooltip disableHoverableContent>
-          <TooltipTrigger asChild>
-            <a className="canvas-topbar-home" href="/library" aria-label="Back to library">
-              <Logo withWordmark={false} aria-hidden="true" />
-            </a>
-          </TooltipTrigger>
-          <TooltipContent>Back to library</TooltipContent>
-        </Tooltip>
-        <h1 className="canvas-topbar-title">
-          <Menu
-            label="Document"
-            width={260}
-            trigger={
-              <button type="button" className="canvas-topbar-doc">
-                <span id="editor-title">{documentTitle}</span>
-                <Icon name="chev" className="size-3.5" />
-              </button>
-            }
-          >
-            <MenuHead>{revisionNumber === null ? "Unpublished" : `Version ${revisionNumber}`}</MenuHead>
-            {canShare ? (
-              <MenuItem icon="link" onClick={() => setPanel("share")}>
-                Share…
-              </MenuItem>
-            ) : null}
-            <MenuItem icon="ext" onClick={() => window.location.assign(viewerHref)}>
-              Open in viewer
-            </MenuItem>
-            {reload === undefined ? null : (
-              <MenuItem
-                icon="refresh"
-                disabled={busy === true}
-                onClick={() => {
-                  void reloadScene();
-                }}
-              >
-                Reload from server
-              </MenuItem>
-            )}
-            {canDelete && controls.deleteArtifact ? (
-              <>
-                <MenuSeparator />
-                <MenuItem icon="trash" danger onClick={() => setPanel("delete")}>
-                  Delete…
+      <ArtifactTopBar
+        title={documentTitle}
+        titleId="editor-title"
+        actionsLabel="Design actions"
+        menu={{
+          head: revisionNumber === null ? "Unpublished" : `Version ${revisionNumber}`,
+          children: (
+            <>
+              {canShare ? (
+                <MenuItem icon="link" onClick={() => setPanel("share")}>
+                  Share…
                 </MenuItem>
-              </>
-            ) : null}
-          </Menu>
-        </h1>
-        {!controls.saveStatus ? null : (
-          <span role="status" aria-live="polite" className="canvas-save-state" data-state={saveState}>
-            <span aria-hidden="true" className="canvas-save-dot" />
-            {saveLabel}
-          </span>
-        )}
-        {!published ? null : (
-          <span
-            className="text-[12px] text-fg-subtle"
-            data-publication={
-              state.status === "stale"
-                ? "stale"
-                : state.publish === "failed"
-                  ? "failed"
-                  : state.seq > state.publishedSeq
-                    ? "unpublished"
-                    : "published"
-            }
-            title={
-              state.status === "stale"
-                ? "Someone else saved this canvas after your last confirmed save. Reload to continue from the newer head; your local edit is kept until you decide."
-                : state.publish === "failed"
-                  ? "The draft is saved on the server but the publish step failed. Retrying publishes it without saving twice."
-                  : state.seq > state.publishedSeq
-                    ? "The viewer keeps showing the published version until this draft is published."
-                    : "The viewer shows this version."
-            }
-          >
-            {revisionNumber === null
-              ? "Not published yet"
-              : state.status === "stale"
-                ? `Changed elsewhere · your save is v${revisionNumber === null ? "" : ""}confirmed · reload`
-                : state.publish === "failed"
-                  ? `Draft saved · publish failed · published v${revisionNumber}`
-                  : state.seq > state.publishedSeq
-                    ? `Unpublished changes · published v${revisionNumber}`
-                    : `Published · v${revisionNumber}`}
-          </span>
-        )}
-        {state.publish === "failed" && published ? (
-          <button type="button" className="canvas-topbar-share" onClick={retrySave}>
-            Retry publish
-          </button>
-        ) : null}
-      </header>
+              ) : null}
+              <MenuItem icon="ext" onClick={() => window.location.assign(viewerHref)}>
+                Open in viewer
+              </MenuItem>
+              {reload === undefined ? null : (
+                <MenuItem
+                  icon="refresh"
+                  disabled={busy === true}
+                  onClick={() => {
+                    void reloadScene();
+                  }}
+                >
+                  Reload from server
+                </MenuItem>
+              )}
+              {canDelete && controls.deleteArtifact ? (
+                <>
+                  <MenuSeparator />
+                  <MenuItem icon="trash" danger onClick={() => setPanel("delete")}>
+                    Delete…
+                  </MenuItem>
+                </>
+              ) : null}
+            </>
+          ),
+        }}
+        status={
+          !controls.saveStatus && !published ? undefined : (
+            <>
+              {!controls.saveStatus ? null : (
+                <TopBarStatus
+                  state={saveState}
+                  tone={saveState === "conflict" || saveState === "error" ? "danger" : undefined}
+                >
+                  {saveLabel}
+                </TopBarStatus>
+              )}
+              {!published ? null : (
+                <span
+                  className="text-[12px] text-fg-subtle"
+                  data-publication={publicationState}
+                  title={publicationTitle}
+                >
+                  {publicationText}
+                </span>
+              )}
+            </>
+          )
+        }
+        actions={
+          state.publish === "failed" && published ? (
+            <button type="button" className="artifact-action-button" onClick={retrySave}>
+              Retry publish
+            </button>
+          ) : undefined
+        }
+      />
       {interior !== undefined && interior.state === "conflict" ? (
         <div role="alert" className="editor-notice" data-interior-write="conflict">
           <p>
@@ -207,7 +206,7 @@ export function TopBar({
             This canvas changed on the server. Saving is paused so neither version is overwritten
             {remote.interiorPending ? ", and the artboard edit waits with it" : ""}.
           </p>
-          <button type="button" className="canvas-topbar-share" onClick={remote.keep}>
+          <button type="button" className="artifact-action-button" onClick={remote.keep}>
             Keep in this tab
           </button>
           <IconAction icon="refresh" label="Load from server" onClick={remote.load} />

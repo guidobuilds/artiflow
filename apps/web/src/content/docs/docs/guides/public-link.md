@@ -20,8 +20,7 @@ link, decides which version it shows, and turns it off again.
 
 ## Steps
 
-1. Open **Share…** from the library row menu, the editor top bar, or the document menu on a Page or a
-   Design.
+1. Open **Share…** from the library row menu, or from the document menu on the title in any editor.
 2. Find **Public link**. While it is off, the status reads **Off** and the dialog says **Only the
    people above can open it.**
 3. Under **What the link shows**, choose one:

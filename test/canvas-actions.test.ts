@@ -95,22 +95,32 @@ test("A3 a design whose capability could not be determined shows no action", asy
     assert.deepEqual(await actionsOfAnswer(answer), { share: false, delete: false }, label);
 });
 
-test("A4 the top bar offers each action on its own capability, plus the access mode for Delete", () => {
+test("A4 the shared top bar offers each action on its own capability, plus the access mode for Delete", () => {
   const topbar = source("../apps/dashboard/src/canvas/chrome/TopBar.tsx");
+  assert.match(topbar, /<ArtifactTopBar\b/, "the canvas uses the shared artifact bar");
+  assert.match(topbar, /titleId="editor-title"/, "the shared bar keeps the editor title label");
+  assert.match(topbar, /actionsLabel="Design actions"/, "the shared bar keeps the design actions label");
+  assert.match(
+    topbar,
+    /head: revisionNumber === null \? "Unpublished" : `Version \$\{revisionNumber\}`/,
+    "the menu head still names the version",
+  );
   assert.doesNotMatch(topbar, /owned/, "no ownership flag survives beside the capabilities");
   assert.match(topbar, /\{canShare \? \(\s*<MenuItem icon="link"/, "Share follows its capability");
+  assert.match(topbar, /\{reload === undefined \? null : \(/, "Reload only appears when a reload handler is given");
+  assert.match(topbar, /disabled=\{busy === true\}/, "Reload is disabled while the editor is busy");
   assert.match(
     topbar,
     /\{canDelete && controls\.deleteArtifact \? \(/,
     "Delete follows its own capability, and a reader mode does not offer it at all",
   );
   assert.equal(
-    topbar.includes('className="canvas-topbar-share"'),
+    topbar.includes('className="artifact-action-button"'),
     true,
-    "the bar keeps the retry button's class for its own notice",
+    "the retry button uses the shared action button",
   );
   assert.equal(
-    /className="canvas-topbar-share"[^\n]*\n\s*Share\n/.test(topbar),
+    /className="artifact-action-button"[^\n]*\n\s*Share\n/.test(topbar),
     false,
     "Share no longer sits loose in the bar; it lives only in the document menu",
   );

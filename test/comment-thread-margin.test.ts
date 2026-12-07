@@ -76,7 +76,7 @@ test("the top bar owns the toggle and the resolved switch; the rail only reads b
   assert.match(control, /onCheckedChange=\{onShowResolvedChange\}/);
   assert.match(
     page,
-    /<CommentTopbarControl\s+openCount=\{reported\?\.openThreads \?\? 0\}\s+visible=\{commentsVisible\}\s+onVisibleChange=\{revealComments\}/,
+    /comments=\{\{\s+openCount: reported\?\.openThreads \?\? 0,\s+visible: commentsVisible,\s+onVisibleChange: revealComments,/,
     "the editor top bar renders the shared control",
   );
   assert.match(
@@ -84,7 +84,7 @@ test("the top bar owns the toggle and the resolved switch; the rail only reads b
     /openThreads: openThreadCount\(comments\.list\.comments\)/,
     "the tab editor reports its open count to the shell",
   );
-  assert.match(page, /showResolved=\{showResolved\}\s+onShowResolvedChange=\{setShowResolved\}/);
+  assert.match(page, /showResolved,\s+onShowResolvedChange: setShowResolved,/);
   assert.match(component, /showBar = compact \|\| topControls !== undefined \|\|/);
   assert.equal(component.includes("Show resolved"), false, "the switch moved to the top bar");
   assert.equal(component.includes("openThreadCount"), false, "the count moved to the top bar");

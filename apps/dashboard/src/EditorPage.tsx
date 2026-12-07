@@ -8,8 +8,9 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { Icon, IconAction } from "@/components/ui/icon.tsx";
-import { Logo } from "@/components/ui/logo.tsx";
+import { ArtifactTopBar, TopBarStatus } from "@/components/chrome/artifact-top-bar.tsx";
+import { IconAction } from "@/components/ui/icon.tsx";
+import { MenuItem } from "@/components/ui/menu.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import {
   commentDecorations,
@@ -73,7 +74,6 @@ import { DISMISS_LEVEL } from "./components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "./components/ui/use-dismiss-layer.ts";
 import MarkdownComments, { type CommentSelection } from "./components/comments/markdown-comments.tsx";
 import CommentMarginRail from "./components/comments/comment-margin-rail.tsx";
-import { CommentTopbarControl } from "./components/comments/comment-topbar-control.tsx";
 import { useArtifactComments } from "./components/comments/use-artifact-comments.ts";
 import { revealCommentsForHash } from "./comment-thread-navigation.ts";
 import {
@@ -306,7 +306,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
   );
 }
 
-type EditorChrome = { status: SaveState["status"]; code?: string; openThreads: number };
+type EditorChrome = { status: SaveState["status"]; code?: string; openThreads: number; revisionNumber: number };
 type EditorLive = { editor: Editor | null; readOnly: boolean };
 const NO_EDITOR: EditorLive = { editor: null, readOnly: false };
 
@@ -368,6 +368,8 @@ function DocumentShell({
     return () => window.removeEventListener("hashchange", reveal);
   }, []);
   const status = reported?.status ?? (collab === null ? "saved" : "live");
+  const revisionNumber = reported?.revisionNumber ?? initial.revisionNumber;
+  const versionLabel = revisionNumber > 0 ? `Version ${revisionNumber}` : "Unpublished";
   const panelOpen = historyOpen || suggestionsOpen;
   const frame = `editor-chrome ${panelOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`;
   return (
@@ -376,57 +378,60 @@ function DocumentShell({
       className="document-editor"
       style={{ "--doc-page-zoom": String(pageZoom) } as CSSProperties}
     >
-      <header className="editor-topbar">
-        <a className="editor-topbar-back" href="/library" aria-label="Back to library">
-          <Icon name="left" />
-        </a>
-        <div className="editor-topbar-brand">
-          <Logo withWordmark={false} aria-hidden="true" />
-          <span>artiflow</span>
-        </div>
-        <div className="editor-topbar-title">
-          <h1 id="editor-title">{initial.title}</h1>
-        </div>
-        {canEdit ? (
-          <span role="status" aria-live="polite" className="editor-save-state" data-state={status}>
-            <span aria-hidden="true">•</span>
-            {labels[status]}
-          </span>
-        ) : (
-          <span className="editor-view-only">View only</span>
-        )}
-        <nav aria-label="Document actions" className="editor-topbar-actions">
-          {canShare ? <IconAction icon="users" label="Share…" onClick={() => setShareOpen(true)} /> : null}
-          <ExportMenu artifactId={initial.artifactId} tabId={tabId} />
-          <SuggestionToggle
-            artifactId={initial.artifactId}
-            tabId={tabId}
-            open={suggestionsOpen}
-            onOpenChange={(next) => {
-              setSuggestionsOpen(next);
-              if (next) setHistoryOpen(false);
-            }}
-          />
-          <IconAction
-            icon="history"
-            label="Version history"
-            aria-expanded={historyOpen}
-            aria-controls="version-history"
-            onClick={() => {
-              setHistoryOpen(!historyOpen);
-              if (!historyOpen) setSuggestionsOpen(false);
-            }}
-          />
-          <CommentTopbarControl
-            openCount={reported?.openThreads ?? 0}
-            visible={commentsVisible}
-            onVisibleChange={revealComments}
-            showResolved={showResolved}
-            onShowResolvedChange={setShowResolved}
-            controls="document-comments"
-          />
-        </nav>
-      </header>
+      <ArtifactTopBar
+        title={initial.title}
+        titleId="editor-title"
+        actionsLabel="Document actions"
+        menu={{
+          head: versionLabel,
+          children: canShare ? (
+            <MenuItem icon="link" onClick={() => setShareOpen(true)}>
+              Share…
+            </MenuItem>
+          ) : null,
+        }}
+        status={
+          canEdit ? (
+            <TopBarStatus state={status} tone={status === "conflict" || status === "error" ? "danger" : undefined}>
+              {labels[status]}
+            </TopBarStatus>
+          ) : (
+            <span className="artifact-status">View only</span>
+          )
+        }
+        actions={
+          <>
+            <ExportMenu artifactId={initial.artifactId} tabId={tabId} />
+            <SuggestionToggle
+              artifactId={initial.artifactId}
+              tabId={tabId}
+              open={suggestionsOpen}
+              onOpenChange={(next) => {
+                setSuggestionsOpen(next);
+                if (next) setHistoryOpen(false);
+              }}
+            />
+            <IconAction
+              icon="history"
+              label="Version history"
+              aria-expanded={historyOpen}
+              aria-controls="version-history"
+              onClick={() => {
+                setHistoryOpen(!historyOpen);
+                if (!historyOpen) setSuggestionsOpen(false);
+              }}
+            />
+          </>
+        }
+        comments={{
+          openCount: reported?.openThreads ?? 0,
+          visible: commentsVisible,
+          onVisibleChange: revealComments,
+          showResolved,
+          onShowResolvedChange: setShowResolved,
+          controls: "document-comments",
+        }}
+      />
       <DocumentFormattingToolbar
         editor={live.editor}
         readOnly={!ready || !canEdit || live.readOnly}
@@ -831,8 +836,9 @@ function DocumentEditor({
       status: state.status,
       code: state.code,
       openThreads: openThreadCount(comments.list.comments),
+      revisionNumber: state.revisionNumber,
     });
-  }, [onState, state.status, state.code, comments.list.comments]);
+  }, [onState, state.status, state.code, comments.list.comments, state.revisionNumber]);
   useEffect(() => {
     editor?.setEditable(!readOnly, false);
   }, [editor, readOnly]);

@@ -180,62 +180,90 @@ test("Share lives only in the viewer's document menu", () => {
     "the menu item is the one entry gated by the capability",
   );
   assert.equal(
-    /className="canvas-topbar-share"[^\n]*\n\s*Share\n/.test(page),
+    /className="artifact-action-button"[^\n]*\n\s*Share\n/.test(page),
     false,
     "no loose Share button sits in the viewer header",
   );
   assert.match(page, /<ShareModal artifactId=\{artifactId\}/, "the menu item opens the same modal");
 });
 
-const headerOf = (page: string): string => {
-  const start = page.indexOf('<header className="editor-topbar">');
-  assert.notEqual(start, -1, "the viewer renders the document editor header");
-  const end = page.indexOf("</header>", start);
+const topBarOf = (page: string): string => {
+  const start = page.indexOf("<ArtifactTopBar");
+  assert.notEqual(start, -1, "the viewer renders the shared artifact top bar");
+  const end = page.indexOf("<RevisionChrome", start);
+  assert.ok(end > start, "the top bar closes before the revision chrome");
   return page.slice(start, end);
 };
 
+test("the viewer renders the shared artifact top bar with the editor title and page actions", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  assert.match(page, /import \{ ArtifactTopBar \} from "@\/components\/chrome\/artifact-top-bar\.tsx";/);
+  const bar = topBarOf(page);
+  assert.match(bar, /titleId="editor-title"/, "the page title id comes from the shared bar");
+  assert.match(bar, /actionsLabel="Page actions"/, "the actions nav keeps its label");
+  assert.match(page, /aria-labelledby="editor-title"/, "the section labels itself with the bar title");
+  assert.equal(page.includes("editor-topbar"), false, "no hand-written top bar remains");
+  assert.equal(page.includes("html-view-doc"), false, "the old title trigger class is gone");
+});
+
+test("the viewer menu keeps the version head and the same conditional items", () => {
+  const bar = topBarOf(read("../apps/dashboard/src/view/HtmlViewPage.tsx"));
+  assert.match(bar, /head: `Version \$\{value\.revisionNumber\}`/, "the head is the revision version");
+  assert.match(bar, /\{canShare \? \(\s*<MenuItem icon="link"[\s\S]*?>\s*Share…/);
+  assert.match(bar, /\{canRename \? \(\s*<MenuItem icon="pencil"[\s\S]*?>\s*Rename/);
+  assert.match(
+    bar,
+    /\{canDelete \? \(\s*<>\s*<MenuSeparator \/>\s*<MenuItem icon="trash" danger[\s\S]*?>\s*Delete…/,
+    "the separator and the danger item stay behind the delete capability",
+  );
+});
+
 test("the viewer header has no loose Share control", () => {
   const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
-  const header = headerOf(page);
-  assert.equal(header.includes("canvas-topbar-share"), false, "no share class rides in the header");
+  const bar = topBarOf(page);
+  assert.equal(bar.includes("artifact-action-button"), false, "no action button rides in the header");
   assert.equal(page.includes("canvas-present-button"), false, "both present buttons are gone");
   assert.equal((page.match(/Share…/g) ?? []).length, 1, "only the menu item says Share");
   assert.equal((page.match(/label="Share/g) ?? []).length, 0, "no Share icon action");
   assert.equal((page.match(/>Share</g) ?? []).length, 0, "no Share button text");
 });
 
-test("the viewer header follows the document editor's order", () => {
-  const header = headerOf(read("../apps/dashboard/src/view/HtmlViewPage.tsx"));
-  const order = [
-    "editor-topbar",
-    "editor-topbar-back",
-    "editor-topbar-brand",
-    "editor-topbar-title",
-    "editor-topbar-actions",
-  ];
-  let previous = -1;
-  for (const part of order) {
-    const at = header.indexOf(part);
-    assert.notEqual(at, -1, `${part} is in the viewer header`);
-    assert.ok(at > previous, `${part} comes after the previous part`);
-    previous = at;
-  }
-  assert.equal(
-    header.includes("editor-topbar-version"),
-    false,
-    "the revision chip is gone like in the document editor",
-  );
+test("the viewer actions order focus then comment and hand the comments to the shared bar", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  const bar = topBarOf(page);
+  const focus = bar.indexOf('label="Focus mode (F)"');
+  const comment = bar.indexOf('label="Comment on an element (C)"');
+  assert.notEqual(focus, -1, "focus mode stays in the actions");
+  assert.notEqual(comment, -1, "comment mode stays in the actions");
+  assert.ok(focus < comment, "focus mode comes before comment mode");
+  assert.match(bar, /\{canComment \? \(\s*<IconAction[\s\S]*?data-control="comment"/, "comment is gated");
+  assert.match(bar.slice(comment), /data-comment-mode="true"/);
+  assert.match(bar.slice(comment), /aria-pressed=\{commenting\}/);
+  assert.match(bar.slice(focus), /aria-pressed=\{focus\}/);
+  assert.match(bar, /comments=\{\{/, "the comments slot keeps the control props");
+  assert.match(bar, /openCount: openThreadCount\(threads\)/);
+  assert.match(bar, /controls: "document-comments"/);
+  assert.equal(page.includes("<CommentTopbarControl"), false, "the shared bar draws the comments control");
 });
 
 test("the viewer header keeps comment mode and starts the comments closed", () => {
   const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
-  const header = headerOf(page);
-  assert.match(header, /data-control="comment"/, "the comment action keeps its control hook");
+  const bar = topBarOf(page);
+  assert.match(bar, /data-control="comment"/, "the comment action keeps its control hook");
   assert.match(
     page,
     /readCommentsVisible\(commentStorage\.current, false\)/,
     "the viewer reads the shared preference with a closed fallback",
   );
+});
+
+test("focus mode hides the shared bar and keeps the revision bar rule", () => {
+  const styles = read("../apps/dashboard/src/styles/globals.css");
+  assert.match(
+    styles,
+    /\.html-view-focus \.artifact-topbar,\s*\.html-view-focus \.canvas-revision-bar \{\s*display: none;\s*\}/,
+  );
+  assert.equal(styles.includes(".html-view-focus .editor-topbar"), false, "the old bar selector is gone");
 });
 
 test("the html viewer reads and writes threads in a popover over the page stage", () => {
@@ -248,7 +276,7 @@ test("the html viewer reads and writes threads in a popover over the page stage"
   assert.doesNotMatch(frame, /emptyHint=/, "the empty margin says nothing");
   assert.match(styles, /\.html-view-stage \{[^}]*position: relative;/);
   assert.match(styles, /\.html-comment-popover \{[^}]*position: absolute;/);
-  assert.match(headerOf(page), /data-control="comment"/, "the comment action keeps its control hook");
+  assert.match(topBarOf(page), /data-control="comment"/, "the comment action keeps its control hook");
 });
 
 test("the html viewer gives the comments rail a real column while it is open", () => {

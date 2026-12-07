@@ -142,14 +142,14 @@ test("the document topbar stays quiet while live and carries no revision chip", 
   const viewer = read("apps/dashboard/src/view/HtmlViewPage.tsx");
   assert.match(
     page,
-    /<span role="status" aria-live="polite" className="editor-save-state" data-state=\{status\}>/,
-    "the save status keeps its live region",
+    /<TopBarStatus state=\{status\} tone=\{status === "conflict" \|\| status === "error" \? "danger" : undefined\}>/,
+    "the save status keeps its live region through the shared chip",
   );
   assert.match(page, /\{labels\[status\]\}/, "the other statuses keep their text");
   assert.match(
     styles,
-    /\.editor-save-state\[data-state="live"\] \{\s*display: none;\s*\}/,
-    "a live session paints nothing in the topbar",
+    /\.artifact-topbar-status:has\(\.artifact-status\[data-state="live"\]\) \{\s*display: none;\s*\}/,
+    "a live session paints no status cell at all",
   );
   assert.equal(page.includes("editor-topbar-version"), false, "the document topbar renders no revision chip");
   assert.equal(viewer.includes("editor-topbar-version"), false, "the html viewer follows the same header");
@@ -841,7 +841,7 @@ test("a caller who may only read keeps the document and the comments, and loses 
   assert.match(page, /const canEdit = detail\?\.canEdit === true;/, "the detail alone says who may edit");
   assert.match(page, /const readOnly = !canEdit \|\| editRefused;/, "a caller who may not edit is read-only");
   assert.match(page, /commentLocked: editRefused/, "and reading alone does not lock the comments");
-  assert.match(page, /<span className="editor-view-only">View only<\/span>/, "the save state gives way to View only");
+  assert.match(page, /<span className="artifact-status">View only<\/span>/, "the save state gives way to View only");
   assert.match(
     page,
     /if \(!editor \|\| collab !== null \|\| !canEdit\) return;\n\s*const controller = new Autosave\(/,
@@ -875,14 +875,31 @@ test("the editor offers sharing only to a caller who can share, through the libr
   assert.match(page, /canShare=\{detail\.capabilities\?\.share === true\}/, "the capability decides, not the seat");
   assert.match(
     page,
-    /\{canShare \? <IconAction icon="users" label="Share…" onClick=\{\(\) => setShareOpen\(true\)\} \/> : null\}/,
-    "the top bar offers Share with the shared tooltip action",
+    /children: canShare \? \(\s*<MenuItem icon="link" onClick=\{\(\) => setShareOpen\(true\)\}>\s*Share…\s*<\/MenuItem>\s*\) : null,/,
+    "the title menu offers Share only to a caller who can share",
   );
+  assert.doesNotMatch(page, /<IconAction icon="users"/, "no loose Share action sits in the bar");
   assert.match(
     page,
     /<ShareModal\s+artifactId=\{initial\.artifactId\}\s+title=\{initial\.title\}\s+kind="markdown"/,
     "and reuses the library modal, told which kind it describes",
   );
+});
+
+test("the document chrome renders the shared artifact top bar with its version head", () => {
+  const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
+  assert.match(page, /<ArtifactTopBar\s+title=\{initial\.title\}\s+titleId="editor-title"/);
+  assert.match(page, /actionsLabel="Document actions"/);
+  assert.equal(page.includes("editor-topbar"), false, "the handwritten topbar class is gone from the page");
+  assert.equal((page.match(/<header\b/g) ?? []).length, 0, "the page never draws its own header");
+  assert.match(page, /aria-labelledby="editor-title"/);
+  assert.match(page, /style=\{\{ "--doc-page-zoom": String\(pageZoom\) \} as CSSProperties\}/);
+  assert.match(
+    page,
+    /const versionLabel = revisionNumber > 0 \? `Version \$\{revisionNumber\}` : "Unpublished";/,
+    "the menu head names the current revision or the unpublished state",
+  );
+  assert.match(page, /head: versionLabel,/, "the version head is the menu's first row");
 });
 
 test("GFM markdown round-trips document structure, including tasks, tables, links, images and fenced code", () => {

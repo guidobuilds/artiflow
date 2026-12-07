@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
-import { Logo } from "@/components/ui/logo.tsx";
+import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
+import { MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip.tsx";
+import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
+import DeleteModal from "@/DeleteModal.tsx";
+import ShareModal from "@/ShareModal.tsx";
+import { invalidateLibrary } from "@/query/library.ts";
 
 import { designSystemSignatureOf } from "../canvas/artboard-preview.ts";
 import { presentScaleOf, type PresentBox } from "../canvas/canvas-present.ts";
@@ -22,6 +26,8 @@ import { DeckSlide } from "./DeckStage.tsx";
 import { deckFrameFallsBack, deckSlideIndex, deckSlideOf, deckStepOf } from "./deck-slides.ts";
 
 const NO_BOX: PresentBox = { w: 0, h: 0 };
+
+type Panel = "none" | "share" | "delete";
 
 type PublishedAnswer =
   { readonly ok: true; readonly value: PublishedScene } | { readonly ok: false; readonly code: string };
@@ -84,6 +90,7 @@ function DeckPresentation({
   published: PublishedScene;
 }) {
   const navigate = useNavigate();
+  const client = useQueryClient();
   const detail = useQuery({
     queryKey: queryKeys.artifact.detail(artifactId),
     queryFn: () => getArtifactDetail(artifactId),
@@ -105,6 +112,11 @@ function DeckPresentation({
   const slide = deckSlideOf(slides, frame);
   const index = deckSlideIndex(slides, frame);
   const title = (detail.data?.ok ? detail.data.value.title : null) ?? "Untitled deck";
+  const capabilities = detail.data?.ok ? detail.data.value.capabilities : null;
+  const canShare = capabilities?.share === true;
+  const canDelete = capabilities?.delete === true;
+  const revisionLabel = published.revisionNumber > 0 ? `Version ${published.revisionNumber}` : "Unpublished";
+  const [panel, setPanel] = useState<Panel>("none");
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const stage = useRef<HTMLDivElement | null>(null);
   const [box, setBox] = useState<PresentBox>(NO_BOX);
@@ -180,19 +192,31 @@ function DeckPresentation({
   return (
     <TooltipProvider>
       <section className="canvas-editor" aria-labelledby="deck-title">
-        <header className="canvas-topbar">
-          <Tooltip disableHoverableContent>
-            <TooltipTrigger asChild>
-              <a className="canvas-topbar-home" href="/library" aria-label="Back to library">
-                <Logo withWordmark={false} aria-hidden="true" />
-              </a>
-            </TooltipTrigger>
-            <TooltipContent>Back to library</TooltipContent>
-          </Tooltip>
-          <h1 className="canvas-topbar-title">
-            <span id="deck-title">{title}</span>
-          </h1>
-        </header>
+        <ArtifactTopBar
+          title={title}
+          titleId="deck-title"
+          actionsLabel="Deck actions"
+          menu={{
+            head: revisionLabel,
+            children: (
+              <>
+                {canShare ? (
+                  <MenuItem icon="link" onClick={() => setPanel("share")}>
+                    Share…
+                  </MenuItem>
+                ) : null}
+                {canDelete ? (
+                  <>
+                    <MenuSeparator />
+                    <MenuItem icon="trash" danger onClick={() => setPanel("delete")}>
+                      Delete…
+                    </MenuItem>
+                  </>
+                ) : null}
+              </>
+            ),
+          }}
+        />
         <RevisionChrome
           artifactId={artifactId}
           pinnedId={revision}
@@ -253,6 +277,19 @@ function DeckPresentation({
             <SceneCommentChrome />
           </div>
         </SceneComments>
+        {panel === "share" ? (
+          <ShareModal artifactId={artifactId} title={title} kind="deck" onClose={() => setPanel("none")} />
+        ) : null}
+        {panel === "delete" ? (
+          <DeleteModal
+            artifact={{ id: artifactId, title, kind: "deck" }}
+            onDeleted={() => {
+              void invalidateLibrary(client);
+              window.location.assign("/library");
+            }}
+            onClose={() => setPanel("none")}
+          />
+        ) : null}
       </section>
     </TooltipProvider>
   );
@@ -288,7 +325,7 @@ function DeckNotice({
             {text}
           </p>
           {retry === undefined ? null : (
-            <button type="button" className="canvas-topbar-share" onClick={retry}>
+            <button type="button" className="artifact-action-button" onClick={retry}>
               Retry
             </button>
           )}
