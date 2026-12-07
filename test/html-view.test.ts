@@ -241,7 +241,7 @@ test("the html viewer reads and writes threads in a popover over the page stage"
   assert.match(frame, /<CommentThreadCard/);
   assert.match(frame, /<HtmlCommentPopover/);
   assert.match(frame, /className="html-comment-popover"/);
-  assert.match(frame, /emptyHint="Click an element or select text on the page to start a thread\."/);
+  assert.doesNotMatch(frame, /emptyHint=/, "the empty margin says nothing");
   assert.match(styles, /\.html-view-stage \{[^}]*position: relative;/);
   assert.match(styles, /\.html-comment-popover \{[^}]*position: absolute;/);
   assert.match(headerOf(page), /data-control="comment"/, "the comment action keeps its control hook");
