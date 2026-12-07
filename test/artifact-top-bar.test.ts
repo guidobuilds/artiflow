@@ -75,20 +75,37 @@ test("the status keeps the live region contract and the danger tone", () => {
   assert.match(css, /\.artifact-status\[data-tone="danger"\] \{[^}]*color: var\(--danger-text\);/);
 });
 
-test("the artifact top bar is 48px tall in a flex parent and on its own", () => {
+test("the artifact top bar is 32px tall in a flex parent and on its own", () => {
   const css = read(CSS);
   const bar = /\.artifact-topbar \{[^}]*\}/.exec(css)?.[0];
   assert.ok(bar, "the top bar keeps its rule");
-  assert.match(bar, /flex: 0 0 48px;/);
-  assert.match(bar, /height: 48px;/);
+  assert.match(bar, /flex: 0 0 32px;/);
+  assert.match(bar, /height: 32px;/);
   assert.match(bar, /display: flex;/);
   assert.match(bar, /align-items: stretch;/);
   assert.match(bar, /border-bottom: 1px solid var\(--line\);/);
-  assert.match(css, /\.artifact-topbar-back \{[^}]*width: 48px;/);
+  assert.match(css, /\.artifact-topbar-back \{[^}]*width: 32px;/);
   assert.match(css, /\.artifact-topbar-title h1 \{[^}]*max-width: min\(45vw, 40ch\);/);
   assert.match(css, /\.artifact-topbar-title-text \{[^}]*text-overflow: ellipsis;/);
   assert.match(css, /\.artifact-topbar-actions \{[^}]*margin-left: auto;/);
   assert.match(css, /\.artifact-topbar-actions \{[^}]*padding: 0 10px;/);
+});
+
+test("every control inside the bar fits the 32px row", () => {
+  const css = read(CSS);
+  assert.match(css, /\.artifact-topbar \.editor-icon \{[^}]*width: 28px;[^}]*height: 28px;/);
+  assert.match(css, /\.artifact-topbar \.editor-export \{[^}]*height: 28px;/);
+  assert.match(css, /\.artifact-topbar \.editor-comments-toggle \{[^}]*height: 28px;/);
+  assert.match(css, /\.artifact-action-button \{[^}]*height: 28px;/);
+  const bar = /\.artifact-topbar \{[^}]*\}/.exec(css)?.[0];
+  assert.ok(bar, "the top bar keeps its rule");
+  assert.match(bar, /height: 32px;/);
+  assert.doesNotMatch(bar, /overflow: hidden/, "the title menu must never be clipped by the bar");
+});
+
+test("the document workspace reserves the 32px bar plus the 48px formatting toolbar", () => {
+  const css = read(CSS);
+  assert.match(css, /\.editor-workspace \{[^}]*min-height: calc\(100dvh - 80px\);/);
 });
 
 test("the title cell never clips the open document menu", () => {

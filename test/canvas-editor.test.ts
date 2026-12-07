@@ -1532,7 +1532,7 @@ test("a shift click on the canvas adds to the selection instead of starting a na
   assert.doesNotMatch(inspector, /user-select: none/, "the text in the inspector stays selectable");
 });
 
-test("the canvas chrome is one 48px shared bar, a pages panel, an edit pill, the zoom corner and a shortcuts button", () => {
+test("the canvas chrome is one 32px shared bar, a pages panel, an edit pill, the zoom corner and a shortcuts button", () => {
   const page = canvasPage();
   const css = source("../apps/dashboard/src/styles/globals.css");
   const switcher = source("../apps/dashboard/src/components/ui/page-switcher.tsx");
@@ -1574,7 +1574,7 @@ test("the canvas chrome is one 48px shared bar, a pages panel, an edit pill, the
   );
   assert.match(page, /<ShareModal artifactId=\{artifactId\}/, "Share reuses the library modal");
   assert.match(page, /<DeleteModal\s/, "Delete reuses the library modal");
-  assert.match(css, /\.artifact-topbar \{[^}]*height: 48px;/, "the shared bar is 48px tall");
+  assert.match(css, /\.artifact-topbar \{[^}]*height: 32px;/, "the shared bar is 32px tall");
 
   assert.doesNotMatch(page, /className="canvas-frames"/, "the frames row under the canvas is gone");
   assert.doesNotMatch(page, /className="canvas-layers-column"/, "layers no longer have a column of their own");
