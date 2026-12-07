@@ -127,8 +127,8 @@ test("the chevron stays centred in the visible rail while the document scrolls",
 test("the gutter to the right of the rail is part of its hover target", () => {
   assert.match(
     railCss,
-    /\.comment-margin-rail::after \{[^}]*right: calc\(-1 \* clamp\(24px, 6vw, 88px\)\);/,
-    "the collapsed rail answers a hover in the empty gutter, not only on its 28px line",
+    /\.comment-margin-rail::after \{[^}]*left: 100%;[^}]*right: calc\(-1 \* clamp\(24px, 6vw, 88px\)\);/,
+    "the hover strip starts at the rail edge, so it never covers the thread cards or the composer",
   );
 });
 
