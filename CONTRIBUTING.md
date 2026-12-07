@@ -257,8 +257,10 @@ Examples:
 
 - **Comments:** `bun run check:comments` (`scripts/check-comments.mjs`).
 - **Dashboard effects:** `bun run check:effects` (`scripts/check-effect-fetches.mjs`) fails when a
-  `useEffect` or `useLayoutEffect` in `apps/dashboard` calls `fetch` or an HTTP client function
-  (`get…`, `list…`, `read…`, `save…`, and the same prefixes). Load that data with TanStack Query.
+  `useEffect` or `useLayoutEffect` in `apps/dashboard` reaches HTTP: `fetch`, a call whose name reads
+  like a request (`get…`, `list…`, `read…`, `save…`, `preview…`, `resolve…`, `post…`, and the same
+  prefixes), or a call into a module that requests over HTTP even when the module is not named after
+  the client. Load that data with TanStack Query.
 - **Compilers:** the project type-checks with TypeScript 6, the newest release whose package still
   exposes the classic parser API that `astro check` and the two checks above rely on. Do not move
   to TypeScript 7 until Astro's `ts-content-mapper` replaces that API: with 7, `astro check` exits
