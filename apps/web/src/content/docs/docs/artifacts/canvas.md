@@ -120,10 +120,10 @@ starter system with one token of each kind and no components.
 
 ## Versions and comments
 
-**Revisions** in the top bar lists the published versions. A pinned version opens read-only with a
-banner and **Back to current**. The owner can choose **Restore** to publish that content again as a new
-version. A Design with two or more publications also offers **Compare**, which shows two revisions side
-by side with **A** and **B** labels and **Back to the app**.
+**Revisions** in the bar under the top bar lists the published versions. A pinned version opens
+read-only with a banner and **Back to current**. The owner can choose **Restore** to publish that
+content again as a new version. A Design with two or more publications also offers **Compare**, which
+shows two revisions side by side with **A** and **B** labels and **Back to the app**.
 
 Comments appear as numbered pins on an artboard, on an element inside it, or on a point. A pin opens
 its thread; you can reply, resolve and reopen. A reader of a shared Design sees the threads without the

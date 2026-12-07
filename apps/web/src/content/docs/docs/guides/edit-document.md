@@ -38,7 +38,7 @@ live collaboration and what to do when the document moved on without you.
 ## Verify it worked
 
 - [ ] The state next to the title reads **Saved**.
-- [ ] The version badge in the top bar is one higher than before you started.
+- [ ] The title menu shows **Version N**, one number higher than before you started.
 - [ ] Reloading the page shows your text.
 - [ ] A second session sees your edit within a moment, without a reload.
 
@@ -55,7 +55,7 @@ live collaboration and what to do when the document moved on without you.
 ## What you cannot change here
 
 - **The title, the type and access.** The editor has no title field; ask the agent to update the
-  title. **Share…** in the top bar opens access for an owner.
+  title. Open the document menu on the title and choose **Share…** to open access for an owner.
 - **A Page's HTML.** Pages have no browser editor; the agent publishes a new revision.
 - **The revision history.** You can restore a version, not delete one.
 

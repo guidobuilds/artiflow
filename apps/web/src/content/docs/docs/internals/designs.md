@@ -216,10 +216,10 @@ leaving while any edit is unconfirmed.
 - **Retryable read failure:** keep the local scene and offer **Retry connection**.
 - **Revoked permission:** report read-only; a retry does not turn a refusal into a lost edit.
 
-The top bar labels the two channels separately. **Keep in this tab** leaves the local draft on screen
-without writing it. **Load from server** confirms first and replaces the canvas; loading is the only
-path that discards, and it discards only after a valid read. **Reload from server (discard local
-edits)** is the explicit discard in the conflict state.
+The top bar labels the two channels separately, and the notice under it names the choice. **Keep in
+this tab** leaves the local draft on screen without writing it. **Load from server** confirms first
+and replaces the canvas; loading is the only path that discards, and it discards only after a valid
+read. **Reload from server (discard local edits)** is the explicit discard in the conflict state.
 
 ## How the viewer serves a Design
 
