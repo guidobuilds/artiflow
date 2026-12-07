@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -93,7 +93,7 @@ export default function AdminUsersPage({ filter }: { filter: AdminUserFilter }) 
   });
   const directory = directoryQuery.read;
   const setDirectory = directoryQuery.setRead;
-  const [search, setSearch] = useState(filter.search);
+  const searchField = useRef<HTMLInputElement | null>(null);
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editError, setEditError] = useState("");
@@ -108,18 +108,14 @@ export default function AdminUsersPage({ filter }: { filter: AdminUserFilter }) 
   const gate = gateOf(directory);
   const subject = draft === null || rows === null ? null : (rows.users.find((row) => row.id === draft.id) ?? null);
 
-  useEffect(() => {
-    setSearch(filter.search);
-  }, [filter.search]);
-
   const updateFilter = (next: Partial<AdminUserFilter>) => {
     void navigate({ to: "/admin/users", search: adminUsersSearch({ ...filter, ...next }) });
   };
 
-  const applySearch = () => updateFilter({ page: 1, search });
+  const applySearch = () => updateFilter({ page: 1, search: searchField.current?.value ?? "" });
 
   const clearFilters = () => {
-    setSearch(FIRST_ADMIN_USERS_FILTER.search);
+    if (searchField.current !== null) searchField.current.value = FIRST_ADMIN_USERS_FILTER.search;
     updateFilter(FIRST_ADMIN_USERS_FILTER);
   };
 
@@ -241,12 +237,13 @@ export default function AdminUsersPage({ filter }: { filter: AdminUserFilter }) 
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Search accounts" htmlFor="admin-user-search" className="min-w-[220px] flex-1">
             <Input
+              key={filter.search}
+              ref={searchField}
               id="admin-user-search"
-              value={search}
+              defaultValue={filter.search}
               placeholder="Name or email"
               autoComplete="off"
               spellCheck={false}
-              onChange={(event) => setSearch(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") applySearch();
               }}
