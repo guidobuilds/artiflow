@@ -673,7 +673,7 @@ export default function ConnectDialog({
             <Button className={step === 0 ? "invisible" : undefined} onClick={() => setStep(step - 1)}>
               Back
             </Button>
-            <Button variant="primary" onClick={() => (step === steps.length - 1 ? onClose() : setStep(step + 1))}>
+            <Button variant="primary" onClick={() => (step === steps.length - 1 ? dismiss() : setStep(step + 1))}>
               {step === steps.length - 1 ? "Done" : "Next"}
             </Button>
           </div>
