@@ -422,7 +422,6 @@ export function HtmlFrameComments({
         layerOffset={-scroll.y}
         activeId={activeId}
         collapsedActiveId={activeThread === null ? null : activeThread.id}
-        emptyHint="Click an element or select text on the page to start a thread."
         onActivate={(id) => {
           setActiveId(id);
           send({ type: "focus", id });
