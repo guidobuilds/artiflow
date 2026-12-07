@@ -13,6 +13,7 @@ import {
   orderAfterMove,
   tabFromSearch,
   tabLabel,
+  tabRevisionIdOf,
   withTab,
 } from "../apps/dashboard/src/viewer-tabs.ts";
 
@@ -126,6 +127,18 @@ test("moving a tab swaps it with its neighbour and leaves an edge alone", () => 
   assert.deepEqual(orderAfterMove(order, "missing", "left"), order);
   assert.deepEqual(orderAfterMove(["main"], "main", "right"), ["main"]);
   assert.deepEqual(orderAfterMove(order, "notes", "left"), ["notes", "main", "plan"]);
+});
+
+test("a tab exposes the revision its first flush published", () => {
+  const tabs = [
+    { tabId: "main", currentRevisionId: "rev-main" },
+    { tabId: "notes", currentRevisionId: "rev-notes" },
+    { tabId: "empty", currentRevisionId: null },
+  ];
+  assert.equal(tabRevisionIdOf(tabs, "notes"), "rev-notes");
+  assert.equal(tabRevisionIdOf(tabs, "main"), "rev-main");
+  assert.equal(tabRevisionIdOf(tabs, "empty"), null, "an unpublished tab has no revision yet");
+  assert.equal(tabRevisionIdOf(tabs, "gone"), null);
 });
 
 test("only a tab that is neither main nor the last one can be deleted", () => {

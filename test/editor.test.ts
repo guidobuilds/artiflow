@@ -819,10 +819,7 @@ test("editor wiring keeps explicit discard confirmations, history and reader con
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(page, /window\.confirm\("Reload from server and discard your unsaved local edits\?"\)/);
   assert.match(page, /window\.confirm\(\s*`Restore version/);
-  assert.match(
-    page,
-    /restoreRevision\(\s*initial\.artifactId,\s*revision\.id,\s*controller\.state\.revisionId,\s*tabId\)/,
-  );
+  assert.match(page, /restoreRevision\(\s*initial\.artifactId,\s*revision\.id,\s*knownRevisionId,\s*tabId\)/);
   assert.match(page, /editor\?\.setEditable\(!readOnly, false\)/);
   assert.match(page, /emitUpdate: false/);
   assert.match(page, /beforeunload/);
@@ -1093,6 +1090,23 @@ test("reload and remote replacement adopt the sequence of the document they read
   } finally {
     session.dispose();
   }
+});
+
+test("a tab that publishes its first revision arms the comment menu", () => {
+  const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
+  assert.match(page, /const knownRevisionId = state\.revisionId \?\? tabRevisionId;/);
+  assert.match(page, /useArtifactComments\(\{[\s\S]*?revisionId: knownRevisionId/);
+  assert.match(page, /<MarkdownComments[\s\S]*?revisionId=\{knownRevisionId\}/);
+  assert.match(
+    page,
+    /const awaitingRevision =[\s\S]*?knownRevisionId === null;/,
+    "a collaborative edit without a revision waits for the first flush",
+  );
+  assert.match(
+    page,
+    /if \(!awaitingRevision\) return;[\s\S]*?setInterval\([\s\S]*?invalidateQueries\(\{ queryKey: queryKeys\.artifact\.tabs\(initial\.artifactId\) \}\)/,
+    "the tab list refreshes until the first flush's revision reaches the comments",
+  );
 });
 
 test("the page passes the read sequence to the save and the remote sequence to the replacement", () => {

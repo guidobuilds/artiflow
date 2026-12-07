@@ -58,7 +58,7 @@ import { queryKeys } from "./query/keys.ts";
 import { useSession } from "./query/session.ts";
 import { currentBlockType, toolbarGroups, markdownExtensions } from "./editor-markdown.ts";
 import { listTabs, type TabSummary } from "./tabs-api.ts";
-import { DEFAULT_TAB_ID } from "./viewer-tabs.ts";
+import { DEFAULT_TAB_ID, tabRevisionIdOf } from "./viewer-tabs.ts";
 import { DocumentTabSwitcher, ExportMenu } from "./components/editor/document-tabs.tsx";
 import { DocumentFormattingToolbar } from "./components/editor/formatting-toolbar.tsx";
 import ShareModal from "./ShareModal.tsx";
@@ -471,6 +471,7 @@ function DocumentShell({
           onSuggestionsOpen={setSuggestionsOpen}
           currentHref={currentHref}
           onOpenRevision={onOpenRevision}
+          tabRevisionId={tabRevisionIdOf(tabs, tabId)}
           multipleTabs={tabs.length > 1}
           onState={setReported}
           onLive={setLive}
@@ -511,6 +512,7 @@ function DocumentEditor({
   onSuggestionsOpen: setSuggestionsOpen,
   currentHref,
   onOpenRevision,
+  tabRevisionId,
   multipleTabs,
   onState,
   onLive,
@@ -533,6 +535,7 @@ function DocumentEditor({
   onSuggestionsOpen: (next: boolean) => void;
   currentHref: string;
   onOpenRevision: (revisionId: string | null) => void;
+  tabRevisionId: string | null;
   multipleTabs: boolean;
   onState: (next: EditorChrome) => void;
   onLive: (next: EditorLive) => void;
@@ -545,6 +548,15 @@ function DocumentEditor({
   });
   const [notice, setNotice] = useState<CollabFallback | null>(fallback);
   const client = useQueryClient();
+  const knownRevisionId = state.revisionId ?? tabRevisionId;
+  const awaitingRevision = collab !== null && state.text !== initial.text && knownRevisionId === null;
+  useEffect(() => {
+    if (!awaitingRevision) return;
+    const timer = window.setInterval(() => {
+      void client.invalidateQueries({ queryKey: queryKeys.artifact.tabs(initial.artifactId) });
+    }, 2_000);
+    return () => window.clearInterval(timer);
+  }, [awaitingRevision, client, initial.artifactId]);
   const suggestionView = useQuery({
     queryKey: queryKeys.artifact.documentView(initial.artifactId, tabId),
     queryFn: () => documentView(initial.artifactId, tabId),
@@ -585,7 +597,7 @@ function DocumentEditor({
   const readOnly = !canEdit || editRefused;
   const comments = useArtifactComments({
     artifactId: initial.artifactId,
-    revisionId: state.revisionId,
+    revisionId: knownRevisionId,
     tabId,
     commentLocked: editRefused || pinnedRevision !== null,
   });
@@ -876,7 +888,7 @@ function DocumentEditor({
         )
       )
         return;
-      const restored = await restoreRevision(initial.artifactId, revision.id, state.revisionId, tabId);
+      const restored = await restoreRevision(initial.artifactId, revision.id, knownRevisionId, tabId);
       if (!restored.ok) {
         setHistoryError(restoreRefusal(restored.code));
         return;
@@ -892,7 +904,7 @@ function DocumentEditor({
       const restored = await restoreRevision(
         initial.artifactId,
         revision.id,
-        currentRevisionId ?? state.revisionId,
+        currentRevisionId ?? knownRevisionId,
         tabId,
       );
       setRestoringPinned(false);
@@ -911,7 +923,7 @@ function DocumentEditor({
       !controller.beginRestore()
     )
       return;
-    const result = await restoreRevision(initial.artifactId, revision.id, controller.state.revisionId, tabId);
+    const result = await restoreRevision(initial.artifactId, revision.id, knownRevisionId, tabId);
     if (session.current !== controller) return;
     if (!result.ok) {
       controller.reject(result.code);
@@ -1146,7 +1158,7 @@ function DocumentEditor({
                   artifactId={initial.artifactId}
                   source={state.text}
                   tabId={tabId}
-                  revisionId={state.revisionId}
+                  revisionId={knownRevisionId}
                   saved={
                     collab !== null || (!state.dirty && state.status !== "restoring" && state.status !== "conflict")
                   }
@@ -1189,7 +1201,7 @@ function DocumentEditor({
                 <li key={revision.id} className="border-t border-line pt-3">
                   <p className="font-mono text-xs">
                     Version {revision.revisionNumber}
-                    {revision.id === (currentRevisionId ?? state.revisionId) ? " · current" : ""}
+                    {revision.id === (currentRevisionId ?? knownRevisionId) ? " · current" : ""}
                   </p>
                   <time dateTime={revision.createdAt} className="mt-1 block text-xs text-fg-muted">
                     {new Date(revision.createdAt).toLocaleString()}
@@ -1203,9 +1215,7 @@ function DocumentEditor({
                     <IconAction
                       icon="history"
                       label={`Restore version ${revision.revisionNumber}`}
-                      disabled={
-                        busy || readOnly || state.code === "reload_required" || revision.id === state.revisionId
-                      }
+                      disabled={busy || readOnly || state.code === "reload_required" || revision.id === knownRevisionId}
                       onClick={() => {
                         void restore(revision);
                       }}
