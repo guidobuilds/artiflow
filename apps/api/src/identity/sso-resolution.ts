@@ -16,18 +16,18 @@ export const SSO_DOMAIN_NOT_ALLOWED = "sso_domain_not_allowed";
 export const SSO_TENANT_MISMATCH = "sso_tenant_mismatch";
 
 export const SSO_ACCOUNT_UNKNOWN_MESSAGE =
-  "No account on this instance signs in with that address. Ask the administrator to create one.";
+  "No account signs in with that address. Ask the administrator to create one.";
 export const SSO_ACCOUNT_DEACTIVATED_MESSAGE = "This account is deactivated. Ask the administrator to reactivate it.";
 export const SSO_EMAIL_UNVERIFIED_MESSAGE =
   "The identity provider did not confirm the email address. Ask the administrator for access.";
 export const SSO_IDENTITY_CONFLICT_MESSAGE =
   "This account is linked to a different enterprise identity. Ask the administrator for access.";
 export const SSO_DOMAIN_NOT_ALLOWED_MESSAGE =
-  "This instance only creates accounts on the domains the administrator allowed. Ask the administrator to allow " +
-  "that domain, or to accept any account this identity provider authenticates by turning that acceptance on.";
+  "Accounts can only be created on the domains the administrator allowed. Ask the administrator to allow that " +
+  "domain, or to accept any account this identity provider authenticates.";
 export const SSO_TENANT_MISMATCH_MESSAGE =
-  "The identity provider answered for a tenant this connection does not pin. Ask the administrator to review the " +
-  "enterprise connection.";
+  "The identity provider answered for a tenant this connection does not accept. Ask the administrator to review " +
+  "the enterprise connection.";
 
 export type SsoUserResolver = (subject: SSOUserResolutionInput) => Promise<SSOUserResolution>;
 
