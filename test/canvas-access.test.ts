@@ -172,6 +172,17 @@ test("the page derives one control table and hands it to the shared editor compo
   );
 });
 
+test("the canvas top bar reads its controls in the shared bar", () => {
+  const topbar = source("../apps/dashboard/src/canvas/chrome/TopBar.tsx");
+  assert.match(topbar, /<ArtifactTopBar\b/, "the canvas renders the shared artifact bar");
+  assert.match(topbar, /\{!controls\.saveStatus \? null : \(/, "the save status follows the control table");
+  assert.match(
+    topbar,
+    /\{canDelete && controls\.deleteArtifact \? \(/,
+    "Delete follows the same table as the rest of the bar",
+  );
+});
+
 test("the stage hands the control table to the artboard header, the element bar and the overlay", () => {
   const stage = source("../apps/dashboard/src/canvas/stage/CanvasStage.tsx");
   for (const component of ["ArtboardHeader", "ElementBar", "SelectionOverlay"])
