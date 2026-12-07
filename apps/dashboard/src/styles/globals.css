@@ -1716,36 +1716,9 @@
   border: 0;
   background: #fff;
 }
-.html-view-focus .editor-topbar,
+.html-view-focus .artifact-topbar,
 .html-view-focus .canvas-revision-bar {
   display: none;
-}
-.html-view-doc {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--fg);
-  font: inherit;
-  cursor: pointer;
-}
-.html-view .editor-topbar-title h1 > span {
-  min-width: 0;
-  max-width: 100%;
-}
-.html-view-doc > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.html-view-doc:hover,
-.html-view-doc[aria-expanded="true"] {
-  color: var(--fg-muted);
 }
 .html-view-exit {
   position: fixed;
@@ -1754,28 +1727,7 @@
   z-index: 30;
 }
 @media (max-width: 640px) {
-  .html-view .editor-topbar-brand {
-    display: none;
-  }
-  .html-view .editor-topbar-title {
-    min-width: 0;
-    padding-inline: 10px;
-  }
-  .html-view .editor-topbar-title h1 {
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: none;
-  }
-  .html-view .editor-topbar-actions {
-    flex: none;
-    padding-inline: 4px;
-  }
-  .html-view .editor-comments-resolved span {
-    display: none;
-  }
-}
-@media (max-width: 480px) {
-  .html-view .editor-comments-resolved {
+  .html-view .artifact-topbar .editor-comments-resolved span {
     display: none;
   }
 }

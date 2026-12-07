@@ -2,15 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
-import { Logo } from "@/components/ui/logo.tsx";
-import { Menu, MenuHead, MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
+import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
+import { MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogFoot, DialogHead, DialogSection, DialogTitle } from "@/components/ui/dialog.tsx";
 import { Field, Input } from "@/components/ui/input.tsx";
-import { Icon, IconAction } from "@/components/ui/icon.tsx";
-import { CommentTopbarControl } from "@/components/comments/comment-topbar-control.tsx";
+import { IconAction } from "@/components/ui/icon.tsx";
 import { renameArtifact, renameNotice, renameState } from "@/artifact-api.ts";
 import {
   browserCommentStorage,
@@ -210,29 +209,16 @@ export default function HtmlViewPage({
     <TooltipProvider>
       <section
         className={focus ? "canvas-editor html-view html-view-focus" : "canvas-editor html-view"}
-        aria-label={title}
+        aria-labelledby="editor-title"
       >
-        <header className="editor-topbar">
-          <a className="editor-topbar-back" href="/library" aria-label="Back to library">
-            <Icon name="left" />
-          </a>
-          <div className="editor-topbar-brand">
-            <Logo withWordmark={false} aria-hidden="true" />
-            <span>artiflow</span>
-          </div>
-          <div className="editor-topbar-title">
-            <h1>
-              <Menu
-                label="Document"
-                width={260}
-                trigger={
-                  <button type="button" className="html-view-doc">
-                    <span id="editor-title">{title}</span>
-                    <Icon name="chev" className="size-3.5" />
-                  </button>
-                }
-              >
-                <MenuHead>{`Version ${value.revisionNumber}`}</MenuHead>
+        <ArtifactTopBar
+          title={title}
+          titleId="editor-title"
+          actionsLabel="Page actions"
+          menu={{
+            head: `Version ${value.revisionNumber}`,
+            children: (
+              <>
                 {canShare ? (
                   <MenuItem icon="link" onClick={() => setPanel("share")}>
                     Share…
@@ -251,34 +237,36 @@ export default function HtmlViewPage({
                     </MenuItem>
                   </>
                 ) : null}
-              </Menu>
-            </h1>
-          </div>
-          <nav aria-label="Page actions" className="editor-topbar-actions">
-            <IconAction icon="max" label="Focus mode (F)" aria-pressed={focus} onClick={() => setFocus(!focus)} />
-            {canComment ? (
-              <IconAction
-                icon="target"
-                label="Comment on an element (C)"
-                data-control="comment"
-                data-comment-mode="true"
-                aria-pressed={commenting}
-                onClick={() => {
-                  if (!commenting && !commentsVisible) revealComments(true);
-                  setCommenting(!commenting);
-                }}
-              />
-            ) : null}
-            <CommentTopbarControl
-              openCount={openThreadCount(threads)}
-              visible={commentsVisible}
-              onVisibleChange={revealComments}
-              showResolved={showResolved}
-              onShowResolvedChange={setShowResolved}
-              controls="document-comments"
-            />
-          </nav>
-        </header>
+              </>
+            ),
+          }}
+          actions={
+            <>
+              <IconAction icon="max" label="Focus mode (F)" aria-pressed={focus} onClick={() => setFocus(!focus)} />
+              {canComment ? (
+                <IconAction
+                  icon="target"
+                  label="Comment on an element (C)"
+                  data-control="comment"
+                  data-comment-mode="true"
+                  aria-pressed={commenting}
+                  onClick={() => {
+                    if (!commenting && !commentsVisible) revealComments(true);
+                    setCommenting(!commenting);
+                  }}
+                />
+              ) : null}
+            </>
+          }
+          comments={{
+            openCount: openThreadCount(threads),
+            visible: commentsVisible,
+            onVisibleChange: revealComments,
+            showResolved,
+            onShowResolvedChange: setShowResolved,
+            controls: "document-comments",
+          }}
+        />
         <RevisionChrome
           artifactId={artifactId}
           pinnedId={revision}
