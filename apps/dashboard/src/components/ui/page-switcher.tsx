@@ -82,6 +82,14 @@ export function PageSwitcher({
 }: PageSwitcherProps) {
   const [open, setOpen] = useState(() => pendingRenameId !== null);
   const [renaming, setRenaming] = useState<string | null>(() => pendingRenameId);
+  const [seenRenameId, setSeenRenameId] = useState<string | null>(pendingRenameId);
+  if (seenRenameId !== pendingRenameId) {
+    setSeenRenameId(pendingRenameId);
+    if (pendingRenameId !== null) {
+      setOpen(true);
+      setRenaming(pendingRenameId);
+    }
+  }
   const rootRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const active = items.find((item) => item.id === activeId) ?? null;
