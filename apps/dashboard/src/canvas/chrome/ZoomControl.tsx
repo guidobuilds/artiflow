@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useEffectEvent, type ReactNode } from "react";
 
 import {
   DropdownMenu,
@@ -55,19 +55,20 @@ export function ZoomControl({
   fitBox: (box: SurfaceArea) => void;
   selectionBox: SurfaceArea | null;
 }) {
+  const onZoomKey = useEffectEvent((event: KeyboardEvent) => {
+    if (editableTarget(event.target)) return;
+    const intent = navigationShortcutOf(event);
+    if (intent === null || intent.kind !== "zoom") return;
+    event.preventDefault();
+    if (intent.target === "fit") setFitted(true);
+    else if (intent.target === "actual") zoomTo(1);
+    else if (selectionBox !== null) fitBox(selectionBox);
+  });
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (editableTarget(event.target)) return;
-      const intent = navigationShortcutOf(event);
-      if (intent === null || intent.kind !== "zoom") return;
-      event.preventDefault();
-      if (intent.target === "fit") setFitted(true);
-      else if (intent.target === "actual") zoomTo(1);
-      else if (selectionBox !== null) fitBox(selectionBox);
-    };
+    const onKey = (event: KeyboardEvent) => onZoomKey(event);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [fitBox, selectionBox, setFitted, zoomTo]);
+  }, []);
 
   return (
     <div role="group" aria-label="Canvas zoom" className="canvas-zoom">
