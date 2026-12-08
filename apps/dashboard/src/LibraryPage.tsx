@@ -106,6 +106,12 @@ export default function LibraryPage({
   const [sort, setSort] = useState<Sort>(() =>
     preference("artiflow-library-sort", ["updated", "created", "name"], "updated"),
   );
+  const viewKey = `${filter}|${kind}|${sort}|${layout}`;
+  const [previousViewKey, setPreviousViewKey] = useState(viewKey);
+  if (previousViewKey !== viewKey) {
+    setPreviousViewKey(viewKey);
+    setSelectedHref(null);
+  }
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {

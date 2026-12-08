@@ -602,6 +602,11 @@ function DocumentEditor({
     commentLocked: editRefused || pinnedRevision !== null,
   });
   const [activeThreadState, setActiveThread] = useState<string | null>(null);
+  const [previousCommentsVisible, setPreviousCommentsVisible] = useState(commentsVisible);
+  if (previousCommentsVisible !== commentsVisible) {
+    setPreviousCommentsVisible(commentsVisible);
+    if (!commentsVisible) setActiveThread(null);
+  }
   const activeThread = commentsVisible ? activeThreadState : null;
   const [anchorTops, setAnchorTops] = useState<Record<string, number>>({});
   const canvasRef = useRef<HTMLDivElement>(null);
