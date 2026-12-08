@@ -21,6 +21,7 @@ import { createHealthApp } from "./routes/health.ts";
 import { buildInfoFromEnv, createVersionApp, type BuildInfo } from "./routes/version.ts";
 import { createLibraryApp } from "./routes/library.ts";
 import { createExamplesApp, exampleWriteOf } from "./routes/examples.ts";
+import { createManualArtifactsApp, manualArtifactWriteOf } from "./routes/manual-artifacts.ts";
 import { createMcpApp, createMcpBearerVerifier, createMultiAudienceBearerVerifier } from "./mcp/mount.ts";
 import { API_RESOURCE_SCOPES, publicApiResource, publicIssuer, publicResource } from "./oauth.ts";
 import { requiredScope, type ApiV1Method } from "./routes/v1/scopes.ts";
@@ -173,6 +174,15 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
       auth,
       publicOrigin: config.publicOrigin,
       examples: { write: exampleWriteOf(databaseView, store) },
+    }),
+  );
+
+  app.route(
+    "/",
+    createManualArtifactsApp({
+      auth,
+      publicOrigin: config.publicOrigin,
+      writer: manualArtifactWriteOf(databaseView, store),
     }),
   );
 

@@ -39,6 +39,7 @@
     "./interior-text": "./src/interior-text.ts",
     "./kinds": "./src/kinds.ts",
     "./markdown": "./src/markdown.ts",
+    "./manual-artifacts": "./src/manual-artifacts.ts",
     "./markdown-doc": "./src/markdown-doc.ts",
     "./scene": "./src/scene.ts",
     "./scene-artboard": "./src/scene-artboard.ts",

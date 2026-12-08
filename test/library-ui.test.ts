@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
 import { fetchArtifacts, formatBytes, getPublicClient, parseArtifactList } from "../apps/dashboard/src/auth-client.ts";
+import { createManualArtifact, parseManualArtifact } from "../apps/dashboard/src/artifact-api.ts";
 import { labelFor, editsDocumentInApp, editsSceneInApp } from "@artiflow/domain/kinds";
 import { safeInternalPath } from "../apps/dashboard/src/lib/utils.ts";
 
@@ -368,6 +369,108 @@ test("the connect dialog offers every product in the canonical order with plugin
   );
   assert.match(products, /kind: "plugin",\s*label: "Plugin",\s*recommended: true,/);
   assert.equal((products.match(/recommended: true/g) ?? []).length, 2);
+});
+
+test("the library offers manual doc and design creation in the header and in the empty state", () => {
+  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  const menu = source("../apps/dashboard/src/components/new-artifact-menu.tsx");
+  assert.equal(
+    (library.match(/<NewArtifactMenu \/>/g) ?? []).length,
+    2,
+    "the header and the empty state both render the New menu",
+  );
+  const header = library.slice(library.indexOf("action={"), library.indexOf("{isEmpty ? null : ("));
+  assert.match(header, /<NewArtifactMenu \/>/);
+  assert.ok(
+    header.indexOf("<NewArtifactMenu />") < header.indexOf("Start from an example"),
+    "New leads the header as the primary action",
+  );
+  assert.match(header, /Start from an example/);
+  assert.match(header, /Copy agent setup prompt/);
+  const items = menu.slice(menu.indexOf("const ITEMS"), menu.indexOf("export function NewArtifactMenu"));
+  assert.match(items, /kind: "markdown", label: "New document", icon: "doc"/);
+  assert.match(items, /kind: "canvas", label: "New design", icon: "artboard"/);
+  assert.match(menu, /<Icon name="plus"/);
+  assert.match(menu, /Creating…/);
+  assert.match(menu, /aria-busy=/);
+  assert.match(menu, /disabled={busy}/);
+  assert.match(menu, /inFlight\.current/, "a double click cannot create two artifacts");
+  assert.match(menu, /createManualArtifact\(kind\)/);
+  assert.match(menu, /ownArtifactOpenHref\(result\.value\.kind, result\.value\.artifactId\)/);
+  assert.match(menu, /window\.location\.assign\(/);
+  assert.match(menu, /toast\(result\.error\)/);
+});
+
+test("the empty state leads with creation and no longer claims agents are the only source", () => {
+  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  const empty = library.slice(library.indexOf("empty-heading"));
+  assert.match(empty, />\s*Nothing here yet\s*</);
+  assert.match(
+    empty,
+    /Start a new document or design, open an example, or connect your agent and ask it to make something\./,
+  );
+  assert.doesNotMatch(library, /Artifacts appear when an agent publishes one/);
+  assert.match(empty, /<NewArtifactMenu \/>/);
+  assert.match(empty, /Copy prompt/);
+  assert.match(empty, /Start from an example/);
+  assert.match(empty, /Set up step by step/);
+  assert.match(empty, /\{setupPrompt\(\)\}/);
+});
+
+test("the creation answer is parsed strictly and only a complete answer counts", () => {
+  const answer = { artifactId: "art-1", kind: "canvas", title: "Untitled design", revisionId: "rev-1" };
+  assert.deepEqual(parseManualArtifact(answer), answer);
+  const refused = [
+    null,
+    {},
+    "markdown",
+    { ...answer, artifactId: "" },
+    { ...answer, revisionId: "" },
+    { ...answer, title: "" },
+    { ...answer, artifactId: 5 },
+    { ...answer, kind: "deck" },
+    { ...answer, kind: "html" },
+  ];
+  for (const body of refused) assert.equal(parseManualArtifact(body), null, JSON.stringify(body));
+});
+
+test("creating a manual artifact posts the kind in JSON and returns only the confirmed fields", async () => {
+  const calls = useFetch(() =>
+    json({ artifactId: "art-1", kind: "markdown", title: "Untitled document", revisionId: "rev-1" }, 201),
+  );
+  const created = await createManualArtifact("markdown");
+  assert.deepEqual(created, {
+    ok: true,
+    value: { artifactId: "art-1", kind: "markdown", title: "Untitled document", revisionId: "rev-1" },
+  });
+  const call = calls[0];
+  assert.deepEqual(
+    [call?.url, call?.init.method, call?.init.credentials],
+    ["/api/artifacts/new", "POST", "same-origin"],
+  );
+  assert.deepEqual(JSON.parse(String(call?.init.body)), { kind: "markdown" });
+  const headers = (call?.init.headers ?? {}) as Record<string, string>;
+  assert.match(headers["content-type"] ?? "", /application\/json/);
+});
+
+test("a refused creation names the reason and never presents an artifact as created", async () => {
+  const cases: [number, string, RegExp][] = [
+    [401, "unauthorized", /Sign in to create an artifact/],
+    [403, "origin_not_allowed", /not opened from the app's own address/],
+    [415, "json_content_type_required", /not a JSON one/],
+    [400, "invalid_kind", /cannot be created here/],
+    [500, "boom", /nothing was created/],
+  ];
+  for (const [status, error, expected] of cases) {
+    useFetch(() => json({ error }, status));
+    const result = await createManualArtifact("canvas");
+    assert.equal(result.ok, false, `${status} ${error}`);
+    assert.match(result.ok === false ? result.error : "", expected);
+  }
+  useFetch(() => json({ artifactId: "art-1", kind: "canvas", title: "Untitled design" }));
+  const incomplete = await createManualArtifact("canvas");
+  assert.equal(incomplete.ok, false, "an answer without a revision is not a creation");
+  assert.match(incomplete.ok === false ? incomplete.error : "", /nothing was created/);
 });
 
 test("sidebar recent titles truncate inside the fixed column and keep the full text on hover", () => {

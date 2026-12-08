@@ -166,8 +166,14 @@ test("the page renames through one metadata patch and its refusals tell the read
   const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
   assert.match(
     page,
+    /import \{ ArtifactRenameDialog \} from "@\/components\/artifact-rename-dialog\.tsx";/,
+    "the page renders the shared rename dialog",
+  );
+  const dialog = read("../apps/dashboard/src/components/artifact-rename-dialog.tsx");
+  assert.match(
+    dialog,
     /import \{ renameArtifact, renameNotice, renameState \} from "@\/artifact-api\.ts";/,
-    "the page imports the one copy of the rules",
+    "the shared dialog imports the one copy of the rules",
   );
   assert.equal(/200/.test(page), false, "and keeps no cap of its own");
 });

@@ -7,6 +7,7 @@ import { invalidateLibrary, libraryOwnedQuery, librarySharedQuery, libraryView }
 import { LIBRARY_KINDS, librarySearch, type LibraryFilter, type LibraryKindFilter } from "./route-search.ts";
 import { libraryRowAccess } from "./library-access.ts";
 import ExampleDialog from "./ExampleDialog.tsx";
+import { NewArtifactMenu } from "@/components/new-artifact-menu.tsx";
 import { AppShell, PageHeader } from "@/components/app/app-shell.tsx";
 import { useToast } from "@/components/ui/toast.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -314,12 +315,9 @@ export default function LibraryPage({
           title="Library"
           action={
             <div className="flex flex-wrap items-center gap-2">
+              <NewArtifactMenu />
               <Button onClick={() => setExampleOpen(true)}>Start from an example</Button>
-              {isEmpty ? undefined : (
-                <Button variant="primary" onClick={() => void copySetup()}>
-                  Copy agent setup prompt
-                </Button>
-              )}
+              {isEmpty ? undefined : <Button onClick={() => void copySetup()}>Copy agent setup prompt</Button>}
             </div>
           }
         />
@@ -404,7 +402,7 @@ export default function LibraryPage({
                 Nothing here yet
               </h2>
               <p className="text-fg-muted">
-                Artifacts appear when an agent publishes one. Connect your agent, then ask it to make something.
+                Start a new document or design, open an example, or connect your agent and ask it to make something.
               </p>
             </div>
             <div className="grid gap-3 rounded-lg border border-line bg-bg-raised px-4 py-3.5">
@@ -413,12 +411,13 @@ export default function LibraryPage({
                 {setupPrompt()}
               </code>
               <div className="flex flex-wrap gap-2">
-                <Button variant="primary" onClick={() => void copySetup()}>
+                <NewArtifactMenu />
+                <Button onClick={() => void copySetup()}>
                   <Icon name="copy" className="size-[13px]" />
                   Copy prompt
                 </Button>
-                <Button onClick={openConnect}>Set up step by step</Button>
                 <Button onClick={() => setExampleOpen(true)}>Start from an example</Button>
+                <Button onClick={openConnect}>Set up step by step</Button>
               </div>
             </div>
           </section>

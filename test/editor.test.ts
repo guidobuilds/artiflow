@@ -875,7 +875,7 @@ test("the editor offers sharing only to a caller who can share, through the libr
   assert.match(page, /canShare=\{detail\.capabilities\?\.share === true\}/, "the capability decides, not the seat");
   assert.match(
     page,
-    /children: canShare \? \(\s*<MenuItem icon="link" onClick=\{\(\) => setShareOpen\(true\)\}>\s*Share…\s*<\/MenuItem>\s*\) : null,/,
+    /\{canShare \? \(\s*<MenuItem icon="link" onClick=\{\(\) => setShareOpen\(true\)\}>\s*Share…\s*<\/MenuItem>\s*\) : null\}/,
     "the title menu offers Share only to a caller who can share",
   );
   assert.doesNotMatch(page, /<IconAction icon="users"/, "no loose Share action sits in the bar");
@@ -888,7 +888,7 @@ test("the editor offers sharing only to a caller who can share, through the libr
 
 test("the document chrome renders the shared artifact top bar with its version head", () => {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  assert.match(page, /<ArtifactTopBar\s+title=\{initial\.title\}\s+titleId="editor-title"/);
+  assert.match(page, /<ArtifactTopBar\s+title=\{title\}\s+titleId="editor-title"/);
   assert.match(page, /actionsLabel="Document actions"/);
   assert.equal(page.includes("editor-topbar"), false, "the handwritten topbar class is gone from the page");
   assert.equal((page.match(/<header\b/g) ?? []).length, 0, "the page never draws its own header");
