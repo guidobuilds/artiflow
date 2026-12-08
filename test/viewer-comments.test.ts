@@ -411,7 +411,12 @@ test("the shared page anchors marks with the framed viewer's one coordinate syst
   assert.match(frame, /message\.type === "scroll"/);
   assert.match(frame, /message\.viewportY \+ scrollRef\.current/);
   assert.equal((viewer.match(/window\.location\.reload\(\)/g) ?? []).length, 0, "the shared page never reloads itself");
-  assert.match(frame, /onRetry=\{\(\) => \{/, "a failed reload is retried from the same control");
+  assert.match(
+    frame,
+    /const retryLoad = useCallback\(\(\) => \{\s*if \(retry !== null\)/,
+    "a failed reload is retried from the same control",
+  );
+  assert.match(frame, /onRetry=\{retryLoad\}/);
   assert.match(frame, /void reload\(\)/);
   assert.doesNotMatch(viewer, /refetch|config\.threads = |reconcileActive/, "no list is mutated from the shared page");
   assert.match(frame, /send\(\{ type: "pins", pins: pins\(\) \}\);/);

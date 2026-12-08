@@ -626,10 +626,13 @@ function DocumentEditor({
     tabId,
     commentLocked: editRefused || pinnedRevision !== null,
   });
-  const [activeThread, setActiveThread] = useState<string | null>(null);
-  useEffect(() => {
+  const [activeThreadState, setActiveThread] = useState<string | null>(null);
+  const [previousCommentsVisible, setPreviousCommentsVisible] = useState(commentsVisible);
+  if (previousCommentsVisible !== commentsVisible) {
+    setPreviousCommentsVisible(commentsVisible);
     if (!commentsVisible) setActiveThread(null);
-  }, [commentsVisible]);
+  }
+  const activeThread = commentsVisible ? activeThreadState : null;
   const [anchorTops, setAnchorTops] = useState<Record<string, number>>({});
   const canvasRef = useRef<HTMLDivElement>(null);
   const markers = useRef<{

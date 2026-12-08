@@ -83,7 +83,7 @@ test("every path the entry dispatched still mounts the same screen", () => {
   assert.match(router, /<AdminUsersPage filter=\{search\} \/>/);
   assert.match(router, /<EditorPage artifactId=\{artifactId\} \/>/);
   assert.match(router, /<CanvasEditorPage artifactId=\{artifactId\} route=\{canvasRouteOf\(search\)\} \/>/);
-  assert.match(router, /presentMigrationOf\(Object\.fromEntries\(new URLSearchParams\(searchStr\)\)\)/);
+  assert.match(router, /presentMigrationOf\(Object\.fromEntries\(new URLSearchParams\(location\.searchStr\)\)\)/);
   assert.match(router, /search: canvasSearch\(migrated\),\s*replace: true,/);
   assert.match(
     router,
@@ -169,7 +169,7 @@ test("the detail routes prefetch their read on intent", () => {
   assert.match(
     router,
     /path: "\/canvas\/\$artifactId",\s*validateSearch: validateCanvasSearch,\s*beforeLoad: requireSession,\s*loader: prefetchScene,/,
-    "the canvas route validates its search and still prefetches the published read",
+    "the canvas route validates its search, normalizes the legacy present and still prefetches the published read",
   );
 });
 

@@ -23,7 +23,7 @@ import { UNKNOWN_REVISION_NOTICE } from "../revisions/revision-access.ts";
 import { sceneHandoffOf } from "../canvas/scene-surface.ts";
 import { SceneCommentChrome, SceneComments } from "../canvas/scene-comments.tsx";
 import { DeckSlide } from "./DeckStage.tsx";
-import { deckFrameFallsBack, deckSlideIndex, deckSlideOf, deckStepOf } from "./deck-slides.ts";
+import { deckSlideIndex, deckSlideOf, deckStepOf } from "./deck-slides.ts";
 
 const NO_BOX: PresentBox = { w: 0, h: 0 };
 
@@ -133,9 +133,6 @@ function DeckPresentation({
     },
     [artifactId, navigate, revision],
   );
-  useEffect(() => {
-    if (deckFrameFallsBack(slides, frame) && slide !== null) show(slide.id);
-  }, [frame, slide, slides, show]);
   useEffect(() => {
     const measure = () => {
       const element = stage.current;

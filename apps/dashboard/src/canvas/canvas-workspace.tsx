@@ -395,6 +395,7 @@ export function CanvasWorkspace({
       setArtboardSelected(address.frameId);
     }
   }, [address.frameId, address.pageId, setActiveFrame, setActivePage, setArtboardSelected]);
+  const centerOnFrame = viewport.centerOn;
   useEffect(() => {
     if (route.view !== "canvas" || address.frameId === null) {
       centeredFor.current = null;
@@ -402,9 +403,9 @@ export function CanvasWorkspace({
     }
     if (centeredFor.current === address.frameId) return;
     if (viewportBox.w === 0 || frame?.id !== address.frameId) return;
-    viewport.centerOn(address.frameId);
+    centerOnFrame(address.frameId);
     centeredFor.current = address.frameId;
-  }, [address.frameId, frame?.id, route.view, viewport, viewportBox.w, viewportBox.h]);
+  }, [address.frameId, centerOnFrame, frame?.id, route.view, viewportBox.w, viewportBox.h]);
   useEffect(() => {
     if (playId !== null && !playable) closePresent();
   }, [playId, playable, closePresent]);

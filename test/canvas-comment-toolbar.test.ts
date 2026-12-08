@@ -166,7 +166,7 @@ test("leaving the comment mode drops the interior draft and ends there", () => {
   const composer = read("components/comments/comment-composer.tsx");
   assert.match(
     composer,
-    /useDismissLayer\(onCancel !== undefined, \(\) => onCancel\?\.\(\), DISMISS_LEVEL\.panel\);/,
+    /useDismissLayer\(onCancel !== undefined, cancel, DISMISS_LEVEL\.panel\);/,
     "the composer closes above the mode, so Escape never strands it",
   );
 });

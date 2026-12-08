@@ -482,3 +482,16 @@ test("sidebar recent titles truncate inside the fixed column and keep the full t
   assert.match(recent, /className="flex h-8 min-w-0 cursor-pointer/);
   assert.match(recent, /<span className="min-w-0 flex-1 truncate">\{item\.title\}<\/span>/);
 });
+
+test("the library clears its selection on any view change, including back and forward", () => {
+  const page = source("../apps/dashboard/src/LibraryPage.tsx");
+  assert.match(page, /const viewKey = `\$\{filter\}\|\$\{kind\}\|\$\{sort\}\|\$\{layout\}`;/);
+  assert.match(page, /const \[previousViewKey, setPreviousViewKey\] = useState\(viewKey\);/);
+  assert.match(
+    page,
+    /if \(previousViewKey !== viewKey\) \{\s*setPreviousViewKey\(viewKey\);\s*setSelectedHref\(null\);\s*\}/,
+  );
+  assert.doesNotMatch(page, /\[filter, kind, sort, layout\]/);
+  assert.match(page, /const selectFilter = \(next: LibraryFilter\) => \{\s*setSelectedHref\(null\);/);
+  assert.match(page, /const selectKind = \(next: Kind\) => \{\s*setSelectedHref\(null\);/);
+});

@@ -84,7 +84,7 @@ environment-gated suites execute instead of skipping, and `node:module` lacks
 | `bun run check:changed`    | Prettier and oxlint on the files changed against `origin/main`. Pass a base ref to compare elsewhere.                                                                                                                                         |
 | `bun run check:docs`       | Relative links in the scanned docs resolve, and those docs do not state a tool count or a kind list that contradicts `packages/mcp-server/src/server.ts` and `packages/domain/src/kinds.ts`.                                                  |
 | `bun run check:comments`   | `scripts/check-comments.mjs` decides which source comments are allowed.                                                                                                                                                                       |
-| `bun run check:effects`    | `scripts/check-effect-fetches.mjs` fails when a dashboard effect calls `fetch` or an HTTP client.                                                                                                                                             |
+| `bun run check:effects`    | `scripts/check-effect-fetches.mjs` fails when a dashboard effect reaches HTTP, directly or through an imported module.                                                                                                                        |
 | `bun run web:verify`       | `astro check`, the docs build, then the built-output verifier; the only docs check that reads `apps/web/dist`.                                                                                                                                |
 
 The integration stack is defined by `docker-compose.yml` and `test/integration-config.example`; never
@@ -151,8 +151,10 @@ search service to run.
 ## Conventions
 
 - `bun run check:comments` (`scripts/check-comments.mjs`) decides which source comments are allowed.
-- `bun run check:effects` (`scripts/check-effect-fetches.mjs`) rejects a `fetch` or an HTTP client
-  call inside a dashboard `useEffect` or `useLayoutEffect`. Those loads belong in TanStack Query.
+- `bun run check:effects` (`scripts/check-effect-fetches.mjs`) rejects HTTP reached from inside a
+  dashboard `useEffect` or `useLayoutEffect`: `fetch`, a call whose name reads like a request
+  (`get…`, `preview…`, `resolve…`, `post…`), or a call into a module that ends up requesting over
+  HTTP, whatever that module is called. Those loads belong in TanStack Query.
 - Product queries belong behind repositories that take the typed database from `apps/api/src/adapters/postgres/db/client.ts`.
   HTTP routes and MCP tools consume the same operations instead of duplicating SQL.
 - Artifact bytes never execute on the application origin, and permissions are checked before any byte

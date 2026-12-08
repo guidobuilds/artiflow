@@ -6,7 +6,6 @@ import {
   createRouter,
   redirect,
   useLocation,
-  useNavigate,
   type ErrorComponentProps,
   type SearchSchemaInput,
 } from "@tanstack/react-router";
@@ -35,6 +34,7 @@ import { signedOutRedirect } from "./route-guards.ts";
 import {
   canvasRouteOf,
   canvasSearch,
+  deckSearch,
   parseAdminUsersSearch,
   parseCanvasSearch,
   parseDeckSearch,
@@ -50,6 +50,7 @@ import {
   type ViewSearchParams,
 } from "./route-search.ts";
 import { canvasOpeningOf } from "./canvas/canvas-opening.ts";
+import { deckFrameFallsBack, deckSlideOf } from "./deck/deck-slides.ts";
 import { getPublishedScene, getScene } from "./canvas/scene-api.ts";
 
 const ARTIFACT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -146,19 +147,6 @@ function EditorRoute() {
 function CanvasRoute() {
   const { artifactId } = canvasRoute.useParams();
   const search = canvasRoute.useSearch();
-  const navigate = useNavigate();
-  const { searchStr } = useLocation();
-  useEffect(() => {
-    const migrated = presentMigrationOf(Object.fromEntries(new URLSearchParams(searchStr)));
-    if (migrated === null) return;
-    void navigate({
-      to: "/canvas/$artifactId",
-      params: { artifactId },
-      search: canvasSearch(migrated),
-      replace: true,
-      resetScroll: false,
-    });
-  }, [artifactId, navigate, searchStr]);
   return <CanvasEditorPage artifactId={artifactId} route={canvasRouteOf(search)} />;
 }
 
@@ -190,23 +178,51 @@ async function prefetchDocument({
 async function prefetchDeck({
   context,
   params,
+  location,
 }: {
   context: { queryClient: QueryClient };
   params: { artifactId: string };
+  location: { search: Record<string, unknown> };
 }) {
-  await context.queryClient.prefetchQuery({
+  const published = await context.queryClient.fetchQuery({
     queryKey: queryKeys.artifact.published(params.artifactId),
     queryFn: () => getPublishedScene(params.artifactId),
+  });
+  if (!published.ok) return;
+  const search = parseDeckSearch(location.search);
+  const frame = search.frame ?? null;
+  const slides = published.value.scene.frames;
+  if (!deckFrameFallsBack(slides, frame)) return;
+  const slide = deckSlideOf(slides, frame);
+  if (slide === null) return;
+  throw redirect({
+    to: "/deck/$artifactId",
+    params,
+    search: deckSearch({ frame: slide.id, revision: search.revision ?? null }),
+    replace: true,
+    resetScroll: false,
   });
 }
 
 async function prefetchScene({
   context,
+  location,
   params,
 }: {
   context: { queryClient: QueryClient };
+  location: { searchStr: string };
   params: { artifactId: string };
 }) {
+  const migrated = presentMigrationOf(Object.fromEntries(new URLSearchParams(location.searchStr)));
+  if (migrated !== null) {
+    throw redirect({
+      to: "/canvas/$artifactId",
+      params,
+      search: canvasSearch(migrated),
+      replace: true,
+      resetScroll: false,
+    });
+  }
   const published = await context.queryClient.fetchQuery({
     queryKey: queryKeys.artifact.published(params.artifactId),
     queryFn: () => getPublishedScene(params.artifactId),

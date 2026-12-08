@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { encodeInteriorAppearanceCommand, type InteriorStylePatch } from "@artiflow/domain/interior-appearance";
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
@@ -14,6 +15,7 @@ import { dismissTopLayer } from "@/components/ui/dismiss-stack.ts";
 
 import {
   ARTBOARD_PREVIEW_LOADING,
+  ARTBOARD_PREVIEW_UNAVAILABLE,
   artboardPreviewKeyOf,
   artboardPreviews,
   publishedArtboardPreviews,
@@ -36,6 +38,10 @@ import {
   scenePinFrameEventOf,
   type ScenePinWire,
 } from "./scene-pin-bridge.ts";
+
+class PreviewUnavailable extends Error {}
+
+const PREVIEW_UNAVAILABLE = new PreviewUnavailable("artboard preview unavailable");
 
 export function ArtboardCard({
   designId,
@@ -70,7 +76,24 @@ export function ArtboardCard({
   const key = artboardPreviewKeyOf(designId, frame, systemSignature, pinnedRevision);
   const incomingKey = suppressed ? null : key;
   const [appliedKey, setAppliedKey] = useState<string | null>(incomingKey);
-  const [preview, setPreview] = useState<ArtboardPreviewState>(ARTBOARD_PREVIEW_LOADING);
+  const previews = published ? publishedArtboardPreviews : artboardPreviews;
+  const previewQuery = useQuery({
+    queryKey: ["canvas", "artboard-preview", appliedKey, designId, frame.id, pinnedRevision],
+    queryFn: () => {
+      if (appliedKey === null) return Promise.resolve(ARTBOARD_PREVIEW_LOADING);
+      return previews.request(appliedKey, designId, frame.id, pinnedRevision).then((next) => {
+        if (next.status === "unavailable") throw PREVIEW_UNAVAILABLE;
+        return next;
+      });
+    },
+    enabled: appliedKey !== null,
+    placeholderData: keepPreviousData,
+    retry: (failureCount) => previewRetryDelayOf(failureCount) !== null,
+    retryDelay: (failureCount) => previewRetryDelayOf(failureCount) ?? 0,
+  });
+  const preview: ArtboardPreviewState = previewQuery.isError
+    ? ARTBOARD_PREVIEW_UNAVAILABLE
+    : (previewQuery.data ?? ARTBOARD_PREVIEW_LOADING);
   useEffect(() => {
     const next = previewScheduleOf(appliedKey, incomingKey, held);
     if (next.applied !== appliedKey) setAppliedKey(next.applied);
@@ -80,28 +103,6 @@ export function ArtboardCard({
   useEffect(() => {
     replyRef.current = onInteriorReply;
   }, [onInteriorReply]);
-  useEffect(() => {
-    if (appliedKey === null) return;
-    let cancelled = false;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const previews = published ? publishedArtboardPreviews : artboardPreviews;
-    const load = (attempt: number) => {
-      void previews.request(appliedKey, designId, frame.id, pinnedRevision).then((next) => {
-        if (cancelled) return;
-        const delay = next.status === "unavailable" ? previewRetryDelayOf(attempt) : null;
-        if (delay === null) {
-          setPreview(next);
-          return;
-        }
-        retry = setTimeout(() => load(attempt + 1), delay);
-      });
-    };
-    load(0);
-    return () => {
-      cancelled = true;
-      clearTimeout(retry);
-    };
-  }, [appliedKey, designId, frame.id, pinnedRevision, published]);
   const source = preview.status === "ready" ? preview.preview.html : "";
   const session = useMemo(() => ({ html: source, nonce: crypto.randomUUID() }), [source]);
   const srcDoc = useMemo(() => {
