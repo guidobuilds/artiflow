@@ -444,7 +444,10 @@ test("creating a manual artifact posts the kind in JSON and returns only the con
     value: { artifactId: "art-1", kind: "markdown", title: "Untitled document", revisionId: "rev-1" },
   });
   const call = calls[0];
-  assert.deepEqual([call?.url, call?.init.method, call?.init.credentials], ["/api/artifacts/new", "POST", "same-origin"]);
+  assert.deepEqual(
+    [call?.url, call?.init.method, call?.init.credentials],
+    ["/api/artifacts/new", "POST", "same-origin"],
+  );
   assert.deepEqual(JSON.parse(String(call?.init.body)), { kind: "markdown" });
   const headers = (call?.init.headers ?? {}) as Record<string, string>;
   assert.match(headers["content-type"] ?? "", /application\/json/);

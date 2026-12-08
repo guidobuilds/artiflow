@@ -23,7 +23,10 @@ const block = (source: string, from: string, to: string): string => {
 test("the rename dialog is a shared component that patches artifact metadata only", () => {
   const source = read(DIALOG);
   assert.match(source, /export function ArtifactRenameDialog\(\{/);
-  assert.match(source, /id: string;\n  title: string;\n  onClose: \(\) => void;\n  onSaved: \(title: string\) => void;/);
+  assert.match(
+    source,
+    /id: string;\n  title: string;\n  onClose: \(\) => void;\n  onSaved: \(title: string\) => void;/,
+  );
   assert.match(source, /const state = renameState\(title, value\);/);
   assert.match(source, /const notice = renameNotice\(state\);/);
   assert.match(source, /void renameArtifact\(id, value\.trim\(\)\)\.then\(\(result\) => \{/);
@@ -108,7 +111,7 @@ test("the canvas view keeps a rename panel next to share and delete", () => {
 test("the canvas workspace renders the shared dialog and refreshes the artifact detail", () => {
   const source = read(CANVAS_WORKSPACE);
   assert.match(source, /import \{ ArtifactRenameDialog \} from "\.\.\/components\/artifact-rename-dialog\.tsx";/);
-  const usage = block(source, '{panel === "rename" ? (', '/>');
+  const usage = block(source, '{panel === "rename" ? (', "/>");
   assert.match(usage, /<ArtifactRenameDialog/);
   assert.match(usage, /id=\{artifactId\}/);
   assert.match(usage, /title=\{documentTitle\}/);

@@ -1,14 +1,7 @@
 import { useState, type FormEvent } from "react";
 
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
-import {
-  Dialog,
-  DialogContent,
-  DialogFoot,
-  DialogHead,
-  DialogSection,
-  DialogTitle,
-} from "@/components/ui/dialog.tsx";
+import { Dialog, DialogContent, DialogFoot, DialogHead, DialogSection, DialogTitle } from "@/components/ui/dialog.tsx";
 import { Field, Input } from "@/components/ui/input.tsx";
 import { renameArtifact, renameNotice, renameState } from "@/artifact-api.ts";
 

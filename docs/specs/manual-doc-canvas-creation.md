@@ -56,17 +56,17 @@ en blanco, y que el artifact se abra inmediatamente en su editor.
 
 ## 5. Decisiones cerradas en el grilling
 
-| Tema | Decisión |
-| --- | --- |
-| Tipos | `markdown` (Doc) y `canvas` (Design) solamente |
-| Entrada | Un botón **New** con menú, en el header del library y en el empty state |
-| Estado inicial Doc | Título `Untitled document` + cuerpo `# Untitled document` |
+| Tema                  | Decisión                                                                   |
+| --------------------- | -------------------------------------------------------------------------- |
+| Tipos                 | `markdown` (Doc) y `canvas` (Design) solamente                             |
+| Entrada               | Un botón **New** con menú, en el header del library y en el empty state    |
+| Estado inicial Doc    | Título `Untitled document` + cuerpo `# Untitled document`                  |
 | Estado inicial Design | 1 página `Page 1` + 1 artboard `Artboard 1` de 1280×800 con HTML en blanco |
-| Después de crear | Abrir el editor: `/edit/:id` o `/canvas/:id` |
-| Título | Auto (`Untitled document` / `Untitled design`) + `Rename…` en el topbar |
-| Visibilidad | Solo el dueño; sin shares ni links públicos al crear |
-| Rename en Docs | Solo metadata; el H1 del cuerpo no se toca |
-| Ubicación | Worktree `feat/manual-creation` en Artiflow |
+| Después de crear      | Abrir el editor: `/edit/:id` o `/canvas/:id`                               |
+| Título                | Auto (`Untitled document` / `Untitled design`) + `Rename…` en el topbar    |
+| Visibilidad           | Solo el dueño; sin shares ni links públicos al crear                       |
+| Rename en Docs        | Solo metadata; el H1 del cuerpo no se toca                                 |
+| Ubicación             | Worktree `feat/manual-creation` en Artiflow                                |
 
 ## 6. UX
 
@@ -146,9 +146,7 @@ Escena exacta (IDs generados con `randomUUID()`):
 ```json
 {
   "formatVersion": 2,
-  "pages": [
-    { "id": "<page-uuid>", "name": "Page 1" }
-  ],
+  "pages": [{ "id": "<page-uuid>", "name": "Page 1" }],
   "frames": [
     {
       "id": "<frame-uuid>",
@@ -197,10 +195,7 @@ export type ManualArtifactStarter = {
   readonly bytes: Uint8Array;
 };
 
-export function manualArtifactStarter(input: {
-  kind: ManualArtifactKind;
-  newId: () => string;
-}): ManualArtifactStarter;
+export function manualArtifactStarter(input: { kind: ManualArtifactKind; newId: () => string }): ManualArtifactStarter;
 ```
 
 - `manualArtifactStarter` decide título, texto y bytes.
@@ -274,14 +269,14 @@ El cliente calcula el destino con `ownArtifactOpenHref(kind, artifactId)`; el se
 
 **Errores:**
 
-| Situación | Status | `error` |
-| --- | --- | --- |
-| Sin sesión | 401 | `unauthorized` |
-| Origen inválido | 403 | `origin_not_allowed` |
-| Content-type no JSON | 415 | `json_content_type_required` |
-| Body inválido / `kind` inválido | 400 | `invalid_kind` |
-| Payload demasiado grande | 413 | `too_large` |
-| Fallo de `writeArtifact` | 400/409/413/500 | el `reason`/`kind` correspondiente |
+| Situación                       | Status          | `error`                            |
+| ------------------------------- | --------------- | ---------------------------------- |
+| Sin sesión                      | 401             | `unauthorized`                     |
+| Origen inválido                 | 403             | `origin_not_allowed`               |
+| Content-type no JSON            | 415             | `json_content_type_required`       |
+| Body inválido / `kind` inválido | 400             | `invalid_kind`                     |
+| Payload demasiado grande        | 413             | `too_large`                        |
+| Fallo de `writeArtifact`        | 400/409/413/500 | el `reason`/`kind` correspondiente |
 
 **Montaje:** registrar `createManualArtifactsApp` en `apps/api/src/app.ts` **antes** de `createLibraryApp`, porque `library.ts` termina con `app.all("/api/artifacts/*", methodNotAllowed)` y, si se registra después, la ruta nueva responde 405.
 
@@ -365,18 +360,18 @@ export async function createManualArtifact(
 
 ## 10. Casos borde
 
-| Caso | Comportamiento |
-| --- | --- |
-| Doble click en el mismo item | El guard de reentrada ignora el segundo; un solo artifact |
-| Sesión expirada | 401; mensaje de sign-in; sin artifact |
-| Origen distinto | 403; sin artifact |
-| `kind` manipulado | 400 `invalid_kind`; sin artifact |
-| Falla de red | Error visible; se queda en el library; reintentable |
-| Falla de storage/DB | Error; `writeArtifact` no deja artifact parcial |
-| Escena inválida | `readScene` la rechaza; sin artifact |
-| Título repetido | Permitido; los títulos no son únicos |
-| Usuario abre el artifact en otra pestaña | Flujo normal de colaboración; sin cambios |
-| Nombre del doc y H1 divergen tras rename | Aceptado; el H1 es contenido |
+| Caso                                     | Comportamiento                                            |
+| ---------------------------------------- | --------------------------------------------------------- |
+| Doble click en el mismo item             | El guard de reentrada ignora el segundo; un solo artifact |
+| Sesión expirada                          | 401; mensaje de sign-in; sin artifact                     |
+| Origen distinto                          | 403; sin artifact                                         |
+| `kind` manipulado                        | 400 `invalid_kind`; sin artifact                          |
+| Falla de red                             | Error visible; se queda en el library; reintentable       |
+| Falla de storage/DB                      | Error; `writeArtifact` no deja artifact parcial           |
+| Escena inválida                          | `readScene` la rechaza; sin artifact                      |
+| Título repetido                          | Permitido; los títulos no son únicos                      |
+| Usuario abre el artifact en otra pestaña | Flujo normal de colaboración; sin cambios                 |
+| Nombre del doc y H1 divergen tras rename | Aceptado; el H1 es contenido                              |
 
 ## 11. Criterios de aceptación
 
@@ -473,26 +468,26 @@ Verificación manual en navegador:
 
 ## 13. Archivos previstos
 
-| Archivo | Cambio |
-| --- | --- |
-| `packages/domain/src/manual-artifacts.ts` | Nuevo: starters y títulos |
-| `packages/domain/src/scene.ts` | Mover/exportar `BLANK_ARTBOARD_HTML` |
-| `apps/dashboard/src/canvas/scene-api.ts` | Re-exportar `BLANK_ARTBOARD_HTML` |
-| `packages/contracts/src/artifacts.ts` | Schemas de request/response |
-| `apps/api/src/routes/manual-artifacts.ts` | Nuevo: `POST /api/artifacts/new` |
-| `apps/api/src/app.ts` | Montar la ruta antes de library |
-| `apps/dashboard/src/artifact-api.ts` | `createManualArtifact` |
-| `apps/dashboard/src/components/new-artifact-menu.tsx` | Nuevo: menú New |
-| `apps/dashboard/src/components/artifact-rename-dialog.tsx` | Nuevo: rename compartido |
-| `apps/dashboard/src/LibraryPage.tsx` | Header + empty state |
-| `apps/dashboard/src/EditorPage.tsx` | Rename en doc |
-| `apps/dashboard/src/canvas/chrome/TopBar.tsx` | Rename en design |
-| `apps/dashboard/src/canvas/hooks/useCanvasView.ts` | Panel `rename` |
-| `apps/dashboard/src/canvas/canvas-workspace.tsx` | Render del diálogo |
-| `apps/dashboard/src/view/HtmlViewPage.tsx` | Usar el diálogo compartido |
-| `test/manual-artifacts.test.ts` | Nuevo |
-| `test/manual-artifacts-http.test.ts` | Nuevo |
-| `test/library-ui.test.ts` | Assertions del flujo |
+| Archivo                                                    | Cambio                               |
+| ---------------------------------------------------------- | ------------------------------------ |
+| `packages/domain/src/manual-artifacts.ts`                  | Nuevo: starters y títulos            |
+| `packages/domain/src/scene.ts`                             | Mover/exportar `BLANK_ARTBOARD_HTML` |
+| `apps/dashboard/src/canvas/scene-api.ts`                   | Re-exportar `BLANK_ARTBOARD_HTML`    |
+| `packages/contracts/src/artifacts.ts`                      | Schemas de request/response          |
+| `apps/api/src/routes/manual-artifacts.ts`                  | Nuevo: `POST /api/artifacts/new`     |
+| `apps/api/src/app.ts`                                      | Montar la ruta antes de library      |
+| `apps/dashboard/src/artifact-api.ts`                       | `createManualArtifact`               |
+| `apps/dashboard/src/components/new-artifact-menu.tsx`      | Nuevo: menú New                      |
+| `apps/dashboard/src/components/artifact-rename-dialog.tsx` | Nuevo: rename compartido             |
+| `apps/dashboard/src/LibraryPage.tsx`                       | Header + empty state                 |
+| `apps/dashboard/src/EditorPage.tsx`                        | Rename en doc                        |
+| `apps/dashboard/src/canvas/chrome/TopBar.tsx`              | Rename en design                     |
+| `apps/dashboard/src/canvas/hooks/useCanvasView.ts`         | Panel `rename`                       |
+| `apps/dashboard/src/canvas/canvas-workspace.tsx`           | Render del diálogo                   |
+| `apps/dashboard/src/view/HtmlViewPage.tsx`                 | Usar el diálogo compartido           |
+| `test/manual-artifacts.test.ts`                            | Nuevo                                |
+| `test/manual-artifacts-http.test.ts`                       | Nuevo                                |
+| `test/library-ui.test.ts`                                  | Assertions del flujo                 |
 
 ## 14. Riesgos y preguntas abiertas
 
