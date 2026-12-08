@@ -138,7 +138,7 @@ export function SceneComments({
   const client = useQueryClient();
   const revision = revisionId === "" ? null : revisionId;
   const comments = useArtifactComments({ artifactId, revisionId: revision, commentLocked: false });
-  const permission = sceneCommentPermission(comments.canComment);
+  const permission = useMemo(() => sceneCommentPermission(comments.canComment), [comments.canComment]);
   const threads = comments.list.comments;
   const placement = useMemo(() => sceneThreadPlacement(scene, threads), [scene, threads]);
   const [selecting, setSelecting] = useState(false);
@@ -148,12 +148,14 @@ export function SceneComments({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const dock = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (permission.create) return;
+  const showSelecting = permission.create && selecting;
+  const openDraft = permission.create ? draft : null;
+  const [permitted, setPermitted] = useState(permission.create);
+  if (permitted !== permission.create) {
+    setPermitted(permission.create);
     setSelecting(false);
     setDraft(null);
-  }, [permission.create]);
+  }
 
   const reportArtboardPins = useCallback((frameId: string, pins: readonly ArtboardOverlayPin[]) => {
     setArtboardPins((current) => {
@@ -256,24 +258,24 @@ export function SceneComments({
   };
 
   useEffect(() => {
-    if (openId === null && draft === null) return;
+    if (openId === null && openDraft === null) return;
     const outside = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
       if (dock.current?.contains(target) === true) return;
       if (target.closest("[data-scene-pin],[data-scene-draft],[data-scene-comment-toggle]") !== null) return;
       setOpenId(null);
-      if (draft !== null && target.closest(".comment-thread-draft") === null) setDraft(null);
+      if (openDraft !== null && target.closest(".comment-thread-draft") === null) setDraft(null);
     };
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
-  }, [draft, openId]);
+  }, [openDraft, openId]);
 
   const value = useMemo<ScenePinContextValue>(
     () => ({
       kind,
       permission,
-      selecting,
+      selecting: showSelecting,
       setSelecting,
       threads,
       pins: placement.pins,
@@ -283,7 +285,7 @@ export function SceneComments({
       openId,
       openThread,
       closeThread,
-      draft,
+      draft: openDraft,
       beginDraft,
       cancelDraft,
       submitDraft,
@@ -298,17 +300,17 @@ export function SceneComments({
     [
       artboardPins,
       busy,
-      draft,
       kind,
       layoutKey,
       notice,
+      openDraft,
       openId,
       permission,
       placement.orphans,
       placement.pins,
       reportArtboardPins,
       revision,
-      selecting,
+      showSelecting,
       threads,
     ],
   );

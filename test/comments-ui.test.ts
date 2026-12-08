@@ -531,3 +531,13 @@ test("a failed comment mutation keeps the inline message instead of the load-err
   assert.match(margin, /Could not load comments\./, "the load-error panel still exists for a real load failure");
   assert.match(margin, /publishError/, "and the inline message is still drawn beside it");
 });
+
+test("closing the comment margin forgets the active thread instead of resurrecting it", () => {
+  const page = readFileSync("apps/dashboard/src/EditorPage.tsx", "utf8");
+  assert.match(page, /const activeThread = commentsVisible \? activeThreadState : null;/);
+  assert.match(page, /const \[previousCommentsVisible, setPreviousCommentsVisible\] = useState\(commentsVisible\);/);
+  assert.match(
+    page,
+    /if \(previousCommentsVisible !== commentsVisible\) \{\s*setPreviousCommentsVisible\(commentsVisible\);\s*if \(!commentsVisible\) setActiveThread\(null\);\s*\}/,
+  );
+});
