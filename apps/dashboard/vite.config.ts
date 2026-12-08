@@ -1,6 +1,7 @@
 import { fileURLToPath, URL } from "node:url";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { retouche } from "retouche-dev/vite";
 import { defineConfig, type Plugin } from "vite";
 
 const apiTarget = process.env.ARTIFLOW_API_PROXY_TARGET ?? "http://127.0.0.1:8787";
@@ -15,7 +16,7 @@ const brandMark = (): Plugin => ({
 
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
-  plugins: [react(), tailwindcss(), brandMark()],
+  plugins: [react(), tailwindcss(), brandMark(), retouche()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
