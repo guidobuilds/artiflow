@@ -5,7 +5,9 @@ import { useNavigate } from "@tanstack/react-router";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 
+import { ArtifactRenameDialog } from "../components/artifact-rename-dialog.tsx";
 import DeleteModal from "../DeleteModal.tsx";
+import { queryKeys } from "../query/keys.ts";
 import { canvasSearch, type CanvasRoute } from "../route-search.ts";
 import { canvasAddressOf } from "./canvas-address.ts";
 import { RevisionChrome } from "../revisions/RevisionChrome.tsx";
@@ -644,6 +646,17 @@ export function CanvasWorkspace({
       </div>
       {panel === "share" ? (
         <ShareModal artifactId={artifactId} title={documentTitle} kind="canvas" onClose={() => setPanel(null)} />
+      ) : null}
+      {panel === "rename" ? (
+        <ArtifactRenameDialog
+          id={artifactId}
+          title={documentTitle}
+          onClose={() => setPanel(null)}
+          onSaved={() => {
+            setPanel(null);
+            void client.invalidateQueries({ queryKey: queryKeys.artifact.detail(artifactId) });
+          }}
+        />
       ) : null}
       {focusFrame === null || focusPlan.kind !== "focus" ? null : (
         <FocusMode

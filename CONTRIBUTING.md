@@ -53,6 +53,11 @@ application.
 `bun run dev` owns only the API and UI child processes. If a port is already in
 use it refuses to start instead of guessing.
 
+The dashboard dev server also mounts Retouche, a dev-only overlay that dots every
+call site overriding the design system's typography and shows the call site and
+component behind it. It renders nothing in production builds;
+`apps/dashboard/retouche.config.ts` lists the components it watches.
+
 ## Branches
 
 Name every branch with one of these prefixes:

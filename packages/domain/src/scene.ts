@@ -37,6 +37,8 @@ export type ArtboardViewportWidth = (typeof ARTBOARD_VIEWPORT_WIDTHS)[number];
 
 export const ARTBOARD_SOURCE_KEYS = ["artifactId", "revisionId", "mode"] as const;
 
+export const BLANK_ARTBOARD_HTML = '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>';
+
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type ArtboardSource = {

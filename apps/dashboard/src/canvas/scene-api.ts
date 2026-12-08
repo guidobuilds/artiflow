@@ -1,4 +1,5 @@
 import {
+  BLANK_ARTBOARD_HTML,
   frameHtmlOf,
   frameNodesOf,
   surfaceLayout,
@@ -158,7 +159,7 @@ export const lockedArtboardHolds = (scene: Scene, nodeId: string): boolean => {
 
 export const frameCarriesInlineArtboard = (frame: SceneFrame): boolean => frameHtmlOf(frame) !== null;
 
-export const BLANK_ARTBOARD_HTML = '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>';
+export { BLANK_ARTBOARD_HTML };
 
 const ARTBOARD_MIN_SIZE = 32;
 

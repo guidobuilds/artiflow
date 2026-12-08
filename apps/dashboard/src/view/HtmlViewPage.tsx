@@ -1,16 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
+import { ArtifactRenameDialog } from "@/components/artifact-rename-dialog.tsx";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
-import { Button, ButtonGroup } from "@/components/ui/button.tsx";
-import { Dialog, DialogContent, DialogFoot, DialogHead, DialogSection, DialogTitle } from "@/components/ui/dialog.tsx";
-import { Field, Input } from "@/components/ui/input.tsx";
 import { IconAction } from "@/components/ui/icon.tsx";
-import { renameArtifact, renameNotice, renameState } from "@/artifact-api.ts";
 import {
   browserCommentStorage,
   openThreadCount,
@@ -313,7 +310,7 @@ export default function HtmlViewPage({
           <ShareModal artifactId={artifactId} title={title} kind="html" onClose={() => setPanel("none")} />
         ) : null}
         {panel === "rename" ? (
-          <RenameDialog
+          <ArtifactRenameDialog
             id={artifactId}
             title={title}
             onClose={() => setPanel("none")}
@@ -346,68 +343,6 @@ function openingLabel(to: ViewTarget): string {
 }
 
 type ViewTarget = NonNullable<ReturnType<typeof viewHandoffOf>>["to"];
-
-function RenameDialog({
-  id,
-  title,
-  onClose,
-  onSaved,
-}: {
-  id: string;
-  title: string;
-  onClose: () => void;
-  onSaved: (title: string) => void;
-}) {
-  const [value, setValue] = useState(title);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const state = renameState(title, value);
-  const notice = renameNotice(state);
-  const save = (event: FormEvent) => {
-    event.preventDefault();
-    if (state !== "ready" || busy) return;
-    setBusy(true);
-    setError(null);
-    void renameArtifact(id, value.trim()).then((result) => {
-      setBusy(false);
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      onSaved(result.value.title);
-    });
-  };
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent size="sm" aria-describedby={undefined}>
-        <DialogHead />
-        <DialogTitle>Rename artifact</DialogTitle>
-        <form onSubmit={save}>
-          <DialogSection className="border-t-0">
-            <Field label="Title" htmlFor="html-view-rename" error={error ?? notice ?? undefined}>
-              <Input id="html-view-rename" value={value} autoFocus onChange={(event) => setValue(event.target.value)} />
-            </Field>
-          </DialogSection>
-          <DialogFoot className="justify-end">
-            <ButtonGroup>
-              <Button variant="ghost" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary" disabled={state !== "ready" || busy}>
-                {busy ? "Saving…" : "Save"}
-              </Button>
-            </ButtonGroup>
-          </DialogFoot>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 function HtmlNotice({
   text,

@@ -51,7 +51,7 @@ export function TopBar({
   busy?: boolean;
   state: SceneSaveState;
   published: boolean;
-  setPanel: (panel: "share" | "delete") => void;
+  setPanel: (panel: "share" | "rename" | "delete") => void;
   reload?: () => Promise<void>;
   retry?: () => void;
   remote?: CanvasRemoteNotice | null;
@@ -109,6 +109,11 @@ export function TopBar({
               {canShare ? (
                 <MenuItem icon="link" onClick={() => setPanel("share")}>
                   Share…
+                </MenuItem>
+              ) : null}
+              {canShare ? (
+                <MenuItem icon="pencil" onClick={() => setPanel("rename")}>
+                  Rename…
                 </MenuItem>
               ) : null}
               <MenuItem icon="ext" onClick={() => window.location.assign(viewerHref)}>
