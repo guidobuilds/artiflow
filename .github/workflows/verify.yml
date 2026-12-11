@@ -235,7 +235,7 @@ jobs:
           SQL="CREATE ROLE artiflow_e2e LOGIN PASSWORD \
             'artiflow_e2e_local_only'; \
             CREATE DATABASE artiflow_e2e OWNER artiflow_e2e;"
-          docker compose exec -T postgres psql -U postgres -c "$SQL"
+          docker compose exec -T postgres psql -U artiflow_test -d artiflow -c "$SQL"
 
       - name: Write the e2e environment
         run: |
