@@ -1,0 +1,160 @@
+name: nightly
+
+on:
+  schedule:
+    # 07:00 UTC every day, before the working day starts in the Americas.
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unit:
+    name: unit (full)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Audit dependencies
+        run: bun run audit
+
+      - name: Full unit suite
+        run: bun run test
+
+  integration:
+    name: integration (full)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Pull integration images
+        run: |
+          docker pull postgres:16-alpine
+          docker pull dxflrs/garage:v2.4.1
+
+      - name: Start PostgreSQL and Garage
+        run: >-
+          docker compose -f docker-compose.yml
+          -f .github/docker-compose.ci.yml
+          up -d --wait garage postgres
+
+      - name: Wait for the database and bucket
+        run: >-
+          node --env-file=test/integration-config.example
+          scripts/wait-integration-services.mjs
+
+      - name: Migrate
+        run: >-
+          node --env-file=test/integration-config.example
+          apps/api/src/adapters/postgres/db/migrate.ts
+
+      - name: Integration tests
+        run: bun run test:integration
+
+      - name: Stop integration services
+        if: always()
+        run: >-
+          docker compose -f docker-compose.yml
+          -f .github/docker-compose.ci.yml down --volumes
+
+  budgets:
+    name: budgets and measures
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Budgets
+        if: ${{ hashFiles('scripts/check-budgets.mjs') != '' }}
+        run: bun run check:budgets
+
+      - name: Preview measures
+        if: ${{ hashFiles('scripts/measure-artboard-previews.ts') != '' }}
+        run: bun run measure:previews
+
+      - name: Gesture measures
+        if: ${{ hashFiles('scripts/measure-canvas-gestures.ts') != '' }}
+        run: bun run measure:gestures
+
+  images:
+    name: docker images (multi-arch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build api image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/api.Dockerfile
+          push: false
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Build web image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/web.Dockerfile
+          push: false
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
