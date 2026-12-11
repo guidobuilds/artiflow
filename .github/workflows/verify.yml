@@ -13,7 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: >-
+    ${{ github.workflow }}-${{
+      github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -65,13 +67,29 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node scripts/check-changed.mjs "$BASE_SHA"
 
+      - name: Lint changed files
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/lint-changed.mjs "$BASE_SHA"
+
       - name: Typecheck
         run: bun run typecheck
 
       - name: Build plugin bundles
         run: npm run build:plugin
 
-      - name: Test
+      - name: Test (affected)
+        if: >-
+          github.event_name == 'pull_request' ||
+          github.event_name == 'workflow_dispatch'
+        env:
+          BASE_SHA: >-
+            ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/run-affected-tests.mjs "$BASE_SHA"
+
+      - name: Test (full)
+        if: github.event_name == 'push' || github.event_name == 'workflow_call'
         run: bun run test
 
       - name: Web site
@@ -107,18 +125,33 @@ jobs:
       - name: Plugin tests
         run: node --test test/opencode-plugin*.test.ts
       - name: Pack smoke
+        env:
+          PACK_CHECK: ${{ runner.temp }}/pack-check
         run: |
           npm run build:plugin
           node plugins/opencode/scripts/pack-plugin.mjs verify
-          (cd plugins/opencode && npm pack --ignore-scripts=false --pack-destination "$RUNNER_TEMP")
-          mkdir "$RUNNER_TEMP/pack-check"
-          tar -xzf "$RUNNER_TEMP"/artiflow-opencode-plugin-*.tgz -C "$RUNNER_TEMP/pack-check"
-          cmp "$RUNNER_TEMP/pack-check/package/skills/creating-artifacts/SKILL.md" plugins/opencode/skills/creating-artifacts/SKILL.md
-          cmp "$RUNNER_TEMP/pack-check/package/skills/using-artiflow/SKILL.md" plugins/opencode/skills/using-artiflow/SKILL.md
-          cmp "$RUNNER_TEMP/pack-check/package/skills/opencode-large-artifacts/SKILL.md" plugins/opencode/skills/opencode-large-artifacts/SKILL.md
-          test -f "$RUNNER_TEMP/pack-check/package/dist/server.mjs"
-          test -f "$RUNNER_TEMP/pack-check/package/dist/gui.cjs"
-          node -e 'const targets = require(process.argv[1]).exports ?? {}; for (const name of ["./gui", "./gui-experimental"]) if (targets[name] !== "./dist/gui.cjs") { console.error(`export ${name} does not resolve to dist/gui.cjs`); process.exit(1) }' "$RUNNER_TEMP/pack-check/package/package.json"
+          (cd plugins/opencode && npm pack --ignore-scripts=false \
+            --pack-destination "$RUNNER_TEMP")
+          mkdir "$PACK_CHECK"
+          tar -xzf "$RUNNER_TEMP"/artiflow-opencode-plugin-*.tgz \
+            -C "$PACK_CHECK"
+          cmp "$PACK_CHECK/package/skills/creating-artifacts/SKILL.md" \
+            plugins/opencode/skills/creating-artifacts/SKILL.md
+          cmp "$PACK_CHECK/package/skills/using-artiflow/SKILL.md" \
+            plugins/opencode/skills/using-artiflow/SKILL.md
+          cmp "$PACK_CHECK/package/skills/opencode-large-artifacts/SKILL.md" \
+            plugins/opencode/skills/opencode-large-artifacts/SKILL.md
+          test -f "$PACK_CHECK/package/dist/server.mjs"
+          test -f "$PACK_CHECK/package/dist/gui.cjs"
+          node -e '
+            const targets = require(process.argv[1]).exports ?? {};
+            for (const name of ["./gui", "./gui-experimental"]) {
+              if (targets[name] !== "./dist/gui.cjs") {
+                console.error("export " + name + " does not resolve");
+                process.exit(1);
+              }
+            }
+          ' "$PACK_CHECK/package/package.json"
 
   integration:
     name: integration
@@ -148,24 +181,34 @@ jobs:
           docker pull dxflrs/garage:v2.4.1
 
       - name: Start PostgreSQL and Garage
-        run: docker compose -f docker-compose.yml -f .github/docker-compose.ci.yml up -d --wait garage postgres
+        run: >-
+          docker compose -f docker-compose.yml
+          -f .github/docker-compose.ci.yml up -d --wait garage postgres
 
       - name: Wait for the database and bucket
-        run: node --env-file=test/integration-config.example scripts/wait-integration-services.mjs
+        run: >-
+          node --env-file=test/integration-config.example
+          scripts/wait-integration-services.mjs
 
       - name: Migrate
-        run: node --env-file=test/integration-config.example apps/api/src/adapters/postgres/db/migrate.ts
+        run: >-
+          node --env-file=test/integration-config.example
+          apps/api/src/adapters/postgres/db/migrate.ts
 
       - name: Integration tests
         run: bun run test:integration
 
       - name: Stop integration services
         if: always()
-        run: docker compose -f docker-compose.yml -f .github/docker-compose.ci.yml down --volumes
+        run: >-
+          docker compose -f docker-compose.yml
+          -f .github/docker-compose.ci.yml down --volumes
 
   images:
     name: docker images
-    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+    if: >-
+      ${{ github.event_name == 'pull_request' &&
+      !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
