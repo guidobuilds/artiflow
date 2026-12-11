@@ -232,9 +232,13 @@ jobs:
 
       - name: Create the e2e role and database
         run: |
-          PSQL="docker compose exec -T postgres psql -U artiflow_test -d artiflow -v ON_ERROR_STOP=1"
-          $PSQL -c "CREATE ROLE artiflow_e2e LOGIN PASSWORD 'artiflow_e2e_local_only';"
-          $PSQL -c "CREATE DATABASE artiflow_e2e OWNER artiflow_e2e;"
+          PSQL="docker compose exec -T postgres psql \
+            -U artiflow_test -d artiflow"
+          $PSQL -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE artiflow_e2e LOGIN PASSWORD \
+            'artiflow_e2e_local_only';"
+          $PSQL -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE artiflow_e2e OWNER artiflow_e2e;"
 
       - name: Write the e2e environment
         run: |
