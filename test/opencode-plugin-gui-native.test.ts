@@ -1,17 +1,11 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import test, { before } from "node:test";
-
-const run = promisify(execFile);
-const pluginDir = fileURLToPath(new URL("../plugins/opencode", import.meta.url));
-const guiBundle = fileURLToPath(new URL("../plugins/opencode/dist/gui.cjs", import.meta.url));
+import { ensurePluginBundles } from "../scripts/ensure-plugin-bundles.ts";
 
 before(async () => {
-  if (!existsSync(guiBundle)) await run("npm", ["run", "build"], { cwd: pluginDir });
+  await ensurePluginBundles();
 });
 
 function host() {

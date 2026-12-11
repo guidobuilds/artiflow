@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { appendFile, cp, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire, isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import test, { before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { skillFilePath } from "../plugins/opencode/src/skill-files.ts";
+import { ensurePluginBundles } from "../scripts/ensure-plugin-bundles.ts";
 
 const run = promisify(execFile);
 const packageDirectory = fileURLToPath(new URL("../plugins/opencode", import.meta.url));
@@ -53,11 +54,7 @@ const bundleExternals = (name: "server.mjs" | "gui.cjs") =>
 const SKILLS = ["creating-artifacts", "designing-artifacts", "using-artiflow", "opencode-large-artifacts"];
 
 before(async () => {
-  const bundle = (name: string) => existsSync(join(packageDirectory, "dist", name));
-  if (!bundle("server.mjs") || !bundle("gui.cjs")) {
-    await run("npm", ["run", "build"], { cwd: packageDirectory });
-    await run("npm", ["run", "build:server"], { cwd: packageDirectory });
-  }
+  await ensurePluginBundles();
 });
 
 async function packLayout(): Promise<string> {
@@ -87,7 +84,7 @@ test("the tarball manifest ships the plugin-scoped skills", () => {
 });
 
 test("a packed install resolves the plugin-scoped skills and both export entries", async () => {
-  const root = await packLayout();
+  const root = await realpath(await packLayout());
   const installed = join(root, "site/node_modules/artiflow-opencode-plugin");
   try {
     await installLayout(root);
