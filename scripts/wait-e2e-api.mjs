@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Waits for the e2e API on 127.0.0.1:8787 before the seed step runs.
 import assert from "node:assert/strict";
 
 const URL = process.env.ARTIFLOW_API_ORIGIN ?? "http://127.0.0.1:8787";
@@ -13,7 +12,7 @@ while (Date.now() < DEADLINE) {
       process.exit(0);
     }
   } catch {
-    // not up yet
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
   await new Promise((resolve) => setTimeout(resolve, 500));
 }
