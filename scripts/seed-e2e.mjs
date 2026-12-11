@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Seeds the disposable loopback database the dashboard e2e suite runs against,
-// then writes .runtime/e2e-seed.json with the artifact ids the tests read.
-// Run with node --env-file=.runtime/e2e.env scripts/seed-e2e.mjs
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";

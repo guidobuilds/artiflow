@@ -226,7 +226,9 @@ jobs:
         working-directory: apps/dashboard
 
       - name: Start PostgreSQL
-        run: docker compose up -d --wait postgres
+        run: |
+          docker pull postgres:16-alpine
+          docker compose up -d --wait postgres
 
       - name: Create the e2e database
         run: |
