@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { before } from "node:test";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { Host } from "@opencode/plugin/host";
+import { ensurePluginBundles } from "../scripts/ensure-plugin-bundles.ts";
 
-const run = promisify(execFile);
 const packageDirectory = fileURLToPath(new URL("../plugins/opencode", import.meta.url));
 const guiBundle = fileURLToPath(new URL("../plugins/opencode/dist/gui.cjs", import.meta.url));
 const manifest = JSON.parse(readFileSync(join(packageDirectory, "package.json"), "utf8")) as {
@@ -18,7 +16,7 @@ const manifest = JSON.parse(readFileSync(join(packageDirectory, "package.json"),
 };
 
 before(async () => {
-  if (!existsSync(guiBundle)) await run("npm", ["run", "build"], { cwd: packageDirectory });
+  await ensurePluginBundles();
 });
 
 async function install(exports: Record<string, string>) {

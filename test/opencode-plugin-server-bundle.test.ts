@@ -5,14 +5,14 @@ import { isBuiltin } from "node:module";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import test, { before } from "node:test";
+import { ensurePluginBundles } from "../scripts/ensure-plugin-bundles.ts";
 
 const run = promisify(execFile);
 const packageJson = new URL("../plugins/opencode/package.json", import.meta.url);
 const bundle = fileURLToPath(new URL("../plugins/opencode/dist/server.mjs", import.meta.url));
-const buildServer = fileURLToPath(new URL("../plugins/opencode/scripts/build-server.mjs", import.meta.url));
 
 before(async () => {
-  if (!existsSync(bundle)) await run(process.execPath, [buildServer]);
+  await ensurePluginBundles();
 });
 const manifest = () =>
   JSON.parse(readFileSync(packageJson, "utf8")) as {
