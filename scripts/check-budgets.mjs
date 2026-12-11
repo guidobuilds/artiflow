@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Budget check over the measured scripts: runs both measures with --json,
-// resolves every entry in budgets.json and fails when a value passes its
-// budget. Output mirrors the render tables of the measure scripts.
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -27,14 +24,13 @@ const runMeasure = (name) => {
   return JSON.parse(result.stdout);
 };
 
-// "steps[5].requests" style paths; digits index arrays, names index objects.
 const resolveField = (value, field) => {
   let current = value;
   for (const token of field.split(".")) {
     const key = token.replace(/\[\d+\]$/, "");
-    current = Array.isArray(current) ? current[Number(key)] ?? null : current?.[key] ?? null;
+    current = Array.isArray(current) ? (current[Number(key)] ?? null) : (current?.[key] ?? null);
     const index = token.match(/\[(\d+)\]$/);
-    if (index) current = Array.isArray(current) ? current[Number(index[1])] ?? null : null;
+    if (index) current = Array.isArray(current) ? (current[Number(index[1])] ?? null) : null;
     if (current === null || current === undefined) return null;
   }
   return typeof current === "number" ? current : null;
@@ -71,7 +67,9 @@ const main = () => {
   const width = Math.max(...values.map((entry) => entry.metric.length), "metric".length);
   const column = 10;
   console.log("check-budgets: measured values vs budgets");
-  console.log(["metric".padEnd(width), "value".padStart(column), "budget".padStart(column), "unit".padEnd(16)].join("  "));
+  console.log(
+    ["metric".padEnd(width), "value".padStart(column), "budget".padStart(column), "unit".padEnd(16)].join("  "),
+  );
   console.log(["-".repeat(width), "-".repeat(column), "-".repeat(column), "-".repeat(16)].join("  "));
   for (const entry of values) {
     console.log(
