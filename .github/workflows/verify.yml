@@ -79,7 +79,17 @@ jobs:
       - name: Build plugin bundles
         run: npm run build:plugin
 
-      - name: Test
+      - name: Test (affected)
+        if: >-
+          github.event_name == 'pull_request' ||
+          github.event_name == 'workflow_dispatch'
+        env:
+          BASE_SHA: >-
+            ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/run-affected-tests.mjs "$BASE_SHA"
+
+      - name: Test (full)
+        if: github.event_name == 'push' || github.event_name == 'workflow_call'
         run: bun run test
 
       - name: Web site
