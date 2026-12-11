@@ -113,12 +113,46 @@ jobs:
           (cd plugins/opencode && npm pack --ignore-scripts=false --pack-destination "$RUNNER_TEMP")
           mkdir "$RUNNER_TEMP/pack-check"
           tar -xzf "$RUNNER_TEMP"/artiflow-opencode-plugin-*.tgz -C "$RUNNER_TEMP/pack-check"
-          cmp "$RUNNER_TEMP/pack-check/package/skills/creating-artifacts/SKILL.md" plugins/opencode/skills/creating-artifacts/SKILL.md
-          cmp "$RUNNER_TEMP/pack-check/package/skills/using-artiflow/SKILL.md" plugins/opencode/skills/using-artiflow/SKILL.md
-          cmp "$RUNNER_TEMP/pack-check/package/skills/opencode-large-artifacts/SKILL.md" plugins/opencode/skills/opencode-large-artifacts/SKILL.md
-          test -f "$RUNNER_TEMP/pack-check/package/dist/server.mjs"
-          test -f "$RUNNER_TEMP/pack-check/package/dist/gui.cjs"
-          node -e 'const targets = require(process.argv[1]).exports ?? {}; for (const name of ["./gui", "./gui-experimental"]) if (targets[name] !== "./dist/gui.cjs") { console.error(`export ${name} does not resolve to dist/gui.cjs`); process.exit(1) }' "$RUNNER_TEMP/pack-check/package/package.json"
+          package="$RUNNER_TEMP/pack-check/package"
+          skills="plugins/opencode/skills"
+          cmp "$package/skills/creating-artifacts/SKILL.md" "$skills/creating-artifacts/SKILL.md"
+          cmp "$package/skills/using-artiflow/SKILL.md" "$skills/using-artiflow/SKILL.md"
+          cmp "$package/skills/opencode-large-artifacts/SKILL.md" \
+            "$skills/opencode-large-artifacts/SKILL.md"
+          test -f "$package/dist/server.mjs"
+          test -f "$package/dist/gui.cjs"
+          # shellcheck disable=SC2016
+          node -e 'const targets = require(process.argv[1]).exports ?? {};
+            for (const name of ["./gui", "./gui-experimental"]) {
+              if (targets[name] !== "./dist/gui.cjs") {
+                console.error(`export ${name} does not resolve to dist/gui.cjs`);
+                process.exit(1);
+              }
+            }' "$package/package.json"
+
+  measures:
+    name: measures
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Budgets
+        run: bun run check:budgets
 
   integration:
     name: integration
