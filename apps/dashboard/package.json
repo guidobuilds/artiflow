@@ -9,6 +9,8 @@
   },
   "scripts": {
     "dev": "vite",
+    "e2e": "playwright test",
+    "e2e:report": "playwright show-report",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit"
@@ -39,6 +41,7 @@
     "tailwind-merge": "^3.7.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/markdown-it": "^14.2.0",
     "@types/react": "19.3.3",
