@@ -61,6 +61,7 @@
     "check:hygiene": "node scripts/check-hygiene.mjs",
     "format": "prettier --write .",
     "lint": "oxlint",
+    "lint:changed": "node scripts/lint-changed.mjs",
     "check:changed": "node scripts/check-changed.mjs",
     "measure:previews": "node scripts/measure-artboard-previews.ts",
     "measure:gestures": "node scripts/measure-canvas-gestures.ts",
