@@ -13,7 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: >-
+    ${{ github.workflow }}-${{
+      github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -118,7 +120,7 @@ jobs:
           cmp "$RUNNER_TEMP/pack-check/package/skills/opencode-large-artifacts/SKILL.md" plugins/opencode/skills/opencode-large-artifacts/SKILL.md
           test -f "$RUNNER_TEMP/pack-check/package/dist/server.mjs"
           test -f "$RUNNER_TEMP/pack-check/package/dist/gui.cjs"
-          node -e 'const targets = require(process.argv[1]).exports ?? {}; for (const name of ["./gui", "./gui-experimental"]) if (targets[name] !== "./dist/gui.cjs") { console.error(`export ${name} does not resolve to dist/gui.cjs`); process.exit(1) }' "$RUNNER_TEMP/pack-check/package/package.json"
+            const targets = require(process.argv[1]).exports ?? {};
 
   integration:
     name: integration

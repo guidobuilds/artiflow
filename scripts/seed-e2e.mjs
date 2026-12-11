@@ -10,7 +10,7 @@ const OWNER = {
   email: "e2e-owner@example.test",
   password: "E2e-owner-password-1",
 };
-const RESOURCE = `${ORIGIN}/mcp`;
+const RESOURCE = `${BASE}/mcp`;
 const SCOPES = "artifacts:write artifacts:read";
 const RUNTIME = path.resolve(".runtime");
 const SEED = path.join(RUNTIME, "e2e-seed.json");
