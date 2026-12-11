@@ -1,0 +1,53 @@
+{
+  "$comment": "Budgets for the measured checks in scripts/check-budgets.mjs. Each entry names one metric from scripts/measure-artboard-previews.ts or scripts/measure-canvas-gestures.ts (scenarios[0] is the `before` policy, scenarios[1] the `after` policy). `max` is an upper bound in `unit`. Raise a budget only when performance was changed on purpose, and keep it a small multiple of the measured value, not a round-number ceiling.",
+  "budgets": [
+    {
+      "metric": "previews.after.totalRequests",
+      "measure": "measure-artboard-previews",
+      "scenario": 1,
+      "field": "total.requests",
+      "unit": "requests",
+      "max": 70
+    },
+    {
+      "metric": "previews.after.totalRestarts",
+      "measure": "measure-artboard-previews",
+      "scenario": 1,
+      "field": "total.restarts",
+      "unit": "restarts",
+      "max": 70
+    },
+    {
+      "metric": "previews.after.designSystemRequests",
+      "measure": "measure-artboard-previews",
+      "scenario": 1,
+      "field": "steps[5].requests",
+      "unit": "requests",
+      "max": 32
+    },
+    {
+      "metric": "gestures.after.dragRootCommits",
+      "measure": "measure-canvas-gestures",
+      "scenario": 1,
+      "field": "steps[0].rootCommits",
+      "unit": "commits",
+      "max": 3
+    },
+    {
+      "metric": "gestures.after.dragSerializations",
+      "measure": "measure-canvas-gestures",
+      "scenario": 1,
+      "field": "steps[0].sceneSerializations",
+      "unit": "serializations",
+      "max": 3
+    },
+    {
+      "metric": "gestures.after.dragSavesDuringGesture",
+      "measure": "measure-canvas-gestures",
+      "scenario": 1,
+      "field": "steps[0].savesDuringGesture",
+      "unit": "saves",
+      "max": 0
+    }
+  ]
+}
