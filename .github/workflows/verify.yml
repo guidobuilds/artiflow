@@ -245,7 +245,7 @@ jobs:
           mkdir -p .runtime/e2e-storage
           cat > .runtime/e2e.env <<ENV
           NODE_ENV=development
-          DATABASE_URL=postgres://artiflow_e2e:artiflow_e2e_local_only@127.0.0.1:5432/artiflow_e2e
+          DATABASE_URL=postgres://artiflow_e2e:artiflow_e2e_local_only@127.0.0.1:54329/artiflow_e2e
           ARTIFLOW_STORAGE_DRIVER=local
           ARTIFLOW_STORAGE_LOCAL_ROOT=$PWD/.runtime/e2e-storage
           ARTIFLOW_AUTH_SECRET=artiflow-e2e-ci-only-not-a-production-secret
