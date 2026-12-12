@@ -52,6 +52,15 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
+      - name: OpenAPI drift
+        run: |
+          bun run openapi:generate
+          if ! git diff --exit-code -- apps/web/public/openapi.json; then
+            echo "::error::el OpenAPI commiteado está desactualizado;"
+            echo "::error::corré bun run openapi:generate y commiteá el resultado"
+            exit 1
+          fi
+
       - name: Comments
         run: bun run check:comments
 
