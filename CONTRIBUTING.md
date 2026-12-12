@@ -174,6 +174,7 @@ bun run check:boundaries # declared import edges between apps and packages
 bun run check:hygiene  # no tracked file matches .gitignore
 bun run check:comments # scripts/check-comments.mjs
 bun run check:effects  # scripts/check-effect-fetches.mjs
+bun run check:budgets  # scripts/check-budgets.mjs: measured metrics against scripts/budgets.json
 bun run format         # rewrite every supported file with prettier
 bun run lint           # whole repository; warnings are allowed while debt is paid
 ```
@@ -181,6 +182,39 @@ bun run lint           # whole repository; warnings are allowed while debt is pa
 Pass a base ref explicitly when `origin/main` is not the right comparison, for
 example `node scripts/check-changed.mjs HEAD^`. Do not reformat unrelated files
 in the same pull request.
+
+The `verify` workflow also runs a short `measures` job: `bun run check:budgets`
+(`scripts/check-budgets.mjs`) runs both measure scripts
+(`scripts/measure-artboard-previews.ts` and `scripts/measure-canvas-gestures.ts`)
+with `--json` and compares each listed metric against its budget in
+`scripts/budgets.json`. A budget is a ceiling, not a target: the check fails only
+when a measured value exceeds `max`, and the failure prints the metric, the
+measured value, the budget and the delta.
+
+### Updating a measured budget
+
+The measures count deterministic events (preview requests, preview restarts,
+root commits, serializations, saves during a gesture), not wall-clock time, so a
+local run reproduces CI values exactly. When a change moves a number on purpose
+— for example a fix that reduces preview requests, or a feature that legitimately
+adds one serialization per save — re-run the measures locally, then edit the
+entry in `scripts/budgets.json`:
+
+```sh
+bun run measure:previews --json   # inspect the after: content identity scenario
+bun run measure:gestures --json   # inspect the after: one settle per gesture scenario
+bun run check:budgets             # confirm the new budgets pass
+```
+
+Set `max` to a small multiple of the value you measure (the existing budgets sit
+at roughly 1.05x to 3x their expected value), never a round-number ceiling ten
+times above it: a tight budget is what makes a regression visible. Keep the
+metric name, unit and `field` unchanged — `field` addresses the JSON the measure
+script emits (`scenarios[<n>].steps[<i>].<name>` or `scenarios[<n>].total`), and
+scenario `0` is the `before` policy, scenario `1` the `after` one. Only budget
+the `after` scenarios: they describe the behaviour the repository has adopted.
+If the check fails after an unrelated change, do not raise the budget to make CI
+green — the failure is a regression report; fix the change or revert it.
 
 The `verify` workflow also audits dependencies on every push and pull request.
 The step runs after `bun install --frozen-lockfile` and audits the resolved tree:

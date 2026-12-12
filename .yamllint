@@ -1,0 +1,7 @@
+# YAML lint for the editor tooling (pi-lens/yamllint). CI does not run
+# yamllint; the limit matches the prettier print width.
+extends: default
+
+rules:
+  line-length:
+    max: 120
