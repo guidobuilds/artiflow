@@ -170,7 +170,7 @@ async function accessToken(cookie, credentials) {
     target = recordOf(approved).url ?? "";
   }
   const code = URL.parse(target)?.searchParams.get("code") ?? "";
-  if (code === "") throw new Error("authorization returned no code");
+  if (code === "") throw new Error(`authorization returned no code; target=${target || "(empty)"}`);
   const basic = Buffer.from(`${credentials.clientId}:${credentials.clientSecret}`).toString("base64");
   const token = await request("/api/auth/oauth2/token", {
     method: "POST",
