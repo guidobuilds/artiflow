@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Pre-push gate: the cheap half of the CI "verify" workflow.
+# Runs oxlint over the .ts/.tsx/.mjs files added or modified relative to the
+# push target, then the workspace typecheck. No tests, no Docker.
+# Skip it once with: git push --no-verify
+
+set -u
+
+root="$(git rev-parse --show-toplevel)" || exit 1
+cd "$root" || exit 1
+
+# Base revision: the push target when it resolves (needs an upstream or push
+# remote), falling back to origin/main for a first push of a new branch.
+base=""
+for candidate in "@{push}" origin/main; do
+  if git rev-parse --verify --quiet "${candidate}^{commit}" >/dev/null 2>&1; then
+    base="$candidate"
+    break
+  fi
+done
+if [ -z "$base" ]; then
+  echo "pre-push: cannot resolve a base revision (tried @{push} and origin/main); not linting changed files"
+fi
+
+echo "pre-push: linting changed files vs ${base:-upstream} + typecheck"
+started=$SECONDS
+
+if [ -n "$base" ]; then
+  if ! node scripts/lint-changed.mjs "$base"; then
+    echo "pre-push: lint findings above — fix them, or push once with: git push --no-verify"
+    exit 1
+  fi
+fi
+
+if ! bun run typecheck; then
+  echo "pre-push: typecheck failed — fix the errors above, or push once with: git push --no-verify"
+  exit 1
+fi
+
+echo "pre-push: green in $((SECONDS - started))s"

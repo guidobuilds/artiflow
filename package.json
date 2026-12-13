@@ -56,6 +56,7 @@
     "api:token": "node scripts/api-token.mjs",
     "skills:build": "node scripts/build-harness-skills.mjs",
     "check:comments": "node scripts/check-comments.mjs",
+    "hooks": "git config core.hooksPath .githooks",
     "check:effects": "node scripts/check-effect-fetches.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check:hygiene": "node scripts/check-hygiene.mjs",

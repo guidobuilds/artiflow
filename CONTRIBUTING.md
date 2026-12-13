@@ -114,6 +114,30 @@ bun run build       # check:docs, check:boundaries, check:comments, check:effect
 bun run web:verify  # docs site: astro check, build, link and reference parity
 ```
 
+### Pre-push hook
+
+The repository ships a pre-push hook, `.githooks/pre-push`, that runs the cheap
+half of the `verify` workflow before every push, so a red change surfaces
+locally in about a minute instead of minutes later in CI. It runs the same lint
+gate CI applies to pull requests and the workspace typecheck:
+
+- `node scripts/lint-changed.mjs` over the `.ts`/`.tsx`/`.mjs` files added or
+  modified relative to the push target (`@{push}`, falling back to `origin/main`
+  on the first push of a new branch), with warnings denied.
+- `bun run typecheck`.
+
+It does not run the test suite, the integration stacks or Docker — those stay in
+CI and in the commands above.
+
+The hook is not active by default. Once per clone, run:
+
+```sh
+bun run hooks   # sets core.hooksPath to .githooks
+```
+
+To skip the hook for a single push, use `git push --no-verify` — do not make a
+habit of it; the hook only runs what CI will run anyway.
+
 ### The artboard serialization benchmark
 
 `test/artboard-serialize.test.ts` builds about a mebibyte of markup, parses it,
