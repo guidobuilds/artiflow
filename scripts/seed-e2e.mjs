@@ -11,6 +11,7 @@ const OWNER = {
   password: "E2e-owner-password-1",
 };
 const RESOURCE = `${ORIGIN}/mcp`;
+const MCP_ENDPOINT = `${BASE}/mcp`;
 const SCOPES = "artifacts:write artifacts:read";
 const RUNTIME = path.resolve(".runtime");
 const SEED = path.join(RUNTIME, "e2e-seed.json");
@@ -199,7 +200,7 @@ async function commitHtmlPage(cookie, credentials, title, html) {
   const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
   const client = new Client({ name: "artiflow-e2e-seed", version: "0.1.0" });
   await client.connect(
-    new StreamableHTTPClientTransport(new URL(RESOURCE), {
+    new StreamableHTTPClientTransport(new URL(MCP_ENDPOINT), {
       requestInit: { headers: { authorization: `Bearer ${bearer}` } },
     }),
   );
