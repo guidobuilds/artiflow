@@ -8,6 +8,8 @@ export const API_V1_RULES: readonly ScopeRule[] = [
   { method: "GET", path: "/api/artifacts/:id", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/document", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/generation", scope: "artifacts:read" },
+  { method: "GET", path: "/api/artifacts/:id/generation/live", scope: "artifacts:read" },
+  { method: "GET", path: "/api/artifacts/:id/generation/events", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/bytes", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/revisions", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/comments", scope: "artifacts:read" },

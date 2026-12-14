@@ -171,6 +171,30 @@ const generationUpdateResponseSchema = generationSessionResponseSchema.extend({
   reservationsAdded: z.array(z.record(z.string(), z.unknown())),
   reservationsWithdrawn: z.array(z.string()),
 });
+const generationLiveResponseSchema = z.looseObject({
+  progressSeq: z.number().int(),
+  shareableSeq: z.number().int(),
+  generation: z.looseObject({
+    sessionId: z.string(),
+    artifactId: z.string(),
+    tabId: z.string(),
+    kind: z.enum(["markdown", "canvas"]),
+    title: z.string().nullable(),
+    status: z.enum(["active", "completed", "cancelled", "failed"]),
+    activity: z.enum(["working", "idle"]),
+    currentIntent: z.object({ label: z.string(), reservationId: z.string().optional() }).nullable(),
+    progressSeq: z.number().int(),
+    shareableSeq: z.number().int(),
+    reservations: z.array(z.record(z.string(), z.unknown())),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    lastActivityAt: z.string(),
+    closedAt: z.string().nullable(),
+  }),
+  shareable: z.looseObject({
+    kind: z.enum(["markdown", "canvas"]),
+  }),
+});
 const documentApplyResponseSchema = z.looseObject({
   artifactId: z.string(),
   tabId: z.string(),
@@ -223,6 +247,7 @@ const schemas: Record<string, JsonObject> = {
   SceneApply: jsonSchema(sceneApplySchema),
   SceneApplyRequest: jsonSchema(sceneApplyRequestSchema),
   GenerationSessionResponse: jsonSchema(generationSessionResponseSchema),
+  GenerationLiveSnapshot: jsonSchema(generationLiveResponseSchema),
   GenerationStartRequest: jsonSchema(generationStartInputSchema),
   GenerationUpdateRequest: jsonSchema(generationUpdateInputSchema),
   GenerationUpdateResponse: jsonSchema(generationUpdateResponseSchema),
@@ -516,6 +541,50 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
           "401": unauthorized(),
           "403": insufficientScope(),
           "409": conflict("The idempotency key conflicts with another creation payload or is still in progress."),
+          "500": internalError(),
+        },
+      };
+    case "GET /api/artifacts/:id/generation/live":
+      return {
+        operationId: "getGenerationLive",
+        summary: "Read the confirmed live generation view",
+        description:
+          "Returns the authorized confirmed generation state for an artifact and tab: progressSeq, shareableSeq, the public session snapshot (plan reservations, status, activity, intent, timestamps) and the confirmed shareable view. It never returns private draft text or draft block ids, never moves publishedSeq or currentRevisionId, and reconciles pending markdown reservations through the A2/A3 rules. Accepts a dashboard session cookie or an Authorization bearer token with artifacts:read. Query tokens are not accepted.",
+        tags: ["Generation"],
+        parameters: [queryParameter("tab", "Tab id of the session. Defaults to main.")],
+        responses: {
+          "200": jsonResponse("The authorized confirmed generation snapshot.", "GenerationLiveSnapshot"),
+          "400": invalidRequest("The tab id is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("No generation session exists, the artifact is not readable, or the account is inactive."),
+          "500": internalError(),
+        },
+      };
+    case "GET /api/artifacts/:id/generation/events":
+      return {
+        operationId: "streamGenerationEvents",
+        summary: "Stream confirmed live generation events",
+        description:
+          "Opens a Server-Sent Events stream (text/event-stream, no-store, x-accel-buffering:no) with the authorized confirmed generation snapshot. Immediately sends the current snapshot as an event whose id is progressSeq and whose data is the GenerationLiveSnapshot JSON, then sends an event whenever progressSeq or shareableSeq advances, ordered and without duplicates or regressions, plus periodic keepalive comments. Supports reconnection with Last-Event-ID or after: the current authoritative snapshot is always sent first and the client deduplicates by progressSeq/shareableSeq. Authorization is rechecked every tick and the stream closes when access is revoked, a public link is rotated or revoked or becomes pinned, the artifact is deleted, the account is deactivated or the session disappears. Dashboard EventSource clients authenticate with the session cookie; API v1 clients must use an Authorization bearer header (for example fetch streaming), because query tokens are not accepted.",
+        tags: ["Generation"],
+        parameters: [
+          queryParameter("tab", "Tab id of the session. Defaults to main."),
+          queryParameter(
+            "after",
+            "Last progressSeq already received by the client. The current snapshot is still sent first.",
+          ),
+        ],
+        responses: {
+          "200": {
+            description:
+              "A Server-Sent Events stream of GenerationLiveSnapshot payloads. Each event carries id: <progressSeq> and data: <GenerationLiveSnapshot JSON>.",
+            content: { "text/event-stream": { schema: { type: "string" } } },
+          },
+          "400": invalidRequest("The tab id is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("No generation session exists, the artifact is not readable, or the account is inactive."),
           "500": internalError(),
         },
       };

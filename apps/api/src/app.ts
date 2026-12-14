@@ -32,6 +32,7 @@ import { createArtifactUpdateV1App } from "./routes/v1/update.ts";
 import { createLinksV1App } from "./routes/v1/links.ts";
 import { createSceneV1App } from "./routes/v1/scene.ts";
 import { createGenerationV1App } from "./routes/v1/generation.ts";
+import { createGenerationLiveApp } from "./routes/generation-live.ts";
 import { encodePrincipal, PRINCIPAL_HEADER, principalFromClaims } from "./http/principal.ts";
 import { accountIsActive } from "./identity/accounts.ts";
 import { readPasswordPolicyView } from "./password-policy/policy.ts";
@@ -165,6 +166,16 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
   app.route("/", createShareViewerApp({ database: databaseView, store, maxArtifactBytes: MAX_ARTIFACT_BYTES }));
   app.route(
     "/",
+    createGenerationLiveApp({
+      database: databaseView,
+      store,
+      auth,
+      bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
+      publicOrigin: config.publicOrigin,
+    }),
+  );
+  app.route(
+    "/",
     createExamplesApp({
       auth,
       publicOrigin: config.publicOrigin,
@@ -219,6 +230,16 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
   v1Target.route("/", createArtifactUpdateV1App({ database: databaseView, store }));
   v1Target.route("/", createSceneV1App({ database: databaseView, store }));
   v1Target.route("/", createGenerationV1App({ database: databaseView, store, publicOrigin: config.publicOrigin }));
+  v1Target.route(
+    "/",
+    createGenerationLiveApp({
+      database: databaseView,
+      store,
+      auth,
+      principal: true,
+      publicOrigin: config.publicOrigin,
+    }),
+  );
   v1Target.route("/", createLinksV1App({ database: databaseView, store, publicOrigin: config.publicOrigin }));
   v1Target.route(
     "/",

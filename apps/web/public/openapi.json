@@ -1022,6 +1022,247 @@
         }
       }
     },
+    "/artifacts/{artifactId}/generation/live": {
+      "get": {
+        "operationId": "getGenerationLive",
+        "summary": "Read the confirmed live generation view",
+        "description": "Returns the authorized confirmed generation state for an artifact and tab: progressSeq, shareableSeq, the public session snapshot (plan reservations, status, activity, intent, timestamps) and the confirmed shareable view. It never returns private draft text or draft block ids, never moves publishedSeq or currentRevisionId, and reconciles pending markdown reservations through the A2/A3 rules. Accepts a dashboard session cookie or an Authorization bearer token with artifacts:read. Query tokens are not accepted.",
+        "tags": [
+          "Generation"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:read"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:read",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tab",
+            "in": "query",
+            "required": false,
+            "description": "Tab id of the session. Defaults to main.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The authorized confirmed generation snapshot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationLiveSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The tab id is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No generation session exists, the artifact is not readable, or the account is inactive.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/generation/events": {
+      "get": {
+        "operationId": "streamGenerationEvents",
+        "summary": "Stream confirmed live generation events",
+        "description": "Opens a Server-Sent Events stream (text/event-stream, no-store, x-accel-buffering:no) with the authorized confirmed generation snapshot. Immediately sends the current snapshot as an event whose id is progressSeq and whose data is the GenerationLiveSnapshot JSON, then sends an event whenever progressSeq or shareableSeq advances, ordered and without duplicates or regressions, plus periodic keepalive comments. Supports reconnection with Last-Event-ID or after: the current authoritative snapshot is always sent first and the client deduplicates by progressSeq/shareableSeq. Authorization is rechecked every tick and the stream closes when access is revoked, a public link is rotated or revoked or becomes pinned, the artifact is deleted, the account is deactivated or the session disappears. Dashboard EventSource clients authenticate with the session cookie; API v1 clients must use an Authorization bearer header (for example fetch streaming), because query tokens are not accepted.",
+        "tags": [
+          "Generation"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:read"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:read",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tab",
+            "in": "query",
+            "required": false,
+            "description": "Tab id of the session. Defaults to main.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Last progressSeq already received by the client. The current snapshot is still sent first.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A Server-Sent Events stream of GenerationLiveSnapshot payloads. Each event carries id: <progressSeq> and data: <GenerationLiveSnapshot JSON>.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The tab id is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No generation session exists, the artifact is not readable, or the account is inactive.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/artifacts/{artifactId}/bytes": {
       "get": {
         "operationId": "getArtifactBytes",
@@ -8281,6 +8522,162 @@
           "closedAt",
           "draftSeq",
           "publishedSeq"
+        ],
+        "additionalProperties": {}
+      },
+      "GenerationLiveSnapshot": {
+        "type": "object",
+        "properties": {
+          "progressSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "shareableSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "generation": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "artifactId": {
+                "type": "string"
+              },
+              "tabId": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "markdown",
+                  "canvas"
+                ]
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "completed",
+                  "cancelled",
+                  "failed"
+                ]
+              },
+              "activity": {
+                "type": "string",
+                "enum": [
+                  "working",
+                  "idle"
+                ]
+              },
+              "currentIntent": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "reservationId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "progressSeq": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "shareableSeq": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "reservations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "lastActivityAt": {
+                "type": "string"
+              },
+              "closedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "sessionId",
+              "artifactId",
+              "tabId",
+              "kind",
+              "title",
+              "status",
+              "activity",
+              "currentIntent",
+              "progressSeq",
+              "shareableSeq",
+              "reservations",
+              "createdAt",
+              "updatedAt",
+              "lastActivityAt",
+              "closedAt"
+            ],
+            "additionalProperties": {}
+          },
+          "shareable": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "markdown",
+                  "canvas"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "progressSeq",
+          "shareableSeq",
+          "generation",
+          "shareable"
         ],
         "additionalProperties": {}
       },

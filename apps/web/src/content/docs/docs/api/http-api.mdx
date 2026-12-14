@@ -50,6 +50,8 @@ scope in `WWW-Authenticate`.
 | `GET`    | `/artifacts/{artifactId}`                                | `artifacts:read`  |
 | `GET`    | `/artifacts/{artifactId}/document`                       | `artifacts:read`  |
 | `GET`    | `/artifacts/{artifactId}/generation`                     | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/generation/live`                | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/generation/events`              | `artifacts:read`  |
 | `GET`    | `/artifacts/{artifactId}/bytes`                          | `artifacts:read`  |
 | `GET`    | `/artifacts/{artifactId}/revisions`                      | `artifacts:read`  |
 | `GET`    | `/artifacts/{artifactId}/comments`                       | `artifacts:read`  |
@@ -110,6 +112,26 @@ instance origin in the server selector, paste the token into the bearer authenti
 the request. Requests go directly from your browser to your instance and need no proxy.
 
 <ApiPlayground />
+
+## Live generation stream
+
+`GET /api/artifacts/{artifactId}/generation/live` returns the confirmed generation state for a document
+or canvas: `progressSeq`, `shareableSeq`, the public `generation` snapshot with plan, intent and
+activity, and the confirmed `shareable` view for the current `tab` (default `main`). It reconciles
+pending markdown reservations through the same rules as the MCP generation tools, never exposes the
+private collaborative draft, and never publishes a revision or moves `publishedSeq` or
+`currentRevisionId`. The public link equivalent is `GET /api/share/{token}/generation`, which refuses
+revoked, pinned, invalid or inactive links.
+
+`GET /api/artifacts/{artifactId}/generation/events` opens a `text/event-stream` response with
+`cache-control: no-cache, no-store, no-transform` and `x-accel-buffering: no`. It sends the current
+snapshot immediately as an event with `id: <progressSeq>` and `data: <GenerationLiveSnapshot JSON>`,
+then one event whenever `progressSeq` or `shareableSeq` advances, plus periodic `: keepalive` comments.
+Reconnect with `Last-Event-ID` or `after`: the authoritative current snapshot is always sent first and a
+client drops events whose sequences it already applied. The stream closes on abort and its poll timer is
+cleaned up; every tick rechecks authorization and closes the stream when access is revoked or rotated.
+Dashboard `EventSource` calls authenticate with the existing session cookie; API v1 callers send an
+`Authorization` bearer header with `artifacts:read`, and query tokens are not accepted.
 
 ## Related
 
