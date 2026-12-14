@@ -298,14 +298,13 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
         url.pathname = rewrittenPath;
         const headers = new Headers(verifiedRequest.headers);
         headers.set(PRINCIPAL_HEADER, encodePrincipal(principal));
-        return v1Target.fetch(
-          new Request(url, {
-            method: verifiedRequest.method,
-            headers,
-            body: verifiedRequest.body,
-            duplex: verifiedRequest.body ? "half" : undefined,
-          }),
-        );
+        const requestInit: RequestInit & { duplex?: "half" } = {
+          method: verifiedRequest.method,
+          headers,
+          body: verifiedRequest.body,
+        };
+        if (verifiedRequest.body) requestInit.duplex = "half";
+        return v1Target.fetch(new Request(url, requestInit));
       });
     } catch {
       return jsonError(c, "invalid_token", 401);

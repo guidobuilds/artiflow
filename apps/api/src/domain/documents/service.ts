@@ -17,8 +17,12 @@ import {
 import {
   PENDING_KIND,
   reconcileBlocks,
+  resolveReservations,
+  isReservationRequest,
   type BlockHints,
   type IndexedBlockKind,
+  type ReservationRequest,
+  type ReservationUnavailable,
   type StableBlock,
 } from "@artiflow/domain/document-blocks";
 import {
@@ -41,6 +45,18 @@ import {
   type SceneViolation,
 } from "@artiflow/domain/scene-operations";
 import { COMMENT_MAIN_TAB } from "@artiflow/domain/comment-tabs";
+import {
+  blockAnchorsOf,
+  blockMarkdown,
+  endSeparatorOf,
+  insertBlocksEdit,
+  lineOfOffset,
+  nextBlockStartOf,
+  removeBlockEdit,
+  replaceBlockEdit,
+  shiftAnchors,
+  type BlockAnchor,
+} from "@artiflow/domain/document-block-resolve";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
@@ -76,6 +92,7 @@ export type DocumentFailure = {
   currentHash?: string;
   currentRev?: number;
   nearest?: NearestBlock[];
+  unavailable?: ReservationUnavailable[];
   currentHtmlDigest?: string;
   artboard?: ArtboardOpRejection;
 };
@@ -423,6 +440,7 @@ const fail = (
     currentHash?: string;
     currentRev?: number;
     nearest?: NearestBlock[];
+    unavailable?: ReservationUnavailable[];
   } = {},
 ): DocumentFailure => ({ ok: false, kind, reason, ...extra });
 const isIdentifier = (value: unknown): value is string => typeof value === "string" && value.length > 0;
@@ -813,7 +831,6 @@ const replayOf = (record: OperationRecord): AppliedOperations => ({
   notices: [],
 });
 
-type BlockAnchor = { blockId: string; start: number; end: number; hash: string; rev: number };
 export type ChangedBlock = { id: string; line: number; endLine: number; hash: string; rev: number };
 type BlockIndexResult = { rows: BlockRecord[]; changed: ChangedBlock[]; deleted: string[]; notices: DocumentNotice[] };
 type ResolvedDocumentBatch = { ops: DocumentOperation[]; hints: BlockHints };
@@ -834,69 +851,10 @@ const isGuardedBlockOperation = (value: unknown): boolean => {
 const fullyGuardedBatch = (ops: readonly unknown[]): boolean =>
   Array.isArray(ops) && ops.length > 0 && ops.every(isGuardedBlockOperation);
 
-const lineOffsetsOf = (text: string): number[] => {
-  const offsets = [0];
-  for (let index = 0; index < text.length; index += 1) if (text.charCodeAt(index) === 10) offsets.push(index + 1);
-  return offsets;
-};
-
-const lineOfOffset = (text: string, offset: number): number => {
-  const limit = Math.min(Math.max(offset, 0), text.length);
-  let line = 1;
-  for (let index = 0; index < limit; index += 1) if (text.charCodeAt(index) === 10) line += 1;
-  return line;
-};
-
-const blockMarkdown = (markdown: string): string => markdown.replace(/^\n+/, "").replace(/\n+$/, "");
-
-function nextBlockStart(text: string, end: number): number {
-  let at = end;
-  while (at < text.length) {
-    const newline = text.indexOf("\n", at);
-    if (newline < 0) return text.length;
-    if (text.slice(at, newline).trim() !== "") return at;
-    at = newline + 1;
-  }
-  return text.length;
-}
-
-const endSeparator = (text: string): string => {
-  if (text.length === 0 || text.endsWith("\n\n")) return "";
-  return text.endsWith("\n") ? "\n" : "\n\n";
-};
-
 const blockChunk = (text: string, anchor: BlockAnchor): string => {
   const body = text.slice(anchor.start, anchor.end);
   return body.endsWith("\n") ? body : `${body}\n`;
 };
-
-function blockRemoval(text: string, anchor: BlockAnchor): { start: number; remove: number } {
-  let start = anchor.start;
-  let end = anchor.end;
-  if (end < text.length && text[end] === "\n") end += 1;
-  else if (end >= text.length && start >= 1 && text[start - 1] === "\n" && (start === 1 || text[start - 2] === "\n"))
-    start -= 1;
-  return { start, remove: end - start };
-}
-
-const shiftedOffset = (offset: number, edit: ResolvedBlockEdit): number => {
-  const tail = edit.at + edit.remove;
-  if (offset >= tail) return offset + edit.text.length - edit.remove;
-  return edit.at;
-};
-
-const shiftedStart = (start: number, edit: ResolvedBlockEdit): number =>
-  start < edit.at ? start : shiftedOffset(start, edit);
-
-const shiftedEnd = (end: number, edit: ResolvedBlockEdit): number => (end <= edit.at ? end : shiftedOffset(end, edit));
-
-function reshapeAnchors(anchors: Map<string, BlockAnchor>, edit: ResolvedBlockEdit): void {
-  for (const anchor of anchors.values()) {
-    const start = shiftedStart(anchor.start, edit);
-    anchor.start = start;
-    anchor.end = Math.max(start, shiftedEnd(anchor.end, edit));
-  }
-}
 
 function resolveDocumentBatch(input: {
   text: string;
@@ -904,18 +862,7 @@ function resolveDocumentBatch(input: {
   ops: readonly DocumentOperation[];
 }): { ok: true; value: ResolvedDocumentBatch } | OperationRefusal {
   let text = input.text;
-  const anchors = new Map<string, BlockAnchor>();
-  for (const row of liveBlocks(input.blocks)) {
-    const offsets = lineOffsetsOf(text);
-    const start = offsets[row.line - 1] ?? text.length;
-    anchors.set(row.blockId, {
-      blockId: row.blockId,
-      start,
-      end: Math.max(start, offsets[row.endLine] ?? text.length),
-      hash: row.hash,
-      rev: row.rev,
-    });
-  }
+  const anchors = blockAnchorsOf(text, liveBlocks(input.blocks));
   const keep = new Set<string>();
   const removed = new Set<string>();
   const resolved: DocumentOperation[] = [];
@@ -982,7 +929,7 @@ function resolveDocumentBatch(input: {
   };
 
   const apply = (edit: ResolvedBlockEdit): void => {
-    reshapeAnchors(anchors, edit);
+    shiftAnchors(anchors, edit);
     text = text.slice(0, edit.at) + edit.text + text.slice(edit.at + edit.remove);
   };
 
@@ -995,7 +942,7 @@ function resolveDocumentBatch(input: {
       resolved.push(operation);
       continue;
     }
-    const raw = operation as unknown as Record<string, unknown>;
+    const raw = operation as Record<string, unknown>;
     switch (raw.op) {
       case "replace_block": {
         if (typeof raw.markdown !== "string") return invalidAt(index);
@@ -1007,9 +954,7 @@ function resolveDocumentBatch(input: {
         referenceLine = lineOfOffset(text, anchor.start);
         const stale = guardOf(index, anchor, raw);
         if (stale !== null) return stale;
-        const removedRange = text.slice(anchor.start, anchor.end);
-        const trailing = removedRange.endsWith("\n") ? "\n" : "";
-        const edit = { at: anchor.start, remove: anchor.end - anchor.start, text: `${markdown}${trailing}` };
+        const edit = replaceBlockEdit(text, anchor, markdown);
         apply(edit);
         anchor.start = edit.at;
         anchor.end = edit.at + edit.text.length;
@@ -1028,10 +973,9 @@ function resolveDocumentBatch(input: {
         if (!found.ok) return found.refusal;
         const anchor = found.anchor;
         referenceLine = lineOfOffset(text, anchor.start);
-        const at = hasBefore ? anchor.start : nextBlockStart(text, anchor.end);
-        const insert = at >= text.length ? `${endSeparator(text)}${markdown}\n` : `${markdown}\n\n`;
-        const edit = { at, remove: 0, text: insert };
+        const edit = insertBlocksEdit(text, anchor, hasBefore ? "before" : "after", markdown);
         apply(edit);
+        keep.add(anchor.blockId);
         resolved.push({ ...operation, resolved: [edit] } as DocumentOperation);
         continue;
       }
@@ -1042,8 +986,7 @@ function resolveDocumentBatch(input: {
         referenceLine = lineOfOffset(text, anchor.start);
         const stale = guardOf(index, anchor, raw);
         if (stale !== null) return stale;
-        const range = blockRemoval(text, anchor);
-        const edit = { at: range.start, remove: range.remove, text: "" };
+        const edit = removeBlockEdit(text, anchor);
         apply(edit);
         anchors.delete(anchor.blockId);
         removed.add(anchor.blockId);
@@ -1064,14 +1007,13 @@ function resolveDocumentBatch(input: {
         if (stale !== null) return stale;
         referenceLine = lineOfOffset(text, moving.start);
         const chunk = blockChunk(text, moving);
-        const range = blockRemoval(text, moving);
-        const removal = { at: range.start, remove: range.remove, text: "" };
-        const destinationOffset = hasBefore ? destination.anchor.start : nextBlockStart(text, destination.anchor.end);
+        const removal = removeBlockEdit(text, moving);
+        const destinationOffset = hasBefore ? destination.anchor.start : nextBlockStartOf(text, destination.anchor.end);
         const afterRemoval =
           destinationOffset >= removal.at + removal.remove ? destinationOffset - removal.remove : destinationOffset;
         apply(removal);
         const atEnd = afterRemoval >= text.length;
-        const lead = atEnd ? endSeparator(text) : "";
+        const lead = atEnd ? endSeparatorOf(text) : "";
         const placement = { at: afterRemoval, remove: 0, text: atEnd ? `${lead}${chunk}` : `${chunk}\n` };
         apply(placement);
         moving.start = placement.at + lead.length;
@@ -1430,10 +1372,17 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
   const committed = await store.commitOperation({ operation, draft: nextDraft, blocks: index.rows });
   if (!committed.committed) {
     const raced = await store.readOperation(artifactId, idempotencyKey);
-    if (raced)
-      return raced.result === "applied"
-        ? ok(replayOf(raced))
-        : fail("operation_rejected", "replayed_rejection", { currentSeq: await liveSeqOr(raced.seq) });
+    if (raced) {
+      const racedDigest = raced.payloadDigest ?? operationDigest(raced.ops);
+      if (raced.result === "applied" && racedDigest === fingerprint) return ok(replayOf(raced));
+      return fail(
+        "operation_rejected",
+        raced.result === "applied" ? "request_payload_mismatch" : "replayed_rejection",
+        {
+          currentSeq: await liveSeqOr(raced.seq),
+        },
+      );
+    }
     const current = await store.readDraft(artifactId, tabId);
     return fail("concurrent_edit", "sequence_taken", { currentSeq: current?.seq ?? draft.seq });
   }
@@ -1479,6 +1428,157 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     blocks: index.changed,
     deletedBlocks: index.deleted,
     notices: index.notices,
+  });
+}
+
+type CompletedReservationsSummary = { completed: string[]; withdrawn: string[]; remaining: string[] };
+
+export type CompleteReservationsInput = OpenDraftInput & {
+  authorKind: "agent" | "person";
+  authorId: string;
+  idempotencyKey: string;
+  plan: readonly string[];
+  requests: readonly ReservationRequest[];
+  notify?: boolean;
+};
+
+export type CompletedReservations = AppliedOperations & CompletedReservationsSummary;
+
+const remainingPlanIdsOf = (
+  plan: readonly string[],
+  rows: readonly BlockRecord[],
+  ended: ReadonlySet<string>,
+): string[] => {
+  const live = new Map(rows.map((row) => [row.blockId, row] as const));
+  const seen = new Set<string>();
+  const remaining: string[] = [];
+  for (const reservationId of plan) {
+    if (seen.has(reservationId) || ended.has(reservationId)) continue;
+    seen.add(reservationId);
+    const row = live.get(reservationId);
+    if (row === undefined || row.deletedAt !== null || row.kind !== PENDING_KIND) continue;
+    remaining.push(reservationId);
+  }
+  return remaining;
+};
+
+async function replayedReservations(
+  record: OperationRecord,
+  scope: { store: DocumentStore; artifactId: string; tabId: string; plan: readonly string[] },
+): Promise<CompletedReservations> {
+  const ops: unknown[] = Array.isArray(record.ops) ? (record.ops as unknown[]) : [];
+  const blockIdsOf = (op: string): string[] =>
+    ops
+      .filter((row): row is { op: string; blockId: string } => isRecord(row) && row.op === op)
+      .map((row) => row.blockId);
+  const completed = blockIdsOf("replace_block");
+  const withdrawn = blockIdsOf("delete_block");
+  const ledger = (await scope.store.readBlocks?.(scope.artifactId, scope.tabId)) ?? [];
+  return {
+    ...replayOf(record),
+    completed,
+    withdrawn,
+    remaining: remainingPlanIdsOf(scope.plan, ledger, new Set([...completed, ...withdrawn])),
+  };
+}
+
+export async function completeReservations(
+  input: CompleteReservationsInput,
+): Promise<DocumentResult<CompletedReservations>> {
+  const { store, artifactStore, artifactId, idempotencyKey } = input;
+  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
+  if (!isIdentifier(input.authorId)) return fail("validation", "author_id_required");
+  if (!(DOCUMENT_AUTHOR_KINDS as readonly string[]).includes(input.authorKind))
+    return fail("validation", "unknown_author_kind");
+  if (!Array.isArray(input.plan)) return fail("validation", "reservation_plan_required");
+  if (!isIdentifier(idempotencyKey)) return fail("validation", "idempotency_key_required");
+  if (!Array.isArray(input.requests) || input.requests.length === 0)
+    return fail("validation", "reservation_requests_required");
+  const wantsDelivery = input.requests.some((request) => isReservationRequest(request) && request.op === "complete");
+  const wantsWithdrawal = input.requests.some((request) => isReservationRequest(request) && request.op === "withdraw");
+  if (!input.requests.every((request) => isReservationRequest(request)))
+    return fail("validation", "reservation_requests_invalid");
+  if (wantsDelivery && wantsWithdrawal) return fail("validation", "reservation_batch_has_one_author");
+  if (wantsDelivery && input.authorKind !== "agent") return fail("validation", "reservation_completion_is_agent_only");
+  if (wantsWithdrawal && input.authorKind !== "person")
+    return fail("validation", "reservation_withdrawal_is_editor_only");
+  const tabId = tabIdOf(input);
+  const fingerprint = operationDigest({
+    scope: "reservations",
+    tabId,
+    authorKind: input.authorKind,
+    authorId: input.authorId,
+    requests: input.requests,
+  });
+  const recorded = await store.readOperation(artifactId, idempotencyKey);
+  if (recorded) {
+    if ((recorded.tabId ?? MAIN_TAB_ID) !== tabId)
+      return fail("operation_rejected", "reservation_key_scope_mismatch", {
+        currentSeq: (await store.readDraft(artifactId, tabId))?.seq,
+      });
+    if ((recorded.payloadDigest ?? null) !== fingerprint)
+      return fail("operation_rejected", "request_payload_mismatch", {
+        currentSeq: (await store.readDraft(artifactId, tabId))?.seq,
+      });
+    if (recorded.result === "applied")
+      return ok(await replayedReservations(recorded, { store, artifactId, tabId, plan: input.plan }));
+    return fail("operation_rejected", "replayed_rejection", {
+      currentSeq: (await store.readDraft(artifactId, tabId))?.seq,
+    });
+  }
+  const opened = await openDraft({ store, artifactStore, artifactId, tabId, now: input.now });
+  if (!opened.ok) return opened;
+  if (opened.value.scene !== null) return fail("validation", "reservations_require_text_document");
+  const ensured = await ensureBlocks({ store, artifactId, tabId });
+  if (!ensured.ok) return ensured;
+  const liveRows = ensured.value.sort((left, right) => left.ordinal - right.ordinal);
+  const resolution = resolveReservations({
+    blocks: liveRows.map((row) => ({
+      id: row.blockId,
+      kind: row.kind,
+      hash: row.hash,
+      deleted: row.deletedAt !== null,
+    })),
+    plan: input.plan,
+    requests: input.requests,
+  });
+  if (!resolution.ok) {
+    const single = resolution.unavailable.length === 1 ? resolution.unavailable[0] : undefined;
+    const first = resolution.unavailable[0];
+    let reason = `reservation_${resolution.reason}`;
+    if (single !== undefined) reason = `reservation_${single.reason}`;
+    else if (resolution.unavailable.length > 1) reason = "reservation_unavailable";
+    return fail("operation_rejected", reason, {
+      blockId: resolution.reservationId ?? first?.reservationId,
+      ...(resolution.unavailable.length > 0 ? { unavailable: resolution.unavailable } : {}),
+    });
+  }
+  const applied = await applyOperations({
+    store,
+    artifactStore,
+    artifactId,
+    tabId,
+    authorKind: input.authorKind,
+    authorId: input.authorId,
+    baseSeq: opened.value.seq,
+    idempotencyKey,
+    ops: resolution.operations,
+    payloadFingerprint: fingerprint,
+    now: input.now,
+    ...(input.notify === undefined ? {} : { notify: input.notify }),
+  });
+  if (!applied.ok) return applied;
+  const endedIds = new Set(
+    resolution.operations
+      .filter((operation) => operation.op === "replace_block" || operation.op === "delete_block")
+      .map((operation) => operation.blockId),
+  );
+  const confirmed = (await store.readBlocks?.(artifactId, tabId)) ?? ensured.value;
+  return ok({
+    ...applied.value,
+    completed: resolution.operations.filter((operation) => operation.op === "replace_block").map((op) => op.blockId),
+    withdrawn: resolution.operations.filter((operation) => operation.op === "delete_block").map((op) => op.blockId),
+    remaining: remainingPlanIdsOf(input.plan, confirmed, endedIds),
   });
 }
 
@@ -1590,7 +1690,7 @@ export async function suggestOperations(input: SuggestOperationsInput): Promise<
   const tabId = tabIdOf(input);
   const proposed: { opIndex: number; blockId: string; ifHash: string; op: SuggestionOperation }[] = [];
   for (const [opIndex, operation] of ops.entries()) {
-    const raw = operation as unknown as Record<string, unknown>;
+    const raw = operation as Record<string, unknown>;
     const named = raw.op;
     if (typeof named !== "string" || !(SUGGESTION_OPS as readonly string[]).includes(named))
       return fail("validation", "suggestion_op_is_not_a_block_operation", { opIndex });

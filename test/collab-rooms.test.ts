@@ -454,3 +454,400 @@ test("two tabs of one artifact keep independent rooms and a write invalidates on
     await rooms.closeAll();
   }
 });
+
+const BASE = "# Start\n\nopening\n\ntail";
+const HUMAN = "# Start\n\nopening typed by a human\n\ntail";
+const HUMAN_MORE = "# Start\n\nopening typed by a human\n\ntail extended by a human";
+const HUMAN_DURING_READ = "# Start\n\nopening typed during the remote read\n\ntail";
+const OVERLAP_HUMAN = "# Start\n\nopening typed by a human\n\ntail";
+const OVERLAP_AGENT = "# Start\n\nopening rewritten by an agent\n\ntail";
+const NUDGE_ONE = "agent nudge one";
+const NUDGE_TWO = "agent nudge two";
+
+const countOf = (text: string, marker: string): number => text.split(marker).length - 1;
+
+const statusOf = (outcome: unknown): string =>
+  typeof outcome === "object" && outcome !== null && "status" in outcome
+    ? String((outcome as { status: unknown }).status)
+    : "none";
+
+const assertOnce = (text: string, marker: string, label: string, where: string): void => {
+  assert.equal(
+    countOf(text, marker),
+    1,
+    `${label}: ${where} holds ${JSON.stringify(marker)} ${countOf(text, marker)} time(s) instead of exactly once: ${JSON.stringify(text)}`,
+  );
+};
+
+const seedDraft = (seeded: Seeded, text: string): void => {
+  seeded.drafts.set(draftKey("a1"), {
+    artifactId: "a1",
+    tabId: MAIN_TAB_ID,
+    seq: 0,
+    formatVersion: 1,
+    state: { formatVersion: 1, text },
+    updatedByUserId: null,
+    updatedAt: NOW,
+  });
+};
+
+const storeText = async (seeded: Seeded, artifactStore: ReturnType<typeof memoryStore>["store"]): Promise<string> => {
+  const reopened = await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
+  assert.ok(reopened.ok, reopened.ok ? "" : reopened.reason);
+  if (!reopened.ok) throw new Error("unreachable");
+  return reopened.value.text;
+};
+
+const assertSurvivorsIn = (
+  text: string,
+  input: { label: string; human: string[]; remote: string[]; base: string[] },
+): void => {
+  for (const marker of input.base) assertOnce(text, marker, input.label, "base");
+  for (const marker of input.human) assertOnce(text, marker, input.label, "human");
+  for (const marker of input.remote) assertOnce(text, marker, input.label, "remote");
+};
+
+const expectSurvivors = async (input: {
+  room: Room;
+  seeded: Seeded;
+  artifactStore: ReturnType<typeof memoryStore>["store"];
+  label: string;
+  human: string[];
+  remote: string[];
+  base: string[];
+}): Promise<void> => {
+  assertSurvivorsIn(roomText(input.room), input);
+  await waitFor(() => {
+    const stored = textOf(input.seeded);
+    return [...input.base, ...input.human, ...input.remote].every((marker) => stored.includes(marker));
+  }, `${input.label}: both sides persisted`);
+  assertSurvivorsIn(await storeText(input.seeded, input.artifactStore), input);
+};
+
+test("a remote invalidation without local edits adopts the remote text and loses nothing", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const { store: artifactStore } = memoryStore();
+  await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
+  const rooms = createRooms({ store: seeded.store, artifactStore, debounceMs: 60_000, log: (): void => undefined });
+  try {
+    const { room } = await joined(seeded, rooms, "person-1");
+    const applied = await applyOperations({
+      store: seeded.store,
+      artifactStore,
+      artifactId: "a1",
+      authorKind: "agent",
+      authorId: "agent-1",
+      baseSeq: 0,
+      idempotencyKey: "agent-key-control",
+      ops: [{ op: "replace_document", text: AGENT }],
+      now: NOW,
+      notify: false,
+    });
+    assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+    const outcome = await rooms.invalidate("a1", MAIN_TAB_ID);
+    assert.equal(roomText(room), AGENT, "the room adopts the remote text when it has nothing pending");
+    assert.deepEqual([room.lastFlushed.text, room.lastFlushed.seq], [AGENT, 1]);
+    assert.equal(await storeText(seeded, artifactStore), AGENT);
+    assert.equal(
+      seeded.operations.filter((row) => row.authorKind === "person" && row.result === "applied").length,
+      0,
+      "the control invalidation appends no person row",
+    );
+    assert.equal(statusOf(outcome), "adopted", "the control invalidation reports the adoption");
+  } finally {
+    await rooms.closeAll();
+  }
+});
+
+test("an invalidation whose flush keeps losing the sequence race reconciles instead of dropping the human text", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const { store: artifactStore } = memoryStore();
+  await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
+  seedDraft(seeded, BASE);
+  let nudges = 0;
+  const nudgesOk: boolean[] = [];
+  const store: DocumentStore = {
+    ...seeded.store,
+    commitOperation: (input) => {
+      if (nudges < 2) {
+        nudges += 1;
+        const nudge = applyOperations({
+          store: seeded.store,
+          artifactStore,
+          artifactId: "a1",
+          authorKind: "agent",
+          authorId: "agent-1",
+          baseSeq: seeded.drafts.get(draftKey("a1"))?.seq ?? 0,
+          idempotencyKey: `agent-nudge-${nudges}`,
+          ops: [{ op: "append_blocks", text: nudges === 1 ? NUDGE_ONE : NUDGE_TWO }],
+          now: NOW,
+          notify: false,
+        }).then((outcome) => {
+          nudgesOk.push(outcome.ok);
+        });
+        return nudge.then(() => seeded.store.commitOperation(input));
+      }
+      return seeded.store.commitOperation(input);
+    },
+  };
+  const rooms = createRooms({ store, artifactStore, debounceMs: 20, log: (): void => undefined });
+  try {
+    const { room } = await joined(seeded, rooms, "person-1");
+    assert.equal(roomText(room), BASE, "the room loads the non-empty common base");
+    editRoom(room, HUMAN);
+    assert.equal(roomText(room), HUMAN, "the human text is in the doc before the invalidation");
+    const outcome = await rooms.invalidate("a1", MAIN_TAB_ID);
+    assert.deepEqual(nudgesOk, [true, true], "both agent writes landed so the flush raced twice");
+    const docText = roomText(room);
+    assert.ok(docText.includes("typed by a human"), `the doc lost the human text: ${JSON.stringify(docText)}`);
+    assert.ok(docText.includes(NUDGE_ONE), `the doc lost the remote text: ${JSON.stringify(docText)}`);
+    assert.equal(statusOf(outcome), "reconciled", "the invalidation reports how it ended");
+    await waitFor(
+      () => seeded.operations.some((row) => row.authorKind === "person" && row.result === "applied"),
+      "the reconciled human text reaches the store",
+    );
+    await expectSurvivors({
+      room,
+      seeded,
+      artifactStore,
+      label: "two lost sequence races",
+      human: ["typed by a human"],
+      remote: [NUDGE_ONE, NUDGE_TWO],
+      base: ["# Start", "tail"],
+    });
+  } finally {
+    await rooms.closeAll();
+  }
+});
+
+test("text typed while the invalidation reads the remote draft is kept and then saved", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const { store: artifactStore } = memoryStore();
+  await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
+  seedDraft(seeded, BASE);
+  let armed = false;
+  let signalEntry = (): void => undefined;
+  let release = (): void => undefined;
+  const entered = new Promise<void>((resolve) => {
+    signalEntry = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const store: DocumentStore = {
+    ...seeded.store,
+    readDraft: async (...args: Parameters<DocumentStore["readDraft"]>) => {
+      if (armed) {
+        armed = false;
+        signalEntry();
+        await gate;
+      }
+      return seeded.store.readDraft(...args);
+    },
+  };
+  const rooms = createRooms({ store, artifactStore, debounceMs: 20, log: (): void => undefined });
+  try {
+    const { room } = await joined(seeded, rooms, "person-1");
+    assert.equal(roomText(room), BASE);
+    armed = true;
+    const invalidating = rooms.invalidate("a1", MAIN_TAB_ID);
+    await entered;
+    editRoom(room, HUMAN_DURING_READ);
+    release();
+    const outcome = await invalidating;
+    const docText = roomText(room);
+    assert.ok(
+      docText.includes("typed during the remote read"),
+      `the doc lost the text typed during the remote read: ${JSON.stringify(docText)}`,
+    );
+    assert.equal(statusOf(outcome), "reconciled", "the typing survives and is reported");
+    await expectSurvivors({
+      room,
+      seeded,
+      artifactStore,
+      label: "typing during the remote read",
+      human: ["typed during the remote read"],
+      remote: [],
+      base: ["# Start", "tail"],
+    });
+  } finally {
+    await rooms.closeAll();
+  }
+});
+
+test("text typed while the invalidation is saving is kept and then saved", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const { store: artifactStore } = memoryStore();
+  await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
+  seedDraft(seeded, BASE);
+  let signalEntry = (): void => undefined;
+  const entered = new Promise<void>((resolve) => {
+    signalEntry = resolve;
+  });
+  const store: DocumentStore = {
+    ...seeded.store,
+    commitOperation: (input) => {
+      signalEntry();
+      return seeded.store.commitOperation(input);
+    },
+  };
+  const rooms = createRooms({ store, artifactStore, debounceMs: 20, log: (): void => undefined });
+  try {
+    const { room } = await joined(seeded, rooms, "person-1");
+    editRoom(room, HUMAN);
+    const release = seeded.holdCommits();
+    const invalidating = rooms.invalidate("a1", MAIN_TAB_ID);
+    await entered;
+    editRoom(room, HUMAN_MORE);
+    release();
+    const outcome = await invalidating;
+    const docText = roomText(room);
+    assert.ok(
+      docText.includes("extended by a human"),
+      `the doc lost the text typed during the save: ${JSON.stringify(docText)}`,
+    );
+    assert.equal(statusOf(outcome), "reconciled", "the typing during the save survives and is reported");
+    await expectSurvivors({
+      room,
+      seeded,
+      artifactStore,
+      label: "typing during the save",
+      human: ["typed by a human", "extended by a human"],
+      remote: [],
+      base: ["# Start", "tail"],
+    });
+  } finally {
+    await rooms.closeAll();
+  }
+});
+
+test("text typed while the invalidation flushes merges with the reconciled remote text", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const { store: artifactStore } = memoryStore();
+  await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
+  seedDraft(seeded, BASE);
+  let signalPerson = (): void => undefined;
+  let signalAgent = (): void => undefined;
+  const personEntered = new Promise<void>((resolve) => {
+    signalPerson = resolve;
+  });
+  const agentLanded = new Promise<void>((resolve) => {
+    signalAgent = resolve;
+  });
+  let release = (): void => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const store: DocumentStore = {
+    ...seeded.store,
+    commitOperation: (input) => {
+      if (input.operation.authorKind === "person") {
+        signalPerson();
+        return gate.then(() => seeded.store.commitOperation(input));
+      }
+      return seeded.store.commitOperation(input).then((result) => {
+        signalAgent();
+        return result;
+      });
+    },
+  };
+  const rooms = createRooms({ store, artifactStore, debounceMs: 20, log: (): void => undefined });
+  try {
+    const { room } = await joined(seeded, rooms, "person-1");
+    editRoom(room, HUMAN);
+    const invalidating = rooms.invalidate("a1", MAIN_TAB_ID);
+    await personEntered;
+    const nudge = applyOperations({
+      store,
+      artifactStore,
+      artifactId: "a1",
+      authorKind: "agent",
+      authorId: "agent-1",
+      baseSeq: 0,
+      idempotencyKey: "agent-nudge-during-flush",
+      ops: [{ op: "append_blocks", text: NUDGE_ONE }],
+      now: NOW,
+      notify: false,
+    });
+    await agentLanded;
+    assert.equal((await nudge).ok, true, "the agent write lands while the person's save waits");
+    editRoom(room, HUMAN_MORE);
+    release();
+    const outcome = await invalidating;
+    const docText = roomText(room);
+    assert.ok(docText.includes("extended by a human"), `the doc lost the typing: ${JSON.stringify(docText)}`);
+    assert.ok(docText.includes(NUDGE_ONE), `the doc lost the remote text: ${JSON.stringify(docText)}`);
+    assert.equal(statusOf(outcome), "reconciled", "the invalidation reports how it ended");
+    await expectSurvivors({
+      room,
+      seeded,
+      artifactStore,
+      label: "typing during the flush",
+      human: ["typed by a human", "extended by a human"],
+      remote: [NUDGE_ONE],
+      base: ["# Start", "tail"],
+    });
+  } finally {
+    await rooms.closeAll();
+  }
+});
+
+test("overlapping local and remote edits are reported as a conflict and neither side clobbers the other", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const { store: artifactStore } = memoryStore();
+  await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
+  seedDraft(seeded, BASE);
+  const logs: string[] = [];
+  const rooms = createRooms({
+    store: seeded.store,
+    artifactStore,
+    debounceMs: 20,
+    log: (line) => logs.push(line),
+  });
+  try {
+    const { room } = await joined(seeded, rooms, "person-1");
+    editRoom(room, OVERLAP_HUMAN);
+    const applied = await applyOperations({
+      store: seeded.store,
+      artifactStore,
+      artifactId: "a1",
+      authorKind: "agent",
+      authorId: "agent-1",
+      baseSeq: 0,
+      idempotencyKey: "agent-overlap-key",
+      ops: [{ op: "replace_document", text: OVERLAP_AGENT }],
+      now: NOW,
+      notify: false,
+    });
+    assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
+    const outcome = await rooms.invalidate("a1", MAIN_TAB_ID);
+    const docText = roomText(room);
+    assert.ok(docText.includes("typed by a human"), `the doc lost the human side: ${JSON.stringify(docText)}`);
+    assert.equal(
+      await storeText(seeded, artifactStore),
+      OVERLAP_AGENT,
+      "the store lost the remote side to a blind retry",
+    );
+    assert.ok(!docText.includes("rewritten by an agent"), "a fake merge put the remote replacement into the doc");
+    assert.equal(
+      seeded.operations.filter((row) => row.authorKind === "person" && row.result === "applied").length,
+      0,
+      "a person row was appended for a conflicted flush",
+    );
+    assert.equal(statusOf(outcome), "conflict", "overlapping edits are signalled, not silently merged");
+    editRoom(room, `${OVERLAP_HUMAN}\n\nand more`);
+    await waitFor(
+      () => logs.some((line) => line.includes("skipped while a conflict is pending")),
+      "the follow-up flush is refused",
+    );
+    assert.equal(await storeText(seeded, artifactStore), OVERLAP_AGENT, "a conflicted room overwrote the remote text");
+    assert.ok(roomText(room).includes("and more"), "the human keeps typing locally");
+    assert.equal(
+      seeded.operations.filter((row) => row.authorKind === "person" && row.result === "applied").length,
+      0,
+      "follow-up edits were saved while the conflict was unresolved",
+    );
+  } finally {
+    await rooms.closeAll();
+  }
+});

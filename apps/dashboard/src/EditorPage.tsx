@@ -594,6 +594,10 @@ function DocumentEditor({
   }));
   const suggestionMarkers = useRef<readonly DocumentViewBlock[]>(suggestionBlocks);
   suggestionMarkers.current = suggestionBlocks;
+  const pendingViewBlocks = useRef<readonly DocumentViewBlock[] | null>(
+    suggestionView.data?.ok ? suggestionBlocks : null,
+  );
+  pendingViewBlocks.current = suggestionView.data?.ok ? suggestionBlocks : null;
   const historyQuery = useQuery({
     queryKey: queryKeys.artifact.revisions(initial.artifactId),
     queryFn: () => listRevisions(initial.artifactId),
@@ -679,7 +683,11 @@ function DocumentEditor({
       ...(collab === null
         ? markdownExtensions
         : [...markdownExtensions.filter((extension) => extension.name !== "undoRedo"), ...collabExtensions(collab)]),
-      PendingBlocks,
+      PendingBlocks.configure({
+        blocks: () => pendingViewBlocks.current,
+        fragment: () => collab?.doc.getXmlFragment(MARKDOWN_DOC_FIELD) ?? null,
+        onRemove: () => refreshDocument(),
+      }),
       SuggestionMarks.configure({ blocks: () => suggestionMarkers.current, widget: suggestionWidget }),
       selectionCommentShortcut(() => commentShortcut.current()),
       Extension.create({
@@ -851,12 +859,29 @@ function DocumentEditor({
       setState((previous) => ({ ...previous, status: "readonly", code: "forbidden" }));
     });
   }, [collab]);
-  const adoptApplied = async () => {
+  useEffect(() => {
+    if (collab === null) return;
+    const fragment = collab.doc.getXmlFragment(MARKDOWN_DOC_FIELD);
+    let timer: number | null = null;
+    const schedule = (): void => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        void client.invalidateQueries({ queryKey: queryKeys.artifact.documentView(initial.artifactId, tabId) });
+      }, 2_000);
+    };
+    fragment.observeDeep(schedule);
+    return () => {
+      fragment.unobserveDeep(schedule);
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [collab, client, initial.artifactId, tabId]);
+  const adoptApplied = async (): Promise<void> => {
     const current = freshness.current;
-    if (!current) return;
-    try {
-      current.adopt(await requireMetadata(initial.artifactId, initial.kind));
-    } catch {}
+    if (current === null) return;
+    const metadata = await requireMetadata(initial.artifactId, initial.kind).catch(() => null);
+    if (metadata === null) return;
+    current.adopt(metadata);
   };
   const busy = state.status === "saving" || state.status === "restoring";
   useEffect(() => {

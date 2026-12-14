@@ -20,6 +20,9 @@ const NOW = new Date("2026-11-22T09:00:00.000Z");
 const MAIN = "main";
 const LIVE = "# Live\n\nfirst line";
 const AGENT = "# Live\n\nfirst line\n\nagent paragraph";
+const PERSON = "# Live\n\nfirst line rewritten by a person";
+const MERGED = "# Live\n\nfirst line rewritten by a person\n\nagent paragraph";
+const NUDGED2 = "# Live\n\nfirst line\n\nagent nudge 1\n\nagent nudge 2";
 
 type FakeRevision = SnapshotRecord & { id: string; revision: number };
 type FakeOperation = OperationRecord & { id: string };
@@ -268,7 +271,7 @@ test("a flush retried after a crash replays its deterministic key instead of app
   assert.equal(seeded.operations.length, 1, "the replay appends no second row");
 });
 
-test("a flush that loses the sequence race reloads the new base and lands once", async () => {
+test("a flush that loses the sequence race reloads the new base and lands once without deleting remote text", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
   const { store: artifactStore } = memoryStore();
   const agent = await applyOperations({
@@ -289,36 +292,44 @@ test("a flush that loses the sequence race reloads the new base and lands once",
     artifactId: "a1",
     tabId: MAIN,
     authorId: "person-1",
-    text: LIVE,
-    base: { text: "", seq: 0 },
+    text: PERSON,
+    base: { text: LIVE, seq: 0 },
     now: NOW,
   });
-  assert.deepEqual(outcome, { status: "applied", seq: 2, text: LIVE, frozen: false, attempts: 2 });
+  assert.deepEqual(outcome, { status: "applied", seq: 2, text: MERGED, frozen: false, attempts: 2 });
   assert.equal(seeded.operations.length, 2);
   const retried = seeded.operations[1] as FakeOperation;
   assert.equal(retried.baseSeq, 1, "the retry diffs against the reloaded base");
-  assert.deepEqual(retried.ops, diffDocumentOperations(AGENT, LIVE));
-  assert.equal(textOf(seeded), LIVE, "the room's text survives the race");
+  assert.deepEqual(retried.ops, diffDocumentOperations(AGENT, MERGED));
+  assert.equal(textOf(seeded), MERGED, "the store keeps both the person's and the agent's text");
   assert.equal(seqOf(seeded), 2);
 });
 
 test("a flush that loses the sequence race twice is reported instead of dropped", async () => {
   const seeded = fakeStore({ artifactId: "a1" });
   const { store: artifactStore } = memoryStore();
+  seeded.drafts.set("a1", {
+    artifactId: "a1",
+    tabId: MAIN,
+    seq: 0,
+    formatVersion: 1,
+    state: { formatVersion: 1, text: LIVE },
+    updatedByUserId: null,
+    updatedAt: NOW,
+  });
   let nudges = 0;
   const store = {
     ...seeded.store,
     commitOperation: async (input: Parameters<typeof seeded.store.commitOperation>[0]) => {
       if (nudges < 2) {
         nudges += 1;
-        const draft = seeded.drafts.get("a1");
         const nudged = await applyOperations({
           store: seeded.store,
           artifactStore,
           artifactId: "a1",
           authorKind: "agent",
           authorId: "agent-1",
-          baseSeq: draft?.seq ?? 0,
+          baseSeq: seqOf(seeded),
           idempotencyKey: `agent-nudge-${nudges}`,
           ops: [{ op: "append_blocks", text: `agent nudge ${nudges}` }],
           now: NOW,
@@ -334,8 +345,8 @@ test("a flush that loses the sequence race twice is reported instead of dropped"
     artifactId: "a1",
     tabId: MAIN,
     authorId: "person-1",
-    text: LIVE,
-    base: { text: "", seq: 0 },
+    text: PERSON,
+    base: { text: LIVE, seq: 0 },
     now: NOW,
   });
   assert.deepEqual(outcome, { status: "failed", reason: "sequence_race_lost_twice", attempts: 2 });
@@ -344,7 +355,41 @@ test("a flush that loses the sequence race twice is reported instead of dropped"
     0,
     "no row was appended for the losing flush",
   );
-  assert.notEqual(textOf(seeded), LIVE, "the store keeps the agent's text; the room keeps its own");
+  assert.equal(textOf(seeded), NUDGED2, "the store keeps the agent's text and both of its writes");
+});
+
+test("a flush racing on an empty common base reports a conflict instead of dropping either side", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const { store: artifactStore } = memoryStore();
+  const agent = await applyOperations({
+    store: seeded.store,
+    artifactStore,
+    artifactId: "a1",
+    authorKind: "agent",
+    authorId: "agent-1",
+    baseSeq: 0,
+    idempotencyKey: "agent-key-empty-base",
+    ops: [{ op: "replace_document", text: "agent nudge one" }],
+    now: NOW,
+  });
+  assert.equal(agent.ok, true, agent.ok ? "" : agent.reason);
+  const outcome = await flushDocumentText({
+    store: seeded.store,
+    artifactStore,
+    artifactId: "a1",
+    tabId: MAIN,
+    authorId: "person-1",
+    text: LIVE,
+    base: { text: "", seq: 0 },
+    now: NOW,
+  });
+  assert.deepEqual(outcome, { status: "failed", reason: "overlapping_changes", attempts: 1 });
+  assert.equal(
+    seeded.operations.filter((row) => row.authorKind === "person").length,
+    0,
+    "no person row was appended for the conflicted flush",
+  );
+  assert.equal(textOf(seeded), "agent nudge one", "the store keeps the agent's text recoverable");
 });
 
 test("the snapshot after a freeze is byte-identical to the HTTP save path for the same text", async () => {

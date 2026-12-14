@@ -136,7 +136,7 @@ export function createMcpBackend(
       ((await findComment(executorOf(executor), artifactId, commentId)) ?? null) as McpCommentRow | null,
     insertComment: (executor, input) => insertComment(executorOf(executor), input),
     listComments: (executor, artifactId, includeAuthors) =>
-      listComments(executorOf(executor), artifactId, includeAuthors) as unknown as Promise<McpCommentRow[]>,
+      listComments(executorOf(executor), artifactId, includeAuthors).then((rows) => rows as McpCommentRow[]),
     setCommentResolved: (executor, commentId, resolved, resolvedBy) =>
       setCommentResolved(executorOf(executor), commentId, resolved, resolvedBy),
     currentRevision: async (executor, artifactId, requireMatching) =>

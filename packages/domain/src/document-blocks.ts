@@ -1,6 +1,12 @@
 import { randomBytes } from "node:crypto";
 
-import { contentHash, type BlockKind, type DocumentBlock } from "./document-operations.ts";
+import {
+  contentHash,
+  documentBlocks,
+  type BlockKind,
+  type DocumentBlock,
+  type DocumentOperation,
+} from "./document-operations.ts";
 
 export type IndexedBlockKind = BlockKind | typeof PENDING_KIND;
 
@@ -57,6 +63,106 @@ const mint = (taken: ReadonlySet<string>): string => {
 };
 
 const QUOTE_LINE = /^\s*>\s?/;
+
+export type ReservationRequest =
+  { op: "complete"; reservationId: string; markdown: string } | { op: "withdraw"; reservationId: string };
+
+export type ReservationUnavailableReason = "not_in_plan" | "already_delivered" | "withdrawn";
+
+export type ReservationUnavailable = { reservationId: string; reason: ReservationUnavailableReason };
+
+export type ReservationRefusalReason =
+  | "empty_requests"
+  | "invalid_request"
+  | "duplicate_reservation"
+  | "empty_content"
+  | "reusable_content"
+  | "reservation_unavailable";
+
+export type ReservationsRefused = {
+  ok: false;
+  reason: ReservationRefusalReason;
+  reservationId: string | null;
+  unavailable: ReservationUnavailable[];
+};
+
+export type ReservationsResolved = {
+  ok: true;
+  operations: DocumentOperation[];
+  remaining: string[];
+};
+
+export type ReservationResolution = ReservationsResolved | ReservationsRefused;
+
+export type ReservationLedgerRow = Pick<StableBlock, "id" | "kind" | "hash"> & { deleted?: boolean };
+
+const refused = (
+  reason: ReservationRefusalReason,
+  reservationId: string | null,
+  unavailable: ReservationUnavailable[],
+): ReservationsRefused => ({ ok: false, reason, reservationId, unavailable });
+
+const reservationIdOf = (request: unknown): string | null => {
+  if (typeof request !== "object" || request === null) return null;
+  const candidate = (request as { reservationId?: unknown }).reservationId;
+  return typeof candidate === "string" && candidate.length > 0 ? candidate : null;
+};
+
+export const isReservationRequest = (request: unknown): request is ReservationRequest => {
+  if (typeof request !== "object" || request === null) return false;
+  const candidate = request as { op?: unknown; markdown?: unknown };
+  if (candidate.op === "withdraw") return true;
+  if (candidate.op !== "complete") return false;
+  return typeof candidate.markdown === "string";
+};
+
+export function resolveReservations(input: {
+  blocks: readonly ReservationLedgerRow[];
+  plan: readonly string[];
+  requests: readonly ReservationRequest[];
+}): ReservationResolution {
+  if (!Array.isArray(input.requests) || input.requests.length === 0) return refused("empty_requests", null, []);
+  const plan = new Set(input.plan);
+  const rows = new Map(input.blocks.map((row) => [row.id, row] as const));
+  const unavailable: ReservationUnavailable[] = [];
+  const targeted = new Set<string>();
+  const operations: DocumentOperation[] = [];
+  for (const request of input.requests) {
+    if (!isReservationRequest(request)) return refused("invalid_request", reservationIdOf(request), unavailable);
+    const reservationId = request.reservationId;
+    if (targeted.has(reservationId)) return refused("duplicate_reservation", reservationId, unavailable);
+    targeted.add(reservationId);
+    if (!plan.has(reservationId)) {
+      unavailable.push({ reservationId, reason: "not_in_plan" });
+      continue;
+    }
+    const row = rows.get(reservationId);
+    if (row === undefined || row.deleted === true) {
+      unavailable.push({ reservationId, reason: "withdrawn" });
+      continue;
+    }
+    if (row.kind !== PENDING_KIND) {
+      unavailable.push({ reservationId, reason: "already_delivered" });
+      continue;
+    }
+    if (request.op === "withdraw") {
+      operations.push({ op: "delete_block", blockId: reservationId, ifHash: row.hash });
+      continue;
+    }
+    if (request.markdown.trim().length === 0) return refused("empty_content", reservationId, unavailable);
+    const delivered = documentBlocks(request.markdown.replace(/^\n+/, "").replace(/\n+$/, ""));
+    if (delivered.some((block) => pendingIntent(block.content) !== undefined))
+      return refused("reusable_content", reservationId, unavailable);
+    operations.push({ op: "replace_block", blockId: reservationId, markdown: request.markdown, ifHash: row.hash });
+  }
+  if (unavailable.length > 0) return refused("reservation_unavailable", null, unavailable);
+  const remaining = [...new Set(input.plan)].filter((reservationId) => {
+    if (targeted.has(reservationId)) return false;
+    const row = rows.get(reservationId);
+    return row !== undefined && row.deleted !== true && row.kind === PENDING_KIND;
+  });
+  return { ok: true, operations, remaining };
+}
 
 export function pendingIntent(content: string): string | undefined {
   const [head = "", ...rest] = content.split("\n");
