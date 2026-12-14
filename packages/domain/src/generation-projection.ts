@@ -68,6 +68,7 @@ export type SceneProjectionInput = {
   work: ShareableScene | null;
   draft: DraftSceneSide;
   batch: readonly SceneOperation[];
+  allowNodeFrames?: boolean;
 };
 
 export type GenerationProjectionRefusalReason =
@@ -164,11 +165,7 @@ const humanSideRefusal = (
   return null;
 };
 
-const targetRefusalOf = (
-  blockId: string,
-  tables: DocumentTables,
-  index: number,
-): GenerationProjectionRefusal =>
+const targetRefusalOf = (blockId: string, tables: DocumentTables, index: number): GenerationProjectionRefusal =>
   refusalOf(tables.draftRows.has(blockId) ? "private_target" : "unknown_block", index, { blockId });
 
 const guardRefusalOf = (
@@ -254,8 +251,7 @@ export function projectDocumentGeneration(input: DocumentProjectionInput): Docum
   const resolvedOps: DocumentOperation[] = [];
   let current = coherent.text;
 
-  const invalidAt = (index: number): GenerationProjectionRefusal =>
-    refusalOf("unsupported_operation", index);
+  const invalidAt = (index: number): GenerationProjectionRefusal => refusalOf("unsupported_operation", index);
 
   for (const [index, operation] of batch.entries()) {
     if (operation.op !== "replace_block" && operation.op !== "insert_blocks" && operation.op !== "delete_block")
@@ -387,10 +383,14 @@ export function projectSceneGeneration(input: SceneProjectionInput): SceneProjec
   for (const [index, operation] of batch.entries()) {
     if (operation.op === "add_frame") {
       const frame = operation.frame as SceneAnyFrame;
-      const html = frameHtmlOf(frame);
-      if (html === null) return refusalOf("unsupported_operation", index, { frameId: frame.id });
       if (evolving.has(frame.id) || draftFrames.has(frame.id))
         return refusalOf("id_conflict", index, { frameId: frame.id });
+      const html = frameHtmlOf(frame);
+      if (html === null) {
+        if (input.allowNodeFrames !== true) return refusalOf("unsupported_operation", index, { frameId: frame.id });
+        evolving.set(frame.id, { frameId: frame.id, htmlDigest: null, origin: "generation" });
+        continue;
+      }
       evolving.set(frame.id, {
         frameId: frame.id,
         htmlDigest: sceneArtboardDigest(html),
@@ -431,8 +431,7 @@ export function projectSceneGeneration(input: SceneProjectionInput): SceneProjec
   }
 
   const applied = applySceneOperations(effective.scene, batch);
-  if (!applied.ok)
-    return refusalOf("operation_failed", applied.opIndex, { refusedReason: applied.reason });
+  if (!applied.ok) return refusalOf("operation_failed", applied.opIndex, { refusedReason: applied.reason });
   if (applied.value.scene === effective.scene) return refusalOf("operation_failed", batch.length - 1);
 
   const viewScene = applied.value.scene;

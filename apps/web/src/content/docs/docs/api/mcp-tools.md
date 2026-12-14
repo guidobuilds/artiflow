@@ -1,6 +1,6 @@
 ---
 title: MCP tool reference
-description: All 37 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All 40 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 quadrant: reference
 reader: integrator
 sidebar:
@@ -10,12 +10,13 @@ next:
   label: Staged transfers and commit
 ---
 
-Artiflow registers **37** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **40** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
 Fourteen tools move artifact bytes, resolve or label an artifact, sixteen work on a Markdown document in
-place (the draft, its tabs, its stored edit proposals and its download), four on a canvas scene, one
+place (the draft, its tabs, its stored edit proposals and its download), four on a canvas scene, three
+start, read and update a progressive generation session shared by documents and canvases, one
 draws a canvas or deck for a host viewer, one stores an image by its digest, and one answers the
 rules every other tool depends on, on demand.
 
@@ -38,10 +39,10 @@ Every call is re-authorized inside the tool, so a transport that accepted the to
 word: a token without a subject is refused with `invalid_token`, and a token missing the scope the
 tool needs is refused with `insufficient_scope` naming that scope.
 
-| Scope             | Tools                                                                                                                                                                                                                                                                               |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `artifacts:write` | the twenty-one mutating tools: upload, commit, write, rename, edit, every comment mutation, and every document, tab, scene and asset write                                                                                                                                          |
-| `artifacts:read`  | `howto`, `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `scene_outline`, `scene_system`, `scene_read` |
+| Scope             | Tools                                                                                                                                                                                                                                                                                                          |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `artifacts:write` | the twenty-three mutating tools: upload, commit, write, rename, edit, every comment mutation, every generation session write, and every document, tab, scene and asset write                                                                                                                                   |
+| `artifacts:read`  | `howto`, `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_generation_get`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `scene_outline`, `scene_system`, `scene_read` |
 
 The token's subject **is** the owner. No tool accepts an owner or user id, and every artifact,
 upload and comment is resolved inside that owner's scope; a foreign row reads as `not_found`
@@ -67,7 +68,7 @@ because the viewer decides what to draw from the stored kind, so the link never 
 revised.
 
 `document_create`, `document_apply`, `document_suggest`, `document_decide`, `document_publish`,
-`scene_apply` and `asset_upload` also return their payload as `structuredContent`, but carry no viewer `_meta`: there is no artifact page to render
+`scene_apply`, `asset_upload` and the three `artifact_generation_*` tools also return their payload as `structuredContent`, but carry no viewer `_meta`: there is no artifact page to render
 for a draft, a frame list or an image digest.
 
 A refusal is still a tool result, with `isError: true` and a JSON body of the form
@@ -81,7 +82,33 @@ that explains the code, so one `howto` call answers what to do next, for every c
 fix. `recovery`, when it is present, adds the read that rebuilds the call. Send the whole corrected call
 again; never resend the same one and never retry blind.
 
-## The 37 tools
+## Progressive generation sessions
+
+`artifact_generation_start`, `artifact_generation_get` and `artifact_generation_update` drive a
+progressive document or canvas from one session plan. `artifact_generation_start` creates the artifact,
+its first valid revision, the draft at sequence 0 and pending reservations from `title`, `kind`
+(`markdown` by default or `canvas`), an optional `outline` of up to 20 labels with optional canvas
+`placement` rectangles and `idempotencyKey`; it returns the session snapshot, `draftSeq` as the
+`baseSeq` `document_apply` or `scene_apply` takes, and `url` when the viewer origin is configured.
+`artifact_generation_get` reads the session by `artifactId` or `sessionId` (exactly one) and reconciles
+pending markdown reservations whose placeholder block was deleted or consumed by a person, marking them
+withdrawn persistently and dropping only those placeholders from the confirmed shareable view.
+`artifact_generation_update` applies one atomic mutation with `idempotencyKey` and optional
+`expectedProgressSeq`: `activity`, `intent`, `append`, `withdraw`, `cancel`, `fail`, `complete` or
+`resume`. `progressSeq` advances once per semantic mutation and `shareableSeq` only when the confirmed
+shareable view changes.
+
+Once a generation session exists for an artifact and tab, `document_apply` and `scene_apply` require a
+`generation` block with that `sessionId`. Markdown delivery accepts only `replace_block` operations on
+distinct live pending reservations; canvas delivery accepts only `add_frame` operations whose frame id
+is exactly one distinct pending canvas reservation, honoring its planned placement. A batch marks its
+reservations `completed`, optionally sets or clears `nextIntent`, optionally closes the session,
+updates the confirmed shareable view without publishing the historical revision, and returns
+`stored: true` plus `generation: { ...snapshot, contentSeq, completedReservationIds, remaining }`. A
+refused batch writes nothing and carries `unavailable`, `remaining` and the session snapshot; replaying
+the same `idempotencyKey` and payload returns `replayed: true` without writing or advancing sequences.
+
+## The 40 tools
 
 | Tool                         | Scope             | What it does                                                           |
 | ---------------------------- | ----------------- | ---------------------------------------------------------------------- |
@@ -120,6 +147,9 @@ again; never resend the same one and never retry blind.
 | `scene_system`               | `artifacts:read`  | Read the design system: tokens, components and where each is used      |
 | `scene_read`                 | `artifacts:read`  | Read one frame, or the loose canvas nodes when `frameId` is omitted    |
 | `scene_apply`                | `artifacts:write` | Apply an atomic batch of scene operations                              |
+| `artifact_generation_start`  | `artifacts:write` | Start a progressive document or canvas generation session              |
+| `artifact_generation_get`    | `artifacts:read`  | Read a reconciled generation session snapshot                          |
+| `artifact_generation_update` | `artifacts:write` | Update activity, intent, plan or lifecycle of a generation session     |
 | `asset_upload`               | `artifacts:write` | Attach one raster image, stored once by its digest                     |
 | `howto`                      | `artifacts:read`  | List the rule topics and the refusal guides, or answer one in full     |
 
@@ -760,6 +790,7 @@ again. At most **200 changes** are returned and `truncated` reports the rest. `f
 | `baseSeq`        | integer | yes      | ≥ 0, the sequence you read; a stale one refuses unless the batch is fully guarded |
 | `idempotencyKey` | string  | yes      | 1–100 characters; the same key applies once                                       |
 | `ops`            | array   | yes      | 1–50 operations, applied in order                                                 |
+| `generation`     | object  | no       | optional progressive generation block: `{ sessionId, nextIntent?, close? }`       |
 
 Each operation is one of:
 
@@ -1259,12 +1290,13 @@ no longer declares; they render as if it applied nothing. A Design with no syste
 
 ### `scene_apply`: one atomic batch of operations
 
-| Field            | Type    | Required | Rules                                       |
-| ---------------- | ------- | -------- | ------------------------------------------- |
-| `artifactId`     | string  | yes      | 1–100 characters                            |
-| `baseSeq`        | integer | yes      | ≥ 0, must equal the sequence you read       |
-| `idempotencyKey` | string  | yes      | 1–100 characters; the same key applies once |
-| `ops`            | array   | yes      | 1–50 operations, applied in order           |
+| Field            | Type    | Required | Rules                                                                       |
+| ---------------- | ------- | -------- | --------------------------------------------------------------------------- |
+| `artifactId`     | string  | yes      | 1–100 characters                                                            |
+| `baseSeq`        | integer | yes      | ≥ 0, must equal the sequence you read                                       |
+| `idempotencyKey` | string  | yes      | 1–100 characters; the same key applies once                                 |
+| `ops`            | array   | yes      | 1–50 operations, applied in order                                           |
+| `generation`     | object  | no       | optional progressive generation block: `{ sessionId, nextIntent?, close? }` |
 
 Each operation is one of:
 

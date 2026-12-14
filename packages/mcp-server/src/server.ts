@@ -99,6 +99,15 @@ import {
   WRITE_SCOPE,
 } from "@artiflow/mcp-server/constants";
 import { recoveryFor, type RecoveryRequest } from "./recovery.ts";
+import {
+  documentOpSchema,
+  generationBatchOutputSchema,
+  generationBlockSchema,
+  generationGetInputSchema,
+  generationSnapshotOutputSchema,
+  generationStartInputSchema,
+  generationUpdateInputSchema,
+} from "./generation-tools.ts";
 type DraftVersionState = VersionState;
 type Access = { ok: true; userId: string } | { ok: false; reply: ToolReply };
 type DocumentRefusal = {
@@ -112,6 +121,15 @@ type DocumentRefusal = {
   currentRev?: number;
   nearest?: readonly { blockId: string; line: number; hash: string; rev: number }[];
   artifactKind?: string;
+  reservationId?: string;
+  unavailable?: readonly { reservationId: string; reason: string }[];
+  remaining?: readonly string[];
+  generation?: unknown;
+  replayed?: boolean;
+  retryable?: boolean;
+  currentProgressSeq?: number;
+  status?: string;
+  projection?: unknown;
 };
 
 class RollbackReply extends McpRollback<ToolReply> {}
@@ -177,6 +195,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     setCommentResolved,
     commentTransaction,
     uploadAsset,
+    generationStart,
+    generationGet,
+    generationUpdate,
   } = backend;
   const stagingStorageKey = (sha256: string) => `staging/${sha256}`;
   const viewerLink = (artifactId: string): { url?: string } => {
@@ -783,6 +804,15 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       if (failure.currentHash !== undefined) detail.currentHash = failure.currentHash;
       if (failure.currentRev !== undefined) detail.currentRev = failure.currentRev;
       if (failure.nearest !== undefined) detail.nearest = failure.nearest;
+      if (failure.reservationId !== undefined) detail.reservationId = failure.reservationId;
+      if (failure.unavailable !== undefined) detail.unavailable = failure.unavailable;
+      if (failure.remaining !== undefined) detail.remaining = failure.remaining;
+      if (failure.generation !== undefined) detail.generation = failure.generation;
+      if (failure.replayed !== undefined) detail.replayed = failure.replayed;
+      if (failure.retryable !== undefined) detail.retryable = failure.retryable;
+      if (failure.currentProgressSeq !== undefined) detail.currentProgressSeq = failure.currentProgressSeq;
+      if (failure.status !== undefined) detail.status = failure.status;
+      if (failure.projection !== undefined) detail.projection = failure.projection;
       const error = failure.kind === "operation_rejected" ? "invalid_operation" : failure.kind;
       return refusal(
         error,
@@ -871,66 +901,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         )
         .slice(0, 3)
         .map(stableEntry);
-    const documentOp = z.discriminatedUnion("op", [
-      z.object({
-        op: z.literal("replace_text"),
-        find: z.string().min(1),
-        replace: z.string(),
-        all: z.boolean().optional(),
-        expectedOccurrences: z.number().int().min(1).optional(),
-      }),
-      z.object({
-        op: z.literal("insert_text"),
-        text: z.string().min(1),
-        at: z.object({ line: z.number().int().min(1), column: z.number().int().min(1) }).optional(),
-      }),
-      z.object({
-        op: z.literal("delete_range"),
-        start: z.object({ line: z.number().int().min(1), column: z.number().int().min(1) }),
-        end: z.object({ line: z.number().int().min(1), column: z.number().int().min(1) }),
-      }),
-      z.object({
-        op: z.literal("append_blocks"),
-        text: z.string().min(1),
-        blockId: z.string().min(1).optional(),
-      }),
-      z.object({ op: z.literal("replace_document"), text: z.string().min(1) }),
-      z
-        .object({
-          op: z.literal("replace_block"),
-          blockId: z.string().min(1),
-          markdown: z.string().min(1),
-          ifHash: z.string().min(1).optional(),
-          ifRev: z.number().int().min(0).optional(),
-        })
-        .strict(),
-      z
-        .object({
-          op: z.literal("insert_blocks"),
-          markdown: z.string().min(1),
-          beforeBlockId: z.string().min(1).optional(),
-          afterBlockId: z.string().min(1).optional(),
-        })
-        .strict(),
-      z
-        .object({
-          op: z.literal("delete_block"),
-          blockId: z.string().min(1),
-          ifHash: z.string().min(1).optional(),
-          ifRev: z.number().int().min(0).optional(),
-        })
-        .strict(),
-      z
-        .object({
-          op: z.literal("move_block"),
-          blockId: z.string().min(1),
-          beforeBlockId: z.string().min(1).optional(),
-          afterBlockId: z.string().min(1).optional(),
-          ifHash: z.string().min(1).optional(),
-          ifRev: z.number().int().min(0).optional(),
-        })
-        .strict(),
-    ]);
+    const documentOp = documentOpSchema;
     const suggestionOp = z.discriminatedUnion("op", [
       z.object({
         op: z.literal("replace_block"),
@@ -991,6 +962,126 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         }
       return targets;
     };
+    const generationRefusal = (failure: DocumentRefusal): ToolReply => {
+      const detail: Record<string, unknown> = {};
+      if (failure.currentSeq !== undefined) detail.currentSeq = failure.currentSeq;
+      if (failure.opIndex !== undefined) detail.opIndex = failure.opIndex;
+      if (failure.blockId !== undefined) detail.blockId = failure.blockId;
+      if (failure.currentHash !== undefined) detail.currentHash = failure.currentHash;
+      if (failure.currentRev !== undefined) detail.currentRev = failure.currentRev;
+      if (failure.reservationId !== undefined) detail.reservationId = failure.reservationId;
+      if (failure.unavailable !== undefined) detail.unavailable = failure.unavailable;
+      if (failure.remaining !== undefined) detail.remaining = failure.remaining;
+      if (failure.generation !== undefined) detail.generation = failure.generation;
+      if (failure.replayed !== undefined) detail.replayed = failure.replayed;
+      if (failure.retryable !== undefined) detail.retryable = failure.retryable;
+      if (failure.currentProgressSeq !== undefined) detail.currentProgressSeq = failure.currentProgressSeq;
+      if (failure.status !== undefined) detail.status = failure.status;
+      if (failure.projection !== undefined) detail.projection = failure.projection;
+      const error = failure.kind === "operation_rejected" ? "invalid_operation" : failure.kind;
+      return refusal(error, failure.reason, detail);
+    };
+    const generationTargetOfInput = (input: {
+      sessionId?: string;
+      artifactId?: string;
+      tabId?: string;
+    }):
+      | { ok: true; fields: { sessionId?: string; artifactId?: string; tabId?: string } }
+      | { ok: false; reply: ToolReply } => {
+      const hasSession = typeof input.sessionId === "string" && input.sessionId.length > 0;
+      const hasArtifact = typeof input.artifactId === "string" && input.artifactId.length > 0;
+      if (hasSession && hasArtifact) return { ok: false, reply: refusal("validation", "generation_target_ambiguous") };
+      if (hasSession) return { ok: true, fields: { sessionId: input.sessionId as string } };
+      if (hasArtifact)
+        return {
+          ok: true,
+          fields: {
+            artifactId: input.artifactId as string,
+            ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+          },
+        };
+      return { ok: false, reply: refusal("validation", "generation_target_required") };
+    };
+    const generationSnapshotWithUrlSchema = generationSnapshotOutputSchema.extend({
+      url: z.string().optional(),
+    });
+    server.registerTool(
+      "artifact_generation_start",
+      {
+        title: "Start a progressive artifact generation session",
+        description: `Start a progressive generation session for a new markdown document or canvas: creates the artifact, its first valid revision, the draft at sequence 0 and a session plan of pending reservations. An outline of up to 20 labels creates real placeholder blocks or canvas frame ids (frm_xxxxxxxx); canvas entries may carry an optional placement { pageId?, x, y, w, h }. kind defaults to "markdown". idempotencyKey makes the call safe to retry: the same key and payload answers the same artifact and session, and the same key with a different payload refuses with request_payload_mismatch. Returns the session snapshot with draftSeq as the sequence document_apply or scene_apply takes as baseSeq, plus url when the viewer origin is configured. Requires ${scope}. Rules: howto topic "documents" or "scenes".`,
+        inputSchema: generationStartInputSchema.shape,
+        _meta: VIEWER_TOOL_META,
+        outputSchema: generationSnapshotWithUrlSchema.shape,
+      },
+      async (input) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        if (generationStart === undefined) return refusal("unavailable", "generation_backend_unavailable");
+        const started = await generationStart({
+          ownerId: access.userId,
+          title: input.title,
+          ...(input.kind === undefined ? {} : { kind: input.kind }),
+          ...(input.outline === undefined ? {} : { outline: input.outline }),
+          idempotencyKey: input.idempotencyKey,
+        });
+        if (!started.ok) return generationRefusal(started);
+        return reply(
+          { ...started.value, ...viewerLink(started.value.artifactId) },
+          { meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } } },
+        );
+      },
+    );
+    server.registerTool(
+      "artifact_generation_get",
+      {
+        title: "Read a generation session",
+        annotations: { readOnlyHint: true },
+        description: `Read one progressive generation session by artifactId or sessionId (exactly one; tabId is optional and defaults to main) and return its snapshot: status, activity, currentIntent, progressSeq, shareableSeq, plan reservations with their state and placement, timestamps and draftSeq. Reading reconciles pending markdown reservations against the live document: a pending reservation whose placeholder block was deleted or consumed by a person becomes withdrawn persistently, and the confirmed shareable view drops only that placeholder. A completed or withdrawn reservation is never revived. Returns url when the viewer origin is configured. Requires ${readScope}. Rules: howto topic "documents" or "scenes".`,
+        inputSchema: generationGetInputSchema.shape,
+        outputSchema: generationSnapshotWithUrlSchema.shape,
+      },
+      async (input) => {
+        const access = allow(readScope);
+        if (!access.ok) return access.reply;
+        if (generationGet === undefined) return refusal("unavailable", "generation_backend_unavailable");
+        const target = generationTargetOfInput(input);
+        if (!target.ok) return target.reply;
+        const read = await generationGet({ ownerId: access.userId, ...target.fields });
+        if (!read.ok) return generationRefusal(read);
+        return reply({ ...read.value, ...viewerLink(read.value.artifactId) });
+      },
+    );
+    server.registerTool(
+      "artifact_generation_update",
+      {
+        title: "Update a generation session",
+        description: `Update one progressive generation session by artifactId or sessionId (exactly one, tabId optional) with one atomic mutation: activity working|idle, intent set or clear (a reservationId, when present, must name a live pending reservation), append new pending reservations, withdraw pending reservations (completed or unknown ids refuse the whole mutation), or the lifecycle actions cancel, fail, complete and resume. idempotencyKey makes retries safe: the same key and payload replays without advancing sequences, and a different payload refuses with request_payload_mismatch. expectedProgressSeq, when sent, refuses with a retryable progress_seq_mismatch carrying currentProgressSeq. Each semantic mutation advances progressSeq once; shareableSeq advances only when the confirmed shareable view changes. Returns the updated snapshot plus replayed, reservationsAdded and reservationsWithdrawn, with url when the viewer origin is configured. Requires ${scope}. Rules: howto topic "documents" or "scenes".`,
+        inputSchema: generationUpdateInputSchema.shape,
+        outputSchema: generationSnapshotOutputSchema.extend({
+          url: z.string().optional(),
+          replayed: z.boolean(),
+          reservationsAdded: z.array(z.record(z.string(), z.unknown())),
+          reservationsWithdrawn: z.array(z.string()),
+        }).shape,
+      },
+      async (input) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        if (generationUpdate === undefined) return refusal("unavailable", "generation_backend_unavailable");
+        const target = generationTargetOfInput(input);
+        if (!target.ok) return target.reply;
+        const updated = await generationUpdate({
+          ownerId: access.userId,
+          ...target.fields,
+          idempotencyKey: input.idempotencyKey,
+          ...(input.expectedProgressSeq === undefined ? {} : { expectedProgressSeq: input.expectedProgressSeq }),
+          mutation: input.mutation,
+        });
+        if (!updated.ok) return generationRefusal(updated);
+        return reply({ ...updated.value, ...viewerLink(updated.value.artifactId) });
+      },
+    );
     server.registerTool(
       "document_create",
       {
@@ -1319,13 +1410,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_apply",
       {
         title: "Apply operations to a markdown document",
-        description: `Apply a batch of typed operations to one markdown document in one atomic call instead of resending it: replace_text, insert_text, delete_range, append_blocks, replace_document and the four block operations replace_block, insert_blocks, delete_block and move_block, guarded by ifHash and ifRev. baseSeq is the sequence you read and idempotencyKey names the operation. Returns the new seq, the changed and deleted blocks, the notices and the publish state. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Apply a batch of typed operations to one markdown document in one atomic call instead of resending it: replace_text, insert_text, delete_range, append_blocks, replace_document and the four block operations replace_block, insert_blocks, delete_block and move_block, guarded by ifHash and ifRev. baseSeq is the sequence you read and idempotencyKey names the operation. Returns the new seq, the changed and deleted blocks, the notices and the historical publish state. When the artifact and tab hold an active generation session you must include generation: { sessionId, nextIntent?, close? }: only replace_block operations on distinct live pending reservations are accepted, each reservation is marked completed, nextIntent sets or clears the current intent, close completes the session on the last batch, and the reply adds stored: true plus generation with the snapshot, contentSeq, completedReservationIds and remaining. Generation delivery writes the draft and the confirmed shareable view without publishing a historical revision, so published stays false and publish stays pending; an unavailable, completed or withdrawn reservation, a stale guard, an invalid nextIntent or a projection conflict refuses the whole batch with unavailable, remaining and the session snapshot and writes nothing. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
           baseSeq: z.number().int().min(0),
           idempotencyKey: z.string().min(1).max(100),
           ops: z.array(documentOp).min(1).max(MAX_DOCUMENT_APPLY_OPS),
+          generation: generationBlockSchema.optional(),
         },
         outputSchema: {
           artifactId: z.string(),
@@ -1350,6 +1442,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           ),
           deletedBlocks: z.array(z.string()),
           notices: z.array(z.object({ code: z.string(), ids: z.array(z.string()).optional() })),
+          stored: z.boolean().optional(),
+          generation: generationBatchOutputSchema.optional(),
         },
       },
       async (input) => {
@@ -1364,6 +1458,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           idempotencyKey: input.idempotencyKey,
           ops: input.ops as DocumentOperation[],
           tabId: input.tabId,
+          ...(input.generation === undefined ? {} : { generation: input.generation }),
         });
         if (!applied.ok)
           return documentFailure(applied, input.artifactId, {
@@ -1392,6 +1487,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           blocks: applied.value.blocks,
           deletedBlocks: applied.value.deletedBlocks,
           notices: applied.value.notices,
+          ...(applied.value.stored === undefined ? {} : { stored: applied.value.stored }),
+          ...(applied.value.generation === undefined ? {} : { generation: applied.value.generation }),
         };
         return reply(value);
       },
@@ -1823,7 +1920,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "scene_apply",
       {
         title: "Apply operations to a canvas scene",
-        description: `Apply a batch of id-addressed operations to one canvas in one atomic call instead of resending the scene: frames, nodes, canvas nodes, pages, edit_artboard, set_scene_delivery, set_system, apply_component, remove_component and replace_scene. baseSeq is the draft sequence you read and idempotencyKey names the operation. Returns the new seq, the computed boxes, the violations and the publish state: a batch publishes as it applies, so the person sees it at once. frames lists the frames whose html this batch changed, each with its new htmlSha256, and is absent when the batch changed no frame html. Requires ${scope}. Rules: howto topic "scenes".`,
+        description: `Apply a batch of id-addressed operations to one canvas in one atomic call instead of resending the scene: frames, nodes, canvas nodes, pages, edit_artboard, set_scene_delivery, set_system, apply_component, remove_component and replace_scene. baseSeq is the draft sequence you read and idempotencyKey names the operation. Returns the new seq, the computed boxes, the violations and the publish state: a historical batch publishes as it applies, so the person sees it at once. frames lists the frames whose html this batch changed, each with its new htmlSha256, and is absent when the batch changed no frame html. When the artifact holds an active generation session you must include generation: { sessionId, nextIntent?, close? }: only add_frame operations whose frame.id is exactly one distinct pending canvas reservation are accepted, honoring the reservation placement when the plan carries one, the reservation becomes completed, nextIntent sets or clears the current intent, close completes the session on the last batch, and the reply adds stored: true plus generation with the snapshot, contentSeq, completedReservationIds and remaining. Generation delivery writes the draft and confirmed shareable scene without moving publishedSeq or currentRevisionId, so published stays false and publish stays pending; a withdrawn or completed reservation, a placement mismatch, an invalid operation or an invalid nextIntent refuses the whole batch with unavailable, remaining and the session snapshot and writes nothing. Requires ${scope}. Rules: howto topic "scenes".`,
         inputSchema: sceneApplyInput.shape,
         outputSchema: {
           artifactId: z.string(),
@@ -1849,6 +1946,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           ),
           violations: z.array(z.looseObject({ reason: z.string(), path: z.string() })),
           frames: z.array(z.object({ id: z.string(), htmlSha256: z.string().regex(HEX_SHA256) })).optional(),
+          stored: z.boolean().optional(),
+          generation: generationBatchOutputSchema.optional(),
         },
       },
       async (input) => {
@@ -1862,6 +1961,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             baseSeq: input.baseSeq,
             idempotencyKey: input.idempotencyKey,
             ops: input.ops as SceneOperation[],
+            ...(input.generation === undefined ? {} : { generation: input.generation }),
           },
         );
         if (!outcome.ok)

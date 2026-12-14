@@ -218,6 +218,20 @@
       "when": 1796379394305,
       "tag": "0030_goofy_pixie",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797282102952,
+      "tag": "0031_worried_demogoblin",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797283152762,
+      "tag": "0032_thankful_tarantula",
+      "breakpoints": true
     }
   ]
 }

@@ -430,6 +430,155 @@ export const documentSuggestionOps = pgTable(
   ],
 );
 
+export const GENERATION_SESSION_STATUSES = ["active", "completed", "cancelled", "failed"] as const;
+export const GENERATION_SESSION_ACTIVITIES = ["working", "idle"] as const;
+export const GENERATION_SESSION_KINDS = ["markdown", "canvas"] as const;
+export const GENERATION_REQUEST_OPERATIONS = ["start", "update"] as const;
+export const MAX_GENERATION_IDEMPOTENCY_KEY_CHARS = 200;
+
+export const generationSessions = pgTable(
+  "generationSessions",
+  {
+    id: text("id").primaryKey(),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    ownerId: ownerRef("ownerId"),
+    tabId: text("tabId").notNull().default("main"),
+    kind: text("kind").notNull(),
+    status: text("status").notNull().default("active"),
+    activity: text("activity").notNull().default("working"),
+    currentIntent: jsonb("currentIntent"),
+    plan: jsonb("plan").notNull(),
+    progressSeq: integer("progressSeq").notNull().default(0),
+    shareableSeq: integer("shareableSeq").notNull().default(0),
+    shareable: jsonb("shareable").notNull(),
+    lastActivityAt: date("lastActivityAt").notNull().defaultNow(),
+    createdAt: date("createdAt").notNull().defaultNow(),
+    updatedAt: date("updatedAt").notNull().defaultNow(),
+    closedAt: date("closedAt"),
+  },
+  (table) => [
+    uniqueIndex("generationSessions_artifactId_tabId_unique").on(table.artifactId, table.tabId),
+    index("generationSessions_ownerId_idx").on(table.ownerId),
+    index("generationSessions_artifactId_idx").on(table.artifactId),
+    check("generationSessions_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
+    check(
+      "generationSessions_kind_check",
+      sql`${sql.identifier("kind")} in (${sql.raw(GENERATION_SESSION_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
+    ),
+    check(
+      "generationSessions_status_check",
+      sql`${sql.identifier("status")} in (${sql.raw(GENERATION_SESSION_STATUSES.map((status) => `'${status}'`).join(", "))})`,
+    ),
+    check(
+      "generationSessions_activity_check",
+      sql`${sql.identifier("activity")} in (${sql.raw(GENERATION_SESSION_ACTIVITIES.map((activity) => `'${activity}'`).join(", "))})`,
+    ),
+    check("generationSessions_progressSeq_check", sql`${sql.identifier("progressSeq")} >= 0`),
+    check("generationSessions_shareableSeq_check", sql`${sql.identifier("shareableSeq")} >= 0`),
+    check("generationSessions_plan_array_check", sql`jsonb_typeof(${sql.identifier("plan")}) = 'array'`),
+    check(
+      "generationSessions_currentIntent_object_check",
+      sql`${sql.identifier("currentIntent")} is null or jsonb_typeof(${sql.identifier("currentIntent")}) = 'object'`,
+    ),
+    check("generationSessions_shareable_object_check", sql`jsonb_typeof(${sql.identifier("shareable")}) = 'object'`),
+    check(
+      "generationSessions_closedAt_check",
+      sql`(${sql.identifier("status")} = 'active' and ${sql.identifier("closedAt")} is null) or (${sql.identifier("status")} <> 'active' and ${sql.identifier("closedAt")} is not null)`,
+    ),
+  ],
+);
+
+export const generationRequestKeys = pgTable(
+  "generationRequestKeys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: ownerRef("ownerId"),
+    operation: text("operation").notNull(),
+    key: text("key").notNull(),
+    payloadDigest: text("payloadDigest").notNull(),
+    artifactId: text("artifactId").references(() => artifacts.id, { onDelete: "cascade" }),
+    sessionId: text("sessionId").references(() => generationSessions.id, { onDelete: "cascade" }),
+    createdAt: date("createdAt").notNull().defaultNow(),
+    completedAt: date("completedAt"),
+  },
+  (table) => [
+    uniqueIndex("generationRequestKeys_ownerId_operation_key_unique").on(table.ownerId, table.operation, table.key),
+    index("generationRequestKeys_sessionId_idx").on(table.sessionId),
+    index("generationRequestKeys_artifactId_idx").on(table.artifactId),
+    check(
+      "generationRequestKeys_operation_check",
+      sql`${sql.identifier("operation")} in (${sql.raw(GENERATION_REQUEST_OPERATIONS.map((operation) => `'${operation}'`).join(", "))})`,
+    ),
+    check(
+      "generationRequestKeys_key_chars_check",
+      sql`char_length(${sql.identifier("key")}) >= 1 and char_length(${sql.identifier("key")}) <= ${sql.raw(String(MAX_GENERATION_IDEMPOTENCY_KEY_CHARS))}`,
+    ),
+    check("generationRequestKeys_payloadDigest_hex_check", hexSha256("payloadDigest")),
+    check(
+      "generationRequestKeys_completed_check",
+      sql`(${sql.identifier("completedAt")} is null and ${sql.identifier("artifactId")} is null and ${sql.identifier("sessionId")} is null) or (${sql.identifier("completedAt")} is not null and ${sql.identifier("artifactId")} is not null and ${sql.identifier("sessionId")} is not null)`,
+    ),
+  ],
+);
+
+export const GENERATION_BATCH_STATUSES = ["pending", "content_applied", "completed", "rejected"] as const;
+
+export const generationBatches = pgTable(
+  "generationBatches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sessionId: text("sessionId")
+      .notNull()
+      .references(() => generationSessions.id, { onDelete: "cascade" }),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    tabId: text("tabId").notNull().default("main"),
+    kind: text("kind").notNull(),
+    key: text("key").notNull(),
+    payloadDigest: text("payloadDigest").notNull(),
+    status: text("status").notNull().default("pending"),
+    contentSeq: integer("contentSeq"),
+    result: jsonb("result"),
+    failure: jsonb("failure"),
+    createdAt: date("createdAt").notNull().defaultNow(),
+    updatedAt: date("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("generationBatches_sessionId_key_unique").on(table.sessionId, table.key),
+    index("generationBatches_sessionId_idx").on(table.sessionId),
+    index("generationBatches_artifactId_idx").on(table.artifactId),
+    check("generationBatches_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
+    check(
+      "generationBatches_kind_check",
+      sql`${sql.identifier("kind")} in (${sql.raw(GENERATION_SESSION_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
+    ),
+    check(
+      "generationBatches_status_check",
+      sql`${sql.identifier("status")} in (${sql.raw(GENERATION_BATCH_STATUSES.map((status) => `'${status}'`).join(", "))})`,
+    ),
+    check(
+      "generationBatches_key_chars_check",
+      sql`char_length(${sql.identifier("key")}) >= 1 and char_length(${sql.identifier("key")}) <= ${sql.raw(String(MAX_GENERATION_IDEMPOTENCY_KEY_CHARS))}`,
+    ),
+    check("generationBatches_payloadDigest_hex_check", hexSha256("payloadDigest")),
+    check(
+      "generationBatches_contentSeq_check",
+      sql`${sql.identifier("contentSeq")} is null or ${sql.identifier("contentSeq")} >= 0`,
+    ),
+    check(
+      "generationBatches_result_object_check",
+      sql`${sql.identifier("result")} is null or jsonb_typeof(${sql.identifier("result")}) = 'object'`,
+    ),
+    check(
+      "generationBatches_failure_object_check",
+      sql`${sql.identifier("failure")} is null or jsonb_typeof(${sql.identifier("failure")}) = 'object'`,
+    ),
+  ],
+);
+
 export const artifactSchema = {
   artifacts,
   artifactRevisions,
@@ -446,4 +595,7 @@ export const artifactSchema = {
   documentBlocks,
   documentSuggestions,
   documentSuggestionOps,
+  generationSessions,
+  generationRequestKeys,
+  generationBatches,
 };
