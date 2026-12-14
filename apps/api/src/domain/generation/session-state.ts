@@ -11,7 +11,11 @@ import {
   type GenerationSnapshot,
   type GenerationUnavailable,
 } from "./model.ts";
-import { withdrawShareableReservations } from "./shareable.ts";
+import {
+  appendShareablePlaceholders,
+  withdrawShareableReservations,
+  type ShareablePlaceholderInput,
+} from "./shareable.ts";
 
 export type GenerationSessionTransition =
   | { kind: "noop" }
@@ -115,6 +119,7 @@ export function nextGenerationAppend(
   current: GenerationSessionRecord,
   entries: readonly GenerationReservation[],
   now: Date,
+  options: { placeholders?: readonly ShareablePlaceholderInput[] } = {},
 ): GenerationSessionTransition {
   const blocked = activeGuard(current);
   if (blocked !== null) return blocked;
@@ -127,12 +132,25 @@ export function nextGenerationAppend(
       return refuse(generationFailure("validation", "reservation_id_conflict", { reservationId: entry.id }));
     taken.add(entry.id);
   }
+  let shareable = current.shareable;
+  let shareableChanged = false;
+  if (current.kind === "markdown") {
+    const placeholders = options.placeholders;
+    if (placeholders === undefined || placeholders.length !== entries.length)
+      return refuse(generationFailure("validation", "shareable_placeholders_required"));
+    const appended = appendShareablePlaceholders(current.kind, current.shareable, placeholders);
+    if (!appended.ok) return refuse(appended);
+    shareable = appended.value.shareable;
+    shareableChanged = appended.value.changed;
+  }
   return write({
     ...current,
     reservations: [
       ...current.reservations.map((reservation) => copyPlacement(reservation)),
       ...entries.map((entry) => copyPlacement(entry)),
     ],
+    shareable,
+    shareableSeq: current.shareableSeq + (shareableChanged ? 1 : 0),
     lastActivityAt: now,
     updatedAt: now,
     progressSeq: current.progressSeq + 1,

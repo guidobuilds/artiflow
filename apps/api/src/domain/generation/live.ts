@@ -109,5 +109,18 @@ export async function readGenerationLiveSnapshot(
     ownerId: input.artifactOwnerId,
   });
   if (session === null) return generationFailure("not_found", "generation_not_found");
+  if (session.kind === "markdown") {
+    if (!("text" in session.shareable) || !Array.isArray(session.shareable.blocks))
+      return generationFailure("error", "generation_shareable_unavailable");
+    const view = session.shareable;
+    if (typeof view.formatVersion !== "number" || typeof view.text !== "string")
+      return generationFailure("error", "generation_shareable_unavailable");
+  } else {
+    if (!("scene" in session.shareable) || !Array.isArray(session.shareable.frames))
+      return generationFailure("error", "generation_shareable_unavailable");
+    const view = session.shareable;
+    if (typeof view.scene !== "object" || view.scene === null)
+      return generationFailure("error", "generation_shareable_unavailable");
+  }
   return generationOk(buildGenerationLiveSnapshot(session));
 }

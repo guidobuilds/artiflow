@@ -30,11 +30,17 @@ export const PENDING_REMOVE_META = "af-pending-remove";
 
 const VIEW_MARKER = /^\s*>\s*(?:\\\[!pending\\\]|\[!pending\])/;
 
+export type PendingAgentPresence = { reservationId: string; label: string };
+
 export type PendingBlocksOptions = {
   blocks: () => readonly DocumentViewBlock[] | null;
   fragment?: () => Y.XmlFragment | null;
   onRemove?: (id: string | null) => void;
+  agent?: () => PendingAgentPresence | null;
+  readOnly?: () => boolean;
 };
+
+export const PENDING_PRESENCE_META = "af-pending-presence";
 
 export type PendingReservation = {
   from: number;
@@ -677,22 +683,59 @@ const gapSlotsOf = (doc: ProseMirrorNode, reservations: readonly PendingReservat
   return slots.sort((left, right) => left.position - right.position);
 };
 
+const agentCaret = (label: string): HTMLElement => {
+  const caret = document.createElement("span");
+  caret.className = "af-agent-caret";
+  caret.setAttribute("aria-hidden", "true");
+  caret.setAttribute("contenteditable", "false");
+  const tag = document.createElement("span");
+  tag.className = "af-agent-caret-label";
+  tag.textContent = label;
+  caret.appendChild(tag);
+  return caret;
+};
+
+const intentEndOf = (range: PendingReservation): number | null => {
+  let end: number | null = null;
+  range.node.forEach((child, offset) => {
+    if (child.isTextblock) end = range.from + 1 + offset + child.nodeSize - 1;
+  });
+  return end;
+};
+
 const buildPendingDecorations = (
   doc: ProseMirrorNode,
   reservations: readonly PendingReservation[],
   options: PendingBlocksOptions,
 ): DecorationSet => {
   const decorations: Decoration[] = [];
+  const readOnly = options.readOnly?.() === true;
+  const agent = options.agent?.() ?? null;
   for (const range of reservations) {
+    const active = agent !== null && range.id !== null && range.id === agent.reservationId;
     decorations.push(
       Decoration.node(range.from, range.to, {
-        class: "af-pending",
+        class: active ? "af-pending af-pending-agent" : "af-pending",
         ...(range.id === null ? {} : { "data-pending-id": range.id }),
         ...(range.intent === undefined || range.intent === "" ? {} : { "data-intent": range.intent }),
+        ...(active ? { "data-agent": "writing" } : {}),
       }),
     );
     const marker = markerRangeOf(range);
     if (marker !== null) decorations.push(Decoration.inline(marker.from, marker.to, { class: "af-pending-marker" }));
+    if (active) {
+      const end = intentEndOf(range);
+      if (end !== null)
+        decorations.push(
+          Decoration.widget(end, () => agentCaret("Agent"), {
+            key: `af-agent-caret-${range.id}`,
+            side: 1,
+            ignoreSelection: true,
+            marks: [],
+          }),
+        );
+    }
+    if (readOnly) continue;
     const intent = range.intent;
     decorations.push(
       Decoration.widget(range.from + 1, (view, getPos) => removeButton(view, getPos, intent, options), {
@@ -703,15 +746,16 @@ const buildPendingDecorations = (
       }),
     );
   }
-  for (const slot of gapSlotsOf(doc, reservations))
-    decorations.push(
-      Decoration.widget(slot.position, (view, getPos) => gapControl(view, getPos), {
-        key: `af-pending-gap-${slot.key}`,
-        side: 1,
-        ignoreSelection: true,
-        stopEvent: () => true,
-      }),
-    );
+  if (!readOnly)
+    for (const slot of gapSlotsOf(doc, reservations))
+      decorations.push(
+        Decoration.widget(slot.position, (view, getPos) => gapControl(view, getPos), {
+          key: `af-pending-gap-${slot.key}`,
+          side: 1,
+          ignoreSelection: true,
+          stopEvent: () => true,
+        }),
+      );
   return DecorationSet.create(doc, decorations);
 };
 
@@ -813,7 +857,7 @@ const pendingBlocksPlugin = (options: PendingBlocksOptions): Plugin<PendingState
     props: {
       decorations: (state) => buildPendingDecorations(state.doc, pendingReservationsOf(state), options),
       handleKeyDown: (view, event) => {
-        if (event.isComposing) return false;
+        if (event.isComposing || !view.editable || options.readOnly?.() === true) return false;
         const ranges = pendingReservationsOf(view.state);
         if (ranges.length === 0) return false;
         const selection = view.state.selection;

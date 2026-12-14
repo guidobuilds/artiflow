@@ -22,6 +22,7 @@ import { createGenerationV1App } from "../apps/api/src/routes/v1/generation.ts";
 import { createSceneV1App } from "../apps/api/src/routes/v1/scene.ts";
 import { MAIN_TAB_ID, applyOperations, ensureBlocks, openDraft } from "../apps/api/src/domain/documents/service.ts";
 import { deliverGenerationDocument, deliverGenerationScene } from "../apps/api/src/domain/generation/delivery.ts";
+import { readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
 import {
   readGeneration,
   startGeneration,
@@ -1400,5 +1401,214 @@ test(
     if (!raceDraft.ok) return;
     assert.equal(raceDraft.value.text.includes("> [!pending] A"), false);
     assert.equal(raceDraft.value.text.includes("Contenido B"), true);
+  },
+);
+
+test(
+  "real postgres markdown append updates the confirmed shareable, stays private-safe and allows later delivery",
+  { timeout: 120_000 },
+  async () => {
+    const platforms = realGenerationPorts();
+    const started = requireOk(
+      await startGeneration(platforms, {
+        ownerId,
+        idempotencyKey: "pg-append-shareable-start",
+        kind: "markdown",
+        title: "Append shareable",
+        outline: [{ label: "A" }],
+      }),
+      "append shareable start",
+    );
+    const a = started.reservations[0];
+    assert.ok(a);
+    const revisionBefore = await revisionState(started.artifactId);
+    const human = await applyOperations({
+      store: platforms.documents,
+      artifactStore: platforms.artifactStore,
+      artifactId: started.artifactId,
+      tabId: MAIN_TAB_ID,
+      authorKind: "person",
+      authorId: ownerId,
+      baseSeq: 0,
+      idempotencyKey: "pg-append-shareable-private",
+      ops: [{ op: "append_blocks", text: "PRIVADO APPEND REAL" }],
+    });
+    assert.equal(human.ok, true, human.ok ? "" : human.reason);
+    const deliveredA = requireOk(
+      await deliverGenerationDocument(
+        { store: platforms.store, documents: platforms.documents, artifactStore: platforms.artifactStore },
+        {
+          artifactId: started.artifactId,
+          tabId: MAIN_TAB_ID,
+          ownerId,
+          authorKind: "agent",
+          authorId: ownerId,
+          baseSeq: 1,
+          idempotencyKey: "pg-append-shareable-a",
+          ops: [{ op: "replace_block", blockId: a.id, markdown: "Contenido A" }],
+          generation: { sessionId: started.sessionId },
+        },
+      ),
+      "deliver A",
+    );
+    assert.equal(deliveredA.generation.progressSeq, 1);
+    assert.equal(deliveredA.generation.shareableSeq, 1);
+    const appended = requireOk(
+      await updateGeneration(platforms, {
+        ownerId,
+        target: { sessionId: started.sessionId },
+        idempotencyKey: "pg-append-shareable-b",
+        mutation: { kind: "append", reservations: [{ label: "B" }] },
+      }),
+      "append B",
+    );
+    assert.equal(appended.snapshot.progressSeq, 2);
+    assert.equal(appended.snapshot.shareableSeq, 2);
+    const b = appended.reservationsAdded[0];
+    assert.ok(b);
+    assert.equal(b.state, "pending");
+    const live = requireOk(
+      await readGenerationLiveSnapshot(platforms, {
+        artifactOwnerId: ownerId,
+        artifactId: started.artifactId,
+        tabId: MAIN_TAB_ID,
+      }),
+      "live after append",
+    );
+    assert.equal(live.shareable.kind, "markdown");
+    if (live.shareable.kind !== "markdown") return;
+    assert.equal(live.shareable.text.includes("Contenido A"), true);
+    assert.equal(live.shareable.text.includes("> [!pending] B"), true);
+    assert.equal(live.shareable.text.includes("PRIVADO APPEND REAL"), false);
+    assert.equal(live.progressSeq, 2);
+    assert.equal(live.shareableSeq, 2);
+    assert.equal(
+      live.shareable.blocks.some((row) => row.blockId === b.id && row.kind === "pending"),
+      true,
+    );
+    const sessionRow = await rowsOf<{ shareable: { text: string } }>(
+      `select shareable from "generationSessions" where id = $1`,
+      [started.sessionId],
+    );
+    assert.equal(sessionRow[0]?.shareable.text, live.shareable.text);
+    const deliveredB = requireOk(
+      await deliverGenerationDocument(
+        { store: platforms.store, documents: platforms.documents, artifactStore: platforms.artifactStore },
+        {
+          artifactId: started.artifactId,
+          tabId: MAIN_TAB_ID,
+          ownerId,
+          authorKind: "agent",
+          authorId: ownerId,
+          baseSeq: 3,
+          idempotencyKey: "pg-append-shareable-deliver-b",
+          ops: [{ op: "replace_block", blockId: b.id, markdown: "Contenido B" }],
+          generation: { sessionId: started.sessionId },
+        },
+      ),
+      "deliver appended B",
+    );
+    assert.equal(deliveredB.generation.progressSeq, 3);
+    assert.equal(deliveredB.generation.shareableSeq, 3);
+    assert.deepEqual(deliveredB.generation.completedReservationIds, [b.id]);
+    const finalLive = requireOk(
+      await readGenerationLiveSnapshot(platforms, {
+        artifactOwnerId: ownerId,
+        artifactId: started.artifactId,
+        tabId: MAIN_TAB_ID,
+      }),
+      "live after delivery",
+    );
+    assert.equal(finalLive.shareable.kind, "markdown");
+    if (finalLive.shareable.kind !== "markdown") return;
+    assert.equal(finalLive.shareable.text.includes("Contenido A"), true);
+    assert.equal(finalLive.shareable.text.includes("Contenido B"), true);
+    assert.equal(finalLive.shareable.text.includes("[!pending]"), false);
+    assert.equal(finalLive.shareable.text.includes("PRIVADO APPEND REAL"), false);
+    const ensured = await ensureBlocks({
+      store: platforms.documents,
+      artifactId: started.artifactId,
+      tabId: MAIN_TAB_ID,
+    });
+    assert.equal(ensured.ok, true);
+    if (!ensured.ok) return;
+    const liveLedger = ensured.value.filter((row) => row.deletedAt === null);
+    for (const block of finalLive.shareable.blocks) {
+      const ledgerRow = liveLedger.find((row) => row.blockId === block.blockId);
+      assert.ok(ledgerRow, `shareable block ${block.blockId} matches live ledger`);
+      assert.equal(ledgerRow.hash, block.hash);
+    }
+    const draft = await openDraft({
+      store: platforms.documents,
+      artifactStore: platforms.artifactStore,
+      artifactId: started.artifactId,
+      tabId: MAIN_TAB_ID,
+      now: new Date(),
+    });
+    assert.equal(draft.ok, true);
+    if (!draft.ok) return;
+    assert.equal(draft.value.text.includes("PRIVADO APPEND REAL"), true);
+    assert.deepEqual(await revisionState(started.artifactId), revisionBefore);
+
+    const removedStart = requireOk(
+      await startGeneration(platforms, {
+        ownerId,
+        idempotencyKey: "pg-append-withdraw-start",
+        kind: "markdown",
+        title: "Append withdraw",
+        outline: [{ label: "A" }],
+      }),
+      "append withdraw start",
+    );
+    const appendedRemoved = requireOk(
+      await updateGeneration(platforms, {
+        ownerId,
+        target: { sessionId: removedStart.sessionId },
+        idempotencyKey: "pg-append-withdraw-b",
+        mutation: { kind: "append", reservations: [{ label: "B" }] },
+      }),
+      "append B to withdraw",
+    );
+    assert.equal(appendedRemoved.snapshot.progressSeq, 1);
+    assert.equal(appendedRemoved.snapshot.shareableSeq, 1);
+    const bRemoved = appendedRemoved.reservationsAdded[0];
+    assert.ok(bRemoved);
+    const withdrawn = requireOk(
+      await updateGeneration(platforms, {
+        ownerId,
+        target: { sessionId: removedStart.sessionId },
+        idempotencyKey: "pg-append-withdraw-remove",
+        mutation: { kind: "withdraw", reservationIds: [bRemoved.id] },
+      }),
+      "withdraw appended B",
+    );
+    assert.equal(withdrawn.snapshot.progressSeq, 2);
+    assert.equal(withdrawn.snapshot.shareableSeq, 2);
+    assert.equal(withdrawn.snapshot.reservations.find((row) => row.id === bRemoved.id)?.state, "withdrawn");
+    const afterWithdraw = requireOk(
+      await readGenerationLiveSnapshot(platforms, {
+        artifactOwnerId: ownerId,
+        artifactId: removedStart.artifactId,
+        tabId: MAIN_TAB_ID,
+      }),
+      "live after withdraw",
+    );
+    assert.equal(afterWithdraw.shareable.kind, "markdown");
+    if (afterWithdraw.shareable.kind !== "markdown") return;
+    assert.equal(afterWithdraw.shareable.text.includes("> [!pending] B"), false);
+    assert.equal(
+      afterWithdraw.shareable.blocks.some((row) => row.blockId === bRemoved.id),
+      false,
+    );
+    const removedDraft = await openDraft({
+      store: platforms.documents,
+      artifactStore: platforms.artifactStore,
+      artifactId: removedStart.artifactId,
+      tabId: MAIN_TAB_ID,
+      now: new Date(),
+    });
+    assert.equal(removedDraft.ok, true);
+    if (!removedDraft.ok) return;
+    assert.equal(removedDraft.value.text.includes("> [!pending] B"), false);
   },
 );

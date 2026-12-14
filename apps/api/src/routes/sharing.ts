@@ -23,7 +23,7 @@ import { commentThreads } from "../viewer/model.ts";
 import { pinnedLinkBanner } from "../viewer/revisions.ts";
 import { prepareViewer } from "../viewer/prepare.ts";
 import { htmlView } from "../viewer/views/html.ts";
-import { markdownView, renderMarkdownFragment } from "../viewer/views/markdown.ts";
+import { markdownView, renderShareMarkdown } from "../viewer/views/markdown.ts";
 import { renderViewOf, sceneView } from "../viewer/views/scene.ts";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { commentTabOf, commentsOnTab } from "@artiflow/domain/comment-tabs";
@@ -571,7 +571,16 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         pinned: isPinned,
         banner,
       });
-      const page = markdownView(model, renderMarkdownFragment(decoded.text));
+      const encoded = encodeURIComponent(token);
+      const live = isPinned
+        ? undefined
+        : {
+            snapshotUrl: `/api/share/${encoded}/generation`,
+            eventsUrl: `/api/share/${encoded}/generation/events`,
+            fragmentUrl: `/api/share/${encoded}/generation/fragment`,
+            metaUrl: `/share/${encoded}?meta=1`,
+          };
+      const page = markdownView(model, renderShareMarkdown(decoded.text), live);
       return c.html(page.html, 200, {
         ...page.headers,
         "x-robots-tag": "noindex",

@@ -987,6 +987,32 @@ test("editing requests reuse same-origin JSON/Origin conventions and retain type
   }
 });
 
+test("a read-only document without sequences still loads for a reader, while an editable one must carry them", async () => {
+  const original = globalThis.fetch;
+  const readOnly = {
+    artifactId: "a",
+    title: "Plan",
+    kind: "markdown",
+    revisionId: "r1",
+    revisionNumber: 1,
+    text: "# Plan",
+    readOnly: true,
+  };
+  const replies: unknown[] = [readOnly, { ...readOnly, publishedSeq: 3 }, { ...readOnly, readOnly: undefined }];
+  globalThis.fetch = (async () => Response.json(replies.shift())) as typeof fetch;
+  try {
+    const first = await getDocument("a");
+    assert.equal(first.ok, true);
+    if (first.ok) assert.deepEqual([first.value.seq, first.value.publishedSeq], [0, 0]);
+    const second = await getDocument("a");
+    assert.equal(second.ok, true);
+    if (second.ok) assert.deepEqual([second.value.seq, second.value.publishedSeq], [3, 3]);
+    assert.equal((await getDocument("a")).ok, false);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("library Open resolves markdown to the editor, HTML keeps its viewer, and failures do not enter an editor", async () => {
   const original = globalThis.fetch;
   try {

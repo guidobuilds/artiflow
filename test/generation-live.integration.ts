@@ -24,7 +24,9 @@ import { createGenerationV1App } from "../apps/api/src/routes/v1/generation.ts";
 import { createGenerationLiveApp } from "../apps/api/src/routes/generation-live.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
-import { MAIN_TAB_ID, applyOperations, openDraft } from "../apps/api/src/domain/documents/service.ts";
+import { createEditingApp } from "../apps/api/src/routes/editing.ts";
+import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
+import { MAIN_TAB_ID, applyOperations, openDraft, publish } from "../apps/api/src/domain/documents/service.ts";
 import { deliverGenerationDocument } from "../apps/api/src/domain/generation/delivery.ts";
 import { startGeneration, updateGeneration, type GenerationPorts } from "../apps/api/src/domain/generation/service.ts";
 import {
@@ -638,7 +640,17 @@ test(
     assert.equal(publicRead.response.headers.get("cache-control"), "no-store");
     assert.equal(publicRead.response.headers.get("x-content-type-options"), "nosniff");
     assert.equal(JSON.stringify(publicRead.snapshot).includes("PRIVADO HUMANO A"), false);
+    const fragment = await call(app, `/api/share/${link.token}/generation/fragment`);
+    assert.equal(fragment.status, 200);
+    assert.equal(fragment.headers.get("cache-control"), "no-store");
+    const fragmentBody = (await fragment.json()) as { progressSeq: number; shareableSeq: number; html: string };
+    assert.equal(fragmentBody.shareableSeq, publicRead.snapshot.shareableSeq);
+    assert.equal((fragmentBody as { current?: boolean }).current, true, "an active session's shareable is current");
+    assert.equal(fragmentBody.html.includes("Contenido B compartido"), true);
+    assert.equal(fragmentBody.html.includes("PRIVADO HUMANO A"), false, "the fragment never carries the private draft");
+    assert.equal(fragmentBody.html.includes("[!pending]"), false, "pending reservations never render raw");
     assert.equal((await call(app, `/api/share/not-a-token/generation`)).status, 404);
+    assert.equal((await call(app, `/api/share/not-a-token/generation/fragment`)).status, 404);
     const unknownToken = "A".repeat(43);
     assert.equal((await call(app, `/api/share/${unknownToken}/generation`)).status, 404);
 
@@ -651,6 +663,7 @@ test(
     const pinnedLink = (await pinned.json()) as { id: string; token: string };
     assert.equal((await call(app, `/api/share/${pinnedLink.token}/generation`)).status, 404);
     assert.equal((await call(app, `/api/share/${pinnedLink.token}/generation/events`)).status, 404);
+    assert.equal((await call(app, `/api/share/${pinnedLink.token}/generation/fragment`)).status, 404);
     assert.deepEqual(await revisionState(started.artifactId), revisionBefore);
 
     const rotated = await call(sharing, `/api/artifacts/${started.artifactId}/links/${link.id}/rotate`, {
@@ -661,6 +674,7 @@ test(
     const rotatedLink = (await rotated.json()) as { id: string; token: string };
     assert.notEqual(rotatedLink.token, link.token);
     assert.equal((await call(app, `/api/share/${link.token}/generation`)).status, 404);
+    assert.equal((await call(app, `/api/share/${link.token}/generation/fragment`)).status, 404);
     const rotatedRead = await snapshotOf(app, `/api/share/${rotatedLink.token}/generation`);
     assert.deepEqual(rotatedRead.snapshot, ownerRead.snapshot);
     const revoked = await call(sharing, `/api/artifacts/${started.artifactId}/links/${rotatedLink.id}`, {
@@ -669,6 +683,7 @@ test(
     });
     assert.equal(revoked.status, 200);
     assert.equal((await call(app, `/api/share/${rotatedLink.token}/generation`)).status, 404);
+    assert.equal((await call(app, `/api/share/${rotatedLink.token}/generation/fragment`)).status, 404);
     assert.equal((await call(app, `/api/share/${pinnedLink.token}/generation`)).status, 404);
   },
 );
@@ -1178,5 +1193,313 @@ test(
     assert.equal(first.id, "0");
     assert.equal(first.snapshot.progressSeq, 0);
     await events.cancel();
+  },
+);
+
+test(
+  "document route serves confirmed shareable to readers when a generation session exists and draft to editors",
+  { timeout: 120_000 },
+  async () => {
+    const platforms = realGenerationPorts();
+    const documents = drizzleDocumentStore(requireDatabase());
+    const storage = requireStorage();
+    const started = requireOk(
+      await startGeneration(platforms, {
+        ownerId,
+        idempotencyKey: "doc-reader-start",
+        kind: "markdown",
+        title: "Documento vivo",
+        outline: [{ label: "A" }, { label: "B" }],
+      }),
+      "doc reader start",
+    );
+    const [a, b] = started.reservations;
+    assert.ok(a && b);
+    const human = await applyOperations({
+      store: documents,
+      artifactStore: storage.store,
+      artifactId: started.artifactId,
+      tabId: MAIN_TAB_ID,
+      authorKind: "person",
+      authorId: ownerId,
+      baseSeq: 0,
+      idempotencyKey: "doc-reader-private",
+      ops: [{ op: "append_blocks", text: "PRIVADO DOCUMENTO A" }],
+    });
+    assert.equal(human.ok, true, human.ok ? "" : human.reason);
+    const delivered = requireOk(
+      await deliverGenerationDocument(
+        { store: platforms.store, documents, artifactStore: platforms.artifactStore },
+        {
+          artifactId: started.artifactId,
+          tabId: MAIN_TAB_ID,
+          ownerId,
+          authorKind: "agent",
+          authorId: ownerId,
+          baseSeq: 1,
+          idempotencyKey: "doc-reader-deliver-b",
+          ops: [{ op: "replace_block", blockId: b.id, markdown: "Contenido B" }],
+          generation: { sessionId: started.sessionId },
+        },
+      ),
+      "deliver B",
+    );
+    assert.equal(delivered.generation.progressSeq, 1);
+    const revisionBefore = await revisionState(started.artifactId);
+    const editor = await seedAccount("doc-editor");
+    const commenter = await seedAccount("doc-commenter");
+    const reader = await seedAccount("doc-reader");
+    await shareTo(started.artifactId, editor.userId, "editor");
+    await shareTo(started.artifactId, commenter.userId, "commenter");
+    await shareTo(started.artifactId, reader.userId, "reader");
+    const editing = new Hono();
+    editing.route(
+      "/",
+      createEditingApp({
+        database: requireDatabase(),
+        auth: authOfSessions(),
+        store: storage.store,
+        publicOrigin: "http://127.0.0.1:5173",
+      }),
+    );
+    const liveApp = mountLive();
+    const liveRead = await snapshotOf(liveApp, `/api/artifacts/${started.artifactId}/generation/live`, {
+      cookie: cookieOf(reader.userId),
+    });
+    assert.equal(liveRead.snapshot.shareable.kind, "markdown");
+    if (liveRead.snapshot.shareable.kind !== "markdown") return;
+    const shareableText = liveRead.snapshot.shareable.text;
+    assert.equal(shareableText.includes("Contenido B"), true);
+    assert.equal(shareableText.includes("PRIVADO DOCUMENTO A"), false);
+    for (const account of [ownerId, editor.userId]) {
+      const response = await call(editing, `/api/artifacts/${started.artifactId}/document`, {
+        cookie: cookieOf(account),
+      });
+      assert.equal(response.status, 200);
+      const body = (await response.json()) as Record<string, unknown>;
+      assert.equal(typeof body.text, "string");
+      assert.equal((body.text as string).includes("PRIVADO DOCUMENTO A"), true);
+      assert.equal((body.text as string).includes("Contenido B"), true);
+      assert.equal(typeof body.seq, "number");
+      assert.notEqual(body.readOnly, true);
+    }
+    for (const account of [commenter.userId, reader.userId]) {
+      const response = await call(editing, `/api/artifacts/${started.artifactId}/document`, {
+        cookie: cookieOf(account),
+      });
+      assert.equal(response.status, 200);
+      const body = (await response.json()) as Record<string, unknown>;
+      assert.equal(body.text, shareableText);
+      assert.equal((body.text as string).includes("Contenido B"), true);
+      assert.equal((body.text as string).includes("PRIVADO DOCUMENTO A"), false);
+      assert.equal((body.text as string).includes("> [!pending] A"), true);
+      assert.equal(body.readOnly, true);
+      assert.equal("seq" in body, false);
+      assert.equal(body.publishedSeq, 0);
+      assert.equal(body.revisionId, revisionBefore.currentRevisionId);
+      assert.equal(JSON.stringify(body).includes("PRIVADO DOCUMENTO A"), false);
+    }
+    requireOk(
+      await updateGeneration(platforms, {
+        ownerId,
+        target: { sessionId: started.sessionId },
+        idempotencyKey: "doc-reader-close",
+        mutation: { kind: "complete" },
+      }),
+      "close session",
+    );
+    const closedReader = await call(editing, `/api/artifacts/${started.artifactId}/document`, {
+      cookie: cookieOf(reader.userId),
+    });
+    assert.equal(closedReader.status, 200);
+    const closedBody = (await closedReader.json()) as Record<string, unknown>;
+    assert.equal(closedBody.text, shareableText);
+    assert.equal(closedBody.readOnly, true);
+    assert.equal(JSON.stringify(closedBody).includes("PRIVADO DOCUMENTO A"), false);
+    const closedOwner = await call(editing, `/api/artifacts/${started.artifactId}/document`, {
+      cookie: cookieOf(ownerId),
+    });
+    assert.equal(closedOwner.status, 200);
+    assert.equal(((await closedOwner.json()) as { text: string }).text.includes("PRIVADO DOCUMENTO A"), true);
+    const published = requireOk(
+      await publish({
+        store: documents,
+        artifactStore: storage.store,
+        artifactId: started.artifactId,
+        tabId: MAIN_TAB_ID,
+        now: new Date(),
+      }),
+      "publish after close",
+    );
+    assert.equal(published.publishedSeq > revisionBefore.publishedSeq, true);
+    assert.notEqual(published.revisionId, revisionBefore.currentRevisionId);
+    const afterPublishReader = await call(editing, `/api/artifacts/${started.artifactId}/document`, {
+      cookie: cookieOf(reader.userId),
+    });
+    assert.equal(afterPublishReader.status, 200);
+    const afterPublishBody = (await afterPublishReader.json()) as Record<string, unknown>;
+    assert.equal(afterPublishBody.readOnly, true);
+    assert.equal((afterPublishBody.text as string).includes("Contenido B"), true);
+    assert.equal((afterPublishBody.text as string).includes("PRIVADO DOCUMENTO A"), true);
+    assert.notEqual(afterPublishBody.text, shareableText);
+    assert.notEqual(afterPublishBody.revisionId, revisionBefore.currentRevisionId);
+    const explicitPublished = await call(
+      editing,
+      `/api/artifacts/${started.artifactId}/document?revision=${published.revisionId as string}`,
+      { cookie: cookieOf(reader.userId) },
+    );
+    assert.equal(explicitPublished.status, 200);
+    assert.equal(((await explicitPublished.json()) as { text: string }).text, afterPublishBody.text);
+    const afterPublishCommenter = await call(editing, `/api/artifacts/${started.artifactId}/document`, {
+      cookie: cookieOf(commenter.userId),
+    });
+    assert.equal(afterPublishCommenter.status, 200);
+    assert.equal(((await afterPublishCommenter.json()) as { text: string }).text, afterPublishBody.text);
+    const pinned = await call(
+      editing,
+      `/api/artifacts/${started.artifactId}/document?revision=${revisionBefore.currentRevisionId ?? ""}`,
+      { cookie: cookieOf(reader.userId) },
+    );
+    assert.equal(pinned.status, 200);
+    const pinnedBody = (await pinned.json()) as { text: string; readOnly?: boolean };
+    assert.equal(pinnedBody.readOnly, true);
+    assert.equal(pinnedBody.text.includes("> [!pending] A"), true);
+    assert.equal(pinnedBody.text.includes("> [!pending] B"), true);
+    assert.equal(pinnedBody.text.includes("PRIVADO DOCUMENTO A"), false);
+    assert.equal(pinnedBody.text.includes("Contenido B"), false);
+    const revisionAfterPublish = await revisionState(started.artifactId);
+    assert.equal(revisionAfterPublish.revisionCount, revisionBefore.revisionCount + 1);
+    assert.equal(revisionAfterPublish.publishedSeq, published.publishedSeq);
+    assert.equal(revisionAfterPublish.currentRevisionId, published.revisionId);
+
+    const historical = await writeArtifact({
+      database: requireDatabase(),
+      artifactStore: storage.store,
+      ownerId,
+      bytes: new TextEncoder().encode("# Histórico\n"),
+      title: "Histórico",
+      kind: "markdown",
+    });
+    assert.equal(historical.ok, true);
+    if (!historical.ok) return;
+    const historicDraft = await openDraft({
+      store: documents,
+      artifactStore: storage.store,
+      artifactId: historical.value.artifactId,
+      tabId: MAIN_TAB_ID,
+      now: new Date(),
+    });
+    assert.equal(historicDraft.ok, true);
+    const historicHuman = await applyOperations({
+      store: documents,
+      artifactStore: storage.store,
+      artifactId: historical.value.artifactId,
+      tabId: MAIN_TAB_ID,
+      authorKind: "person",
+      authorId: ownerId,
+      baseSeq: 0,
+      idempotencyKey: "doc-reader-historic-private",
+      ops: [{ op: "replace_document", text: "# Histórico privado\n" }],
+    });
+    assert.equal(historicHuman.ok, true);
+    const historicReader = await seedAccount("doc-historic-reader");
+    await shareTo(historical.value.artifactId, historicReader.userId, "reader");
+    const historicRead = await call(editing, `/api/artifacts/${historical.value.artifactId}/document`, {
+      cookie: cookieOf(historicReader.userId),
+    });
+    assert.equal(historicRead.status, 200);
+    const historicBody = (await historicRead.json()) as Record<string, unknown>;
+    assert.equal(historicBody.text, "# Histórico privado\n");
+    assert.equal(historicBody.readOnly, undefined);
+    assert.equal(typeof historicBody.seq, "number");
+
+    const activePublishedStart = requireOk(
+      await startGeneration(platforms, {
+        ownerId,
+        idempotencyKey: "doc-reader-active-publish-start",
+        kind: "markdown",
+        title: "Activo publicado",
+        outline: [{ label: "A" }],
+      }),
+      "active publish start",
+    );
+    const activePrivate = await applyOperations({
+      store: documents,
+      artifactStore: storage.store,
+      artifactId: activePublishedStart.artifactId,
+      tabId: MAIN_TAB_ID,
+      authorKind: "person",
+      authorId: ownerId,
+      baseSeq: 0,
+      idempotencyKey: "doc-reader-active-private",
+      ops: [{ op: "append_blocks", text: "PRIVADO ACTIVO PUBLICADO" }],
+    });
+    assert.equal(activePrivate.ok, true);
+    const activeReader = await seedAccount("doc-active-reader");
+    await shareTo(activePublishedStart.artifactId, activeReader.userId, "reader");
+    const activePublished = requireOk(
+      await publish({
+        store: documents,
+        artifactStore: storage.store,
+        artifactId: activePublishedStart.artifactId,
+        tabId: MAIN_TAB_ID,
+        now: new Date(),
+      }),
+      "publish while session active",
+    );
+    assert.ok(activePublished.publishedSeq > 0);
+    const activeLive = await snapshotOf(liveApp, `/api/artifacts/${activePublishedStart.artifactId}/generation/live`, {
+      cookie: cookieOf(activeReader.userId),
+    });
+    assert.equal(activeLive.snapshot.shareable.kind, "markdown");
+    if (activeLive.snapshot.shareable.kind !== "markdown") return;
+    const activeReaderDoc = await call(editing, `/api/artifacts/${activePublishedStart.artifactId}/document`, {
+      cookie: cookieOf(activeReader.userId),
+    });
+    assert.equal(activeReaderDoc.status, 200);
+    const activeReaderBody = (await activeReaderDoc.json()) as { text: string; readOnly?: boolean };
+    assert.equal(activeReaderBody.text, activeLive.snapshot.shareable.text);
+    assert.equal(activeReaderBody.text.includes("PRIVADO ACTIVO PUBLICADO"), false);
+    assert.equal(activeReaderBody.readOnly, true);
+    requireOk(
+      await updateGeneration(platforms, {
+        ownerId,
+        target: { sessionId: activePublishedStart.sessionId },
+        idempotencyKey: "doc-reader-active-publish-close",
+        mutation: { kind: "complete" },
+      }),
+      "close active publish session",
+    );
+    const activeClosedDoc = await call(editing, `/api/artifacts/${activePublishedStart.artifactId}/document`, {
+      cookie: cookieOf(activeReader.userId),
+    });
+    assert.equal(activeClosedDoc.status, 200);
+    const activeClosedBody = (await activeClosedDoc.json()) as { text: string; readOnly?: boolean };
+    assert.equal(activeClosedBody.text, activeLive.snapshot.shareable.text);
+    assert.equal(activeClosedBody.text.includes("PRIVADO ACTIVO PUBLICADO"), false);
+    assert.equal(activeClosedBody.readOnly, true);
+
+    const corrupt = requireOk(
+      await startGeneration(platforms, {
+        ownerId,
+        idempotencyKey: "doc-reader-corrupt",
+        kind: "markdown",
+        title: "Corrupto",
+        outline: [{ label: "A" }],
+      }),
+      "corrupt start",
+    );
+    const corruptReader = await seedAccount("doc-corrupt-reader");
+    await shareTo(corrupt.artifactId, corruptReader.userId, "reader");
+    await rowsOf(
+      `update "generationSessions" set status = 'completed', "closedAt" = now(), shareable = '{"bad":true}'::jsonb where id = $1`,
+      [corrupt.sessionId],
+    );
+    const corruptRead = await call(editing, `/api/artifacts/${corrupt.artifactId}/document`, {
+      cookie: cookieOf(corruptReader.userId),
+    });
+    assert.equal(corruptRead.status, 409);
+    const corruptBody = (await corruptRead.json()) as { error: string };
+    assert.equal(corruptBody.error, "generation_shareable_unavailable");
   },
 );

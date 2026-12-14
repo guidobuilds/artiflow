@@ -55,22 +55,25 @@ export const getDocument = (id: string, tabId?: string) =>
   manageRequest<Document>(`${path(id)}/document${tabQuery(tabId)}`, "GET", (body) => {
     const revision = documentRevisionOf(body);
     const kind = record(body) ? editableKind(body.kind) : null;
-    return record(body) &&
-      revision &&
+    if (!record(body)) return null;
+    const readOnly = body.readOnly === true;
+    const publishedSeq = readOnly && body.publishedSeq === undefined ? 0 : body.publishedSeq;
+    const seq = readOnly && body.seq === undefined ? publishedSeq : body.seq;
+    return revision &&
       kind !== null &&
       typeof body.artifactId === "string" &&
       (body.title === null || typeof body.title === "string") &&
       typeof body.text === "string" &&
-      sequence(body.seq) &&
-      sequence(body.publishedSeq)
+      sequence(seq) &&
+      sequence(publishedSeq)
       ? {
           ...revision,
           kind,
           artifactId: body.artifactId,
           title: body.title || "Untitled document",
           text: body.text,
-          seq: body.seq,
-          publishedSeq: body.publishedSeq,
+          seq,
+          publishedSeq,
         }
       : null;
   });

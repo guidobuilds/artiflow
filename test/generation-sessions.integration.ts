@@ -605,7 +605,7 @@ test(
       { idempotencyKey: "int-append" },
     );
     assert.equal(appended.snapshot.progressSeq, 3);
-    assert.equal(appended.snapshot.shareableSeq, 0);
+    assert.equal(appended.snapshot.shareableSeq, 1);
     const added = appended.reservationsAdded[0];
     assert.ok(added);
     const planAfterAppend = await rowsOf<{ plan: { id: string; state: string }[]; shareableSeq: number }>(
@@ -614,7 +614,7 @@ test(
     );
     assert.equal(planAfterAppend[0]?.plan.length, 4);
     assert.equal(planAfterAppend[0]?.plan[3]?.id, added.id);
-    assert.equal(planAfterAppend[0]?.shareableSeq, 0);
+    assert.equal(planAfterAppend[0]?.shareableSeq, 1);
     const durablePorts = requirePorts();
     const openedAfterAppend = await openDraft({
       store: durablePorts.documents,
@@ -651,7 +651,7 @@ test(
       { idempotencyKey: "int-withdraw" },
     );
     assert.equal(withdrawn.snapshot.progressSeq, 4);
-    assert.equal(withdrawn.snapshot.shareableSeq, 1);
+    assert.equal(withdrawn.snapshot.shareableSeq, 2);
     assert.equal(withdrawn.snapshot.currentIntent, null);
     assert.deepEqual(
       withdrawn.snapshot.reservations.map((reservation) => [reservation.id, reservation.state]),
@@ -673,12 +673,13 @@ test(
       [snapshot.sessionId],
     );
     assert.equal(persisted[0]?.progressSeq, 4);
-    assert.equal(persisted[0]?.shareableSeq, 1);
+    assert.equal(persisted[0]?.shareableSeq, 2);
     assert.equal(persisted[0]?.currentIntent, null);
     assert.equal(persisted[0]?.plan[1]?.state, "withdrawn");
     assert.equal(persisted[0]?.shareable.text.includes("Riesgos"), false);
     assert.equal(persisted[0]?.shareable.text.includes("Intro"), true);
-    assert.equal(persisted[0]?.shareable.text.includes("Extra"), false);
+    assert.equal(persisted[0]?.shareable.text.includes("Extra"), true);
+    assert.equal(persisted[0]?.shareable.text.includes("> [!pending] Extra"), true);
     assert.equal(
       persisted[0]?.shareable.blocks.some((row) => row.blockId === riesgos.id),
       false,
@@ -716,7 +717,7 @@ test(
       "reconciled read",
     );
     assert.equal(reconciled.progressSeq, 5);
-    assert.equal(reconciled.shareableSeq, 2);
+    assert.equal(reconciled.shareableSeq, 3);
     assert.equal(reconciled.reservations.find((reservation) => reservation.id === cierre.id)?.state, "withdrawn");
     const persistedAfterReconcile = await rowsOf<{ shareable: { text: string } }>(
       `select shareable from "generationSessions" where id = $1`,

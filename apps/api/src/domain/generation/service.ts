@@ -610,6 +610,12 @@ async function appendMarkdownReservations(input: {
     label: requests[index]?.label ?? "",
     state: "pending",
   }));
+  const placeholders = candidates.map((row, index) => ({
+    id: row.blockId,
+    label: requests[index]?.label ?? "",
+    hash: row.hash,
+    rev: row.rev,
+  }));
   let outcome: Awaited<ReturnType<GenerationStore["mutateSession"]>>;
   try {
     outcome = await ports.store.mutateSession({
@@ -617,7 +623,7 @@ async function appendMarkdownReservations(input: {
       ownerId: session.ownerId,
       ...(expectedProgressSeq === undefined ? {} : { expectedProgressSeq }),
       ...(request === undefined ? {} : { request }),
-      mutate: (current) => nextGenerationAppend(current, entries, now),
+      mutate: (current) => nextGenerationAppend(current, entries, now, { placeholders }),
     });
   } catch (error) {
     await compensateBlocks(ports, session, candidates, now);

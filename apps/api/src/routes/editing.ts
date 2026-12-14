@@ -35,9 +35,12 @@ import {
   artifacts,
   artifactRevisions,
   artifactShares,
+  generationSessions,
   MAX_ARTIFACT_BYTES,
 } from "../adapters/postgres/db/artifact-schema.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
+import { readGenerationLiveSnapshot } from "../domain/generation/live.ts";
 
 type EditingAuth = ReturnType<typeof createAuth>;
 export type EditingOptions = {
@@ -196,6 +199,7 @@ export function createEditingApp(options: EditingOptions) {
   const db = database.db;
   const cap = maxBytes(options.maxArtifactBytes);
   const documents = options.documentStore ?? drizzleDocumentStore(database);
+  const generationPorts = { ...postgresGenerationPorts({ database, artifactStore: store }), documents };
   const app = new Hono();
 
   const { sessionUserId, guard } = editingSession(options);
@@ -250,6 +254,44 @@ export function createEditingApp(options: EditingOptions) {
     } satisfies DocumentResponse);
   };
 
+  const publishedSince = async (artifactId: string, since: string): Promise<boolean> => {
+    const published = (
+      await db
+        .select({ createdAt: artifactRevisions.createdAt })
+        .from(artifacts)
+        .innerJoin(artifactRevisions, eq(artifactRevisions.id, artifacts.currentRevisionId))
+        .where(eq(artifacts.id, artifactId))
+        .limit(1)
+    )[0];
+    if (published === undefined) return false;
+    return new Date(published.createdAt).getTime() > Date.parse(since);
+  };
+
+  const currentPublishedDocument = async (
+    c: Context,
+    row: DocRow,
+    tabId: string,
+    tab: TabRecord | null,
+  ): Promise<Response | null> => {
+    const head = await tabHeadOf(row.id, row, tabId, tab);
+    if (head === null) return null;
+    const revision = await revisionRow(db, row.id, head.revisionId);
+    if (revision === undefined) return null;
+    const read = await store.getRevision(revision.storageKey, revision.sha256, cap);
+    if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
+    const decoded = decodeMarkdownText(read.value.bytes);
+    if (!decoded.ok) return c.json({ error: "artifact_unavailable" }, 500);
+    return c.json({
+      artifactId: row.id,
+      title: row.title,
+      kind: row.kind as DocumentResponse["kind"],
+      revisionId: revision.id,
+      revisionNumber: revision.revisionNumber,
+      text: decoded.text,
+      readOnly: true,
+    } satisfies DocumentResponse);
+  };
+
   const markdownDocumentOf = async (c: Context, row: DocRow): Promise<Response> => {
     const published = await publishedRevisionOf(c, row);
     if (published !== null) return published;
@@ -259,6 +301,42 @@ export function createEditingApp(options: EditingOptions) {
     if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400);
     const tab = await tabRowOf(row.id, tabId);
     if (tab === null && tabId !== MAIN_TAB_ID) return c.json({ error: "unknown_tab" }, 404);
+    if (!canEdit(row)) {
+      const sessionRows = await db
+        .select({ id: generationSessions.id })
+        .from(generationSessions)
+        .where(and(eq(generationSessions.artifactId, row.id), eq(generationSessions.tabId, tabId)))
+        .limit(1);
+      if (sessionRows[0] !== undefined) {
+        const live = await readGenerationLiveSnapshot(generationPorts, {
+          artifactOwnerId: row.ownerId,
+          artifactId: row.id,
+          tabId,
+        });
+        if (!live.ok || live.value.shareable.kind !== "markdown")
+          return c.json({ error: "generation_shareable_unavailable" }, 409);
+        const generation = live.value.generation;
+        if (generation.status !== "active") {
+          const since = generation.closedAt ?? generation.updatedAt;
+          if (await publishedSince(row.id, since)) {
+            const publishedCurrent = await currentPublishedDocument(c, row, tabId, tab);
+            if (publishedCurrent !== null) return publishedCurrent;
+            return c.json({ error: "artifact_unavailable" }, 500);
+          }
+        }
+        const head = await tabHeadOf(row.id, row, tabId, tab);
+        return c.json({
+          artifactId: row.id,
+          title: row.title,
+          kind: row.kind as DocumentResponse["kind"],
+          revisionId: head?.revisionId ?? null,
+          revisionNumber: head?.revisionNumber ?? 0,
+          text: live.value.shareable.text,
+          publishedSeq: publishedSeqOf(row, tabId, tab),
+          readOnly: true,
+        } satisfies DocumentResponse);
+      }
+    }
     const draft = await documents.readDraft(row.id, tabId);
     if (draft) {
       const resolved = await textAt({

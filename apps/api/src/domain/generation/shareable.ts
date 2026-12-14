@@ -1,5 +1,5 @@
-import type { IndexedBlockKind } from "@artiflow/domain/document-blocks";
-import type { DocumentOperation } from "@artiflow/domain/document-operations";
+import { PENDING_KIND, PENDING_MARKER, blockHash, type IndexedBlockKind } from "@artiflow/domain/document-blocks";
+import { documentBlocks, type DocumentOperation } from "@artiflow/domain/document-operations";
 import {
   projectDocumentGeneration,
   projectSceneGeneration,
@@ -128,6 +128,79 @@ export function withdrawShareableReservations(
     changed = changed || next.value.changed;
   }
   return generationOk({ shareable: current, changed });
+}
+
+export type ShareablePlaceholderInput = {
+  id: string;
+  label: string;
+  hash: string;
+  rev?: number;
+};
+
+export function appendShareablePlaceholders(
+  kind: GenerationKind,
+  shareable: GenerationShareable,
+  placeholders: readonly ShareablePlaceholderInput[],
+): GenerationResult<{ shareable: GenerationShareable; changed: boolean }> {
+  const validated = validateShareableOfKind(kind, shareable);
+  if (!validated.ok) return validated;
+  if (kind === "canvas") return generationOk({ shareable, changed: false });
+  if (placeholders.length === 0) return generationOk({ shareable, changed: false });
+  const base = baseDocumentOf(shareable as ShareableDocument);
+  const scanBefore = documentBlocks(base.text);
+  if (scanBefore.length !== base.blocks.length) return generationFailure("error", "shareable_inconsistent");
+  for (const [index, span] of scanBefore.entries()) {
+    const row = base.blocks[index];
+    if (
+      row === undefined ||
+      row.ordinal !== index ||
+      row.line !== span.line ||
+      row.endLine !== span.endLine ||
+      row.hash !== blockHash(span.content)
+    )
+      return generationFailure("error", "shareable_inconsistent");
+  }
+  const knownIds = new Set(base.blocks.map((row) => row.blockId));
+  for (const placeholder of placeholders) {
+    if (knownIds.has(placeholder.id))
+      return generationFailure("validation", "shareable_placeholder_conflict", {
+        reservationId: placeholder.id,
+      });
+    knownIds.add(placeholder.id);
+  }
+  const appendedMarkdown = placeholders.map((placeholder) => `${PENDING_MARKER} ${placeholder.label}`).join("\n\n");
+  const separator =
+    base.text.length === 0 ? "" : base.text.endsWith("\n\n") ? "" : base.text.endsWith("\n") ? "\n" : "\n\n";
+  const nextText = base.text.length === 0 ? `${appendedMarkdown}\n` : `${base.text}${separator}${appendedMarkdown}\n`;
+  const scanAfter = documentBlocks(nextText);
+  if (scanAfter.length !== base.blocks.length + placeholders.length)
+    return generationFailure("error", "shareable_inconsistent");
+  const appendedBlocks: ShareableBlock[] = [];
+  for (const [index, placeholder] of placeholders.entries()) {
+    const span = scanAfter[base.blocks.length + index];
+    if (span === undefined || blockHash(span.content) !== placeholder.hash)
+      return generationFailure("error", "shareable_placeholder_mismatch", {
+        reservationId: placeholder.id,
+      });
+    appendedBlocks.push({
+      blockId: placeholder.id,
+      kind: PENDING_KIND as IndexedBlockKind,
+      ordinal: base.blocks.length + index,
+      line: span.line,
+      endLine: span.endLine,
+      hash: placeholder.hash,
+      ...(placeholder.rev === undefined ? {} : { rev: placeholder.rev }),
+      origin: "shared",
+    });
+  }
+  return generationOk({
+    shareable: {
+      formatVersion: base.formatVersion,
+      text: nextText,
+      blocks: [...base.blocks.map((row) => ({ ...row })), ...appendedBlocks],
+    },
+    changed: true,
+  });
 }
 
 export type GenerationProjectionBatchInput = {

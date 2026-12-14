@@ -42,6 +42,7 @@ import {
   type GenerationPorts,
   type GenerationUpdateValue,
 } from "../apps/api/src/domain/generation/service.ts";
+import { readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
 import type { GenerationResult, GenerationSnapshot } from "../apps/api/src/domain/generation/model.ts";
 import { requiredScope } from "../apps/api/src/routes/v1/scopes.ts";
 import { NOW, OWNER, OTHER, createWorld, type World } from "./generation-fakes.ts";
@@ -1714,4 +1715,225 @@ test("a pending batch without an applied content operation returns a non-retryab
   assert.ok(session);
   assert.equal(session.progressSeq, 0);
   assert.equal(session.shareableSeq, 0);
+});
+
+test("markdown append projects the new placeholder into the confirmed shareable and delivery succeeds", async () => {
+  const world = createWorld();
+  const started = await startSession(world, {
+    idempotencyKey: "append-shareable",
+    outline: [{ label: "A" }],
+  });
+  const a = started.reservations[0];
+  assert.ok(a);
+  const revisionBefore = artifactRevisionState(world, started.artifactId);
+  await humanApply(
+    world,
+    started.artifactId,
+    [{ op: "append_blocks", text: "PRIVADO APPEND" }],
+    "human-private-append",
+    0,
+  );
+  const deliveredA = deliveryValueOf(
+    await deliverGenerationDocument(deliveryPorts(world), {
+      artifactId: started.artifactId,
+      tabId: "main",
+      ownerId: OWNER,
+      authorKind: "agent",
+      authorId: OWNER,
+      baseSeq: 1,
+      idempotencyKey: "append-shareable-deliver-a",
+      ops: [{ op: "replace_block", blockId: a.id, markdown: "Contenido A" }],
+      generation: { sessionId: started.sessionId },
+    }),
+    "deliver A",
+  );
+  assert.equal(deliveredA.generation.progressSeq, 1);
+  assert.equal(deliveredA.generation.shareableSeq, 1);
+  const appended = await updateOk(
+    world,
+    { sessionId: started.sessionId },
+    { kind: "append", reservations: [{ label: "B" }] },
+    { idempotencyKey: "append-shareable-b" },
+  );
+  assert.equal(appended.snapshot.progressSeq, 2);
+  assert.equal(appended.snapshot.shareableSeq, 2);
+  const b = appended.reservationsAdded[0];
+  assert.ok(b);
+  assert.equal(b.state, "pending");
+  const session = world.store.sessions.get(started.sessionId);
+  assert.ok(session);
+  if (!("text" in session.shareable)) assert.fail("expected markdown shareable");
+  assert.equal(session.shareable.text.includes("> [!pending] B"), true);
+  assert.equal(session.shareable.text.includes("Contenido A"), true);
+  assert.equal(session.shareable.text.includes("PRIVADO APPEND"), false);
+  assert.equal(session.shareable.text.includes("> [!pending] A"), false);
+  const shareableB = session.shareable.blocks.find((row) => row.blockId === b.id);
+  assert.ok(shareableB);
+  assert.equal(shareableB.kind, "pending");
+  const ledgerAfterAppend = await liveLedgerOf(world, started.artifactId);
+  const ledgerB = ledgerAfterAppend.find((row) => row.blockId === b.id);
+  assert.ok(ledgerB);
+  assert.equal(shareableB.hash, ledgerB.hash);
+  const live = valueOf(
+    await readGenerationLiveSnapshot(world.ports as GenerationPorts, {
+      artifactOwnerId: OWNER,
+      artifactId: started.artifactId,
+      tabId: "main",
+    }),
+    "live snapshot after append",
+  );
+  assert.equal(live.shareable.kind, "markdown");
+  if (live.shareable.kind === "markdown") {
+    assert.equal(live.shareable.text, session.shareable.text);
+    assert.equal(JSON.stringify(live.shareable).includes("PRIVADO APPEND"), false);
+  }
+  const deliveredB = deliveryValueOf(
+    await deliverGenerationDocument(deliveryPorts(world), {
+      artifactId: started.artifactId,
+      tabId: "main",
+      ownerId: OWNER,
+      authorKind: "agent",
+      authorId: OWNER,
+      baseSeq: 3,
+      idempotencyKey: "append-shareable-deliver-b",
+      ops: [{ op: "replace_block", blockId: b.id, markdown: "Contenido B" }],
+      generation: { sessionId: started.sessionId },
+    }),
+    "deliver appended B",
+  );
+  assert.equal(deliveredB.generation.progressSeq, 3);
+  assert.equal(deliveredB.generation.shareableSeq, 3);
+  assert.equal(deliveredB.generation.completedReservationIds.includes(b.id), true);
+  const finalSession = world.store.sessions.get(started.sessionId);
+  assert.ok(finalSession);
+  if (!("text" in finalSession.shareable)) assert.fail("expected markdown shareable");
+  assert.equal(finalSession.shareable.text.includes("Contenido A"), true);
+  assert.equal(finalSession.shareable.text.includes("Contenido B"), true);
+  assert.equal(finalSession.shareable.text.includes("[!pending]"), false);
+  assert.equal(finalSession.shareable.text.includes("PRIVADO APPEND"), false);
+  const finalLedger = await liveLedgerOf(world, started.artifactId);
+  for (const row of finalSession.shareable.blocks) {
+    const ledgerRow = finalLedger.find((entry) => entry.blockId === row.blockId);
+    assert.ok(ledgerRow, `shareable block ${row.blockId} exists in the live ledger`);
+    assert.equal(ledgerRow.hash, row.hash);
+  }
+  assert.deepEqual(artifactRevisionState(world, started.artifactId), revisionBefore);
+  const draft = await draftTextOf(world, started.artifactId);
+  assert.equal(draft.includes("PRIVADO APPEND"), true);
+});
+
+test("withdrawing an appended markdown reservation removes only its placeholder from shareable", async () => {
+  const world = createWorld();
+  const started = await startSession(world, {
+    idempotencyKey: "append-withdraw-shareable",
+    outline: [{ label: "A" }],
+  });
+  const a = started.reservations[0];
+  assert.ok(a);
+  await humanApply(
+    world,
+    started.artifactId,
+    [{ op: "append_blocks", text: "PRIVADO RETIRO" }],
+    "human-private-withdraw",
+    0,
+  );
+  await deliveryValueOf(
+    await deliverGenerationDocument(deliveryPorts(world), {
+      artifactId: started.artifactId,
+      tabId: "main",
+      ownerId: OWNER,
+      authorKind: "agent",
+      authorId: OWNER,
+      baseSeq: 1,
+      idempotencyKey: "append-withdraw-deliver-a",
+      ops: [{ op: "replace_block", blockId: a.id, markdown: "Contenido A firme" }],
+      generation: { sessionId: started.sessionId },
+    }),
+    "deliver A",
+  );
+  const appended = await updateOk(
+    world,
+    { sessionId: started.sessionId },
+    { kind: "append", reservations: [{ label: "B" }] },
+    { idempotencyKey: "append-withdraw-b" },
+  );
+  const b = appended.reservationsAdded[0];
+  assert.ok(b);
+  const withdrawn = await updateOk(
+    world,
+    { sessionId: started.sessionId },
+    { kind: "withdraw", reservationIds: [b.id] },
+    { idempotencyKey: "append-withdraw-remove-b" },
+  );
+  assert.equal(withdrawn.snapshot.progressSeq, 3);
+  assert.equal(withdrawn.snapshot.shareableSeq, 3);
+  assert.equal(withdrawn.snapshot.reservations.find((row) => row.id === b.id)?.state, "withdrawn");
+  const session = world.store.sessions.get(started.sessionId);
+  assert.ok(session);
+  if (!("text" in session.shareable)) assert.fail("expected markdown shareable");
+  assert.equal(session.shareable.text.includes("Contenido A firme"), true);
+  assert.equal(session.shareable.text.includes("> [!pending] B"), false);
+  assert.equal(session.shareable.text.includes("PRIVADO RETIRO"), false);
+  assert.equal(
+    session.shareable.blocks.some((row) => row.blockId === b.id),
+    false,
+  );
+  const draft = await draftTextOf(world, started.artifactId);
+  assert.equal(draft.includes("> [!pending] B"), false);
+  assert.equal(draft.includes("PRIVADO RETIRO"), true);
+});
+
+test("canvas append reservation is deliverable even though the shareable has no frame yet", async () => {
+  const world = createWorld();
+  const started = await startSession(world, {
+    idempotencyKey: "canvas-append-delivery",
+    kind: "canvas",
+    title: "Canvas append",
+  });
+  const revisionBefore = artifactRevisionState(world, started.artifactId);
+  const appended = await updateOk(
+    world,
+    { sessionId: started.sessionId },
+    {
+      kind: "append",
+      reservations: [{ label: "Portada", placement: { pageId: "page-1", x: 5, y: 6, w: 120, h: 80 } }],
+    },
+    { idempotencyKey: "canvas-append-delivery-add" },
+  );
+  assert.equal(appended.snapshot.progressSeq, 1);
+  assert.equal(appended.snapshot.shareableSeq, 0);
+  const added = appended.reservationsAdded[0];
+  assert.ok(added);
+  const sessionBeforeDelivery = world.store.sessions.get(started.sessionId);
+  assert.ok(sessionBeforeDelivery && "scene" in sessionBeforeDelivery.shareable);
+  assert.deepEqual(sessionBeforeDelivery.shareable.frames, []);
+  const delivered = deliveryValueOf(
+    await deliverGenerationScene(deliveryPorts(world), {
+      artifactId: started.artifactId,
+      ownerId: OWNER,
+      authorKind: "agent",
+      authorId: OWNER,
+      baseSeq: 0,
+      idempotencyKey: "canvas-append-delivery-frame",
+      ops: [{ op: "add_frame", frame: htmlFrameOf(added.id, 5, 6, 120, 80) }],
+      generation: { sessionId: started.sessionId },
+    }),
+    "deliver appended canvas reservation",
+  );
+  assert.equal(delivered.generation.progressSeq, 2);
+  assert.equal(delivered.generation.shareableSeq, 1);
+  assert.deepEqual(delivered.generation.completedReservationIds, [added.id]);
+  const sessionAfter = world.store.sessions.get(started.sessionId);
+  assert.ok(sessionAfter && "scene" in sessionAfter.shareable);
+  assert.equal(
+    sessionAfter.shareable.scene.frames.some((frame) => frame.id === added.id),
+    true,
+  );
+  assert.equal(sessionAfter.reservations.find((row) => row.id === added.id)?.state, "completed");
+  const draftScene = await draftSceneOf(world, started.artifactId);
+  assert.equal(
+    draftScene.frames.some((frame) => frame.id === added.id),
+    true,
+  );
+  assert.deepEqual(artifactRevisionState(world, started.artifactId), revisionBefore);
 });

@@ -19,6 +19,9 @@ import {
   PendingBlocks,
   pendingReservations,
   pendingReservationsOf,
+  PENDING_PRESENCE_META,
+  type PendingAgentPresence,
+  type PendingBlocksOptions,
   type PendingReservation,
 } from "../apps/dashboard/src/components/editor/pending-blocks.ts";
 import type { DocumentViewBlock } from "../apps/dashboard/src/suggestions-api.ts";
@@ -588,7 +591,11 @@ type Harness = {
   close: () => void;
 };
 
-const openEditor = (text: string, blocks: readonly DocumentViewBlock[] | null): Harness => {
+const openEditor = (
+  text: string,
+  blocks: readonly DocumentViewBlock[] | null,
+  extra: Partial<PendingBlocksOptions> = {},
+): Harness => {
   installDom();
   let currentBlocks = blocks;
   const doc = new Y.Doc();
@@ -606,6 +613,7 @@ const openEditor = (text: string, blocks: readonly DocumentViewBlock[] | null): 
       PendingBlocks.configure({
         blocks: () => currentBlocks,
         fragment: () => fragment,
+        ...extra,
       }),
     ],
   });
@@ -1667,4 +1675,115 @@ test("live collaboration refreshes the document view from fragment updates witho
   );
   assert.match(page, /fragment\.unobserveDeep\(schedule\)/);
   assert.doesNotMatch(page, /refetchInterval.*documentView/);
+});
+
+const findByClass = (node: FakeNode, className: string, found: FakeElement[] = []): FakeElement[] => {
+  if (node instanceof FakeElement && node.classList.contains(className)) found.push(node);
+  for (const child of node.childNodes) findByClass(child, className, found);
+  return found;
+};
+
+test("the agent cursor sits on the reservation with the intent's id and moves or retires without touching the document, selection or history", () => {
+  let agent: PendingAgentPresence | null = { reservationId: "b_b", label: "Riesgos" };
+  const harness = openEditor(SIBLING_SOURCE, SIBLING_BLOCKS, { agent: () => agent });
+  try {
+    const dom = harness.editor.view.dom as unknown as FakeNode;
+    let updates = 0;
+    harness.editor.on("update", () => {
+      updates += 1;
+    });
+    harness.editor.commands.setTextSelection(textPosition(harness.editor, "antes", "end"));
+    const selectionBefore = harness.editor.state.selection.toJSON();
+    const docBefore = harness.editor.state.doc;
+    const yBefore = Y.encodeStateAsUpdate(harness.doc);
+    const undoDepth = yUndoPluginKey.getState(harness.editor.state)?.undoManager.undoStack.length ?? 0;
+    const refresh = () =>
+      harness.editor.view.dispatch(
+        harness.editor.state.tr.setMeta(PENDING_PRESENCE_META, true).setMeta("addToHistory", false),
+      );
+    refresh();
+    const carets = findByClass(dom, "af-agent-caret");
+    assert.equal(carets.length, 1);
+    assert.equal(carets[0]?.getAttribute("aria-hidden"), "true");
+    const active = findByClass(dom, "af-pending-agent");
+    assert.equal(active.length, 1);
+    assert.equal(active[0]?.getAttribute("data-pending-id"), "b_b");
+    agent = { reservationId: "b_a", label: "Reserva A" };
+    refresh();
+    assert.equal(findByClass(dom, "af-pending-agent")[0]?.getAttribute("data-pending-id"), "b_a");
+    agent = { reservationId: "b_missing", label: "Reserva B" };
+    refresh();
+    assert.equal(
+      findByClass(dom, "af-agent-caret").length,
+      0,
+      "an unknown id shows no cursor, even with a matching label",
+    );
+    agent = null;
+    refresh();
+    assert.equal(findByClass(dom, "af-pending-agent").length, 0);
+    assert.equal(updates, 0);
+    assert.equal(harness.editor.state.doc.eq(docBefore), true);
+    assert.deepEqual(harness.editor.state.selection.toJSON(), selectionBefore);
+    assert.deepEqual(Y.encodeStateAsUpdate(harness.doc), yBefore);
+    assert.equal(yUndoPluginKey.getState(harness.editor.state)?.undoManager.undoStack.length ?? 0, undoDepth);
+    assert.equal(dom.focusCalls, 0, "presence never takes focus");
+  } finally {
+    harness.close();
+  }
+});
+
+test("a delivered reservation loses the agent cursor and keeps the human caret where it was", () => {
+  const agent: PendingAgentPresence = { reservationId: "b_res_b", label: "Reserva B" };
+  const harness = openEditor(
+    ["intro", "", "> [!pending] Reserva A", "", "> [!pending] Reserva B", "", "cola humana"].join("\n"),
+    [viewBlock("b_intro", "paragraph", 1, 1, "intro"), ...BASE_BLOCKS],
+    { agent: () => agent },
+  );
+  try {
+    const dom = harness.editor.view.dom as unknown as FakeNode;
+    harness.editor.view.dispatch(harness.editor.state.tr.setMeta(PENDING_PRESENCE_META, true));
+    assert.equal(findByClass(dom, "af-agent-caret").length, 1);
+    harness.editor.commands.setTextSelection(textPosition(harness.editor, "cola humana", "end"));
+    harness.remoteWrite(
+      ["intro", "", "> [!pending] Reserva A", "", "Texto entregado por el agente.", "", "cola humana"].join("\n"),
+    );
+    harness.setBlocks([
+      viewBlock("b_intro", "paragraph", 1, 1, "intro"),
+      BASE_BLOCKS[0]!,
+      viewBlock("b_res_b", "paragraph", 5, 5, "Texto entregado por el agente."),
+      viewBlock("b_tail", "paragraph", 7, 7, "cola humana"),
+    ]);
+    harness.editor.view.dispatch(harness.editor.state.tr.setMeta(PENDING_PRESENCE_META, true));
+    assert.equal(findByClass(dom, "af-agent-caret").length, 0, "the cursor never jumps to the sibling reservation");
+    assert.equal(selectionParentText(harness.editor), "cola humana");
+    assert.deepEqual(
+      pendingReservationsOf(harness.editor.state).map((range) => range.id),
+      ["b_res_a"],
+    );
+  } finally {
+    harness.close();
+  }
+});
+
+test("a read-only view shows the quiet placeholder and agent cursor but no remove, gap or keyboard removal", () => {
+  const harness = openEditor(SIBLING_SOURCE, SIBLING_BLOCKS, {
+    readOnly: () => true,
+    agent: () => ({ reservationId: "b_a", label: "Reserva A" }),
+  });
+  try {
+    const dom = harness.editor.view.dom as unknown as FakeNode;
+    assert.equal(findButtons(dom).length, 0);
+    assert.equal(findButtons(dom, "af-pending-gap-button").length, 0);
+    assert.equal(findByClass(dom, "af-pending").length, 2);
+    assert.equal(findByClass(dom, "af-agent-caret").length, 1);
+    const range = pendingReservationsOf(harness.editor.state)[0]!;
+    harness.editor.view.dispatch(
+      harness.editor.state.tr.setSelection(NodeSelection.create(harness.editor.state.doc, range.from)),
+    );
+    harness.pressKey("Backspace");
+    harness.pressKey("Delete");
+    assert.equal(pendingReservationsOf(harness.editor.state).length, 2, "keys never remove in a read-only view");
+  } finally {
+    harness.close();
+  }
 });

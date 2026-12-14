@@ -64,7 +64,30 @@ import { DEFAULT_TAB_ID, tabRevisionIdOf } from "./viewer-tabs.ts";
 import { DocumentTabSwitcher, ExportMenu } from "./components/editor/document-tabs.tsx";
 import { DocumentFormattingToolbar } from "./components/editor/formatting-toolbar.tsx";
 import ShareModal from "./ShareModal.tsx";
-import { PendingBlocks } from "./components/editor/pending-blocks.ts";
+import { PENDING_PRESENCE_META, PendingBlocks, type PendingAgentPresence } from "./components/editor/pending-blocks.ts";
+import { AgentStatus, useGenerationLive } from "./components/editor/agent-presence.tsx";
+import { REVEAL_META, RevealBlocks, type RevealRequest } from "./components/editor/reveal-blocks.ts";
+import {
+  agentTargetOf,
+  followKeep,
+  followManual,
+  followResume,
+  followTarget,
+  generationPhaseOf,
+  initialFollow,
+  isPhaseLive,
+  MANUAL_KEYS_IGNORED,
+  OWN_SCROLL_TAIL_MS,
+  createScrollGuard,
+  planReveal,
+  readerBlocksOf,
+  revealBlocksOf,
+  revealTargetsOf,
+  shareableOwnsReader,
+  topLevelGroupsOf,
+  type FollowState,
+  type ReaderBlock,
+} from "./generation-presence.ts";
 import { SUGGESTION_META, SuggestionMarks } from "./components/editor/suggestion-marks.ts";
 import { suggestionWidget } from "./components/editor/suggestion-widget.ts";
 import { documentView, type DocumentViewBlock } from "./suggestions-api.ts";
@@ -518,6 +541,8 @@ function DocumentShell({
   );
 }
 
+const LIVE_HOLD_MS = 4_000;
+
 function DocumentEditor({
   initial,
   tabId,
@@ -594,10 +619,25 @@ function DocumentEditor({
   }));
   const suggestionMarkers = useRef<readonly DocumentViewBlock[]>(suggestionBlocks);
   suggestionMarkers.current = suggestionBlocks;
+  const readerBlocks = useRef<readonly ReaderBlock[] | null>(null);
   const pendingViewBlocks = useRef<readonly DocumentViewBlock[] | null>(
     suggestionView.data?.ok ? suggestionBlocks : null,
   );
-  pendingViewBlocks.current = suggestionView.data?.ok ? suggestionBlocks : null;
+  pendingViewBlocks.current = readerBlocks.current ?? (suggestionView.data?.ok ? suggestionBlocks : null);
+  const liveState = useGenerationLive({
+    artifactId: initial.artifactId,
+    tabId,
+    enabled: pinnedRevision === null,
+    probe: suggestionView.dataUpdatedAt,
+  });
+  const liveSnapshot = liveState?.snapshot ?? null;
+  const phase = generationPhaseOf(liveSnapshot);
+  const agentTarget = agentTargetOf(liveSnapshot);
+  const agentPresence = useRef<PendingAgentPresence | null>(agentTarget);
+  agentPresence.current = agentTarget;
+  const liveOwnsContent = useRef(false);
+  const heldRemote = useRef<string | null>(null);
+  const [scrollGuard] = useState(() => createScrollGuard(() => performance.now()));
   const historyQuery = useQuery({
     queryKey: queryKeys.artifact.revisions(initial.artifactId),
     queryFn: () => listRevisions(initial.artifactId),
@@ -624,6 +664,8 @@ function DocumentEditor({
     state.status === "restoring" ||
     state.code === "reload_required";
   const readOnly = !canEdit || editRefused;
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
   const comments = useArtifactComments({
     artifactId: initial.artifactId,
     revisionId: knownRevisionId,
@@ -687,7 +729,10 @@ function DocumentEditor({
         blocks: () => pendingViewBlocks.current,
         fragment: () => collab?.doc.getXmlFragment(MARKDOWN_DOC_FIELD) ?? null,
         onRemove: () => refreshDocument(),
+        agent: () => agentPresence.current,
+        readOnly: () => readOnlyRef.current,
       }),
+      RevealBlocks,
       SuggestionMarks.configure({ blocks: () => suggestionMarkers.current, widget: suggestionWidget }),
       selectionCommentShortcut(() => commentShortcut.current()),
       Extension.create({
@@ -787,6 +832,175 @@ function DocumentEditor({
     if (!editor || editor.isDestroyed) return;
     editor.view.dispatch(editor.state.tr.setMeta(SUGGESTION_META, true));
   }, [editor, suggestionBlocks]);
+  const agentKey = agentTarget === null ? "" : `${agentTarget.reservationId}\u0000${agentTarget.label}`;
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(PENDING_PRESENCE_META, true).setMeta("addToHistory", false));
+  }, [editor, agentKey, readOnly]);
+  const revealTimer = useRef<number | null>(null);
+  const revealQueue = useRef(0);
+  const finishReveal = useCallback(() => {
+    if (revealTimer.current !== null) window.clearTimeout(revealTimer.current);
+    revealTimer.current = null;
+    revealQueue.current = 0;
+    if (!editor || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(REVEAL_META, []).setMeta("addToHistory", false));
+  }, [editor]);
+  useEffect(
+    () => () => {
+      if (revealTimer.current !== null) window.clearTimeout(revealTimer.current);
+    },
+    [],
+  );
+  const readerApplies = readOnly && collab === null && pinnedRevision === null;
+  const liveShareableSeq = liveSnapshot?.shareableSeq ?? null;
+  const liveStatus = liveSnapshot?.generation.status ?? null;
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !readerApplies || liveSnapshot === null) return;
+    const shareable = liveSnapshot.shareable;
+    if (shareable.kind !== "markdown") return;
+    const owns = shareableOwnsReader(liveSnapshot, history);
+    const released = liveOwnsContent.current && !owns;
+    liveOwnsContent.current = owns;
+    if (released) {
+      readerBlocks.current = null;
+      const held = heldRemote.current;
+      heldRemote.current = null;
+      if (held !== null) editor.commands.setContent(held, { contentType: "markdown", emitUpdate: false });
+    }
+    if (!owns) return;
+    const previous = readerBlocks.current;
+    const next = readerBlocksOf(shareable);
+    const unchanged =
+      previous !== null &&
+      previous.length === next.length &&
+      previous.every((block, index) => block.id === next[index]?.id && block.hash === next[index]?.hash);
+    if (unchanged) return;
+    readerBlocks.current = next;
+    pendingViewBlocks.current = next;
+    const top = window.scrollY;
+    scrollGuard.own();
+    editor.commands.setContent(shareable.text, { contentType: "markdown", emitUpdate: false });
+    window.requestAnimationFrame(() => window.scrollTo({ top }));
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const plan = planReveal(revealBlocksOf(previous, next), {
+      initial: previous === null,
+      reducedMotion,
+      queued: revealQueue.current,
+    });
+    if (plan.length === 0) return;
+    const groups = topLevelGroupsOf(next);
+    const groupCount = (groups[groups.length - 1] ?? -1) + 1;
+    const doc = editor.state.doc;
+    const last = doc.lastChild;
+    const trailing = last !== null && last.type.name === "paragraph" && last.content.size === 0 ? 1 : 0;
+    if (doc.childCount - trailing !== groupCount) return;
+    let delay = 0;
+    const requests: RevealRequest[] = [];
+    for (const target of revealTargetsOf(next, plan)) {
+      requests.push({ index: target.group, durationMs: target.durationMs, delayMs: delay });
+      delay += Math.round(target.durationMs * 0.6);
+    }
+    if (requests.length === 0) return;
+    revealQueue.current += 1;
+    editor.view.dispatch(editor.state.tr.setMeta(REVEAL_META, requests).setMeta("addToHistory", false));
+    if (revealTimer.current !== null) window.clearTimeout(revealTimer.current);
+    const total = Math.max(...requests.map((request) => request.delayMs + request.durationMs));
+    revealTimer.current = window.setTimeout(finishReveal, total + 120);
+  }, [editor, readerApplies, liveShareableSeq, liveStatus, finishReveal, history]);
+  const liveSettled = liveState !== null;
+  const [holdExpired, setHoldExpired] = useState(false);
+  useEffect(() => {
+    if (!readerApplies || liveSettled) return;
+    const timer = window.setTimeout(() => setHoldExpired(true), LIVE_HOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [readerApplies, liveSettled]);
+  const holdReader = readerApplies && !liveSettled && !holdExpired;
+  const follow = useRef<FollowState>(initialFollow());
+  const [following, setFollowing] = useState(true);
+  const scrollToReservation = useCallback(
+    (id: string): void => {
+      const dom = editor?.view.dom;
+      if (!dom) return;
+      const element = Array.from(dom.querySelectorAll<HTMLElement>("[data-pending-id]")).find(
+        (node) => node.dataset.pendingId === id,
+      );
+      if (!element) return;
+      const box = element.getBoundingClientRect();
+      if (box.top >= 96 && box.bottom <= window.innerHeight - 96) return;
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      scrollGuard.own();
+      element.scrollIntoView({ block: "center", behavior: reducedMotion ? "instant" : "smooth" });
+    },
+    [editor, scrollGuard],
+  );
+  const targetId = agentTarget?.reservationId ?? null;
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    if (!readOnly && editor.view.hasFocus() && follow.current.mode === "following") {
+      follow.current = followTarget(followManual(follow.current).state, targetId).state;
+      setFollowing(false);
+      return;
+    }
+    const moved = followTarget(follow.current, targetId);
+    const decision = moved.scrollTo === null ? followKeep(moved.state) : moved;
+    follow.current = decision.state;
+    const scrollTo = decision.scrollTo;
+    if (scrollTo !== null) window.requestAnimationFrame(() => scrollToReservation(scrollTo));
+  }, [editor, targetId, readOnly, scrollToReservation, liveShareableSeq]);
+  const resumeFollow = useCallback(() => {
+    const decision = followResume(follow.current);
+    follow.current = decision.state;
+    setFollowing(true);
+    if (decision.scrollTo !== null) scrollToReservation(decision.scrollTo);
+  }, [scrollToReservation]);
+  const liveNow = isPhaseLive(phase);
+  useEffect(() => {
+    if (!liveNow) return;
+    const pause = (): void => {
+      finishReveal();
+      if (follow.current.mode === "paused") return;
+      follow.current = followManual(follow.current).state;
+      setFollowing(false);
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (MANUAL_KEYS_IGNORED.has(event.key)) return;
+      if (event.target instanceof Element && event.target.closest(".agent-status")) return;
+      pause();
+    };
+    const onPointer = (event: PointerEvent): void => {
+      if (event.target instanceof Element && event.target.closest(".agent-status")) return;
+      pause();
+    };
+    const onScroll = (): void => {
+      if (scrollGuard.isManual()) pause();
+    };
+    const onChange = ({ transaction }: { transaction: { docChanged: boolean } }): void => {
+      if (transaction.docChanged) scrollGuard.own(OWN_SCROLL_TAIL_MS * 2);
+    };
+    editor?.on("transaction", onChange);
+    window.addEventListener("wheel", pause, { passive: true });
+    window.addEventListener("touchmove", pause, { passive: true });
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onPointer, true);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      editor?.off("transaction", onChange);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("wheel", pause);
+      window.removeEventListener("touchmove", pause);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", onPointer, true);
+    };
+  }, [liveNow, finishReveal, editor, scrollGuard]);
+  const zoomSeen = useRef(pageZoom);
+  useEffect(() => {
+    if (zoomSeen.current === pageZoom) return;
+    zoomSeen.current = pageZoom;
+    if (follow.current.mode === "paused") return;
+    follow.current = followManual(follow.current).state;
+    setFollowing(false);
+  }, [pageZoom]);
   useEffect(() => {
     if (!editor || collab !== null || !canEdit) return;
     const controller = new Autosave(
@@ -816,6 +1030,12 @@ function DocumentEditor({
       readDocument: documentReader(initial.artifactId, initial.kind, tabId),
       isDirty: () => session.current?.state.dirty === true,
       writeRemote: (remote) => {
+        if (liveOwnsContent.current) {
+          heldRemote.current = remote.text;
+          void client.invalidateQueries({ queryKey: queryKeys.artifact.revisions(initial.artifactId) });
+          return;
+        }
+        readerBlocks.current = null;
         const top = window.scrollY;
         editor.commands.setContent(remote.text, { contentType: "markdown", emitUpdate: false });
         session.current?.replace(
@@ -851,7 +1071,7 @@ function DocumentEditor({
       handle?.stop();
       freshness.current = null;
     };
-  }, [collab, editor, initial, tabId, pinnedRevision, refreshDocument]);
+  }, [collab, editor, initial, tabId, pinnedRevision, refreshDocument, client]);
   useEffect(() => {
     if (collab === null) return;
     return collab.subscribe((refused) => {
@@ -1173,8 +1393,12 @@ function DocumentEditor({
           />
         </div>
       ) : null}
+      <div className="agent-status-row">
+        <AgentStatus phase={phase} following={following} canFollow={targetId !== null} onFollow={resumeFollow} />
+      </div>
       <div
         className={`editor-workspace ${historyOpen || suggestionsOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`}
+        data-live-hold={holdReader ? "true" : undefined}
       >
         <div className="editor-canvas" ref={canvasRef}>
           {editor ? (

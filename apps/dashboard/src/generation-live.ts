@@ -1,5 +1,3 @@
-import type { IndexedBlockKind } from "@artiflow/domain/document-blocks";
-
 export type GenerationLiveReservationPlacement = {
   pageId?: string;
   x: number;
@@ -37,7 +35,7 @@ export type GenerationLiveGeneration = {
 
 export type GenerationLiveShareableBlock = {
   blockId: string;
-  kind: IndexedBlockKind;
+  kind: string;
   ordinal: number;
   line: number;
   endLine: number;
@@ -146,7 +144,7 @@ const parseBlock = (value: unknown): GenerationLiveShareableBlock | null => {
     return null;
   return {
     blockId,
-    kind: kind as IndexedBlockKind,
+    kind,
     ordinal,
     line,
     endLine,

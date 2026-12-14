@@ -43,6 +43,20 @@ sessions share one document: you see the other session's cursor and selection in
 its name on it. If live collaboration cannot connect, the editor says so and keeps autosaving, so you
 can keep working.
 
+## While an agent writes
+
+When an agent writes a Doc section by section, each section it has planned shows as a quiet
+placeholder before the text arrives. A line above the page says what the agent is doing:
+preparing, writing a named section, working, waiting, finished, stopped or could not finish. The
+section it is writing carries an **Agent** cursor, and the page scrolls to keep it in view. Scroll,
+click or type and the page stops following you; **Follow Agent** picks it up again. The page never
+scrolls while you are typing, and the cursor never takes focus or changes your selection.
+
+You can keep writing above, between and below the placeholders while the agent works. Readers,
+including anyone with a public link, see only the sections the agent has delivered, each one
+appearing in turn. A link pinned to a version stays on that version, and a revoked link stops
+showing anything. With reduced motion turned on, nothing blinks, pulses or animates.
+
 ## What renders
 
 - Headings, paragraphs, lists, tables, fenced code blocks, blockquotes, rules and links render as you

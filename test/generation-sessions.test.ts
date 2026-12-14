@@ -1298,7 +1298,7 @@ test("append markdown inserts real placeholders, preserves ids, replays and comp
   );
   assert.equal(appended.replayed, false);
   assert.equal(appended.snapshot.progressSeq, 1);
-  assert.equal(appended.snapshot.shareableSeq, 0);
+  assert.equal(appended.snapshot.shareableSeq, 1);
   assert.deepEqual(
     appended.reservationsAdded.map((reservation) => [reservation.label, reservation.state]),
     [
@@ -1323,7 +1323,25 @@ test("append markdown inserts real placeholders, preserves ids, replays and comp
   assert.equal(world.documents.draftText(snapshot.artifactId).includes("Nota humana privada."), true);
   assert.equal(world.documents.draftText(snapshot.artifactId).includes("> [!pending] Riesgos"), true);
   const shareableAfter = storedSession(world, snapshot.sessionId).shareable;
-  assert.deepEqual(shareableAfter, shareableBefore);
+  assert.notDeepEqual(shareableAfter, shareableBefore);
+  if (!("text" in shareableBefore)) throw new Error("expected markdown shareable before append");
+  if (!("text" in shareableAfter)) throw new Error("expected markdown shareable after append");
+  const beforeBlocks = shareableBefore.blocks;
+  const afterBlocks = shareableAfter.blocks;
+  assert.equal(shareableAfter.text.includes("> [!pending] Riesgos"), true);
+  assert.equal(shareableAfter.text.includes("> [!pending] Cierre"), true);
+  assert.equal(shareableAfter.text.includes("Nota humana privada."), false);
+  assert.equal(shareableAfter.text.includes("> [!pending] Intro"), true);
+  for (const added of appended.reservationsAdded) {
+    const block = afterBlocks.find((entry) => entry.blockId === added.id);
+    assert.ok(block, `appended reservation ${added.id} is in the confirmed shareable`);
+    assert.equal(block.kind, "pending");
+  }
+  for (const existing of beforeBlocks) {
+    const kept = afterBlocks.find((entry) => entry.blockId === existing.blockId);
+    assert.ok(kept);
+    assert.equal(kept.hash, existing.hash);
+  }
   assert.equal(world.documents.revisions.length, 1);
 
   const replay = await runUpdateOk(
@@ -1334,6 +1352,7 @@ test("append markdown inserts real placeholders, preserves ids, replays and comp
   );
   assert.equal(replay.replayed, true);
   assert.equal(replay.snapshot.progressSeq, 1);
+  assert.equal(replay.snapshot.shareableSeq, 1);
   assert.deepEqual(replay.reservationsAdded, []);
   const ledgerReplay = await liveLedgerOf(world, snapshot.artifactId);
   assert.equal(ledgerReplay.length, ledgerAfter.length);
@@ -1375,6 +1394,7 @@ test("append markdown inserts real placeholders, preserves ids, replays and comp
     false,
   );
   assert.equal(storedSession(world, snapshot.sessionId).progressSeq, 1);
+  assert.equal(storedSession(world, snapshot.sessionId).shareableSeq, 1);
   assert.equal(storedSession(world, snapshot.sessionId).reservations.length, 3);
   assert.equal(world.store.keys.has(`${OWNER}\u0000update\u0000append-fail`), false);
 
@@ -1385,6 +1405,11 @@ test("append markdown inserts real placeholders, preserves ids, replays and comp
     { idempotencyKey: "append-fail" },
   );
   assert.equal(retried.snapshot.progressSeq, 2);
+  assert.equal(retried.snapshot.shareableSeq, 2);
+  const shareableRetried = storedSession(world, snapshot.sessionId).shareable;
+  assert.ok("text" in shareableRetried);
+  assert.equal(shareableRetried.text.includes("> [!pending] Falla"), true);
+  assert.equal(shareableRetried.text.includes("Nota humana privada."), false);
   assert.equal(retried.reservationsAdded.length, 1);
   const retriedId = retried.reservationsAdded[0]?.id;
   assert.ok(retriedId);

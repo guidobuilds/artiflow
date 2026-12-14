@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { and, eq, isNull } from "drizzle-orm";
 
-import { artifacts, artifactPublicLinks } from "../adapters/postgres/db/artifact-schema.ts";
+import { artifacts, artifactPublicLinks, artifactRevisions } from "../adapters/postgres/db/artifact-schema.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
 import type { Database } from "../adapters/postgres/db/client.ts";
 import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
@@ -16,6 +16,7 @@ import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../doma
 import type { GenerationResult } from "../domain/generation/model.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { hashLinkToken } from "./sharing.ts";
+import { renderShareMarkdown } from "../viewer/views/markdown.ts";
 
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const DEFAULT_POLL_INTERVAL_MS = 500;
@@ -356,6 +357,49 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     });
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
     return c.json(snapshot.value, 200, liveJsonHeaders);
+  });
+
+  const publishedSince = async (artifactId: string, since: string): Promise<boolean> => {
+    const row = (
+      await db
+        .select({ createdAt: artifactRevisions.createdAt })
+        .from(artifacts)
+        .innerJoin(artifactRevisions, eq(artifactRevisions.id, artifacts.currentRevisionId))
+        .where(eq(artifacts.id, artifactId))
+        .limit(1)
+    )[0];
+    if (row === undefined) return false;
+    return new Date(row.createdAt).getTime() > Date.parse(since);
+  };
+
+  app.get("/api/share/:token/generation/fragment", async (c: Context) => {
+    const token = c.req.param("token") ?? "";
+    const access = await publicOwner(token);
+    if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    const tabId = parseTab(c);
+    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
+    const snapshot = await readGenerationLiveSnapshot(ports, {
+      artifactOwnerId: access.ownerId,
+      artifactId: access.artifactId,
+      tabId,
+    });
+    if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
+    const shareable = snapshot.value.shareable;
+    if (shareable.kind !== "markdown") return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    const generation = snapshot.value.generation;
+    const current =
+      generation.status === "active" ||
+      !(await publishedSince(access.artifactId, generation.closedAt ?? generation.updatedAt));
+    return c.json(
+      {
+        progressSeq: snapshot.value.progressSeq,
+        shareableSeq: snapshot.value.shareableSeq,
+        current,
+        html: renderShareMarkdown(shareable.text, shareable.blocks),
+      },
+      200,
+      liveJsonHeaders,
+    );
   });
 
   app.get("/api/share/:token/generation/events", async (c: Context) => {
