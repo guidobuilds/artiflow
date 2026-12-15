@@ -90,6 +90,8 @@ function OpenedCanvas({ artifactId, route }: { artifactId: string; route: Canvas
         key={`${artifactId}:${route.revision}`}
         artifactId={artifactId}
         published={published.data.value}
+        publishedAt={published.dataUpdatedAt}
+        refreshPublished={retryPublished}
         access="view"
         route={route}
       />
@@ -103,6 +105,8 @@ function OpenedCanvas({ artifactId, route }: { artifactId: string; route: Canvas
         key={artifactId}
         artifactId={artifactId}
         published={opening.published}
+        publishedAt={published.dataUpdatedAt}
+        refreshPublished={retryPublished}
         access={opening.access}
         route={route}
       />
@@ -168,11 +172,15 @@ function DraftCanvas({ artifactId, route }: { artifactId: string; route: CanvasR
 function PublishedCanvas({
   artifactId,
   published,
+  publishedAt,
+  refreshPublished,
   access,
   route,
 }: {
   artifactId: string;
   published: PublishedScene;
+  publishedAt: number;
+  refreshPublished: () => void;
   access: "comment" | "view";
   route: CanvasRoute;
 }) {
@@ -186,6 +194,8 @@ function PublishedCanvas({
     <ReadingCanvas
       artifactId={artifactId}
       scene={published.scene}
+      publishedAt={publishedAt}
+      refreshPublished={refreshPublished}
       documentTitle={documentTitle}
       revisionNumber={published.revisionNumber}
       revisionId={published.revisionId}

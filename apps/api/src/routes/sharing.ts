@@ -9,6 +9,7 @@ import {
   artifactShares,
   artifactPublicLinks,
   artifactRevisions,
+  generationSessions,
   MAX_ARTIFACT_BYTES,
 } from "../adapters/postgres/db/artifact-schema.ts";
 import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
@@ -35,6 +36,8 @@ import { publishedSceneResponse, requireScene } from "./published-scene.ts";
 import { ACTIVE_ACCOUNT_STATUS } from "../identity/account-status.ts";
 import { readPrincipal } from "../http/principal.ts";
 import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
+import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
+import { liveReservationsOf, readerLiveSceneOf } from "./generation-reader-scene.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import type { LinkListResponse, LinkReveal, ShareListResponse } from "@artiflow/contracts/shares";
 
@@ -203,10 +206,15 @@ async function publicArtifact(db: AppDb, tokenHash: string) {
         revisionId: artifactRevisions.id,
         sizeBytes: artifactRevisions.sizeBytes,
         kind: artifacts.kind,
+        generationKind: generationSessions.kind,
       })
       .from(artifactPublicLinks)
       .innerJoin(artifacts, eq(artifacts.id, artifactPublicLinks.artifactId))
       .leftJoin(artifactRevisions, eq(artifactRevisions.id, artifacts.currentRevisionId))
+      .leftJoin(
+        generationSessions,
+        and(eq(generationSessions.artifactId, artifacts.id), eq(generationSessions.tabId, MAIN_TAB_ID)),
+      )
       .where(
         and(
           eq(artifactPublicLinks.tokenHash, tokenHash),
@@ -589,7 +597,16 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     if (viewerFor(row.kind) === "scene") {
       const scene = readScene(new TextDecoder().decode(read.value.bytes));
       if (!scene.ok) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
-      const sceneValue = scene.value;
+      const generated =
+        isPinned || row.generationKind !== "canvas"
+          ? null
+          : await readerLiveSceneOf({
+              db,
+              ports: postgresGenerationPorts({ database, artifactStore: store }),
+              artifactId: row.artifactId,
+              ownerId: row.ownerId,
+            });
+      const sceneValue = generated === null ? scene.value : generated.scene;
       const origin = originOf(c.req.url);
       const images =
         origin === null
@@ -614,6 +631,20 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       if (gap !== null)
         return c.html(missingTargetPage(gap, `/share/${encodeURIComponent(token)}`), 404, NOT_FOUND_HEADERS);
       const plan = planSceneView(sceneValue, link);
+      const encoded = encodeURIComponent(token);
+      const pageId = plan.kind === "canvas" ? plan.page : null;
+      const live =
+        generated === null || generated.snapshot.generation.status !== "active" || plan.kind !== "canvas"
+          ? undefined
+          : {
+              reservations: liveReservationsOf(generated.snapshot, generated.scene, pageId),
+              config: {
+                snapshotUrl: `/api/share/${encoded}/generation`,
+                eventsUrl: `/api/share/${encoded}/generation/events`,
+                fragmentUrl: `/api/share/${encoded}/generation/fragment${pageId === null ? "" : `?page=${encodeURIComponent(pageId)}`}`,
+                metaUrl: `/share/${encoded}?meta=1`,
+              },
+            };
       const page = sceneView(model, {
         scene: sceneValue,
         frameId: plan.frameId ?? undefined,
@@ -621,7 +652,8 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         images,
         threads: commentThreads(model.comments),
         kind: row.kind,
-        pageId: plan.kind === "canvas" ? plan.page : null,
+        pageId,
+        live,
       });
       return c.html(page.html, 200, {
         ...page.headers,

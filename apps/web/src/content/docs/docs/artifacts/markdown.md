@@ -54,7 +54,9 @@ scrolls while you are typing, and the cursor never takes focus or changes your s
 
 You can keep writing above, between and below the placeholders while the agent works. Readers,
 including anyone with a public link, see only the sections the agent has delivered, each one
-appearing in turn. A link pinned to a version stays on that version, and a revoked link stops
+appearing in turn. A delivered batch lands whole, so a section appears when the agent's batch arrives
+rather than character by character; the line above the page is what reports presence and progress
+while the agent works. A link pinned to a version stays on that version, and a revoked link stops
 showing anything. With reduced motion turned on, nothing blinks, pulses or animates.
 
 ## What renders

@@ -1,21 +1,27 @@
 import { Hono, type Context } from "hono";
 import { and, eq, isNull } from "drizzle-orm";
 
-import { artifacts, artifactPublicLinks, artifactRevisions } from "../adapters/postgres/db/artifact-schema.ts";
+import { artifacts, artifactPublicLinks } from "../adapters/postgres/db/artifact-schema.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
 import type { Database } from "../adapters/postgres/db/client.ts";
 import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
 import type { createAuth } from "../auth.ts";
 import { isActiveAccount } from "../identity/account-status.ts";
-import { isUuid, sessionUserId } from "../http/index.ts";
+import { cookieMutationGuard, isUuid, sessionUserId } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";
 import { MAIN_TAB_ID, isTabId } from "../domain/documents/service.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
 import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../domain/generation/live.ts";
+import type { SceneV2 } from "@artiflow/domain/scene";
+import { updateGeneration } from "../domain/generation/service.ts";
 import type { GenerationResult } from "../domain/generation/model.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { hashLinkToken } from "./sharing.ts";
+import { liveReservationsOf, shareableIsCurrent } from "./generation-reader-scene.ts";
+import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
+import { originOf } from "../viewer/artifact.ts";
+import { renderSceneDocumentAndFrames } from "../viewer/views/scene.ts";
 import { renderShareMarkdown } from "../viewer/views/markdown.ts";
 
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -36,10 +42,12 @@ export type GenerationLiveOptions = {
 type LiveFailure = { ok: false; kind: string; reason: string; [key: string]: unknown };
 type GenerationLiveResult = GenerationResult<GenerationLiveSnapshot>;
 
-const STATUS_BY_KIND: Record<string, 400 | 401 | 403 | 404 | 500> = {
+const STATUS_BY_KIND: Record<string, 400 | 401 | 403 | 404 | 409 | 500> = {
   validation: 400,
   not_found: 404,
   forbidden: 403,
+  conflict: 409,
+  operation_rejected: 409,
   error: 500,
 };
 
@@ -344,6 +352,47 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     });
   });
 
+  const WITHDRAW_KEY_RE = /^[A-Za-z0-9_-]{8,128}$/;
+
+  app.post("/api/artifacts/:id/generation/withdraw", async (c: Context) => {
+    if (options.principal === true) return c.json({ error: "not_found" }, 404);
+    if (options.publicOrigin === undefined) return c.json({ error: "origin_not_allowed" }, 403, liveJsonHeaders);
+    const rejected = cookieMutationGuard(c, options.publicOrigin);
+    if (rejected !== null)
+      return c.json({ error: rejected }, rejected === "origin_not_allowed" ? 403 : 415, liveJsonHeaders);
+    const artifactId = c.req.param("id") ?? "";
+    if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    const userId = await sessionUserId(auth, c.req.raw.headers);
+    if (!userId) return c.json({ error: "unauthorized" }, 401, liveJsonHeaders);
+    const ownerId = await authenticatedOwner(artifactId, userId);
+    if (ownerId === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    if (ownerId !== userId) return c.json({ error: "forbidden" }, 403, liveJsonHeaders);
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const reservationId = body?.reservationId;
+    const idempotencyKey = body?.idempotencyKey;
+    const tabId = body?.tabId === undefined ? MAIN_TAB_ID : body.tabId;
+    if (
+      typeof reservationId !== "string" ||
+      reservationId.length === 0 ||
+      reservationId.length > 200 ||
+      typeof idempotencyKey !== "string" ||
+      !WITHDRAW_KEY_RE.test(idempotencyKey) ||
+      typeof tabId !== "string" ||
+      !isTabId(tabId)
+    )
+      return c.json({ error: "invalid_request" }, 400, liveJsonHeaders);
+    const updated = await updateGeneration(ports, {
+      ownerId,
+      target: { artifactId, tabId },
+      idempotencyKey: `withdraw-${idempotencyKey}`,
+      mutation: { kind: "withdraw", reservationIds: [reservationId] },
+    });
+    if (!updated.ok) return failureResponse(c, updated, liveJsonHeaders);
+    const snapshot = await readGenerationLiveSnapshot(ports, { artifactOwnerId: ownerId, artifactId, tabId });
+    if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
+    return c.json(snapshot.value, 200, liveJsonHeaders);
+  });
+
   app.get("/api/share/:token/generation", async (c: Context) => {
     const token = c.req.param("token") ?? "";
     const access = await publicOwner(token);
@@ -359,19 +408,6 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     return c.json(snapshot.value, 200, liveJsonHeaders);
   });
 
-  const publishedSince = async (artifactId: string, since: string): Promise<boolean> => {
-    const row = (
-      await db
-        .select({ createdAt: artifactRevisions.createdAt })
-        .from(artifacts)
-        .innerJoin(artifactRevisions, eq(artifactRevisions.id, artifacts.currentRevisionId))
-        .where(eq(artifacts.id, artifactId))
-        .limit(1)
-    )[0];
-    if (row === undefined) return false;
-    return new Date(row.createdAt).getTime() > Date.parse(since);
-  };
-
   app.get("/api/share/:token/generation/fragment", async (c: Context) => {
     const token = c.req.param("token") ?? "";
     const access = await publicOwner(token);
@@ -385,11 +421,43 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     });
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
     const shareable = snapshot.value.shareable;
-    if (shareable.kind !== "markdown") return c.json({ error: "not_found" }, 404, liveJsonHeaders);
-    const generation = snapshot.value.generation;
-    const current =
-      generation.status === "active" ||
-      !(await publishedSince(access.artifactId, generation.closedAt ?? generation.updatedAt));
+    const current = await shareableIsCurrent(db, access.artifactId, snapshot.value);
+    if (shareable.kind === "canvas") {
+      const scene = shareable.scene as SceneV2;
+      const page = c.req.query("page") ?? null;
+      const origin = originOf(c.req.url);
+      const images =
+        origin === null
+          ? undefined
+          : {
+              origin,
+              artifactId: access.artifactId,
+              digests: await sceneAssetDigests(db, access.artifactId, scene),
+              token,
+            };
+      const { live } = renderSceneDocumentAndFrames(
+        scene,
+        undefined,
+        images,
+        [],
+        "canvas",
+        {},
+        undefined,
+        undefined,
+        page,
+        { reservations: liveReservationsOf(snapshot.value, scene, page) },
+      );
+      return c.json(
+        {
+          progressSeq: snapshot.value.progressSeq,
+          shareableSeq: snapshot.value.shareableSeq,
+          current,
+          ...live,
+        },
+        200,
+        liveJsonHeaders,
+      );
+    }
     return c.json(
       {
         progressSeq: snapshot.value.progressSeq,

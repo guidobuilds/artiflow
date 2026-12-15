@@ -5,6 +5,108 @@ export type ShareLiveConfig = {
   metaUrl: string;
 };
 
+export const SHARE_LIVE_PHASE = `  const phaseOf = (generation) => {
+    if (generation.status === "completed") return { kind: "completed", label: "Agent finished" };
+    if (generation.status === "cancelled") return { kind: "cancelled", label: "Agent stopped" };
+    if (generation.status === "failed") return { kind: "failed", label: "Agent could not finish" };
+    const intent = generation.currentIntent;
+    const reservation = intent && intent.reservationId
+      ? generation.reservations.find((entry) => entry.id === intent.reservationId && entry.state === "pending")
+      : undefined;
+    if (reservation) {
+      const label = (intent.label || "").trim() || reservation.label;
+      return { kind: "writing", id: reservation.id, label: label ? "Agent is writing " + label : "Agent is writing" };
+    }
+    if (generation.activity === "idle") return { kind: "waiting", label: "Agent is waiting" };
+    const label = intent ? (intent.label || "").trim() : "";
+    const delivered = generation.reservations.some((entry) => entry.state !== "pending");
+    if (!label && !delivered && generation.shareableSeq === 0) return { kind: "preparing", label: "Agent is preparing…" };
+    return { kind: "working", label: label ? "Agent is working: " + label : "Agent is working" };
+  };
+
+`;
+
+export const SHARE_LIVE_CONFIRM_GONE = `  const confirmGone = async () => {
+    try {
+      const meta = await fetch(config.metaUrl, { headers: { accept: "application/json" }, credentials: "omit" });
+      if (meta.status === 404) gone();
+    } catch (error) {}
+  };
+
+`;
+
+export const SHARE_LIVE_CONNECTION = `  let watchTimer = null;
+  const armWatch = () => {
+    if (watchTimer !== null) clearTimeout(watchTimer);
+    watchTimer = setTimeout(watch, 15000);
+  };
+
+  const watch = async () => {
+    watchTimer = null;
+    if (closed || source === null) return;
+    try {
+      const response = await fetch(config.snapshotUrl, { headers: { accept: "application/json" }, credentials: "omit" });
+      if (response.status === 404) {
+        await confirmGone();
+        return;
+      }
+      if (response.ok) {
+        const snapshot = await response.json();
+        if (!closed && snapshot && snapshot.generation && typeof snapshot.progressSeq === "number" && snapshot.progressSeq > progress) {
+          if (source !== null) source.close();
+          source = null;
+          progress = snapshot.progressSeq;
+          render(snapshot);
+          connect();
+          return;
+        }
+      }
+    } catch (error) {}
+    if (!closed) armWatch();
+  };
+
+  const connect = () => {
+    if (closed || source !== null) return;
+    armWatch();
+    source = new EventSource(config.eventsUrl);
+    source.onmessage = (event) => {
+      let snapshot = null;
+      try {
+        snapshot = JSON.parse(event.data);
+      } catch (error) {
+        return;
+      }
+      if (snapshot === null || typeof snapshot.progressSeq !== "number" || !snapshot.generation) return;
+      if (snapshot.progressSeq < progress) return;
+      if (snapshot.progressSeq === progress && snapshot.shareableSeq <= shareable && bar.dataset.phase !== undefined) return;
+      progress = snapshot.progressSeq;
+      attempt = 0;
+      render(snapshot);
+    };
+    source.onerror = () => {
+      if (source !== null) source.close();
+      source = null;
+      if (closed) return;
+      void fetch(config.metaUrl, { headers: { accept: "application/json" }, credentials: "omit" })
+        .then((response) => {
+          if (response.status === 404) {
+            gone();
+            return;
+          }
+          const delay = Math.min(15000, 500 * Math.pow(2, Math.min(attempt, 10)));
+          attempt += 1;
+          retry = setTimeout(connect, delay);
+        })
+        .catch(() => {
+          const delay = Math.min(15000, 500 * Math.pow(2, Math.min(attempt, 10)));
+          attempt += 1;
+          retry = setTimeout(connect, delay);
+        });
+    };
+  };
+
+`;
+
 export const SHARE_LIVE_SCRIPT = `(() => {
   const configNode = document.getElementById("share-live-config");
   const page = document.getElementById("document");
@@ -30,26 +132,7 @@ export const SHARE_LIVE_SCRIPT = `(() => {
   let revealTimer = null;
   let queued = 0;
 
-  const phaseOf = (generation) => {
-    if (generation.status === "completed") return { kind: "completed", label: "Agent finished" };
-    if (generation.status === "cancelled") return { kind: "cancelled", label: "Agent stopped" };
-    if (generation.status === "failed") return { kind: "failed", label: "Agent could not finish" };
-    const intent = generation.currentIntent;
-    const reservation = intent && intent.reservationId
-      ? generation.reservations.find((entry) => entry.id === intent.reservationId && entry.state === "pending")
-      : undefined;
-    if (reservation) {
-      const label = (intent.label || "").trim() || reservation.label;
-      return { kind: "writing", id: reservation.id, label: label ? "Agent is writing " + label : "Agent is writing" };
-    }
-    if (generation.activity === "idle") return { kind: "waiting", label: "Agent is waiting" };
-    const label = intent ? (intent.label || "").trim() : "";
-    const delivered = generation.reservations.some((entry) => entry.state !== "pending");
-    if (!label && !delivered && generation.shareableSeq === 0) return { kind: "preparing", label: "Agent is preparing…" };
-    return { kind: "working", label: label ? "Agent is working: " + label : "Agent is working" };
-  };
-
-  const reservationNode = (id) =>
+${SHARE_LIVE_PHASE}  const reservationNode = (id) =>
     Array.from(page.querySelectorAll("[data-reservation-id]")).find((node) => node.getAttribute("data-reservation-id") === id) || null;
 
   const placePresence = () => {
@@ -145,14 +228,7 @@ export const SHARE_LIVE_SCRIPT = `(() => {
     placePresence();
   };
 
-  const confirmGone = async () => {
-    try {
-      const meta = await fetch(config.metaUrl, { headers: { accept: "application/json" }, credentials: "omit" });
-      if (meta.status === 404) gone();
-    } catch (error) {}
-  };
-
-  const loadFragment = async () => {
+${SHARE_LIVE_CONFIRM_GONE}  const loadFragment = async () => {
     if (fetching) return;
     fetching = true;
     try {
@@ -222,77 +298,7 @@ export const SHARE_LIVE_SCRIPT = `(() => {
     page.replaceChildren(notice);
   };
 
-  let watchTimer = null;
-  const armWatch = () => {
-    if (watchTimer !== null) clearTimeout(watchTimer);
-    watchTimer = setTimeout(watch, 15000);
-  };
-
-  const watch = async () => {
-    watchTimer = null;
-    if (closed || source === null) return;
-    try {
-      const response = await fetch(config.snapshotUrl, { headers: { accept: "application/json" }, credentials: "omit" });
-      if (response.status === 404) {
-        await confirmGone();
-        return;
-      }
-      if (response.ok) {
-        const snapshot = await response.json();
-        if (!closed && snapshot && snapshot.generation && typeof snapshot.progressSeq === "number" && snapshot.progressSeq > progress) {
-          if (source !== null) source.close();
-          source = null;
-          progress = snapshot.progressSeq;
-          render(snapshot);
-          connect();
-          return;
-        }
-      }
-    } catch (error) {}
-    if (!closed) armWatch();
-  };
-
-  const connect = () => {
-    if (closed || source !== null) return;
-    armWatch();
-    source = new EventSource(config.eventsUrl);
-    source.onmessage = (event) => {
-      let snapshot = null;
-      try {
-        snapshot = JSON.parse(event.data);
-      } catch (error) {
-        return;
-      }
-      if (snapshot === null || typeof snapshot.progressSeq !== "number" || !snapshot.generation) return;
-      if (snapshot.progressSeq < progress) return;
-      if (snapshot.progressSeq === progress && snapshot.shareableSeq <= shareable && bar.dataset.phase !== undefined) return;
-      progress = snapshot.progressSeq;
-      attempt = 0;
-      render(snapshot);
-    };
-    source.onerror = () => {
-      if (source !== null) source.close();
-      source = null;
-      if (closed) return;
-      void fetch(config.metaUrl, { headers: { accept: "application/json" }, credentials: "omit" })
-        .then((response) => {
-          if (response.status === 404) {
-            gone();
-            return;
-          }
-          const delay = Math.min(15000, 500 * Math.pow(2, Math.min(attempt, 10)));
-          attempt += 1;
-          retry = setTimeout(connect, delay);
-        })
-        .catch(() => {
-          const delay = Math.min(15000, 500 * Math.pow(2, Math.min(attempt, 10)));
-          attempt += 1;
-          retry = setTimeout(connect, delay);
-        });
-    };
-  };
-
-  const watchManual = () => {
+${SHARE_LIVE_CONNECTION}  const watchManual = () => {
     window.addEventListener("wheel", pause, { passive: true });
     window.addEventListener("touchmove", pause, { passive: true });
     window.addEventListener("keydown", onKey, true);

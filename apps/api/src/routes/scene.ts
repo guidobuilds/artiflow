@@ -21,7 +21,7 @@ import {
 import { designLookupOf } from "@artiflow/domain/design-system";
 import { appliedArtboardOverridesOf, SCENE_HTML_DIGEST_PATTERN } from "@artiflow/domain/scene-overrides";
 import { sceneArtboardDigest, sceneArtboardOf } from "@artiflow/domain/scene-artboard";
-import type { SceneDraftResponse, SavedScene } from "@artiflow/contracts/scene";
+import type { PublishedSceneResponse, SceneDraftResponse, SavedScene } from "@artiflow/contracts/scene";
 import type { PublishState } from "@artiflow/contracts/document";
 import {
   docGateFor,
@@ -36,6 +36,8 @@ import {
   type EditingOptions,
 } from "./editing.ts";
 import { publishedAccessOf, publishedSceneResponse, requireScene, type PublishedRevision } from "./published-scene.ts";
+import { readerLiveSceneOf } from "./generation-reader-scene.ts";
+import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { isUuid } from "../http/index.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";
@@ -124,6 +126,13 @@ export function createSceneApp(options: SceneOptions) {
   const app = new Hono();
   const { sessionUserId, guard } = editingSession(options);
   const docGate = (c: Context): Promise<DocGate | Response> => docGateFor(c, db, sessionUserId);
+  const generationPorts = postgresGenerationPorts({ database, artifactStore });
+  const readerLiveScene = async (c: Context, row: DocRow) => {
+    if (row.access === "owner" || row.access === "editor") return null;
+    const wanted = c.req.query("revision");
+    if (wanted !== undefined && wanted !== "") return null;
+    return readerLiveSceneOf({ db, ports: generationPorts, artifactId: row.id, ownerId: row.ownerId });
+  };
 
   app.get("/api/artifacts/:id/scene", async (c) => {
     const gate = await docGate(c);
@@ -327,6 +336,20 @@ export function createSceneApp(options: SceneOptions) {
     if (!row) return c.json({ error: "not_found" }, 404);
     const wrongKind = requireScene(c, row);
     if (wrongKind) return wrongKind;
+    const live = await readerLiveScene(c, row);
+    if (live !== null && typeof row.revisionId === "string" && typeof row.revisionNumber === "number")
+      return c.json(
+        {
+          kind: "canvas",
+          artifactId,
+          revisionId: row.revisionId,
+          revisionNumber: row.revisionNumber,
+          access: publishedAccessOf(row.access),
+          scene: live.scene,
+        } satisfies PublishedSceneResponse,
+        200,
+        { "cache-control": "no-store" },
+      );
     const revision = await publishedRevisionOf(c, artifactId, row);
     if (revision instanceof Response) return revision;
     return publishedSceneResponse(c, {
@@ -399,6 +422,14 @@ export function createSceneApp(options: SceneOptions) {
     if (!row) return c.json({ error: "not_found" }, 404);
     const wrongKind = requireScene(c, row);
     if (wrongKind) return wrongKind;
+    const live = await readerLiveScene(c, row);
+    if (live !== null)
+      return artboardPickResponse(c, {
+        scene: live.scene,
+        frameId: c.req.param("frameId") ?? "",
+        artifactId,
+        userId,
+      });
     const revision = await publishedRevisionOf(c, artifactId, row);
     if (revision instanceof Response) return revision;
     const read = await artifactStore.getRevision(revision.storageKey, revision.sha256, cap);

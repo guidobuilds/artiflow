@@ -40,14 +40,15 @@ export function generationPhaseOf(snapshot: GenerationLiveSnapshot | null): Gene
   return { kind: "working", label };
 }
 
-export function generationPhaseLabel(phase: GenerationPhase): string {
+export function generationPhaseLabel(phase: GenerationPhase, medium: "markdown" | "canvas" = "markdown"): string {
+  const verb = medium === "canvas" ? "designing" : "writing";
   switch (phase.kind) {
     case "none":
       return "";
     case "preparing":
       return "Agent is preparing…";
     case "writing":
-      return phase.label === "" ? "Agent is writing" : `Agent is writing ${phase.label}`;
+      return phase.label === "" ? `Agent is ${verb}` : `Agent is ${verb} ${phase.label}`;
     case "working":
       return phase.label === null ? "Agent is working" : `Agent is working: ${phase.label}`;
     case "waiting":

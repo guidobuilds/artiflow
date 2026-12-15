@@ -34,8 +34,9 @@ import {
   setFrameLocked,
 } from "../scene-api.ts";
 import type { CanvasControls } from "../canvas-access.ts";
-import type { CanvasTool } from "../canvas-tools.ts";
+import { CREATE_TOOLS, type CanvasTool } from "../canvas-tools.ts";
 import { STROKE_COLOR, STROKE_WIDTH, strokePathData } from "../pencil.ts";
+import { AgentCursor, AgentReservations, type CanvasAgentView } from "./AgentReservations.tsx";
 
 const noop = (): void => {};
 
@@ -75,6 +76,7 @@ export function CanvasStage({
   suppressedReload,
   publishedArtboards = false,
   publishedRevision = null,
+  agent = null,
 }: {
   controls: CanvasControls;
   hasSurface: boolean;
@@ -111,6 +113,7 @@ export function CanvasStage({
   suppressedReload?: (frame: SceneFrame) => boolean;
   publishedArtboards?: boolean;
   publishedRevision?: string | null;
+  agent?: CanvasAgentView | null;
 }) {
   const editSource: Partial<InteriorEdits> = edits ?? {};
   const {
@@ -196,7 +199,19 @@ export function CanvasStage({
       onPointerCancel={onStagePointerCancel}
     >
       {hasSurface ? (
-        <div className="canvas-surface" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${scale})` }}>
+        <div
+          className="canvas-surface"
+          data-following={agent?.moving === true ? "true" : undefined}
+          style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${scale})` }}
+        >
+          {agent === null || agent.reservations.length === 0 ? null : (
+            <AgentReservations
+              agent={agent}
+              origin={layout.origin}
+              scale={scale}
+              creating={CREATE_TOOLS.includes(tool)}
+            />
+          )}
           {guidesVisible && scene.guides !== undefined ? (
             <div
               aria-hidden="true"
@@ -288,6 +303,7 @@ export function CanvasStage({
             />
           )}
           {visibleNotes.map((node) => nodeMarkup(node, true, layout.origin))}
+          {agent === null ? null : <AgentCursor agent={agent} origin={layout.origin} scale={scale} />}
           {artboardFrame === null ? null : (
             <InteriorCommentLayer
               artifactId={artifactId}

@@ -2,7 +2,7 @@ export const PLAY_CHANNEL = "artiflow-play";
 export const PLAY_VERSION = 1;
 export const PLAY_STATE_MAX_LENGTH = 2048;
 
-export const canvasControllerScript = (): string => `(() => {
+export const canvasControllerScript = (live = ""): string => `(() => {
   const stage = document.getElementById("stage");
   const surface = document.getElementById("surface");
   const index = document.getElementById("frame-index");
@@ -428,4 +428,4 @@ export const canvasControllerScript = (): string => `(() => {
       }
     }
   }
-})();`;
+${live}})();`;

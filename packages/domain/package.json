@@ -29,6 +29,7 @@
     "./document-operations": "./src/document-operations.ts",
     "./examples": "./src/examples.ts",
     "./freshness": "./src/freshness.ts",
+    "./generation-layout": "./src/generation-layout.ts",
     "./generation-projection": "./src/generation-projection.ts",
     "./html-bridge": "./src/html-bridge.ts",
     "./html-locator": "./src/html-locator.ts",

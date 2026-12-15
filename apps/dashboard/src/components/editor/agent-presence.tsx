@@ -27,8 +27,10 @@ export function useGenerationLive(input: {
   tabId: string;
   enabled: boolean;
   probe: unknown;
+  kind?: "markdown" | "canvas";
 }): LiveConnectionState | null {
   const { artifactId, tabId, enabled, probe } = input;
+  const kind = input.kind ?? "markdown";
   const [state, setState] = useState<LiveConnectionState | null>(null);
   const connection = useRef<GenerationLiveConnection | null>(null);
   useEffect(() => {
@@ -47,8 +49,7 @@ export function useGenerationLive(input: {
       clearTimer: (handle) => window.clearTimeout(handle as number),
       onChange: (next) => {
         const snapshot = next.snapshot;
-        if (snapshot !== null && (snapshot.generation.tabId !== tabId || snapshot.generation.kind !== "markdown"))
-          return;
+        if (snapshot !== null && (snapshot.generation.tabId !== tabId || snapshot.generation.kind !== kind)) return;
         setState(next);
       },
     });
@@ -66,7 +67,7 @@ export function useGenerationLive(input: {
       connection.current = null;
       setState(null);
     };
-  }, [artifactId, tabId, enabled]);
+  }, [artifactId, tabId, enabled, kind]);
   useEffect(() => {
     void connection.current?.probe();
   }, [probe]);
@@ -78,11 +79,13 @@ export function AgentStatus({
   following,
   canFollow,
   onFollow,
+  medium = "markdown",
 }: {
   phase: GenerationPhase;
   following: boolean;
   canFollow: boolean;
   onFollow: () => void;
+  medium?: "markdown" | "canvas";
 }) {
   const [settled, setSettled] = useState<GenerationPhase["kind"] | null>(null);
   const pill = useRef<HTMLDivElement | null>(null);
@@ -97,7 +100,7 @@ export function AgentStatus({
     <div ref={pill} tabIndex={-1} className="agent-status" data-phase={phase.kind} data-live={live ? "true" : "false"}>
       <span className="agent-status-mark" aria-hidden="true" />
       <span className="agent-status-text" role="status" aria-live="polite">
-        {generationPhaseLabel(phase)}
+        {generationPhaseLabel(phase, medium)}
       </span>
       {live && canFollow && !following ? (
         <button

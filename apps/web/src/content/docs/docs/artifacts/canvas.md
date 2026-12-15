@@ -68,6 +68,27 @@ If the connection drops, the notice offers **Retry connection** and your work st
 the server has a newer version, the canvas offers **Keep in this tab** or **Load from server**; loading
 replaces your local work.
 
+## While an agent designs
+
+When an agent plans several screens, each one shows as a quiet rectangle with its name before its
+content arrives. A line above the canvas says what the agent is doing: preparing, designing a named
+screen, working, waiting, finished, stopped or could not finish. The **Agent** cursor sits on the
+screen that comes next, and the view moves to keep it in sight. Pan, zoom, drag or edit and your view
+stops following; **Follow Agent** picks it up again. New screens never do that for you.
+
+A screen replaces its rectangle where it stands, once it is complete, and several can arrive together.
+Your zoom, selection, undo history and unsaved edits stay as they are, and a screen that arrives while
+you are dragging waits until you let go. You can work anywhere outside the rectangles. As the owner you
+can point at one and choose **Remove reserved screen**; the agent can no longer deliver that screen.
+
+When the agent gives no position, its screens line up in plan order, left to right with a gap between
+them, and skip any space that is already taken.
+
+Readers, including anyone with a public link, see the rectangles and the delivered screens as they
+land. They never see your unpublished edits or the remove action. A link pinned to a version stays on
+that version, and a revoked link stops showing anything. With reduced motion turned on, the view moves
+without animation and nothing pulses.
+
 ## Move around
 
 - **Move between pages.** The pages panel is the only list of pages. It marks the active page and

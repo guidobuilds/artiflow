@@ -131,6 +131,13 @@ export function useSceneHistory({
     syncSteps();
   }, [endTextEdit, readOnly, scene, syncSteps, update]);
 
+  const rebaseHistory = useCallback((transform: (scene: Scene) => Scene) => {
+    undoStack.current = undoStack.current.map(transform);
+    redoStack.current = redoStack.current.map(transform);
+    const pending = textEdit.current;
+    if (pending !== null) textEdit.current = { ...pending, snapshot: transform(pending.snapshot) };
+  }, []);
+
   const forgetHistory = () => {
     undoStack.current = [];
     redoStack.current = [];
@@ -147,6 +154,7 @@ export function useSceneHistory({
     undo,
     redo,
     forgetHistory,
+    rebaseHistory,
     canUndo: steps.canUndo,
     canRedo: steps.canRedo,
   };

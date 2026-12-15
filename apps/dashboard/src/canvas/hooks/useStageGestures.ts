@@ -712,7 +712,12 @@ export function useStageGestures({
       frameDragged.current = true;
       freezeView();
     }
-    gestureOf()?.move(moveFrame(pending.snapshot, layout.placements, pending.frameId, dx, dy), { x: dx, y: dy });
+    const placements = layout.placements.map((placement) => ({
+      ...placement,
+      x: placement.x + layout.origin.x,
+      y: placement.y + layout.origin.y,
+    }));
+    gestureOf()?.move(moveFrame(pending.snapshot, placements, pending.frameId, dx, dy), { x: dx, y: dy });
   };
   const endFrameDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const pending = frameDrag.current;
