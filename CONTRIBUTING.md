@@ -53,10 +53,10 @@ application.
 `bun run dev` owns only the API and UI child processes. If a port is already in
 use it refuses to start instead of guessing.
 
-The dashboard dev server also mounts Retouche, a dev-only overlay that dots every
-call site overriding the design system's typography and shows the call site and
-component behind it. It renders nothing in production builds;
-`apps/dashboard/retouche.config.ts` lists the components it watches.
+To enable Retouche, set `ENABLE_RETOUCHE=true` in the repository root's `.env`
+or `.env.local` and restart the dashboard dev server. The overlay is off by
+default and excluded from production builds. It marks typography overrides on
+the components listed in `apps/dashboard/retouche.config.ts`.
 
 ## Branches
 
