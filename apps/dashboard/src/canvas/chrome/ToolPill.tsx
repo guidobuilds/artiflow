@@ -55,6 +55,7 @@ export function ToolPill({
           shortcut={TOOL_META[id].shortcut}
           pressed={tool === id}
           onClick={() => onTool(id)}
+          size="sm"
         />
       ))}
       <ToolbarSeparator />
@@ -63,12 +64,14 @@ export function ToolPill({
         icon="text"
         disabledReason={readOnly ? "This design is read only" : !hasFrame ? "Add a frame first" : undefined}
         onClick={() => add("text")}
+        size="sm"
       />
       <ToolbarButton
         label="Add rectangle"
         icon="rect"
         disabledReason={readOnly ? "This design is read only" : !hasFrame ? "Add a frame first" : undefined}
         onClick={() => add("rect")}
+        size="sm"
       />
       <CommentButton />
       {selected.length > 1 ? (
@@ -82,12 +85,14 @@ export function ToolPill({
             icon="front"
             disabledReason={readOnly ? "This design is read only" : undefined}
             onClick={bringSelectedToFront}
+            size="sm"
           />
           <ToolbarButton
             label="Send selection to back"
             icon="back"
             disabledReason={readOnly ? "This design is read only" : undefined}
             onClick={sendSelectedToBack}
+            size="sm"
           />
           <ToolbarButton
             label="Delete selection"
@@ -96,6 +101,7 @@ export function ToolPill({
             shortcut="Del"
             disabledReason={readOnly ? "This design is read only" : undefined}
             onClick={removeSelected}
+            size="sm"
           />
         </>
       ) : null}
@@ -106,6 +112,7 @@ export function ToolPill({
         shortcut="Ctrl/⌘ Z"
         disabledReason={readOnly ? "This design is read only" : !canUndo ? "Nothing to undo" : undefined}
         onClick={undo}
+        size="sm"
       />
       <ToolbarButton
         label="Redo"
@@ -113,6 +120,7 @@ export function ToolPill({
         shortcut="Ctrl/⌘ ⇧ Z"
         disabledReason={readOnly ? "This design is read only" : !canRedo ? "Nothing to redo" : undefined}
         onClick={redo}
+        size="sm"
       />
     </Toolbar>
   );
@@ -128,6 +136,7 @@ function CommentButton() {
       pressed={pins.selecting}
       data-scene-comment-toggle=""
       onClick={() => toggleSceneCommenting(pins)}
+      size="sm"
     />
   );
 }

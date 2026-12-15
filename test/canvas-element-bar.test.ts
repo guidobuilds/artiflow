@@ -29,7 +29,7 @@ test("the element bar starts as one icon on the selection anchor", () => {
   assert.equal((bar.match(/icon="more"/g) ?? []).length, 1, "the collapsed bar shows a single icon");
   assert.match(
     bar,
-    /trigger=\{<ToolbarButton label=\{label\} icon="more" pressed=\{open\} \/>\}/,
+    /trigger=\{<ToolbarButton label=\{label\} icon="more" pressed=\{open\} size="sm" \/>\}/,
     "the icon is the panel trigger and reports its own expanded state",
   );
   assert.doesNotMatch(bar, /title=/, "no native title tooltips");

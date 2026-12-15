@@ -83,7 +83,7 @@ export function InteriorTextToolbar({
         <span role="status" className="px-2 text-[12.5px] text-fg-muted">
           Opening the text…
         </span>
-        <ToolbarButton label="Done" icon="check" shortcut="Esc" onClick={onStop} />
+        <ToolbarButton label="Done" icon="check" shortcut="Esc" onClick={onStop} size="sm" />
       </Toolbar>
     );
   }
@@ -130,6 +130,7 @@ export function InteriorTextToolbar({
                 <Icon name="chev" className="size-3" />
               </>
             }
+            size="sm"
           />
         }
       >
@@ -152,6 +153,7 @@ export function InteriorTextToolbar({
           pressed={interiorTextControlStateOf(mark.id, state).pressed}
           onPointerDown={keepTextFocus}
           onClick={() => apply(mark.id, "")}
+          size="sm"
         />
       ))}
       <ToolbarSeparator />
@@ -170,6 +172,7 @@ export function InteriorTextToolbar({
                 style={{ background: colour }}
               />
             }
+            size="sm"
           />
         }
       >
@@ -211,7 +214,7 @@ export function InteriorTextToolbar({
         open={linkOpen}
         onOpenChange={setLinkOpen}
         className="w-[280px]"
-        trigger={<ToolbarButton label={linked ? "Edit link" : "Add link"} icon="link" pressed={linked} />}
+        trigger={<ToolbarButton label={linked ? "Edit link" : "Add link"} icon="link" pressed={linked} size="sm" />}
       >
         <form
           className="flex items-center gap-1.5"
@@ -256,6 +259,7 @@ export function InteriorTextToolbar({
             label="Alignment"
             icon={align?.icon ?? "align-left"}
             trailing={<Icon name="chev" className="size-3" />}
+            size="sm"
           />
         }
       >
@@ -277,6 +281,7 @@ export function InteriorTextToolbar({
             icon={list?.icon ?? "list"}
             pressed={list !== undefined}
             trailing={<Icon name="chev" className="size-3" />}
+            size="sm"
           />
         }
       >
@@ -291,7 +296,7 @@ export function InteriorTextToolbar({
         ))}
       </DropdownMenu>
       <ToolbarSeparator />
-      <ToolbarButton label="Done" icon="check" shortcut="Esc" showLabel onClick={onStop} />
+      <ToolbarButton label="Done" icon="check" shortcut="Esc" showLabel onClick={onStop} size="sm" />
       {(error ?? edit.notice) ? (
         <p
           role="alert"

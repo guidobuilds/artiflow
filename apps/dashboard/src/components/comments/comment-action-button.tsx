@@ -15,6 +15,7 @@ export function CommentActionButton({ onComment, disabledReason, showLabel = fal
       showLabel={showLabel}
       disabledReason={disabledReason}
       onClick={onComment}
+      size="sm"
     />
   );
 }

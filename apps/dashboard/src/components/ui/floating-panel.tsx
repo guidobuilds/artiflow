@@ -38,7 +38,7 @@ export function FloatingPanel({
     >
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-1.5 pl-3.5">
         <h2 className="mr-auto text-[13.5px] font-semibold">{title}</h2>
-        <ToolbarButton label="Close" icon="x" shortcut="Esc" onClick={onClose} />
+        <ToolbarButton label="Close" icon="x" shortcut="Esc" onClick={onClose} size="sm" />
       </header>
       <div className="min-h-0 overflow-y-auto">{children}</div>
     </section>

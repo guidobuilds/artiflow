@@ -10,19 +10,36 @@ export const TooltipProvider = (props: ComponentProps<typeof TooltipPrimitive.Pr
 export const Tooltip = TooltipPrimitive.Root;
 export const TooltipTrigger = TooltipPrimitive.Trigger;
 
+const ALIGN: Record<string, string> = {
+  start: "text-left",
+  center: "text-center",
+  end: "text-right",
+};
+
 export function TooltipContent({
   className,
-  sideOffset = 6,
+  side,
+  align = "center",
+  sideOffset,
+  onEscapeKeyDown,
   children,
   ...props
 }: ComponentProps<typeof TooltipPrimitive.Content>) {
+  const offset = sideOffset ?? (side === "top" || side === undefined ? 10 : 8);
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
-        sideOffset={sideOffset}
+        side={side}
+        align={align}
+        sideOffset={offset}
+        onEscapeKeyDown={(event) => {
+          onEscapeKeyDown?.(event);
+          event.stopPropagation();
+          event.stopImmediatePropagation();
+        }}
         className={cn(
-          "z-50 rounded-sm border border-line-strong bg-surface-3 px-2 py-1 text-[12px] text-fg shadow-floating",
-          "data-[state=delayed-open]:animate-[pop-in_120ms_cubic-bezier(.2,.8,.2,1)]",
+          "z-50 max-w-[240px] rounded-[7px] bg-fg px-2.5 py-1.5 text-[12.5px] leading-[1.4] font-normal whitespace-pre-line text-bg",
+          ALIGN[align] ?? "text-center",
           className,
         )}
         {...props}

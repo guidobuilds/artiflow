@@ -91,6 +91,7 @@ export function SceneCommentReadingBar() {
         pressed={pins.selecting}
         data-scene-comment-toggle=""
         onClick={() => toggleSceneCommenting(pins)}
+        size="sm"
       />
     </Toolbar>
   );

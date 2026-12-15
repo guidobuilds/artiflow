@@ -15,6 +15,7 @@
   --color-fg: var(--fg);
   --color-fg-muted: var(--fg-muted);
   --color-fg-subtle: var(--fg-subtle);
+  --color-fg-disabled: var(--fg-disabled);
   --color-danger: var(--danger);
   --color-danger-text: var(--danger-text);
   --color-accent: var(--accent);
@@ -40,6 +41,7 @@
   --font-display: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
 
   --shadow-floating: 0 18px 44px -14px rgba(0, 0, 0, 0.75);
+  --shadow-bar: var(--shadow-bar);
 
   --animate-pop-in: pop-in 150ms var(--ease);
   --animate-fade-in: fade-in 140ms var(--ease);
@@ -62,6 +64,20 @@
     to {
       opacity: 1;
     }
+  }
+}
+
+:root {
+  --toast-bottom: 20px;
+}
+
+body:has([data-artifact-frame]) {
+  --toast-bottom: 84px;
+}
+
+@media (max-width: 680px) {
+  body:has([data-artifact-frame]) {
+    --toast-bottom: 90px;
   }
 }
 

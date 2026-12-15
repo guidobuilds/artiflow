@@ -22,24 +22,28 @@ export function SelectionMenu({ editor, active, canComment, onComment }: Selecti
         icon="bold"
         pressed={active?.toggleBold === true}
         onClick={() => editor.chain().focus().toggleBold().run()}
+        size="sm"
       />
       <ToolbarButton
         label="Italic"
         icon="italic"
         pressed={active?.toggleItalic === true}
         onClick={() => editor.chain().focus().toggleItalic().run()}
+        size="sm"
       />
       <ToolbarButton
         label="Strikethrough"
         icon="strike"
         pressed={active?.toggleStrike === true}
         onClick={() => editor.chain().focus().toggleStrike().run()}
+        size="sm"
       />
       <ToolbarButton
         label="Inline code"
         icon="code"
         pressed={active?.toggleCode === true}
         onClick={() => editor.chain().focus().toggleCode().run()}
+        size="sm"
       />
       {canComment ? (
         <>

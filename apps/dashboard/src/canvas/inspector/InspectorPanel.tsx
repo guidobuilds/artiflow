@@ -33,7 +33,7 @@ export function InspectorPanel({
           <h2 className="truncate text-[13px] font-semibold text-fg">{title}</h2>
           {detail === undefined ? null : <p className="truncate font-mono text-[11px] text-fg-subtle">{detail}</p>}
         </div>
-        <ToolbarButton label="Close inspector" icon="x" shortcut="Esc" onClick={onClose} />
+        <ToolbarButton label="Close inspector" icon="x" shortcut="Esc" onClick={onClose} size="sm" />
       </header>
       <div className="flex min-h-0 flex-col gap-4 px-4 py-4">{children}</div>
     </aside>

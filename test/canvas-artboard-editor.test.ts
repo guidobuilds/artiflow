@@ -176,8 +176,14 @@ test("the artboard header offers Focus and Play as presentations in the app", ()
   assert.equal(page.includes("playHref"), false, "the header takes no viewer play link");
   assert.equal(page.includes("focusHref"), false, "the header takes no viewer focus link");
   const header = source("../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx");
-  assert.match(header, /<ToolbarButton label="Focus" icon="max" className="size-7 min-w-7" onClick=\{onFocus\} \/>/);
-  assert.match(header, /<ToolbarButton label="Play" icon="play" className="size-7 min-w-7" onClick=\{onPresent\} \/>/);
+  assert.match(
+    header,
+    /<ToolbarButton label="Focus" icon="max" className="size-7 min-w-7" onClick=\{onFocus\} size="sm" \/>/,
+  );
+  assert.match(
+    header,
+    /<ToolbarButton label="Play" icon="play" className="size-7 min-w-7" onClick=\{onPresent\} size="sm" \/>/,
+  );
 });
 
 test("the card lays no bar over the artboard HTML", () => {
