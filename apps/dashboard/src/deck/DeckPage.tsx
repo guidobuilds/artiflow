@@ -1,33 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
+import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
-import { MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
-import DeleteModal from "@/DeleteModal.tsx";
-import ShareModal from "@/ShareModal.tsx";
-import { invalidateLibrary } from "@/query/library.ts";
 
 import { designSystemSignatureOf } from "../canvas/artboard-preview.ts";
 import { presentScaleOf, type PresentBox } from "../canvas/canvas-present.ts";
 import { getPublishedScene, type PublishedScene } from "../canvas/scene-api.ts";
-import { getArtifactDetail } from "../editor-api.ts";
+import { artifactRoleOf, getArtifactDetail } from "../editor-api.ts";
+import { viewStatus } from "../artifact-status.ts";
 import { queryKeys } from "../query/keys.ts";
 import { deckSearch } from "../route-search.ts";
 import { RevisionChrome } from "../revisions/RevisionChrome.tsx";
 import { UNKNOWN_REVISION_NOTICE } from "../revisions/revision-access.ts";
+import { useOnline } from "../lib/use-online.ts";
 import { sceneHandoffOf } from "../canvas/scene-surface.ts";
 import { SceneCommentChrome, SceneComments } from "../canvas/scene-comments.tsx";
 import { DeckSlide } from "./DeckStage.tsx";
 import { deckSlideIndex, deckSlideOf, deckStepOf } from "./deck-slides.ts";
 
 const NO_BOX: PresentBox = { w: 0, h: 0 };
-
-type Panel = "none" | "share" | "delete";
 
 type PublishedAnswer =
   { readonly ok: true; readonly value: PublishedScene } | { readonly ok: false; readonly code: string };
@@ -90,7 +87,6 @@ function DeckPresentation({
   published: PublishedScene;
 }) {
   const navigate = useNavigate();
-  const client = useQueryClient();
   const detail = useQuery({
     queryKey: queryKeys.artifact.detail(artifactId),
     queryFn: () => getArtifactDetail(artifactId),
@@ -111,12 +107,12 @@ function DeckPresentation({
   const slides = scene.frames;
   const slide = deckSlideOf(slides, frame);
   const index = deckSlideIndex(slides, frame);
-  const title = (detail.data?.ok ? detail.data.value.title : null) ?? "Untitled deck";
   const capabilities = detail.data?.ok ? detail.data.value.capabilities : null;
-  const canShare = capabilities?.share === true;
   const canDelete = capabilities?.delete === true;
-  const revisionLabel = published.revisionNumber > 0 ? `Version ${published.revisionNumber}` : "Unpublished";
-  const [panel, setPanel] = useState<Panel>("none");
+  const [titleOverride, setTitleOverride] = useState<string | null>(null);
+  const [revisionsOpen, setRevisionsOpen] = useState(false);
+  const browserOnline = useOnline();
+  const title = titleOverride ?? (detail.data?.ok ? detail.data.value.title : null) ?? "Untitled deck";
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const stage = useRef<HTMLDivElement | null>(null);
   const [box, setBox] = useState<PresentBox>(NO_BOX);
@@ -186,40 +182,63 @@ function DeckPresentation({
   const scale = slide === null ? 1 : presentScaleOf(box, slide);
   if (detail.data === undefined) return <DeckNotice text="Loading deck…" busy />;
   if (handoff !== null) return <DeckNotice text="Opening canvas…" busy />;
+  const role = detail.data.ok
+    ? artifactRoleOf(detail.data.value)
+    : artifactRoleOf({ id: artifactId, revision: null, capabilities, canEdit: false });
+  const controls = artifactControlsOf({
+    access: role,
+    artifact: "deck",
+    entry: "app",
+    phase: revision !== null ? "old-version" : total === 0 ? "empty" : "ready",
+    playing: false,
+    agentWorking: false,
+    step: null,
+    fixedWidth: false,
+  });
+  const status = viewStatus({
+    role,
+    loading: false,
+    offline: !browserOnline,
+    offlineRetry: false,
+    liveEditingOff: null,
+    newerText: null,
+    oldVersion: revision !== null ? published.revisionNumber : null,
+    agent: null,
+  });
   return (
     <TooltipProvider>
       <section className="canvas-editor" aria-labelledby="deck-title">
         <ArtifactTopBar
+          artifactId={artifactId}
+          kind="deck"
           title={title}
           titleId="deck-title"
-          actionsLabel="Deck actions"
-          menu={{
-            head: revisionLabel,
-            children: (
-              <>
-                {canShare ? (
-                  <MenuItem icon="link" onClick={() => setPanel("share")}>
-                    Share…
-                  </MenuItem>
-                ) : null}
-                {canDelete ? (
-                  <>
-                    <MenuSeparator />
-                    <MenuItem icon="trash" danger onClick={() => setPanel("delete")}>
-                      Delete…
-                    </MenuItem>
-                  </>
-                ) : null}
-              </>
-            ),
+          controls={controls}
+          canDelete={canDelete}
+          status={status}
+          statusActions={{ reload: () => window.location.reload() }}
+          version={{
+            number: published.revisionNumber > 0 ? published.revisionNumber : null,
+            old: revision !== null,
+            open: revisionsOpen || revision !== null,
+            onToggle: () => {
+              if (revision !== null) return;
+              setRevisionsOpen(!revisionsOpen);
+            },
+            onReturn: () => show(frame, null),
           }}
+          onPlay={enterPresent}
+          onReload={() => window.location.reload()}
+          onRenamed={setTitleOverride}
         />
-        <RevisionChrome
-          artifactId={artifactId}
-          pinnedId={revision}
-          currentHref={deckCurrentHref(artifactId, frame)}
-          onOpen={(next) => show(frame, next)}
-        />
+        {revision !== null || revisionsOpen ? (
+          <RevisionChrome
+            artifactId={artifactId}
+            pinnedId={revision}
+            currentHref={deckCurrentHref(artifactId, frame)}
+            onOpen={(next) => show(frame, next)}
+          />
+        ) : null}
         <SceneComments
           artifactId={artifactId}
           revisionId={published.revisionId}
@@ -262,31 +281,16 @@ function DeckPresentation({
                 >
                   Next
                 </button>
-                <button
-                  type="button"
-                  className="canvas-present-button canvas-present-exit"
-                  onClick={presented ? exitPresent : enterPresent}
-                >
-                  {presented ? "Exit presentation" : "Present"}
-                </button>
+                {presented ? (
+                  <button type="button" className="canvas-present-button canvas-present-exit" onClick={exitPresent}>
+                    Exit presentation
+                  </button>
+                ) : null}
               </div>
             )}
             <SceneCommentChrome />
           </div>
         </SceneComments>
-        {panel === "share" ? (
-          <ShareModal artifactId={artifactId} title={title} kind="deck" onClose={() => setPanel("none")} />
-        ) : null}
-        {panel === "delete" ? (
-          <DeleteModal
-            artifact={{ id: artifactId, title, kind: "deck" }}
-            onDeleted={() => {
-              void invalidateLibrary(client);
-              window.location.assign("/library");
-            }}
-            onClose={() => setPanel("none")}
-          />
-        ) : null}
       </section>
     </TooltipProvider>
   );

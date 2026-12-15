@@ -70,7 +70,8 @@ test("A1 an own design outside the first page of the library keeps Share and Del
     /const capabilities = detail\.data\?\.ok === true \? \(detail\.data\.value\.capabilities \?\? null\) : null;/,
     "the capabilities come from the design's own detail",
   );
-  assert.match(page, /<TopBar[\s\S]*canShare=\{actions\.share\}[\s\S]*canDelete=\{actions\.delete\}/);
+  assert.match(page, /<CanvasWorkspace[\s\S]*canDelete=\{actions\.delete\}/);
+  assert.match(page, /<CanvasWorkspace[\s\S]*topControls=\{topControls\}/);
 });
 
 test("A2 a reader of the same design is offered neither Share nor Delete", async () => {
@@ -97,33 +98,27 @@ test("A3 a design whose capability could not be determined shows no action", asy
 
 test("A4 the shared top bar offers each action on its own capability, plus the access mode for Delete", () => {
   const topbar = source("../apps/dashboard/src/canvas/chrome/TopBar.tsx");
+  const menu = source("../apps/dashboard/src/components/chrome/artifact-menu.tsx");
+  const bar = source("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx");
   assert.match(topbar, /<ArtifactTopBar\b/, "the canvas uses the shared artifact bar");
   assert.match(topbar, /titleId="editor-title"/, "the shared bar keeps the editor title label");
-  assert.match(topbar, /actionsLabel="Design actions"/, "the shared bar keeps the design actions label");
-  assert.match(
-    topbar,
-    /head: revisionNumber === null \? "Unpublished" : `Version \$\{revisionNumber\}`/,
-    "the menu head still names the version",
-  );
+  assert.match(topbar, /kind="canvas"/);
+  assert.match(topbar, /controls=\{controls\}/, "the bar reads the shared control table");
+  assert.match(topbar, /canDelete=\{canDelete\}/, "Delete follows its own capability");
+  assert.match(bar, /controls\.share\.kind === "absent"/, "Share follows its control");
+  assert.match(bar, /blockedReasonOf\(controls\.share\)/, "a blocked Share carries its reason");
+  assert.match(menu, /controls\.rename/, "Rename follows its control");
+  assert.match(menu, /controls\.delete/, "Delete follows its control");
+  assert.match(menu, /canDelete && remove\.kind !== "absent"/, "a reader mode never offers Delete");
+  assert.match(menu, /onSelect=\{onReload\}/, "Reload only appears with its handler");
+  assert.match(menu, /Open in viewer\b|extraMenu/, "the menu keeps its extra entries");
+  assert.match(topbar, /Open in viewer/, "the design menu still offers Open in viewer");
   assert.doesNotMatch(topbar, /owned/, "no ownership flag survives beside the capabilities");
-  assert.match(topbar, /\{canShare \? \(\s*<MenuItem icon="link"/, "Share follows its capability");
-  assert.match(topbar, /\{reload === undefined \? null : \(/, "Reload only appears when a reload handler is given");
-  assert.match(topbar, /disabled=\{busy === true\}/, "Reload is disabled while the editor is busy");
-  assert.match(
-    topbar,
-    /\{canDelete && controls\.deleteArtifact \? \(/,
-    "Delete follows its own capability, and a reader mode does not offer it at all",
-  );
-  assert.equal(
-    topbar.includes('className="artifact-action-button"'),
-    true,
-    "the retry button uses the shared action button",
-  );
   assert.equal(
     /className="artifact-action-button"[^\n]*\n\s*Share\n/.test(topbar),
     false,
-    "Share no longer sits loose in the bar; it lives only in the document menu",
+    "Share no longer sits loose in the bar; its button lives in the shared bar",
   );
-  for (const item of ["Share…", "Open in viewer", "Reload from server", "Delete…"])
-    assert.equal(topbar.includes(item), true, `the document menu still offers ${item}`);
+  for (const item of ["Open in viewer", "Reload", "Delete"])
+    assert.equal(topbar.includes(item) || menu.includes(item), true, `the design menu still offers ${item}`);
 });

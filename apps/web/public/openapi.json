@@ -4292,6 +4292,15 @@
               "delete"
             ],
             "additionalProperties": false
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "editor",
+              "commenter",
+              "reader"
+            ]
           }
         },
         "required": [

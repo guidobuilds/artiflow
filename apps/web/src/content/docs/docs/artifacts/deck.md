@@ -23,21 +23,24 @@ several artboards on a canvas, and a [Page](/docs/artifacts/pages/) for one scre
 ## Present a deck
 
 Opening a Deck from the library goes to the deck screen, not an editor. It shows one slide against the
-rest of the window.
+rest of the window under the shared top bar. The title menu offers **Rename** to the owner, **Copy
+link to this artifact**, **Export** (blocked as **Not available for this type yet**), **Reload**,
+**Shortcuts** and **Delete**; the version button toggles **Revisions**.
 
 - The counter reads `3 / 12`.
 - **Previous** and **Next** move one slide, and so do the left and right arrow keys.
-- **Present** opens the slide fullscreen. **Exit presentation** leaves it. There is no zoom or pan: a
-  slide scales to fit the screen.
+- **Play** in the top bar opens the slide fullscreen. While presenting, **Exit presentation** stays on
+  the stage to leave it. There is no zoom or pan: a slide scales to fit the screen.
 
 ![A deck on its deck screen, showing one slide with Previous, the slide counter 1 / 4 and Next.](../../../../assets/docs/deck.png)
 
 ## Versions
 
-The **Revisions** menu switches to an earlier published version. A pinned version opens read-only with
-a banner and **Back to current**, and the owner can choose **Restore** to publish it again as a new
-version. A Deck with two or more publications also offers **Compare**, which shows two revisions side
-by side with **A** and **B** labels.
+The version button in the top bar shows and hides **Revisions**, which starts hidden and always shows
+in an older version. **Revisions** switches to an earlier published version. A pinned version opens
+read-only with a banner and **Back to current**, and the owner can choose **Restore** to publish it
+again as a new version. A Deck with two or more publications also offers **Compare**, which shows two
+revisions side by side with **A** and **B** labels.
 
 ## Comments
 

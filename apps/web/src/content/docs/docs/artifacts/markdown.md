@@ -23,42 +23,56 @@ Choose a [Page](/docs/artifacts/pages/) instead when the result is one visual sc
 
 ## Reading and editing
 
-Opening a Doc from the library goes straight to the editor. The editor is a rich-text surface with a
-formatting toolbar, a tab switcher, comments, **Version history**, **Export** and, when a proposal is
-waiting, the suggestions panel. A reader who was invited to the artifact opens the same document with
-**View only**, and nothing saves.
+Opening a Doc from the library goes straight to the editor. The editor is a rich-text surface with the
+shared 52 px top bar, a formatting toolbar, a tab switcher, comments and, when a proposal is waiting,
+the suggestions panel. The suggestions button sits at the end of the formatting toolbar. A reader who
+was invited to the artifact opens the same document, the status button says **You can view**, and
+nothing saves.
 
-When you can edit, the state next to the title tells you where the document is:
+The top bar carries the back link, the title menu, the status button, the version button, the people
+who are here, the comments button and, for the owner, **Share**. The title menu offers **Rename** to
+the owner, **Copy link to this artifact**, **Export** with the Markdown, Word and PDF formats,
+**Reload**, **Shortcuts**, **Show resolved comments** and **Delete**. The version button reads `v1`,
+`v2` and so on and toggles the history panel; a previous version opens read-only and the version button
+turns to **Viewing version N. Open the history** with **Back to the current version** beside it.
 
-| State        | Meaning                                                                   |
-| ------------ | ------------------------------------------------------------------------- |
-| **Saved**    | The document and the current revision are the same                        |
-| **Saving**   | A save is in flight                                                       |
-| **Unsaved**  | Changes exist in this tab and the server has not accepted them yet        |
-| **Conflict** | The document moved on while you were editing, so the editor stops writing |
-| **Live**     | The editor is in a live session, and edits merge with the other sessions  |
+The status button opens a window with the state of the document:
+
+| Title                                           | Meaning                                                                            |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------- |
+| **Saved and published**                         | The document and the current revision are the same, including in a live session    |
+| **Saving**                                      | A save is in flight or edits are not sent yet                                      |
+| **Couldn’t save**                               | The last save failed; your change is still here, with **Try again** and **Reload** |
+| **Couldn’t restore**                            | Restoring would discard unpublished edits, so nothing changed; **Reload**          |
+| **Someone changed the same part**               | Another writer saved first; your edits are kept and **Reload** is offered          |
+| **Someone changed the same part**               | Live editing was refused, so autosave stopped; the window says autosave is stopped |
+| **A newer version is available**                | A newer version waits while you have unsaved edits; load it to discard them        |
+| **Live editing is off**                         | Live collaboration is unavailable or refused; autosave still runs where permitted  |
+| **You can view** / **You can view and comment** | Your role cannot edit; the window says who can change it                           |
+| **An agent is working**                         | An agent is writing; **Follow** resumes the view when you scrolled away            |
 
 Autosave appends a revision as you type. Open the same Doc in a second tab or browser and both
 sessions share one document: you see the other session's cursor and selection in its own colour, with
-its name on it. If live collaboration cannot connect, the editor says so and keeps autosaving, so you
-can keep working.
+its name on it. The people icons in the top bar name who is here. If the connection drops, the status
+button shows **You’re offline** and keeps autosave working.
 
 ## While an agent writes
 
 Every new Doc an agent creates starts this way as soon as its title and type are known, before any
 drafting or research, and the agent fills each section as soon as it is ready. When the sections are
 not known at the start, the agent appends them to the plan as they become known, and each one shows as
-a quiet placeholder before its text arrives. A line above the page says what the agent is doing:
-preparing, writing a named section, working, waiting, finished, stopped or could not finish. The
-section it is writing carries an **Agent** cursor, and the page scrolls to keep it in view. Scroll,
-click or type and the page stops following you; **Follow Agent** picks it up again. The page never
-scrolls while you are typing, and the cursor never takes focus or changes your selection.
+a quiet placeholder before its text arrives. The status button opens a window that says what the agent
+is doing: preparing, writing a named section, working or waiting. When the agent finishes, stops or
+could not finish, the status window says so before returning to the saved state. The section it is
+writing carries an **Agent** cursor, and the page scrolls to keep it in view. Scroll, click or type and
+the page stops following you; **Follow** in the status window picks it up again. The page never scrolls
+while you are typing, and the cursor never takes focus or changes your selection.
 
 You can keep writing above, between and below the placeholders while the agent works. Readers,
 including anyone with a public link, see only the sections the agent has delivered, each one
 appearing in turn. A delivered batch lands whole, so a section appears when the agent's batch arrives
-rather than character by character; the line above the page is what reports presence and progress
-while the agent works. A link pinned to a version stays on that version, and a revoked link stops
+rather than character by character; the status window is what reports presence and progress while the
+agent works. A link pinned to a version stays on that version, and a revoked link stops
 showing anything. With reduced motion turned on, nothing blinks, pulses or animates.
 
 ## What renders
@@ -86,8 +100,8 @@ reader sees the document without the comment tools.
 **Version history** lists every revision newest first, with the current one marked. **Restore** on an
 older version appends it as a new revision, so earlier versions stay in the list.
 
-**Export** downloads the version you are looking at as **Markdown**, a **Word document (.docx)** or a
-**PDF**. The draft is exported as it stands, so nothing has to be published first, and an unresolved
+**Export** in the title menu downloads the version you are looking at as **Markdown**, a **Word
+document (.docx)** or a **PDF**. The draft is exported as it stands, so nothing has to be published first, and an unresolved
 pending section is left out of the file. The filename comes from the artifact title, lowercased and
 reduced to letters, digits and single hyphens.
 

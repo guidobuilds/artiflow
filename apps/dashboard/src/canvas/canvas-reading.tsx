@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
-import type { Scene } from "@artiflow/domain/scene";
+import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
+import { frameArtboardModeOf, type Scene } from "@artiflow/domain/scene";
+
+import { designStatus, type ArtifactStatusAction } from "../artifact-status.ts";
+import { useAgentStatusPhase } from "../components/editor/agent-presence.tsx";
+import { artifactRoleOf, getArtifactDetail } from "../editor-api.ts";
+import { isPhaseLive } from "../generation-presence.ts";
+import { queryKeys } from "../query/keys.ts";
+import { useOnline } from "../lib/use-online.ts";
 
 import type { CanvasRoute } from "../route-search.ts";
 import { canvasActionsOf } from "./canvas-actions.ts";
@@ -47,6 +56,11 @@ export function ReadingCanvas({
   route: CanvasRoute;
 }) {
   const canvas = useCanvasView({ firstFrame: publishedScene.frames[0]?.id ?? null });
+  const detail = useQuery({
+    queryKey: queryKeys.artifact.detail(artifactId),
+    queryFn: () => getArtifactDetail(artifactId),
+  });
+  const browserOnline = useOnline();
   const stage = useRef<HTMLDivElement>(null);
   const stageBusy = useStageBusy(stage);
   const beforeArrival = useRef<() => void>(() => {});
@@ -73,6 +87,7 @@ export function ReadingCanvas({
   );
   const { pages, page, frames, frame, visibleNotes } = canvasSceneViewOf(scene, canvas.activePage, canvas.activeFrame);
   const agent = useCanvasAgent({ live, scene, pageId: page?.id ?? null });
+  const statusPhase = useAgentStatusPhase(agent.phase);
   const layoutNotes = useMemo(
     () => (agent.areas.length === 0 ? visibleNotes : [...visibleNotes, ...agent.areas]),
     [agent.areas, visibleNotes],
@@ -91,6 +106,10 @@ export function ReadingCanvas({
   const { scale, placementOf, view: stageView } = viewport;
   const controls = canvasControlsOf({ access, readOnly: true });
   const actions = canvasActionsOf(capabilities);
+  const role =
+    detail.data?.ok === true
+      ? artifactRoleOf(detail.data.value)
+      : artifactRoleOf({ id: artifactId, revision: null, capabilities, canEdit: false });
   const interior = useInteriorSession({
     interiorKey: interiorKeyOf(frame),
     frame,
@@ -146,17 +165,62 @@ export function ReadingCanvas({
     freezeView: viewport.freezeView,
     interior,
   });
+  const playable = scene.frames.some((entry) => frameArtboardModeOf(entry) !== null);
+  const topControls = artifactControlsOf({
+    access: role,
+    artifact: "canvas",
+    entry: "app",
+    phase: route.revision !== null ? "old-version" : playable ? "ready" : "empty",
+    playing: false,
+    agentWorking: isPhaseLive(agent.phase),
+    step: null,
+    fixedWidth: false,
+  });
+  const status = designStatus({
+    role,
+    loading: false,
+    withdrawn: false,
+    unsavedEdits: false,
+    conflict: false,
+    artboardConflict: false,
+    failure: null,
+    artboardFailure: null,
+    offline: !browserOnline,
+    offlineRetry: true,
+    liveEditingOff: null,
+    saving: false,
+    oldVersion: route.revision !== null ? revisionNumber : null,
+    agent:
+      statusPhase.kind === "none"
+        ? null
+        : {
+            phase: statusPhase,
+            following: follow.following,
+            canFollow: agent.targetId !== null,
+            medium: "canvas" as const,
+          },
+    decide: false,
+    paused: false,
+    publishFailed: false,
+    publishPending: false,
+  });
+  const statusActions: Partial<Record<ArtifactStatusAction, () => void>> = {
+    retry: refreshPublished,
+    reload: refreshPublished,
+    follow: follow.resume,
+  };
   return (
     <TooltipProvider>
       <div className="min-w-0 flex-1">
         <CanvasWorkspace
           route={route}
           controls={controls}
+          topControls={topControls}
+          status={status}
+          statusActions={statusActions}
           documentTitle={documentTitle}
           revisionNumber={revisionNumber}
-          canShare={actions.share}
           canDelete={actions.delete}
-          published
           artifactId={artifactId}
           revisionId={revisionId}
           scene={scene}

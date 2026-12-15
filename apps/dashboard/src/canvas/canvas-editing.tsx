@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { getArtifactDetail } from "../editor-api.ts";
+import { artifactControlsOf, type ArtifactControls } from "@artiflow/domain/artifact-controls";
+
+import { designStatus, type ArtifactStatusAction } from "../artifact-status.ts";
+import { useAgentStatusPhase } from "../components/editor/agent-presence.tsx";
+import { artifactRoleOf, getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { fetchArtboardPick } from "./artboard-source.ts";
 import { canvasActionsOf } from "./canvas-actions.ts";
@@ -21,10 +25,12 @@ import { useAgentFollow, useCanvasAgent, useCanvasLive, useStageBusy } from "./h
 import { agentAbsorptionOf, withAddedFrames } from "./canvas-live.ts";
 import { withdrawReservation } from "./canvas-agent-api.ts";
 import { interiorKeyOf } from "./interior-queue.ts";
+import { interiorWriteNoticeOf } from "./interior-write.ts";
+import { isPhaseLive } from "../generation-presence.ts";
 import { getScene, locateNode, type SceneDraft } from "./scene-api.ts";
 import { resolveReconnect } from "./scene-reconnect-coordinator.ts";
 import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
-import { frameHtmlOf, type Scene, type SceneNode } from "@artiflow/domain/scene";
+import { frameArtboardModeOf, frameHtmlOf, type Scene, type SceneNode } from "@artiflow/domain/scene";
 import type { CanvasRoute } from "../route-search.ts";
 
 const AGENT_ABSORB_RETRY_MS = 300;
@@ -60,6 +66,10 @@ export function EditingCanvas({
     detail.data?.ok && detail.data.value.revision !== null ? detail.data.value.revision.revisionNumber : null;
   const documentTitle = (detail.data?.ok ? detail.data.value.title : null) ?? "Untitled design";
   const capabilities = detail.data?.ok === true ? (detail.data.value.capabilities ?? null) : null;
+  const role =
+    detail.data?.ok === true
+      ? artifactRoleOf(detail.data.value)
+      : artifactRoleOf({ id: initial.artifactId, revision: null, capabilities, canEdit: access === "edit" });
   const actions = canvasActionsOf(capabilities);
   const stage = useRef<HTMLDivElement>(null);
 
@@ -104,6 +114,7 @@ export function EditingCanvas({
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const [withdrawNotice, setWithdrawNotice] = useState<string | null>(null);
   const agent = useCanvasAgent({ live, scene, pageId: page?.id ?? null, hidden: withdrawing, dismissed });
+  const statusPhase = useAgentStatusPhase(agent.phase);
   const layoutNotes = useMemo(
     () => (agent.areas.length === 0 ? visibleNotes : [...visibleNotes, ...agent.areas]),
     [agent.areas, visibleNotes],
@@ -396,15 +407,75 @@ export function EditingCanvas({
     readOnly: controls.editLocked,
     interior,
   });
+  const playable = scene.frames.some((entry) => frameArtboardModeOf(entry) !== null);
+  const topControls: ArtifactControls = artifactControlsOf({
+    access: role,
+    artifact: "canvas",
+    entry: "app",
+    phase: route.revision !== null ? "old-version" : playable ? "ready" : "empty",
+    playing: false,
+    agentWorking: isPhaseLive(agent.phase),
+    step: null,
+    fixedWidth: false,
+  });
+  const interiorError =
+    writes.status === "error" || (writes.holdsEdits && writes.status !== "conflict" && writes.status !== "saving");
+  const status = designStatus({
+    role,
+    loading: state.status === "restoring",
+    withdrawn: state.status === "readonly" || remote?.kind === "readonly",
+    unsavedEdits: state.dirty,
+    conflict: state.status === "conflict" || state.status === "stale",
+    artboardConflict: writes.status === "conflict",
+    failure:
+      state.status === "error"
+        ? state.code === "too_large"
+          ? "too_large"
+          : state.code === "reload_required"
+            ? "reload_required"
+            : "default"
+        : null,
+    artboardFailure: interiorError
+      ? { notice: writes.notice ?? interiorWriteNoticeOf(writes.code), retry: !writes.paused }
+      : null,
+    offline: remote?.kind === "offline",
+    offlineRetry: true,
+    liveEditingOff: null,
+    saving: state.status === "saving" || state.status === "unsaved" || writes.status === "saving",
+    oldVersion: route.revision !== null ? revisionNumber : null,
+    agent:
+      statusPhase.kind === "none"
+        ? null
+        : {
+            phase: statusPhase,
+            following: follow.following,
+            canFollow: agent.targetId !== null,
+            medium: "canvas" as const,
+          },
+    decide: remote?.kind === "decide",
+    paused: remote?.kind === "paused",
+    publishFailed: state.publish === "failed" && state.status !== "stale",
+    publishPending: state.seq > state.publishedSeq && state.publish !== "failed" && state.status !== "stale",
+  });
+  const statusActions: Partial<Record<ArtifactStatusAction, () => void>> = {
+    retry,
+    reload: () => {
+      void reload();
+    },
+    keep: keepLocal,
+    load: loadFromServer,
+    follow: follow.resume,
+  };
   return (
     <CanvasWorkspace
       route={route}
       controls={controls}
+      topControls={topControls}
+      status={status}
+      statusActions={statusActions}
       documentTitle={documentTitle}
       revisionNumber={revisionNumber}
-      canShare={actions.share}
       canDelete={actions.delete}
-      published={detail.data !== undefined}
       artifactId={initial.artifactId}
       revisionId={state.revisionId}
       scene={scene}
@@ -435,46 +506,7 @@ export function EditingCanvas({
         withdraw: actions.delete && !controls.editLocked ? withdraw : null,
         notice: withdrawNotice,
       }}
-      editing={{
-        saveState: state,
-        busy,
-        interior: {
-          label:
-            writes.status === "saving"
-              ? "Saving"
-              : writes.status === "conflict"
-                ? "Conflict"
-                : writes.status === "error" || writes.holdsEdits
-                  ? "Not saved"
-                  : "Saved",
-          state:
-            writes.status === "saving"
-              ? "saving"
-              : writes.status === "conflict"
-                ? "conflict"
-                : writes.status === "error" || writes.holdsEdits
-                  ? "error"
-                  : "saved",
-          code: writes.code,
-          notice: writes.notice,
-          paused: writes.paused,
-          retry,
-        },
-        remote:
-          remote === null
-            ? null
-            : {
-                kind: remote.kind,
-                code: remote.kind === "offline" || remote.kind === "readonly" ? remote.code : null,
-                interiorPending: writes.holdsEdits,
-                retryRemote,
-                keep: keepLocal,
-                load: loadFromServer,
-              },
-        reload,
-        retry,
-        suppressedReload: writes.suppressed,
-      }}
+      editing={{ suppressedReload: writes.suppressed }}
     />
   );
 }

@@ -33,7 +33,7 @@ appears without a reload, and the connect dialog shows **It arrived. You'll find
 A **revision** is one saved version of an artifact's content. Publishing from an agent, autosaving in
 the browser and restoring an old version all append a revision; none of them rewrite an earlier one.
 
-- The version badge in the viewer (`v3`) and the **Version history** list count the same revisions.
+- The version button in the top bar (`v3`) and the **Version history** list count the same revisions.
 - Restoring an old version appends its content as a new revision, so an undo is itself undoable.
 - A public link shows the current revision, unless the owner pinned it to one version.
 

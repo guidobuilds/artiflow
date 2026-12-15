@@ -1,18 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
+import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
+
+import type { ArtifactStatus, ArtifactStatusAction } from "../artifact-status.ts";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 
-import { ArtifactRenameDialog } from "../components/artifact-rename-dialog.tsx";
-import DeleteModal from "../DeleteModal.tsx";
-import { queryKeys } from "../query/keys.ts";
 import { canvasSearch, type CanvasRoute } from "../route-search.ts";
 import { canvasAddressOf } from "./canvas-address.ts";
 import { RevisionChrome } from "../revisions/RevisionChrome.tsx";
-import ShareModal from "../ShareModal.tsx";
-import { invalidateLibrary } from "../query/library.ts";
 import {
   frameArtboardModeOf,
   frameNodesOf,
@@ -39,7 +36,6 @@ import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
 import { focusPlanOf } from "./canvas-focus.ts";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
 import type { CanvasAgentView } from "./stage/AgentReservations.tsx";
-import { AgentStatus } from "@/components/editor/agent-presence.tsx";
 import { FocusMode } from "./stage/FocusMode.tsx";
 import { PresentMode } from "./stage/PresentMode.tsx";
 import { presentFrameOf, presentStepOf } from "./canvas-present.ts";
@@ -53,21 +49,7 @@ import type { StageGestures } from "./hooks/useStageGestures.ts";
 import type { useSceneActions } from "./hooks/useSceneActions.ts";
 import type { useSceneHistory } from "./hooks/useSceneHistory.ts";
 import type { useViewport } from "./hooks/useViewport.ts";
-import type { SceneAutosave, SceneSaveState } from "./scene-autosave.ts";
-
-type TopBarProps = Parameters<typeof TopBar>[0];
-
-const idleSaveState = (revisionId: string | null, scene: Scene): SceneSaveState => ({
-  revisionId: revisionId ?? "",
-  seq: 0,
-  headSeq: 0,
-  publishedSeq: 0,
-  scene,
-  status: "saved",
-  dirty: false,
-  publish: "published",
-  publishFailure: null,
-});
+import type { SceneAutosave } from "./scene-autosave.ts";
 
 type SceneActions = ReturnType<typeof useSceneActions>;
 
@@ -78,12 +60,6 @@ type CanvasViewport = ReturnType<typeof useViewport>;
 const noopHistory = (): void => {};
 
 export type CanvasWorkspaceEditing = {
-  readonly saveState: SceneSaveState;
-  readonly busy: boolean;
-  readonly interior: NonNullable<TopBarProps["interior"]>;
-  readonly remote: TopBarProps["remote"];
-  readonly reload: () => Promise<void>;
-  readonly retry: () => void;
   readonly suppressedReload: (frame: SceneFrame) => boolean;
 };
 
@@ -93,9 +69,10 @@ export type CanvasWorkspaceProps = {
   readonly controls: CanvasControls;
   readonly documentTitle: string;
   readonly revisionNumber: number | null;
-  readonly canShare: boolean;
   readonly canDelete: boolean;
-  readonly published: boolean;
+  readonly topControls: ArtifactControls;
+  readonly status: ArtifactStatus;
+  readonly statusActions: Partial<Record<ArtifactStatusAction, () => void>>;
   readonly artifactId: string;
   readonly revisionId: string | null;
   readonly scene: Scene;
@@ -151,9 +128,10 @@ export function CanvasWorkspace({
   controls,
   documentTitle,
   revisionNumber,
-  canShare,
   canDelete,
-  published,
+  topControls,
+  status,
+  statusActions,
   artifactId,
   revisionId,
   scene,
@@ -178,6 +156,8 @@ export function CanvasWorkspace({
   agent,
 }: CanvasWorkspaceProps) {
   const { tool, setTool, claimPage } = gestures;
+  const [titleOverride, setTitleOverride] = useState<string | null>(null);
+  const [revisionsOpen, setRevisionsOpen] = useState(false);
   useCanvasToolShortcuts({
     enabled: controls.toolActions,
     tool,
@@ -203,8 +183,6 @@ export function CanvasWorkspace({
     setGuidesVisible,
     utility,
     setUtility,
-    panel,
-    setPanel,
   } = view;
   const {
     showPage,
@@ -464,31 +442,47 @@ export function CanvasWorkspace({
     clearSelection,
     DISMISS_LEVEL.selection,
   );
-  const client = useQueryClient();
+  const playableTarget =
+    frame !== null && frameArtboardModeOf(frame) !== null
+      ? frame
+      : (scene.frames.find((entry) => frameArtboardModeOf(entry) !== null) ?? null);
+  const play = () => {
+    if (playableTarget !== null) openPresent(playableTarget.id);
+  };
   return (
     <section aria-labelledby="editor-title" className="document-editor canvas-editor">
       <TopBar
-        controls={controls}
-        documentTitle={documentTitle}
-        revisionNumber={revisionNumber}
-        canShare={canShare}
-        canDelete={canDelete}
-        viewerHref={viewerHref}
-        busy={editing?.busy ?? false}
-        state={editing?.saveState ?? idleSaveState(revisionId, scene)}
-        published={published}
-        setPanel={setPanel}
-        reload={editing?.reload}
-        retry={editing?.retry}
-        interior={editing?.interior}
-        remote={editing?.remote ?? null}
-      />
-      <RevisionChrome
+        controls={topControls}
         artifactId={artifactId}
-        pinnedId={route.revision}
-        currentHref={currentRevisionHref(artifactId, route)}
-        onOpen={openRevision}
+        documentTitle={titleOverride ?? documentTitle}
+        revisionNumber={revisionNumber}
+        canDelete={canDelete}
+        status={status}
+        statusActions={statusActions}
+        oldVersion={route.revision !== null}
+        revisionsOpen={revisionsOpen}
+        onToggleRevisions={() => {
+          if (route.revision !== null) return;
+          setRevisionsOpen(!revisionsOpen);
+        }}
+        onReturnRevisions={() => openRevision(null)}
+        onPlay={play}
+        onReload={() => statusActions.reload?.()}
+        onRenamed={setTitleOverride}
+        viewerHref={viewerHref}
+        shortcutsOpen={utility === "shortcuts"}
+        onShortcutsOpenChange={(open) =>
+          setUtility((current) => (open ? "shortcuts" : current === "shortcuts" ? null : current))
+        }
       />
+      {route.revision !== null || revisionsOpen ? (
+        <RevisionChrome
+          artifactId={artifactId}
+          pinnedId={route.revision}
+          currentHref={currentRevisionHref(artifactId, route)}
+          onOpen={openRevision}
+        />
+      ) : null}
       <div className="canvas-workspace">
         <SceneComments
           artifactId={artifactId}
@@ -536,20 +530,11 @@ export function CanvasWorkspace({
               publishedRevision={route.revision}
               agent={agent ?? null}
             />
-            {agent === undefined || agent === null ? null : (
+            {agent === undefined || agent === null || agent.notice === null ? null : (
               <div className="canvas-agent-status">
-                <AgentStatus
-                  phase={agent.phase}
-                  following={agent.following}
-                  canFollow={agent.targetId !== null}
-                  onFollow={agent.resume}
-                  medium="canvas"
-                />
-                {agent.notice === null ? null : (
-                  <p className="canvas-agent-notice" role="alert">
-                    {agent.notice}
-                  </p>
-                )}
+                <p className="canvas-agent-notice" role="alert">
+                  {agent.notice}
+                </p>
               </div>
             )}
             {marquee === null ? null : (
@@ -665,20 +650,6 @@ export function CanvasWorkspace({
           edits={edits}
         />
       </div>
-      {panel === "share" ? (
-        <ShareModal artifactId={artifactId} title={documentTitle} kind="canvas" onClose={() => setPanel(null)} />
-      ) : null}
-      {panel === "rename" ? (
-        <ArtifactRenameDialog
-          id={artifactId}
-          title={documentTitle}
-          onClose={() => setPanel(null)}
-          onSaved={() => {
-            setPanel(null);
-            void client.invalidateQueries({ queryKey: queryKeys.artifact.detail(artifactId) });
-          }}
-        />
-      ) : null}
       {focusFrame === null || focusPlan.kind !== "focus" ? null : (
         <FocusMode
           open
@@ -707,16 +678,6 @@ export function CanvasWorkspace({
           width={route.width}
         />
       )}
-      {panel === "delete" ? (
-        <DeleteModal
-          artifact={{ id: artifactId, title: documentTitle, kind: "canvas" }}
-          onDeleted={() => {
-            void invalidateLibrary(client);
-            window.location.assign("/library");
-          }}
-          onClose={() => setPanel(null)}
-        />
-      ) : null}
     </section>
   );
 }

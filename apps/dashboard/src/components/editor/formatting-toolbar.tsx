@@ -6,17 +6,26 @@ import { Menu, MenuItem } from "@/components/ui/menu.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { blockTypes, currentBlockType, toolbarGroups } from "@/editor-markdown.ts";
 import { PageZoomControl } from "@/components/editor/page-zoom-control.tsx";
+import { SuggestionToggle } from "@/components/editor/document-suggestions.tsx";
 
 export function DocumentFormattingToolbar({
   editor,
   readOnly,
   pageZoom,
   onPageZoomChange,
+  artifactId,
+  tabId,
+  suggestionsOpen = false,
+  onSuggestionsOpenChange,
 }: {
   editor: Editor | null;
   readOnly: boolean;
   pageZoom: number;
   onPageZoomChange: (zoom: number) => void;
+  artifactId?: string;
+  tabId?: string;
+  suggestionsOpen?: boolean;
+  onSuggestionsOpenChange?: (open: boolean) => void;
 }) {
   const active = useEditorState({
     editor,
@@ -131,6 +140,14 @@ export function DocumentFormattingToolbar({
         </div>
       ) : null}
       <PageZoomControl zoom={pageZoom} onChange={onPageZoomChange} />
+      {artifactId === undefined || tabId === undefined || onSuggestionsOpenChange === undefined ? null : (
+        <SuggestionToggle
+          artifactId={artifactId}
+          tabId={tabId}
+          open={suggestionsOpen}
+          onOpenChange={onSuggestionsOpenChange}
+        />
+      )}
     </div>
   );
 }

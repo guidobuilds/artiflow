@@ -51,21 +51,15 @@ test("export moves to the document actions while the tab rules stay with the tab
   const page = documentTabs();
   const shell = between(editor, "function DocumentShell", "function DocumentEditor");
   assert.match(
-    editor,
-    /actionsLabel="Document actions"/,
-    "the actions nav keeps its accessible name through the shared bar",
-  );
-  assert.match(
     shell,
-    /actions=\{\s*<>[\s\S]*?<ExportMenu artifactId=\{initial\.artifactId\} tabId=\{tabId\} \/>/,
-    "export is a document action",
+    /<ArtifactTopBar\s+artifactId=\{initial\.artifactId\}/,
+    "the shared bar owns the document chrome",
   );
-  assert.doesNotMatch(
-    between(editor, '<div className="editor-canvas" ref={canvasRef}>', "<BubbleMenu"),
-    /ExportMenu/,
-    "the page carries no export control",
-  );
-  assert.match(page, /export function ExportMenu\(/);
+  assert.match(shell, /exportTab=\{tabId\}/, "export works on the current tab");
+  assert.doesNotMatch(editor, /ExportMenu/, "the editor keeps no export menu of its own");
+  assert.doesNotMatch(page, /export function ExportMenu/, "the tab module no longer owns export");
+  const menu = source("apps/dashboard/src/components/chrome/artifact-menu.tsx");
+  assert.match(menu, /EXPORT_OFFERINGS\.map/, "the shared menu lists the export formats");
   assert.match(
     page,
     /tab\.tabId === DEFAULT_TAB_ID \? "The main tab cannot be deleted\." : "A document keeps at least one tab\."/,
@@ -73,7 +67,8 @@ test("export moves to the document actions while the tab rules stay with the tab
   );
   assert.match(page, /if \(canDeleteTab\(tab, count\)\) return null;/);
   assert.match(page, /<TabDeleteDialog\b/, "deleting a tab still confirms first");
-  assert.match(page, /exportUrl\(artifactId, offering\.format, tabId\)/, "export keeps the offering URLs");
+  const shared = source("apps/dashboard/src/components/chrome/artifact-top-bar.tsx");
+  assert.match(shared, /exportUrl\(artifactId, format, exportTab\)/, "export keeps the offering URLs");
 });
 
 test("the stylesheet drops the old tab bar and canvas page rows for the shared switcher", () => {
@@ -135,6 +130,9 @@ test("switching tabs navigates the router instead of reloading the page", () => 
   );
   assert.equal((page.match(/openTab\(/g) ?? []).length, 3, "creating, selecting and deleting-to-main all route");
   assert.match(page, /await refresh\(\);\s*openTab\(draft\.tabId\);/, "a new tab is listed before it opens");
-  assert.equal((page.match(/window\.location\.assign\(/g) ?? []).length, 1, "only the export download leaves the app");
-  assert.match(page, /window\.location\.assign\(exportUrl\(artifactId, offering\.format, tabId\)\)/);
+  assert.equal(page.includes("window.location.assign"), false, "the tab module never leaves the app");
+  assert.match(
+    source("apps/dashboard/src/components/chrome/artifact-top-bar.tsx"),
+    /window\.location\.assign\(exportUrl\(artifactId, format, exportTab\)\)/,
+  );
 });

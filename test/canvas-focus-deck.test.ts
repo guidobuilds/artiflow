@@ -153,25 +153,31 @@ test("a deck opens at /deck and is never sent to the canvas editor", () => {
   assert.equal(ownArtifactOpenHref("deck", id), `/deck/${id}`);
 });
 
-test("the deck header is the shared artifact top bar with capability-gated menu actions", () => {
+test("the deck header is the shared artifact top bar with capability-gated actions", () => {
   const page = source("../apps/dashboard/src/deck/DeckPage.tsx");
   assert.match(page, /import \{ ArtifactTopBar \} from "@\/components\/chrome\/artifact-top-bar\.tsx";/);
   assert.match(page, /<ArtifactTopBar/);
+  assert.match(page, /kind="deck"/);
   assert.match(page, /titleId="deck-title"/);
-  assert.match(page, /actionsLabel="Deck actions"/);
   assert.match(page, /aria-labelledby="deck-title"/);
-  assert.match(page, /head: revisionLabel,/);
-  assert.match(page, /published\.revisionNumber > 0 \? `Version \$\{published\.revisionNumber\}` : "Unpublished"/);
-  assert.match(page, /capabilities\?\.share === true/);
+  assert.match(page, /artifactControlsOf\(\{/);
+  assert.match(page, /access: role,/);
+  assert.match(page, /artifact: "deck"/);
+  assert.match(page, /canDelete=\{canDelete\}/);
   assert.match(page, /capabilities\?\.delete === true/);
-  assert.match(page, /\{canShare \? \(\s*<MenuItem icon="link" onClick=\{\(\) => setPanel\("share"\)\}>/);
+  assert.match(page, /published\.revisionNumber > 0 \? published\.revisionNumber : null/);
+  assert.match(page, /onPlay=\{enterPresent\}/, "Play enters presentation mode");
+  assert.match(page, /onPlay=\{enterPresent\}/);
+  assert.equal(page.includes(">Present<"), false, "the stage Present button is gone");
+  assert.match(page, /Exit presentation/, "leaving presentation stays on the stage");
+  assert.equal(page.includes("<ShareModal"), false, "the shared bar owns Share");
+  assert.equal(page.includes("<DeleteModal"), false, "the shared bar owns Delete");
+  assert.equal(page.includes("panel ==="), false, "the local share and delete panels are gone");
   assert.match(
     page,
-    /\{canDelete \? \(\s*<>\s*<MenuSeparator \/>\s*<MenuItem icon="trash" danger onClick=\{\(\) => setPanel\("delete"\)\}>/,
+    /revision !== null \|\| revisionsOpen \? \(\s*<RevisionChrome/,
+    "the version button toggles the revision chrome",
   );
-  assert.match(page, /<ShareModal artifactId=\{artifactId\} title=\{title\} kind="deck"/);
-  assert.match(page, /<DeleteModal/);
-  assert.match(page, /window\.location\.assign\("\/library"\)/);
   assert.equal(page.includes("canvas-topbar"), false, "the deck no longer draws the canvas bar");
   assert.equal(page.includes("getScene("), false, "a deck never loads the editor draft");
 });

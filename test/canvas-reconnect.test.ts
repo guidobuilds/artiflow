@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { readFileSync } from "node:fs";
 
 import { getScene, moveNode } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
@@ -153,8 +154,11 @@ test("the canvas screen reuses the retained writer and reconciles a query answer
   assert.match(page, /retainedWriter\(/, "the screen asks the tab for the writer it already has");
   assert.match(page, /\.reattach\(/, "a remounted screen reattaches its state to the retained writer");
   assert.match(page, /resolveReconnect\(/, "every query answer goes through the reconnect coordinator");
-  assert.match(page, /Keep in this tab/, "a newer remote head offers keeping the local work");
-  assert.match(page, /Load from server/, "a newer remote head offers loading the server version");
+  const status = readFileSync(new URL("../apps/dashboard/src/artifact-status.ts", import.meta.url), "utf8");
+  assert.match(status, /Keep in this tab/, "a newer remote head offers keeping the local work");
+  assert.match(status, /Load from server/, "a newer remote head offers loading the server version");
+  assert.match(page, /keep: keepLocal,/, "the screen wires keeping the local work");
+  assert.match(page, /load: loadFromServer,/, "the screen wires loading the server version");
   assert.match(page, /retryRemote/, "a failed refetch offers a retry");
   assert.match(page, /resumeWriting\(/, "the same base resumes both channels without another click");
   assert.match(page, /suspend\(/, "a decision pauses the writer instead of dropping it");

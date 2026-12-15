@@ -34,7 +34,7 @@ test("the topbar toggle and the rail chevron share one state and one persistence
   );
   assert.match(
     page,
-    /comments=\{\{\s+openCount: reported\?\.openThreads \?\? 0,\s+visible: commentsVisible,\s+onVisibleChange: revealComments,/,
+    /comments=\{\{\s+open: commentsVisible,\s+count: reported\?\.openThreads \?\? 0,\s+controls: "document-comments",\s+onToggle: \(\) => revealComments\(!commentsVisible\),/,
     "the topbar comments slot routes through it",
   );
   assert.match(

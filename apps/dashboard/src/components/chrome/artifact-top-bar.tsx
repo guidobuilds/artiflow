@@ -1,73 +1,457 @@
-import type { ComponentProps, ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
-import { CommentTopbarControl } from "@/components/comments/comment-topbar-control.tsx";
-import { Icon } from "@/components/ui/icon.tsx";
-import { Logo } from "@/components/ui/logo.tsx";
-import { Menu, MenuHead } from "@/components/ui/menu.tsx";
+import type { ArtifactKind } from "@artiflow/contracts/artifacts";
+import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
 
-export type ArtifactTopBarProps = {
-  title: string;
-  titleId: string;
-  menu?: { head: string; children: ReactNode };
-  status?: ReactNode;
-  actions?: ReactNode;
-  actionsLabel: string;
-  comments?: ComponentProps<typeof CommentTopbarControl>;
+import type { ArtifactStatus, ArtifactStatusAction } from "@/artifact-status.ts";
+import { artifactShortcuts } from "@/artifact-shortcuts.ts";
+import { ArtifactRenameDialog } from "@/components/artifact-rename-dialog.tsx";
+import { ArtifactDeleteWindow } from "@/components/chrome/artifact-delete.tsx";
+import { ARTIFACT_BAR_HEADER, ARTIFACT_BAR_LEFT, ARTIFACT_BAR_RIGHT } from "@/components/chrome/artifact-frame.tsx";
+import { ArtifactMenu, blockedReasonOf } from "@/components/chrome/artifact-menu.tsx";
+import { ArtifactPeople, type ArtifactPerson } from "@/components/chrome/artifact-people.tsx";
+import { ArtifactShortcutsWindow } from "@/components/chrome/artifact-shortcuts-window.tsx";
+import { ArtifactStatusButton } from "@/components/chrome/artifact-status-button.tsx";
+import { DropdownMenu } from "@/components/ui/dropdown-menu.tsx";
+import { Icon, type IconName } from "@/components/ui/icon.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
+import { ToolbarButton, toolbarButtonClass } from "@/components/ui/toolbar.tsx";
+import { useToast } from "@/components/ui/toast.tsx";
+import { queryKeys } from "@/query/keys.ts";
+import ShareModal from "@/ShareModal.tsx";
+import { exportUrl, type ExportFormat } from "@/viewer-tabs.ts";
+
+import { cn } from "@/lib/utils.ts";
+
+const KIND_ICON: Record<ArtifactKind, IconName> = {
+  markdown: "markdown",
+  canvas: "frame",
+  html: "html",
+  deck: "slides",
+  unknown: "doc",
 };
 
-export function ArtifactTopBar({ title, titleId, menu, status, actions, actionsLabel, comments }: ArtifactTopBarProps) {
+type OpenWindow = "menu" | "status" | "shortcuts" | "delete" | null;
+
+export type ArtifactTopBarProps = {
+  artifactId: string;
+  kind: ArtifactKind;
+  title: string;
+  titleId: string;
+  controls: ArtifactControls;
+  canDelete: boolean;
+  status: ArtifactStatus;
+  statusActions?: Partial<Record<ArtifactStatusAction, () => void>>;
+  version: {
+    number: number | null;
+    old: boolean;
+    open: boolean;
+    onToggle: () => void;
+    onReturn: () => void;
+  };
+  people?: readonly ArtifactPerson[];
+  comments?: { open: boolean; count: number; controls: string; onToggle: () => void };
+  onPlay?: () => void;
+  onReload: () => void;
+  onRenamed: (title: string) => void;
+  exportTab?: string;
+  extraMenu?: ReactNode;
+  extraActions?: ReactNode;
+  shortcutsOpen?: boolean;
+  onShortcutsOpenChange?: (open: boolean) => void;
+};
+
+function TopBarBack({ disabledReason }: { disabledReason?: string }) {
+  const blocked = disabledReason !== undefined;
   return (
-    <header className="artifact-topbar">
-      <a className="artifact-topbar-back" href="/library" aria-label="Back to library">
-        <Icon name="left" />
-      </a>
-      <span className="artifact-topbar-brand">
-        <Logo withWordmark={false} aria-hidden="true" />
-        <span>artiflow</span>
-      </span>
-      <div className="artifact-topbar-title">
-        {menu === undefined ? (
-          <h1>
-            <span id={titleId} className="artifact-topbar-title-text">
-              {title}
-            </span>
-          </h1>
+    <Tooltip disableHoverableContent>
+      <TooltipTrigger asChild>
+        {blocked ? (
+          <button type="button" aria-label="Back to library" aria-disabled="true" className={toolbarButtonClass("md")}>
+            <Icon name="left" className="size-[18px]" />
+          </button>
         ) : (
-          <h1>
-            <Menu
-              label="Document"
-              width={260}
-              trigger={
-                <button type="button" className="artifact-topbar-doc">
-                  <span id={titleId} className="artifact-topbar-title-text">
-                    {title}
-                  </span>
-                  <Icon name="chev" />
-                </button>
-              }
-            >
-              <MenuHead>{menu.head}</MenuHead>
-              {menu.children}
-            </Menu>
-          </h1>
+          <a href="/library" aria-label="Back to library" className={toolbarButtonClass("md")}>
+            <Icon name="left" className="size-[18px]" />
+          </a>
         )}
-      </div>
-      {status === undefined ? null : <div className="artifact-topbar-status">{status}</div>}
-      {actions === undefined && comments === undefined ? null : (
-        <nav aria-label={actionsLabel} className="artifact-topbar-actions">
-          {actions}
-          {comments ? <CommentTopbarControl {...comments} /> : null}
-        </nav>
-      )}
-    </header>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" align="start">
+        {blocked ? `Back to library\n${disabledReason}` : "Back to library"}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
-export function TopBarStatus({ state, tone, children }: { state: string; tone?: "danger"; children: ReactNode }) {
+export function ArtifactTopBar({
+  artifactId,
+  kind,
+  title,
+  titleId,
+  controls,
+  canDelete,
+  status,
+  statusActions,
+  version,
+  people,
+  comments,
+  onPlay,
+  onReload,
+  onRenamed,
+  exportTab,
+  extraMenu,
+  extraActions,
+  shortcutsOpen: controlledShortcutsOpen,
+  onShortcutsOpenChange,
+}: ArtifactTopBarProps) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const titleRef = useRef<HTMLButtonElement>(null);
+  const iframeClosed = useRef(false);
+  const [openWindow, setOpenWindow] = useState<OpenWindow>(null);
+  const openWindowRef = useRef<OpenWindow>(null);
+  openWindowRef.current = openWindow;
+  const [statusByUser, setStatusByUser] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const renameOpenRef = useRef(false);
+  renameOpenRef.current = renameOpen;
+  const shareOpenRef = useRef(false);
+  shareOpenRef.current = shareOpen;
+  const seenStatus = useRef<string | null>(null);
+
+  const shortcutsControlled = controlledShortcutsOpen !== undefined;
+  const shortcutsOpen = shortcutsControlled ? controlledShortcutsOpen === true : openWindow === "shortcuts";
+  const shortcutsOpenRef = useRef(false);
+  shortcutsOpenRef.current = shortcutsOpen;
+  const shouldReturnFocus = useCallback(() => {
+    if (iframeClosed.current) return false;
+    if (openWindowRef.current !== null) return false;
+    if (shortcutsOpenRef.current) return false;
+    if (renameOpenRef.current || shareOpenRef.current) return false;
+    return true;
+  }, []);
+  const closeWindow = useCallback(
+    (target: "status" | "shortcuts" | "delete") => {
+      if (target === "shortcuts") onShortcutsOpenChange?.(false);
+      setOpenWindow((current) => (current === target ? null : current));
+    },
+    [onShortcutsOpenChange],
+  );
+  const setShortcuts = useCallback(
+    (next: boolean) => {
+      if (!next) {
+        closeWindow("shortcuts");
+        return;
+      }
+      onShortcutsOpenChange?.(true);
+      if (!shortcutsControlled) setOpenWindow("shortcuts");
+    },
+    [closeWindow, onShortcutsOpenChange, shortcutsControlled],
+  );
+  useEffect(() => {
+    if (openWindow === null && !shortcutsOpen) return;
+    iframeClosed.current = false;
+    const onBlur = () => {
+      if (document.visibilityState === "hidden") return;
+      if (!(document.activeElement instanceof HTMLIFrameElement)) return;
+      iframeClosed.current = true;
+      const target = openWindowRef.current;
+      if (target === "menu") setOpenWindow((current) => (current === "menu" ? null : current));
+      else if (target === "status" || target === "shortcuts" || target === "delete") closeWindow(target);
+      else if (shortcutsControlled && controlledShortcutsOpen === true) onShortcutsOpenChange?.(false);
+    };
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, [closeWindow, controlledShortcutsOpen, onShortcutsOpenChange, openWindow, shortcutsControlled, shortcutsOpen]);
+
+  useEffect(() => {
+    if (shortcutsControlled) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== "?") return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.closest("input, textarea, select") !== null)
+      )
+        return;
+      event.preventDefault();
+      iframeClosed.current = false;
+      setOpenWindow((current) => (current === "shortcuts" ? null : "shortcuts"));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [shortcutsControlled]);
+
+  const statusKey = `${status.state}\u0000${status.title}\u0000${status.text}`;
+  useEffect(() => {
+    if (!status.opensItself) {
+      seenStatus.current = null;
+      return;
+    }
+    if (seenStatus.current === statusKey) return;
+    seenStatus.current = statusKey;
+    setStatusByUser(false);
+    if (shortcutsControlled && controlledShortcutsOpen === true) onShortcutsOpenChange?.(false);
+    setOpenWindow("status");
+  }, [controlledShortcutsOpen, onShortcutsOpenChange, shortcutsControlled, status.opensItself, statusKey]);
+
+  const openMenu = () => {
+    iframeClosed.current = false;
+    if (shortcutsOpen) setShortcuts(false);
+    setOpenWindow("menu");
+  };
+  const openFromMenu = (next: "shortcuts" | "delete") => {
+    iframeClosed.current = false;
+    if (next === "shortcuts") {
+      if (shortcutsControlled) setOpenWindow(null);
+      setShortcuts(true);
+    } else setOpenWindow("delete");
+  };
+
+  const exportArtifact = (format: ExportFormat) => {
+    window.location.assign(exportUrl(artifactId, format, exportTab));
+  };
+
+  const copyLink = async () => {
+    try {
+      const url = new URL(window.location.href);
+      url.search = "";
+      url.hash = "";
+      await navigator.clipboard.writeText(url.toString());
+      toast.toast("Link copied");
+    } catch {
+      toast.toast("Couldn’t copy the link");
+    }
+  };
+
+  const statusLabel =
+    version.number === null
+      ? "Version history"
+      : version.old
+        ? `Viewing version ${version.number}. Open the history`
+        : `Version history. Current: v${version.number}`;
+
+  const titleButton = (
+    <ToolbarButton
+      label={`Menu: ${title}`}
+      tooltip="Menu"
+      icon={KIND_ICON[kind]}
+      iconClassName="@max-[681px]:hidden"
+      trailing={
+        <span id={titleId} className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
+          {title}
+        </span>
+      }
+      chevron
+      tooltipAlign="start"
+      className="min-w-[60px] max-w-[320px] shrink justify-start text-[14px] font-semibold @max-[681px]:max-w-none @max-[681px]:flex-1"
+      ref={titleRef}
+      data-state={openWindow === "menu" ? "open" : undefined}
+      aria-haspopup="menu"
+      aria-expanded={openWindow === "menu"}
+      disabledReason={blockedReasonOf(controls.menu)}
+    />
+  );
+
+  const left = (
+    <>
+      {controls.back.kind === "absent" ? null : <TopBarBack disabledReason={blockedReasonOf(controls.back)} />}
+      {controls.menu.kind === "absent" ? null : (
+        <h1 className="m-0 flex min-w-0 items-center @max-[681px]:flex-1">
+          <DropdownMenu
+            trigger={titleButton}
+            label={`Menu: ${title}`}
+            open={openWindow === "menu" && !shortcutsOpen}
+            onOpenChange={(next) => {
+              if (next) {
+                openMenu();
+                return;
+              }
+              setOpenWindow((current) => (current === "menu" ? null : current));
+            }}
+            side="bottom"
+            align="start"
+            sideOffset={6}
+            avoidCollisions={false}
+            size="lg"
+            portalContainer={root}
+            returnFocus={titleRef}
+            shouldReturnFocus={shouldReturnFocus}
+            className="w-[244px] max-w-[calc(100cqw-16px)] @max-[681px]:[translate:2px_-4px]"
+          >
+            <ArtifactMenu
+              controls={controls}
+              kind={kind}
+              canDelete={canDelete}
+              extraMenu={extraMenu}
+              onRename={() => {
+                setOpenWindow(null);
+                setRenameOpen(true);
+              }}
+              onCopyLink={() => {
+                setOpenWindow(null);
+                void copyLink();
+              }}
+              onExport={(format) => {
+                setOpenWindow(null);
+                exportArtifact(format);
+              }}
+              onReload={() => {
+                setOpenWindow(null);
+                onReload();
+              }}
+              onShortcuts={() => openFromMenu("shortcuts")}
+              onDelete={() => openFromMenu("delete")}
+            />
+          </DropdownMenu>
+        </h1>
+      )}
+      {controls.status.kind === "absent" ? null : (
+        <ArtifactStatusButton
+          status={status}
+          disabledReason={blockedReasonOf(controls.status)}
+          open={openWindow === "status" && !shortcutsOpen}
+          onOpenChange={(next) => {
+            if (next) {
+              iframeClosed.current = false;
+              setStatusByUser(true);
+              if (shortcutsOpen) setShortcuts(false);
+              setOpenWindow("status");
+              return;
+            }
+            closeWindow("status");
+          }}
+          onAction={(action) => {
+            if (action === "reload") (statusActions?.reload ?? onReload)();
+            else statusActions?.[action]?.();
+          }}
+          portalContainer={root}
+          openedByUser={statusByUser}
+          shouldReturnFocus={shouldReturnFocus}
+        />
+      )}
+      {controls.history.kind === "absent" ? null : (
+        <ToolbarButton
+          label={statusLabel}
+          tooltip={statusLabel}
+          tooltipAlign="center"
+          icon="history"
+          text={version.number === null ? undefined : `v${version.number}`}
+          pressed={version.old ? undefined : version.open}
+          aria-expanded={version.old ? undefined : version.open}
+          tone={version.old ? "hot" : "default"}
+          onClick={version.onToggle}
+        />
+      )}
+      {controls.returnToCurrent.kind !== "absent" && version.old && version.number !== null ? (
+        <ToolbarButton
+          label="Back to the current version"
+          tooltip="Back to the current version"
+          tooltipAlign="start"
+          icon="x"
+          tone="hot"
+          onClick={version.onReturn}
+        />
+      ) : null}
+    </>
+  );
+
+  const shortcutsForKind = artifactShortcuts(kind, controls);
+
+  const right = (
+    <>
+      {controls.people.kind === "absent" ? null : <ArtifactPeople people={people} />}
+      {extraActions}
+      {comments === undefined || controls.comments.kind === "absent" ? null : (
+        <ToolbarButton
+          label="Comments"
+          tooltip="Comments"
+          tooltipAlign="center"
+          icon="chat"
+          text={comments.count > 0 ? String(comments.count) : undefined}
+          pressed={comments.open}
+          aria-controls={comments.controls}
+          aria-expanded={comments.open}
+          disabledReason={blockedReasonOf(controls.comments)}
+          onClick={comments.onToggle}
+        />
+      )}
+      {controls.share.kind === "absent" ? null : (
+        <ToolbarButton
+          label="Share"
+          icon="users"
+          tooltipAlign="end"
+          disabledReason={blockedReasonOf(controls.share)}
+          onClick={() => setShareOpen(true)}
+        />
+      )}
+      {onPlay === undefined || controls.play.kind === "absent" ? null : (
+        <ToolbarButton
+          label="Play"
+          icon="play"
+          tooltipAlign="end"
+          disabledReason={blockedReasonOf(controls.play)}
+          onClick={onPlay}
+        />
+      )}
+    </>
+  );
+
+  const rightWithWindow = (
+    <>
+      {right}
+      <ArtifactDeleteWindow
+        open={openWindow === "delete" && !shortcutsOpen}
+        onClose={() => closeWindow("delete")}
+        artifactId={artifactId}
+        portalContainer={root}
+        returnFocus={titleRef}
+        shouldReturnFocus={shouldReturnFocus}
+      />
+    </>
+  );
+
   return (
-    <span role="status" aria-live="polite" className="artifact-status" data-state={state} data-tone={tone}>
-      <span className="artifact-status-dot" aria-hidden="true" />
-      {children}
-    </span>
+    <div ref={setRoot} data-artifact-bar="" className="@container relative">
+      <header className={cn("relative z-20", ARTIFACT_BAR_HEADER)}>
+        <div className={ARTIFACT_BAR_LEFT}>{left}</div>
+        <div className={ARTIFACT_BAR_RIGHT}>{rightWithWindow}</div>
+      </header>
+      <span role="status" aria-live="polite" className="sr-only">
+        {status.title}
+      </span>
+      <ArtifactShortcutsWindow
+        open={shortcutsOpen}
+        onClose={() => closeWindow("shortcuts")}
+        shortcuts={shortcutsForKind}
+        portalContainer={root}
+        returnFocus={titleRef}
+        shouldReturnFocus={shouldReturnFocus}
+      />
+      {renameOpen ? (
+        <ArtifactRenameDialog
+          id={artifactId}
+          title={title}
+          onClose={() => {
+            setRenameOpen(false);
+            titleRef.current?.focus({ preventScroll: true });
+          }}
+          onSaved={(next) => {
+            setRenameOpen(false);
+            onRenamed(next);
+            titleRef.current?.focus({ preventScroll: true });
+            void client.invalidateQueries({ queryKey: queryKeys.artifact.detail(artifactId) });
+          }}
+        />
+      ) : null}
+      {shareOpen ? (
+        <ShareModal artifactId={artifactId} title={title} kind={kind} onClose={() => setShareOpen(false)} />
+      ) : null}
+    </div>
   );
 }

@@ -34,19 +34,19 @@ test("every editor chrome, selection and comment action uses the shared noninter
   const toolbarActions = [...toolbar.matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g)].map(
     (match) => [match[1], match[2]],
   );
+  const bar = read("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx");
+  assert.match(bar, /icon="history"/, "the version history action lives in the shared bar");
+  assert.match(bar, /<ArtifactStatusButton\b/, "the save status lives in the shared bar");
+  assert.match(page, /documentStatus\(\{/, "the reload and retry actions come from the status table");
   assert.deepEqual(
     [...actions.slice(0, 1), ...toolbarActions, ...actions.slice(1)],
     [
-      ["history", '"Version history"'],
+      ["refresh", '"Retry history"'],
       ["plus", '"Add row"'],
       ["plus", '"Add column"'],
       ["trash", '"Delete row"'],
       ["trash", '"Delete column"'],
       ["trash", '"Delete table"'],
-      ["refresh", '"Reload from server (discard local edits)"'],
-      ["refresh", '"Retry save"'],
-      ["down", '"Reload from server"'],
-      ["refresh", '"Retry history"'],
       ["history", "{`Restore version ${revision.revisionNumber}"],
       ["left", '"Previous thread"'],
       ["right", '"Next thread"'],

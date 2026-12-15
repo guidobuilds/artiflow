@@ -197,7 +197,7 @@ test("the canvas screen resolves the uncertain channels before it decides", () =
   assert.match(page, /scene: controller/, "the resolver is given the live scene writer");
   assert.match(
     page,
-    /interior\.paused === true \? null :/,
+    /artboardFailure: interiorError[\s\S]*?retry: !writes\.paused/,
     "the artboard retry is not offered while the tab is paused",
   );
 });

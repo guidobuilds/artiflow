@@ -22,7 +22,7 @@ older version back as a new version, so the change is visible and can itself be 
 
 ### Restore a Doc
 
-1. Open the Doc in the editor and choose **Version history** in the top bar.
+1. Open the Doc in the editor and choose the version button in the top bar, which reads `vN`.
 2. The panel lists versions newest first, with **Version N · current** on the live one. Choose **View
    version N** to read an older one; the editor opens it read-only, with **Back to current**.
 3. Choose the restore action on that version, labelled **Restore version N**.
@@ -33,14 +33,15 @@ older version back as a new version, so the change is visible and can itself be 
 
 ### Restore a Page
 
-1. Open the Page in the viewer and choose an older version from **Revisions**.
+1. Open the Page in the viewer and choose the version button in the top bar to show **Revisions**,
+   then choose an older version.
 2. The page shows the older version read-only with a **Viewing revision N** banner.
 3. Choose **Restore**. The Page is published again as a new version and the viewer returns to it.
 
 ### Restore a Design or a Deck
 
-1. Open the Design on its canvas, or the Deck on its deck screen, and choose **Revisions** in the bar
-   under the top bar.
+1. Open the Design on its canvas, or the Deck on its deck screen, and choose the version button in the
+   top bar to show **Revisions**.
 2. Choose an older version. The canvas or deck opens it read-only with a banner.
 3. Choose **Restore**. The content is published again as a new version.
 
@@ -57,7 +58,7 @@ app**, which opens the artifact at the version B shows.
 
 ## Verify it worked
 
-- [ ] The version badge is one higher than the highest version before the restore.
+- [ ] The version button reads one number higher than the highest version before the restore.
 - [ ] The viewer shows the older content.
 - [ ] **Version history** still lists the version you restored from.
 - [ ] The old version is marked with the date and number it always had.

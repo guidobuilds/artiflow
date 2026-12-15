@@ -33,40 +33,48 @@ and a [Deck](/docs/artifacts/deck/) for slides.
 
 ## Open a Design
 
-Open it from the library and the canvas fills the window. The top bar carries the artiflow mark back
-to the library, the document name and the save state.
+Open it from the library and the canvas fills the window. Every view shares one 52 px top bar. On the
+left are the back link, the title menu, the status button and the version button. On the right are
+**Share** for the owner and **Play**. The status button and the version button open small windows; the
+title opens the menu.
 
-The name opens the document menu:
+The title menu lists:
 
-- **Share…** opens the share dialog.
-- **Open in viewer** opens the artifact's viewer link.
-- **Reload from server** discards local changes and reads the stored version.
-- **Delete…** removes the artifact for everyone.
+- **Rename**, for the owner.
+- **Copy link to this artifact**, which copies the address of the current view.
+- **Export**, blocked as **Not available for this type yet** because a Design exports artboards from
+  the inspector and the artboard header instead.
+- **Reload**, which reads the stored version again.
+- **Shortcuts**, also opened with `?`.
+- **Open in viewer**, which opens the artifact's viewer link.
+- **Delete**, for the owner, which opens a confirmation window.
 
-Only the owner sees **Share…** and **Delete…**. The server checks every action again.
+Only the owner sees **Rename**, **Delete** and the **Share** button. The server checks every action
+again.
 
 ## Save and publication state
 
-The top bar reports two separate things: whether your edits are saved, and whether the published
+The status button opens a window that reports whether your edits are saved and whether the published
 version matches them.
 
-| Label                                  | Meaning                                                             |
-| -------------------------------------- | ------------------------------------------------------------------- |
-| **Saved**                              | The draft and the server agree                                      |
-| **Saving**                             | A save is in flight                                                 |
-| **Unsaved**                            | Edits exist in this tab and are not accepted yet                    |
-| **Conflict**                           | Someone saved a newer version, so nothing is overwritten            |
-| **Read-only**                          | You do not have editing permission, and autosave is stopped         |
-| **Changed elsewhere**                  | The server moved on; your local edit is kept until you decide       |
-| **Published · v3**                     | The viewer shows version 3                                          |
-| **Unpublished changes · published v3** | Your draft is ahead of the published version                        |
-| **Not published yet**                  | Nothing of this Design has been published                           |
-| **Draft saved · publish failed**       | The draft is stored but the viewer still shows the last publication |
+| Title                             | Text                                                                                      | Actions                                    |
+| --------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------ |
+| **Saved and published**           | Everyone with access sees this version.                                                   |                                            |
+| **Saving**                        | This takes a moment.                                                                      |                                            |
+| **Unpublished changes**           | They’ll be published automatically.                                                       |                                            |
+| **Unpublished changes**           | Publishing failed. Your changes are saved.                                                | **Try again**                              |
+| **You’re offline**                | Changes stay on this device and are sent when the connection is back.                     | **Try again**                              |
+| **Couldn’t save**                 | Your change is still here. Nothing was lost.                                              | **Try again**, **Reload**                  |
+| **Someone changed the same part** | Your edits are kept here. Copy them before you reload.                                    | **Reload**                                 |
+| **Someone changed the same part** | This artboard changed on the server. Your edit was not saved and nothing was overwritten. | **Reload**                                 |
+| **Someone changed the same part** | Saving is paused so neither version is overwritten.                                       | **Keep in this tab**, **Load from server** |
+| **Saving is paused**              | Your edits stay in this tab until you load the server version.                            | **Load from server**                       |
 
-A failed publication offers **Retry publish**, which publishes the stored draft without saving twice.
-If the connection drops, the notice offers **Retry connection** and your work stays in the tab. When
-the server has a newer version, the canvas offers **Keep in this tab** or **Load from server**; loading
-replaces your local work.
+A conflict, save failure, withdrawal, offline state or newer version opens its window once by itself
+without taking focus, and stays closed after you close it until the state changes. **Try again**
+publishes the stored draft without saving twice when publishing failed. When the server has a newer
+version, **Keep in this tab** or **Load from server** decides; loading replaces your local work after
+you confirm.
 
 ## While an agent designs
 
@@ -74,10 +82,12 @@ Every new Design an agent creates starts this way as soon as its title and type 
 drafting or research, and the agent fills each planned screen as soon as it is ready. When the screens
 are not known at the start, the agent appends them to the plan as they become known, and each one
 shows as a quiet rectangle with its name before its content arrives. Decks are unchanged: the agent
-writes the whole deck as one scene. A line above the canvas says what the agent is doing: preparing, designing a named
-screen, working, waiting, finished, stopped or could not finish. The **Agent** cursor sits on the
-screen that comes next, and the view moves to keep it in sight. Pan, zoom, drag or edit and your view
-stops following; **Follow Agent** picks it up again. New screens never do that for you.
+writes the whole deck as one scene. The status button opens a window that says what the agent is
+doing: preparing, designing a named screen, working or waiting. When the agent finishes, stops or could
+not finish, the status window says so before returning to the saved state. The **Agent** cursor sits
+on the screen that comes next, and the view moves to keep it in sight. Pan, zoom, drag or edit and your
+view stops following; **Follow** in the status window picks it up again. New screens never do that for
+you.
 
 A screen replaces its rectangle where it stands, once it is complete, and several can arrive together.
 Your zoom, selection, undo history and unsaved edits stay as they are, and a screen that arrives while
@@ -102,7 +112,7 @@ without animation and nothing pulses.
   with a single-key shortcut. The wheel pans, `Ctrl` or `⌘` with the wheel zooms, and **Alignment
   guides** draws columns or rows.
 - **Step between artboards.** The arrow keys and Page Up and Page Down move from one artboard to the
-  next. `?` lists every shortcut.
+  next. `?` and **Shortcuts** in the title menu open the shortcut window.
 
 ## Edit what is inside an artboard
 
@@ -144,8 +154,9 @@ starter system with one token of each kind and no components.
 
 ## Versions and comments
 
-**Revisions** in the bar under the top bar lists the published versions. A pinned version opens
-read-only with a banner and **Back to current**. The owner can choose **Restore** to publish that
+The version button in the top bar shows and hides **Revisions**, which lists the published versions.
+A pinned version opens read-only with a banner and **Back to current**, and **Revisions** stays
+visible. The owner can choose **Restore** to publish that
 content again as a new version. A Design with two or more publications also offers **Compare**, which
 shows two revisions side by side with **A** and **B** labels and **Back to the app**.
 

@@ -394,6 +394,7 @@ const detailBaseline = async (
   artifactId: string,
   capabilities: { share: boolean; delete: boolean },
   canEdit = false,
+  access: "owner" | "editor" | "commenter" | "reader" = "reader",
 ): Promise<string> => {
   const row = (
     await pool.query<{
@@ -422,7 +423,7 @@ const detailBaseline = async (
     row.updatedAt.toISOString(),
   )},"observedSizeBytes":${row.observedSizeBytes},"revision":{"id":${JSON.stringify(
     row.revisionId,
-  )},"revisionNumber":${row.revision},"sha256":${JSON.stringify(row.sha256)},"sizeBytes":${row.sizeBytes}},"canEdit":${canEdit},"capabilities":{"share":${capabilities.share},"delete":${capabilities.delete}}}`;
+  )},"revisionNumber":${row.revision},"sha256":${JSON.stringify(row.sha256)},"sizeBytes":${row.sizeBytes}},"canEdit":${canEdit},"capabilities":{"share":${capabilities.share},"delete":${capabilities.delete}},"access":${JSON.stringify(access)}}`;
 };
 
 test(
@@ -444,8 +445,8 @@ test(
     const owned = await read(`/api/artifacts/${hostile.id}`, {}, a);
     assert.deepEqual(
       [owned.status, owned.text],
-      [200, await detailBaseline(hostile.id, { share: true, delete: false }, true)],
-      "the owner's detail reports an edit seat and Share, and no Delete because this mount has no delete route",
+      [200, await detailBaseline(hostile.id, { share: true, delete: false }, true, "owner")],
+      "the owner's detail reports an owner seat and Share, and no Delete because this mount has no delete route",
     );
     const missing = await read(`/api/artifacts/${randomUUID()}`, {}, a);
     assert.deepEqual([missing.status, missing.text], [404, `{"error":"not_found"}`]);
@@ -454,27 +455,34 @@ test(
     assert.deepEqual([strangerRead.status, strangerRead.text], [404, refused], "no grant, no detail");
 
     assert.equal((await grant(hostile.id)).status, 201, "the grant is stored");
-    const grantee = await read(`/api/artifacts/${hostile.id}`, {}, b);
-    assert.deepEqual(
-      [grantee.status, grantee.text],
-      [200, await detailBaseline(hostile.id, { share: false, delete: false })],
-      "the grantee reads the same metadata with no action of its own",
-    );
-    assert.equal(
-      owned.text.replace(
-        '"canEdit":true,"capabilities":{"share":true,"delete":false}',
-        '"canEdit":false,"capabilities":{"share":false,"delete":false}',
-      ),
-      grantee.text,
-      "the edit seat and the capabilities are the only bytes the owner's answer and the grantee's differ in",
-    );
-
     const grantId = (
       await pool.query<{ id: string }>(
         `select "id" from "artifactShares" where "artifactId" = $1 and "sharedWithUserId" = $2`,
         [hostile.id, b.userId],
       )
     ).rows[0]?.id;
+    assert.ok(grantId, "the grant row exists");
+    for (const [role, canEdit] of [
+      ["reader", false],
+      ["commenter", false],
+      ["editor", true],
+    ] as const) {
+      await pool.query(`update "artifactShares" set "role" = $1 where "id" = $2`, [role, grantId]);
+      const grantee = await read(`/api/artifacts/${hostile.id}`, {}, b);
+      assert.deepEqual(
+        [grantee.status, grantee.text],
+        [200, await detailBaseline(hostile.id, { share: false, delete: false }, canEdit, role)],
+        `the ${role} grant reads the same metadata with its own role and no action of its own`,
+      );
+      assert.equal(
+        owned.text.replace(
+          '"canEdit":true,"capabilities":{"share":true,"delete":false},"access":"owner"',
+          `"canEdit":${canEdit},"capabilities":{"share":false,"delete":false},"access":"${role}"`,
+        ),
+        grantee.text,
+        `the edit seat, capabilities and role are the only bytes the owner and the ${role} grant differ in`,
+      );
+    }
     assert.deepEqual(
       [
         (

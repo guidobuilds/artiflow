@@ -82,7 +82,7 @@ Publishing from an agent, autosaving in the browser and restoring an old version
 revision. None of them rewrites an earlier row.
 
 - `artifacts.currentRevisionId` points at the revision a normal read serves.
-- The version badge in the viewer and the **Version history** list count the same per-tab revision
+- The version button in the top bar and the **Version history** list count the same per-tab revision
   numbers.
 - Restoring a revision appends its content as a new revision. `restoreDocument` in
   `apps/api/src/domain/documents/service.ts` is the implementation; the restore route is

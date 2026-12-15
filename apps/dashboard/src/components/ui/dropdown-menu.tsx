@@ -1,11 +1,40 @@
 import * as MenuPrimitive from "@radix-ui/react-dropdown-menu";
-import { useCallback, useState, type ReactElement, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import { Icon, type IconName } from "@/components/ui/icon.tsx";
 import { floatingSurfaceClass } from "@/components/ui/popover.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
+
+type MenuSize = "sm" | "lg";
+
+type MenuConfig = {
+  size: MenuSize;
+  portalContainer?: HTMLElement | null;
+  submenuOpen: boolean;
+  setSubmenuOpen: (open: boolean) => void;
+  submenuTriggerRef: RefObject<HTMLDivElement | null>;
+};
+
+const MenuConfigContext = createContext<MenuConfig>({
+  size: "sm",
+  submenuOpen: false,
+  setSubmenuOpen: () => {},
+  submenuTriggerRef: { current: null },
+});
 
 export function DropdownMenu({
   trigger,
@@ -14,6 +43,13 @@ export function DropdownMenu({
   onOpenChange,
   side = "bottom",
   align = "start",
+  sideOffset = 6,
+  alignOffset = 0,
+  avoidCollisions = true,
+  size = "sm",
+  portalContainer,
+  returnFocus,
+  shouldReturnFocus,
   className,
   children,
 }: {
@@ -23,10 +59,19 @@ export function DropdownMenu({
   onOpenChange?: (open: boolean) => void;
   side?: "top" | "bottom" | "left" | "right";
   align?: "start" | "center" | "end";
+  sideOffset?: number;
+  alignOffset?: number;
+  avoidCollisions?: boolean;
+  size?: MenuSize;
+  portalContainer?: HTMLElement | null;
+  returnFocus?: RefObject<HTMLElement | null>;
+  shouldReturnFocus?: () => boolean;
   className?: string;
   children: ReactNode;
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
+  const [submenuOpen, setSubmenuOpen] = useState(false);
+  const submenuTriggerRef = useRef<HTMLDivElement | null>(null);
   const open = controlledOpen ?? innerOpen;
   const setOpen = useCallback(
     (next: boolean) => {
@@ -35,40 +80,79 @@ export function DropdownMenu({
     },
     [controlledOpen, onOpenChange],
   );
-  useDismissLayer(open, () => setOpen(false), DISMISS_LEVEL.popover);
+  useEffect(() => {
+    if (!open) setSubmenuOpen(false);
+  }, [open]);
+  const closeTop = useCallback(() => {
+    if (submenuOpen) {
+      setSubmenuOpen(false);
+      submenuTriggerRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    setOpen(false);
+  }, [setOpen, submenuOpen]);
+  useDismissLayer(open, closeTop, DISMISS_LEVEL.popover);
   return (
-    <MenuPrimitive.Root open={open} onOpenChange={setOpen} modal={false}>
-      <MenuPrimitive.Trigger asChild>{trigger}</MenuPrimitive.Trigger>
-      <MenuPrimitive.Portal>
-        <MenuPrimitive.Content
-          aria-label={label}
-          side={side}
-          align={align}
-          sideOffset={6}
-          collisionPadding={8}
-          loop
-          className={cn(floatingSurfaceClass, "min-w-[200px] p-1", className)}
-          onEscapeKeyDown={(event) => event.preventDefault()}
-        >
-          {children}
-        </MenuPrimitive.Content>
-      </MenuPrimitive.Portal>
-    </MenuPrimitive.Root>
+    <MenuConfigContext.Provider value={{ size, portalContainer, submenuOpen, setSubmenuOpen, submenuTriggerRef }}>
+      <MenuPrimitive.Root open={open} onOpenChange={setOpen} modal={false}>
+        <MenuPrimitive.Trigger asChild>{trigger}</MenuPrimitive.Trigger>
+        <MenuPrimitive.Portal container={portalContainer ?? undefined}>
+          <MenuPrimitive.Content
+            aria-label={label}
+            side={side}
+            align={align}
+            sideOffset={sideOffset}
+            alignOffset={alignOffset}
+            avoidCollisions={avoidCollisions}
+            collisionPadding={8}
+            loop
+            className={cn(
+              floatingSurfaceClass,
+              size === "lg" ? "min-w-0 rounded-[12px] p-[6px] shadow-pop" : "min-w-[200px] p-1",
+              className,
+            )}
+            onEscapeKeyDown={(event) => event.preventDefault()}
+            onCloseAutoFocus={(event) => {
+              if (shouldReturnFocus !== undefined && !shouldReturnFocus()) {
+                event.preventDefault();
+                return;
+              }
+              if (returnFocus === undefined) return;
+              event.preventDefault();
+              const target = returnFocus.current;
+              if (target !== null && target.isConnected) target.focus({ preventScroll: true });
+            }}
+          >
+            {children}
+          </MenuPrimitive.Content>
+        </MenuPrimitive.Portal>
+      </MenuPrimitive.Root>
+    </MenuConfigContext.Provider>
   );
 }
 
-const itemClass = (danger: boolean) =>
-  cn(
-    "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 text-[13px] outline-none select-none",
-    "data-[highlighted]:bg-hover data-[disabled]:cursor-default data-[disabled]:text-fg-subtle",
-    danger ? "text-danger-text" : "text-fg",
-  );
+const itemClass = (danger: boolean, size: MenuSize) =>
+  size === "lg"
+    ? cn(
+        "flex h-[38px] w-full cursor-pointer items-center gap-[10px] rounded-[8px] px-[10px] text-[14px] outline-none select-none",
+        "data-[highlighted]:bg-surface-3",
+        "aria-disabled:cursor-not-allowed aria-disabled:text-fg-disabled aria-disabled:hover:bg-transparent aria-disabled:data-[highlighted]:bg-transparent",
+        "data-[disabled]:cursor-default data-[disabled]:text-fg-disabled",
+        "@max-[681px]:h-11",
+        danger ? "text-danger-text" : "text-fg",
+      )
+    : cn(
+        "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 text-[13px] outline-none select-none",
+        "data-[highlighted]:bg-hover data-[disabled]:cursor-default data-[disabled]:text-fg-subtle",
+        danger ? "text-danger-text" : "text-fg",
+      );
 
 export function DropdownMenuItem({
   icon,
   shortcut,
   danger = false,
   disabled,
+  disabledReason,
   onSelect,
   children,
 }: {
@@ -76,43 +160,229 @@ export function DropdownMenuItem({
   shortcut?: string;
   danger?: boolean;
   disabled?: boolean;
+  disabledReason?: string;
   onSelect?: () => void;
   children: ReactNode;
 }) {
-  return (
-    <MenuPrimitive.Item className={itemClass(danger)} disabled={disabled} onSelect={() => onSelect?.()}>
+  const { size } = useContext(MenuConfigContext);
+  const blocked = disabled === true || disabledReason !== undefined;
+  const item = (
+    <MenuPrimitive.Item
+      className={itemClass(danger, size)}
+      aria-disabled={disabledReason === undefined ? undefined : true}
+      disabled={disabled === true}
+      onSelect={(event) => {
+        if (blocked) {
+          event.preventDefault();
+          return;
+        }
+        onSelect?.();
+      }}
+    >
       {icon === undefined ? null : (
-        <Icon name={icon} className={cn("size-4", danger ? "text-current" : "text-fg-subtle")} />
+        <Icon
+          name={icon}
+          className={cn(
+            size === "lg" ? "size-[18px]" : "size-4",
+            size === "lg" || danger ? "text-current" : "text-fg-subtle",
+          )}
+        />
       )}
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-      {shortcut === undefined ? null : <span className="pl-4 font-mono text-[11px] text-fg-subtle">{shortcut}</span>}
+      <span className={cn("min-w-0 flex-1 truncate", size === "lg" && blocked ? "text-fg-disabled" : "")}>
+        {children}
+      </span>
+      {shortcut === undefined ? null : (
+        <span
+          className={cn(
+            size === "lg" ? "pl-4 text-[12px] text-fg-muted" : "pl-4 font-mono text-[11px] text-fg-subtle",
+            blocked && size === "lg" ? "text-fg-disabled" : "",
+          )}
+        >
+          {shortcut}
+        </span>
+      )}
     </MenuPrimitive.Item>
+  );
+  if (disabledReason === undefined) return item;
+  return (
+    <Tooltip disableHoverableContent>
+      <TooltipTrigger asChild>{item}</TooltipTrigger>
+      <TooltipContent side="right">{disabledReason}</TooltipContent>
+    </Tooltip>
   );
 }
 
 export function DropdownMenuCheckboxItem({
   checked,
   disabled,
+  disabledReason,
   onSelect,
   children,
 }: {
   checked: boolean;
   disabled?: boolean;
+  disabledReason?: string;
   onSelect: () => void;
   children: ReactNode;
 }) {
-  return (
+  const { size } = useContext(MenuConfigContext);
+  const blocked = disabled === true || disabledReason !== undefined;
+  const item = (
     <MenuPrimitive.CheckboxItem
-      className={itemClass(false)}
+      className={itemClass(false, size)}
       checked={checked}
-      disabled={disabled}
-      onSelect={() => onSelect()}
+      aria-checked={checked}
+      aria-disabled={disabledReason === undefined ? undefined : true}
+      disabled={disabled === true}
+      onSelect={(event) => {
+        if (blocked) {
+          event.preventDefault();
+          return;
+        }
+        onSelect();
+      }}
     >
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-      <MenuPrimitive.ItemIndicator>
-        <Icon name="check" className="size-3.5" />
-      </MenuPrimitive.ItemIndicator>
+      {size === "lg" ? (
+        <span className="grid size-[18px] shrink-0 place-items-center">
+          <MenuPrimitive.ItemIndicator>
+            <Icon name="check" className="size-[18px]" />
+          </MenuPrimitive.ItemIndicator>
+        </span>
+      ) : null}
+      <span className={cn("min-w-0 flex-1 truncate", size === "lg" && blocked ? "text-fg-disabled" : "")}>
+        {children}
+      </span>
+      {size === "lg" ? null : (
+        <MenuPrimitive.ItemIndicator>
+          <Icon name="check" className="size-3.5" />
+        </MenuPrimitive.ItemIndicator>
+      )}
     </MenuPrimitive.CheckboxItem>
+  );
+  if (disabledReason === undefined) return item;
+  return (
+    <Tooltip disableHoverableContent>
+      <TooltipTrigger asChild>{item}</TooltipTrigger>
+      <TooltipContent side="right">{disabledReason}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+export function DropdownMenuSub({ children }: { children: ReactNode }) {
+  const { submenuOpen, setSubmenuOpen } = useContext(MenuConfigContext);
+  return (
+    <MenuPrimitive.Sub open={submenuOpen} onOpenChange={setSubmenuOpen}>
+      {children}
+    </MenuPrimitive.Sub>
+  );
+}
+
+export function DropdownMenuSubTrigger({
+  icon,
+  shortcut,
+  disabled,
+  disabledReason,
+  children,
+}: {
+  icon?: IconName;
+  shortcut?: string;
+  disabled?: boolean;
+  disabledReason?: string;
+  children: ReactNode;
+}) {
+  const { size, submenuTriggerRef } = useContext(MenuConfigContext);
+  const blocked = disabled === true || disabledReason !== undefined;
+  const item = (
+    <MenuPrimitive.SubTrigger
+      ref={(node) => {
+        submenuTriggerRef.current = node;
+      }}
+      className={itemClass(false, size)}
+      aria-disabled={disabledReason === undefined ? undefined : true}
+      disabled={disabled === true}
+    >
+      {icon === undefined ? null : (
+        <Icon name={icon} className={cn(size === "lg" ? "size-[18px] text-current" : "size-4 text-fg-subtle")} />
+      )}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {shortcut === undefined ? null : (
+        <span
+          className={cn(
+            size === "lg" ? "pl-4 text-[12px] text-fg-muted" : "pl-4 font-mono text-[11px] text-fg-subtle",
+            blocked ? "text-fg-disabled" : "",
+          )}
+        >
+          {shortcut}
+        </span>
+      )}
+      <Icon name="right" className={cn(size === "lg" ? "size-[16px] text-current" : "size-3.5 text-fg-subtle")} />
+    </MenuPrimitive.SubTrigger>
+  );
+  if (disabledReason === undefined) return item;
+  return (
+    <Tooltip disableHoverableContent>
+      <TooltipTrigger asChild>{item}</TooltipTrigger>
+      <TooltipContent side="right">{disabledReason}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+type SubmenuPlacement = { readonly sideOffset: number; readonly alignOffset: number };
+
+const submenuPlacementOf = (
+  portalContainer: HTMLElement | null | undefined,
+  trigger: HTMLElement | null,
+): SubmenuPlacement => {
+  const width =
+    portalContainer !== null && portalContainer !== undefined
+      ? portalContainer.getBoundingClientRect().width
+      : typeof window === "undefined"
+        ? Number.POSITIVE_INFINITY
+        : window.innerWidth;
+  if (width > 680) return { sideOffset: 6, alignOffset: -6 };
+  const rowWidth = trigger?.getBoundingClientRect().width ?? 232;
+  return { sideOffset: -Math.round(rowWidth), alignOffset: 44 };
+};
+
+export function DropdownMenuSubContent({
+  label,
+  className,
+  children,
+}: {
+  label?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const { size, portalContainer, submenuTriggerRef } = useContext(MenuConfigContext);
+  const [placement, setPlacement] = useState<SubmenuPlacement>(() =>
+    submenuPlacementOf(portalContainer, submenuTriggerRef.current),
+  );
+  useLayoutEffect(() => {
+    const next = submenuPlacementOf(portalContainer, submenuTriggerRef.current);
+    setPlacement((current) =>
+      current.sideOffset === next.sideOffset && current.alignOffset === next.alignOffset ? current : next,
+    );
+  }, [portalContainer, submenuTriggerRef]);
+  return (
+    <MenuPrimitive.Portal container={portalContainer ?? undefined}>
+      <MenuPrimitive.SubContent
+        aria-label={label}
+        sideOffset={placement.sideOffset}
+        alignOffset={placement.alignOffset}
+        avoidCollisions
+        collisionPadding={8}
+        className={cn(
+          floatingSurfaceClass,
+          size === "lg"
+            ? "min-w-[200px] max-w-[calc(100cqw-16px)] rounded-[12px] p-[6px] shadow-pop"
+            : "min-w-[180px] p-1",
+          className,
+        )}
+        onEscapeKeyDown={(event) => event.preventDefault()}
+      >
+        {children}
+      </MenuPrimitive.SubContent>
+    </MenuPrimitive.Portal>
   );
 }
 

@@ -105,7 +105,12 @@ test("the formatting toolbar and the tab list outlive a tab switch because the s
   );
   assert.match(
     shell,
-    /<DocumentFormattingToolbar\s+editor=\{live\.editor\}\s+readOnly=\{!ready \|\| !canEdit \|\| live\.readOnly\}\s+pageZoom=\{pageZoom\}\s+onPageZoomChange=\{changePageZoom\}\s+\/>/,
+    /<DocumentFormattingToolbar\s+editor=\{live\.editor\}\s+readOnly=\{!ready \|\| !canEdit \|\| live\.readOnly\}\s+pageZoom=\{pageZoom\}\s+onPageZoomChange=\{changePageZoom\}\s+artifactId=\{initial\.artifactId\}\s+tabId=\{tabId\}/,
+  );
+  assert.match(
+    toolbar,
+    /<SuggestionToggle\s+artifactId=\{artifactId\}\s+tabId=\{tabId\}/,
+    "the suggestions button moved to the end of the formatting toolbar",
   );
   const keyed = page.slice(page.indexOf("function DocumentEditor"));
   assert.doesNotMatch(keyed, /role="toolbar"/, "the keyed editor no longer redraws the toolbar");
@@ -115,10 +120,7 @@ test("the formatting toolbar and the tab list outlive a tab switch because the s
     "an unmounting editor reports no editor",
   );
   assert.match(keyed, /onLive\(\{ editor, readOnly \}\)/);
-  assert.match(
-    toolbar,
-    /\{\s*editor: Editor \| null;\s*readOnly: boolean;\s*pageZoom: number;\s*onPageZoomChange: \(zoom: number\) => void;\s*\}/,
-  );
+  assert.match(toolbar, /artifactId\?: string;\s*tabId\?: string;/);
   assert.match(
     toolbar,
     /const blocked = readOnly \|\| !editor \|\| editor\.isDestroyed;/,
@@ -135,22 +137,18 @@ test("the formatting toolbar and the tab list outlive a tab switch because the s
   );
 });
 
-test("the document topbar stays quiet while live and carries no revision chip", () => {
+test("the document top bar reports its state through the shared status button", () => {
   const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
   const page = read("apps/dashboard/src/EditorPage.tsx");
   const styles = read("apps/dashboard/src/styles/globals.css");
   const viewer = read("apps/dashboard/src/view/HtmlViewPage.tsx");
-  assert.match(
-    page,
-    /<TopBarStatus state=\{status\} tone=\{status === "conflict" \|\| status === "error" \? "danger" : undefined\}>/,
-    "the save status keeps its live region through the shared chip",
-  );
-  assert.match(page, /\{labels\[status\]\}/, "the other statuses keep their text");
-  assert.match(
-    styles,
-    /\.artifact-topbar-status:has\(\.artifact-status\[data-state="live"\]\) \{\s*display: none;\s*\}/,
-    "a live session paints no status cell at all",
-  );
+  const status = read("apps/dashboard/src/artifact-status.ts");
+  assert.match(page, /documentStatus\(\{/, "the document derives its status from plain state");
+  assert.match(page, /withdrawn: rawStatus === "readonly"/, "the editing-withdrawn state reaches the status");
+  assert.match(page, /conflict: rawStatus === "conflict"/);
+  assert.match(status, /title: "Saved and published"/);
+  assert.match(status, /title: "Saving"/);
+  assert.equal(styles.includes(".artifact-status"), false, "the old status chip style is gone");
   assert.equal(page.includes("editor-topbar-version"), false, "the document topbar renders no revision chip");
   assert.equal(viewer.includes("editor-topbar-version"), false, "the html viewer follows the same header");
   assert.equal(styles.includes(".editor-topbar-version"), false, "the chip style is gone");
@@ -841,7 +839,13 @@ test("a caller who may only read keeps the document and the comments, and loses 
   assert.match(page, /const canEdit = detail\?\.canEdit === true;/, "the detail alone says who may edit");
   assert.match(page, /const readOnly = !canEdit \|\| editRefused;/, "a caller who may not edit is read-only");
   assert.match(page, /commentLocked: editRefused/, "and reading alone does not lock the comments");
-  assert.match(page, /<span className="artifact-status">View only<\/span>/, "the save state gives way to View only");
+  assert.match(
+    page,
+    /const role: ArtifactAccess = detail === null \? "reader" : artifactRoleOf\(detail\);/,
+    "one function gives the role",
+  );
+  assert.match(page, /artifactControlsOf\(\{/, "the controls follow the role");
+  assert.match(page, /documentStatus\(\{/, "the status comes from the shared table");
   assert.match(
     page,
     /if \(!editor \|\| collab !== null \|\| !canEdit\) return;\n\s*const controller = new Autosave\(/,
@@ -870,38 +874,49 @@ test("a caller who may only read keeps the document and the comments, and loses 
   assert.match(page, /const comments = useArtifactComments\(\{/, "the comment panel still mounts for a reader");
 });
 
-test("the editor offers sharing only to a caller who can share, through the library's modal", () => {
+test("the editor offers sharing only to a caller who can share, through the shared bar", () => {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  assert.match(page, /canShare=\{detail\.capabilities\?\.share === true\}/, "the capability decides, not the seat");
+  const bar = readFileSync(
+    new URL("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx", import.meta.url),
+    "utf8",
+  );
   assert.match(
     page,
-    /\{canShare \? \(\s*<MenuItem icon="link" onClick=\{\(\) => setShareOpen\(true\)\}>\s*Share…\s*<\/MenuItem>\s*\) : null\}/,
-    "the title menu offers Share only to a caller who can share",
+    /const role: ArtifactAccess = detail === null \? "reader" : artifactRoleOf\(detail\);/,
+    "the role comes from the detail",
   );
+  assert.match(page, /access: role,/, "the control table reads that role");
+  assert.match(bar, /controls\.share\.kind === "absent"/, "Share is driven by the control table");
   assert.doesNotMatch(page, /<IconAction icon="users"/, "no loose Share action sits in the bar");
   assert.match(
-    page,
-    /<ShareModal\s+artifactId=\{initial\.artifactId\}\s+title=\{initial\.title\}\s+kind="markdown"/,
-    "and reuses the library modal, told which kind it describes",
+    bar,
+    /<ShareModal artifactId=\{artifactId\} title=\{title\} kind=\{kind\}/,
+    "the shared bar reuses the library modal",
   );
+  assert.equal(page.includes("<ShareModal"), false, "the document keeps no copy of the modal");
 });
 
-test("the document chrome renders the shared artifact top bar with its version head", () => {
+test("the document chrome renders the shared artifact top bar with its version action", () => {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  assert.match(page, /<ArtifactTopBar\s+title=\{title\}\s+titleId="editor-title"/);
-  assert.match(page, /actionsLabel="Document actions"/);
+  assert.match(
+    page,
+    /<ArtifactTopBar\s+artifactId=\{initial\.artifactId\}\s+kind="markdown"\s+title=\{title\}\s+titleId="editor-title"/,
+  );
   assert.equal(page.includes("editor-topbar"), false, "the handwritten topbar class is gone from the page");
   assert.equal((page.match(/<header\b/g) ?? []).length, 0, "the page never draws its own header");
   assert.match(page, /aria-labelledby="editor-title"/);
   assert.match(page, /style=\{\{ "--doc-page-zoom": String\(pageZoom\) \} as CSSProperties\}/);
   assert.match(
     page,
-    /const versionLabel = revisionNumber > 0 \? `Version \$\{revisionNumber\}` : "Unpublished";/,
-    "the menu head names the current revision or the unpublished state",
+    /number: revisionNumber > 0 \? revisionNumber : null/,
+    "the version action names the current revision or nothing",
   );
-  assert.match(page, /head: versionLabel,/, "the version head is the menu's first row");
+  assert.match(page, /old: pinnedRevision !== null/);
+  assert.match(page, /onReturn: \(\) => onOpenRevision\(null\)/);
+  assert.match(page, /exportTab=\{tabId\}/);
+  assert.equal(page.includes("menu={{"), false, "the view no longer hand-builds the menu");
+  assert.equal(page.includes("actionsLabel="), false);
 });
-
 test("GFM markdown round-trips document structure, including tasks, tables, links, images and fenced code", () => {
   const text =
     "# Title\n\n## Subheading\n\n**bold** *emphasis* ~~gone~~ [link](https://example.com) `inline`\n\n- one\n  - nested\n\n1. first\n2. second\n\n- [x] done\n- [ ] pending\n\n> quotation\n\n```ts\nconst x = 1;\n```\n\n| Name | Value |\n| --- | --- |\n| a | b |\n\n![alt](https://example.com/image.png)\n\n---\n";

@@ -42,6 +42,9 @@ export const artifactRevisionRefSchema = z.object({
   sha256: z.string(),
   sizeBytes: z.number(),
 });
+export const artifactAccessSchema = z.enum(["owner", "editor", "commenter", "reader"]);
+export type ArtifactAccess = z.infer<typeof artifactAccessSchema>;
+
 export const artifactCapabilitiesSchema = z.object({
   share: z.boolean(),
   delete: z.boolean(),
@@ -58,6 +61,7 @@ export const artifactDetailSchema = z.object({
   revision: artifactRevisionRefSchema.nullable(),
   canEdit: z.boolean().optional(),
   capabilities: artifactCapabilitiesSchema.optional(),
+  access: artifactAccessSchema.optional(),
 });
 export type ArtifactDetail = z.infer<typeof artifactDetailSchema>;
 

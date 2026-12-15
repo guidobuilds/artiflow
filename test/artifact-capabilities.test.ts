@@ -8,6 +8,7 @@ import { artifacts, artifactRevisions, artifactShares } from "../apps/api/src/ad
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
+import { artifactRoleOf } from "../apps/dashboard/src/editor-api.ts";
 
 const OWNER = "user-owner";
 const READER = "user-reader";
@@ -276,4 +277,40 @@ test("B6 the contract tolerates a detail without capabilities and refuses half o
       false,
       `capabilities ${JSON.stringify(malformed)} is not a capability`,
     );
+});
+
+test("B7 the detail reports the role of the caller", async () => {
+  const owner = await harness().at("GET", `/api/artifacts/${ID}`);
+  assert.equal(artifactDetailSchema.parse(owner.json).access, "owner");
+  const editor = await harness({ userId: READER, held: held({ shared: true, role: "editor" }) }).at(
+    "GET",
+    `/api/artifacts/${ID}`,
+  );
+  assert.equal(artifactDetailSchema.parse(editor.json).access, "editor");
+  const commenter = await harness({ userId: READER, held: held({ shared: true, role: "commenter" }) }).at(
+    "GET",
+    `/api/artifacts/${ID}`,
+  );
+  assert.equal(artifactDetailSchema.parse(commenter.json).access, "commenter");
+  const reader = await harness({ userId: READER, held: held({ shared: true, role: "reader" }) }).at(
+    "GET",
+    `/api/artifacts/${ID}`,
+  );
+  assert.equal(artifactDetailSchema.parse(reader.json).access, "reader");
+  const legacy = await harness({ userId: READER, held: held({ shared: true, role: "viewer" }) }).at(
+    "GET",
+    `/api/artifacts/${ID}`,
+  );
+  assert.equal(artifactDetailSchema.parse(legacy.json).access, "reader", "an unknown old role reads as reader");
+});
+
+test("B8 the dashboard role falls back when the detail does not carry access", () => {
+  const base = { id: ID, revision: null };
+  assert.equal(artifactRoleOf({ ...base, capabilities: { share: true, delete: false }, canEdit: false }), "owner");
+  assert.equal(artifactRoleOf({ ...base, capabilities: { share: false, delete: false }, canEdit: true }), "editor");
+  assert.equal(artifactRoleOf({ ...base, canEdit: false }), "reader");
+  assert.equal(
+    artifactRoleOf({ ...base, access: "commenter", capabilities: { share: true, delete: true } }),
+    "commenter",
+  );
 });

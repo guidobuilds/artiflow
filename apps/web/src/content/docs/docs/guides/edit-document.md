@@ -17,28 +17,29 @@ live collaboration and what to do when the document moved on without you.
 
 - A Doc in your library. To create one, see
   [Create an artifact with your agent](/docs/guides/create-with-agent/).
-- Edit access. The owner can edit; an invited reader sees **View only** instead of the save state.
+- Edit access. The owner can edit; an invited reader sees **You can view** in the status window instead of the save state.
 
 ## Steps
 
 1. Open the library and choose **Open** on the Doc, or click its card. The editor opens on the
    document, not on a separate viewer.
-2. Type in the page. The state next to the title reads **Saving** and then **Saved**. Autosave appends
-   a revision about a second and a half after you stop typing.
+2. Type in the page. The status button in the top bar reads **Saving** and then **Saved and
+   published**. Autosave appends a revision about a second and a half after you stop typing.
 3. Use the toolbar above the page for bold, italic, strikethrough, inline code, headings, lists,
    quotes and links. Select text to reveal the same actions in a floating menu.
 4. To check the result, open the same Doc in a second tab or browser. Both sessions share one
-   document, the state reads **Live**, and the other cursor and selection appear in their own colour
-   with the session's name.
-5. To see what changed, open **Version history**. To take a copy, open **Export**. To answer a
-   colleague, select text and choose **Comment**.
+   document, the status reads **Saved and published**, the other cursor and selection appear in their
+   own colour with the session's name, and the people icons in the top bar show who is here.
+5. To see what changed, choose the version button, which reads `vN` and opens the history panel. To
+   take a copy, open the title menu and choose **Export**. To answer a colleague, select text and
+   choose **Comment** or use the comments button in the top bar.
 
 ![The Doc editor with the formatting toolbar, the Document tabs switcher and the comment margin next to the text.](../../../../assets/docs/doc-editor.png)
 
 ## Verify it worked
 
-- [ ] The state next to the title reads **Saved**.
-- [ ] The title menu shows **Version N**, one number higher than before you started.
+- [ ] The status button reads **Saved and published**.
+- [ ] The version button reads `vN`, one number higher than before you started.
 - [ ] Reloading the page shows your text.
 - [ ] A second session sees your edit within a moment, without a reload.
 
@@ -46,16 +47,16 @@ live collaboration and what to do when the document moved on without you.
 
 | Symptom                                                                                                                     | Likely cause                                                          | Fix                                                                                          |
 | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| **View only** appears instead of the save state                                                                             | You are reading a Doc shared with you, and an invitation is read-only | Ask the owner to make the change, or to share the source with you another way                |
-| **Conflict** appears and saving stops                                                                                       | Another session or the agent saved a newer revision first             | Reload the page, then make the edit again on the current revision                            |
+| **You can view** appears in the status window                                                                               | You are reading a Doc shared with you, and an invitation is read-only | Ask the owner to make the change, or to share the source with you another way                |
+| **Someone changed the same part** appears in the status window and saving stops                                             | Another session or the agent saved a newer revision first             | Reload the page, then make the edit again on the current revision                            |
 | **Live collaboration is unavailable right now. Your edits are still saved automatically.**                                  | The live session could not connect                                    | Keep editing; autosave still runs                                                            |
 | **Live collaboration was refused for this document. Your edits are saved automatically only if your permissions allow it.** | The session was refused, for example after access changed             | Stop editing and reload; if it persists, ask the owner about your access                     |
 | A change disappeared after closing the tab                                                                                  | The last edit was never confirmed                                     | Reopen the Doc and make the change again; the browser warns before leaving with unsaved work |
 
 ## What you cannot change here
 
-- **The title, the type and access.** The editor has no title field; ask the agent to update the
-  title. Open the document menu on the title and choose **Share…** to open access for an owner.
+- **The title, the type and access.** The editor has no title field; the owner can choose **Rename**
+  in the title menu. Choose **Share** in the top bar to open access for an owner.
 - **A Page's HTML.** Pages have no browser editor; the agent publishes a new revision.
 - **The revision history.** You can restore a version, not delete one.
 

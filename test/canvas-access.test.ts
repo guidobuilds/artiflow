@@ -51,7 +51,7 @@ const canvasFiles = (directory: string): string[] =>
     });
 
 const receivesControls = (page: string, component: string): boolean =>
-  new RegExp(`<${component}\\s+controls=\\{controls\\}`).test(page);
+  new RegExp(`<${component}\\s+controls=\\{(?:controls|topControls)\\}`).test(page);
 
 test("only edit access turns on the editing controls", () => {
   const accesses: CanvasAccess[] = ["edit", "comment", "view"];
@@ -174,13 +174,15 @@ test("the page derives one control table and hands it to the shared editor compo
 
 test("the canvas top bar reads its controls in the shared bar", () => {
   const topbar = source("../apps/dashboard/src/canvas/chrome/TopBar.tsx");
+  const editing = source("../apps/dashboard/src/canvas/canvas-editing.tsx");
+  const reading = source("../apps/dashboard/src/canvas/canvas-reading.tsx");
   assert.match(topbar, /<ArtifactTopBar\b/, "the canvas renders the shared artifact bar");
-  assert.match(topbar, /\{!controls\.saveStatus \? null : \(/, "the save status follows the control table");
-  assert.match(
-    topbar,
-    /\{canDelete && controls\.deleteArtifact \? \(/,
-    "Delete follows the same table as the rest of the bar",
-  );
+  assert.match(topbar, /controls=\{controls\}/, "the shared bar receives the artifact controls");
+  assert.match(topbar, /canDelete=\{canDelete\}/, "Delete follows the capability flag");
+  assert.match(editing, /artifactControlsOf\(\{/, "the editor builds the top bar controls from the role");
+  assert.match(editing, /topControls=\{topControls\}/, "the editor hands the artifact controls to the workspace");
+  assert.match(reading, /artifactControlsOf\(\{/, "the reader builds the top bar controls from the role");
+  assert.match(reading, /topControls=\{topControls\}/, "the reader hands the artifact controls to the workspace");
 });
 
 test("the stage hands the control table to the artboard header, the element bar and the overlay", () => {
@@ -195,8 +197,10 @@ test("the stage hands the control table to the artboard header, the element bar 
 });
 
 test("every component that gates on the table imports its type", () => {
+  const topbar = source("../apps/dashboard/src/canvas/chrome/TopBar.tsx");
+  assert.match(topbar, /import type \{ ArtifactControls \} from "@artiflow\/domain\/artifact-controls";/);
+  assert.match(topbar, /controls: ArtifactControls;/);
   for (const path of [
-    "../apps/dashboard/src/canvas/chrome/TopBar.tsx",
     "../apps/dashboard/src/canvas/chrome/PagesPanel.tsx",
     "../apps/dashboard/src/canvas/chrome/LayersPanel.tsx",
     "../apps/dashboard/src/canvas/chrome/ToolPill.tsx",

@@ -1,5 +1,5 @@
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import { useCallback, useState, type ReactElement, type ReactNode } from "react";
+import { useCallback, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
@@ -8,25 +8,49 @@ import { cn } from "@/lib/utils.ts";
 export const floatingSurfaceClass =
   "z-40 rounded-[11px] border border-line-strong bg-bg-raised text-fg shadow-floating animate-pop-in outline-none";
 
-export function Popover({
-  trigger,
-  label,
-  open: controlledOpen,
-  onOpenChange,
-  side = "bottom",
-  align = "start",
-  className,
-  children,
-}: {
-  trigger: ReactElement;
+type PopoverBaseProps = {
   label: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   side?: "top" | "bottom" | "left" | "right";
   align?: "start" | "center" | "end";
+  sideOffset?: number;
+  alignOffset?: number;
+  avoidCollisions?: boolean;
+  portalContainer?: HTMLElement | null;
+  outsideIgnoreRef?: RefObject<HTMLElement | null>;
+  returnFocus?: RefObject<HTMLElement | null>;
+  shouldReturnFocus?: () => boolean;
+  contentId?: string;
+  onOpenAutoFocus?: (event: Event) => void;
+  onCloseAutoFocus?: (event: Event) => void;
   className?: string;
   children: ReactNode;
-}) {
+};
+
+type PopoverTargetProps = { trigger: ReactElement; anchor?: never } | { anchor: ReactElement; trigger?: never };
+
+export function Popover({
+  trigger,
+  anchor,
+  label,
+  open: controlledOpen,
+  onOpenChange,
+  side = "bottom",
+  align = "start",
+  sideOffset = 6,
+  alignOffset = 0,
+  avoidCollisions = true,
+  portalContainer,
+  outsideIgnoreRef,
+  returnFocus,
+  shouldReturnFocus,
+  contentId,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
+  className,
+  children,
+}: PopoverBaseProps & PopoverTargetProps) {
   const [innerOpen, setInnerOpen] = useState(false);
   const open = controlledOpen ?? innerOpen;
   const setOpen = useCallback(
@@ -37,18 +61,48 @@ export function Popover({
     [controlledOpen, onOpenChange],
   );
   useDismissLayer(open, () => setOpen(false), DISMISS_LEVEL.popover);
+  const isIgnoredOutside = (target: EventTarget | null): boolean => {
+    const ignored = outsideIgnoreRef?.current;
+    return ignored !== null && ignored !== undefined && target instanceof Node && ignored.contains(target);
+  };
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen} modal={false}>
-      <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>
-      <PopoverPrimitive.Portal>
+      {anchor === undefined ? null : <PopoverPrimitive.Anchor asChild>{anchor}</PopoverPrimitive.Anchor>}
+      {trigger === undefined ? null : <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>}
+      <PopoverPrimitive.Portal container={portalContainer ?? undefined}>
         <PopoverPrimitive.Content
+          id={contentId}
           aria-label={label}
           side={side}
           align={align}
-          sideOffset={6}
+          sideOffset={sideOffset}
+          alignOffset={alignOffset}
+          avoidCollisions={avoidCollisions}
           collisionPadding={8}
           className={cn(floatingSurfaceClass, "p-2.5", className)}
           onEscapeKeyDown={(event) => event.preventDefault()}
+          onOpenAutoFocus={onOpenAutoFocus}
+          onInteractOutside={(event) => {
+            if (isIgnoredOutside(event.target)) event.preventDefault();
+          }}
+          onFocusOutside={(event) => {
+            if (isIgnoredOutside(event.target)) event.preventDefault();
+          }}
+          onCloseAutoFocus={(event) => {
+            onCloseAutoFocus?.(event);
+            if (event.defaultPrevented) return;
+            if (shouldReturnFocus !== undefined && !shouldReturnFocus()) {
+              event.preventDefault();
+              return;
+            }
+            if (returnFocus === undefined) {
+              event.preventDefault();
+              return;
+            }
+            event.preventDefault();
+            const target = returnFocus.current;
+            if (target !== null && target.isConnected) target.focus({ preventScroll: true });
+          }}
         >
           {children}
         </PopoverPrimitive.Content>
