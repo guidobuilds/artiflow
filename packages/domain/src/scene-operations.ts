@@ -5,6 +5,7 @@ import {
   frameHtmlOf,
   frameNodesOf,
   frameSourceOf,
+  htmlIsComplete,
   isDeliveryStatus,
   readArtboardSource,
   validateScene,
@@ -23,6 +24,7 @@ import {
   type ScenePage,
   type SceneRefusalDetail,
   type SceneRefusalReason,
+  type SceneValidationOptions,
   type SceneV2,
   SCENE_MAX_ARTBOARD_HTML_BYTES,
 } from "./scene.ts";
@@ -96,7 +98,10 @@ export type SceneFramePatch = {
   isInteractive?: boolean;
 } & { readonly [property: string]: unknown };
 
-export type SceneOperationOptions = { readonly htmlDigest?: (html: string) => string };
+export type SceneOperationOptions = {
+  readonly htmlDigest?: (html: string) => string;
+  readonly htmlCompleteness?: boolean;
+};
 
 export type ScenePagePatch = { name?: string } & { readonly [property: string]: unknown };
 
@@ -156,14 +161,14 @@ const isId = (value: unknown): value is string => typeof value === "string" && v
 const identifier = (value: unknown): string | undefined => (isId(value) ? value : undefined);
 
 function clone<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(clone) as unknown as T;
+  if (Array.isArray(value)) return value.map((entry) => clone(entry)) as T;
   if (!isRecord(value)) return value;
   const copy: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) copy[key] = clone(entry);
   return copy as T;
 }
 
-const validateAny = (input: unknown) => validateScene(input);
+const validateAny = (input: unknown, options?: SceneValidationOptions) => validateScene(input, options);
 
 const refusal = (reason: SceneOperationRefusalReason, opIndex: number, detail: SceneOperationDetail = {}) => ({
   ok: false as const,
@@ -237,12 +242,19 @@ const pageHoldsImplicitContent = (scene: SceneAnyDocument, id: string): boolean 
 
 const touchesGeometry = (record: Record<string, unknown>): boolean => GEOMETRY_KEYS.some((key) => key in record);
 
-const sortedValue = (value: unknown): unknown => {
+type SortedSceneValue =
+  string | number | boolean | null | undefined | SortedSceneValue[] | { [key: string]: SortedSceneValue };
+
+const sortedValue = (value: unknown): SortedSceneValue => {
   if (Array.isArray(value)) return value.map(sortedValue);
-  if (!isRecord(value)) return value;
-  const sorted: Record<string, unknown> = {};
-  for (const key of Object.keys(value).sort()) sorted[key] = sortedValue(value[key]);
-  return sorted;
+  if (isRecord(value)) {
+    const sorted: { [key: string]: SortedSceneValue } = {};
+    for (const key of Object.keys(value).sort()) sorted[key] = sortedValue(value[key]);
+    return sorted;
+  }
+  if (value === null || value === undefined) return value;
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
+  throw new TypeError("scene value is not representable");
 };
 
 const lockedFrameShape = (frame: SceneAnyFrame): Record<string, unknown> => ({
@@ -285,7 +297,7 @@ const frameOperationIndex = (
 ): number => {
   const index = operations.findIndex((operation) => {
     if (operation.op === "replace_scene") return true;
-    const record = operation as unknown as Record<string, unknown>;
+    const record: Record<string, unknown> = isRecord(operation) ? operation : {};
     const frame = record.frame;
     if (record.op === "add_frame") return isRecord(frame) && frame.id === frameId;
     if (typeof record.id === "string" && (record.id === frameId || nodeIds.has(record.id))) return true;
@@ -294,7 +306,7 @@ const frameOperationIndex = (
   return index < 0 ? operations.length - 1 : index;
 };
 
-const inlinePropsRefusal = (draft: SceneAnyDocument, props: Record<string, unknown>, id: string): Step | null => {
+const inlinePropsRefusal = (_draft: SceneAnyDocument, props: Record<string, unknown>, id: string): Step | null => {
   if (!("html" in props) && !("mode" in props)) return null;
   if ("nodes" in props) return stepRefusal("artboard_html_conflict", { property: "nodes", id });
   if ("source" in props && props.source !== null)
@@ -304,7 +316,12 @@ const inlinePropsRefusal = (draft: SceneAnyDocument, props: Record<string, unkno
   return null;
 };
 
-function addFrame(draft: SceneAnyDocument, raw: Record<string, unknown>): Step {
+const htmlCompletenessRefusal = (frameId: unknown, html: unknown): Step | null => {
+  if (typeof html !== "string" || html === "" || htmlIsComplete(html)) return null;
+  return stepRefusal("invalid_artboard_html", { property: "html", id: identifier(frameId) });
+};
+
+function addFrame(draft: SceneAnyDocument, raw: Record<string, unknown>, options: SceneOperationOptions): Step {
   const frame = raw.frame;
   if (!isRecord(frame)) return stepRefusal("invalid_arguments", { property: "frame" });
   if (!isId(frame.id)) return stepRefusal("invalid_arguments", { property: "id" });
@@ -318,7 +335,11 @@ function addFrame(draft: SceneAnyDocument, raw: Record<string, unknown>): Step {
     if (Array.isArray(frame.nodes) && frame.nodes.length > 0)
       return stepRefusal("invalid_source", { property: "nodes", id: frame.id });
   }
-  const added = clone(frame) as unknown as SceneAnyFrame;
+  if (options.htmlCompleteness !== false) {
+    const htmlIssue = htmlCompletenessRefusal(frame.id, frame.html);
+    if (htmlIssue !== null) return htmlIssue;
+  }
+  const added = clone(frame) as SceneAnyFrame;
   (draft.frames as SceneAnyFrame[]).push(added);
   return { ok: true, touched: nodeIdsOf(added) };
 }
@@ -332,9 +353,10 @@ function frameSourceRefusal(props: Record<string, unknown>, frame: SceneAnyFrame
   return null;
 }
 
-function updateFrame(draft: SceneAnyDocument, raw: Record<string, unknown>): Step {
+function updateFrame(draft: SceneAnyDocument, raw: Record<string, unknown>, options: SceneOperationOptions): Step {
   const frame = frameOf(draft, raw.id);
   if (!frame) return stepRefusal("unknown_frame", { id: identifier(raw.id) });
+  const previousHtml = frameHtmlOf(frame);
   const props = raw.props;
   if (!isRecord(props)) return stepRefusal("invalid_arguments", { property: "props", id: frame.id });
   for (const key of ["id", "nodes"])
@@ -358,6 +380,10 @@ function updateFrame(draft: SceneAnyDocument, raw: Record<string, unknown>): Ste
   }
   if ("delivery" in props && props.delivery !== null && !isDeliveryStatus(props.delivery))
     return stepRefusal("invalid_delivery", { property: "delivery", id: frame.id });
+  if (options.htmlCompleteness !== false && typeof props.html === "string" && props.html !== previousHtml) {
+    const htmlIssue = htmlCompletenessRefusal(frame.id, props.html);
+    if (htmlIssue !== null) return htmlIssue;
+  }
   const rest = clone(props) as Record<string, unknown>;
   delete rest.source;
   delete rest.page;
@@ -432,6 +458,8 @@ function editArtboard(draft: SceneAnyDocument, raw: Record<string, unknown>, opt
     }
   }
   if (!edited.changed) return { ok: true, touched: [] };
+  if (options.htmlCompleteness !== false && htmlIsComplete(html) && !htmlIsComplete(edited.html))
+    return stepRefusal("invalid_artboard_html", { property: "html", id: frame.id });
   (frame as Record<string, unknown>).html = edited.html;
   return { ok: true, touched: nodeIdsOf(frame) };
 }
@@ -455,7 +483,7 @@ function addNode(draft: SceneAnyDocument, raw: Record<string, unknown>): Step {
   if (issue !== null) return stepRefusal(issue.reason, { property: issue.property, id: node.id, frameId: frame.id });
   const nodes = nodesArrayOf(frame);
   if (nodes === null) return stepRefusal("artboard_html_conflict", { property: "nodes", frameId: frame.id });
-  nodes.push(clone(node) as unknown as SceneNode);
+  nodes.push(clone(node) as SceneNode);
   return { ok: true, touched: [node.id] };
 }
 
@@ -521,7 +549,7 @@ function addCanvasNode(draft: SceneAnyDocument, raw: Record<string, unknown>): S
   const issue = inspectGeometry(node);
   if (issue !== null) return stepRefusal(issue.reason, { property: issue.property, id: node.id });
   if (!Array.isArray(draft.nodes)) draft.nodes = [];
-  draft.nodes.push(clone(node) as unknown as SceneNode);
+  draft.nodes.push(clone(node) as SceneNode);
   return { ok: true, touched: [node.id] };
 }
 
@@ -590,7 +618,7 @@ function addPage(draft: SceneAnyDocument, raw: Record<string, unknown>): Step {
   if (!isId(page.id)) return stepRefusal("invalid_arguments", { property: "id" });
   if (!isId(page.name)) return stepRefusal("invalid_arguments", { property: "name" });
   if (!Array.isArray(draft.pages)) draft.pages = [];
-  draft.pages.push(clone(page) as unknown as ScenePage);
+  draft.pages.push(clone(page) as ScenePage);
   return { ok: true, touched: [] };
 }
 
@@ -630,7 +658,7 @@ function reorderPage(draft: SceneAnyDocument, raw: Record<string, unknown>): Ste
 }
 
 function adopt(draft: SceneAnyDocument, next: SceneAnyDocument): void {
-  for (const key of Object.keys(draft)) delete (draft as unknown as Record<string, unknown>)[key];
+  for (const key of Object.keys(draft)) Reflect.deleteProperty(draft, key);
   Object.assign(draft, next);
 }
 
@@ -735,12 +763,12 @@ function removeComponent(draft: SceneAnyDocument, raw: Record<string, unknown>):
   return { ok: true, touched: [] };
 }
 
-function replaceScene(draft: SceneAnyDocument, raw: Record<string, unknown>): Step {
+function replaceScene(draft: SceneAnyDocument, raw: Record<string, unknown>, options: SceneOperationOptions): Step {
   const scene = raw.scene;
   if (!isRecord(scene)) return stepRefusal("invalid_arguments", { property: "scene" });
-  const checked = validateAny(scene);
+  const checked = validateAny(scene, { htmlCompleteness: options.htmlCompleteness !== false });
   if (!checked.ok) return stepRefusal(checked.reason, { ...checked.detail, path: checked.path });
-  for (const key of Object.keys(draft)) delete (draft as unknown as Record<string, unknown>)[key];
+  for (const key of Object.keys(draft)) Reflect.deleteProperty(draft, key);
   Object.assign(draft, checked.value);
   return { ok: true, touched: draft.frames.flatMap(nodeIdsOf) };
 }
@@ -751,9 +779,9 @@ function applyStep(draft: SceneAnyDocument, operation: unknown, options: SceneOp
   if (typeof name !== "string") return stepRefusal("unknown_operation");
   switch (name) {
     case "add_frame":
-      return addFrame(draft, operation);
+      return addFrame(draft, operation, options);
     case "update_frame":
-      return updateFrame(draft, operation);
+      return updateFrame(draft, operation, options);
     case "edit_artboard":
       return editArtboard(draft, operation, options);
     case "remove_frame":
@@ -795,7 +823,7 @@ function applyStep(draft: SceneAnyDocument, operation: unknown, options: SceneOp
     case "remove_component":
       return removeComponent(draft, operation);
     case "replace_scene":
-      return replaceScene(draft, operation);
+      return replaceScene(draft, operation, options);
     default:
       return stepRefusal("unknown_operation");
   }
@@ -877,8 +905,8 @@ function nodePatchOf(before: SceneNode, after: SceneNode, canvas = false): Scene
   if (before.y !== after.y) patch.y = after.y;
   if (before.w !== after.w) patch.w = after.w;
   if (before.h !== after.h) patch.h = after.h;
-  const seen = after as unknown as Record<string, unknown>;
-  const previous = before as unknown as Record<string, unknown>;
+  const seen: Record<string, unknown> = Object.assign({}, after);
+  const previous: Record<string, unknown> = Object.assign({}, before);
   for (const property of NODE_PROPERTIES)
     if (!sameValue(previous[property], seen[property]) && seen[property] !== undefined)
       patch[property] = seen[property];

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import type { GenerationLiveSnapshot } from "../apps/dashboard/src/generation-live.ts";
@@ -443,4 +444,21 @@ test("while following, new content above the target brings it back into view, an
   const paused = followManual(following).state;
   assert.equal(followKeep(paused).scrollTo, null);
   assert.equal(followKeep(followTarget(following, null).state).scrollTo, null, "no target, no scroll");
+});
+
+test("the Doc presence pill stays on screen once the page scrolls", () => {
+  const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  const px = (block: string, property: string): number =>
+    Number(new RegExp(`\\b${property}: (-?\\d+)px`).exec(block)?.[1] ?? Number.NaN);
+  const rule = (source: string, selector: string): string =>
+    new RegExp(`\\n\\s*${selector.replaceAll(".", "\\.")} \\{([^}]*)\\}`).exec(source)?.[1] ?? "";
+  const narrowAt = css.indexOf(
+    "@media (max-width: 800px) {\n  .document-editor:has(.editor-margin-open) .agent-status-row",
+  );
+  assert.notEqual(narrowAt, -1);
+  for (const source of [css, css.slice(narrowAt)])
+    assert.equal(
+      px(rule(source, ".agent-status-row"), "top") + px(rule(source, ".agent-status"), "margin-top") >= 8,
+      true,
+    );
 });

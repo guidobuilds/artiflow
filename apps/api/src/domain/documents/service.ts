@@ -372,6 +372,7 @@ export type ApplyOperationsInput = OpenDraftInput & {
   ops: DocumentOperationsBatch;
   payloadFingerprint?: string;
   notify?: boolean;
+  htmlCompleteness?: boolean;
 };
 
 export type AppliedOperationsEvent = {
@@ -1085,6 +1086,7 @@ function attemptBatch(
   draft: OpenedDraft,
   ops: DocumentOperationsBatch,
   anchors: readonly BlockRecord[],
+  htmlCompleteness?: boolean,
 ): AttemptedBatch {
   if (draft.scene === null) {
     const batch = ops as DocumentOperation[];
@@ -1110,7 +1112,10 @@ function attemptBatch(
   }
   const before = draft.scene;
   const sceneOperations = ops as SceneOperation[];
-  const applied = applySceneOperations(before, sceneOperations, { htmlDigest: sceneArtboardDigest });
+  const applied = applySceneOperations(before, sceneOperations, {
+    htmlDigest: sceneArtboardDigest,
+    ...(htmlCompleteness === undefined ? {} : { htmlCompleteness }),
+  });
   if (!applied.ok)
     return {
       ok: false,
@@ -1327,7 +1332,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     if (!ledger.ok) return ledger;
     anchors = ledger.value;
   }
-  const applied = attemptBatch(draft, ops, anchors);
+  const applied = attemptBatch(draft, ops, anchors, input.htmlCompleteness);
   const now = input.now ?? new Date();
   const seq = draft.seq + 1;
   const operation: OperationRecord = {
@@ -1971,7 +1976,7 @@ const replaceWholeDocument = (formatVersion: number, text: string) =>
   applyDocumentOperations({ formatVersion, text: "" }, [{ op: "replace_document", text }]);
 
 const replaceWholeScene = (scene: Scene | SceneV2, replacement: Scene | SceneV2) =>
-  applySceneOperations(scene, [{ op: "replace_scene", scene: replacement }]);
+  applySceneOperations(scene, [{ op: "replace_scene", scene: replacement }], { htmlCompleteness: false });
 
 const restored = (input: {
   artifactId: string;

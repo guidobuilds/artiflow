@@ -287,6 +287,149 @@ test("markdown delivery batches 1+2+1, preserves human edits and projects sharea
   assert.equal(afterClose.reason, "generation_not_active");
 });
 
+test("closed document and canvas sessions fall through to historical edits without a generation block", async () => {
+  for (const kind of ["complete", "cancel", "fail"] as const) {
+    const markdownWorld = createWorld();
+    const markdown = await startSession(markdownWorld, {
+      idempotencyKey: `historical-md-${kind}`,
+      outline: [{ label: "A" }],
+    });
+    await updateOk(markdownWorld, { sessionId: markdown.sessionId }, { kind });
+    const historicalDoc = await deliverGenerationDocument(deliveryPorts(markdownWorld), {
+      artifactId: markdown.artifactId,
+      tabId: "main",
+      ownerId: OWNER,
+      authorKind: "agent",
+      authorId: OWNER,
+      baseSeq: 0,
+      idempotencyKey: `historical-doc-${kind}`,
+      ops: [{ op: "append_blocks", text: "Edición histórica documental." }],
+    });
+    assert.deepEqual(historicalDoc, { mode: "historical" });
+    const appliedDoc = await applyOperations({
+      store: markdownWorld.ports.documents,
+      artifactStore: markdownWorld.ports.artifactStore,
+      artifactId: markdown.artifactId,
+      authorKind: "agent",
+      authorId: OWNER,
+      baseSeq: 0,
+      idempotencyKey: `historical-doc-apply-${kind}`,
+      ops: [{ op: "append_blocks", text: "Edición histórica documental." }],
+      now: NOW,
+    });
+    assert.equal(appliedDoc.ok, true, appliedDoc.ok ? "" : appliedDoc.reason);
+    assert.equal(
+      (await draftTextOf(markdownWorld, markdown.artifactId)).includes("Edición histórica documental."),
+      true,
+    );
+    const closedDocBlock = deliveryFailureOf(
+      await deliverGenerationDocument(deliveryPorts(markdownWorld), {
+        artifactId: markdown.artifactId,
+        tabId: "main",
+        ownerId: OWNER,
+        authorKind: "agent",
+        authorId: OWNER,
+        baseSeq: 1,
+        idempotencyKey: `historical-doc-generation-${kind}`,
+        ops: [{ op: "replace_block", blockId: markdown.reservations[0]?.id ?? "", markdown: "Tarde." }],
+        generation: { sessionId: markdown.sessionId },
+      }),
+      "generation block on closed document session",
+    );
+    assert.equal(closedDocBlock.kind, "generation_not_active");
+    assert.equal(closedDocBlock.reason, "generation_not_active");
+
+    const canvasWorld = createWorld();
+    const canvas = await startSession(canvasWorld, {
+      idempotencyKey: `historical-canvas-${kind}`,
+      kind: "canvas",
+      title: "Canvas histórico",
+      outline: [{ label: "A" }],
+    });
+    await updateOk(canvasWorld, { sessionId: canvas.sessionId }, { kind });
+    const historicalScene = await deliverGenerationScene(deliveryPorts(canvasWorld), {
+      artifactId: canvas.artifactId,
+      ownerId: OWNER,
+      authorKind: "agent",
+      authorId: OWNER,
+      baseSeq: 0,
+      idempotencyKey: `historical-scene-${kind}`,
+      ops: [{ op: "add_frame", frame: nodeFrameOf("historical-frame") }],
+    });
+    assert.deepEqual(historicalScene, { mode: "historical" });
+    const appliedScene = await applyOperations({
+      store: canvasWorld.ports.documents,
+      artifactStore: canvasWorld.ports.artifactStore,
+      artifactId: canvas.artifactId,
+      authorKind: "agent",
+      authorId: OWNER,
+      baseSeq: 0,
+      idempotencyKey: `historical-scene-apply-${kind}`,
+      ops: [{ op: "add_frame", frame: nodeFrameOf("historical-frame") }],
+      now: NOW,
+    });
+    assert.equal(appliedScene.ok, true, appliedScene.ok ? "" : appliedScene.reason);
+    assert.equal(
+      (await draftSceneOf(canvasWorld, canvas.artifactId)).frames.some((frame) => frame.id === "historical-frame"),
+      true,
+    );
+    const closedSceneBlock = deliveryFailureOf(
+      await deliverGenerationScene(deliveryPorts(canvasWorld), {
+        artifactId: canvas.artifactId,
+        ownerId: OWNER,
+        authorKind: "agent",
+        authorId: OWNER,
+        baseSeq: 1,
+        idempotencyKey: `historical-scene-generation-${kind}`,
+        ops: [{ op: "add_frame", frame: nodeFrameOf(canvas.reservations[0]?.id ?? "late-frame") }],
+        generation: { sessionId: canvas.sessionId },
+      }),
+      "generation block on closed canvas session",
+    );
+    assert.equal(closedSceneBlock.kind, "generation_not_active");
+    assert.equal(closedSceneBlock.reason, "generation_not_active");
+  }
+
+  const activeWorld = createWorld();
+  const activeMarkdown = await startSession(activeWorld, {
+    idempotencyKey: "historical-active-md",
+    outline: [{ label: "A" }],
+  });
+  const activeDoc = deliveryFailureOf(
+    await deliverGenerationDocument(deliveryPorts(activeWorld), {
+      artifactId: activeMarkdown.artifactId,
+      tabId: "main",
+      ownerId: OWNER,
+      authorKind: "agent",
+      authorId: OWNER,
+      baseSeq: 0,
+      idempotencyKey: "historical-active-doc",
+      ops: [{ op: "append_blocks", text: "No debe aplicarse." }],
+    }),
+    "active markdown without generation block",
+  );
+  assert.equal(activeDoc.kind, "generation_session_required");
+  const activeCanvas = await startSession(activeWorld, {
+    idempotencyKey: "historical-active-canvas",
+    kind: "canvas",
+    title: "Canvas activo",
+    outline: [{ label: "A" }],
+  });
+  const activeScene = deliveryFailureOf(
+    await deliverGenerationScene(deliveryPorts(activeWorld), {
+      artifactId: activeCanvas.artifactId,
+      ownerId: OWNER,
+      authorKind: "agent",
+      authorId: OWNER,
+      baseSeq: 0,
+      idempotencyKey: "historical-active-scene",
+      ops: [{ op: "add_frame", frame: nodeFrameOf("not-applied") }],
+    }),
+    "active canvas without generation block",
+  );
+  assert.equal(activeScene.kind, "generation_session_required");
+});
+
 test("markdown delivery rejects atomically on prior withdrawal, unavailable destinations and invalid intent", async () => {
   const world = createWorld();
   const snapshot = await startSession(world, {
@@ -805,6 +948,80 @@ test("canvas delivery projects frames, enforces placement and privacy, and suppo
     false,
   );
   assert.deepEqual(await artifactRevisionState(world, snapshot.artifactId), revisionBefore);
+});
+
+test("canvas generation delivery accepts HTML5 screens with optional final end tags", async () => {
+  const world = createWorld();
+  const snapshot = await startSession(world, {
+    idempotencyKey: "deliver-canvas-optional-html",
+    kind: "canvas",
+    title: "Canvas opcional",
+    outline: [{ label: "Portada", placement: { pageId: "page-1", x: 0, y: 0, w: 100, h: 80 } }],
+  });
+  const a = snapshot.reservations[0];
+  assert.ok(a);
+  const html = "<h1>Hola</h1><p>Texto";
+  const delivered = deliveryValueOf(
+    await deliverGenerationScene(deliveryPorts(world), {
+      artifactId: snapshot.artifactId,
+      ownerId: OWNER,
+      authorKind: "agent",
+      authorId: OWNER,
+      baseSeq: 0,
+      idempotencyKey: "canvas-optional-html",
+      ops: [{ op: "add_frame", frame: { ...htmlFrameOf(a.id), html } }],
+      generation: { sessionId: snapshot.sessionId, close: true },
+    }),
+    "optional end tags",
+  );
+  assert.equal(delivered.generation.status, "completed");
+  assert.equal(delivered.frames?.[0]?.id, a.id);
+  const draft = await draftSceneOf(world, snapshot.artifactId);
+  assert.equal((draft.frames.find((frame) => frame.id === a.id) as { html?: string } | undefined)?.html, html);
+  const session = world.store.sessions.get(snapshot.sessionId);
+  assert.ok(session && "scene" in session.shareable);
+  assert.equal((session.shareable.scene.frames[0] as { html?: string }).html, html);
+});
+
+test("canvas generation delivery rejects truncated artboard html without consuming the reservation", async () => {
+  const world = createWorld();
+  const snapshot = await startSession(world, {
+    idempotencyKey: "deliver-canvas-truncated-html",
+    kind: "canvas",
+    title: "Canvas truncado",
+    outline: [{ label: "Portada", placement: { pageId: "page-1", x: 0, y: 0, w: 100, h: 80 } }],
+  });
+  const a = snapshot.reservations[0];
+  assert.ok(a);
+  const sessionBefore = structuredClone(world.store.sessions.get(snapshot.sessionId));
+  const draftBefore = await draftSceneOf(world, snapshot.artifactId);
+  const failed = deliveryFailureOf(
+    await deliverGenerationScene(deliveryPorts(world), {
+      artifactId: snapshot.artifactId,
+      ownerId: OWNER,
+      authorKind: "agent",
+      authorId: OWNER,
+      baseSeq: 0,
+      idempotencyKey: "canvas-truncated-html",
+      ops: [
+        {
+          op: "add_frame",
+          frame: {
+            ...htmlFrameOf(a.id),
+            html: "<!doctype html><html><head><style>body{",
+          },
+        },
+      ],
+      generation: { sessionId: snapshot.sessionId },
+    }),
+    "truncated artboard html",
+  );
+  assert.equal(failed.kind, "operation_rejected");
+  assert.equal(failed.reason, "invalid_artboard_html");
+  assert.equal(failed.opIndex, 0);
+  assert.deepEqual(world.store.sessions.get(snapshot.sessionId), sessionBefore);
+  assert.deepEqual(await draftSceneOf(world, snapshot.artifactId), draftBefore);
+  assert.equal(failed.generation?.reservations.find((reservation) => reservation.id === a.id)?.state, "pending");
 });
 
 test("canvas delivery rejects prior withdrawal atomically, replays idempotently and validates placement page", async () => {

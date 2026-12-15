@@ -80,7 +80,7 @@ const frameTag = (html: string, id: string): string => {
 };
 
 const documentOf = (html: string, id: string): string => {
-  const match = /src="data:text\/html;base64,([A-Za-z0-9+/=]+)"/.exec(frameTag(html, id));
+  const match = /src="data:text\/html;charset=utf-8;base64,([A-Za-z0-9+/=]+)"/.exec(frameTag(html, id));
   assert.ok(match !== null, `frame ${id} carries an artboard document`);
   return Buffer.from(match[1] as string, "base64").toString("utf8");
 };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
@@ -25,7 +25,13 @@ import { createGenerationLiveApp } from "../apps/api/src/routes/generation-live.
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createEditingApp } from "../apps/api/src/routes/editing.ts";
+import { createSceneApp } from "../apps/api/src/routes/scene.ts";
+import { createSuggestionsApp } from "../apps/api/src/routes/suggestions.ts";
+import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
+import { createArtifactWithRevision } from "../apps/api/src/domain/commits.ts";
+import { canonicalScene } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { MAIN_TAB_ID, applyOperations, openDraft, publish } from "../apps/api/src/domain/documents/service.ts";
 import { deliverGenerationDocument } from "../apps/api/src/domain/generation/delivery.ts";
 import { startGeneration, updateGeneration, type GenerationPorts } from "../apps/api/src/domain/generation/service.ts";
@@ -1262,6 +1268,16 @@ test(
         publicOrigin: "http://127.0.0.1:5173",
       }),
     );
+    const suggestions = new Hono();
+    suggestions.route(
+      "/",
+      createSuggestionsApp({
+        database: requireDatabase(),
+        auth: authOfSessions(),
+        store: storage.store,
+        publicOrigin: "http://127.0.0.1:5173",
+      }),
+    );
     const liveApp = mountLive();
     const liveRead = await snapshotOf(liveApp, `/api/artifacts/${started.artifactId}/generation/live`, {
       cookie: cookieOf(reader.userId),
@@ -1271,6 +1287,35 @@ test(
     const shareableText = liveRead.snapshot.shareable.text;
     assert.equal(shareableText.includes("Contenido B"), true);
     assert.equal(shareableText.includes("PRIVADO DOCUMENTO A"), false);
+    for (const account of [commenter.userId, reader.userId]) {
+      const response = await call(suggestions, `/api/artifacts/${started.artifactId}/document-view?tabId=main`, {
+        cookie: cookieOf(account),
+      });
+      assert.equal(response.status, 200);
+      const body = (await response.json()) as {
+        artifactId: string;
+        seq: number;
+        kind: string;
+        blocks: { id: string; kind: string; text: string; intent?: string }[];
+      };
+      assert.equal(body.artifactId, started.artifactId);
+      assert.equal(body.seq, 0);
+      assert.equal(body.kind, "markdown");
+      assert.deepEqual(
+        body.blocks.map((block) => block.id),
+        liveRead.snapshot.shareable.blocks.map((block) => block.blockId),
+      );
+      const viewText = body.blocks.map((block) => block.text).join("\n");
+      assert.equal(viewText.includes("Contenido B"), true);
+      assert.equal(viewText.includes("PRIVADO DOCUMENTO A"), false);
+      assert.equal(JSON.stringify(body).includes("PRIVADO DOCUMENTO A"), false);
+      const pending: { id: string; kind: string; text: string; intent?: string } | undefined = body.blocks.find(
+        (block) => block.id === a.id,
+      );
+      assert.ok(pending);
+      assert.equal(pending.kind, "pending");
+      assert.equal(pending.intent, "A");
+    }
     for (const account of [ownerId, editor.userId]) {
       const response = await call(editing, `/api/artifacts/${started.artifactId}/document`, {
         cookie: cookieOf(account),
@@ -1282,7 +1327,21 @@ test(
       assert.equal((body.text as string).includes("Contenido B"), true);
       assert.equal(typeof body.seq, "number");
       assert.notEqual(body.readOnly, true);
+      const editorView = await call(suggestions, `/api/artifacts/${started.artifactId}/document-view?tabId=main`, {
+        cookie: cookieOf(account),
+      });
+      assert.equal(editorView.status, 200);
+      const editorBody = (await editorView.json()) as { seq: number; blocks: { text: string }[] };
+      assert.equal(editorBody.seq, 2);
+      const editorText = editorBody.blocks.map((block) => block.text).join("\n");
+      assert.equal(editorText.includes("PRIVADO DOCUMENTO A"), true);
+      assert.equal(editorText.includes("Contenido B"), true);
     }
+    const outsider = await seedAccount("doc-outsider");
+    const outsiderView = await call(suggestions, `/api/artifacts/${started.artifactId}/document-view?tabId=main`, {
+      cookie: cookieOf(outsider.userId),
+    });
+    assert.equal(outsiderView.status, 404);
     for (const account of [commenter.userId, reader.userId]) {
       const response = await call(editing, `/api/artifacts/${started.artifactId}/document`, {
         cookie: cookieOf(account),
@@ -1316,6 +1375,19 @@ test(
     assert.equal(closedBody.text, shareableText);
     assert.equal(closedBody.readOnly, true);
     assert.equal(JSON.stringify(closedBody).includes("PRIVADO DOCUMENTO A"), false);
+    const closedView = await call(suggestions, `/api/artifacts/${started.artifactId}/document-view?tabId=main`, {
+      cookie: cookieOf(reader.userId),
+    });
+    assert.equal(closedView.status, 200);
+    const closedViewBody = (await closedView.json()) as { seq: number; blocks: { text: string }[] };
+    assert.equal(closedViewBody.seq, 0);
+    assert.equal(
+      closedViewBody.blocks
+        .map((block) => block.text)
+        .join("\n")
+        .includes("PRIVADO DOCUMENTO A"),
+      false,
+    );
     const closedOwner = await call(editing, `/api/artifacts/${started.artifactId}/document`, {
       cookie: cookieOf(ownerId),
     });
@@ -1371,6 +1443,44 @@ test(
     assert.equal(revisionAfterPublish.revisionCount, revisionBefore.revisionCount + 1);
     assert.equal(revisionAfterPublish.publishedSeq, published.publishedSeq);
     assert.equal(revisionAfterPublish.currentRevisionId, published.revisionId);
+    const publishedView = await call(suggestions, `/api/artifacts/${started.artifactId}/document-view?tabId=main`, {
+      cookie: cookieOf(reader.userId),
+    });
+    assert.equal(publishedView.status, 200);
+    const publishedViewBody = (await publishedView.json()) as { seq: number; blocks: { text: string }[] };
+    assert.equal(publishedViewBody.seq, published.publishedSeq);
+    const publishedViewText = publishedViewBody.blocks.map((block) => block.text).join("\n");
+    assert.equal(publishedViewText.includes("Contenido B"), true);
+    assert.equal(publishedViewText.includes("PRIVADO DOCUMENTO A"), true);
+    assert.notEqual(publishedViewText, shareableText);
+    const draftBeforePostPublish = await documents.readDraft(started.artifactId, MAIN_TAB_ID);
+    const postPublish = await applyOperations({
+      store: documents,
+      artifactStore: storage.store,
+      artifactId: started.artifactId,
+      tabId: MAIN_TAB_ID,
+      authorKind: "person",
+      authorId: ownerId,
+      baseSeq: draftBeforePostPublish?.seq ?? 2,
+      idempotencyKey: "doc-reader-post-publish-private",
+      ops: [{ op: "append_blocks", text: "PRIVADO POST PUBLICACION" }],
+    });
+    assert.equal(postPublish.ok, true, postPublish.ok ? "" : postPublish.reason);
+    const viewAfterPostDraft = await call(
+      suggestions,
+      `/api/artifacts/${started.artifactId}/document-view?tabId=main`,
+      { cookie: cookieOf(reader.userId) },
+    );
+    assert.equal(viewAfterPostDraft.status, 200);
+    const viewAfterPostDraftBody = (await viewAfterPostDraft.json()) as {
+      seq: number;
+      blocks: { text: string }[];
+    };
+    assert.equal(viewAfterPostDraftBody.seq, published.publishedSeq);
+    const postDraftText = viewAfterPostDraftBody.blocks.map((block) => block.text).join("\n");
+    assert.equal(postDraftText.includes("PRIVADO POST PUBLICACION"), false);
+    assert.equal(postDraftText.includes("Contenido B"), true);
+    assert.deepEqual(await revisionState(started.artifactId), revisionAfterPublish);
 
     const historical = await writeArtifact({
       database: requireDatabase(),
@@ -1501,5 +1611,342 @@ test(
     assert.equal(corruptRead.status, 409);
     const corruptBody = (await corruptRead.json()) as { error: string };
     assert.equal(corruptBody.error, "generation_shareable_unavailable");
+  },
+);
+
+test(
+  "saved canvas with legacy optional html opens, stays public and accepts edits on other frames while rejecting new truncated html",
+  { timeout: 120_000 },
+  async () => {
+    const storage = requireStorage();
+    const legacyHtml = "<h1>Hola</h1><p>Texto";
+    const legacyScene = {
+      formatVersion: 2,
+      pages: [{ id: "page-1", name: "Page 1" }],
+      frames: [
+        {
+          id: "legacy-frame",
+          name: "Legacy",
+          x: 0,
+          y: 0,
+          w: 390,
+          h: 640,
+          html: legacyHtml,
+          mode: "fixed",
+          page: "page-1",
+        },
+        {
+          id: "other-frame",
+          name: "Other",
+          x: 430,
+          y: 0,
+          w: 390,
+          h: 640,
+          html: "<!doctype html><html><body><h1>Other</h1></body></html>",
+          mode: "fixed",
+          page: "page-1",
+        },
+      ],
+    };
+    const seeded = await writeArtifact({
+      database: requireDatabase(),
+      artifactStore: storage.store,
+      ownerId,
+      bytes: new TextEncoder().encode(JSON.stringify(legacyScene)),
+      title: "Legacy canvas",
+      kind: "canvas",
+    });
+    assert.equal(seeded.ok, true, seeded.ok ? "" : `${seeded.kind}/${seeded.reason}`);
+    if (!seeded.ok) return;
+    const artifactId = seeded.value.artifactId;
+    const sceneApp = new Hono();
+    sceneApp.route(
+      "/",
+      createSceneApp({
+        database: requireDatabase(),
+        auth: authOfSessions(),
+        store: storage.store,
+        publicOrigin: "http://127.0.0.1:5173",
+      }),
+    );
+    const initial = await call(sceneApp, `/api/artifacts/${artifactId}/scene`, {
+      cookie: cookieOf(ownerId),
+    });
+    assert.equal(initial.status, 200);
+    const initialBody = (await initial.json()) as {
+      seq: number;
+      scene: { frames: { id: string; name: string; html?: string }[] };
+    };
+    assert.equal(initialBody.scene.frames.find((frame) => frame.id === "legacy-frame")?.html, legacyHtml);
+
+    const sharing = new Hono();
+    sharing.route(
+      "/",
+      createSharingApp({
+        database: requireDatabase(),
+        auth: authOfSessions(),
+        publicOrigin: "http://127.0.0.1:5173",
+        principal: true,
+      }),
+    );
+    const createdLink = await call(sharing, `/api/artifacts/${artifactId}/links`, {
+      method: "POST",
+      principal: { userId: ownerId, scopes: ["shares:manage"] },
+      body: {},
+    });
+    assert.equal(createdLink.status, 201);
+    const link = (await createdLink.json()) as { token: string };
+    const viewer = new Hono();
+    viewer.route(
+      "/",
+      createShareViewerApp({
+        database: requireDatabase(),
+        store: storage.store,
+      }),
+    );
+    const publicBefore = await call(viewer, `/api/share/${link.token}/published`);
+    assert.equal(publicBefore.status, 200);
+    assert.equal((await publicBefore.text()).includes("Hola"), true);
+
+    const backend = createMcpBackend(requireDatabase(), storage.store);
+    const applied = await backend.sceneApply({
+      artifactId,
+      ownerId,
+      authorKind: "agent",
+      authorId: ownerId,
+      baseSeq: initialBody.seq,
+      idempotencyKey: "legacy-canvas-other-frame",
+      ops: [{ op: "update_frame", id: "other-frame", props: { name: "Other renamed" } }],
+    });
+    assert.equal(applied.ok, true, applied.ok ? "" : `${applied.kind}/${applied.reason}`);
+    if (!applied.ok) return;
+
+    const afterOther = await call(sceneApp, `/api/artifacts/${artifactId}/scene`, {
+      cookie: cookieOf(ownerId),
+    });
+    assert.equal(afterOther.status, 200);
+    const afterOtherBody = (await afterOther.json()) as {
+      seq: number;
+      scene: { frames: { id: string; name: string; html?: string }[] };
+    };
+    assert.equal(afterOtherBody.seq, applied.value.seq);
+    assert.equal(afterOtherBody.scene.frames.find((frame) => frame.id === "legacy-frame")?.html, legacyHtml);
+    assert.equal(afterOtherBody.scene.frames.find((frame) => frame.id === "other-frame")?.name, "Other renamed");
+    const publicAfter = await call(viewer, `/api/share/${link.token}/published`);
+    assert.equal(publicAfter.status, 200);
+
+    const truncatedFrame = {
+      id: "truncated-frame",
+      name: "Truncated",
+      x: 860,
+      y: 0,
+      w: 390,
+      h: 640,
+      html: "<!doctype html><html><head><style>body{",
+      mode: "fixed",
+      page: "page-1",
+    };
+    const truncatedPut = await call(sceneApp, `/api/artifacts/${artifactId}/scene`, {
+      method: "PUT",
+      cookie: cookieOf(ownerId),
+      headers: { origin: "http://127.0.0.1:5173" },
+      body: {
+        scene: { ...afterOtherBody.scene, frames: [...afterOtherBody.scene.frames, truncatedFrame] },
+        expectedSeq: afterOtherBody.seq,
+      },
+    });
+    assert.equal(truncatedPut.status, 409);
+    const truncatedBody = (await truncatedPut.json()) as { error: string; reason?: string };
+    assert.equal(truncatedBody.error, "operation_rejected");
+    assert.equal(truncatedBody.reason, "invalid_artboard_html");
+    const afterTruncated = await call(sceneApp, `/api/artifacts/${artifactId}/scene`, {
+      cookie: cookieOf(ownerId),
+    });
+    assert.equal(afterTruncated.status, 200);
+    const afterTruncatedBody = (await afterTruncated.json()) as {
+      seq: number;
+      scene: { frames: { id: string; html?: string }[] };
+    };
+    assert.equal(afterTruncatedBody.seq, afterOtherBody.seq);
+    assert.equal(
+      afterTruncatedBody.scene.frames.some((frame) => frame.id === "truncated-frame"),
+      false,
+    );
+    assert.equal(afterTruncatedBody.scene.frames.find((frame) => frame.id === "legacy-frame")?.html, legacyHtml);
+
+    const optionalPut = await call(sceneApp, `/api/artifacts/${artifactId}/scene`, {
+      method: "PUT",
+      cookie: cookieOf(ownerId),
+      headers: { origin: "http://127.0.0.1:5173" },
+      body: {
+        scene: {
+          ...afterTruncatedBody.scene,
+          frames: [
+            ...afterTruncatedBody.scene.frames,
+            {
+              id: "optional-frame",
+              name: "Optional",
+              x: 860,
+              y: 0,
+              w: 390,
+              h: 640,
+              html: "<h1>Nuevo</h1><p>Texto",
+              mode: "fixed",
+              page: "page-1",
+            },
+          ],
+        },
+        expectedSeq: afterTruncatedBody.seq,
+      },
+    });
+    assert.equal(optionalPut.status, 200);
+    const afterOptional = await call(sceneApp, `/api/artifacts/${artifactId}/scene`, {
+      cookie: cookieOf(ownerId),
+    });
+    assert.equal(afterOptional.status, 200);
+    const afterOptionalBody = (await afterOptional.json()) as {
+      scene: { frames: { id: string; html?: string }[] };
+    };
+    assert.equal(
+      afterOptionalBody.scene.frames.find((frame) => frame.id === "optional-frame")?.html,
+      "<h1>Nuevo</h1><p>Texto",
+    );
+    assert.equal(afterOptionalBody.scene.frames.find((frame) => frame.id === "legacy-frame")?.html, legacyHtml);
+  },
+);
+
+test(
+  "restoring a legacy canvas revision with missing or truncated html answers 200 and keeps its bytes exact",
+  { timeout: 120_000 },
+  async () => {
+    const storage = requireStorage();
+    const sceneApp = new Hono();
+    sceneApp.route(
+      "/",
+      createSceneApp({
+        database: requireDatabase(),
+        auth: authOfSessions(),
+        store: storage.store,
+        publicOrigin: "http://127.0.0.1:5173",
+      }),
+    );
+    const editing = new Hono();
+    editing.route(
+      "/",
+      createEditingApp({
+        database: requireDatabase(),
+        auth: authOfSessions(),
+        store: storage.store,
+        publicOrigin: "http://127.0.0.1:5173",
+      }),
+    );
+    const seedLegacy = async (html: string) => {
+      const scene = {
+        formatVersion: 2,
+        pages: [{ id: "page-1", name: "Page 1" }],
+        frames: [
+          {
+            id: "legacy",
+            name: "Legacy",
+            x: 0,
+            y: 0,
+            w: 390,
+            h: 640,
+            html,
+            mode: "fixed",
+            page: "page-1",
+          },
+        ],
+      };
+      const bytes = new TextEncoder().encode(canonicalScene(scene as never));
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const stored = storage.store.putRevision(bytes, sha256);
+      const written = await stored;
+      assert.equal(written.ok, true, written.ok ? "" : `${written.kind}/${written.reason}`);
+      if (!written.ok) throw new Error("unreachable");
+      const created = await createArtifactWithRevision(requireDatabase().db, {
+        ownerId,
+        title: "Legacy restore",
+        kind: "canvas",
+        revision: {
+          revision: 1,
+          sizeBytes: bytes.length,
+          sha256,
+          storageKey: written.value.storageKey,
+          observedSizeBytes: bytes.length,
+        },
+      });
+      assert.equal(created.ok, true, created.ok ? "" : `${created.kind}/${created.reason}`);
+      if (!created.ok) throw new Error("unreachable");
+      return { artifactId: created.value.artifactId, revisionId: created.value.revisionId, scene };
+    };
+    for (const html of [
+      "<!doctype html><html><body><h1>Hola</h1><p>Texto",
+      "<!doctype html><html><head><style>body{",
+    ]) {
+      const seeded = await seedLegacy(html);
+      const opened = await call(sceneApp, `/api/artifacts/${seeded.artifactId}/scene`, {
+        cookie: cookieOf(ownerId),
+      });
+      assert.equal(opened.status, 200);
+      const openedBody = (await opened.json()) as { scene: { frames: { id: string; html?: string }[] } };
+      assert.equal(openedBody.scene.frames.find((frame) => frame.id === "legacy")?.html, html);
+      const restored = await call(
+        editing,
+        `/api/artifacts/${seeded.artifactId}/revisions/${seeded.revisionId}/restore`,
+        {
+          method: "POST",
+          cookie: cookieOf(ownerId),
+          headers: { origin: "http://127.0.0.1:5173" },
+          body: { expectedRevisionId: seeded.revisionId },
+        },
+      );
+      assert.equal(restored.status, 200, `${html}: ${await restored.clone().text()}`);
+      const restoredBody = (await restored.json()) as { revisionId: string; seq: number; publishedSeq: number };
+      assert.deepEqual([restoredBody.seq, restoredBody.publishedSeq], [1, 1]);
+      const rows = await rowsOf<{ storageKey: string; sha256: string }>(
+        `select "storageKey", "sha256" from "artifactRevisions" where id = $1`,
+        [restoredBody.revisionId],
+      );
+      assert.ok(rows[0]);
+      const restoredBytes = await storage.store.getRevision(rows[0].storageKey, rows[0].sha256);
+      assert.equal(restoredBytes.ok, true);
+      if (restoredBytes.ok) {
+        assert.equal(new TextDecoder().decode(restoredBytes.value.bytes), canonicalScene(seeded.scene as never));
+      }
+      const reread = await call(sceneApp, `/api/artifacts/${seeded.artifactId}/scene`, {
+        cookie: cookieOf(ownerId),
+      });
+      assert.equal(reread.status, 200);
+      const rereadBody = (await reread.json()) as { scene: { frames: { id: string; html?: string }[] } };
+      assert.equal(rereadBody.scene.frames.find((frame) => frame.id === "legacy")?.html, html);
+    }
+    const legacyHtml = "<!doctype html><html><head><title>x</title></head><body><div><h1>Hola</h1>";
+    const legacy = await seedLegacy(legacyHtml);
+    const opened = await call(sceneApp, `/api/artifacts/${legacy.artifactId}/scene`, {
+      cookie: cookieOf(ownerId),
+    });
+    assert.equal(opened.status, 200);
+    const saved = await call(sceneApp, `/api/artifacts/${legacy.artifactId}/frames/legacy/html`, {
+      method: "PUT",
+      cookie: cookieOf(ownerId),
+      headers: { origin: "http://127.0.0.1:5173" },
+      body: {
+        ops: [{ kind: "patch", nodeId: "0/1/0/0", ops: [{ kind: "text", value: "Chau" }] }],
+        htmlDigest: sceneArtboardDigest(legacyHtml),
+        expectedSeq: 0,
+      },
+    });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    const savedBody = (await saved.json()) as { seq: number; applied: number; htmlDigest: string };
+    const editedHtml = "<!doctype html><html><head><title>x</title></head><body><div><h1>Chau</h1>";
+    assert.deepEqual([savedBody.seq, savedBody.applied], [1, 1]);
+    assert.equal(savedBody.htmlDigest, sceneArtboardDigest(editedHtml));
+    const reread = await call(sceneApp, `/api/artifacts/${legacy.artifactId}/scene`, {
+      cookie: cookieOf(ownerId),
+    });
+    assert.equal(reread.status, 200);
+    const rereadBody = (await reread.json()) as { scene: { frames: { id: string; html?: string }[] } };
+    assert.equal(rereadBody.scene.frames.find((frame) => frame.id === "legacy")?.html, editedHtml);
   },
 );

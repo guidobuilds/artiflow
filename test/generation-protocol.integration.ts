@@ -687,6 +687,42 @@ test(
     const [portada, detalle] = started.reservations;
     assert.ok(portada && detalle);
     const revisionBefore = await revisionState(started.artifactId);
+    const truncated = requireFailure(
+      await requireBackend().sceneApply({
+        artifactId: started.artifactId,
+        ownerId,
+        authorKind: "agent",
+        authorId: ownerId,
+        baseSeq: 0,
+        idempotencyKey: "proto-canvas-truncated",
+        ops: [
+          {
+            op: "add_frame",
+            frame: {
+              ...htmlFrame(portada.id, 10, 20, 300, 200),
+              html: "<!doctype html><html><head><style>body{",
+            },
+          } as SceneOperation,
+        ],
+        generation: { sessionId: started.sessionId },
+      }),
+      "canvas truncated html",
+    );
+    assert.equal(truncated.kind, "operation_rejected");
+    assert.equal(truncated.reason, "invalid_artboard_html");
+    const afterTruncated = await rowsOf<{
+      shareable: { scene: { frames: { id: string }[] }; frames: { frameId: string }[] };
+      plan: { id: string; state: string }[];
+    }>(`select shareable, plan from "generationSessions" where id = $1`, [started.sessionId]);
+    assert.deepEqual(
+      afterTruncated[0]?.plan.map((entry) => [entry.id, entry.state]),
+      [
+        [portada.id, "pending"],
+        [detalle.id, "pending"],
+      ],
+    );
+    assert.deepEqual(afterTruncated[0]?.shareable.scene.frames, []);
+    assert.deepEqual(afterTruncated[0]?.shareable.frames, []);
     const mismatch = requireFailure(
       await requireBackend().sceneApply({
         artifactId: started.artifactId,
@@ -756,6 +792,48 @@ test(
       [portada.id, detalle.id],
     );
     assert.deepEqual(await revisionState(started.artifactId), revisionBefore);
+    const historicalTruncated = requireFailure(
+      await requireBackend().sceneApply({
+        artifactId: started.artifactId,
+        ownerId,
+        authorKind: "agent",
+        authorId: ownerId,
+        baseSeq: 2,
+        idempotencyKey: "proto-canvas-historical-truncated",
+        ops: [
+          {
+            op: "update_frame",
+            id: portada.id,
+            props: { html: "<!doctype html><html><head><script>const a = 1;" },
+          } as SceneOperation,
+        ],
+      }),
+      "historical truncated update_frame",
+    );
+    assert.equal(historicalTruncated.kind, "operation_rejected");
+    assert.equal(historicalTruncated.reason, "invalid_artboard_html");
+    const historicalCanvasEdit = requireOk(
+      await requireBackend().sceneApply({
+        artifactId: started.artifactId,
+        ownerId,
+        authorKind: "agent",
+        authorId: ownerId,
+        baseSeq: 2,
+        idempotencyKey: "proto-canvas-historical-add",
+        ops: [
+          { op: "add_frame", frame: nodeFrame("proto-canvas-historical-frame", 50, 50, 120, 90) } as SceneOperation,
+        ],
+      }),
+      "historical canvas edit after close",
+    );
+    assert.equal(historicalCanvasEdit.seq, 3);
+    const draftAfterHistorical = await documents.readDraft(started.artifactId, MAIN_TAB_ID);
+    assert.ok(draftAfterHistorical);
+    const sceneAfterHistorical = (draftAfterHistorical.state as { scene: { frames: { id: string }[] } }).scene;
+    assert.equal(
+      sceneAfterHistorical.frames.some((frame) => frame.id === "proto-canvas-historical-frame"),
+      true,
+    );
   },
 );
 
@@ -989,6 +1067,34 @@ test(
     });
     assert.equal(afterClose.status, 409);
     assert.equal(((await afterClose.json()) as { message: string }).message, "generation_not_active");
+    const historicalCanvas = await call("POST", `/api/artifacts/${canvasStarted.artifactId}/scene/apply`, {
+      body: {
+        baseSeq: 1,
+        idempotencyKey: "proto-v1-scene-historical",
+        ops: [{ op: "add_frame", frame: nodeFrame("proto-v1-historical-frame", 50, 50, 120, 90) }],
+      },
+    });
+    assert.equal(historicalCanvas.status, 200);
+    assert.equal(((await historicalCanvas.json()) as { seq: number }).seq, 2);
+    const markdownClose = await call("POST", `/api/artifacts/${started.artifactId}/generation/update`, {
+      body: {
+        sessionId: started.sessionId,
+        idempotencyKey: "proto-v1-doc-close",
+        mutation: { kind: "complete" },
+      },
+    });
+    assert.equal(markdownClose.status, 200);
+    const historicalDoc = await call("POST", `/api/artifacts/${started.artifactId}/document/apply`, {
+      body: {
+        baseSeq: 1,
+        tabId: "main",
+        idempotencyKey: "proto-v1-doc-historical",
+        ops: [{ op: "append_blocks", text: "Edición histórica V1." }],
+      },
+    });
+    assert.equal(historicalDoc.status, 200);
+    const historicalDocBody = (await historicalDoc.json()) as { seq: number };
+    assert.equal(historicalDocBody.seq, 2);
   },
 );
 

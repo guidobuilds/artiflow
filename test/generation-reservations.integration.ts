@@ -45,9 +45,6 @@ const SEED = ["# Plan", "Contexto establecido por el humano.", PENDING_TEXT, PEN
 );
 const DELIVERY = "Conclusiones verificadas por el agente.";
 
-// Códigos y motivos reales del contrato (service.ts): los motivos del perdedor de una carrera
-// son concurrent_edit/sequence_taken (service.ts:1387), operation_rejected con
-// reservation_* / unknown_block / stale_block, y el opIndex -1 de validation previa.
 const LOSER_REASONS = [
   "sequence_taken",
   "concurrent_edit",
@@ -197,8 +194,6 @@ const answerOf = <T>(answer: DocumentResult<T>, label: string): T => {
   return answer.value;
 };
 
-// Aserciones compartidas por las dos ramas de la carrera y por las rutas deterministas.
-// winner: la llamada que ganó; loser: la que perdió; loserKey: clave del perdedor.
 const assertRaceBranch = async (input: {
   artifactId: string;
   winner: DocumentResult<CompletedReservations>;
@@ -235,7 +230,6 @@ const assertRaceBranch = async (input: {
     assert.equal(winnerRow?.result, "applied", "the winner key is recorded applied");
     assert.equal(winnerRow?.authorKind, "person", "a winning withdrawal records the person author");
   }
-  // El hermano sobrevive a ambas ramas y no queda en el borrador como pendiente fantasma.
   assert.equal(
     text.includes(PENDING_SIBLING),
     true,
@@ -248,7 +242,6 @@ const assertRaceBranch = async (input: {
     ["pending", true],
     "the sibling stays a live pending row",
   );
-  // El registro del perdedor: ausente o rechazo, nunca una aplicación.
   const loserApplied = loserRow !== null && loserRow.result === "applied";
   assert.equal(loserApplied, false, "the losing call never persists an applied operation");
   if (loserRow !== null) {
@@ -361,7 +354,6 @@ test(
       sibling,
       plan,
     });
-    // El perdedor no puede revivir ni borrar el contenido después de la carrera:
     const afterLoser = await completeReservations({
       store: documentsOf(),
       artifactStore,
@@ -387,7 +379,6 @@ test(
       [targetAtWinner.kind, targetAtWinner.deletedAt === null],
       "the losing side neither resurrects nor deletes the settled content",
     );
-    // El bloque hermano sigue consumible sin bloqueo:
     const siblingOutcome = await completeReservations({
       store: documentsOf(),
       artifactStore,
@@ -406,8 +397,6 @@ test(
   },
 );
 
-// Ruta determinista de la rama retiro: retirar primero, sin carrera, sobre reservas nuevas.
-// Reutiliza assertRaceBranch con un perdedor sintético (la llamada tardía ya ejercida abajo).
 test(
   "a deterministic withdrawal win ends the reservation and leaves the sibling pending",
   { skip: SKIP, timeout: 60_000 },
@@ -431,7 +420,6 @@ test(
     assert.equal(winner.ok, true, winner.ok ? "" : winner.reason);
     if (!winner.ok) return;
     assert.deepEqual(winner.value.withdrawn, [target], "the deterministic withdrawal names the target");
-    // El perdedor de esta rama es una entrega tardía rechazada con un motivo real:
     const loserKey = `genres-deliver-late-${randomUUID()}`;
     const loser = await completeReservations({
       store: documentsOf(),
@@ -479,7 +467,6 @@ test(
     assert.equal(winner.ok, true, winner.ok ? "" : winner.reason);
     if (!winner.ok) return;
     assert.deepEqual(winner.value.completed, [target], "the deterministic delivery names the target");
-    // El perdedor de esta rama es un retiro tardío rechazado con un motivo real:
     const loserKey = `genres-withdraw-late-${randomUUID()}`;
     const loser = await completeReservations({
       store: documentsOf(),
@@ -543,7 +530,6 @@ test(
     const beforeReplay = (await rowsOf(freshId)).filter((row) => row.deletedAt === null);
     const persistedTarget = beforeReplay.find((row) => row.blockId === target);
     assert.equal(persistedTarget?.kind, "paragraph", "the delivery persisted the block state");
-    // edición humana en un bloque distinto
     const human = answerOf(
       await applyOperations({
         store: documentsOf(),
@@ -560,7 +546,6 @@ test(
     );
     assert.equal(human.seq, seqAfterFirst + 1, "the human edit advances the draft");
     assert.equal(await publishSeqOf(freshId), 0, "neither the delivery nor the human edit published");
-    // reintentar la operación confirmada con la misma clave y el mismo plan
     const replay = await completeReservations({
       store: documentsOf(),
       artifactStore,
@@ -577,7 +562,6 @@ test(
     assert.equal(replayed.replayed, true, "the same key replays the confirmed operation");
     assert.deepEqual(replayed.completed, [target], "the replay names the same delivered id");
     assert.deepEqual(replayed.withdrawn, [], "the replay withdraws nothing");
-    // El plan contiene solo los dos ids de MAIN: un pendiente en otra pestaña o fuera del plan no puede aparecer.
     assert.deepEqual(
       replayed.remaining,
       [sibling],
@@ -616,7 +600,6 @@ test(
     const plan = await pendingPlanOf(offPlanId);
     assert.equal(plan.length, 2);
     const [target] = plan as [string, string];
-    // El humano agrega un pendiente nuevo que no estará en el plan registrado.
     const humanPending = answerOf(
       await applyOperations({
         store: documentsOf(),
@@ -632,7 +615,6 @@ test(
       "the human adds an off-plan pending",
     );
     assert.equal(humanPending.seq, 1, "the off-plan pending advanced the draft");
-    // El agente retira SOLO el objetivo del plan y la operación queda confirmada.
     const key = `genres-offplan-withdraw-${randomUUID()}`;
     const first = answerOf(
       await completeReservations({
@@ -650,7 +632,6 @@ test(
     assert.deepEqual(first.withdrawn, [target], "the withdrawal names the planned target");
     const sibling = plan[1];
     assert.ok(sibling);
-    // El replay con el mismo plan registrado no puede exponer el pendiente fuera del plan.
     const replay = await completeReservations({
       store: documentsOf(),
       artifactStore,

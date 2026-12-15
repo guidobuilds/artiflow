@@ -60,7 +60,7 @@ const dataUrlOf = (html: string, frameId: string): string | null => {
   const start = html.indexOf(`id="frame-${frameId}"`);
   assert.ok(start >= 0, `frame ${frameId} is delivered`);
   const tag = html.slice(start, html.indexOf("</article>", start));
-  const match = /src="data:text\/html;base64,([A-Za-z0-9+/=]+)"/.exec(tag);
+  const match = /src="data:text\/html;charset=utf-8;base64,([A-Za-z0-9+/=]+)"/.exec(tag);
   return match === null ? null : Buffer.from(match[1] as string, "base64").toString("utf8");
 };
 

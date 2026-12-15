@@ -1,4 +1,4 @@
-import { SHARE_LIVE_CONFIRM_GONE, SHARE_LIVE_CONNECTION, SHARE_LIVE_PHASE } from "./share-live-script.ts";
+import { SHARE_LIVE_CONNECTION, SHARE_LIVE_PHASE, SHARE_LIVE_RESYNC } from "./share-live-script.ts";
 import { SHARE_CANVAS_CHANNEL, SHARE_CANVAS_VERSION } from "./views/canvas-live-controller.ts";
 
 export type ShareCanvasLiveConfig = {
@@ -72,24 +72,37 @@ ${SHARE_LIVE_PHASE}  const planOf = (snapshot) =>
     else held = update === null && held !== null ? Object.assign(message, { update: held.update }) : message;
   };
 
-${SHARE_LIVE_CONFIRM_GONE}  const loadFragment = async () => {
-    if (fetching) return;
+${SHARE_LIVE_RESYNC}  let revisionTimer = null;
+  const stale = () => wanted !== applied;
+
+  const loadFragment = async () => {
+    if (fetching || ended) return;
     fetching = true;
+    holdResync();
+    let again = false;
     try {
-      while (wanted !== applied) {
+      while (stale()) {
+        again = true;
         const asked = wanted;
         const response = await fetch(config.fragmentUrl, { headers: { accept: "application/json" }, credentials: "omit" });
+        if (ended) return;
         if (response.status === 404) {
-          await confirmGone();
-          return;
+          again = !(await confirmGone());
+          break;
         }
-        if (!response.ok) return;
+        if (!response.ok) {
+          again = transient(response.status);
+          break;
+        }
         const body = await response.json();
-        if (typeof body.shareableSeq !== "number" || typeof body.surface !== "string") return;
+        if (ended) return;
+        if (typeof body.shareableSeq !== "number" || typeof body.surface !== "string") break;
         if (body.current === false) {
+          again = false;
           location.reload();
           return;
         }
+        again = false;
         applied = asked;
         shareable = Math.max(shareable, body.shareableSeq);
         tell(body);
@@ -98,6 +111,10 @@ ${SHARE_LIVE_CONFIRM_GONE}  const loadFragment = async () => {
     } finally {
       fetching = false;
     }
+    if (ended) return;
+    if (again) resyncLater(loadFragment);
+    else settleResync();
+    if (stale()) tell(null);
   };
 
   const render = (snapshot) => {
@@ -119,9 +136,8 @@ ${SHARE_LIVE_CONFIRM_GONE}  const loadFragment = async () => {
     closed = true;
     target = null;
     syncFollow();
-    if (source !== null) source.close();
-    source = null;
-    if (completed) setTimeout(() => { bar.hidden = true; }, 6000);
+    disconnect();
+    if (completed) hideTimer = setTimeout(() => { bar.hidden = true; }, 6000);
     void watchRevision();
   };
 
@@ -132,7 +148,6 @@ ${SHARE_LIVE_CONFIRM_GONE}  const loadFragment = async () => {
       try {
         const response = await fetch(config.metaUrl, { headers: { accept: "application/json" }, credentials: "omit" });
         if (response.status === 404) {
-          clearInterval(timer);
           gone();
           return;
         }
@@ -143,15 +158,18 @@ ${SHARE_LIVE_CONFIRM_GONE}  const loadFragment = async () => {
         seen = key;
       } catch (error) {}
     };
-    const timer = setInterval(look, 8000);
+    revisionTimer = setInterval(look, 8000);
     await look();
   };
 
   const gone = () => {
+    if (ended) return;
     closed = true;
-    if (source !== null) source.close();
-    source = null;
-    if (retry !== null) clearTimeout(retry);
+    ended = true;
+    settleResync();
+    disconnect();
+    if (hideTimer !== null) clearTimeout(hideTimer);
+    if (revisionTimer !== null) clearInterval(revisionTimer);
     bar.hidden = true;
     const notice = document.createElement("p");
     notice.className = "share-gone";
@@ -185,20 +203,17 @@ ${SHARE_LIVE_CONNECTION}  window.addEventListener("message", (event) => {
     });
 
   const boot = async () => {
-    let snapshot = null;
-    try {
-      const response = await fetch(config.snapshotUrl, { headers: { accept: "application/json" }, credentials: "omit" });
-      if (response.status === 404) {
-        await confirmGone();
-        return;
-      }
-      if (response.ok) snapshot = await response.json();
-    } catch (error) {}
-    if (closed) return;
+    const { again, snapshot } = await readSnapshot();
+    if (ended) return;
+    if (again) {
+      resyncLater(boot);
+      return;
+    }
     if (snapshot !== null && snapshot.generation && typeof snapshot.progressSeq === "number") {
       progress = snapshot.progressSeq;
       wanted = planOf(snapshot);
       await loadFragment();
+      if (ended) return;
       render(snapshot);
       joining = false;
       if (closed) return;

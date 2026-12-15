@@ -209,7 +209,7 @@ test("artboard pins share the old viewer's number and element ratios, and a mism
       designTitle: "Pins",
     },
   );
-  const encoded = /src="data:text\/html;base64,([^"]+)"/.exec(page);
+  const encoded = /src="data:text\/html;charset=utf-8;base64,([^"]+)"/.exec(page);
   if (encoded === null) assert.fail("the artboard iframe is missing");
   const framed = Buffer.from(encoded[1] ?? "", "base64").toString("utf8");
   const embedded = /const PINS = (\[[\s\S]*?\]);/.exec(framed);

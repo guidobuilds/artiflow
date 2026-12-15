@@ -247,8 +247,10 @@ export function createMcpBackend(
       (await selectReadRevision(executorOf(executor), ownerId, artifactId, revisionId)) ?? null,
     commentDocument: async (executor, userId, artifactId, access, lock) =>
       (await commentDocument(executorOf(executor), userId, artifactId, access as "owner" | "shared", lock)) ?? null,
-    findComment: async (executor, artifactId, commentId) =>
-      ((await findComment(executorOf(executor), artifactId, commentId)) ?? null) as McpCommentRow | null,
+    findComment: async (executor, artifactId, commentId) => {
+      const row = await findComment(executorOf(executor), artifactId, commentId);
+      return row === undefined ? null : { ...row, authorName: null, authorImage: null };
+    },
     insertComment: (executor, input) => insertComment(executorOf(executor), input),
     listComments: (executor, artifactId, includeAuthors) =>
       listComments(executorOf(executor), artifactId, includeAuthors).then((rows) => rows as McpCommentRow[]),

@@ -296,6 +296,61 @@ test("a typed patch writes the artboard, advances the sequence and answers the n
   );
 });
 
+test("a typed patch saves legacy incomplete artboard html without demanding new completeness", async () => {
+  for (const [html, nodeId, expected] of [
+    [
+      "<!doctype html><html><head><title>x</title></head><body><div><h1>Hola</h1>",
+      "0/1/0/0",
+      "<!doctype html><html><head><title>x</title></head><body><div><h1>Chau</h1>",
+    ],
+    ["<!doctype html><html><body><h1>Hola</h1>", "0/0/0", "<!doctype html><html><body><h1>Chau</h1>"],
+  ] as const) {
+    const target = world({ scene: sceneOf(html) });
+    const response = await write(target, {
+      ops: [{ kind: "patch", nodeId, ops: [{ kind: "text", value: "Chau" }] }],
+      htmlDigest: base(target),
+      expectedSeq: 0,
+    });
+    assert.equal(response.status, 200, `${html}: ${await response.clone().text()}`);
+    const body = await json(response);
+    assert.equal(body.seq, 1);
+    assert.equal(body.applied, 1);
+    assert.equal(target.draftHtml(), expected);
+    assert.equal(body.htmlDigest, sceneArtboardDigest(expected));
+    const reread = await json(await read(target));
+    assert.deepEqual([reread.seq, reread.htmlDigest], [1, body.htmlDigest]);
+    assert.equal(target.operations.length, 1);
+  }
+});
+
+test("a typed patch on a complete artboard still refuses a truncated result without mutating", async () => {
+  const target = world();
+  const before = target.draftHtml();
+  const response = await write(target, {
+    ops: [{ kind: "content", nodeId: PARAGRAPH, html: "<div>truncado" }],
+    htmlDigest: base(target),
+    expectedSeq: 0,
+  });
+  assert.equal(response.status, 409);
+  assert.equal((await json(response)).error, "edit_rejected");
+  assert.equal(target.draftHtml(), before);
+  assert.equal(target.operations.length, 0);
+  const refused = await applyOperations({
+    store: target.documents,
+    artifactStore: target.store,
+    artifactId: DESIGN_ID,
+    authorKind: "person",
+    authorId: OWNER_ID,
+    baseSeq: 0,
+    idempotencyKey: "update-truncated-complete-frame",
+    ops: [{ op: "update_frame", id: "f1", props: { html: "<div>truncado" } }],
+  });
+  assert.equal(refused.ok, false);
+  if (!refused.ok) assert.equal(refused.reason, "invalid_artboard_html");
+  assert.equal(target.draftHtml(), before);
+  assert.equal(target.operations.filter((operation) => operation.result === "applied").length, 0);
+});
+
 test("a stale digest is refused without writing anything", async () => {
   const target = world();
   const before = target.draftHtml();

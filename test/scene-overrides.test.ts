@@ -476,7 +476,7 @@ const sealedPageOf = (value: Scene): string => {
   const at = document.indexOf('data-frame-id="a"');
   assert.ok(at >= 0, "the frame is rendered");
   const section = document.slice(document.lastIndexOf("<section", at), document.indexOf("</section>", at));
-  const match = /src="data:text\/html;base64,([A-Za-z0-9+/=]+)"/.exec(section);
+  const match = /src="data:text\/html;charset=utf-8;base64,([A-Za-z0-9+/=]+)"/.exec(section);
   assert.ok(match !== null, "the artboard carries an inline document");
   return Buffer.from(match[1] as string, "base64").toString("utf8");
 };
@@ -627,7 +627,7 @@ test("overrides render in Focus and Play, and Play offers no picking", () => {
     const at = document.indexOf('data-frame-id="a"');
     assert.ok(at >= 0, `${view} renders the artboard frame`);
     const section = document.slice(document.lastIndexOf("<section", at), document.indexOf("</section>", at));
-    const match = /src="data:text\/html;base64,([A-Za-z0-9+/=]+)"/.exec(section);
+    const match = /src="data:text\/html;charset=utf-8;base64,([A-Za-z0-9+/=]+)"/.exec(section);
     assert.ok(match !== null, `${view} renders a sealed page`);
     return Buffer.from(match[1] as string, "base64").toString("utf8");
   };

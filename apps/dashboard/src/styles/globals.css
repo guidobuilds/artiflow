@@ -3620,7 +3620,7 @@ mark.viewer-comment-mark-resolved {
 
 .agent-status-row {
   position: sticky;
-  top: 10px;
+  top: 50px;
   z-index: 8;
   display: grid;
   grid-template-columns: minmax(0, var(--doc-page-width)) 28px;
@@ -3730,6 +3730,7 @@ mark.viewer-comment-mark-resolved {
 @media (max-width: 800px) {
   .document-editor:has(.editor-margin-open) .agent-status-row,
   .agent-status-row {
+    top: 10px;
     grid-template-columns: minmax(0, 1fr);
     column-gap: 0;
     padding-inline: 16px;

@@ -919,7 +919,7 @@ test("a v2 scene frames its artboards from data: urls, so the wrapper it inherit
   assert.equal(reply.status, 200);
   const document = srcdocOf(reply.body);
   assert.ok(
-    document.includes('src="data:text/html;base64,'),
+    document.includes('src="data:text/html;charset=utf-8;base64,'),
     "the scene document frames each artboard from a data: url",
   );
   assert.deepEqual(

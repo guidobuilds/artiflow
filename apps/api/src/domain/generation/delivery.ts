@@ -1006,6 +1006,7 @@ export async function deliverGenerationDocument(
     return deliveryFailure("validation", "generation_kind_mismatch", {
       generation: snapshotOfSession(session),
     });
+  if (input.generation === undefined && session.status !== "active") return { mode: "historical" };
   const parsedBlock = parseDeliveryBlock(input.generation);
   if (!parsedBlock.ok) return failureFromGenerationFailure(parsedBlock, session, await usableRemaining(ports, session));
   const block = parsedBlock.value;
@@ -1337,6 +1338,7 @@ export async function deliverGenerationScene(
     return deliveryFailure("validation", "generation_kind_mismatch", {
       generation: snapshotOfSession(session),
     });
+  if (input.generation === undefined && session.status !== "active") return { mode: "historical" };
   const parsedBlock = parseDeliveryBlock(input.generation);
   if (!parsedBlock.ok) return failureFromGenerationFailure(parsedBlock, session, usablePendingIds(session));
   const block = parsedBlock.value;

@@ -190,7 +190,7 @@ const sealedArtboard = (entry: DeliveryIncludedFrame, scene: Scene | SceneV2): s
   const identity = artboardIdentityOf(entry.frame);
   const width =
     identity === null ? entry.frame.w : artboardViewportWidth(identity, DELIVERY_ARTBOARD_VIEWPORT, entry.frame.w);
-  return `<div class="delivery-artboard" style="width:${entry.frame.w}px;height:${entry.frame.h}px"><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="${escapeAttribute(entry.frame.name)}" width="${width}" height="${entry.frame.h}" style="width:${width}px;height:${entry.frame.h}px" src="data:text/html;base64,${bytes}"></iframe></div>`;
+  return `<div class="delivery-artboard" style="width:${entry.frame.w}px;height:${entry.frame.h}px"><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="${escapeAttribute(entry.frame.name)}" width="${width}" height="${entry.frame.h}" style="width:${width}px;height:${entry.frame.h}px" src="data:text/html;charset=utf-8;base64,${bytes}"></iframe></div>`;
 };
 
 export function renderDeliveryDocument(input: DeliveryDocumentInput): string {

@@ -123,7 +123,7 @@ const storesText = (kind: string | undefined): boolean => kind !== undefined && 
 const sceneProblem = (bytes: Uint8Array): string | undefined => {
   const decoded = decodeMarkdownText(bytes);
   if (!decoded.ok) return "malformed_scene";
-  const parsed = readScene(decoded.text);
+  const parsed = readScene(decoded.text, { htmlCompleteness: true });
   return parsed.ok ? undefined : parsed.reason;
 };
 

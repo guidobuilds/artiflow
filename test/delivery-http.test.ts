@@ -288,7 +288,7 @@ test("the html copy downloads as one sealed attachment", async () => {
   assert.equal(html.includes(">Draft<"), false, "an unmarked frame never reaches the copy");
   assert.equal(html.includes('id="artiflow-delivery-manifest"'), true);
   assert.equal(html.includes("http://127.0.0.1"), false, "the copy carries no instance link");
-  assert.equal(html.includes("data:text/html;base64,"), true);
+  assert.equal(html.includes("data:text/html;charset=utf-8;base64,"), true);
 });
 
 test("a reader or a commenter cannot export", async () => {

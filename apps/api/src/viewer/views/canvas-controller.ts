@@ -403,14 +403,23 @@ export const canvasControllerScript = (live = ""): string => `(() => {
     if (id !== "") show(id, false);
   });
 
-  window.addEventListener("resize", () => {
+  const refit = () => {
     if (sceneMode === "canvas") {
       fit();
       return;
     }
     const focused = activeFrameOf();
     if (focused !== null) fitFrame(focused);
-  });
+  };
+  window.addEventListener("resize", refit);
+  if (stage.clientWidth === 0 && typeof ResizeObserver === "function") {
+    const sized = new ResizeObserver(() => {
+      if (stage.clientWidth === 0) return;
+      sized.disconnect();
+      refit();
+    });
+    sized.observe(stage);
+  }
 
   sceneMode = modeOf(bodyAttributeOf("data-scene-view"));
   if (frames.length > 0) {

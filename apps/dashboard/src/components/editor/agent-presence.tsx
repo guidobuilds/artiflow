@@ -6,7 +6,7 @@ import { generationPhaseLabel, isPhaseLive, type GenerationPhase } from "../../g
 
 const livePath = (artifactId: string) => `/api/artifacts/${encodeURIComponent(artifactId)}/generation`;
 
-const readLiveSnapshot = async (artifactId: string, tabId: string): Promise<SnapshotRead> => {
+const liveSnapshotOf = async (artifactId: string, tabId: string): Promise<SnapshotRead> => {
   let response: Response;
   try {
     response = await fetch(generationLiveUrl(`${livePath(artifactId)}/live`, { tabId }), {
@@ -36,7 +36,7 @@ export function useGenerationLive(input: {
   useEffect(() => {
     if (!enabled) return;
     const created = new GenerationLiveConnection({
-      readSnapshot: () => readLiveSnapshot(artifactId, tabId),
+      readSnapshot: () => liveSnapshotOf(artifactId, tabId),
       openStream: (lastEventId, handlers) => {
         const source = new EventSource(
           generationLiveUrl(`${livePath(artifactId)}/events`, { tabId, after: lastEventId }),

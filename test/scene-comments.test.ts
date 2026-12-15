@@ -1163,7 +1163,7 @@ test("the published design draws an interior thread as a node pin and never draw
     designTitle: "Design",
   };
   const embedded = (document: string): string =>
-    [...document.matchAll(/data:text\/html;base64,([A-Za-z0-9+/=]+)/g)]
+    [...document.matchAll(/data:text\/html;charset=utf-8;base64,([A-Za-z0-9+/=]+)/g)]
       .map((match) => Buffer.from(match[1] ?? "", "base64").toString("utf8"))
       .join("\n");
   const document = embedded(

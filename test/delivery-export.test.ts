@@ -69,7 +69,7 @@ const manifestOf = (html: string): Record<string, unknown> => {
 };
 
 const artboardBytes = (html: string, index: number): string => {
-  const match = [...html.matchAll(/src="data:text\/html;base64,([^"]+)"/g)][index];
+  const match = [...html.matchAll(/src="data:text\/html;charset=utf-8;base64,([^"]+)"/g)][index];
   assert.notEqual(match, undefined);
   return Buffer.from((match as RegExpExecArray)[1] as string, "base64").toString("utf8");
 };
@@ -243,5 +243,5 @@ test("a delivery with no marked frame still opens and says so", () => {
   assert.equal(html.includes("This delivery carries no marked frame yet."), true);
   assert.equal(html.includes("Start: none."), true);
   assert.deepEqual(manifestOf(html).frames, []);
-  assert.equal((html.match(/data:text\/html;base64,/g) ?? []).length, 0);
+  assert.equal((html.match(/data:text\/html;charset=utf-8;base64,/g) ?? []).length, 0);
 });

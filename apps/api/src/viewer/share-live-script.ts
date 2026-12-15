@@ -26,16 +26,104 @@ export const SHARE_LIVE_PHASE = `  const phaseOf = (generation) => {
 
 `;
 
-export const SHARE_LIVE_CONFIRM_GONE = `  const confirmGone = async () => {
+export const SHARE_LIVE_RESYNC = `  const RESYNC_BURST = 8;
+  let ended = false;
+  let resyncTask = null;
+  let resyncTimer = null;
+  let resyncTries = 0;
+  let hideTimer = null;
+
+  const backoff = (tries) => Math.min(15000, 500 * Math.pow(2, Math.min(tries, 10)));
+  const transient = (status) => status >= 500 || status === 408 || status === 425 || status === 429;
+
+  const holdResync = () => {
+    if (resyncTimer !== null) clearTimeout(resyncTimer);
+    resyncTimer = null;
+    resyncTask = null;
+  };
+
+  const settleResync = () => {
+    holdResync();
+    resyncTries = 0;
+  };
+
+  const runResync = () => {
+    const task = resyncTask;
+    holdResync();
+    if (!ended && task !== null) void task();
+  };
+
+  const resyncLater = (task) => {
+    if (ended) return;
+    holdResync();
+    resyncTask = task;
+    if (resyncTries >= RESYNC_BURST) return;
+    resyncTimer = setTimeout(runResync, backoff(resyncTries));
+    resyncTries += 1;
+  };
+
+  const confirmGone = async () => {
     try {
       const meta = await fetch(config.metaUrl, { headers: { accept: "application/json" }, credentials: "omit" });
       if (meta.status === 404) gone();
-    } catch (error) {}
+      return !transient(meta.status);
+    } catch (error) {
+      return false;
+    }
+  };
+
+  const readSnapshot = async () => {
+    try {
+      const response = await fetch(config.snapshotUrl, { headers: { accept: "application/json" }, credentials: "omit" });
+      if (response.status === 404) return { again: !(await confirmGone()), snapshot: null };
+      if (!response.ok) return { again: transient(response.status), snapshot: null };
+      return { again: false, snapshot: await response.json() };
+    } catch (error) {
+      return { again: true, snapshot: null };
+    }
   };
 
 `;
 
 export const SHARE_LIVE_CONNECTION = `  let watchTimer = null;
+  const disconnect = () => {
+    if (source !== null) source.close();
+    source = null;
+    if (retry !== null) clearTimeout(retry);
+    retry = null;
+    if (watchTimer !== null) clearTimeout(watchTimer);
+    watchTimer = null;
+  };
+
+  const reconnectLater = () => {
+    if (closed || source !== null) return;
+    if (retry !== null) clearTimeout(retry);
+    retry = setTimeout(() => {
+      retry = null;
+      connect();
+    }, backoff(attempt));
+    attempt += 1;
+  };
+
+  const wake = () => {
+    if (ended || document.hidden) return;
+    resyncTries = 0;
+    runResync();
+    if (closed) return;
+    if (source !== null) {
+      if (watchTimer !== null) clearTimeout(watchTimer);
+      void watch();
+      return;
+    }
+    if (retry === null) return;
+    clearTimeout(retry);
+    retry = null;
+    attempt = 0;
+    connect();
+  };
+  window.addEventListener("online", wake);
+  document.addEventListener("visibilitychange", wake);
+
   const armWatch = () => {
     if (watchTimer !== null) clearTimeout(watchTimer);
     watchTimer = setTimeout(watch, 15000);
@@ -60,9 +148,10 @@ export const SHARE_LIVE_CONNECTION = `  let watchTimer = null;
           connect();
           return;
         }
+        if (!closed && stale()) void loadFragment();
       }
     } catch (error) {}
-    if (!closed) armWatch();
+    if (!closed && source !== null) armWatch();
   };
 
   const connect = () => {
@@ -81,6 +170,7 @@ export const SHARE_LIVE_CONNECTION = `  let watchTimer = null;
       if (snapshot.progressSeq === progress && snapshot.shareableSeq <= shareable && bar.dataset.phase !== undefined) return;
       progress = snapshot.progressSeq;
       attempt = 0;
+      resyncTries = 0;
       render(snapshot);
     };
     source.onerror = () => {
@@ -93,15 +183,9 @@ export const SHARE_LIVE_CONNECTION = `  let watchTimer = null;
             gone();
             return;
           }
-          const delay = Math.min(15000, 500 * Math.pow(2, Math.min(attempt, 10)));
-          attempt += 1;
-          retry = setTimeout(connect, delay);
+          reconnectLater();
         })
-        .catch(() => {
-          const delay = Math.min(15000, 500 * Math.pow(2, Math.min(attempt, 10)));
-          attempt += 1;
-          retry = setTimeout(connect, delay);
-        });
+        .catch(reconnectLater);
     };
   };
 
@@ -228,20 +312,31 @@ ${SHARE_LIVE_PHASE}  const reservationNode = (id) =>
     placePresence();
   };
 
-${SHARE_LIVE_CONFIRM_GONE}  const loadFragment = async () => {
-    if (fetching) return;
+${SHARE_LIVE_RESYNC}  const stale = () => wanted > shareable;
+
+  const loadFragment = async () => {
+    if (fetching || ended) return;
     fetching = true;
+    holdResync();
+    let again = false;
     try {
-      while (wanted > shareable) {
+      while (stale()) {
+        again = true;
         const response = await fetch(config.fragmentUrl, { headers: { accept: "application/json" }, credentials: "omit" });
+        if (ended) return;
         if (response.status === 404) {
-          await confirmGone();
-          return;
+          again = !(await confirmGone());
+          break;
         }
-        if (!response.ok) break;
+        if (!response.ok) {
+          again = transient(response.status);
+          break;
+        }
         const body = await response.json();
+        if (ended) return;
         if (typeof body.shareableSeq !== "number" || typeof body.html !== "string") break;
         if (body.shareableSeq <= shareable) break;
+        again = false;
         if (body.current === false) break;
         shareable = body.shareableSeq;
         swap(body.html);
@@ -251,6 +346,9 @@ ${SHARE_LIVE_CONFIRM_GONE}  const loadFragment = async () => {
     } finally {
       fetching = false;
     }
+    if (ended) return;
+    if (again) resyncLater(loadFragment);
+    else settleResync();
     scrollToTarget();
   };
 
@@ -279,16 +377,17 @@ ${SHARE_LIVE_CONFIRM_GONE}  const loadFragment = async () => {
     target = null;
     placePresence();
     syncFollow();
-    if (source !== null) source.close();
-    source = null;
-    if (completed) setTimeout(() => { bar.hidden = true; }, 6000);
+    disconnect();
+    if (completed) hideTimer = setTimeout(() => { bar.hidden = true; }, 6000);
   };
 
   const gone = () => {
+    if (ended) return;
     closed = true;
-    if (source !== null) source.close();
-    source = null;
-    if (retry !== null) clearTimeout(retry);
+    ended = true;
+    settleResync();
+    disconnect();
+    if (hideTimer !== null) clearTimeout(hideTimer);
     finishReveal();
     bar.hidden = true;
     const notice = document.createElement("p");
@@ -311,12 +410,10 @@ ${SHARE_LIVE_CONNECTION}  const watchManual = () => {
   };
 
   const boot = async () => {
-    let snapshot = null;
-    try {
-      const response = await fetch(config.snapshotUrl, { headers: { accept: "application/json" }, credentials: "omit" });
-      if (!response.ok) return;
-      snapshot = await response.json();
-    } catch (error) {
+    const { again, snapshot } = await readSnapshot();
+    if (ended) return;
+    if (again) {
+      resyncLater(boot);
       return;
     }
     if (snapshot === null || !snapshot.generation) return;

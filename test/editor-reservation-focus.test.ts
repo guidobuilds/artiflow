@@ -1645,6 +1645,28 @@ test("a reservation at the document edge gets a gap so text can be written befor
   }
 });
 
+test("redo brings back a paragraph written in a gap and still leaves both reservations untouched", () => {
+  const harness = openEditor(SIBLING_SOURCE, SIBLING_BLOCKS);
+  try {
+    const before = readMarkdownFromFragment(harness.fragment);
+    const [gap] = findButtons(harness.editor.view.dom as unknown as FakeNode, "af-pending-gap-button");
+    gap!.dispatchEvent(fakeEvent("click"));
+    typeText(harness.editor, "nota");
+    const written = readMarkdownFromFragment(harness.fragment);
+    assert.equal(written.includes("nota"), true);
+    harness.editor.commands.undo();
+    assert.equal(readMarkdownFromFragment(harness.fragment), before);
+    harness.editor.commands.redo();
+    assert.equal(readMarkdownFromFragment(harness.fragment), written);
+    assert.deepEqual(
+      pendingReservationsOf(harness.editor.state).map((range) => range.id),
+      ["b_a", "b_b"],
+    );
+  } finally {
+    harness.close();
+  }
+});
+
 test("a remote sync after inserting text in a gap keeps the caret in that paragraph and both reservation ids", () => {
   const harness = openEditor(SIBLING_SOURCE, SIBLING_BLOCKS);
   try {

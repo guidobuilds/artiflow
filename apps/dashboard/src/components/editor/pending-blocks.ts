@@ -789,7 +789,7 @@ const modifiesReservation = (transaction: Transaction, ranges: readonly PendingR
       }
     }
     const map = step.getMap();
-    current = current.map((range) => ({ from: map.map(range.from, -1), to: map.map(range.to, 1) }));
+    current = current.map((range) => ({ from: map.map(range.from, 1), to: map.map(range.to, -1) }));
   }
   return false;
 };

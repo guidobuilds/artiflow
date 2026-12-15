@@ -5,6 +5,7 @@ import { Hono, type Context } from "hono";
 import { diffSceneOperations } from "@artiflow/domain/scene-operations";
 import {
   frameSourceOf,
+  htmlIsComplete,
   readScene,
   SCENE_MAX_ARTBOARD_HTML_BYTES,
   validateScene,
@@ -385,7 +386,7 @@ export function createSceneApp(options: SceneOptions) {
       artboard === null
         ? (
             await resolveSceneArtboards(
-              { ...input.scene, frames: [frame] } as unknown as Scene,
+              { ...input.scene, frames: [frame] } as Scene,
               input.userId,
               artboardDepsOf({
                 db,
@@ -636,6 +637,7 @@ export function createSceneApp(options: SceneOptions) {
       authorId: gate.userId,
       baseSeq: current.seq,
       idempotencyKey: opId,
+      htmlCompleteness: htmlIsComplete(artboard.html),
       ops: [{ op: "update_frame", id: frameId, props: { html: edited.html } }],
     });
     if (!applied.ok) {
@@ -715,7 +717,7 @@ export function createSceneApp(options: SceneOptions) {
       (frame) => frameSourceOf(frame) === null && sceneArtboardOf(current.scene as Scene | SceneV2, frame.id) === null,
     );
     if (artboardless !== undefined) return { kind: "not_an_artboard", frameId: artboardless.id };
-    const single = { ...current.scene, frames: included } as unknown as Scene | SceneV2;
+    const single: Scene | SceneV2 = { ...current.scene, frames: included } as Scene | SceneV2;
     const deps = artboardDepsOf({
       db,
       artifactStore,

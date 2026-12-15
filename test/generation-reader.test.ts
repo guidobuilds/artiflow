@@ -27,12 +27,20 @@ import { createSuggestionsApp } from "../apps/api/src/routes/suggestions.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createSceneUseCase } from "../apps/api/src/domain/scene/use-case.ts";
 import {
+  applyOperations,
   applyOperationsAndFreeze,
   openDraft,
   textAt,
   FREEZE_OPERATION_THRESHOLD,
   type ApplyOperationsAndFreezeInput,
 } from "../apps/api/src/domain/documents/service.ts";
+import { deliverGenerationDocument } from "../apps/api/src/domain/generation/delivery.ts";
+import { startGeneration } from "../apps/api/src/domain/generation/service.ts";
+import {
+  createWorld as createDeliveryWorld,
+  NOW as DELIVERY_NOW,
+  OWNER as DELIVERY_OWNER,
+} from "./generation-fakes.ts";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 
 const humanWrite = {
@@ -75,11 +83,7 @@ const agentApply = async (
     now: NOW,
   });
 
-const editingAppOf = (
-  world: GenerationWorld,
-  access = "owner",
-  followUps: (() => unknown[])[] = [],
-) =>
+const editingAppOf = (world: GenerationWorld, access = "owner", followUps: (() => unknown[])[] = []) =>
   createEditingApp({
     database: queuedDatabase(() => [[docRowOf(world, access)], ...followUps.map((build) => build())]),
     auth: sessionFor(world.ownerId),
@@ -88,11 +92,7 @@ const editingAppOf = (
     documentStore: world.documents,
   });
 
-const sceneAppOf = (
-  world: GenerationWorld,
-  access = "owner",
-  followUps: (() => unknown[])[] = [],
-) =>
+const sceneAppOf = (world: GenerationWorld, access = "owner", followUps: (() => unknown[])[] = []) =>
   createSceneApp({
     database: queuedDatabase(() => [[docRowOf(world, access)], ...followUps.map((build) => build())]),
     auth: sessionFor(world.ownerId),
@@ -128,10 +128,16 @@ test("a draftless markdown artifact keeps a stale reader on the published revisi
   const world = createGenerationWorld({ kind: "markdown" });
   const response = await requestDocument(world, editingAppOf(world));
   assert.equal(response.response.status, 200);
-  assert.deepEqual(
-    Object.keys(response.body).sort(),
-    ["artifactId", "kind", "publishedSeq", "revisionId", "revisionNumber", "seq", "text", "title"],
-  );
+  assert.deepEqual(Object.keys(response.body).sort(), [
+    "artifactId",
+    "kind",
+    "publishedSeq",
+    "revisionId",
+    "revisionNumber",
+    "seq",
+    "text",
+    "title",
+  ]);
   assert.equal(response.body.text, SEED_TEXT);
   assert.equal(response.body.publishedSeq, 0);
   assert.equal(response.body.revisionId, world.revisions[0]?.id);
@@ -226,7 +232,12 @@ test("an agent batch accepted after a human draft keeps the reader on the publis
     [1, "# Plan\n\nhuman words.\n"],
     [FREEZE_OPERATION_THRESHOLD, frozen],
   ] as const) {
-    const resolved = await textAt({ store: world.documents, artifactStore: world.store, artifactId: world.artifactId, seq: past });
+    const resolved = await textAt({
+      store: world.documents,
+      artifactStore: world.store,
+      artifactId: world.artifactId,
+      seq: past,
+    });
     assert.equal(resolved.ok, true, `seq ${past} stays addressable`);
     if (resolved.ok) assert.equal(resolved.value.text, expected, `seq ${past} resolves to its own distinct content`);
   }
@@ -287,7 +298,9 @@ test("the agent's canvas use case publishes the accepted batch while the human s
   const agent = await agentApplyOnCanvas(world, {
     baseSeq: 1,
     idempotencyKey: "agent-canvas-batch",
-    ops: [{ op: "add_node", frameId: "f1", node: { id: "n3", type: "rect", x: 200, y: 40, w: 80, h: 40, fill: "#101010" } }],
+    ops: [
+      { op: "add_node", frameId: "f1", node: { id: "n3", type: "rect", x: 200, y: 40, w: 80, h: 40, fill: "#101010" } },
+    ],
   });
   assert.equal(agent.ok, true, JSON.stringify(agent));
   if (!agent.ok) return;
@@ -305,7 +318,10 @@ test("the agent's canvas use case publishes the accepted batch while the human s
   assert.deepEqual(sceneTextsOf(frozen), sceneTextsOf(seedSceneOf()), "the frozen scene keeps the seeded labels");
   const moved = frozen.frames[0]?.nodes.find((node) => node.id === "n1");
   assert.deepEqual([moved?.x, moved?.y], [77, 88], "the frozen scene carries the human's pending drag too");
-  assert.ok(frozen.frames[0]?.nodes.some((node) => node.id === "n3"), "the frozen scene carries the agent's node");
+  assert.ok(
+    frozen.frames[0]?.nodes.some((node) => node.id === "n3"),
+    "the frozen scene carries the agent's node",
+  );
 });
 
 test("a canvas agent batch that races the human draft refuses and the reader keeps the published scene", async () => {
@@ -378,7 +394,11 @@ test("a viewer on a canvas sees the published scene, not the pending draft", asy
   assert.equal(owned.status, 200);
   const ownedBody = (await owned.json()) as Record<string, unknown>;
   const ownedScene = ownedBody.scene as Scene;
-  assert.equal(ownedScene.frames[0]?.nodes.find((node) => node.id === "n1")?.x, 77, "the owner reads the pending draft scene");
+  assert.equal(
+    ownedScene.frames[0]?.nodes.find((node) => node.id === "n1")?.x,
+    77,
+    "the owner reads the pending draft scene",
+  );
   assert.equal(ownedBody.publishedSeq, 0, "the owner read still marks the published pointer");
   for (const access of ["commenter", "reader"]) {
     const read = await sceneAppOf(world, access).request(`/api/artifacts/${world.artifactId}/scene`, {
@@ -412,11 +432,19 @@ test("GET /document serves a query-pinned revision over the pending draft, even 
     now: NOW,
   });
   assert.equal(human.ok, true);
-  const pinned = await requestDocument(world, editingAppOf(world, "commenter", [() => [revisionRowOf(world, world.revisions[0]?.id ?? "")]]), {
-    revision: world.revisions[0]?.id ?? "",
-  });
+  const pinned = await requestDocument(
+    world,
+    editingAppOf(world, "commenter", [() => [revisionRowOf(world, world.revisions[0]?.id ?? "")]]),
+    {
+      revision: world.revisions[0]?.id ?? "",
+    },
+  );
   assert.equal(pinned.response.status, 200);
-  assert.equal(pinned.body.text, "# Plan\n\noriginal body.\n", "a pinned query serves the pinned revision bytes over the draft");
+  assert.equal(
+    pinned.body.text,
+    "# Plan\n\noriginal body.\n",
+    "a pinned query serves the pinned revision bytes over the draft",
+  );
   assert.equal(pinned.body.readOnly, true, "the pinned read is marked read-only");
   assert.equal(pinned.body.seq, undefined, "the pinned read carries no draft sequence");
 });
@@ -441,7 +469,11 @@ test("a commenter pinned to a revision reads that revision's bytes, never the dr
     if (!batch.ok) return;
     seq = batch.value.seq;
   }
-  assert.equal(world.artifact.publishedSeq, FREEZE_OPERATION_THRESHOLD, "the crossing batch published the first revision");
+  assert.equal(
+    world.artifact.publishedSeq,
+    FREEZE_OPERATION_THRESHOLD,
+    "the crossing batch published the first revision",
+  );
   const firstRevision = world.revisions[1];
   assert.ok(firstRevision);
   const human = await applyOperationsAndFreeze({
@@ -458,13 +490,25 @@ test("a commenter pinned to a revision reads that revision's bytes, never the dr
   assert.equal(world.artifact.publishedSeq, FREEZE_OPERATION_THRESHOLD, "the human edit stays unpublished");
   const row = revisionRowOf(world, firstRevision.id);
   assert.ok(row, "the pinned revision row resolves");
-  const pinned = await requestDocument(world, editingAppOf(world, "commenter", [() => [revisionRowOf(world, firstRevision.id)]]), {
-    revision: firstRevision.id,
-  });
+  const pinned = await requestDocument(
+    world,
+    editingAppOf(world, "commenter", [() => [revisionRowOf(world, firstRevision.id)]]),
+    {
+      revision: firstRevision.id,
+    },
+  );
   assert.equal(pinned.response.status, 200);
   assert.equal(typeof pinned.body.text, "string");
-  assert.equal((pinned.body.text as string).startsWith("# Plan\n\ngenerated body."), true, "a pinned reader sees the pinned revision bytes");
-  assert.equal((pinned.body.text as string).includes("human words."), false, "a pinned reader never sees the later pending draft");
+  assert.equal(
+    (pinned.body.text as string).startsWith("# Plan\n\ngenerated body."),
+    true,
+    "a pinned reader sees the pinned revision bytes",
+  );
+  assert.equal(
+    (pinned.body.text as string).includes("human words."),
+    false,
+    "a pinned reader never sees the later pending draft",
+  );
   assert.equal(pinned.body.readOnly, true);
   assert.equal(pinned.body.seq, undefined, "the pinned read carries no draft sequence");
   const draft = await requestDocument(world, editingAppOf(world, "commenter"));
@@ -484,16 +528,175 @@ test("GET /document-view answers a commenter with the pending draft blocks, not 
     now: NOW,
   });
   assert.equal(human.ok, true, JSON.stringify(human));
-  const view = await suggestionsAppOf(world, "commenter").request(
-    `/api/artifacts/${world.artifactId}/document-view`,
-    { method: "GET", headers: { origin: DASHBOARD_ORIGIN } },
-  );
+  const view = await suggestionsAppOf(world, "commenter").request(`/api/artifacts/${world.artifactId}/document-view`, {
+    method: "GET",
+    headers: { origin: DASHBOARD_ORIGIN },
+  });
   const body = (await view.json()) as { seq: number; blocks: { text: string }[] };
   assert.equal(view.status, 200, JSON.stringify(body));
   assert.equal(body.seq, 1, "the view carries the draft sequence");
   const joined = body.blocks.map((block) => block.text).join("\n");
   assert.ok(joined.includes("human words."), "the view blocks come from the pending draft");
   assert.ok(!joined.includes("original body."), "the view blocks do not come from the published snapshot");
+});
+
+test("GET /document-view serves the confirmed shareable to readers and the draft to editors when a generation session exists", async () => {
+  const delivery = createDeliveryWorld();
+  const started = await startGeneration(delivery.ports, {
+    ownerId: DELIVERY_OWNER,
+    idempotencyKey: "document-view-generation-start",
+    kind: "markdown",
+    title: "Documento privado",
+    outline: [{ label: "A" }, { label: "B" }],
+  });
+  assert.equal(started.ok, true, started.ok ? "" : started.reason);
+  if (!started.ok) return;
+  const [a, b] = started.value.reservations;
+  assert.ok(a && b);
+  const human = await applyOperations({
+    store: delivery.ports.documents,
+    artifactStore: delivery.ports.artifactStore,
+    artifactId: started.value.artifactId,
+    tabId: "main",
+    authorKind: "person",
+    authorId: DELIVERY_OWNER,
+    baseSeq: 0,
+    idempotencyKey: "document-view-human-private",
+    ops: [{ op: "append_blocks", text: "PRIVADO DOCUMENT A" }],
+    now: DELIVERY_NOW,
+  });
+  assert.equal(human.ok, true, human.ok ? "" : human.reason);
+  const delivered = await deliverGenerationDocument(
+    {
+      store: delivery.store,
+      documents: delivery.ports.documents,
+      artifactStore: delivery.ports.artifactStore,
+      now: () => DELIVERY_NOW,
+    },
+    {
+      artifactId: started.value.artifactId,
+      tabId: "main",
+      ownerId: DELIVERY_OWNER,
+      authorKind: "agent",
+      authorId: DELIVERY_OWNER,
+      baseSeq: 1,
+      idempotencyKey: "document-view-deliver-b",
+      ops: [{ op: "replace_block", blockId: b.id, markdown: "Contenido B entregado." }],
+      generation: { sessionId: started.value.sessionId },
+    },
+  );
+  assert.equal("ok" in delivered && delivered.ok, true, JSON.stringify(delivered));
+  const artifact = delivery.documents.artifacts.get(started.value.artifactId);
+  assert.ok(artifact);
+  const revision = delivery.documents.revisions.find((row) => row.id === artifact.currentRevisionId);
+  assert.ok(revision);
+  const session = delivery.store.sessions.get(started.value.sessionId);
+  assert.ok(session && "text" in session.shareable);
+  const baseStore = delivery.ports.documents;
+  const viewStore = { ...baseStore, readSuggestions: async () => [] };
+  const docRow = (access: string) => ({
+    id: started.value.artifactId,
+    ownerId: DELIVERY_OWNER,
+    kind: "markdown",
+    title: "Documento privado",
+    revisionId: revision.id,
+    revisionNumber: revision.revision,
+    storageKey: revision.storageKey,
+    sha256: revision.sha256,
+    publishedSeq: artifact.publishedSeq,
+    access,
+  });
+  const viewFor = async (access: string) => {
+    const database = queuedDatabase(() => [
+      [docRow(access)],
+      [
+        {
+          id: started.value.sessionId,
+          artifactId: started.value.artifactId,
+          tabId: "main",
+          ownerId: DELIVERY_OWNER,
+        },
+      ],
+    ]);
+    const app = createSuggestionsApp({
+      database,
+      auth: sessionFor(DELIVERY_OWNER),
+      store: delivery.ports.artifactStore,
+      publicOrigin: DASHBOARD_ORIGIN,
+      documentStore: viewStore,
+      generationPorts: delivery.ports,
+    });
+    const response = await app.request(`/api/artifacts/${started.value.artifactId}/document-view?tabId=main`, {
+      method: "GET",
+      headers: { origin: DASHBOARD_ORIGIN },
+    });
+    return { response, body: (await response.json()) as Record<string, unknown> };
+  };
+  for (const access of ["reader", "commenter"]) {
+    const { response, body } = await viewFor(access);
+    assert.equal(response.status, 200, JSON.stringify(body));
+    assert.equal(body.artifactId, started.value.artifactId);
+    assert.equal(body.seq, artifact.publishedSeq, "the reader view does not reveal the draft sequence");
+    assert.equal(body.kind, "markdown");
+    const blocks = body.blocks as {
+      id: string;
+      kind: string;
+      line: number;
+      endLine: number;
+      hash: string;
+      rev: number;
+      text: string;
+      intent?: string;
+    }[];
+    const joined = blocks.map((block) => block.text).join("\n");
+    assert.equal(joined.includes("PRIVADO DOCUMENT A"), false);
+    assert.equal(joined.includes("Contenido B entregado."), true);
+    assert.equal(JSON.stringify(body).includes("PRIVADO DOCUMENT A"), false);
+    assert.deepEqual(
+      blocks.map((block) => block.id),
+      session.shareable.blocks.map((block) => block.blockId),
+    );
+    const pending: { id: string; kind: string; text: string; intent?: string } | undefined = blocks.find(
+      (block) => block.id === a.id,
+    );
+    assert.ok(pending);
+    assert.equal(pending.kind, "pending");
+    assert.equal(pending.intent, "A");
+    const deliveredBlock: { id: string; kind: string; text: string; intent?: string } | undefined = blocks.find(
+      (block) => block.id === b.id,
+    );
+    assert.ok(deliveredBlock);
+    assert.equal(deliveredBlock.kind, "paragraph");
+    assert.equal(deliveredBlock.text, "Contenido B entregado.");
+    assert.equal(deliveredBlock.intent, undefined);
+  }
+  for (const access of ["owner", "editor"]) {
+    const { response, body } = await viewFor(access);
+    assert.equal(response.status, 200, JSON.stringify(body));
+    assert.equal(body.seq, 2);
+    const blocks = body.blocks as { text: string; intent?: string }[];
+    const joined = blocks.map((block) => block.text).join("\n");
+    assert.equal(joined.includes("PRIVADO DOCUMENT A"), true);
+    assert.equal(joined.includes("Contenido B entregado."), true);
+    assert.equal(
+      blocks.some((block) => block.intent === "A"),
+      true,
+    );
+  }
+  const outsiderDatabase = queuedDatabase(() => [[]]);
+  const outsiderApp = createSuggestionsApp({
+    database: outsiderDatabase,
+    auth: sessionFor(DELIVERY_OWNER),
+    store: delivery.ports.artifactStore,
+    publicOrigin: DASHBOARD_ORIGIN,
+    documentStore: viewStore,
+    generationPorts: delivery.ports,
+  });
+  const outsider = await outsiderApp.request(`/api/artifacts/${started.value.artifactId}/document-view?tabId=main`, {
+    method: "GET",
+    headers: { origin: DASHBOARD_ORIGIN },
+  });
+  assert.equal(outsider.status, 404);
 });
 
 test("GET /published serves a commenter the frozen scene after the agent delivers on top of a human draft", async () => {
@@ -515,11 +718,17 @@ test("GET /published serves a commenter the frozen scene after the agent deliver
   });
   assert.equal(before.status, 200);
   const beforeBody = (await before.json()) as { scene: Scene };
-  assert.equal(beforeBody.scene.frames[0]?.nodes.find((node) => node.id === "n1")?.x, 10, "the reader still sees the seed");
+  assert.equal(
+    beforeBody.scene.frames[0]?.nodes.find((node) => node.id === "n1")?.x,
+    10,
+    "the reader still sees the seed",
+  );
   const agent = await agentApplyOnCanvas(world, {
     baseSeq: 1,
     idempotencyKey: "agent-canvas-batch",
-    ops: [{ op: "add_node", frameId: "f1", node: { id: "n3", type: "rect", x: 200, y: 40, w: 80, h: 40, fill: "#101010" } }],
+    ops: [
+      { op: "add_node", frameId: "f1", node: { id: "n3", type: "rect", x: 200, y: 40, w: 80, h: 40, fill: "#101010" } },
+    ],
   });
   assert.equal(agent.ok, true, JSON.stringify(agent));
   if (!agent.ok) return;
@@ -532,8 +741,15 @@ test("GET /published serves a commenter the frozen scene after the agent deliver
   const afterBody = (await after.json()) as { scene: Scene; revisionId: string; revisionNumber: number };
   assert.equal(afterBody.revisionNumber, 2);
   assert.equal(afterBody.revisionId, world.artifact.currentRevisionId);
-  assert.equal(afterBody.scene.frames[0]?.nodes.find((node) => node.id === "n1")?.x, 77, "the frozen scene carries the human's pending drag");
-  assert.ok(afterBody.scene.frames[0]?.nodes.some((node) => node.id === "n3"), "the frozen scene carries the agent's node");
+  assert.equal(
+    afterBody.scene.frames[0]?.nodes.find((node) => node.id === "n1")?.x,
+    77,
+    "the frozen scene carries the human's pending drag",
+  );
+  assert.ok(
+    afterBody.scene.frames[0]?.nodes.some((node) => node.id === "n3"),
+    "the frozen scene carries the agent's node",
+  );
 });
 
 test("GET /published keeps serving the pinned revision to a commenter after an agent generation", async () => {
@@ -543,7 +759,9 @@ test("GET /published keeps serving the pinned revision to a commenter after an a
   const agent = await agentApplyOnCanvas(world, {
     baseSeq: 0,
     idempotencyKey: "agent-canvas-batch",
-    ops: [{ op: "add_node", frameId: "f1", node: { id: "n3", type: "rect", x: 200, y: 40, w: 80, h: 40, fill: "#101010" } }],
+    ops: [
+      { op: "add_node", frameId: "f1", node: { id: "n3", type: "rect", x: 200, y: 40, w: 80, h: 40, fill: "#101010" } },
+    ],
   });
   assert.equal(agent.ok, true, JSON.stringify(agent));
   if (!agent.ok) return;
@@ -555,7 +773,10 @@ test("GET /published keeps serving the pinned revision to a commenter after an a
   assert.equal(pinned.status, 200);
   const body = (await pinned.json()) as { scene: Scene; revisionId: string };
   assert.equal(body.revisionId, seedRevision.id, "the pinned read names the pinned revision");
-  assert.ok(!body.scene.frames[0]?.nodes.some((node) => node.id === "n3"), "the pinned scene never shows the agent's node");
+  assert.ok(
+    !body.scene.frames[0]?.nodes.some((node) => node.id === "n3"),
+    "the pinned scene never shows the agent's node",
+  );
 });
 
 const sharingAppOf = (rows: unknown[][]) =>
@@ -594,11 +815,7 @@ const linkInsertRowFn = (pinnedRevisionId: string | null) => ({
   pinnedRevisionId,
 });
 
-const createLink = async (
-  world: GenerationWorld,
-  rows: unknown[][],
-  pinnedRevisionId?: string,
-) =>
+const createLink = async (world: GenerationWorld, rows: unknown[][], pinnedRevisionId?: string) =>
   sharingAppOf(rows).request(`/api/artifacts/${world.artifactId}/links`, {
     method: "POST",
     headers: { origin: DASHBOARD_ORIGIN, "content-type": "application/json" },
@@ -618,7 +835,7 @@ test("an invalid public link token serves no content on the share routes", async
     method: "GET",
   });
   assert.equal(meta.status, 404);
-  assert.equal(((await meta.text()).length > 0), true, "the refusal is the not-found page, never content");
+  assert.equal((await meta.text()).length > 0, true, "the refusal is the not-found page, never content");
 });
 
 test("a public link serves the published scene and keeps the pending human draft private", async () => {
@@ -645,7 +862,11 @@ test("a public link serves the published scene and keeps the pending human draft
   const beforeBody = (await before.json()) as { scene: Scene; access: string; revisionId: string };
   assert.equal(beforeBody.access, "view", "the public reader is a viewer");
   assert.equal(beforeBody.revisionId, world.revisions[0]?.id);
-  assert.equal(beforeBody.scene.frames[0]?.nodes.find((node) => node.id === "n1")?.x, 10, "the public scene is the seed");
+  assert.equal(
+    beforeBody.scene.frames[0]?.nodes.find((node) => node.id === "n1")?.x,
+    10,
+    "the public scene is the seed",
+  );
   assert.equal(
     beforeBody.scene.frames[0]?.nodes.find((node) => node.id === "n1")?.x === 77,
     false,
@@ -654,7 +875,9 @@ test("a public link serves the published scene and keeps the pending human draft
   const agent = await agentApplyOnCanvas(world, {
     baseSeq: 1,
     idempotencyKey: "agent-canvas-batch",
-    ops: [{ op: "add_node", frameId: "f1", node: { id: "n3", type: "rect", x: 200, y: 40, w: 80, h: 40, fill: "#101010" } }],
+    ops: [
+      { op: "add_node", frameId: "f1", node: { id: "n3", type: "rect", x: 200, y: 40, w: 80, h: 40, fill: "#101010" } },
+    ],
   });
   assert.equal(agent.ok, true, JSON.stringify(agent));
   if (!agent.ok) return;
@@ -662,9 +885,20 @@ test("a public link serves the published scene and keeps the pending human draft
   const after = await publishedLink(world, reveal.token, [[publicRowOf(world)]]);
   assert.equal(after.status, 200);
   const afterBody = (await after.json()) as { scene: Scene; revisionId: string };
-  assert.equal(afterBody.revisionId, world.artifact.currentRevisionId, "the public route follows the published pointer");
-  assert.equal(afterBody.scene.frames[0]?.nodes.find((node) => node.id === "n1")?.x, 77, "the public scene carries the frozen human drag");
-  assert.ok(afterBody.scene.frames[0]?.nodes.some((node) => node.id === "n3"), "the public scene carries the agent node");
+  assert.equal(
+    afterBody.revisionId,
+    world.artifact.currentRevisionId,
+    "the public route follows the published pointer",
+  );
+  assert.equal(
+    afterBody.scene.frames[0]?.nodes.find((node) => node.id === "n1")?.x,
+    77,
+    "the public scene carries the frozen human drag",
+  );
+  assert.ok(
+    afterBody.scene.frames[0]?.nodes.some((node) => node.id === "n3"),
+    "the public scene carries the agent node",
+  );
 });
 
 test("a public link meta for a markdown document exposes revision metadata and never the draft text", async () => {
@@ -692,7 +926,11 @@ test("a public link meta for a markdown document exposes revision metadata and n
   assert.equal(body.kind, "markdown");
   assert.equal(body.sha256, world.revisions[0]?.sha256, "the meta names the published revision digest");
   assert.equal("text" in body, false, "the public meta never carries document text");
-  assert.equal(JSON.stringify(body).includes("human words."), false, "the pending draft text is absent from the public meta");
+  assert.equal(
+    JSON.stringify(body).includes("human words."),
+    false,
+    "the pending draft text is absent from the public meta",
+  );
 });
 
 test("a revoked public link serves no content after the real revoke route", async () => {
@@ -725,19 +963,23 @@ test("a pinned public link keeps serving the pinned revision after the agent pub
   const agent = await agentApplyOnCanvas(world, {
     baseSeq: 0,
     idempotencyKey: "agent-canvas-batch",
-    ops: [{ op: "add_node", frameId: "f1", node: { id: "n3", type: "rect", x: 200, y: 40, w: 80, h: 40, fill: "#101010" } }],
+    ops: [
+      { op: "add_node", frameId: "f1", node: { id: "n3", type: "rect", x: 200, y: 40, w: 80, h: 40, fill: "#101010" } },
+    ],
   });
   assert.equal(agent.ok, true, JSON.stringify(agent));
   if (!agent.ok) return;
   assert.equal(agent.value.published, true);
   assert.notEqual(world.artifact.currentRevisionId, seedRevision.id);
-  const pinned = await publishedLink(
-    world,
-    reveal.token,
-    [[publicRowOf(world, seedRevision.id)], [revisionRowOf(world, seedRevision.id)]],
-  );
+  const pinned = await publishedLink(world, reveal.token, [
+    [publicRowOf(world, seedRevision.id)],
+    [revisionRowOf(world, seedRevision.id)],
+  ]);
   assert.equal(pinned.status, 200);
   const body = (await pinned.json()) as { scene: Scene; revisionId: string };
   assert.equal(body.revisionId, seedRevision.id, "the public route serves the pinned revision");
-  assert.ok(!body.scene.frames[0]?.nodes.some((node) => node.id === "n3"), "the pinned scene never shows the agent node");
+  assert.ok(
+    !body.scene.frames[0]?.nodes.some((node) => node.id === "n3"),
+    "the pinned scene never shows the agent node",
+  );
 });
