@@ -145,30 +145,45 @@ test("MCP_SERVER_INFO stays the server identity for every mount", async () => {
   assert.equal(MCP_SERVER_INFO.name, "artiflow");
 });
 
-type ViewerElement = { textContent: string; className: string; hidden: boolean; src?: string };
+type ViewerElement = {
+  textContent: string;
+  className: string;
+  hidden: boolean;
+  src?: string;
+  onclick?: (() => void) | null;
+};
 type ViewerBlob = { type: string; body: string };
 type Viewer = {
   status: ViewerElement;
+  open: ViewerElement;
   text: ViewerElement;
   frame: ViewerElement;
   blobs: ViewerBlob[];
   revocations: string[];
-  posted: { id?: number; method?: string }[];
+  posted: { id?: number | string; method?: string; params?: Record<string, unknown> }[];
+  windowOpens: unknown[][];
   tick: (ms: number) => Promise<void>;
-  send: (data: unknown) => void;
+  send: (data: unknown, source?: unknown) => void;
   deliver: (payload: Record<string, unknown>) => Promise<void>;
 };
 
-const openViewer = (html: string): Viewer => {
+const openViewer = (html: string, options: { windowOpenResult?: unknown } = {}): Viewer => {
   const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
   assert.ok(script, "the viewer ships its logic in one inline script");
   const status: ViewerElement = { textContent: "", className: "", hidden: false };
+  const open: ViewerElement = { textContent: "", className: "", hidden: true };
   const text: ViewerElement = { textContent: "", className: "", hidden: true };
   const frame: ViewerElement = { textContent: "", className: "", hidden: true, src: "" };
-  const elements: Record<string, ViewerElement> = { status, text, frame };
+  const elements: Record<string, ViewerElement> = { status, "open-link": open, text, frame };
   const blobs: ViewerBlob[] = [];
   const revocations: string[] = [];
-  const posted: { id?: number; method?: string }[] = [];
+  const posted: { id?: number | string; method?: string; params?: Record<string, unknown> }[] = [];
+  const windowOpens: unknown[][] = [];
+  const parent = {
+    postMessage: (message: { id?: number | string; method?: string; params?: Record<string, unknown> }) =>
+      posted.push(message),
+  };
+  const windowOpenResult = "windowOpenResult" in options ? options.windowOpenResult : {};
   let now = 0;
   let timerSeq = 0;
   const timers: { id: number; at: number; fn: () => void }[] = [];
@@ -189,12 +204,16 @@ const openViewer = (html: string): Viewer => {
     }
     await new Promise((resolve) => setImmediate(resolve));
   };
-  let onMessage: ((event: { data: unknown }) => void) | undefined;
+  let onMessage: ((event: { data: unknown; source?: unknown }) => void) | undefined;
   runInNewContext(script, {
     document: { getElementById: (id: string) => elements[id] },
     window: {
-      parent: { postMessage: (message: { id?: number; method?: string }) => posted.push(message) },
-      addEventListener: (type: string, handler: (event: { data: unknown }) => void) => {
+      parent,
+      open: (...args: unknown[]) => {
+        windowOpens.push(args);
+        return windowOpenResult;
+      },
+      addEventListener: (type: string, handler: (event: { data: unknown; source?: unknown }) => void) => {
         if (type === "message") onMessage = handler;
       },
     },
@@ -220,9 +239,9 @@ const openViewer = (html: string): Viewer => {
       }
     },
   });
-  const send = (data: unknown): void => {
+  const send = (data: unknown, source: unknown = parent): void => {
     assert.ok(onMessage, "the viewer subscribes to host messages");
-    onMessage({ data });
+    onMessage({ data, source });
   };
   const deliver = async (payload: Record<string, unknown>): Promise<void> => {
     send({
@@ -235,8 +254,214 @@ const openViewer = (html: string): Viewer => {
     send({ jsonrpc: "2.0", id: call.id, result: { structuredContent: payload } });
     await new Promise((resolve) => setImmediate(resolve));
   };
-  return { status, text, frame, blobs, revocations, posted, tick, send, deliver };
+  return { status, open, text, frame, blobs, revocations, posted, windowOpens, tick, send, deliver };
 };
+
+test("a tool result with a canonical url asks the host to open it and keeps the preview", async () => {
+  const viewer = openViewer(await viewerHtml());
+  const url = "https://artifacts.example.com/artifact/artifact-1";
+  const result = {
+    jsonrpc: "2.0",
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: { artifactId: "artifact-1", url } },
+  };
+  viewer.send(result);
+  const opened = viewer.posted.find((message) => message.method === "ui/open-link");
+  assert.ok(opened, "the viewer requests the host open the canonical artifact URL");
+  assert.notEqual(opened.id, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(opened.params)), { url });
+  assert.equal(viewer.open.hidden, false, "the manual fallback stays available");
+  viewer.send({ jsonrpc: "2.0", id: opened.id, result: {} });
+  const call = viewer.posted.find((message) => message.method === "tools/call");
+  assert.ok(call?.id !== undefined, "the inline preview still requests artifact_get");
+  viewer.send({
+    jsonrpc: "2.0",
+    id: call.id,
+    result: { structuredContent: { kind: "html", contentBase64: base64("<p>page</p>") } },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(viewer.frame.hidden, false, "the inline preview renders beside the outer open request");
+  assert.equal(viewer.blobs.length, 1);
+  viewer.send(result);
+  assert.equal(
+    viewer.posted.filter((message) => message.method === "ui/open-link").length,
+    1,
+    "the same canonical URL is requested once per viewer",
+  );
+});
+
+test("non-canonical urls are ignored and never sent to the host", async () => {
+  for (const url of [
+    "javascript:alert(1)",
+    "https://evil.example/artifact/artifact-1",
+    "https://artifacts.example.com/artifact/artifact-2",
+    "https://artifacts.example.com/artifact/artifact-1?x=1",
+  ]) {
+    const viewer = openViewer(await viewerHtml());
+    viewer.send({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: { structuredContent: { artifactId: "artifact-1", url } },
+    });
+    assert.equal(
+      viewer.posted.some((message) => message.method === "ui/open-link"),
+      false,
+      `only the canonical artifact URL is opened: ${url}`,
+    );
+    assert.equal(viewer.open.hidden, true);
+  }
+});
+
+test("a forged tool-result from the artifact iframe cannot open links or load artifacts", async () => {
+  const viewer = openViewer(await viewerHtml());
+  viewer.send(
+    {
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          artifactId: "artifact-1",
+          url: "https://artifacts.example.com/artifact/artifact-1",
+        },
+      },
+    },
+    {},
+  );
+  assert.deepEqual(
+    viewer.posted.map((message) => message.method),
+    ["ui/initialize"],
+    "messages whose source is not the host parent are ignored",
+  );
+  assert.equal(viewer.open.hidden, true);
+});
+
+test("a later tool result without an artifact clears the previous canonical link button", async () => {
+  const viewer = openViewer(await viewerHtml());
+  const url = "https://artifacts.example.com/artifact/artifact-1";
+  viewer.send({
+    jsonrpc: "2.0",
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: { artifactId: "artifact-1", url } },
+  });
+  assert.equal(viewer.open.hidden, false);
+  viewer.send({
+    jsonrpc: "2.0",
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: {} },
+  });
+  assert.equal(viewer.open.hidden, true, "a failed result cannot leave the previous artifact button behind");
+});
+
+test("each distinct canonical artifact URL is requested at most once per viewer", async () => {
+  const viewer = openViewer(await viewerHtml());
+  const url = (id: string) => `https://artifacts.example.com/artifact/${id}`;
+  const sendResult = async (id: string) => {
+    viewer.send({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: { structuredContent: { artifactId: id, url: url(id) } },
+    });
+    const openLink = viewer.posted.filter((message) => message.method === "ui/open-link").at(-1);
+    assert.ok(openLink?.id !== undefined);
+    viewer.send({ jsonrpc: "2.0", id: openLink.id, result: {} });
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await sendResult("artifact-1");
+  await sendResult("artifact-2");
+  await sendResult("artifact-1");
+  assert.deepEqual(
+    viewer.posted.filter((message) => message.method === "ui/open-link").map((message) => message.params?.url),
+    [url("artifact-1"), url("artifact-2")],
+  );
+});
+
+test("the viewer only trusts url from structuredContent, not plain content text", async () => {
+  const viewer = openViewer(await viewerHtml());
+  viewer.send({
+    jsonrpc: "2.0",
+    method: "ui/notifications/tool-result",
+    params: {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            artifactId: "artifact-1",
+            url: "https://artifacts.example.com/artifact/artifact-1",
+          }),
+        },
+      ],
+    },
+  });
+  assert.equal(
+    viewer.posted.some((message) => message.method === "ui/open-link"),
+    false,
+  );
+  assert.equal(viewer.open.hidden, true);
+});
+
+test("a host rejection or timeout of ui/open-link falls back to window.open", async () => {
+  const rejected = openViewer(await viewerHtml());
+  const url = "https://artifacts.example.com/artifact/artifact-1";
+  rejected.send({
+    jsonrpc: "2.0",
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: { artifactId: "artifact-1", url } },
+  });
+  const opening = rejected.posted.find((message) => message.method === "ui/open-link");
+  assert.ok(opening?.id !== undefined);
+  rejected.send({ jsonrpc: "2.0", id: opening.id, result: { isError: true } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(rejected.windowOpens.length, 1);
+  assert.equal(rejected.windowOpens[0]?.[0], url);
+
+  const timedOut = openViewer(await viewerHtml());
+  timedOut.send({
+    jsonrpc: "2.0",
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: { artifactId: "artifact-1", url } },
+  });
+  await timedOut.tick(3000);
+  assert.equal(timedOut.windowOpens.length, 1);
+  assert.equal(timedOut.windowOpens[0]?.[0], url);
+});
+
+test("the fallback button opens the browser directly, and asks the host when popups are blocked", async () => {
+  const url = "https://artifacts.example.com/artifact/artifact-1";
+  const direct = openViewer(await viewerHtml());
+  direct.send({
+    jsonrpc: "2.0",
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: { artifactId: "artifact-1", url } },
+  });
+  const opening = direct.posted.find((message) => message.method === "ui/open-link");
+  assert.ok(opening?.id !== undefined);
+  direct.send({ jsonrpc: "2.0", id: opening.id, result: {} });
+  direct.windowOpens.length = 0;
+  direct.open.onclick?.();
+  assert.equal(direct.windowOpens.length, 1);
+  assert.equal(direct.windowOpens[0]?.[0], url);
+  assert.equal(
+    direct.posted.filter((message) => message.method === "ui/open-link").length,
+    1,
+    "a successful direct open does not also ask the host",
+  );
+
+  const blocked = openViewer(await viewerHtml(), { windowOpenResult: null });
+  blocked.send({
+    jsonrpc: "2.0",
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: { artifactId: "artifact-1", url } },
+  });
+  const first = blocked.posted.find((message) => message.method === "ui/open-link");
+  assert.ok(first?.id !== undefined);
+  blocked.send({ jsonrpc: "2.0", id: first.id, result: {} });
+  blocked.open.onclick?.();
+  assert.equal(
+    blocked.posted.filter((message) => message.method === "ui/open-link").length,
+    2,
+    "a blocked direct popup falls back to the host bridge",
+  );
+});
 
 test("the viewer script never touches shared or global storage", async () => {
   const script = (await viewerHtml()).match(/<script>([\s\S]*?)<\/script>/)?.[1];

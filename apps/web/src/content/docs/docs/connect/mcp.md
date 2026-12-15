@@ -342,9 +342,13 @@ server tests. What differs per product is the host: each client renders consent,
 own way, and end-to-end validation of every client's UI is still pending. Two
 consequences worth planning around:
 
-- **Inline preview is a host capability.** Clients that implement the MCP Apps extension render the
-  artifact viewer in the conversation; clients that do not still receive the full JSON result. The
-  artifact is published either way, and you open it in the browser.
+- **Inline preview is a host capability.** Clients that implement the MCP Apps extension open the
+  artifact viewer automatically; when the creation result carries `url`, the viewer also asks the host
+  to open that canonical Artiflow link through `ui/open-link` and keeps an **Open in Artiflow**
+  fallback while the agent continues working. Hosts that refuse the automatic open still show the
+  preview and the fallback. Clients without MCP Apps receive the full JSON result, including `url`,
+  which the agent also includes in its report so the person can open it; the artifact is published
+  either way.
 - **The endpoint trusts only the hosts your operator configured.** A connection error or `403` while
   the same URL opens in a browser usually means the client's host is not in that list.
 

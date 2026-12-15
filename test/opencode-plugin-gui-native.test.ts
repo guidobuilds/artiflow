@@ -13,6 +13,7 @@ function host() {
   const opens: unknown[] = [];
   const viewerOpens: unknown[] = [];
   const disposed: unknown[] = [];
+  const attachCalls: boolean[] = [];
   const persisted = {
     value: { mode: "grid" },
     set(value: { mode: string }) {
@@ -48,6 +49,10 @@ function host() {
       rpc: () => ({
         "associated.list": async () => entries,
         "viewer.token": async () => "access",
+        "viewer.attached": async (input: { attached: boolean }) => {
+          attachCalls.push(input.attached);
+          return { attached: input.attached };
+        },
         events: {
           on: (_name: string, callback: typeof written) => {
             written = callback;
@@ -102,11 +107,15 @@ function host() {
         (..._args: unknown[]) => ({}),
     },
   );
-  const exports = {} as { default: { setup: (context: unknown) => void } };
+  const exports = {} as { default: { setup: (context: unknown) => (() => void) | void } };
   runInNewContext(readFileSync(new URL("../plugins/opencode/dist/gui.cjs", import.meta.url), "utf8"), {
     exports,
     URL,
     console,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
     require(name: string) {
       if (name === "solid-js/web")
         return {
@@ -130,7 +139,7 @@ function host() {
       throw new Error(`Unexpected module ${name}`);
     },
   });
-  (exports.default as { setup: (context: unknown) => void }).setup(context);
+  const cleanup = exports.default.setup(context);
   const panel = definitions.get("Panel") as {
     list: (input: unknown) => unknown[];
     focus: (input: unknown) => unknown;
@@ -149,6 +158,8 @@ function host() {
     opens,
     viewerOpens,
     disposed,
+    attachCalls,
+    cleanup,
     persisted,
     flush,
     write: (artifactId: string) =>
@@ -157,6 +168,15 @@ function host() {
 }
 
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+
+test("built GUI announces attachment and detaches when it unmounts", async () => {
+  const h = host();
+  await h.flush();
+  assert.deepEqual(h.attachCalls, [true]);
+  h.cleanup?.();
+  await h.flush();
+  assert.deepEqual(h.attachCalls, [true, false]);
+});
 
 test("built GUI calls host select once for new writes, but reloads existing tabs without any layout call", async () => {
   const h = host();

@@ -113,7 +113,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "generation_start",
     description:
-      "Start a progressive generation session for a new markdown document or canvas: creates the artifact, its first revision, the draft at sequence 0 and a plan of pending single-use reservations. outline (labels, optional canvas placement { pageId?, x, y, w, h }) creates placeholder blocks or frame ids; kind defaults to markdown. Returns artifactId, sessionId, draftSeq (the baseSeq document_apply or scene_apply takes), reservations and url when the viewer origin is configured: give the person that link right away. idempotencyKey makes retries safe: the same key and payload answers the same artifact and session, a different payload refuses with request_payload_mismatch. Read howto topic progressive before the first call.",
+      "Start a progressive generation session for a new markdown document or canvas: creates the artifact, its first revision, the draft at sequence 0 and a plan of pending single-use reservations. outline (labels, optional canvas placement { pageId?, x, y, w, h }) creates placeholder blocks or frame ids; kind defaults to markdown. Returns artifactId, sessionId, draftSeq (the baseSeq document_apply or scene_apply takes), reservations and url when the viewer origin is configured; the plugin opens that link automatically right away, so keep delivering. idempotencyKey makes retries safe: the same key and payload answers the same artifact and session, a different payload refuses with request_payload_mismatch. Read howto topic progressive before the first call.",
     properties: generationStartInputSchema.properties,
     required: generationStartInputSchema.required,
   },

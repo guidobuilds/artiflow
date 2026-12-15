@@ -14,6 +14,36 @@ import { main } from "./gui-main.ts";
 export default Plugin.define({
   main,
   setup(ctx) {
+    const attach = (attached: boolean) => {
+      let cancelled = false;
+      let attempts = attached ? 40 : 5;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let heartbeat: ReturnType<typeof setInterval> | undefined;
+      const call = () => ctx.client.rpc(Associated)["viewer.attached"]({ attached });
+      const send = async (retry: boolean): Promise<void> => {
+        try {
+          await call();
+          if (attached && !cancelled && heartbeat === undefined)
+            heartbeat = setInterval(() => {
+              void call().catch(() => {});
+            }, 15000);
+          return;
+        } catch {}
+        if (!retry || cancelled || ctx.signal.aborted) return;
+        attempts -= 1;
+        if (attempts > 0)
+          timer = setTimeout(() => {
+            void send(true);
+          }, 500);
+      };
+      void send(true);
+      return () => {
+        cancelled = true;
+        if (timer !== undefined) clearTimeout(timer);
+        if (heartbeat !== undefined) clearInterval(heartbeat);
+      };
+    };
+    const detachAttach = attach(true);
     const bridge = ctx.main(Views);
     const layout = ctx.storage.store("index-layout", {
       schema: Schema.Struct({ mode: Schema.Literals(["grid", "list"]) }),
@@ -356,5 +386,9 @@ export default Plugin.define({
         );
       },
     });
+    return () => {
+      detachAttach();
+      attach(false);
+    };
   },
 });

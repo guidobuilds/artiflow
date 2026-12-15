@@ -38,8 +38,10 @@ artifact type, how the first sign-in works and where the result appears.
    | "Publish a design called Checkout flow with three artboards"    | Design  |
    | "Publish a deck called Kickoff with five slides"                | Deck    |
 
-4. Wait for the agent to finish. It answers with a link, and the artifact appears in the library within
-   15 seconds.
+4. The client opens the artifact for you as soon as the agent starts it: the integrated viewer panel in
+   OpenCode Desktop, or the Artiflow link in the browser for MCP clients. The agent keeps working while
+   you watch, and when it finishes it answers with a link. The artifact also appears in the library
+   within 15 seconds.
 5. Open **Library** and find the row under **Owned by me**. The type buttons **Pages**, **Docs**,
    **Designs** and **Decks** narrow the list, and **Last updated** puts the newest first.
 

@@ -59,8 +59,11 @@ A successful call returns one text content item holding JSON:
 `artifact_write` and `artifact_commit` additionally return the same object as `structuredContent`
 and carry `_meta.ui.resourceUri` pointing at the viewer resource
 `ui://artiflow/artifact-viewer` (`text/html;profile=mcp-app`). Hosts that implement MCP Apps render
-the artifact inline from that resource; hosts that do not ignore `_meta` and keep the JSON above,
-so nothing breaks when the preview is unavailable.
+the artifact inline from that resource and, when the reply carries `url`, the viewer requests the
+host open that canonical Artiflow link through `ui/open-link`; it keeps an **Open in Artiflow**
+fallback button, and the agent keeps working instead of opening a browser. Hosts that do not
+implement MCP Apps ignore `_meta` and keep the JSON above, so nothing breaks when the preview or
+automatic open is unavailable.
 
 Those two replies also carry `url`: the absolute link that opens the artifact's viewer, so a client
 without an inline preview can open what it just created. A Page and a Design share that route,
@@ -109,11 +112,14 @@ refused batch writes nothing and carries `unavailable`, `remaining` and the sess
 the same `idempotencyKey` and payload returns `replayed: true` without writing or advancing sequences.
 
 Descriptions and `howto` carry the flow, so a client with no skill installed discovers it from the
-tools themselves: `artifact_generation_start` names the link to hand over and the progressive topic,
-`document_apply` and `scene_apply` name the `generation` block, and `howto` topic `progressive` holds
-the single-use placeholder rules and the call model. The approved agent flow is:
+tools themselves: `artifact_generation_start` names the viewer link the client opens automatically
+and the progressive topic, `document_apply` and `scene_apply` name the `generation` block, and
+`howto` topic `progressive` holds the single-use placeholder rules and the call model. The approved
+agent flow is:
 
-1. Start early in one call with `title`, `kind` and an `outline`, and give the person `url` at once.
+1. Start early in one call with `title`, `kind` and an `outline`; the client opens the returned `url`
+   for the person at once when it supports the viewer, and the agent keeps delivering without opening
+   or validating it in a browser, including the link when it reports back.
 2. Deliver each pending reservation exactly once: `replace_block` on its placeholder block through
    `document_apply`, or `add_frame` naming it as the frame id through `scene_apply`, honoring a planned
    placement. A batch may carry one reservation (1+2+1) or every pending one in one call, and
@@ -1485,8 +1491,7 @@ same `seq` once. A batch publishes as it applies, so the person sees the change 
 whose snapshot could not be written answers `failed` with `publishFailure`, and the change stays saved in
 the draft without being visible. `pending` appears only while a person's own edits are not yet frozen. A
 replay applies nothing and answers the revision the batch already published. The answer also carries
-`url`, the absolute link that opens the Design, so a textual client can hand the person something to
-open.
+`url`, the absolute link that opens the Design, so a textual client can open what the batch reports.
 
 A live artboard is created or repinned through this tool: `add_frame` or `update_frame` with
 `source: { artifactId, revisionId, mode }` (`mode` is `fixed` or `fluid`; `source: null` clears it).

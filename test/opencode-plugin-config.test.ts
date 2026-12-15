@@ -172,6 +172,12 @@ test("the server entry resolves a persisted URL and exposes it through config.ur
     assert.deepEqual(await rpc["config.url"]?.({}, { signal: new AbortController().signal }), {
       url: "https://stored.example",
     });
+    assert.deepEqual(await rpc["viewer.attached"]?.({ attached: true }, { signal: new AbortController().signal }), {
+      attached: true,
+    });
+    assert.deepEqual(await rpc["viewer.attached"]?.({ attached: false }, { signal: new AbortController().signal }), {
+      attached: false,
+    });
     assert.deepEqual(
       commands.map((command) => command.name),
       [setupCommandName],
@@ -197,6 +203,8 @@ test("the server entry boots without any URL source so the setup command can pro
     assert.equal(await rpc["viewer.token"]?.({}, context), null);
     assert.deepEqual(await rpc["viewer.consent"]?.({}, context), { error: setupRequiredMessage });
     assert.match(setupRequiredMessage, /\/artiflow-setup/);
+    assert.deepEqual(await rpc["viewer.attached"]?.({ attached: true }, context), { attached: true });
+    assert.deepEqual(await rpc["viewer.attached"]?.({ attached: false }, context), { attached: false });
     assert.deepEqual(await rpc["associated.list"]?.({ sessionID: "s" }, context), []);
     assert.equal(calls.tools, 0);
     assert.equal(calls.skills, 0);

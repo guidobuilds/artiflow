@@ -358,7 +358,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_commit",
       {
         title: "Commit a staged upload",
-        description: `Verify every staged chunk and commit the upload as a new artifact or, with expectedRevisionId, a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". Returns artifactId, revisionId and url, the viewer link. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Verify every staged chunk and commit the upload as a new artifact or, with expectedRevisionId, a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". Returns artifactId, revisionId and url; the client opens it. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           uploadId: z.string().min(1).max(100),
           artifactId: z.string().min(1).max(100).optional(),
@@ -454,7 +454,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_write",
       {
         title: "Write a whole text artifact in one call",
-        description: `Create an artifact from text you already hold, or with artifactId and expectedRevisionId commit a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". Returns artifactId, revisionId and url, the viewer link. Larger or binary content goes through upload tools. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Create an artifact from text you already hold, or with artifactId and expectedRevisionId commit a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". Returns artifactId, revisionId and url; the client opens it. Larger or binary content goes through upload tools. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           text: z.string().min(1),
           kind: z.enum(ARTIFACT_KINDS).optional(),
@@ -1011,7 +1011,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_generation_start",
       {
         title: "Start a progressive artifact generation session",
-        description: `Start a progressive session for a new markdown document or canvas: creates the artifact, its first revision, the draft at sequence 0 and a plan of single-use pending reservations from title, kind ("markdown" default or "canvas") and outline of labels (canvas entries may carry placement { pageId?, x, y, w, h }). Returns the snapshot with draftSeq as the baseSeq document_apply or scene_apply takes, reservations and url: give that link to the person at once. idempotencyKey replays the same artifact and session. Requires ${scope}. Rules: howto topic "progressive".`,
+        description: `Start a progressive session for a new markdown document or canvas: creates the artifact, its first revision, the draft at sequence 0 and a plan of single-use pending reservations from title, kind ("markdown" default or "canvas") and outline of labels (canvas entries may carry placement { pageId?, x, y, w, h }). Returns the snapshot with draftSeq as the baseSeq document_apply or scene_apply takes, reservations and url: the client opens it, so keep delivering. idempotencyKey replays the same artifact and session. Requires ${scope}. Rules: howto topic "progressive".`,
         inputSchema: generationStartInputSchema.shape,
         _meta: VIEWER_TOOL_META,
         outputSchema: generationSnapshotWithUrlSchema.shape,

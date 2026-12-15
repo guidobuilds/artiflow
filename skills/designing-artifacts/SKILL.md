@@ -43,8 +43,9 @@ for the change instead of starting over.
    for slides — then read it back with `scene_outline` to confirm what landed. The smallest scene that
    validates is in topic `scenes`; keep the write, the pages and the first frames in one call. When a
    new Design should fill in progressively, read topic `progressive` instead: start a session with
-   `artifact_generation_start` and deliver each pending reservation once with `scene_apply` `add_frame`
-   carrying `generation`, in one batch or several, closing on the last one.
+   `artifact_generation_start` (the client opens the returned `url` automatically when it can), then
+   deliver each pending reservation once with `scene_apply` `add_frame` carrying `generation`, in one
+   batch or several, closing on the last one.
 4. Add the artboards with `scene_apply` batches: `add_frame` brings an artboard with its HTML and its
    `mode`, `update_frame` changes one, and a variant is one more artboard on the same page. Geometry is
    absolute and there is no auto layout, so lay the artboards out yourself in a grid the person can read.

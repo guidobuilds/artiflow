@@ -22,6 +22,10 @@ export const Associated = {
       input: Schema.toStandardSchemaV1(Schema.Struct({})),
       output: Schema.toStandardSchemaV1(Consent),
     },
+    "viewer.attached": {
+      input: Schema.toStandardSchemaV1(Schema.Struct({ attached: Schema.Boolean })),
+      output: Schema.toStandardSchemaV1(Schema.Struct({ attached: Schema.Boolean })),
+    },
     "associated.list": {
       input: Schema.toStandardSchemaV1(Schema.Struct({ sessionID: Schema.String })),
       output: Schema.toStandardSchemaV1(Schema.Array(Entry)),

@@ -42,8 +42,10 @@ instance.
 The plugin serves the same progressive flow natively over the HTTP API, with no MCP connection in
 between and no skill to install: the tools arrive with their descriptions, and `artiflow_howto` topic
 `progressive` holds the single-use placeholder rules. `artiflow_generation_start` creates a Doc or
-Design early from a title, a kind and an outline of labels, returns the stable `url` to hand the person
-at once, and answers the `artifactId`, `sessionId` and `draftSeq`. Deliver each pending reservation
+Design early from a title, a kind and an outline of labels, returns the stable `url`, and answers the
+`artifactId`, `sessionId` and `draftSeq`. The plugin opens that `url` for the person automatically:
+its integrated viewer panel in OpenCode Desktop, or the system browser when no Desktop GUI is
+attached, with no duplicate open. Deliver each pending reservation
 once with `artiflow_document_apply` (markdown, `replace_block` on the reservation's block) or
 `artiflow_scene_apply` (canvas, `add_frame` naming the reservation as the frame id), alone or in a
 batch, carrying `generation: { sessionId, nextIntent?, close? }` in the same call. The plugin talks to

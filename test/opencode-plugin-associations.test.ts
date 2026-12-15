@@ -211,9 +211,16 @@ test("portable RPC uses flat method names and validates list and event payloads"
   assert.deepEqual(Object.keys(Associated.methods), [
     "viewer.token",
     "viewer.consent",
+    "viewer.attached",
     "associated.list",
     "config.url",
   ]);
+  const attachedInput = Associated.methods["viewer.attached"].input["~standard"];
+  const attachedOutput = Associated.methods["viewer.attached"].output["~standard"];
+  assert.deepEqual(await attachedInput.validate({ attached: true }), { value: { attached: true } });
+  assert.ok((await attachedInput.validate({ attached: "yes" })).issues);
+  assert.deepEqual(await attachedOutput.validate({ attached: false }), { value: { attached: false } });
+  assert.ok((await attachedOutput.validate({})).issues);
   const tokenInput = Associated.methods["viewer.token"].input["~standard"];
   assert.deepEqual(await tokenInput.validate({}), { value: {} });
   const tokenOutput = Associated.methods["viewer.token"].output["~standard"];
