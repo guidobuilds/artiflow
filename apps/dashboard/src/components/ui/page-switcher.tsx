@@ -284,7 +284,7 @@ export function PageSwitcher({
               {items.length}
             </span>
             {showCreate ? (
-              <ToolbarButton label={createLabel} icon="plus" className="h-7 min-w-7" onClick={onCreate} />
+              <ToolbarButton label={createLabel} icon="plus" className="h-7 min-w-7" onClick={onCreate} size="sm" />
             ) : null}
           </div>
           {items.length === 0 ? (

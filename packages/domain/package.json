@@ -13,6 +13,7 @@
     "./artboard-frame-edit": "./src/artboard-frame-edit.ts",
     "./artboard-ops": "./src/artboard-ops.ts",
     "./artboard-tree": "./src/artboard-tree.ts",
+    "./artifact-controls": "./src/artifact-controls.ts",
     "./artifact-link": "./src/artifact-link.ts",
     "./avatars": "./src/avatars.ts",
     "./comment-anchors": "./src/comment-anchors.ts",

@@ -79,13 +79,14 @@ export function ArtboardHeader({
           className="size-7 min-w-7"
           disabledReason={ready ? undefined : "The artboard is still rendering"}
           onClick={onInteract}
+          size="sm"
         />
-        <ToolbarButton label="Focus" icon="max" className="size-7 min-w-7" onClick={onFocus} />
-        <ToolbarButton label="Play" icon="play" className="size-7 min-w-7" onClick={onPresent} />
+        <ToolbarButton label="Focus" icon="max" className="size-7 min-w-7" onClick={onFocus} size="sm" />
+        <ToolbarButton label="Play" icon="play" className="size-7 min-w-7" onClick={onPresent} size="sm" />
         <DropdownMenu
           label={`More for ${name}`}
           align="end"
-          trigger={<ToolbarButton label="More artboard actions" icon="more" className="h-7 min-w-7" />}
+          trigger={<ToolbarButton label="More artboard actions" icon="more" className="h-7 min-w-7" size="sm" />}
         >
           {!controls.artboardLock ? null : (
             <DropdownMenuCheckboxItem checked={locked} disabled={readOnly} onSelect={onToggleLock}>

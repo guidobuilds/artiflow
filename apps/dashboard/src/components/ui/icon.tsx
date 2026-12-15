@@ -187,6 +187,23 @@ const paths = {
     </>
   ),
   play: <path d="M7 4.5v15L19 12z" />,
+  cloud: <path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9.500a4.200 4.200 0 0 1-.5 8.500zM12 16v-5m-2 2 2-2 2 2" />,
+  eye: (
+    <path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0z" />
+  ),
+  offline: <path d="M4 4l16 16M7 18a4 4 0 0 1-.5-8M10 6a6 6 0 0 1 8 3.500 4.200 4.200 0 0 1 2 6.500" />,
+  suggest: <path d="M4 20h4L19 9l-4-4L4 16zM14 20h6" />,
+  desk: <path d="M3 4h18v12h-18z M8 20h8M12 16v4" />,
+  phone: <path d="M7 3h10v18h-10z M11 18h2" />,
+  tablet: <path d="M5 3h14v18h-14z M11 18h2" />,
+  compare: <path d="M4 5h7v14H4zM13 5h7v14h-7z" />,
+  spark: <path d="M12 4v5M12 15v5M4 12h5M15 12h5" />,
+  unlink: (
+    <path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1M4 4l16 16" />
+  ),
+  slides: <path d="M3 8h18v12h-18z M6 4h12" />,
+  prev: <path d="M15 6l-6 6 6 6" />,
+  sliders: <path d="M4 8h9M17 8h3M4 16h3M11 16h9M13 6v4h4V6zM7 14v4h4v-4z" />,
   interact: (
     <>
       <path d="M9 9v12l3.5-3.5 2.5 5 2-1-2.5-5H19z" />

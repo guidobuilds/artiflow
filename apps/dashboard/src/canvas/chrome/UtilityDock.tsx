@@ -127,7 +127,7 @@ export function UtilityDock({
           <DropdownMenu
             label="Alignment guides"
             side="top"
-            trigger={<ToolbarButton label="Alignment guides" icon="grid" />}
+            trigger={<ToolbarButton label="Alignment guides" icon="grid" size="sm" />}
           >
             <DropdownMenuLabel>Alignment guides</DropdownMenuLabel>
             {GUIDE_KINDS.map((kind) => (
@@ -154,6 +154,7 @@ export function UtilityDock({
             pressed={open === "system"}
             aria-expanded={open === "system"}
             onClick={() => toggle("system")}
+            size="sm"
           />
         )}
         <ToolbarButton
@@ -164,6 +165,7 @@ export function UtilityDock({
           pressed={open === "shortcuts"}
           aria-expanded={open === "shortcuts"}
           onClick={() => toggle("shortcuts")}
+          size="sm"
         />
       </Toolbar>
     </div>

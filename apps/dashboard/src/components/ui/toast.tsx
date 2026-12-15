@@ -33,18 +33,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-60 flex justify-center px-4">
+      <div
+        aria-live="polite"
+        className="pointer-events-none fixed inset-x-0 bottom-[var(--toast-bottom)] z-60 flex justify-center px-4"
+      >
         {toast ? (
           <div
             key={toast.id}
             role="status"
             className={cn(
-              "inline-flex max-w-[min(100%,520px)] items-center gap-2.5 rounded-md border border-line-strong bg-bg-raised py-2 pr-3.5 pl-3 shadow-floating",
-              "animate-[pop-in_150ms_cubic-bezier(.2,.8,.2,1)]",
+              "inline-flex items-center gap-2 rounded-[10px] bg-fg px-[14px] py-[9px] text-[13px] whitespace-nowrap text-bg",
             )}
           >
-            <Icon name="check" aria-hidden="true" className="size-[14px] shrink-0 text-accent-text" />
-            <p className="text-[13.5px] text-fg">{toast.message}</p>
+            <Icon name="check" aria-hidden="true" className="size-[18px] shrink-0" />
+            <p>{toast.message}</p>
           </div>
         ) : null}
       </div>

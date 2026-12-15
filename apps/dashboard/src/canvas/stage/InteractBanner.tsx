@@ -21,6 +21,7 @@ export function InteractBanner({
         shortcut="Esc"
         className="canvas-artboard-exit-action"
         onClick={() => setInteraction(null)}
+        size="sm"
       />
     </div>
   );
