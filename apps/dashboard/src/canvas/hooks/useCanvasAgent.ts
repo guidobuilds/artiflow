@@ -221,7 +221,6 @@ export function useAgentFollow(input: {
     if (element === null) return;
     const manual = (event: Event) => {
       if (!latest.current.engaged || follow.current.mode === "paused") return;
-      if (event.target instanceof Element && event.target.closest(".agent-status") !== null) return;
       if (event instanceof KeyboardEvent && MANUAL_KEYS_IGNORED.has(event.key)) return;
       window.clearTimeout(moveTimer.current);
       setMoving(false);

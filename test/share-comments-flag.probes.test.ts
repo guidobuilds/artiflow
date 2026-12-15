@@ -310,6 +310,7 @@ test("the owner meta route is unchanged and carries no comments flag", async () 
   const body = (await response.json()) as Record<string, unknown>;
   assert.equal(response.status, 200);
   assert.deepEqual(Object.keys(body).sort(), [
+    "access",
     "canEdit",
     "capabilities",
     "createdAt",

@@ -8,10 +8,11 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { ArtifactRenameDialog } from "@/components/artifact-rename-dialog.tsx";
-import { ArtifactTopBar, TopBarStatus } from "@/components/chrome/artifact-top-bar.tsx";
+import { artifactControlsOf, type ArtifactControls } from "@artiflow/domain/artifact-controls";
+import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
+import type { ArtifactPerson } from "@/components/chrome/artifact-people.tsx";
+import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu.tsx";
 import { IconAction } from "@/components/ui/icon.tsx";
-import { MenuItem } from "@/components/ui/menu.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import {
   commentDecorations,
@@ -25,6 +26,7 @@ import { placeableThreadsOf } from "./comment-anchor-ranges.ts";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import type { PollerVisibility } from "@artiflow/sdk/poll";
 import {
+  artifactRoleOf,
   getArtifactDetail,
   getDocument,
   listRevisions,
@@ -33,6 +35,11 @@ import {
   type Document,
   type Revision,
 } from "./editor-api.ts";
+import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
+
+import { useOnline } from "./lib/use-online.ts";
+
+import { documentStatus, type AgentStatusInput, type ArtifactStatusAction } from "./artifact-status.ts";
 import { RevisionBanner } from "@/revisions/RevisionBanner.tsx";
 import { editorRevisionMode, REVISION_NOT_FOUND_CODE } from "@/revisions/editor-revisions.ts";
 import { getRevisionDocument } from "@/revisions/revision-document-api.ts";
@@ -46,6 +53,7 @@ import {
 } from "./lib/editor-freshness.ts";
 import { Autosave, type SaveState } from "./editor-autosave.ts";
 import {
+  awarenessPeople,
   COLLAB_UNAVAILABLE_MESSAGE,
   openCollabSession,
   presenceCursor,
@@ -61,11 +69,10 @@ import { useSession } from "./query/session.ts";
 import { currentBlockType, toolbarGroups, markdownExtensions } from "./editor-markdown.ts";
 import { listTabs, type TabSummary } from "./tabs-api.ts";
 import { DEFAULT_TAB_ID, tabRevisionIdOf } from "./viewer-tabs.ts";
-import { DocumentTabSwitcher, ExportMenu } from "./components/editor/document-tabs.tsx";
+import { DocumentTabSwitcher } from "./components/editor/document-tabs.tsx";
 import { DocumentFormattingToolbar } from "./components/editor/formatting-toolbar.tsx";
-import ShareModal from "./ShareModal.tsx";
 import { PENDING_PRESENCE_META, PendingBlocks, type PendingAgentPresence } from "./components/editor/pending-blocks.ts";
-import { AgentStatus, useGenerationLive } from "./components/editor/agent-presence.tsx";
+import { useAgentStatusPhase, useGenerationLive } from "./components/editor/agent-presence.tsx";
 import { REVEAL_META, RevealBlocks, type RevealRequest } from "./components/editor/reveal-blocks.ts";
 import {
   agentTargetOf,
@@ -73,6 +80,7 @@ import {
   followManual,
   followResume,
   followTarget,
+  generationPhaseLabel,
   generationPhaseOf,
   initialFollow,
   isPhaseLive,
@@ -91,7 +99,7 @@ import {
 import { SUGGESTION_META, SuggestionMarks } from "./components/editor/suggestion-marks.ts";
 import { suggestionWidget } from "./components/editor/suggestion-widget.ts";
 import { documentView, type DocumentViewBlock } from "./suggestions-api.ts";
-import DocumentSuggestions, { SuggestionToggle } from "./components/editor/document-suggestions.tsx";
+import DocumentSuggestions from "./components/editor/document-suggestions.tsx";
 import { SELECTION_MENU_KEY } from "./components/editor/selection-menu-key.ts";
 import { SelectionMenu, selectionCommentShortcut } from "./components/editor/selection-menu.tsx";
 import { DISMISS_LEVEL } from "./components/ui/dismiss-stack.ts";
@@ -108,16 +116,6 @@ import {
 } from "./comment-visibility.ts";
 import { browserPageZoomStorage, clampPageZoom, readPageZoom, writePageZoom } from "./document-page.ts";
 
-const labels = {
-  saved: "Saved",
-  saving: "Saving",
-  unsaved: "Unsaved",
-  conflict: "Conflict",
-  readonly: "Read-only",
-  error: "Unsaved",
-  restoring: "Loading",
-  live: "Live",
-};
 const markerKey = new PluginKey("commentMarkers");
 
 const presenceOf = (user: Record<string, unknown>): { name: string; color: string } => ({
@@ -289,6 +287,17 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     tabId === DEFAULT_TAB_ID
       ? `/edit/${encodeURIComponent(artifactId)}`
       : `/edit/${encodeURIComponent(artifactId)}?tab=${encodeURIComponent(tabId)}`;
+  const role: ArtifactAccess = detail === null ? "reader" : artifactRoleOf(detail);
+  const controls = artifactControlsOf({
+    access: role,
+    artifact: "markdown",
+    entry: "app",
+    phase: pinnedRevision === null ? "ready" : "old-version",
+    playing: false,
+    agentWorking: false,
+    step: null,
+    fixedWidth: false,
+  });
   return (
     <TooltipProvider>
       <div className="min-w-0 flex-1">
@@ -314,7 +323,9 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
             tabId={tabId}
             tabs={tabs}
             canEdit={editable}
-            canShare={detail.capabilities?.share === true}
+            role={role}
+            controls={controls}
+            canDelete={detail.capabilities?.delete === true}
             currentRevisionId={currentRevisionId}
             canRestore={mode.restore}
             pinnedRevision={pinnedRevision}
@@ -330,7 +341,22 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
   );
 }
 
-type EditorChrome = { status: SaveState["status"]; code?: string; openThreads: number; revisionNumber: number };
+type EditorChrome = {
+  status: SaveState["status"];
+  code?: string;
+  dirty: boolean;
+  openThreads: number;
+  revisionNumber: number;
+  pendingVersion: number | null;
+  notice: CollabFallback | null;
+  agent: AgentStatusInput | null;
+};
+type EditorStatusActions = {
+  retry: () => void;
+  reload: () => void;
+  load: () => void;
+  follow: () => void;
+};
 type EditorLive = { editor: Editor | null; readOnly: boolean };
 const NO_EDITOR: EditorLive = { editor: null, readOnly: false };
 
@@ -339,7 +365,9 @@ function DocumentShell({
   tabId,
   tabs,
   canEdit,
-  canShare,
+  role,
+  controls,
+  canDelete,
   currentRevisionId,
   canRestore,
   pinnedRevision,
@@ -353,7 +381,9 @@ function DocumentShell({
   tabId: string;
   tabs: readonly TabSummary[];
   canEdit: boolean;
-  canShare: boolean;
+  role: ArtifactAccess;
+  controls: ArtifactControls;
+  canDelete: boolean;
   currentRevisionId: string | null;
   canRestore: boolean;
   pinnedRevision: string | null;
@@ -372,12 +402,20 @@ function DocumentShell({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
-  const [renameOpen, setRenameOpen] = useState(false);
   const [title, setTitle] = useState(initial.title);
-  const client = useQueryClient();
   const [reported, setReported] = useState<EditorChrome | null>(null);
   const [live, setLive] = useState<EditorLive>(NO_EDITOR);
+  const browserOnline = useOnline();
+  const [collabOnline, setCollabOnline] = useState(true);
+  const [people, setPeople] = useState<ArtifactPerson[]>(() =>
+    collab === null ? [] : awarenessPeople(collab.awareness),
+  );
+  const statusActions = useRef<EditorStatusActions>({
+    retry: () => {},
+    reload: () => {},
+    load: () => {},
+    follow: () => {},
+  });
   const revealComments = useCallback((next: boolean) => {
     setCommentsVisible(next);
     writeCommentsVisible(commentStorage.current, next);
@@ -394,11 +432,62 @@ function DocumentShell({
     window.addEventListener("hashchange", reveal);
     return () => window.removeEventListener("hashchange", reveal);
   }, []);
-  const status = reported?.status ?? (collab === null ? "saved" : "live");
+  useEffect(() => {
+    if (collab === null) {
+      setPeople([]);
+      setCollabOnline(true);
+      return;
+    }
+    const awareness = collab.awareness;
+    const updatePeople = () => setPeople(awarenessPeople(awareness));
+    updatePeople();
+    awareness.on("change", updatePeople);
+    const connection = collab.connection;
+    let stopConnection: (() => void) | undefined;
+    if (connection === undefined) setCollabOnline(true);
+    else {
+      setCollabOnline(connection.online());
+      stopConnection = connection.subscribe(setCollabOnline);
+    }
+    return () => {
+      awareness.off("change", updatePeople);
+      stopConnection?.();
+    };
+  }, [collab]);
+  const rawStatus = reported?.status ?? (collab === null ? "saved" : "live");
   const revisionNumber = reported?.revisionNumber ?? initial.revisionNumber;
-  const versionLabel = revisionNumber > 0 ? `Version ${revisionNumber}` : "Unpublished";
+  const failure =
+    rawStatus !== "error"
+      ? null
+      : reported?.code === "too_large"
+        ? ("too_large" as const)
+        : reported?.code === "reload_required"
+          ? ("reload_required" as const)
+          : reported?.code === "restore_pending_changes"
+            ? ("restore_pending_changes" as const)
+            : ("default" as const);
+  const status = documentStatus({
+    role,
+    loading: !ready || rawStatus === "restoring",
+    withdrawn: rawStatus === "readonly",
+    unsavedEdits: reported?.dirty === true || rawStatus === "unsaved",
+    conflict: rawStatus === "conflict",
+    failure,
+    offline: !browserOnline || !collabOnline,
+    newerVersion: reported?.pendingVersion ?? null,
+    liveEditingOff: reported?.notice?.message ?? null,
+    saving: rawStatus === "saving" || rawStatus === "unsaved",
+    oldVersion: pinnedRevision === null ? null : revisionNumber,
+    agent: reported?.agent ?? null,
+  });
   const panelOpen = historyOpen || suggestionsOpen;
   const frame = `editor-chrome ${panelOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`;
+  const versionActions = (): Partial<Record<ArtifactStatusAction, () => void>> => ({
+    retry: () => statusActions.current.retry(),
+    reload: () => statusActions.current.reload(),
+    load: () => statusActions.current.load(),
+    follow: () => statusActions.current.follow(),
+  });
   return (
     <section
       aria-labelledby="editor-title"
@@ -406,73 +495,56 @@ function DocumentShell({
       style={{ "--doc-page-zoom": String(pageZoom) } as CSSProperties}
     >
       <ArtifactTopBar
+        artifactId={initial.artifactId}
+        kind="markdown"
         title={title}
         titleId="editor-title"
-        actionsLabel="Document actions"
-        menu={{
-          head: versionLabel,
-          children: (
-            <>
-              {canShare ? (
-                <MenuItem icon="link" onClick={() => setShareOpen(true)}>
-                  Share…
-                </MenuItem>
-              ) : null}
-              {canShare ? (
-                <MenuItem icon="pencil" onClick={() => setRenameOpen(true)}>
-                  Rename…
-                </MenuItem>
-              ) : null}
-            </>
-          ),
+        controls={controls}
+        canDelete={canDelete}
+        status={status}
+        statusActions={versionActions()}
+        version={{
+          number: revisionNumber > 0 ? revisionNumber : null,
+          old: pinnedRevision !== null,
+          open: historyOpen,
+          onToggle: () => {
+            setHistoryOpen(!historyOpen);
+            if (!historyOpen) setSuggestionsOpen(false);
+          },
+          onReturn: () => onOpenRevision(null),
         }}
-        status={
-          canEdit ? (
-            <TopBarStatus state={status} tone={status === "conflict" || status === "error" ? "danger" : undefined}>
-              {labels[status]}
-            </TopBarStatus>
-          ) : (
-            <span className="artifact-status">View only</span>
-          )
-        }
-        actions={
-          <>
-            <ExportMenu artifactId={initial.artifactId} tabId={tabId} />
-            <SuggestionToggle
-              artifactId={initial.artifactId}
-              tabId={tabId}
-              open={suggestionsOpen}
-              onOpenChange={(next) => {
-                setSuggestionsOpen(next);
-                if (next) setHistoryOpen(false);
-              }}
-            />
-            <IconAction
-              icon="history"
-              label="Version history"
-              aria-expanded={historyOpen}
-              aria-controls="version-history"
-              onClick={() => {
-                setHistoryOpen(!historyOpen);
-                if (!historyOpen) setSuggestionsOpen(false);
-              }}
-            />
-          </>
-        }
+        people={people}
         comments={{
-          openCount: reported?.openThreads ?? 0,
-          visible: commentsVisible,
-          onVisibleChange: revealComments,
-          showResolved,
-          onShowResolvedChange: setShowResolved,
+          open: commentsVisible,
+          count: reported?.openThreads ?? 0,
           controls: "document-comments",
+          onToggle: () => revealComments(!commentsVisible),
         }}
+        onReload={() => statusActions.current.reload()}
+        onRenamed={setTitle}
+        exportTab={tabId}
+        extraMenu={
+          <DropdownMenuCheckboxItem
+            checked={showResolved}
+            disabledReason={commentsVisible ? undefined : "Show comments first"}
+            onSelect={() => setShowResolved(!showResolved)}
+          >
+            Show resolved comments
+          </DropdownMenuCheckboxItem>
+        }
       />
       <DocumentFormattingToolbar
         editor={live.editor}
         readOnly={!ready || !canEdit || live.readOnly}
         pageZoom={pageZoom}
         onPageZoomChange={changePageZoom}
+        artifactId={initial.artifactId}
+        tabId={tabId}
+        suggestionsOpen={suggestionsOpen}
+        onSuggestionsOpenChange={(next) => {
+          setSuggestionsOpen(next);
+          if (next) setHistoryOpen(false);
+        }}
       />
       <div className={frame}>
         <div className="editor-chrome-page">
@@ -510,6 +582,9 @@ function DocumentShell({
           tabRevisionId={tabRevisionIdOf(tabs, tabId)}
           multipleTabs={tabs.length > 1}
           onState={setReported}
+          onStatusActions={(next) => {
+            statusActions.current = next;
+          }}
           onLive={setLive}
         />
       ) : (
@@ -517,26 +592,6 @@ function DocumentShell({
           <p role="status">Loading document…</p>
         </div>
       )}
-      {renameOpen ? (
-        <ArtifactRenameDialog
-          id={initial.artifactId}
-          title={title}
-          onClose={() => setRenameOpen(false)}
-          onSaved={(next) => {
-            setTitle(next);
-            setRenameOpen(false);
-            void client.invalidateQueries({ queryKey: queryKeys.artifact.detail(initial.artifactId) });
-          }}
-        />
-      ) : null}
-      {shareOpen ? (
-        <ShareModal
-          artifactId={initial.artifactId}
-          title={initial.title}
-          kind="markdown"
-          onClose={() => setShareOpen(false)}
-        />
-      ) : null}
     </section>
   );
 }
@@ -565,6 +620,7 @@ function DocumentEditor({
   tabRevisionId,
   multipleTabs,
   onState,
+  onStatusActions,
   onLive,
 }: {
   initial: Document;
@@ -588,6 +644,7 @@ function DocumentEditor({
   tabRevisionId: string | null;
   multipleTabs: boolean;
   onState: (next: EditorChrome) => void;
+  onStatusActions: (next: EditorStatusActions) => void;
   onLive: (next: EditorLive) => void;
 }) {
   const session = useRef<Autosave | null>(null);
@@ -632,6 +689,8 @@ function DocumentEditor({
   });
   const liveSnapshot = liveState?.snapshot ?? null;
   const phase = generationPhaseOf(liveSnapshot);
+  const statusPhase = useAgentStatusPhase(phase);
+  const statusAgentDetail = statusPhase.kind === "none" ? "" : generationPhaseLabel(statusPhase, "markdown");
   const agentTarget = agentTargetOf(liveSnapshot);
   const agentPresence = useRef<PendingAgentPresence | null>(agentTarget);
   agentPresence.current = agentTarget;
@@ -965,11 +1024,9 @@ function DocumentEditor({
     };
     const onKey = (event: KeyboardEvent): void => {
       if (MANUAL_KEYS_IGNORED.has(event.key)) return;
-      if (event.target instanceof Element && event.target.closest(".agent-status")) return;
       pause();
     };
-    const onPointer = (event: PointerEvent): void => {
-      if (event.target instanceof Element && event.target.closest(".agent-status")) return;
+    const onPointer = (): void => {
       pause();
     };
     const onScroll = (): void => {
@@ -1108,10 +1165,43 @@ function DocumentEditor({
     onState({
       status: state.status,
       code: state.code,
+      dirty: state.dirty,
       openThreads: openThreadCount(comments.list.comments),
       revisionNumber: state.revisionNumber,
+      pendingVersion,
+      notice,
+      agent:
+        statusPhase.kind === "none"
+          ? null
+          : { phase: statusPhase, following, canFollow: targetId !== null, medium: "markdown" as const },
     });
-  }, [onState, state.status, state.code, comments.list.comments, state.revisionNumber]);
+  }, [
+    onState,
+    state.status,
+    state.code,
+    state.dirty,
+    comments.list.comments,
+    state.revisionNumber,
+    pendingVersion,
+    notice,
+    liveNow,
+    statusPhase.kind,
+    statusAgentDetail,
+    following,
+    targetId,
+  ]);
+  useEffect(() => {
+    onStatusActions({
+      retry: () => session.current?.retry(),
+      reload: () => {
+        void reload();
+      },
+      load: () => {
+        void freshness.current?.resolve("accept-remote");
+      },
+      follow: resumeFollow,
+    });
+  });
   useEffect(() => {
     editor?.setEditable(!readOnly, false);
   }, [editor, readOnly]);
@@ -1328,74 +1418,6 @@ function DocumentEditor({
           <p>{pinnedNotice}</p>
         </div>
       )}
-      {notice !== null ? (
-        <div role={notice.reason === "refused" ? "alert" : "status"} className="editor-notice">
-          <p className={notice.reason === "refused" ? undefined : "text-fg-muted"}>{notice.message}</p>
-        </div>
-      ) : null}
-      {state.status === "conflict" ? (
-        <div role="alert" className="editor-notice">
-          <p>
-            Someone saved a newer version. Your local edits are kept here. Copy them before reloading; neither version
-            will be overwritten.
-          </p>
-          <IconAction
-            icon="refresh"
-            label="Reload from server (discard local edits)"
-            onClick={() => {
-              void reload();
-            }}
-          />
-        </div>
-      ) : null}
-      {pendingVersion !== null ? (
-        <div role="status" className="editor-notice">
-          <p>
-            Version {pendingVersion} is available on the server. Your unsaved edits are kept here; loading that version
-            would discard them.{" "}
-            <TextLink
-              onClick={() => {
-                void freshness.current?.resolve("accept-remote");
-              }}
-            >
-              Load version {pendingVersion}
-            </TextLink>
-          </p>
-        </div>
-      ) : null}
-      {state.status === "readonly" ? (
-        <div role="status" className="editor-notice">
-          Read-only: you do not have editing permission. Autosave is stopped.{" "}
-          {state.dirty ? "Your unsaved local edits remain here; copy them before leaving." : ""} You can still view
-          version history.
-        </div>
-      ) : null}
-      {state.status === "error" ? (
-        <div role="alert" className="border-b border-line p-4">
-          <p>
-            {state.code === "too_large"
-              ? "This document is too large to save (maximum 16 MiB). Shorten it, then retry."
-              : state.code === "reload_required"
-                ? "Restore succeeded, but the document could not be reloaded. Reload before editing again."
-                : state.code === "restore_pending_changes"
-                  ? "This document has edits that are not published yet. Restoring now would discard them, so nothing changed. Publish the document, then restore."
-                  : "The save was not confirmed. Your local edits remain here. Retry, or reload to check the server version."}
-          </p>
-          {state.code !== "reload_required" && state.code !== "restore_pending_changes" ? (
-            <IconAction icon="refresh" label="Retry save" onClick={() => session.current?.retry()} />
-          ) : null}
-          <IconAction
-            icon="down"
-            label="Reload from server"
-            onClick={() => {
-              void reload();
-            }}
-          />
-        </div>
-      ) : null}
-      <div className="agent-status-row">
-        <AgentStatus phase={phase} following={following} canFollow={targetId !== null} onFollow={resumeFollow} />
-      </div>
       <div
         className={`editor-workspace ${historyOpen || suggestionsOpen ? "editor-panel-open" : ""} ${commentsVisible ? "editor-margin-open" : ""}`}
         data-live-hold={holdReader ? "true" : undefined}

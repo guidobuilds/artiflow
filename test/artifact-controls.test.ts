@@ -133,9 +133,9 @@ test("play is blocked without content and enabled otherwise", () => {
   }
 });
 
-test("export is blocked for html and deck and enabled for markdown and canvas", () => {
+test("export is blocked for html, deck and canvas and enabled for markdown", () => {
   assertEveryCombo("export", (input) =>
-    input.artifact === "html" || input.artifact === "deck" ? blocked("Not available for this type yet") : ENABLED,
+    input.artifact === "markdown" ? ENABLED : blocked("Not available for this type yet"),
   );
 });
 

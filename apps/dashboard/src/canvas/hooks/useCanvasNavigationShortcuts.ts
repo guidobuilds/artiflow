@@ -6,7 +6,7 @@ import type { CanvasUtility } from "../chrome/UtilityDock.tsx";
 export const editableTarget = (target: EventTarget | null): boolean =>
   typeof HTMLElement !== "undefined" &&
   target instanceof HTMLElement &&
-  target.closest("input, textarea, select, [contenteditable]") !== null;
+  (target.isContentEditable || target.closest("input, textarea, select") !== null);
 
 export function useCanvasNavigationShortcuts({
   stepFrame,

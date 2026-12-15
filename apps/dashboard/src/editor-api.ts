@@ -2,6 +2,8 @@ import { editsDocumentInApp, isArtifactKind, type ArtifactKind } from "@artiflow
 
 import { manageRequest, type LocationTarget } from "./auth-client.ts";
 import { openSurfaceHref, openSurfaceOf } from "./library-access.ts";
+import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
+
 import type { ArtifactCapabilities, DetailWire } from "./lib/editor-freshness.ts";
 
 export type Document = {
@@ -51,6 +53,16 @@ const capabilitiesOf = (value: unknown): ArtifactCapabilities | null =>
     ? { share: value.share, delete: value.delete }
     : null;
 
+const roleOf = (value: unknown): ArtifactAccess | null =>
+  value === "owner" || value === "editor" || value === "commenter" || value === "reader" ? value : null;
+
+export function artifactRoleOf(detail: DetailWire): ArtifactAccess {
+  if (detail.access !== undefined) return detail.access;
+  if (detail.capabilities?.share === true) return "owner";
+  if (detail.canEdit === true) return "editor";
+  return "reader";
+}
+
 export const getDocument = (id: string, tabId?: string) =>
   manageRequest<Document>(`${path(id)}/document${tabQuery(tabId)}`, "GET", (body) => {
     const revision = documentRevisionOf(body);
@@ -98,8 +110,17 @@ export const getArtifactDetail = (id: string) =>
     const kind = typeof body.kind === "string" && body.kind !== "" ? body.kind : undefined;
     const capabilities = capabilitiesOf(body.capabilities);
     const canEdit = body.canEdit !== false;
+    const access = roleOf(body.access);
     if (body.revision === null)
-      return { id: body.id, title, ...(kind === undefined ? {} : { kind }), revision: null, canEdit, capabilities };
+      return {
+        id: body.id,
+        title,
+        ...(kind === undefined ? {} : { kind }),
+        revision: null,
+        canEdit,
+        capabilities,
+        ...(access === null ? {} : { access }),
+      };
     const revision = record(body.revision) ? body.revision : null;
     return revision &&
       typeof revision.id === "string" &&
@@ -120,6 +141,7 @@ export const getArtifactDetail = (id: string) =>
           },
           canEdit,
           capabilities,
+          ...(access === null ? {} : { access }),
         }
       : null;
   });

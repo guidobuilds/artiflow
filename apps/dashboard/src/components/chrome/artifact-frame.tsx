@@ -17,12 +17,22 @@ export type ArtifactFrameProps = {
   children: ReactNode;
 };
 
-const HEADER = cn(
-  "absolute inset-x-0 top-0 z-20 flex h-[52px] items-center gap-0.5 border-b border-line bg-bg px-2",
-  "group-data-[mode=full]/frame:transition-opacity group-data-[mode=full]/frame:duration-200 group-data-[mode=full]/frame:motion-reduce:transition-none",
-  "group-data-[idle=true]/frame:pointer-events-none group-data-[idle=true]/frame:opacity-0 group-data-[idle=true]/frame:focus-within:pointer-events-auto group-data-[idle=true]/frame:focus-within:opacity-100",
+export const ARTIFACT_BAR_HEADER = cn(
+  "flex h-[52px] items-center gap-0.5 border-b border-line bg-bg px-2",
   "@max-[681px]:gap-0 @max-[681px]:px-1",
   "@max-[681px]:[&_button]:h-11 @max-[681px]:[&_button]:min-w-10 @max-[681px]:[&_button]:px-1.5",
+  "@max-[681px]:[&_a]:h-11 @max-[681px]:[&_a]:min-w-10 @max-[681px]:[&_a]:px-1.5",
+);
+
+export const ARTIFACT_BAR_LEFT = "flex min-w-0 flex-1 items-center gap-0.5 @max-[681px]:gap-0";
+
+export const ARTIFACT_BAR_RIGHT = "flex shrink-0 items-center gap-0.5 @max-[681px]:gap-0";
+
+const HEADER = cn(
+  "absolute inset-x-0 top-0 z-20",
+  ARTIFACT_BAR_HEADER,
+  "group-data-[mode=full]/frame:transition-opacity group-data-[mode=full]/frame:duration-200 group-data-[mode=full]/frame:motion-reduce:transition-none",
+  "group-data-[idle=true]/frame:pointer-events-none group-data-[idle=true]/frame:opacity-0 group-data-[idle=true]/frame:focus-within:pointer-events-auto group-data-[idle=true]/frame:focus-within:opacity-100",
 );
 
 const TOOLS = cn(
@@ -74,8 +84,8 @@ export function ArtifactFrame({
       className="group/frame @container relative size-full overflow-hidden bg-bg text-fg"
     >
       <header className={HEADER}>
-        <div className="flex min-w-0 flex-1 items-center gap-0.5 @max-[681px]:gap-0">{topLeft}</div>
-        <div className="flex shrink-0 items-center gap-0.5 @max-[681px]:gap-0">{topRight}</div>
+        <div className={ARTIFACT_BAR_LEFT}>{topLeft}</div>
+        <div className={ARTIFACT_BAR_RIGHT}>{topRight}</div>
       </header>
       <div className={STAGE}>{children}</div>
       {showDocks && dockLeft !== undefined && dockLeft !== null ? dockLeft : null}

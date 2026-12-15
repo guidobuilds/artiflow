@@ -102,7 +102,11 @@ export function useCanvasShortcuts({
         return;
       }
       const target = event.target;
-      if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]")) return;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.closest("input, textarea, select") !== null)
+      )
+        return;
       if (event.altKey) {
         const direction = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
         if (direction !== 0 && interiorSelection !== null && !readOnly) {

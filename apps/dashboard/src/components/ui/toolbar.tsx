@@ -1,4 +1,4 @@
-import { createContext, useContext, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, type ComponentProps, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
 import { Icon, type IconName } from "@/components/ui/icon.tsx";
 import { withoutActivationHandlers } from "@/components/ui/toolbar-activation.ts";
@@ -26,7 +26,7 @@ const TONE: Record<ToolbarButtonTone, string> = {
 
 export const toolbarButtonClass = (size: ToolbarButtonSize = "md", tone: ToolbarButtonTone = "default") =>
   cn(
-    "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border-0 text-[13px] font-normal whitespace-nowrap text-fg transition-[background-color] duration-120 motion-reduce:transition-none",
+    "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border-0 text-[14px] font-normal whitespace-nowrap text-fg transition-[background-color] duration-120 motion-reduce:transition-none",
     "hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
     "aria-pressed:bg-fg aria-pressed:text-bg aria-pressed:hover:bg-fg aria-pressed:hover:text-bg",
     "data-[state=open]:bg-fg data-[state=open]:text-bg data-[state=open]:hover:bg-fg data-[state=open]:hover:text-bg",
@@ -45,9 +45,12 @@ export type ToolbarButtonProps = Omit<ComponentProps<"button">, "children" | "di
   showLabel?: boolean;
   trailing?: ReactNode;
   chevron?: boolean;
-  text?: string;
+  text?: ReactNode;
   tooltipSide?: ToolbarTooltipSideValue;
   tooltipAlign?: ToolbarTooltipAlign;
+  tooltip?: string;
+  iconClassName?: string;
+  ref?: Ref<HTMLButtonElement>;
 };
 
 const BLOCKED_CLASS =
@@ -67,6 +70,9 @@ export function ToolbarButton({
   text,
   tooltipSide,
   tooltipAlign,
+  tooltip: tooltipOverride,
+  iconClassName,
+  ref: elementRef,
   className,
   onClick,
   ...props
@@ -75,17 +81,28 @@ export function ToolbarButton({
   const contextSide = useContext(ToolbarTooltipSide);
   const side = tooltipSide ?? contextSide ?? "bottom";
   const align = tooltipAlign ?? "center";
-  const tooltip = blocked
-    ? [label, disabledReason].join("\n")
-    : shortcut === undefined
-      ? label
-      : `${label}\u2003${shortcut}`;
+  const tooltip =
+    tooltipOverride !== undefined
+      ? blocked
+        ? [tooltipOverride, disabledReason].join("\n")
+        : tooltipOverride
+      : blocked
+        ? [label, disabledReason].join("\n")
+        : shortcut === undefined
+          ? label
+          : `${label}\u2003${shortcut}`;
   const forwardedProps = blocked ? withoutActivationHandlers({ ...props, onClick }) : props;
+  const assignRef = (node: HTMLButtonElement | null) => {
+    if (elementRef === null || elementRef === undefined) return;
+    if (typeof elementRef === "function") elementRef(node);
+    else (elementRef as { current: HTMLButtonElement | null }).current = node;
+  };
   return (
     <Tooltip disableHoverableContent>
       <TooltipTrigger asChild>
         <button
           {...forwardedProps}
+          ref={assignRef}
           type="button"
           disabled={undefined}
           aria-label={label}
@@ -101,7 +118,7 @@ export function ToolbarButton({
             onClick?.(event);
           }}
         >
-          {icon === undefined ? null : <Icon name={icon} className="size-[18px]" />}
+          {icon === undefined ? null : <Icon name={icon} className={cn("size-[18px]", iconClassName)} />}
           {showLabel ? <span>{label}</span> : null}
           {text === undefined ? null : <span>{text}</span>}
           {trailing}

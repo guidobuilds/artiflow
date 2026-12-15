@@ -119,8 +119,15 @@ test("the zoom menu offers the presets, the fit and the selection framing", () =
   assert.match(zoomControl, /navigationShortcutOf\(event\)/);
   assert.match(zoomControl, /editableTarget\(event\.target\)/);
   const dock = source("../apps/dashboard/src/canvas/chrome/UtilityDock.tsx");
-  for (const row of ['["Zoom to fit", "⇧ 1"]', '["Zoom to selection", "⇧ 2"]', '["Zoom to 100%", "Ctrl/⌘ 0"]'])
-    assert.equal(dock.includes(row), true, `the shortcuts list ${row}`);
+  const shortcuts = source("../apps/dashboard/src/artifact-shortcuts.ts");
+  assert.equal(dock.includes("Zoom to fit"), false, "the shortcuts list left the dock for the shared bar");
+  for (const [label, keys] of [
+    ["Zoom to fit", "⇧ 1"],
+    ["Zoom to selection", "⇧ 2"],
+    ["Zoom to 100%", "⌘ 0"],
+  ])
+    assert.equal(shortcuts.includes(`label: "${label}", keys: "${keys}"`), true, `the shortcuts list ${label}`);
+  assert.match(zoomControl, /shortcut="⇧ 1"/, "the zoom menu still names its shortcuts");
   const workspace = source("../apps/dashboard/src/canvas/canvas-workspace.tsx");
   assert.match(workspace, /selectionBox=\{zoomSelectionBox\}/);
   assert.match(workspace, /if \(artboard !== null\) return artboard;/, "the selected artboard wins");

@@ -18,12 +18,13 @@ import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";
-import type {
-  ArtifactDetail,
-  ArtifactListResponse,
-  ArtifactMetadataUpdateResponse,
-  ArtifactSummary,
-  SharedArtifactListResponse,
+import {
+  artifactAccessSchema,
+  type ArtifactDetail,
+  type ArtifactListResponse,
+  type ArtifactMetadataUpdateResponse,
+  type ArtifactSummary,
+  type SharedArtifactListResponse,
 } from "@artiflow/contracts/artifacts";
 import { originOf } from "../viewer/artifact.ts";
 import { escapeAttribute, missingTargetPage, NOT_FOUND_HEADERS, NOT_FOUND_PAGE } from "../viewer/chrome/theme.ts";
@@ -205,6 +206,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
         : null;
     const mine = row.ownerId === userId;
     const editor = await documentFor(db, userId, row.id);
+    const parsedAccess = artifactAccessSchema.safeParse(editor?.access);
     return c.json({
       id: row.id,
       title: row.title,
@@ -215,6 +217,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       revision,
       canEdit: editor !== undefined && canEdit(editor),
       capabilities: { share: mine, delete: mine && options.deletion !== undefined },
+      access: parsedAccess.success ? parsedAccess.data : "reader",
     } satisfies ArtifactDetail);
   });
 

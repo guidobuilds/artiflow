@@ -21,8 +21,9 @@ someone accepts the proposal. This guide reviews and decides open suggestions on
 
 ## Steps
 
-1. Open the Doc on the tab the suggestion targets. A pencil button appears in the top bar when that
-   tab has open suggestions, labelled **1 open suggestion** or **3 open suggestions**.
+1. Open the Doc on the tab the suggestion targets. A pencil button appears at the end of the
+   formatting toolbar when that tab has open suggestions, labelled **1 open suggestion** or **3 open
+   suggestions**.
 2. Choose the pencil. The **Open suggestions** panel lists each proposal with its author, **Agent** or
    **Person**, and the date.
 3. Read the card. It names the operation, **Replace**, **Insert**, **Delete** or **Move**, the line it
@@ -34,9 +35,9 @@ someone accepts the proposal. This guide reviews and decides open suggestions on
 
 ## Verify it worked
 
-- [ ] Accepting changed the document and raised the version badge by one.
+- [ ] Accepting changed the document and raised the version button by one.
 - [ ] Rejecting left the text unchanged and removed the card.
-- [ ] The top-bar count went down, and **No open suggestions on this tab.** appears when none is left.
+- [ ] The toolbar count went down, and **No open suggestions on this tab.** appears when none is left.
 - [ ] Reloading the Doc shows the same result.
 
 ## Troubleshooting

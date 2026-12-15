@@ -1,4 +1,5 @@
 import type { ArtifactKind, ArtifactMetadata } from "@artiflow/contracts/artifacts";
+import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import {
   createArtifactPoller,
   type MetadataQuery,
@@ -20,6 +21,7 @@ export type DetailWire = {
   revision: DetailRevision | null;
   canEdit?: boolean;
   capabilities?: ArtifactCapabilities | null;
+  access?: ArtifactAccess;
 };
 
 export type RemoteText = { text: string; metadata: ArtifactMetadata; seq?: number };

@@ -23,10 +23,10 @@ closes it.
 ## Steps
 
 1. Start comment mode on the surface:
-   - On a Page, choose **Comment** in the top bar, or press `C`.
+   - On a Page, choose **Comment on an element (C)** in the top bar, or press `C`.
    - In a Doc, select the passage and choose **Comment** in the floating selection menu.
-   - In a Design or on a Deck, choose **Comment** in the toolbar. Choose **Done** when you have placed
-     the pin.
+   - In a Design or on a Deck, choose **Comment** on the stage. Choose **Done** when you have placed the
+     pin.
 2. Place the anchor:
    - On a Page, click the element or the point the thread belongs to.
    - In a Doc, the passage you selected is the anchor.

@@ -160,10 +160,14 @@ test("the shell reads the stored zoom, owns the write and scales the page throug
   assert.equal(page.includes("localStorage"), false, "the shell only reaches storage through the module");
 });
 
-test("the toolbar carries the zoom control as its last child", () => {
+test("the toolbar carries the zoom control and suggestions at the end", () => {
   assert.match(toolbar, /pageZoom: number/);
   assert.match(toolbar, /onPageZoomChange: \(zoom: number\) => void/);
-  assert.match(toolbar, /<PageZoomControl zoom=\{pageZoom\} onChange=\{onPageZoomChange\} \/>\s*<\/div>\s*\);/);
+  assert.match(toolbar, /<PageZoomControl zoom=\{pageZoom\} onChange=\{onPageZoomChange\} \/>/);
+  assert.ok(
+    toolbar.indexOf("<PageZoomControl") < toolbar.indexOf("<SuggestionToggle"),
+    "the suggestions button moved after the zoom control",
+  );
 });
 
 test("the shared toolbar keeps every existing control and its grouped layout", () => {

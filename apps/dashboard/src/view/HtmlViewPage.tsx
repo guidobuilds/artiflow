@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
-import { ArtifactRenameDialog } from "@/components/artifact-rename-dialog.tsx";
+import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
-import { MenuItem, MenuSeparator } from "@/components/ui/menu.tsx";
+import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
+import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
-import { IconAction } from "@/components/ui/icon.tsx";
 import {
   browserCommentStorage,
   openThreadCount,
@@ -16,21 +16,18 @@ import {
 } from "@/comment-visibility.ts";
 import { revealCommentsForHash } from "@/comment-thread-navigation.ts";
 import { listComments } from "@/comments-api.ts";
-import DeleteModal from "@/DeleteModal.tsx";
-import ShareModal from "@/ShareModal.tsx";
-import { getArtifactDetail } from "@/editor-api.ts";
+import { artifactRoleOf, getArtifactDetail } from "@/editor-api.ts";
+import { viewStatus } from "@/artifact-status.ts";
 import { HtmlFrameComments } from "@/html-frame-comments.tsx";
 import { getHtmlDocument, htmlFrameProps } from "@/html-document-api.ts";
+import { useOnline } from "@/lib/use-online.ts";
 import { HTML_REFRESH_MS, htmlRefreshDecision, type HtmlRevisionIdentity } from "@/html-refresh.ts";
 import { focusKeyOf, viewHandoffOf, viewsHtmlInApp } from "@/html-surface.ts";
 import { queryKeys } from "@/query/keys.ts";
-import { invalidateLibrary } from "@/query/library.ts";
 import { viewSearch } from "@/route-search.ts";
 import { RevisionChrome } from "@/revisions/RevisionChrome.tsx";
 import { frameThread, htmlViewTransport } from "@/view/html-view-transport.ts";
 import { UNKNOWN_REVISION_NOTICE } from "@/revisions/revision-access.ts";
-
-type Panel = "none" | "share" | "delete" | "rename";
 
 const MISSING = "This page does not exist or is not shared with you.";
 
@@ -57,8 +54,9 @@ export default function HtmlViewPage({
   const [draftHasText, setDraftHasText] = useState(false);
   const [liveKey, setLiveKey] = useState("live");
   const [commenting, setCommenting] = useState(false);
-  const [panel, setPanel] = useState<Panel>("none");
   const [titleOverride, setTitleOverride] = useState<string | null>(null);
+  const [revisionsOpen, setRevisionsOpen] = useState(false);
+  const browserOnline = useOnline();
   const [frameNode, setFrameNode] = useState<HTMLIFrameElement | null>(null);
   const commentStorage = useRef(browserCommentStorage());
   const [commentsVisible, setCommentsVisible] = useState(() =>
@@ -129,7 +127,6 @@ export default function HtmlViewPage({
   });
   const commentList = comments.data?.ok ? comments.data.value : null;
   const threads = (commentList?.comments ?? []).map(frameThread);
-  const canComment = loaded?.canComment === true && (commentList === null || commentList.canComment);
 
   const frameTransport = useMemo(
     () => htmlViewTransport(client, artifactId, loaded?.revisionId),
@@ -198,9 +195,33 @@ export default function HtmlViewPage({
   const frameProps = htmlFrameProps(value.html);
   const title = titleOverride ?? detail.data.value.title ?? "Untitled page";
   const capabilities = detail.data.value.capabilities;
-  const canShare = capabilities?.share === true;
-  const canDelete = capabilities?.delete === true;
-  const canRename = canShare;
+  const canComment = loaded?.canComment === true && (commentList === null || commentList.canComment);
+  const role = artifactRoleOf(detail.data.value);
+  const controls = artifactControlsOf({
+    access: role,
+    artifact: "html",
+    entry: "app",
+    phase: revision !== null ? "old-version" : "ready",
+    playing: false,
+    agentWorking: false,
+    step: null,
+    fixedWidth: false,
+  });
+  const openThreads = openThreadCount(threads);
+  const status = viewStatus({
+    role,
+    loading: false,
+    offline: !browserOnline,
+    offlineRetry: true,
+    liveEditingOff: null,
+    newerText:
+      decision === "defer"
+        ? "A newer version is published. It will load after this comment is sent or cancelled."
+        : null,
+    oldVersion: revision !== null ? value.revisionNumber : null,
+    agent: null,
+  });
+  const showRevisions = revision !== null || revisionsOpen;
 
   return (
     <TooltipProvider>
@@ -209,71 +230,67 @@ export default function HtmlViewPage({
         aria-labelledby="editor-title"
       >
         <ArtifactTopBar
+          artifactId={artifactId}
+          kind="html"
           title={title}
           titleId="editor-title"
-          actionsLabel="Page actions"
-          menu={{
-            head: `Version ${value.revisionNumber}`,
-            children: (
-              <>
-                {canShare ? (
-                  <MenuItem icon="link" onClick={() => setPanel("share")}>
-                    Share…
-                  </MenuItem>
-                ) : null}
-                {canRename ? (
-                  <MenuItem icon="pencil" onClick={() => setPanel("rename")}>
-                    Rename
-                  </MenuItem>
-                ) : null}
-                {canDelete ? (
-                  <>
-                    <MenuSeparator />
-                    <MenuItem icon="trash" danger onClick={() => setPanel("delete")}>
-                      Delete…
-                    </MenuItem>
-                  </>
-                ) : null}
-              </>
-            ),
+          controls={controls}
+          canDelete={capabilities?.delete === true}
+          status={status}
+          statusActions={{ retry, reload: retry }}
+          version={{
+            number: value.revisionNumber > 0 ? value.revisionNumber : null,
+            old: revision !== null,
+            open: revisionsOpen || revision !== null,
+            onToggle: () => {
+              if (revision !== null) return;
+              setRevisionsOpen(!revisionsOpen);
+            },
+            onReturn: () => openRevision(null),
           }}
-          actions={
-            <>
-              <IconAction icon="max" label="Focus mode (F)" aria-pressed={focus} onClick={() => setFocus(!focus)} />
-              {canComment ? (
-                <IconAction
-                  icon="target"
-                  label="Comment on an element (C)"
-                  data-control="comment"
-                  data-comment-mode="true"
-                  aria-pressed={commenting}
-                  onClick={() => {
-                    if (!commenting && !commentsVisible) revealComments(true);
-                    setCommenting(!commenting);
-                  }}
-                />
-              ) : null}
-            </>
+          extraActions={
+            canComment ? (
+              <ToolbarButton
+                label="Comment on an element"
+                shortcut="C"
+                icon="target"
+                tooltipAlign="end"
+                pressed={commenting}
+                data-control="comment"
+                data-comment-mode="true"
+                onClick={() => {
+                  if (!commenting && !commentsVisible) revealComments(true);
+                  setCommenting(!commenting);
+                }}
+              />
+            ) : null
           }
           comments={{
-            openCount: openThreadCount(threads),
-            visible: commentsVisible,
-            onVisibleChange: revealComments,
-            showResolved,
-            onShowResolvedChange: setShowResolved,
+            open: commentsVisible,
+            count: openThreads,
             controls: "document-comments",
+            onToggle: () => revealComments(!commentsVisible),
           }}
+          onPlay={() => setFocus(true)}
+          onReload={retry}
+          onRenamed={setTitleOverride}
+          extraMenu={
+            <DropdownMenuCheckboxItem
+              checked={showResolved}
+              disabledReason={commentsVisible ? undefined : "Show comments first"}
+              onSelect={() => setShowResolved(!showResolved)}
+            >
+              Show resolved comments
+            </DropdownMenuCheckboxItem>
+          }
         />
-        <RevisionChrome
-          artifactId={artifactId}
-          pinnedId={revision}
-          currentHref={`/view/${encodeURIComponent(artifactId)}`}
-          onOpen={openRevision}
-        />
-        {decision === "defer" ? (
-          <p className="canvas-revision-banner" role="status">
-            A newer version is published. It will load after this comment is sent or cancelled.
-          </p>
+        {showRevisions ? (
+          <RevisionChrome
+            artifactId={artifactId}
+            pinnedId={revision}
+            currentHref={`/view/${encodeURIComponent(artifactId)}`}
+            onOpen={openRevision}
+          />
         ) : null}
         <div className="html-view-stage">
           <iframe
@@ -305,31 +322,6 @@ export default function HtmlViewPage({
           <button type="button" className="html-view-exit" aria-label="Exit focus mode" onClick={() => setFocus(false)}>
             Exit focus
           </button>
-        ) : null}
-        {panel === "share" ? (
-          <ShareModal artifactId={artifactId} title={title} kind="html" onClose={() => setPanel("none")} />
-        ) : null}
-        {panel === "rename" ? (
-          <ArtifactRenameDialog
-            id={artifactId}
-            title={title}
-            onClose={() => setPanel("none")}
-            onSaved={(next) => {
-              setTitleOverride(next);
-              setPanel("none");
-              void client.invalidateQueries({ queryKey: queryKeys.artifact.detail(artifactId) });
-            }}
-          />
-        ) : null}
-        {panel === "delete" ? (
-          <DeleteModal
-            artifact={{ id: artifactId, title, kind: "html" }}
-            onDeleted={() => {
-              void invalidateLibrary(client);
-              window.location.assign("/library");
-            }}
-            onClose={() => setPanel("none")}
-          />
         ) : null}
       </section>
     </TooltipProvider>

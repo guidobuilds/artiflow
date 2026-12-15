@@ -25,19 +25,25 @@ Choose a [Doc](/docs/artifacts/markdown/) instead when people will edit the text
 
 ## In the viewer
 
-A Page opens in the viewer, not in an editor. The bar above the page carries:
+A Page opens in the viewer, not in an editor, with the shared 52 px top bar:
 
-- The title and the version badge, `v1`, `v2` and so on. The badge moves when your agent publishes.
-- **Focus**, which gives the page the whole window. The `F` key toggles it and `Esc` leaves it. The
-  public link offers the same control.
-- **Comment**, which switches the page into comment mode. Press `C` instead of the button if you
-  prefer.
-- The document menu on the title: **Share…**, **Rename** and **Delete…**. Only the owner sees the
-  actions the server allows.
+- On the left: the back link, the title menu, the status button and the version button. The version
+  button reads `v1`, `v2` and so on and moves when your agent publishes.
+- On the right: **Play**, which turns on focus mode and gives the page the whole window; then the
+  **Comment on an element (C)** action, the **Comments** button and, for the owner, **Share**. The `F`
+  key toggles focus mode and `Esc` leaves it.
+- The title menu: **Rename**, **Copy link to this artifact**, **Export** (blocked as **Not available
+  for this type yet**), **Reload**, **Shortcuts**, **Show resolved comments** and **Delete**. Only the
+  owner sees **Rename**, **Delete** and the **Share** button.
 
-Below the bar, **Revisions** lists the published versions. Choosing an older one shows it read-only
-with a **Viewing revision N** banner, **Back to current** and, for the owner, **Restore**. The next
-open shows the current version again.
+The status button opens a window with the role message (**You can view** or **You can view and
+comment**), loading, offline and newer-version notices. A newer published version waiting for a comment
+to finish shows there instead of under the bar.
+
+The version button shows and hides **Revisions**, which lists the published versions and starts
+hidden. Choosing an older one shows it read-only with a **Viewing revision N** banner, **Back to
+current** and, for the owner, **Restore**; **Revisions** stays visible in that version. The next open
+shows the current version again.
 
 ## Comments on a page
 

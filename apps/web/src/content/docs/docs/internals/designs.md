@@ -138,8 +138,8 @@ The response of `PUT /api/artifacts/:id/scene` reports the draft and the publica
 
 `parseSavedScene` reads the same fields, and `SceneAutosave.confirmed` updates the state. A save whose
 draft was stored answers `200` even when the snapshot failed: the viewer keeps the last published
-revision and the top bar offers **Retry publish**, which calls `flush(true)` so the stored draft is
-published without being saved again. `publish: "pending"` means the draft is ahead of the last
+revision and the status window offers **Unpublished changes** with **Try again**, which calls
+`flush(true)` so the stored draft is published without being saved again. `publish: "pending"` means the draft is ahead of the last
 snapshot but the freeze threshold or interval has not been reached.
 
 Every save carries a `requestId`. A retry with the same `requestId` is answered from
@@ -215,14 +215,14 @@ leaving while any edit is unconfirmed.
 `scene-reconnect-coordinator.ts` decides what to do with a fresh server read:
 
 - **Clean, newer head:** adopt it.
-- **Local work and a newer head:** pause saving and show the choice in `TopBar`.
+- **Local work and a newer head:** pause saving and show the choice in the status window.
 - **Retryable read failure:** keep the local scene and offer **Retry connection**.
 - **Revoked permission:** report read-only; a retry does not turn a refusal into a lost edit.
 
-The top bar labels the two channels separately, and the notice under it names the choice. **Keep in
-this tab** leaves the local draft on screen without writing it. **Load from server** confirms first
-and replaces the canvas; loading is the only path that discards, and it discards only after a valid
-read. **Reload from server (discard local edits)** is the explicit discard in the conflict state.
+The status window names the choice instead of a notice under the bar. **Keep in this tab** leaves the
+local draft on screen without writing it. **Load from server** confirms first and replaces the canvas;
+loading is the only path that discards, and it discards only after a valid read. **Reload** is the
+explicit discard in the conflict state.
 
 ## How the viewer serves a Design
 

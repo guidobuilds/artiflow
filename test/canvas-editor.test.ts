@@ -1313,13 +1313,11 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(css, /\.canvas-marquee\b/);
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
   assert.doesNotMatch(page, /replace_scene|add_frame|move_node|update_node/);
-  const conflict = /Someone saved a newer version\.[^<]*/.exec(markdown)?.[0];
-  assert.ok(conflict, "the markdown editor still carries the conflict message");
-  assert.equal(
-    page.includes(conflict),
-    true,
-    "the canvas screen shows the same conflict message instead of inventing its own",
-  );
+  const status = source("../apps/dashboard/src/artifact-status.ts");
+  assert.match(status, /Your edits are kept here\. Copy them before you reload\./);
+  assert.match(status, /This artboard changed on the server\. Your edit was not saved and nothing was overwritten\./);
+  assert.equal(page.includes("Someone saved a newer version."), false, "the canvas keeps no strip of its own");
+  assert.equal(markdown.includes("Someone saved a newer version."), false, "the document keeps no strip of its own");
 });
 
 test("a press on a frame drags the frame through one materialising write and one history entry", () => {
@@ -1532,49 +1530,50 @@ test("a shift click on the canvas adds to the selection instead of starting a na
   assert.doesNotMatch(inspector, /user-select: none/, "the text in the inspector stays selectable");
 });
 
-test("the canvas chrome is one 32px shared bar, a pages panel, an edit pill, the zoom corner and a shortcuts button", () => {
+test("the canvas chrome is one shared bar, a pages panel, an edit pill, the zoom corner and its docks", () => {
   const page = canvasPage();
   const css = source("../apps/dashboard/src/styles/globals.css");
   const switcher = source("../apps/dashboard/src/components/ui/page-switcher.tsx");
   const pagesPanel = source("../apps/dashboard/src/canvas/chrome/PagesPanel.tsx");
   const sharedBar = source("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx");
+  const topbar = source("../apps/dashboard/src/canvas/chrome/TopBar.tsx");
 
-  const topbar = between(page, "export function TopBar(", "\n}\n");
   assert.match(topbar, /<ArtifactTopBar\b/, "the canvas draws the shared artifact bar");
   assert.match(topbar, /titleId="editor-title"/, "the shared title keeps the editor label");
-  assert.match(topbar, /title=\{documentTitle\}/, "the title is the document, not a frame");
+  assert.match(topbar, /documentTitle/, "the title is the document, not a frame");
   assert.doesNotMatch(topbar, /frame\?\.name/, "the active frame no longer names the editor");
-  assert.match(topbar, /actionsLabel="Design actions"/, "the actions nav keeps the design label");
-  assert.doesNotMatch(topbar, /comments=/, "the canvas keeps its comments in the floating controls");
   assert.doesNotMatch(topbar, /<header className="canvas-topbar">/, "the canvas no longer draws a header of its own");
   assert.match(sharedBar, /aria-label="Back to library"/, "the shared bar's back link goes to the library");
-  assert.match(sharedBar, /<Logo withWordmark=\{false\}/, "the shared bar shows the mark without the wordmark");
-  assert.match(topbar, /<TopBarStatus\b/, "the save state uses the shared status chip");
-  assert.match(topbar, /\{!controls\.saveStatus \? null : \(/, "the save state still follows its control");
-  assert.match(topbar, /head: revisionNumber === null \? "Unpublished" : `Version \$\{revisionNumber\}`/);
-  for (const item of ["Share…", "Open in viewer", "Reload from server", "Delete…"])
-    assert.equal(topbar.includes(item), true, `the document menu offers ${item}`);
-  assert.match(topbar, /`Version \$\{revisionNumber\}`/, "the version lives in the menu head");
-  assert.match(
-    topbar,
-    /Changed elsewhere · published v\$\{revisionNumber\} · reload/,
-    "the stale chip reads as a sentence",
-  );
+  assert.match(sharedBar, /label=\{`Menu: \$\{title\}`\}/, "the shared title button keeps its menu name");
+  assert.match(sharedBar, /<ArtifactStatusButton\b/, "the save state uses the shared status button");
+  assert.doesNotMatch(topbar, /TopBarStatus|className="editor-notice"/, "the old save strips are gone");
+  assert.doesNotMatch(topbar, /Share…|Rename…|Delete…/, "the shared menu owns those entries");
+  for (const item of ["Open in viewer", "Reload"])
+    assert.equal(topbar.includes(item), true, `the design menu offers ${item}`);
   assert.doesNotMatch(topbar, /vconfirmed/, "the stale chip no longer glues a version prefix to confirmed");
   assert.doesNotMatch(topbar, /Add text|Add rectangle|Delete selection|Layers/, "editing actions left the bar");
   assert.match(
     page,
-    /\{canShare \? \(\s*<MenuItem icon="link" onClick=\{\(\) => setPanel\("share"\)\}>/,
-    "only a design whose capability allows it sees Share, inside the document menu",
+    /const topControls: ArtifactControls = artifactControlsOf\(\{/,
+    "the design derives the shared top bar controls from the role",
   );
+  assert.match(page, /<CanvasWorkspace[\s\S]*topControls=\{topControls\}/);
+  assert.match(page, /<TopBar[\s\S]*controls=\{topControls\}/);
+  assert.match(sharedBar, /controls\.share\.kind === "absent"/, "Share follows its control");
   assert.equal(
     /className="artifact-action-button"[^\n]*\n\s*Share\n/.test(page),
     false,
     "the bar offers no loose Share button beside the menu item",
   );
-  assert.match(page, /<ShareModal artifactId=\{artifactId\}/, "Share reuses the library modal");
-  assert.match(page, /<DeleteModal\s/, "Delete reuses the library modal");
-  assert.match(css, /\.artifact-topbar \{[^}]*height: 32px;/, "the shared bar is 32px tall");
+  assert.match(sharedBar, /<ShareModal artifactId=\{artifactId\}/, "Share reuses the library modal");
+  assert.match(sharedBar, /<ArtifactDeleteWindow/, "Delete uses the shared confirmation window");
+  assert.match(sharedBar, /data-artifact-bar/, "the bar is addressable for focus mode");
+  assert.equal(css.includes(".artifact-topbar"), false, "the old bar classes and rules are gone");
+  assert.match(
+    css,
+    /\.editor-workspace \{[^}]*min-height: calc\(100dvh - 100px\);/,
+    "the workspace follows the 52px bar",
+  );
 
   assert.doesNotMatch(page, /className="canvas-frames"/, "the frames row under the canvas is gone");
   assert.doesNotMatch(page, /className="canvas-layers-column"/, "layers no longer have a column of their own");
@@ -1614,13 +1613,10 @@ test("the canvas chrome is one 32px shared bar, a pages panel, an edit pill, the
   assert.doesNotMatch(panel, /aria-label="Move selection to page"|Lock artboard/, "lock and move live on the artboard");
   assert.doesNotMatch(panel, /Alignment guides|guideLines/, "guides leave the pages panel for the view controls");
   const dock = between(page, "export function UtilityDock(", "\n}\n");
-  assert.match(
-    dock,
-    /<Toolbar label="Canvas utilities" floating>/,
-    "guides, design system and shortcuts share one dock",
-  );
-  for (const label of ["Alignment guides", "Design system", "Keyboard shortcuts"])
+  assert.match(dock, /<Toolbar label="Canvas utilities" floating>/, "guides and design system share one dock");
+  for (const label of ["Alignment guides", "Design system"])
     assert.match(dock, new RegExp(`label="${label}"`), `the dock offers ${label}`);
+  assert.equal(dock.includes("Keyboard shortcuts"), false, "the shortcuts button left the dock");
   assert.match(page, /\{ id: "", label: "No guides" \}/);
   for (const item of ["Columns", "Rows", "Grid"])
     assert.match(page, new RegExp(`label: "${item}"`), `the guides menu offers ${item}`);
@@ -1633,9 +1629,10 @@ test("the canvas chrome is one 32px shared bar, a pages panel, an edit pill, the
   );
   assert.match(page, /onToggleGuides=\{\(\) => setGuidesVisible\(\(visible\) => !visible\)\}/);
   assert.match(page, /onChooseGuides=\{chooseGuides\}/, "choosing guides writes the scene");
-  assert.match(dock, /open === "shortcuts" \? \(\s*<FloatingPanel/, "shortcuts open in a floating panel");
+  assert.doesNotMatch(dock, /ShortcutsList|Keyboard shortcuts/, "the shortcuts panel left the dock");
   assert.match(dock, /open === "system" \? \(\s*<FloatingPanel/, "the design system opens in a floating panel");
   assert.match(page, /useState<CanvasUtility \| null>\(null\)/, "one state holds the open panel, so only one opens");
+  assert.match(page, /shortcutsOpen=\{utility === "shortcuts"\}/, "the shared bar opens the shortcuts window");
   assert.doesNotMatch(page, /helpOpen|systemOpen/);
   assert.doesNotMatch(topbar, /Design system/, "the shared topbar no longer carries the design system");
   assert.match(
@@ -1699,10 +1696,11 @@ test("the canvas chrome is one 32px shared bar, a pages panel, an edit pill, the
     /closest\("\.canvas-pages-panel, \.canvas-dock"\)\) return;/,
     "a wheel over a floating panel scrolls the panel instead of panning the canvas",
   );
+  const shortcuts = source("../apps/dashboard/src/artifact-shortcuts.ts");
   assert.match(page, /event\.key === "\?"/, "the ? key toggles the shortcuts");
-  assert.match(page, /title="Keyboard shortcuts"/);
-  for (const keys of ["Ctrl/⌘ Z", "Ctrl/⌘ ⇧ Z", "Del / ⌫", "Esc", "Alt ↑ / Alt ↓", "PgUp / PgDn", "Space + drag"])
-    assert.equal(page.includes(`"${keys}"`), true, `the shortcuts list ${keys}`);
+  assert.equal(page.includes('title="Keyboard shortcuts"'), false, "the dock no longer repeats the shortcuts window");
+  for (const keys of ["⌘Z", "⇧⌘Z", "Del / ⌫", "Esc", "⌥↑ / ⌥↓", "PgUp / PgDn", "Space + drag"])
+    assert.equal(shortcuts.includes(`"${keys}"`), true, `the shortcuts list ${keys}`);
   assert.match(
     page,
     /fitScale\(\s*\{ w: layout\.width, h: layout\.height \},\s*\{ w: viewport\.w, h: Math\.max\(0, viewport\.h - FLOATING_INSET \* 2\) \},/,

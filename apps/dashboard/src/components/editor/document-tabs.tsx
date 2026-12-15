@@ -5,8 +5,6 @@ import { useNavigate } from "@tanstack/react-router";
 import type { ManageResult } from "@/auth-client.ts";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogFoot, DialogHead, DialogSection, DialogTitle } from "@/components/ui/dialog.tsx";
-import { Icon } from "@/components/ui/icon.tsx";
-import { Menu, MenuItem } from "@/components/ui/menu.tsx";
 import { PageSwitcher, type PageSwitcherItem } from "@/components/ui/page-switcher.tsx";
 import { queryKeys } from "@/query/keys.ts";
 import { editorTabSearch } from "@/route-search.ts";
@@ -15,13 +13,10 @@ import {
   canDeleteTab,
   canRenameTab,
   DEFAULT_TAB_ID,
-  EXPORT_OFFERINGS,
-  exportUrl,
   newTabId,
   orderAfterMove,
   tabLabel,
   type DocumentTab,
-  type ExportFormat,
 } from "@/viewer-tabs.ts";
 
 const PINNED_KEY = "artiflow:doc-tabs-pinned";
@@ -265,32 +260,5 @@ function TabDeleteDialog({
         </DialogFoot>
       </DialogContent>
     </Dialog>
-  );
-}
-
-const ICONS: Record<ExportFormat, "markdown" | "doc" | "ext"> = { markdown: "markdown", docx: "doc", pdf: "ext" };
-
-export function ExportMenu({ artifactId, tabId }: { artifactId: string; tabId: string }) {
-  return (
-    <Menu
-      label="Export format"
-      align="end"
-      trigger={
-        <button type="button" className="editor-export" aria-label="Export">
-          <Icon name="down" />
-          <span>Export</span>
-        </button>
-      }
-    >
-      {EXPORT_OFFERINGS.map((offering) => (
-        <MenuItem
-          key={offering.format}
-          icon={ICONS[offering.format]}
-          onClick={() => window.location.assign(exportUrl(artifactId, offering.format, tabId))}
-        >
-          {offering.label}
-        </MenuItem>
-      ))}
-    </Menu>
   );
 }
