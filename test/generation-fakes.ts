@@ -98,6 +98,7 @@ export class MemoryDocumentWorld {
   }
 
   documentStore(): DocumentStore {
+    // oxlint-disable-next-line typescript/no-this-alias
     const world = this;
     return {
       async readArtifact(id: string): Promise<ArtifactDocumentState | null> {
@@ -175,7 +176,7 @@ export class MemoryDocumentWorld {
           if (input.blocks !== undefined && input.blocks.length > 0) {
             const tabId = input.operation.tabId ?? MAIN_TAB_ID;
             const touched = new Set(input.blocks.map((block) => block.blockId));
-            for (const [key, row] of [...world.blockRows.entries()]) {
+            for (const [key, row] of world.blockRows.entries()) {
               if (
                 row.artifactId === input.operation.artifactId &&
                 (row.tabId ?? MAIN_TAB_ID) === tabId &&
@@ -221,6 +222,7 @@ export class MemoryDocumentWorld {
   }
 
   artifactPort(): GenerationArtifactPort {
+    // oxlint-disable-next-line typescript/no-this-alias
     const world = this;
     return {
       async create(input): Promise<GenerationArtifactCreateResult> {
@@ -264,9 +266,9 @@ export class MemoryDocumentWorld {
         const revisions = world.revisions.filter((row) => row.artifactId !== input.artifactId);
         world.revisions.length = 0;
         world.revisions.push(...revisions);
-        for (const key of [...world.drafts.keys()])
+        for (const key of world.drafts.keys())
           if (key.startsWith(`${input.artifactId}\u0000`)) world.drafts.delete(key);
-        for (const [key, row] of [...world.blockRows.entries()])
+        for (const [key, row] of world.blockRows.entries())
           if (row.artifactId === input.artifactId) world.blockRows.delete(key);
         const operations = world.operations.filter((row) => row.artifactId !== input.artifactId);
         world.operations.length = 0;

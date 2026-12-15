@@ -14,12 +14,7 @@ import {
   type ShareableDocument,
   type ShareableScene,
 } from "@artiflow/domain/generation-projection";
-import {
-  frameHtmlOf,
-  type SceneArtboardFrame,
-  type SceneFrame,
-  type SceneV2,
-} from "@artiflow/domain/scene";
+import { frameHtmlOf, type SceneArtboardFrame, type SceneFrame, type SceneV2 } from "@artiflow/domain/scene";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
 const HUMAN_MARKER = "A-edicion-humana";
@@ -284,7 +279,10 @@ test("la versiÃ³n anterior ya no autoriza un segundo cambio obsoleto; la guarda 
     draft,
     batch: [replaceBlockOp(PENDING_ID, hashOfRow(first.view, PENDING_ID), `Otras conclusiones con ${AGENT_MARKER}.`)],
   });
-  assert.deepEqual(freshSecond.view.text, [HEADING, SHARED_PARAGRAPH, `Otras conclusiones con ${AGENT_MARKER}.`].join("\n\n"));
+  assert.deepEqual(
+    freshSecond.view.text,
+    [HEADING, SHARED_PARAGRAPH, `Otras conclusiones con ${AGENT_MARKER}.`].join("\n\n"),
+  );
   assert.equal(freshSecond.view.blocks[2]?.blockId, PENDING_ID);
 });
 
@@ -365,7 +363,10 @@ test("borrar uno de dos bloques gemelos conserva el id del superviviente", () =>
   assert.equal(survivor.blockId, TWIN_B_ID);
   assert.equal(survivor.hash, hashOfRow(base, TWIN_A_ID));
   assert.deepEqual(outcome.deleted, [TWIN_A_ID]);
-  assert.equal(outcome.view.blocks.some((row) => row.blockId === TWIN_A_ID), false);
+  assert.equal(
+    outcome.view.blocks.some((row) => row.blockId === TWIN_A_ID),
+    false,
+  );
   assert.equal(outcome.minted.length, 0);
 });
 
@@ -647,7 +648,10 @@ test("canvas: entregar una pantalla nueva no toma los bytes que el humano cambiÃ
   assert.equal(portada.origin, "shared");
   assert.equal(panel.htmlDigest, sceneArtboardDigest(HTML_PANEL));
   assert.equal(panel.origin, "generation");
-  assert.equal(outcome.view.frames.some((row) => row.frameId === PRIVATE_FRAME_ID), false);
+  assert.equal(
+    outcome.view.frames.some((row) => row.frameId === PRIVATE_FRAME_ID),
+    false,
+  );
   assert.deepEqual(base, baseSnapshot);
 });
 
@@ -813,7 +817,9 @@ test("canvas: identidad ambigua por ids repetidos se rechaza sin aplicar", () =>
   const dupDraft = refusedScene({
     base,
     work: null,
-    draft: { frames: [...draftSceneSide().frames, { frameId: "portada", htmlDigest: sceneArtboardDigest(HTML_PRIVADO) }] },
+    draft: {
+      frames: [...draftSceneSide().frames, { frameId: "portada", htmlDigest: sceneArtboardDigest(HTML_PRIVADO) }],
+    },
     batch: [{ op: "add_frame", frame: htmlFrame("panel-agente", HTML_PANEL) }],
   });
   assert.equal(dupDraft.reason, "ambiguous_identity");

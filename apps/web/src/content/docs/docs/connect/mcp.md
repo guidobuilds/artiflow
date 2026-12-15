@@ -312,7 +312,7 @@ Auth         OAuth 2.1, approved in your browser
 
 The client opens your browser the first time it needs access.
 
-### Pi
+#### Pi
 
 Pi connects through the `pi-mcp-adapter` extension. After upgrading Artiflow, refresh the cached tool list once before the first `artifact_generation_start` call:
 

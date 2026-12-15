@@ -225,7 +225,9 @@ test("an empty draft is dismissed by a pointer press outside its form and a type
 });
 
 test("with history and comments both open, narrow screens stack them in one column", () => {
-  const narrow = styles.slice(styles.lastIndexOf("@media (max-width: 800px)"));
+  const narrow = styles.slice(
+    styles.lastIndexOf("@media (max-width: 800px)", styles.lastIndexOf(".editor-docs-rail {")),
+  );
   assert.match(
     narrow,
     /\.editor-workspace\.editor-margin-open \.editor-canvas,\s*\.editor-workspace\.editor-panel-open\.editor-margin-open \.editor-canvas \{[^}]*grid-template-columns: minmax\(0, 1fr\);/,

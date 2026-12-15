@@ -219,20 +219,11 @@ class FakeElement extends FakeNode {
   attributes = new Map<string, string>();
   classNames = new Set<string>();
   style: Record<string, string> = {};
-  _nodeName: string;
 
   constructor(tag: string, doc: FakeDocument) {
     super(1, tag.toUpperCase(), doc);
     this.tagName = tag.toUpperCase();
-    this._nodeName = this.tagName;
-  }
-
-  override get nodeName(): string {
-    return this._nodeName;
-  }
-
-  override set nodeName(value: string) {
-    this._nodeName = value;
+    this.nodeName = this.tagName;
   }
 
   get className(): string {
@@ -652,6 +643,8 @@ const openEditor = (
   };
 };
 
+const focusCallsOf = (editor: Editor): number => (editor.view.dom as unknown as FakeElement).focusCalls;
+
 const textPosition = (editor: Editor, text: string, at: "start" | "end"): number => {
   let found = -1;
   editor.state.doc.descendants((node, position) => {
@@ -825,7 +818,7 @@ test("a human text selection survives a remote fragment update and remote input 
     harness.editor.commands.setTextSelection({ from: anchor, to: head });
     const selectedBefore = harness.editor.state.doc.textBetween(anchor, head, "\n");
     assert.match(selectedBefore, /humano/);
-    const focusBefore = harness.editor.view.dom.focusCalls;
+    const focusBefore = focusCallsOf(harness.editor);
     const remote = [
       "# Plan",
       "",
@@ -840,7 +833,7 @@ test("a human text selection survives a remote fragment update and remote input 
       "cola humana",
     ].join("\n");
     harness.remoteWrite(remote);
-    assert.equal(harness.editor.view.dom.focusCalls, focusBefore, "remote input never focuses the editor");
+    assert.equal(focusCallsOf(harness.editor), focusBefore, "remote input never focuses the editor");
     const selection = harness.editor.state.selection;
     assert.equal(harness.editor.state.doc.textBetween(selection.from, selection.to, "\n"), selectedBefore);
     assert.equal(harness.editor.state.doc.resolve(selection.from).parent.textContent, "uno humano");
@@ -979,9 +972,9 @@ test("a stale document view keeps the real reservation protected and its id when
       ["b_res"],
     );
     const before = initial[0]!.from;
-    const humanQuote = harness.editor.schema.nodes.blockquote.create(
+    const humanQuote = harness.editor.schema.nodes.blockquote!.create(
       null,
-      harness.editor.schema.nodes.paragraph.create(null, harness.editor.schema.text("[!pending] humano")),
+      harness.editor.schema.nodes.paragraph!.create(null, harness.editor.schema.text("[!pending] humano")),
     );
     harness.editor.view.dispatch(harness.editor.state.tr.insert(before, humanQuote));
     const staleView = harness.blocks();
@@ -1167,7 +1160,7 @@ test("a remote insertion above duplicate paragraphs keeps the caret in the same 
   try {
     const target = blockPosition(harness.editor, "repetido", 1, 3);
     harness.editor.commands.setTextSelection(target);
-    const focusBefore = harness.editor.view.dom.focusCalls;
+    const focusBefore = focusCallsOf(harness.editor);
     const undoBefore = yUndoPluginKey.getState(harness.editor.state)?.undoManager.undoStack.length ?? 0;
     let updates = 0;
     harness.editor.on("update", () => {
@@ -1180,7 +1173,7 @@ test("a remote insertion above duplicate paragraphs keeps the caret in the same 
     assert.equal(selectionOccurrence(harness.editor, position), 1, "the caret stays in the second duplicate");
     assert.equal(position - (selectionBlock(harness.editor, position)?.start ?? 0), 3);
     assert.equal(selectionParentText(harness.editor), "repetido");
-    assert.equal(harness.editor.view.dom.focusCalls, focusBefore);
+    assert.equal(focusCallsOf(harness.editor), focusBefore);
     assert.equal(updates, 1);
     assert.equal(
       yUndoPluginKey.getState(harness.editor.state)?.undoManager.undoStack.length ?? 0,
@@ -1237,7 +1230,7 @@ test("a remote deletion of the human paragraph leaves a safe selection outside t
   const harness = openEditor(source, blocks);
   try {
     harness.editor.commands.setTextSelection(textPosition(harness.editor, "nota humana", "start") + 4);
-    const focusBefore = harness.editor.view.dom.focusCalls;
+    const focusBefore = focusCallsOf(harness.editor);
     const undoBefore = yUndoPluginKey.getState(harness.editor.state)?.undoManager.undoStack.length ?? 0;
     let updates = 0;
     harness.editor.on("update", () => {
@@ -1249,7 +1242,7 @@ test("a remote deletion of the human paragraph leaves a safe selection outside t
     assert.equal(insideReservation(position, ranges), false);
     assert.equal(selectionParentText(harness.editor).startsWith("[!pending]"), false);
     assert.equal(harness.editor.state.selection.empty, true);
-    assert.equal(harness.editor.view.dom.focusCalls, focusBefore);
+    assert.equal(focusCallsOf(harness.editor), focusBefore);
     assert.equal(updates, 1);
     assert.equal(yUndoPluginKey.getState(harness.editor.state)?.undoManager.undoStack.length ?? 0, undoBefore);
   } finally {
