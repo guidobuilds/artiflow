@@ -38,10 +38,19 @@ artifact type, how the first sign-in works and where the result appears.
    | "Publish a design called Checkout flow with three artboards"    | Design  |
    | "Publish a deck called Kickoff with five slides"                | Deck    |
 
-4. The client opens the artifact for you as soon as the agent starts it: the integrated viewer panel in
-   OpenCode Desktop, or the Artiflow link in the browser for MCP clients. The agent keeps working while
-   you watch, and when it finishes it answers with a link. The artifact also appears in the library
-   within 15 seconds.
+4. For Docs and Designs the agent starts the required progressive flow as soon as the title and type
+   are known, before drafting or researching: each planned section or screen shows as a placeholder
+   and fills in as soon as it is ready, so you watch it arrive in pieces. The plugin opens the link for
+   you itself, in the integrated viewer panel in OpenCode Desktop or in the system browser when
+   headless, and never delegates opening to the agent; the agent never opens it in the plugin. For an
+   MCP client, the agent opens the canonical link once immediately unless the client is known to have
+   already opened it automatically; supporting links does not mean the client opens them
+   automatically. If the agent has no way to open it or opening fails, it shows you the immediately
+   clickable link and keeps working. The agent never waits for the page to load and never reopens the
+   link on a retry. Links from updates, writes and other calls do not ask the agent to open them. Pages and decks are
+   still written whole, unchanged. The agent
+   keeps working while you watch, and when it finishes it answers with a link. The artifact also
+   appears in the library within 15 seconds.
 5. Open **Library** and find the row under **Owned by me**. The type buttons **Pages**, **Docs**,
    **Designs** and **Decks** narrow the list, and **Last updated** puts the newest first.
 

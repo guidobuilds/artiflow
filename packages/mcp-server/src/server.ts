@@ -358,7 +358,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_commit",
       {
         title: "Commit a staged upload",
-        description: `Verify every staged chunk and commit the upload as a new artifact or, with expectedRevisionId, a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". Returns artifactId, revisionId and url; the client opens it. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Verify every staged chunk and commit the upload as a new artifact or, with expectedRevisionId, a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". For a NEW Doc or Design use artifact_generation_start instead. Returns artifactId, revisionId and url. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           uploadId: z.string().min(1).max(100),
           artifactId: z.string().min(1).max(100).optional(),
@@ -454,7 +454,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_write",
       {
         title: "Write a whole text artifact in one call",
-        description: `Create an artifact from text you already hold, or with artifactId and expectedRevisionId commit a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". Returns artifactId, revisionId and url; the client opens it. Larger or binary content goes through upload tools. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Create from text you hold, or with artifactId and expectedRevisionId commit a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". For a NEW Doc or Design use artifact_generation_start instead. Returns artifactId, revisionId and url. Larger or binary content goes through upload tools. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           text: z.string().min(1),
           kind: z.enum(ARTIFACT_KINDS).optional(),
@@ -1011,9 +1011,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_generation_start",
       {
         title: "Start a progressive artifact generation session",
-        description: `Start a progressive session for a new markdown document or canvas: creates the artifact, its first revision, the draft at sequence 0 and a plan of single-use pending reservations from title, kind ("markdown" default or "canvas") and outline of labels (canvas entries may carry placement { pageId?, x, y, w, h }). Returns the snapshot with draftSeq as the baseSeq document_apply or scene_apply takes, reservations and url: the client opens it, so keep delivering. idempotencyKey replays the same artifact and session. Requires ${scope}. Rules: howto topic "progressive".`,
+        description: `FIRST call for a NEW markdown document or canvas, BEFORE drafting or research: creates the artifact, first revision, draft at seq 0 and optional pending reservations from title, kind ("markdown" default or "canvas"), idempotencyKey and outline labels (omit outline if unknown, append later; canvas entries may carry placement). Returns artifactId, sessionId, draftSeq as baseSeq, reservations, url; apply increments with document_apply or scene_apply. Open the canonical url once immediately unless you know the client already opened it; if unable, show the clickable link at once; no browser verification, no repeated opens, keep working. Requires ${scope}. Rules: howto topic "progressive".`,
         inputSchema: generationStartInputSchema.shape,
-        _meta: VIEWER_TOOL_META,
         outputSchema: generationSnapshotWithUrlSchema.shape,
       },
       async (input) => {
@@ -1028,10 +1027,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           idempotencyKey: input.idempotencyKey,
         });
         if (!started.ok) return generationRefusal(started);
-        return reply(
-          { ...started.value, ...viewerLink(started.value.artifactId) },
-          { meta: { ui: { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI } } },
-        );
+        return reply({ ...started.value, ...viewerLink(started.value.artifactId) });
       },
     );
     server.registerTool(
@@ -1058,7 +1054,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_generation_update",
       {
         title: "Update a generation session",
-        description: `Update one progressive session by artifactId or sessionId (tabId optional) with one atomic mutation: activity working|idle, intent set or clear (a reservationId must name a live pending reservation), append or withdraw reservations, or cancel, fail, complete and resume. idempotencyKey replays the same payload and refuses a different one with request_payload_mismatch; expectedProgressSeq refuses with progress_seq_mismatch and currentProgressSeq. Returns the snapshot with replayed, reservationsAdded, reservationsWithdrawn and url. Control calls are optional: nextIntent and close travel with the delivery batch. Requires ${scope}. Rules: howto topic "progressive".`,
+        description: `Update one progressive session by artifactId or sessionId (tabId optional) in one atomic mutation: activity working|idle, intent set or clear (reservationId must name a live pending reservation), append or withdraw reservations, or cancel, fail, complete, resume. idempotencyKey replays the same payload and refuses a different one with request_payload_mismatch; expectedProgressSeq refuses with progress_seq_mismatch and currentProgressSeq. Returns the snapshot with replayed, reservationsAdded, reservationsWithdrawn and url. Requires ${scope}. Rules: howto topic "progressive".`,
         inputSchema: generationUpdateInputSchema.shape,
         outputSchema: generationSnapshotOutputSchema.extend({
           url: z.string().optional(),
@@ -1088,7 +1084,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_create",
       {
         title: "Create a markdown document",
-        description: `Create a markdown document in one call: text or outline builds the first content. Returns the artifact identity, seq as the baseSeq document_apply takes, pending skeleton blocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Create a markdown document in one call: text or outline builds the first content. For a NEW Doc use artifact_generation_start instead. Returns the artifact identity, seq as the baseSeq document_apply takes, pending skeleton blocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           title: z.string().min(1).max(200),
           kind: z.enum(ARTIFACT_KINDS).optional(),
@@ -1412,7 +1408,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_apply",
       {
         title: "Apply operations to a markdown document",
-        description: `Apply one atomic batch of typed operations to one markdown document under baseSeq and idempotencyKey: replace_text, insert_text, delete_range, append_blocks, replace_document and the four block operations, guarded by ifHash and ifRev. With an active generation session pass generation: { sessionId, nextIntent?, close? }: only replace_block on distinct live pending reservation ids is accepted, nextIntent and close travel in this call, and the reply adds stored plus generation with completedReservationIds and remaining. A refused batch writes nothing and names unavailable and remaining; retry only pending ids. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Apply one atomic batch of operations to a markdown document under baseSeq and idempotencyKey: replace_text, insert_text, delete_range, append_blocks, replace_document and four block ops with ifHash and ifRev. With a generation session pass generation: { sessionId, nextIntent?, close? }: only replace_block on distinct live pending reservation ids; nextIntent and close travel here; reply adds stored and generation with completedReservationIds and remaining. A refusal writes nothing, names unavailable and remaining; retry only pending ids. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1922,7 +1918,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "scene_apply",
       {
         title: "Apply operations to a canvas scene",
-        description: `Apply one atomic batch of id-addressed canvas operations against baseSeq under idempotencyKey: frames, nodes, pages, edit_artboard, delivery, design system and replace_scene. Returns seq, boxes, violations, frames when frame html changed, and publish state; a historical batch publishes as it applies. With an active generation session pass generation: { sessionId, nextIntent?, close? }: only add_frame naming a pending reservation as frame.id is accepted, honoring its placement; nextIntent and close travel in this call, and the reply adds stored plus generation with remaining. A refusal writes nothing and names unavailable and remaining. Requires ${scope}. Rules: howto topic "scenes".`,
+        description: `Apply one atomic batch of canvas operations against baseSeq under idempotencyKey: frames, nodes, pages, edit_artboard, delivery, design system and replace_scene. Returns seq, boxes, violations, frames when frame html changed, and publish state; a historical batch publishes as it applies. With a generation session pass generation: { sessionId, nextIntent?, close? }: only add_frame naming a pending reservation as frame.id, honoring its placement; nextIntent and close travel in this call; reply adds stored and generation with remaining. Requires ${scope}. Rules: howto topic "scenes".`,
         inputSchema: sceneApplyInput.shape,
         outputSchema: {
           artifactId: z.string(),

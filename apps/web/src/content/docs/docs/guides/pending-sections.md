@@ -10,13 +10,16 @@ next:
   label: Review a suggested edit
 ---
 
-Some Docs are created from an outline: the agent writes the structure and leaves one placeholder per
-section. This guide shows how a placeholder looks, how the owner gets it filled, and how to tell that
-no placeholder is left.
+A new Doc an agent creates starts with the required progressive flow as soon as its title and type are
+known, before drafting or researching: the agent plans one placeholder per section and fills each one
+in as soon as its content is ready. When the sections were not known at the start, the agent appends
+them to the plan as they become known, and each one shows as a placeholder until it is filled. This
+guide shows how a placeholder looks, how the owner gets it filled, and how to tell that no placeholder
+is left.
 
 ## Prerequisites
 
-- A Doc whose agent created it from an outline, opened in the editor.
+- A Doc whose agent created it with planned sections, opened in the editor.
 - The agent that wrote the Doc, still connected.
 
 ## Steps

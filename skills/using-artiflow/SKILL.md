@@ -19,19 +19,26 @@ the tools accept and refuse, call `howto` (topics `artifacts`, `documents`, `sce
 ## The capabilities
 
 **Create — tools only.** Agents write through the tools the server registers, and nothing else writes
-artifact bytes: there is no upload form and no dashboard route that accepts them. `artifact_write`
-covers text the agent already holds<!-- harness:mcp-only -->, and the byte pipeline for a whole file is
-`artifact_start_upload`, `artifact_put_chunk` and `artifact_commit`<!-- /harness -->; `artifact_get`
-reads revisions, `artifact_get_markdown` and `artifact_edit_lines` read and patch a markdown document
-by line, and the <!-- harness:mcp-only -->`document_*` <!-- /harness -->tools read, edit, propose,
-publish and export it by block. A new Doc or Design can instead be written progressively: the three
-<!-- harness:mcp-only -->`artifact_generation_*` <!-- /harness -->tools start, read and update one session
-
-plan of single-use reservations, and the delivery batch (`document_apply` for markdown or `scene_apply`
-for canvas) carries `generation` with `nextIntent` and `close`; topic `progressive` holds the flow and the
-call model. Designs are created by `artifact_write` and then read with
-`scene_outline` and `scene_read` and edited with `scene_apply`<!-- harness:mcp-only -->; a raster image is a separate `asset_upload`<!-- /harness -->;
-comments are read and written with the comment tools. Which tool takes what, and what it refuses, is in
+artifact bytes: there is no upload form and no dashboard route that accepts them. A NEW Doc or Design
+(`kind: "markdown"` or `kind: "canvas"`) starts with the required progressive generation session as
+soon as its title and kind are known, before drafting, researching or waiting for a plan:
+`artifact_generation_start`, `artifact_generation_get` and `artifact_generation_update` create the
+artifact with its required `idempotencyKey` and maintain one plan of single-use reservations (omit
+`outline` while unknown, never `[]`; append later with `artifact_generation_update`), and the delivery
+batch (`document_apply` for markdown or `scene_apply` for canvas) carries `generation` with
+`nextIntent` and `close` on the same artifact as each section or screen becomes ready; close on the
+last batch and respect delivered content and the person's edits. Topic `progressive` holds the flow and
+the call model. A Page and a deck are written whole with `artifact_write` (a deck is read with
+`scene_outline` and `scene_read` and edited with `scene_apply`, as is an existing Design, import or
+legacy revision); `artifact_get` reads revisions, `artifact_get_markdown` and `artifact_edit_lines`
+read and patch a markdown document by line, and the document tools read, edit, propose, publish and
+export it by block, which is how existing documents, imports and legacy revisions change<!-- harness:mcp-only -->:
+`artifact_write` covers text the agent already holds, the byte pipeline for a whole file is
+`artifact_start_upload`, `artifact_put_chunk` and `artifact_commit`, and a raster image is a separate
+`asset_upload`<!-- /harness -->. A successful new Doc or Design start handles its link as
+`creating-artifacts` and topic `progressive` say; other calls that return a link do not ask you to
+open it.
+Comments are read and written with the comment tools. Which tool takes what, and what it refuses, is in
 the `howto` topics.
 
 **Rename — never re-upload.** A title changes in one call without a new revision, so renaming never
@@ -111,7 +118,8 @@ attempt a call:
 
 ## How to behave
 
-- **Pick the door by intent.** Creating or updating content → the tools (`creating-artifacts`).
+- **Pick the door by intent.** Creating or updating content → the tools (`creating-artifacts`), where
+  a new Doc or Design starts with the required progressive flow as soon as title and kind are known.
   Sharing, links, deletion, browsing the library → tell the user it happens in the dashboard at
   `/library`.
 - **Respect the grant roles.** A shared-with-me artifact can be viewed by a reader, edited (markdown)

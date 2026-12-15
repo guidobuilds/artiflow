@@ -133,16 +133,21 @@ cleaned up; every tick rechecks authorization and closes the stream when access 
 Dashboard `EventSource` calls authenticate with the existing session cookie; API v1 callers send an
 `Authorization` bearer header with `artifacts:read`, and query tokens are not accepted.
 
-An agent writes progressively with one `POST /api/artifacts/generation` call and one delivery batch per
-group of reservations: `POST /api/artifacts/{artifactId}/document/apply` for a markdown document or
-`POST /api/artifacts/{artifactId}/scene/apply` for a canvas, both carrying
-`generation: { sessionId, nextIntent?, close? }`. Four reservations cost two calls delivered together
-or four calls as 1+2+1; no control call per section is needed, and the session routes are
-artifact-scoped on this API (`GET /api/artifacts/{artifactId}/generation` and
+A new markdown document or canvas starts with one `POST /api/artifacts/generation` call as soon as its
+title and kind are known, before drafting, researching or waiting for a plan, with the required
+`idempotencyKey`; `outline` is omitted while unknown and never sent as `[]`, and later sections or
+screens are appended with `POST /api/artifacts/{artifactId}/generation/update`. The agent then shows
+real partial deliveries with one `POST /api/artifacts/{artifactId}/document/apply` call per ready
+markdown section or `POST /api/artifacts/{artifactId}/scene/apply` call per ready canvas screen, both
+carrying `generation: { sessionId, nextIntent?, close? }` on the same artifact, and closes on the last
+batch. Four reservations delivered as they become ready cost one start plus batches as 1+2+1, not one
+giant final batch; no control call per section is needed. The session routes are artifact-scoped on
+this API (`GET /api/artifacts/{artifactId}/generation` and
 `POST /api/artifacts/{artifactId}/generation/update`; an update body may also name `sessionId`, which
-must match). Readers receive the confirmed shareable view once per batch: a delivered section or frame
-appears when its batch lands, a block reveal rather than character streaming, while the live routes
-carry presence, activity and progress.
+must match). Pages, decks, imports and existing revisions keep their existing routes. Readers receive
+the confirmed shareable view once per batch: a delivered section or frame appears when its batch
+lands, a block reveal rather than character streaming, while the live routes carry presence, activity
+and progress.
 
 ## Related
 

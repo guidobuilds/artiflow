@@ -1,4 +1,10 @@
-import { howtoListing, howtoRefusalTopic, howtoTopic, howtoTopicIds } from "@artiflow/plugin-core/howto";
+import {
+  HOWTO_LINK_POLICY,
+  howtoListing,
+  howtoRefusalTopic,
+  howtoTopic,
+  howtoTopicIds,
+} from "@artiflow/plugin-core/howto";
 
 import { harnessToolNames, renameTools, toolNameMap } from "./harness-text.ts";
 
@@ -18,12 +24,17 @@ function unavailableNote(body: string): string {
 export function howtoAnswer(topic: string | undefined, nativeTools: readonly string[]): { content: string } {
   const map = toolNameMap(nativeTools);
   if (topic === undefined) return { content: JSON.stringify({ topics: howtoListing }) };
+  const pluginBody = (body: string): string => body.replaceAll(HOWTO_LINK_POLICY.mcp, HOWTO_LINK_POLICY.plugin);
   const known = howtoTopic(topic);
   if (known !== undefined)
-    return { content: JSON.stringify({ id: known.id, body: unavailableNote(renameTools(known.body, map)) }) };
+    return {
+      content: JSON.stringify({ id: known.id, body: unavailableNote(renameTools(pluginBody(known.body), map)) }),
+    };
   const guide = howtoRefusalTopic(topic);
   if (guide !== undefined)
-    return { content: JSON.stringify({ id: guide.id, body: unavailableNote(renameTools(guide.body, map)) }) };
+    return {
+      content: JSON.stringify({ id: guide.id, body: unavailableNote(renameTools(pluginBody(guide.body), map)) }),
+    };
   return {
     content: JSON.stringify({
       error: "unknown_topic",

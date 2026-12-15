@@ -41,25 +41,37 @@ instance.
 
 The plugin serves the same progressive flow natively over the HTTP API, with no MCP connection in
 between and no skill to install: the tools arrive with their descriptions, and `artiflow_howto` topic
-`progressive` holds the single-use placeholder rules. `artiflow_generation_start` creates a Doc or
-Design early from a title, a kind and an outline of labels, returns the stable `url`, and answers the
-`artifactId`, `sessionId` and `draftSeq`. The plugin opens that `url` for the person automatically:
-its integrated viewer panel in OpenCode Desktop, or the system browser when no Desktop GUI is
-attached, with no duplicate open. Deliver each pending reservation
-once with `artiflow_document_apply` (markdown, `replace_block` on the reservation's block) or
-`artiflow_scene_apply` (canvas, `add_frame` naming the reservation as the frame id), alone or in a
-batch, carrying `generation: { sessionId, nextIntent?, close? }` in the same call. The plugin talks to
-the artifact-scoped v1 routes, so `artiflow_generation_get` and `artiflow_generation_update` take the
+`progressive` holds the single-use placeholder rules. A NEW Doc or Design starts with the required
+first creation call as soon as its title and kind are known, before drafting, researching or waiting
+for a plan: `artiflow_generation_start` creates the artifact, its first revision, the draft at
+sequence 0 and the plan, returns the stable canonical `url`, and answers `artifactId`, `sessionId` and
+`draftSeq`. `idempotencyKey` is required. Include an `outline` of labels only when the sections or
+screens are already known; omit it while unknown (never send `[]`), and append reservations later
+with `artiflow_generation_update` as the plan grows. Pages, decks, imports and existing revisions are
+not created this way and keep their whole-write or existing edit paths.
+
+The plugin opens the returned `url` for the person itself: its integrated viewer panel in OpenCode
+Desktop, or the system browser when no Desktop GUI is attached, with no duplicate open. The plugin
+never delegates opening to the agent: the agent never opens that link in the plugin; it keeps
+delivering and never waits for the page to load, and it never reopens the link on a retry. Other calls
+that return a link do not ask the agent to open it. Deliver each pending section or screen as soon as it is ready, on
+the same artifact, with `artiflow_document_apply` (markdown, `replace_block` on the reservation's
+block) or `artiflow_scene_apply` (canvas, `add_frame` naming the reservation as the frame id),
+carrying `generation: { sessionId, nextIntent?, close? }` in the same call, and close on the last
+batch. A batch may carry one ready reservation or several that are ready together (for example
+1+2+1); never hold ready content back for one giant final batch. The plugin talks to the
+artifact-scoped v1 routes, so `artiflow_generation_get` and `artiflow_generation_update` take the
 `artifactId` (`tabId` optional) instead of a `sessionId` alone; `artiflow_viewer_url` returns the same
 link without a network call.
 
-The call model is one start call plus one apply call per batch: four reservations take two calls
-delivered together or four calls as 1+2+1, with `nextIntent` and `close` travelling in the same batch
-and no control call per section. `artiflow_generation_update` is needed only when the plan changes or a
-reservation is withdrawn, and `artiflow_generation_get` only recovers a lost reply. A withdrawn
-placeholder is omitted and the batch is retried with the pending reservations only, never recreated;
-delivered content and the person's edits are left alone. The flow is for a new Doc or Design, never to
-rewrite an existing artifact.
+The call model is one start call as soon as title and kind are known, plus one apply call per batch as
+content becomes ready: four reservations delivered incrementally take one start plus three batches as
+1+2+1, not one start plus one giant final batch. `nextIntent` and `close` travel in the same batch
+and no control call is needed per section. `artiflow_generation_update` is needed only when the plan
+grows or changes or a reservation is withdrawn, and `artiflow_generation_get` only recovers a lost
+reply or reconciles withdrawals. A withdrawn placeholder is omitted and the batch is retried with the
+pending reservations only, never recreated; delivered content and the person's edits are left alone.
+The flow is for a new Doc or Design, never to rewrite an existing artifact.
 
 ## MCP server instead
 

@@ -19,12 +19,13 @@ and block index.
 
 A Doc can be written at these levels:
 
-| Entry                                    | What it writes                              | Source                                                                                                              |
-| ---------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `artifact_write` with `kind: "markdown"` | A whole document in one revision.           | `packages/mcp-server/src/server.ts`, then `writeArtifact` in `apps/api/src/domain/commit-flow.ts`.                  |
-| `document_create`                        | A whole document and its first draft.       | `packages/mcp-server/src/server.ts`; `documentCreate` in `apps/api/src/mcp/backend.ts`.                             |
-| `document_apply`                         | Typed operations against the current draft. | `packages/mcp-server/src/server.ts`; `applyOperationsAndFreeze` through `apps/api/src/domain/documents/service.ts`. |
-| `PUT /api/artifacts/:id/document`        | The full text from the browser editor.      | `apps/api/src/routes/editing.ts`.                                                                                   |
+| Entry                                    | What it writes                                               | Source                                                                                                              |
+| ---------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `artifact_generation_start`              | A new document, its first revision and the progressive plan. | `packages/mcp-server/src/server.ts`; `startGeneration` in `apps/api/src/domain/generation/service.ts`.              |
+| `artifact_write` with `kind: "markdown"` | A whole document in one revision (legacy and imports).       | `packages/mcp-server/src/server.ts`, then `writeArtifact` in `apps/api/src/domain/commit-flow.ts`.                  |
+| `document_create`                        | A whole document and its first draft (legacy and imports).   | `packages/mcp-server/src/server.ts`; `documentCreate` in `apps/api/src/mcp/backend.ts`.                             |
+| `document_apply`                         | Typed operations against the current draft.                  | `packages/mcp-server/src/server.ts`; `applyOperationsAndFreeze` through `apps/api/src/domain/documents/service.ts`. |
+| `PUT /api/artifacts/:id/document`        | The full text from the browser editor.                       | `apps/api/src/routes/editing.ts`.                                                                                   |
 
 `writeArtifact` validates a text kind by decoding the bytes as UTF-8 Markdown. It does not parse the
 Markdown for a whole-document write; the block index is built later, when a draft is opened.

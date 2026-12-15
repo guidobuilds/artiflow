@@ -179,6 +179,20 @@ test("the server entry resolves a persisted URL and exposes it through config.ur
       attached: false,
     });
     assert.deepEqual(
+      await rpc["viewer.opened"]?.(
+        {
+          requestId: "open-1",
+          clientId: "gui-1",
+          sessionID: "s",
+          artifactId: "a",
+          phase: "panel",
+          panel: "visible",
+        },
+        { signal: new AbortController().signal },
+      ),
+      { accepted: false },
+    );
+    assert.deepEqual(
       commands.map((command) => command.name),
       [setupCommandName],
     );
@@ -203,8 +217,19 @@ test("the server entry boots without any URL source so the setup command can pro
     assert.equal(await rpc["viewer.token"]?.({}, context), null);
     assert.deepEqual(await rpc["viewer.consent"]?.({}, context), { error: setupRequiredMessage });
     assert.match(setupRequiredMessage, /\/artiflow-setup/);
-    assert.deepEqual(await rpc["viewer.attached"]?.({ attached: true }, context), { attached: true });
-    assert.deepEqual(await rpc["viewer.attached"]?.({ attached: false }, context), { attached: false });
+    assert.deepEqual(await rpc["viewer.attached"]?.({ attached: true, clientId: "gui-1" }, context), {
+      attached: true,
+    });
+    assert.deepEqual(await rpc["viewer.attached"]?.({ attached: false, clientId: "gui-1" }, context), {
+      attached: false,
+    });
+    assert.deepEqual(
+      await rpc["viewer.opened"]?.(
+        { requestId: "open-1", clientId: "gui-1", sessionID: "s", artifactId: "a", phase: "opening" },
+        context,
+      ),
+      { accepted: false },
+    );
     assert.deepEqual(await rpc["associated.list"]?.({ sessionID: "s" }, context), []);
     assert.equal(calls.tools, 0);
     assert.equal(calls.skills, 0);

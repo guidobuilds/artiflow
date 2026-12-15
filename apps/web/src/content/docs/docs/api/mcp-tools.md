@@ -63,15 +63,24 @@ the artifact inline from that resource and, when the reply carries `url`, the vi
 host open that canonical Artiflow link through `ui/open-link`; it keeps an **Open in Artiflow**
 fallback button, and the agent keeps working instead of opening a browser. Hosts that do not
 implement MCP Apps ignore `_meta` and keep the JSON above, so nothing breaks when the preview or
-automatic open is unavailable.
+automatic open is unavailable. Only those two committed writes carry MCP Apps metadata.
 
-Those two replies also carry `url`: the absolute link that opens the artifact's viewer, so a client
-without an inline preview can open what it just created. A Page and a Design share that route,
-because the viewer decides what to draw from the stored kind, so the link never changes when an artifact is
-revised.
+Those two replies also carry `url` when the viewer origin is configured, and so does
+`artifact_generation_start`; not every creation does (`document_create`, legacy and import, carries
+none). The link opens the artifact's viewer. A Page and a Design share that route, because the viewer
+decides what to draw from the stored kind, so the link never changes when an artifact is revised.
+
+`artifact_generation_start` carries no MCP Apps metadata (`_meta`); its canonical `url` arrives as
+plain JSON. Opening is scoped to a successful new progressive start: open that canonical url once
+immediately unless the client is known to have already opened it automatically, because a client
+supporting links does not mean it opens them automatically. If no capability to open exists or
+opening fails, show the person the immediately clickable link at once and continue working. Never
+wait for the page to load, never validate it in a browser and never open it again on a retry or
+repeated call. Other calls that return a link (updates, reads, writes, commits, imports, HTML/decks)
+do not ask the agent to open it.
 
 `document_create`, `document_apply`, `document_suggest`, `document_decide`, `document_publish`,
-`scene_apply`, `asset_upload` and the three `artifact_generation_*` tools also return their payload as `structuredContent`, but carry no viewer `_meta`: there is no artifact page to render
+`scene_apply`, `asset_upload` and the three `artifact_generation_*` tools also return their payload as `structuredContent`, but carry no viewer `_meta` (and, for `artifact_generation_start`, no MCP Apps metadata at all): there is no artifact page to render
 for a draft, a frame list or an image digest.
 
 A refusal is still a tool result, with `isError: true` and a JSON body of the form
@@ -87,57 +96,84 @@ again; never resend the same one and never retry blind.
 
 ## Progressive generation sessions
 
-`artifact_generation_start`, `artifact_generation_get` and `artifact_generation_update` drive a
-progressive document or canvas from one session plan. `artifact_generation_start` creates the artifact,
-its first valid revision, the draft at sequence 0 and pending reservations from `title`, `kind`
-(`markdown` by default or `canvas`), an optional `outline` of up to 20 labels with optional canvas
-`placement` rectangles and `idempotencyKey`; it returns the session snapshot, `draftSeq` as the
-`baseSeq` `document_apply` or `scene_apply` takes, and `url` when the viewer origin is configured.
-`artifact_generation_get` reads the session by `artifactId` or `sessionId` (exactly one) and reconciles
-pending markdown reservations whose placeholder block was deleted or consumed by a person, marking them
-withdrawn persistently and dropping only those placeholders from the confirmed shareable view.
+`artifact_generation_start`, `artifact_generation_get` and `artifact_generation_update` drive the
+required primary creation of a NEW markdown document or canvas from one session plan, and they are
+the first creation call for such an artifact as soon as its title and kind are known, before
+drafting, researching or waiting for a plan. `artifact_generation_start` creates the artifact, its
+first valid revision, the draft at sequence 0 and pending reservations from `title`, `kind`
+(`markdown` by default or `canvas`), a required `idempotencyKey` and an optional `outline` of up to 20
+labels with optional canvas `placement` rectangles. Omit `outline` while the sections or screens are
+unknown; never send `outline: []`, which refuses with `outline_is_empty`. It returns the session
+snapshot, `draftSeq` as the `baseSeq` `document_apply` or `scene_apply` takes, and `url` when the
+viewer origin is configured.
 `artifact_generation_update` applies one atomic mutation with `idempotencyKey` and optional
 `expectedProgressSeq`: `activity`, `intent`, `append`, `withdraw`, `cancel`, `fail`, `complete` or
-`resume`. `progressSeq` advances once per semantic mutation and `shareableSeq` only when the confirmed
-shareable view changes.
+`resume`. `append` grows the plan later when sections or screens become known after an outline was
+omitted or the scope grows. `append` can also advance the draft, so use the latest `draftSeq` from
+the update reply (or `artifact_generation_get`) as `baseSeq` for the next delivery. `progressSeq`
+advances once per semantic mutation and `shareableSeq` only when the confirmed shareable view changes.
+`artifact_generation_get` reads the session by `artifactId` or `sessionId` (exactly one) and
+reconciles pending markdown reservations whose placeholder block was deleted or consumed by a person,
+marking them withdrawn persistently and dropping only those placeholders from the confirmed shareable
+view; it recovers a lost reply or reconciles withdrawals and is never used to re-read delivered
+content.
 
 Once a generation session exists for an artifact and tab, `document_apply` and `scene_apply` require a
 `generation` block with that `sessionId`. Markdown delivery accepts only `replace_block` operations on
 distinct live pending reservations; canvas delivery accepts only `add_frame` operations whose frame id
-is exactly one distinct pending canvas reservation, honoring its planned placement. A batch marks its
-reservations `completed`, optionally sets or clears `nextIntent`, optionally closes the session,
-updates the confirmed shareable view without publishing the historical revision, and returns
-`stored: true` plus `generation: { ...snapshot, contentSeq, completedReservationIds, remaining }`. A
-refused batch writes nothing and carries `unavailable`, `remaining` and the session snapshot; replaying
-the same `idempotencyKey` and payload returns `replayed: true` without writing or advancing sequences.
+is exactly one distinct pending canvas reservation, honoring its planned placement. Deliver each
+section or screen as soon as it is ready, on the same artifact, in a batch of one ready reservation
+or several that became ready together (for example 1+2+1). A batch marks its reservations `completed`,
+optionally sets or clears `nextIntent`, optionally closes the session, updates the confirmed
+shareable view without publishing the historical revision, and returns `stored: true` plus
+`generation: { ...snapshot, contentSeq, completedReservationIds, remaining }`. A refused batch writes
+nothing and carries `unavailable`, `remaining` and the session snapshot; replaying the same
+`idempotencyKey` and payload returns `replayed: true` without writing or advancing sequences.
+Leave delivered content and the person's edits alone, never revert them and never recreate or rename
+a withdrawn reservation; omit it and retry only the pending ids.
+
+The flow applies only to a new markdown document or canvas. Pages, decks, existing revisions,
+existing artifacts and imports keep their existing paths (`artifact_write` for Pages and decks,
+`document_create` or `artifact_write` for legacy and imported documents, and the document or scene
+tools for existing artifacts), and a generation session never rewrites, renames or prototypes an
+existing artifact.
 
 Descriptions and `howto` carry the flow, so a client with no skill installed discovers it from the
-tools themselves: `artifact_generation_start` names the viewer link the client opens automatically
-and the progressive topic, `document_apply` and `scene_apply` name the `generation` block, and
-`howto` topic `progressive` holds the single-use placeholder rules and the call model. The approved
-agent flow is:
+tools themselves: `artifact_generation_start` names the canonical viewer link, the required
+`idempotencyKey`, optional `outline` and the progressive topic; `document_apply` and `scene_apply`
+name the `generation` block and partial delivery; and `howto` topic `progressive` holds the
+single-use placeholder rules, append, close, recovery and the new-start link opening rule. The approved agent flow is:
 
-1. Start early in one call with `title`, `kind` and an `outline`; the client opens the returned `url`
-   for the person at once when it supports the viewer, and the agent keeps delivering without opening
-   or validating it in a browser, including the link when it reports back.
-2. Deliver each pending reservation exactly once: `replace_block` on its placeholder block through
-   `document_apply`, or `add_frame` naming it as the frame id through `scene_apply`, honoring a planned
-   placement. A batch may carry one reservation (1+2+1) or every pending one in one call, and
-   `nextIntent` and `close` travel in the same request, so no control call is required per section and
-   the document is never re-read.
+1. Start first with `title`, `kind` and the required `idempotencyKey` as soon as title and kind are
+   known, before drafting, researching or waiting for a plan. Include `outline` of labels when the
+   sections or screens are already known; omit it while unknown and never send `[]`. Append
+   reservations later with `artifact_generation_update` (`append`) as the plan grows. The agent opens
+   the returned canonical `url` once immediately unless the client is known to have already opened it
+   automatically; a client supporting links does not mean it opens them automatically. If the agent
+   has no capability to open it, or opening fails, it shows the person the immediately clickable link
+   and continues working. It never waits for the page to load, never validates it in a browser, never
+   opens it again on a retry or repeated call, and includes the link when it reports back.
+2. Deliver each pending reservation as soon as its section or screen is ready: `replace_block` on
+   its placeholder block through `document_apply`, or `add_frame` naming it as the frame id through
+   `scene_apply`, honoring a planned placement, on the same artifact. A batch may carry one ready
+   reservation or several that are ready together (for example 1+2+1); never hold ready content back
+   for one giant final batch. `nextIntent` and `close` travel in the same request, so no control
+   call is required per section and the document is never re-read.
 3. Never touch delivered content or a person's edits, and never monitor or restore them. If a
    reservation was withdrawn (by an update, or because a person deleted or edited its placeholder),
    omit it and retry only the pending ids without recreating or renaming it.
-4. Close on the last batch with `close: true`. The flow is for a new artifact only; never open a
-   session to rewrite an existing one.
+4. Close on the last batch with `close: true`.
 
-Call model: the happy path costs one start call plus one apply call per batch. Four reservations take
-two calls delivered together (start plus one batch) or four calls as 1+2+1 (start plus three
-batches), and `artifact_generation_get` or `artifact_generation_update` adds a call only when the plan
-changes, a reservation is withdrawn or a reply was lost. A lost reply recovers with the same
-`idempotencyKey` and payload (`replayed: true`), while reusing the key with a different payload is
-`request_payload_mismatch` and a stale `expectedProgressSeq` is `progress_seq_mismatch` with the
-current pointer.
+Call model: one start call as soon as title and kind are known, then one apply call per batch as
+content becomes ready. Four reservations delivered incrementally take one start plus batches as
+1+2+1, not one start plus one giant final batch. `artifact_generation_get` or
+`artifact_generation_update` adds a call only when the plan grows or changes, a reservation is
+withdrawn or a reply was lost. Repeating a call with the same `idempotencyKey` and payload does not
+repeat the work or advance sequences: a repeated `artifact_generation_start` returns the same
+`artifactId`, `sessionId` and `url` with the current session snapshot (do not rely on a `replayed`
+flag), while `artifact_generation_update` and `document_apply`/`scene_apply` replay the stored
+outcome with `replayed: true`. Reusing a key with a different payload is `request_payload_mismatch`,
+and a stale `expectedProgressSeq` is `progress_seq_mismatch` with the current pointer.
 
 The confirmed shareable view advances once per batch: readers see a delivered section or frame appear
 when its batch lands (a block reveal), not text streamed character by character. Presence and activity
@@ -147,48 +183,48 @@ publishes the historical revision, so `published` stays `false` and `publishedSe
 
 ## The 40 tools
 
-| Tool                         | Scope             | What it does                                                           |
-| ---------------------------- | ----------------- | ---------------------------------------------------------------------- |
-| `artifact_start_upload`      | `artifacts:write` | Declare a staged upload of up to 16 MiB                                |
-| `artifact_put_chunk`         | `artifacts:write` | Stage one base64 chunk of up to 1 MiB                                  |
-| `artifact_commit`            | `artifacts:write` | Verify the staged stream and commit it as an artifact                  |
-| `artifact_write`             | `artifacts:write` | Write a whole text artifact (≤ 1 MiB) in one call                      |
-| `artifact_get`               | `artifacts:read`  | Read one revision as base64                                            |
-| `artifact_resolve_link`      | `artifacts:read`  | Resume an artifact, artboard, page and pinned version from its link    |
-| `artifact_update_metadata`   | `artifacts:write` | Rename an artifact: title only, no new revision                        |
-| `artifact_get_markdown`      | `artifacts:read`  | Read a Markdown document as numbered lines                             |
-| `artifact_get_scene`         | `artifacts:read`  | Render a canvas or deck as one HTML document for a host viewer         |
-| `artifact_edit_lines`        | `artifacts:write` | Patch a Markdown document by line and commit a revision                |
-| `artifact_list_comments`     | `artifacts:read`  | List Markdown comment threads with replies                             |
-| `artifact_add_comment`       | `artifacts:write` | Comment on a source selection                                          |
-| `artifact_reply_comment`     | `artifacts:write` | Reply to a root comment                                                |
-| `artifact_resolve_comment`   | `artifacts:write` | Mark a thread resolved                                                 |
-| `artifact_unresolve_comment` | `artifacts:write` | Reopen a thread                                                        |
-| `document_create`            | `artifacts:write` | Create a Markdown document and open its draft sequence                 |
-| `document_outline`           | `artifacts:read`  | Outline a document as one entry per block                              |
-| `document_read`              | `artifacts:read`  | Read blocks by id or a numbered line window                            |
-| `document_query`             | `artifacts:read`  | Find blocks by text, kind, or both                                     |
-| `document_diff`              | `artifacts:read`  | Compare two sequences of a document block by block                     |
-| `document_apply`             | `artifacts:write` | Apply an atomic batch of typed document operations                     |
-| `document_suggest`           | `artifacts:write` | Store an edit proposal without touching the draft                      |
-| `document_suggestions`       | `artifacts:read`  | List the edit proposals stored against one document                    |
-| `document_decide`            | `artifacts:write` | Accept, reject or withdraw one stored edit proposal                    |
-| `document_publish`           | `artifacts:write` | Freeze the draft as the published revision                             |
-| `document_export`            | `artifacts:read`  | Render the document as markdown, text, HTML, Word or PDF               |
-| `document_tabs`              | `artifacts:read`  | List the tabs of one document and the revision each one serves         |
-| `document_tab_create`        | `artifacts:write` | Open a new tab, with its own draft, on one document                    |
-| `document_tab_rename`        | `artifacts:write` | Rename one tab                                                         |
-| `document_tab_reorder`       | `artifacts:write` | Set the order of every tab of one document                             |
-| `document_tab_delete`        | `artifacts:write` | Delete one tab and the draft it holds                                  |
-| `scene_outline`              | `artifacts:read`  | Outline a canvas scene as one entry per frame and the loose-node count |
-| `scene_system`               | `artifacts:read`  | Read the design system: tokens, components and where each is used      |
-| `scene_read`                 | `artifacts:read`  | Read one frame, or the loose canvas nodes when `frameId` is omitted    |
-| `scene_apply`                | `artifacts:write` | Apply an atomic batch of scene operations                              |
-| `artifact_generation_start`  | `artifacts:write` | Start a progressive document or canvas generation session              |
-| `artifact_generation_get`    | `artifacts:read`  | Read a reconciled generation session snapshot                          |
-| `artifact_generation_update` | `artifacts:write` | Update activity, intent, plan or lifecycle of a generation session     |
-| `asset_upload`               | `artifacts:write` | Attach one raster image, stored once by its digest                     |
-| `howto`                      | `artifacts:read`  | List the rule topics and the refusal guides, or answer one in full     |
+| Tool                         | Scope             | What it does                                                             |
+| ---------------------------- | ----------------- | ------------------------------------------------------------------------ |
+| `artifact_start_upload`      | `artifacts:write` | Declare a staged upload of up to 16 MiB                                  |
+| `artifact_put_chunk`         | `artifacts:write` | Stage one base64 chunk of up to 1 MiB                                    |
+| `artifact_commit`            | `artifacts:write` | Verify the staged stream and commit it as an artifact                    |
+| `artifact_write`             | `artifacts:write` | Write a whole text artifact (≤ 1 MiB) in one call                        |
+| `artifact_get`               | `artifacts:read`  | Read one revision as base64                                              |
+| `artifact_resolve_link`      | `artifacts:read`  | Resume an artifact, artboard, page and pinned version from its link      |
+| `artifact_update_metadata`   | `artifacts:write` | Rename an artifact: title only, no new revision                          |
+| `artifact_get_markdown`      | `artifacts:read`  | Read a Markdown document as numbered lines                               |
+| `artifact_get_scene`         | `artifacts:read`  | Render a canvas or deck as one HTML document for a host viewer           |
+| `artifact_edit_lines`        | `artifacts:write` | Patch a Markdown document by line and commit a revision                  |
+| `artifact_list_comments`     | `artifacts:read`  | List Markdown comment threads with replies                               |
+| `artifact_add_comment`       | `artifacts:write` | Comment on a source selection                                            |
+| `artifact_reply_comment`     | `artifacts:write` | Reply to a root comment                                                  |
+| `artifact_resolve_comment`   | `artifacts:write` | Mark a thread resolved                                                   |
+| `artifact_unresolve_comment` | `artifacts:write` | Reopen a thread                                                          |
+| `document_create`            | `artifacts:write` | Create a Markdown document and open its draft sequence (legacy, imports) |
+| `document_outline`           | `artifacts:read`  | Outline a document as one entry per block                                |
+| `document_read`              | `artifacts:read`  | Read blocks by id or a numbered line window                              |
+| `document_query`             | `artifacts:read`  | Find blocks by text, kind, or both                                       |
+| `document_diff`              | `artifacts:read`  | Compare two sequences of a document block by block                       |
+| `document_apply`             | `artifacts:write` | Apply an atomic batch of typed document operations                       |
+| `document_suggest`           | `artifacts:write` | Store an edit proposal without touching the draft                        |
+| `document_suggestions`       | `artifacts:read`  | List the edit proposals stored against one document                      |
+| `document_decide`            | `artifacts:write` | Accept, reject or withdraw one stored edit proposal                      |
+| `document_publish`           | `artifacts:write` | Freeze the draft as the published revision                               |
+| `document_export`            | `artifacts:read`  | Render the document as markdown, text, HTML, Word or PDF                 |
+| `document_tabs`              | `artifacts:read`  | List the tabs of one document and the revision each one serves           |
+| `document_tab_create`        | `artifacts:write` | Open a new tab, with its own draft, on one document                      |
+| `document_tab_rename`        | `artifacts:write` | Rename one tab                                                           |
+| `document_tab_reorder`       | `artifacts:write` | Set the order of every tab of one document                               |
+| `document_tab_delete`        | `artifacts:write` | Delete one tab and the draft it holds                                    |
+| `scene_outline`              | `artifacts:read`  | Outline a canvas scene as one entry per frame and the loose-node count   |
+| `scene_system`               | `artifacts:read`  | Read the design system: tokens, components and where each is used        |
+| `scene_read`                 | `artifacts:read`  | Read one frame, or the loose canvas nodes when `frameId` is omitted      |
+| `scene_apply`                | `artifacts:write` | Apply an atomic batch of scene operations                                |
+| `artifact_generation_start`  | `artifacts:write` | Start a progressive document or canvas generation session                |
+| `artifact_generation_get`    | `artifacts:read`  | Read a reconciled generation session snapshot                            |
+| `artifact_generation_update` | `artifacts:write` | Update activity, intent, plan or lifecycle of a generation session       |
+| `asset_upload`               | `artifacts:write` | Attach one raster image, stored once by its digest                       |
+| `howto`                      | `artifacts:read`  | List the rule topics and the refusal guides, or answer one in full       |
 
 ## `howto`: the rules on demand
 
@@ -198,17 +234,17 @@ and the topic of rules it depends on, written as `Rules: howto topic "scenes".`.
 topics, so a description stays bounded and a client pays for the rules only when it writes. The
 listing adds a tenth entry that explains the `refusal.<code>` shape rather than a topic of rules.
 
-| Topic              | Covers                                                                            |
-| ------------------ | --------------------------------------------------------------------------------- |
-| `workflow`         | the working flow for each kind, and the five rules that keep the work honest      |
-| `artifacts`        | the four kinds, writing texts, staged uploads, viewer links, rename, assets       |
-| `documents`        | reading, `document_apply`, suggestions, publishing, export and tabs of a document |
-| `scenes`           | the scene model, `scene_outline`, `scene_read`, batches, pages and delivery marks |
-| `progressive`      | single-use reservations, batches, `nextIntent`, close and recovery of a session   |
-| `artboard-editing` | element edits inside one inline artboard, digests and their refusals              |
-| `design-system`    | tokens, components and their use across the artboards of one Design               |
-| `comments`         | threads, their anchors, replies and resolution                                    |
-| `replies`          | how every reply and refusal is shaped                                             |
+| Topic              | Covers                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| `workflow`         | the working flow for each kind, and the five rules that keep the work honest                |
+| `artifacts`        | the four kinds, writing texts, staged uploads, viewer links, rename, assets                 |
+| `documents`        | reading, `document_apply`, suggestions, publishing, export and tabs of a document           |
+| `scenes`           | the scene model, `scene_outline`, `scene_read`, batches, pages and delivery marks           |
+| `progressive`      | required first creation, single-use reservations, append, partial delivery, close, recovery |
+| `artboard-editing` | element edits inside one inline artboard, digests and their refusals                        |
+| `design-system`    | tokens, components and their use across the artboards of one Design                         |
+| `comments`         | threads, their anchors, replies and resolution                                              |
+| `replies`          | how every reply and refusal is shaped                                                       |
 
 - `howto`: no arguments. Returns `{ topics: [{ id, summary }] }`, one entry per topic, plus one
   entry that explains the `refusal.<code>` shape a refusal points at. With `topic` it returns
@@ -255,6 +291,10 @@ The shortest path from content an agent already holds to a published artifact.
 The server encodes `text` as UTF-8 and measures the bytes: more than **1,048,576 bytes** is refused
 with `too_large`, carrying `{ maxBytes, observedBytes }`. Larger or binary content goes through
 [the staged transfer](/docs/api/mcp-transfers/).
+
+For a NEW markdown document or Design, `artifact_generation_start` is the required primary creation
+call (see [Progressive generation sessions](#progressive-generation-sessions)); `artifact_write`
+remains for Pages, decks, imports and legacy whole-document revisions.
 
 `canvas` and `deck` artifacts take a scene as their `text`; the [scene tools](#scene-tools) then read
 and edit it by operation. The kind commits the output the person asked for, so name it plainly in
@@ -539,12 +579,18 @@ Four values tie the family together:
   the others. Each tab carries its own draft, its own sequence and its own published revision, so
   `seq`, `baseSeq` and block ids are only meaningful together with the `tabId` that produced them.
 
-Only `markdown` accepts these tools: create the document with `document_create`, or with
-`artifact_write` / `artifact_commit` and `kind: "markdown"`. Any other kind answers `wrong_kind` /
+Only `markdown` accepts these tools. A NEW markdown document starts with `artifact_generation_start`
+(the required primary creation path, in [Progressive generation sessions](#progressive-generation-sessions));
+`document_create` and `artifact_write` / `artifact_commit` with `kind: "markdown"` remain for legacy
+callers and whole-document imports. Any other kind answers `wrong_kind` /
 `artifact_is_not_a_markdown_document` with the stored `kind`, and `document_create` refuses a kind the
 agent writes as a whole document with `kind_does_not_accept_text_operations`.
 
 ### `document_create`: a document, no upload
+
+`document_create` is the legacy and import path: a new document is created with
+`artifact_generation_start` first, and `document_create` stays for a whole-document import or a legacy
+caller that sends the whole text at once. It carries no viewer `url`.
 
 | Field     | Type   | Required | Rules                                                       |
 | --------- | ------ | -------- | ----------------------------------------------------------- |
@@ -1096,8 +1142,8 @@ exact bytes:
 | `pdf`      | `application/pdf`                                                         | `.pdf`           |
 
 The draft is exported as it stands, so the reply always reflects the current sequence and needs no
-`baseSeq`. The one thing left out is an **unresolved pending block**: a section `document_create` opened
-from an intent is a placeholder, not content, so `> [!pending] …` and the blank line after it are dropped
+`baseSeq`. The one thing left out is an **unresolved pending block**: a section created from an outline or
+pending reservation is a placeholder, not content, so `> [!pending] …` and the blank line after it are dropped
 from every format. `markdown` is therefore the stored text minus those blocks, and the other four render
 that same markdown: `text` as plain text, `html` as one self-contained document whose styles are
 embedded and which references no external asset, `docx` and `pdf` drawing headings, paragraphs, bullet
@@ -1112,7 +1158,7 @@ unknown `format` never reaches the handler: the declared schema answers the JSON
 ## Tabs
 
 One Markdown document can hold several **tabs**, and each tab is its own draft with its own sequence,
-block index and published revision. A document created with `document_create` or `artifact_write`
+block index and published revision. A document created with `artifact_generation_start`, `document_create` or `artifact_write`
 starts with one tab, `main`, which is what every document tool above addresses when `tabId` is omitted.
 This is how one artifact carries a document and its translations, or a guide and its appendix, without
 splitting them into separate artifacts and separate links.
@@ -1180,9 +1226,11 @@ ordered as slides. A `canvas` scene in format 2 adds **pages**, and each artboar
 shapes keep the **canvas level**: the loose nodes that belong to no frame and paint on the page itself.
 The scene shape, limits and validation rules are on [Canvas](/docs/artifacts/canvas/).
 
-The scene arrives as artifact bytes (`artifact_write` or `artifact_commit` with `kind: "canvas"` or
-`kind: "deck"` and the scene JSON as its content), and the three tools below work on the current draft of
-that artifact. `scene_apply` is the only writer. Any other artifact kind refuses with `wrong_kind` /
+A new Design is created through `artifact_generation_start`, the required primary creation path for a
+new markdown document or canvas; its pending canvas reservations are delivered through `scene_apply`
+`add_frame` on the same artifact. A deck, an imported canvas or a legacy whole-canvas revision arrives
+as artifact bytes (`artifact_write` or `artifact_commit` with `kind: "canvas"` or `kind: "deck"` and
+the scene JSON as its content), and the three tools below work on the current draft of that artifact. `scene_apply` is the only writer. Any other artifact kind refuses with `wrong_kind` /
 `artifact_is_not_a_canvas` and its `kind`, and stored bytes that are not a valid scene refuse every scene
 read with `invalid_scene`, the failing `path` and the engine's reason (`malformed_scene`,
 `unknown_node_type`, `duplicate_id`, `unsupported_property`, `too_deep`,

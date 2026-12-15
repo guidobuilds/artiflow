@@ -11,6 +11,8 @@ Native tools served by the OpenCode plugin: `artiflow_get`, `artiflow_get_markdo
 
 Use these names only; tool names from other harnesses do not exist here.
 
+The plugin opens created Artiflow artifacts for the person itself: in its integrated viewer panel on OpenCode Desktop, or in the system browser when no Desktop GUI is attached. The plugin never delegates opening to you: never open an Artiflow link yourself in the plugin, keep delivering and never wait for the page to load.
+
 A Design is the artifact for a piece that is decided by looking: several proposals of one screen, a flow
 a person walks through, a layout that changes after the first draft. The flow is how a request becomes a
 good Design; the contract is what the tools accept, enforce and refuse. This skill is the flow, and the
@@ -42,16 +44,26 @@ for the change instead of starting over.
 
 ## The flow, in order
 
-1. Read `howto` topic `scenes` before the first write, and `artifacts` for what a kind commits you to.
-2. Name the pages and the artboards before you write, because a person navigates by name: what is being
-   compared, and which artboard each variant is.
-3. Create it with one write whose text is the first scene — `artiflow_write` with kind `canvas`, or `deck`
-   for slides — then read it back with `artiflow_scene_outline` to confirm what landed. The smallest scene that
-   validates is in topic `scenes`; keep the write, the pages and the first frames in one call. When a
-   new Design should fill in progressively, read topic `progressive` instead: start a session with
-   `artiflow_generation_start` (the client opens the returned `url` automatically when it can), then
-   deliver each pending reservation once with `artiflow_scene_apply` `add_frame` carrying `generation`, in one
-   batch or several, closing on the last one.
+1. Read `howto` topic `scenes` before the first write, `progressive` before creating a new Design, and
+   `artifacts` for what a kind commits you to.
+2. A NEW Design (kind `canvas`) is created through the required progressive generation session as soon
+   as its title and kind are known, before drafting, researching or waiting for a plan: read topic
+   `progressive`, call `artiflow_generation_start` with the title, kind `"canvas"` and the required
+   `idempotencyKey`; include an `outline` of labels only when they are already known (omit it if
+   unknown, never `[]`), each optionally carrying a placement, and append more reservations later with
+   `artiflow_generation_update` (`append`). Keep the returned `artifactId`, `sessionId` and `draftSeq`.
+   The new-start link is handled as topic `progressive` and `creating-artifacts` say; other returned
+   links do not ask you to open them. Deliver each pending screen as soon as it is ready with `artiflow_scene_apply`
+   `add_frame` carrying `generation: { sessionId, nextIntent?, close? }` on the same artifact, closing
+   on the last batch; never hold ready screens back for one giant final batch, and never touch
+   delivered content or the person's edits. A deck is unchanged: create it with one write whose text is
+   the first scene — `artiflow_write` with kind `deck` — then read it back with `artiflow_scene_outline` to
+   confirm what landed. The smallest scene that validates is in topic `scenes`; for a deck keep the
+   write, the pages and the first frames in one call. Existing Designs, imports and legacy revisions
+   stay with `artiflow_scene_apply`.
+3. Name the pages and artboards as you plan and fill them, because a person navigates by name: what is
+   being compared, and which artboard each variant is. Labels can travel in the outline when known or
+   be appended later; naming them is not required before the start call.
 4. Add the artboards with `artiflow_scene_apply` batches: `add_frame` brings an artboard with its HTML and its
    `mode`, `update_frame` changes one, and a variant is one more artboard on the same page. Geometry is
    absolute and there is no auto layout, so lay the artboards out yourself in a grid the person can read.

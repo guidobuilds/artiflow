@@ -47,17 +47,19 @@ const connect = async (
   };
 };
 
-test("artifact_commit declares the MCP Apps viewer resource in tools/list", async () => {
+test("artifact_commit and artifact_write declare the MCP Apps viewer resource in tools/list", async () => {
   const { tools } = await connect();
-  const commit = tools.find((tool) => tool.name === "artifact_commit");
-  assert.ok(commit, "artifact_commit is advertised");
-  const meta = (commit as { _meta?: { ui?: { resourceUri?: string } } })._meta as Record<string, unknown>;
-  assert.equal((meta?.ui as { resourceUri?: string })?.resourceUri, ARTIFACT_VIEWER_RESOURCE_URI);
-  assert.equal(
-    meta?.["ui/resourceUri"],
-    ARTIFACT_VIEWER_RESOURCE_URI,
-    "claude-ai-mcp#71: the legacy flat key rides along for hosts that ignore the nested form",
-  );
+  for (const name of ["artifact_commit", "artifact_write"]) {
+    const tool = tools.find((candidate) => candidate.name === name);
+    assert.ok(tool, `${name} is advertised`);
+    const meta = (tool as { _meta?: { ui?: { resourceUri?: string } } })._meta as Record<string, unknown>;
+    assert.equal((meta?.ui as { resourceUri?: string })?.resourceUri, ARTIFACT_VIEWER_RESOURCE_URI);
+    assert.equal(
+      meta?.["ui/resourceUri"],
+      ARTIFACT_VIEWER_RESOURCE_URI,
+      "claude-ai-mcp#71: the legacy flat key rides along for hosts that ignore the nested form",
+    );
+  }
   assert.match(ARTIFACT_VIEWER_RESOURCE_URI, /^ui:\/\//, "UI resources use the ui:// scheme");
 });
 

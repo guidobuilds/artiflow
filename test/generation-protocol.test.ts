@@ -1104,8 +1104,9 @@ const connectTools = async (
   await Promise.all([server.connect(clientTransport), client.connect(serverTransport)]);
   const tools = (await client.listTools()).tools as unknown as {
     name: string;
+    description?: string;
     annotations?: { readOnlyHint?: boolean };
-    _meta?: { ui?: unknown };
+    _meta?: Record<string, unknown>;
   }[];
   return {
     call: async (name: string, args: Record<string, unknown>) => {
@@ -1113,6 +1114,7 @@ const connectTools = async (
         isError?: boolean;
         content?: unknown;
         structuredContent?: unknown;
+        _meta?: Record<string, unknown>;
       };
       return result;
     },
@@ -1142,7 +1144,7 @@ const generationSnapshotFixture = (overrides: Partial<McpGenerationSnapshot> = {
   ...overrides,
 });
 
-test("MCP generation tools publish their contracts, URLs, viewer metadata and scope checks", async () => {
+test("MCP generation tools publish their contracts, URLs, no viewer metadata and scope checks", async () => {
   const calls: Record<string, unknown[]> = { start: [], get: [], update: [], documentApply: [], sceneApply: [] };
   const snapshot = generationSnapshotFixture();
   const batch: McpGenerationBatch = {
@@ -1225,7 +1227,17 @@ test("MCP generation tools publish their contracts, URLs, viewer metadata and sc
   assert.deepEqual(tools.names.slice().sort(), [...ARTIFACT_TOOL_NAMES].sort());
   const startTool = tools.tools.find((tool) => tool.name === "artifact_generation_start");
   assert.ok(startTool);
-  assert.deepEqual(startTool._meta?.ui, { resourceUri: "ui://artiflow/artifact-viewer" });
+  assert.equal(startTool._meta?.ui, undefined, "artifact_generation_start no longer advertises the MCP Apps viewer");
+  assert.equal(
+    startTool._meta?.["ui/resourceUri"],
+    undefined,
+    "the legacy flat UI key is absent from the start tool as well",
+  );
+  assert.equal(
+    JSON.stringify(startTool).includes("ui://artiflow/artifact-viewer"),
+    false,
+    "no viewer resource URI reaches the tools/list entry",
+  );
   const getTool = tools.tools.find((tool) => tool.name === "artifact_generation_get");
   assert.equal(getTool?.annotations?.readOnlyHint, true);
 
@@ -1237,9 +1249,26 @@ test("MCP generation tools publish their contracts, URLs, viewer metadata and sc
   });
   assert.equal(started.isError ?? false, false);
   const startPayload = jsonPayloadOf(started);
+  assert.equal(startPayload.artifactId, "artifact-1", "the structured identity survives without the viewer binding");
+  assert.equal(startPayload.sessionId, "session-1");
   assert.equal(startPayload.url, "http://127.0.0.1:5173/artifact/artifact-1");
   assert.equal(startPayload.draftSeq, 0);
+  assert.deepEqual(startPayload.reservations, snapshot.reservations, "the planned reservations stay in the result");
+  assert.deepEqual(started.structuredContent, startPayload, "the structured copy matches the text payload");
+  assert.equal(started._meta?.ui, undefined, "the successful start result binds no MCP Apps resource");
+  assert.equal(
+    JSON.stringify(started).includes("ui://artiflow/artifact-viewer"),
+    false,
+    "no viewer resource URI rides the start result",
+  );
   assert.equal(calls.start?.length, 1);
+  assert.deepEqual(calls.start?.[0], {
+    ownerId: OWNER,
+    title: "Informe",
+    kind: "markdown",
+    outline: [{ label: "Intro" }],
+    idempotencyKey: "key-1",
+  });
 
   const got = await tools.call("artifact_generation_get", { artifactId: "artifact-1", tabId: "main" });
   assert.equal(got.isError ?? false, false);
@@ -1308,6 +1337,27 @@ test("MCP generation tools publish their contracts, URLs, viewer metadata and sc
   assert.equal(tools.names.includes("scene_apply"), true);
   assert.equal(SCENE_TOOL_NAMES.includes("scene_apply"), true);
   assert.equal(DOCUMENT_TOOL_NAMES.includes("document_apply"), true);
+});
+
+test("MCP descriptions route new Docs and canvas to artifact_generation_start instead of write or document_create", async () => {
+  const tools = await connectTools(createMcpBackend(noopDatabase, {} as never, CAPS), [
+    "artifacts:write",
+    "artifacts:read",
+  ]);
+  const descriptionOf = (name: string): string => tools.tools.find((tool) => tool.name === name)?.description ?? "";
+  const start = descriptionOf("artifact_generation_start");
+  assert.ok(start.startsWith("FIRST call for a NEW markdown document or canvas, BEFORE drafting or research"));
+  assert.ok(
+    start.includes("omit outline if unknown, append later"),
+    "the start omits an unknown outline and appends later",
+  );
+  assert.ok(start.includes("Open the canonical url once"), "the start carries the open-once url rule");
+  for (const name of ["artifact_write", "artifact_commit", "document_create"]) {
+    const description = descriptionOf(name);
+    assert.ok(description.includes("use artifact_generation_start instead"), `${name} routes new work instead`);
+    assert.equal(description.includes("Open the canonical url once"), false, `${name} keeps the open-once rule off`);
+  }
+  assert.equal(/open/i.test(descriptionOf("artifact_generation_get")), false, "generation_get instructs no opening");
 });
 
 test("MCP document_apply and scene_apply relay generation failures with unavailable, remaining and snapshot", async () => {

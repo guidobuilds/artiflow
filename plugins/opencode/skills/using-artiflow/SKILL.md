@@ -11,6 +11,8 @@ Native tools served by the OpenCode plugin: `artiflow_get`, `artiflow_get_markdo
 
 Use these names only; tool names from other harnesses do not exist here.
 
+The plugin opens created Artiflow artifacts for the person itself: in its integrated viewer panel on OpenCode Desktop, or in the system browser when no Desktop GUI is attached. The plugin never delegates opening to you: never open an Artiflow link yourself in the plugin, keep delivering and never wait for the page to load.
+
 Artiflow holds self-contained artifacts — **Pages** (interactive HTML), **documents** (markdown),
 **Designs** (canvases) and **decks** — and everything it does beyond writing is reading, sharing,
 linking, editing and deleting.
@@ -22,18 +24,23 @@ the tools accept and refuse, call `howto` (topics `artifacts`, `documents`, `sce
 ## The capabilities
 
 **Create — tools only.** Agents write through the tools the server registers, and nothing else writes
-artifact bytes: there is no upload form and no dashboard route that accepts them. `artiflow_write`
-covers text the agent already holds; `artiflow_get`
-reads revisions, `artiflow_get_markdown` and `artiflow_edit_lines` read and patch a markdown document
-by line, and the tools read, edit, propose,
-publish and export it by block. A new Doc or Design can instead be written progressively: the three
-tools start, read and update one session
-
-plan of single-use reservations, and the delivery batch (`artiflow_document_apply` for markdown or `artiflow_scene_apply`
-for canvas) carries `generation` with `nextIntent` and `close`; topic `progressive` holds the flow and the
-call model. Designs are created by `artiflow_write` and then read with
-`artiflow_scene_outline` and `artiflow_scene_read` and edited with `artiflow_scene_apply`;
-comments are read and written with the comment tools. Which tool takes what, and what it refuses, is in
+artifact bytes: there is no upload form and no dashboard route that accepts them. A NEW Doc or Design
+(`kind: "markdown"` or `kind: "canvas"`) starts with the required progressive generation session as
+soon as its title and kind are known, before drafting, researching or waiting for a plan:
+`artiflow_generation_start`, `artiflow_generation_get` and `artiflow_generation_update` create the
+artifact with its required `idempotencyKey` and maintain one plan of single-use reservations (omit
+`outline` while unknown, never `[]`; append later with `artiflow_generation_update`), and the delivery
+batch (`artiflow_document_apply` for markdown or `artiflow_scene_apply` for canvas) carries `generation` with
+`nextIntent` and `close` on the same artifact as each section or screen becomes ready; close on the
+last batch and respect delivered content and the person's edits. Topic `progressive` holds the flow and
+the call model. A Page and a deck are written whole with `artiflow_write` (a deck is read with
+`artiflow_scene_outline` and `artiflow_scene_read` and edited with `artiflow_scene_apply`, as is an existing Design, import or
+legacy revision); `artiflow_get` reads revisions, `artiflow_get_markdown` and `artiflow_edit_lines`
+read and patch a markdown document by line, and the document tools read, edit, propose, publish and
+export it by block, which is how existing documents, imports and legacy revisions change. A successful new Doc or Design start handles its link as
+`creating-artifacts` and topic `progressive` say; other calls that return a link do not ask you to
+open it.
+Comments are read and written with the comment tools. Which tool takes what, and what it refuses, is in
 the `howto` topics.
 
 **Rename — never re-upload.** A title changes in one call without a new revision, so renaming never
@@ -111,7 +118,8 @@ attempt a call:
 
 ## How to behave
 
-- **Pick the door by intent.** Creating or updating content → the tools (`creating-artifacts`).
+- **Pick the door by intent.** Creating or updating content → the tools (`creating-artifacts`), where
+  a new Doc or Design starts with the required progressive flow as soon as title and kind are known.
   Sharing, links, deletion, browsing the library → tell the user it happens in the dashboard at
   `/library`.
 - **Respect the grant roles.** A shared-with-me artifact can be viewed by a reader, edited (markdown)

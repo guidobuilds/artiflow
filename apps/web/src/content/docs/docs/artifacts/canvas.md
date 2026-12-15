@@ -70,8 +70,11 @@ replaces your local work.
 
 ## While an agent designs
 
-When an agent plans several screens, each one shows as a quiet rectangle with its name before its
-content arrives. A line above the canvas says what the agent is doing: preparing, designing a named
+Every new Design an agent creates starts this way as soon as its title and type are known, before any
+drafting or research, and the agent fills each planned screen as soon as it is ready. When the screens
+are not known at the start, the agent appends them to the plan as they become known, and each one
+shows as a quiet rectangle with its name before its content arrives. Decks are unchanged: the agent
+writes the whole deck as one scene. A line above the canvas says what the agent is doing: preparing, designing a named
 screen, working, waiting, finished, stopped or could not finish. The **Agent** cursor sits on the
 screen that comes next, and the view moves to keep it in sight. Pan, zoom, drag or edit and your view
 stops following; **Follow Agent** picks it up again. New screens never do that for you.

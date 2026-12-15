@@ -7,6 +7,8 @@ import { bannerFor, type BannerAction } from "./gui-banner.ts";
 import { ArtifactIndex } from "./gui-tabs.tsx";
 import { artifactIcon } from "./gui-tab-model.ts";
 import { Associated } from "./associated-rpc.ts";
+import { PANEL_WAIT_MS } from "./association-open.ts";
+import type { AssociationEvent } from "@artiflow/plugin-core/associations";
 import { artifactIdFromTab, artifactTabId, DisplayedArtifacts, embedKey } from "./gui-display.ts";
 import { Views } from "./gui-ipc.ts";
 import { main } from "./gui-main.ts";
@@ -14,21 +16,28 @@ import { main } from "./gui-main.ts";
 export default Plugin.define({
   main,
   setup(ctx) {
+    const clientId = `gui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     const attach = (attached: boolean) => {
       let cancelled = false;
       let attempts = attached ? 40 : 5;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let heartbeat: ReturnType<typeof setInterval> | undefined;
-      const call = () => ctx.client.rpc(Associated)["viewer.attached"]({ attached });
+      const call = () => ctx.client.rpc(Associated)["viewer.attached"]({ attached, clientId });
       const send = async (retry: boolean): Promise<void> => {
+        let succeeded = false;
         try {
           await call();
+          succeeded = true;
+        } catch {
+          succeeded = false;
+        }
+        if (succeeded) {
           if (attached && !cancelled && heartbeat === undefined)
             heartbeat = setInterval(() => {
-              void call().catch(() => {});
+              void call().catch(() => undefined);
             }, 15000);
           return;
-        } catch {}
+        }
         if (!retry || cancelled || ctx.signal.aborted) return;
         attempts -= 1;
         if (attempts > 0)
@@ -43,7 +52,7 @@ export default Plugin.define({
         if (heartbeat !== undefined) clearInterval(heartbeat);
       };
     };
-    const detachAttach = attach(true);
+    let detachAttach: (() => void) | undefined;
     const bridge = ctx.main(Views);
     const layout = ctx.storage.store("index-layout", {
       schema: Schema.Struct({ mode: Schema.Literals(["grid", "list"]) }),
@@ -119,31 +128,113 @@ export default Plugin.define({
         inFlight.delete(key);
       }
     }
+    function presentWritten(session: SessionRef, data: AssociationEvent & { requestId?: string }, requested = false) {
+      const { requestId: _requestId, ...event } = data;
+      const alreadyOpen = displayed.written(session.key, event);
+      setErrors((previous) => ({ ...previous, [session.key]: "" }));
+      void refresh(session);
+      if (requested || !alreadyOpen) {
+        ctx.layout.open(
+          `${ctx.id}:${artifactTabId(event.artifactId)}`,
+          session,
+          requested ? { tab: "select" } : { tab: "select", background: true },
+        );
+      }
+      if (alreadyOpen) {
+        void openViewer(session.key, artifactTabId(event.artifactId), true).catch(() => {
+          setErrors((previous) => ({ ...previous, [session.key]: "Unable to reload Artiflow viewer." }));
+        });
+      }
+      ctx.toast.show({ title: `Artiflow: artifact ${event.action}`, variant: "success", persistent: false });
+    }
+    function waitForPanel(key: string, session: SessionRef) {
+      return new Promise<"visible" | undefined>((resolve) => {
+        if (typeof ctx.layout.state !== "function") {
+          resolve(undefined);
+          return;
+        }
+        let settled = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let remaining = Math.ceil(PANEL_WAIT_MS / 20);
+        const onAbort = () => finish(undefined);
+        const finish = (state: "visible" | undefined) => {
+          if (settled) return;
+          settled = true;
+          if (timer !== undefined) clearTimeout(timer);
+          ctx.signal.removeEventListener("abort", onAbort);
+          resolve(state);
+        };
+        if (ctx.signal.aborted) {
+          finish(undefined);
+          return;
+        }
+        ctx.signal.addEventListener("abort", onAbort, { once: true });
+        const check = () => {
+          if (settled) return;
+          let state: string;
+          try {
+            state = ctx.layout.state(key, session);
+          } catch {
+            finish(undefined);
+            return;
+          }
+          if (state === "visible") {
+            finish("visible");
+            return;
+          }
+          if (remaining <= 0) {
+            finish(undefined);
+            return;
+          }
+          remaining -= 1;
+          timer = setTimeout(check, 20);
+        };
+        check();
+      });
+    }
+    async function handleRequestedOpen(
+      session: SessionRef,
+      data: AssociationEvent & { requestId?: string },
+      requestId: string,
+    ) {
+      const rpc = ctx.client.rpc(Associated);
+      const base = { requestId, clientId, sessionID: data.sessionID, artifactId: data.artifactId };
+      let opening: { accepted: boolean };
+      try {
+        opening = await rpc["viewer.opened"]({ ...base, phase: "opening" });
+      } catch {
+        return;
+      }
+      if (!opening.accepted || ctx.signal.aborted) return;
+      presentWritten(session, data, true);
+      const key = `${ctx.id}:${artifactTabId(data.artifactId)}`;
+      const panel = await waitForPanel(key, session);
+      if (!panel || ctx.signal.aborted) {
+        if (!ctx.signal.aborted) void rpc["viewer.opened"]({ ...base, phase: "failed" }).catch(() => undefined);
+        return;
+      }
+      try {
+        await rpc["viewer.opened"]({ ...base, phase: "panel", panel });
+      } catch {
+        return;
+      }
+    }
+    function handleWritten(event: { data: AssociationEvent & { requestId?: string } }) {
+      const session = matchingSession(ctx.sessions.list(), event.data.sessionID);
+      if (!session) return;
+      const requestId = event.data.requestId;
+      if (requestId) void handleRequestedOpen(session, event.data, requestId);
+      else presentWritten(session, event.data);
+    }
     createEffect(() => {
       const rpc = ctx.client.rpc(Associated);
-      const off = rpc.events.on(
-        "written",
-        (event) => {
-          const session = matchingSession(ctx.sessions.list(), event.data.sessionID);
-          if (!session) return;
-          const alreadyOpen = displayed.written(session.key, event.data);
-          setErrors((previous) => ({ ...previous, [session.key]: "" }));
-          void refresh(session);
-          if (alreadyOpen) {
-            void openViewer(session.key, artifactTabId(event.data.artifactId), true).catch(() => {
-              setErrors((previous) => ({ ...previous, [session.key]: "Unable to reload Artiflow viewer." }));
-            });
-          } else {
-            ctx.layout.open(`${ctx.id}:${artifactTabId(event.data.artifactId)}`, session, {
-              tab: "select",
-              background: true,
-            });
-          }
-          ctx.toast.show({ title: `Artiflow: artifact ${event.data.action}`, variant: "success", persistent: false });
-        },
-        { signal: ctx.signal },
-      );
-      onCleanup(off);
+      const off = rpc.events.on("written", handleWritten, { signal: ctx.signal });
+      detachAttach = attach(true);
+      onCleanup(() => {
+        off();
+        detachAttach?.();
+        detachAttach = undefined;
+      });
     });
     const problem = () => config()?.error;
     const notify = () =>
@@ -387,7 +478,7 @@ export default Plugin.define({
       },
     });
     return () => {
-      detachAttach();
+      detachAttach?.();
       attach(false);
     };
   },

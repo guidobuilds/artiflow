@@ -48,10 +48,13 @@ orders its frames as slides.
 
 ## The MCP write path
 
-An agent creates the scene with `artifact_write` and `kind: "canvas"` or `kind: "deck"`. The validation
-in `writeArtifact` runs `readScene` before storage, so an unreadable scene is refused before a row
-exists. The first write stores the scene JSON the writer sent; a later freeze writes the canonical
-scene JSON through `sceneBytes`.
+An agent creates a NEW Design (kind `"canvas"`) through `artifact_generation_start`, which creates the
+artifact, its first revision and the progressive session; its pending canvas reservations are
+delivered through `scene_apply` `add_frame`. A deck, an imported canvas or a legacy whole-canvas write
+uses `artifact_write` with `kind: "canvas"` or `kind: "deck"`. The validation in `writeArtifact` runs
+`readScene` before storage, so an unreadable scene is refused before a row exists. The first write
+stores the scene JSON the writer sent; a later freeze writes the canonical scene JSON through
+`sceneBytes`.
 
 After creation the agent works with three tools in `packages/mcp-server/src/scene-tools.ts`:
 

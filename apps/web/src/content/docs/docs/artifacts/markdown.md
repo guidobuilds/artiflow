@@ -45,8 +45,10 @@ can keep working.
 
 ## While an agent writes
 
-When an agent writes a Doc section by section, each section it has planned shows as a quiet
-placeholder before the text arrives. A line above the page says what the agent is doing:
+Every new Doc an agent creates starts this way as soon as its title and type are known, before any
+drafting or research, and the agent fills each section as soon as it is ready. When the sections are
+not known at the start, the agent appends them to the plan as they become known, and each one shows as
+a quiet placeholder before its text arrives. A line above the page says what the agent is doing:
 preparing, writing a named section, working, waiting, finished, stopped or could not finish. The
 section it is writing carries an **Agent** cursor, and the page scrolls to keep it in view. Scroll,
 click or type and the page stops following you; **Follow Agent** picks it up again. The page never

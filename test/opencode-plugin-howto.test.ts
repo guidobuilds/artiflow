@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HOWTO_LISTING } from "@artiflow/mcp-server/howto-topics";
+import { HOWTO_LINK_POLICY, HOWTO_LISTING } from "@artiflow/mcp-server/howto-topics";
 import { howtoAnswer } from "../plugins/opencode/src/howto.ts";
 import { toolDefinitions } from "../plugins/opencode/src/tool-definitions.ts";
 
@@ -32,6 +32,22 @@ test("howto says which tools this plugin does not serve", () => {
   assert.match(note, /`artifact_start_upload`/, "the staged upload tools are listed as unavailable");
   assert.match(note, /`asset_upload`/);
   assert.doesNotMatch(note, /`artiflow_write`/, "a served tool is not listed as unavailable");
+});
+
+test("howto answers the progressive topic with the plugin link policy and never the MCP one", () => {
+  const progressive = answer("progressive").body;
+  assert.ok(progressive.includes(HOWTO_LINK_POLICY.plugin), "progressive carries the plugin link policy");
+  assert.ok(!progressive.includes(HOWTO_LINK_POLICY.mcp), "progressive drops the MCP link policy");
+  assert.match(progressive, /never open an Artiflow link yourself in the plugin/i);
+  assert.match(progressive, /never delegates opening/i);
+  assert.match(progressive, /artiflow_generation_start/);
+  assert.match(progressive, /never send outline: \[\]/);
+  assert.match(progressive, /giant final batch/i);
+  for (const topic of ["workflow", "documents", "scenes", "artifacts"]) {
+    const reply = answer(topic);
+    assert.ok(!reply.body.includes(HOWTO_LINK_POLICY.mcp), `${topic} drops the MCP link policy`);
+    assert.ok(!reply.body.includes(HOWTO_LINK_POLICY.plugin), `${topic} keeps the policy in progressive only`);
+  }
 });
 
 test("howto answers a refusal guide for a code this plugin surfaces", () => {

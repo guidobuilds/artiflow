@@ -377,20 +377,32 @@ test("the progressive tool descriptions carry discovery, single-use and batch ru
   assert.match(start.description, /right away/);
   assert.match(start.description, /single-use/);
   assert.match(start.description, /progressive/);
+  assert.match(start.description, /required.*first creation/i);
+  assert.match(start.description, /before drafting/i);
+  assert.match(start.description, /never send \[\]/);
+  assert.match(start.description, /never open the link yourself/i);
+  assert.match(start.description, /plugin opens that link/i);
+  assert.match(start.description, /never delegates opening/i);
   assert.match(get.description, /recover/);
   assert.match(get.description, /withdrawn/);
   assert.match(update.description, /idempotencyKey/);
   assert.match(update.description, /progress_seq_mismatch/);
   assert.match(update.description, /optional/i);
+  assert.match(update.description, /append/i);
+  assert.match(get.description, /withdrawn/);
   assert.match(apply.description, /replace_block/);
   assert.match(apply.description, /nextIntent/);
   assert.match(apply.description, /close/);
   assert.match(apply.description, /1\+2\+1/);
   assert.match(apply.description, /withdrawn/);
   assert.match(apply.description, /recreating or renaming/);
+  assert.match(apply.description, /giant final batch/i);
   assert.match(sceneApply.description, /generation/);
   assert.match(sceneApply.description, /add_frame/);
   assert.match(sceneApply.description, /withdrawn/);
+  assert.match(sceneApply.description, /giant final batch/i);
+  assert.match(sceneApply.description, /never delegates opening/i);
+  assert.match(sceneApply.description, /never open it yourself/i);
 });
 
 interface Recorded {

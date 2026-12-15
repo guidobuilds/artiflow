@@ -56,8 +56,15 @@ Text the harness copies never see.
 <!-- /harness -->
 ```
 
-Wrap a whole table row when the row is MCP-only, so the remaining table stays valid. A `howto` topic
-needs no marker: the plugin serves the same topics natively as `artiflow_howto`.
+Wrap a whole table row when the row is MCP-only, so the remaining table stays valid. The generator also
+prepends a harness note to every copy that names its native tools and states that the plugin opens
+created artifacts itself and never delegates opening to the agent, so a copy never tells the agent to
+open one in the plugin.
+
+A `howto` topic needs no marker: the plugin serves the same topics natively as `artiflow_howto` and
+swaps `HOWTO_LINK_POLICY.mcp` for `HOWTO_LINK_POLICY.plugin` in topic `progressive`, so the plugin
+opens the new-progressive start link itself and the agent never opens one there. The link rule is
+scoped to a successful new-progressive start; other replies that carry a link do not ask the agent to open it.
 `plugins/opencode/skills/opencode-large-artifacts/` is plugin-only and hand-written; the generator
 never touches it.
 

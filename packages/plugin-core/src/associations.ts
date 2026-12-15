@@ -107,8 +107,8 @@ interface Storage {
 export class Associations {
   private readonly pending = new Map<string, Promise<void>>();
   private readonly storage: Storage;
-  private readonly emit: (event: AssociationEvent) => Promise<void>;
-  constructor(storage: Storage, emit: (event: AssociationEvent) => Promise<void>) {
+  private readonly emit: (event: AssociationEvent, method: string) => Promise<void>;
+  constructor(storage: Storage, emit: (event: AssociationEvent, method: string) => Promise<void>) {
     this.storage = storage;
     this.emit = emit;
   }
@@ -133,7 +133,7 @@ export class Associations {
         const entries = reduceAssociations(await this.list(sessionID), entry);
         await this.storage.set(`assoc:${sessionID}`, entries);
         const [latest] = entries;
-        if (latest) await this.emit(associationEvent(sessionID, latest));
+        if (latest) await this.emit(associationEvent(sessionID, latest), method);
       });
     this.pending.set(sessionID, task);
     try {
