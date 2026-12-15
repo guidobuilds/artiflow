@@ -2,7 +2,7 @@ import { and, asc, eq, getTableColumns, isNotNull, isNull, or, sql } from "drizz
 
 import type { AnyCommentAnchor } from "@artiflow/domain/comment-anchors";
 import type { AppDb, AppTx } from "./db/client.ts";
-import { artifactComments, artifactRevisions, artifacts, artifactShares } from "./db/artifact-schema.ts";
+import { artifactComments, artifactRevisions, artifacts, artifactShares, documentTabs } from "./db/artifact-schema.ts";
 import { user } from "./db/schema.ts";
 
 type Query = AppDb | AppTx;
@@ -119,6 +119,19 @@ export async function setCommentResolved(db: Query, commentId: string, resolved:
 
 export async function deleteComment(db: Query, commentId: string) {
   await db.delete(artifactComments).where(eq(artifactComments.id, commentId));
+}
+
+export async function tabHeadRevision(db: Query, artifactId: string, tabId: string) {
+  return (
+    await db
+      .select({ revisionId: artifactRevisions.id })
+      .from(documentTabs)
+      .innerJoin(
+        artifactRevisions,
+        and(eq(artifactRevisions.id, documentTabs.currentRevisionId), eq(artifactRevisions.artifactId, artifactId)),
+      )
+      .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tabId)))
+  )[0];
 }
 
 export async function currentRevision(db: Query, artifactId: string, requireMatchingArtifact = false) {

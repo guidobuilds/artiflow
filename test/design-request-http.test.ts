@@ -125,13 +125,13 @@ async function post(
 ): Promise<Outcome> {
   const access = input.access ?? "commenter";
   const source = input.source === undefined ? { kind: "html" } : input.source;
-  const results: unknown[] = [
-    [{ id: DESIGN_ID, ownerId: "owner-1", kind: "canvas", access, deletedAt: null }],
-    [{ id: DESIGN_REVISION, storageKey: "key", sha256: "a".repeat(64) }],
+  const docRow = [{ id: DESIGN_ID, ownerId: "owner-1", kind: "canvas", access, deletedAt: null }];
+  const revisionRow = [{ id: DESIGN_REVISION, storageKey: "key", sha256: "a".repeat(64) }];
+  const sourceRow =
     source === null
       ? []
-      : [{ id: SOURCE_ID, ownerId: "owner-1", kind: source.kind, access: "reader", deletedAt: null }],
-  ];
+      : [{ id: SOURCE_ID, ownerId: "owner-1", kind: source.kind, access: "reader", deletedAt: null }];
+  const results: unknown[] = [docRow, revisionRow, docRow, revisionRow, sourceRow];
   const inserted: Record<string, unknown>[] = [];
   const db = {
     ...queryBuilder(results),
