@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { HOWTO_TOPICS } from "@artiflow/mcp-server/howto-topics";
+import { HOWTO_LINK_POLICY, HOWTO_TOPICS } from "@artiflow/mcp-server/howto-topics";
 import plugin from "../plugins/opencode/src/index.ts";
 import { skillFilePath } from "../plugins/opencode/src/skill-files.ts";
 import { toolDefinitions } from "../plugins/opencode/src/tool-definitions.ts";
@@ -148,6 +148,8 @@ for (const [name, expected] of [
       "artiflow_scene_apply",
       "artiflow_scene_read",
       "artiflow_scene_system",
+      "artiflow_generation_start",
+      "artiflow_generation_update",
     ],
   ],
   ["using-artiflow", NATIVE_TOOLS],
@@ -161,6 +163,29 @@ for (const [name, expected] of [
 function runGenerator(...args: string[]) {
   return spawnSync("node", [generator, ...args], { cwd: repositoryRoot, encoding: "utf8" });
 }
+
+test("the generated plugin skills say the plugin opens created artifacts and never delegates to the agent", () => {
+  for (const name of ["creating-artifacts", "designing-artifacts", "using-artiflow"]) {
+    const content = readFileSync(pluginSkill(name), "utf8");
+    assert.match(content, /plugin opens created Artiflow artifacts/i);
+    assert.match(content, /never delegates opening to you/i);
+    assert.match(content, /Never open an Artiflow link yourself in the plugin/i);
+    assert.ok(!content.includes(HOWTO_LINK_POLICY.mcp), `${name} carries no MCP link-opening policy`);
+    assert.ok(
+      !content.includes("unless the client is known to have already opened it"),
+      `${name} leaves opening to the plugin`,
+    );
+    assert.ok(
+      !content.includes("through the environment capability"),
+      `${name} never tells a plugin agent to open a link`,
+    );
+  }
+  const large = readFileSync(pluginSkill("opencode-large-artifacts"), "utf8");
+  assert.match(large, /never starts\s+with `artiflow_write` or `artiflow_write_file`/i);
+  assert.match(large, /whatever its size/i);
+  assert.match(large, /artiflow_generation_start/);
+  assert.match(large, /legacy or import/i);
+});
 
 test("the committed plugin copies match what the generator writes today", () => {
   const result = runGenerator("--check");

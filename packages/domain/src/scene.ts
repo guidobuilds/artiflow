@@ -425,12 +425,19 @@ function nodeShapeRefusal(node: Record<string, unknown>, where: string): SceneRe
   return null;
 }
 
-const copyValue = (value: unknown): unknown => {
+type SceneCopiedValue =
+  string | number | boolean | null | undefined | SceneCopiedValue[] | { [key: string]: SceneCopiedValue };
+
+const copyValue = (value: unknown): SceneCopiedValue => {
   if (Array.isArray(value)) return value.map(copyValue);
-  if (!isRecord(value)) return value;
-  const copy: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) copy[key] = copyValue(entry);
-  return copy;
+  if (isRecord(value)) {
+    const copy: { [key: string]: SceneCopiedValue } = {};
+    for (const [key, entry] of Object.entries(value)) copy[key] = copyValue(entry);
+    return copy;
+  }
+  if (value === null || value === undefined) return value;
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
+  throw new TypeError("scene value is not representable");
 };
 
 export function deliveryRefusal(
@@ -467,14 +474,158 @@ export function deliveryRefusal(
   return null;
 }
 
-export function validateScene(input: unknown): SceneResult<Scene> {
-  return validateSceneV2(input) as SceneResult<Scene>;
+export type SceneValidationOptions = { htmlCompleteness?: boolean };
+
+export function validateScene(input: unknown, options: SceneValidationOptions = {}): SceneResult<Scene> {
+  return validateSceneV2(input, options) as SceneResult<Scene>;
 }
+
+const HTML_VOID_ELEMENTS = new Set([
+  "area",
+  "base",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "param",
+  "source",
+  "track",
+  "wbr",
+]);
+
+const HTML_RAW_TEXT_ELEMENTS = new Set(["style", "script", "title", "textarea"]);
+
+const HTML_OPTIONAL_END_ELEMENTS = new Set([
+  "p",
+  "li",
+  "dt",
+  "dd",
+  "option",
+  "optgroup",
+  "tr",
+  "td",
+  "th",
+  "thead",
+  "tbody",
+  "tfoot",
+  "colgroup",
+  "rt",
+  "rp",
+]);
+
+const isAsciiLetter = (char: string | undefined): boolean =>
+  char !== undefined && ((char >= "a" && char <= "z") || (char >= "A" && char <= "Z"));
+
+const htmlTagNameEnd = (html: string, start: number): number => {
+  let cursor = start;
+  while (cursor < html.length) {
+    const char = html[cursor] as string;
+    if (char === ">" || char === "/" || /\s/.test(char)) break;
+    cursor += 1;
+  }
+  return cursor;
+};
+
+const htmlTagEnd = (html: string, start: number): number => {
+  let quote: string | null = null;
+  for (let cursor = start; cursor < html.length; cursor += 1) {
+    const char = html[cursor] as string;
+    if (quote !== null) {
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '"' || char === "'") quote = char;
+    else if (char === ">") return cursor;
+  }
+  return -1;
+};
+
+const htmlRawClosingAt = (html: string, from: number, name: string): number => {
+  const lower = html.toLowerCase();
+  const needle = `</${name}`;
+  let cursor = from;
+  for (;;) {
+    const found = lower.indexOf(needle, cursor);
+    if (found === -1) return -1;
+    const after = html[found + needle.length];
+    if (after === undefined || after === ">" || after === "/" || /\s/.test(after)) return found;
+    cursor = found + needle.length;
+  }
+};
+
+export const htmlIsComplete = (html: string): boolean => {
+  const open: string[] = [];
+  let index = 0;
+  while (index < html.length) {
+    const less = html.indexOf("<", index);
+    if (less === -1) break;
+    if (less === html.length - 1) return false;
+    const next = html[less + 1];
+    if (next === "!") {
+      if (html.startsWith("<!--", less)) {
+        const end = html.indexOf("-->", less + 4);
+        if (end === -1) return false;
+        index = end + 3;
+        continue;
+      }
+      const end = htmlTagEnd(html, less + 2);
+      if (end === -1) return false;
+      index = end + 1;
+      continue;
+    }
+    if (next === "?") {
+      const end = htmlTagEnd(html, less + 2);
+      if (end === -1) return false;
+      index = end + 1;
+      continue;
+    }
+    if (next === "/") {
+      const nameStart = less + 2;
+      if (!isAsciiLetter(html[nameStart])) {
+        index = less + 2;
+        continue;
+      }
+      const nameEnd = htmlTagNameEnd(html, nameStart);
+      const name = html.slice(nameStart, nameEnd).toLowerCase();
+      const end = htmlTagEnd(html, nameEnd);
+      if (end === -1) return false;
+      const at = open.lastIndexOf(name);
+      if (at !== -1) open.length = at;
+      index = end + 1;
+      continue;
+    }
+    if (!isAsciiLetter(next)) {
+      index = less + 1;
+      continue;
+    }
+    const nameEnd = htmlTagNameEnd(html, less + 1);
+    const name = html.slice(less + 1, nameEnd).toLowerCase();
+    const end = htmlTagEnd(html, nameEnd);
+    if (end === -1) return false;
+    let lastNonSpace = end - 1;
+    while (lastNonSpace > less && /\s/.test(html[lastNonSpace] as string)) lastNonSpace -= 1;
+    const selfClosing = html[lastNonSpace] === "/";
+    index = end + 1;
+    if (HTML_RAW_TEXT_ELEMENTS.has(name) && !selfClosing) {
+      const closing = htmlRawClosingAt(html, index, name);
+      if (closing === -1) return false;
+      index = closing;
+      continue;
+    }
+    if (!selfClosing && !HTML_VOID_ELEMENTS.has(name)) open.push(name);
+  }
+  return open.every((name) => HTML_OPTIONAL_END_ELEMENTS.has(name));
+};
 
 function artboardHtmlRefusal(
   frame: Record<string, unknown>,
   where: string,
   totalBytes: { html: number },
+  options: SceneValidationOptions,
 ): SceneRefusal | null {
   if ("source" in frame)
     return refusal("unsupported_artboard_source", `${where}.source`, {
@@ -484,7 +635,12 @@ function artboardHtmlRefusal(
   if (!("html" in frame)) return null;
   if ("nodes" in frame)
     return refusal("artboard_html_conflict", `${where}.nodes`, { frameId: frame.id as string, property: "nodes" });
-  if (typeof frame.html !== "string" || frame.html === "" || ILL_FORMED_TEXT.test(frame.html))
+  if (
+    typeof frame.html !== "string" ||
+    frame.html === "" ||
+    ILL_FORMED_TEXT.test(frame.html) ||
+    (options.htmlCompleteness === true && !htmlIsComplete(frame.html))
+  )
     return refusal("invalid_artboard_html", `${where}.html`, { frameId: frame.id as string, property: "html" });
   const bytes = textBytes(frame.html);
   if (bytes > SCENE_MAX_ARTBOARD_HTML_BYTES)
@@ -505,7 +661,7 @@ function artboardHtmlRefusal(
   return null;
 }
 
-export function validateSceneV2(input: unknown): SceneResult<SceneV2> {
+export function validateSceneV2(input: unknown, options: SceneValidationOptions = {}): SceneResult<SceneV2> {
   if (!isRecord(input)) return refusal("malformed_scene", "$");
   const version = input.formatVersion;
   if (version === undefined) return refusal("missing_format_version", "formatVersion");
@@ -563,7 +719,7 @@ export function validateSceneV2(input: unknown): SceneResult<SceneV2> {
     if ((frame.w as number) <= 0 || (frame.h as number) <= 0)
       return refusal("malformed_scene", (frame.w as number) <= 0 ? `${at}.w` : `${at}.h`);
 
-    const artboard = artboardHtmlRefusal(frame, at, totalBytes);
+    const artboard = artboardHtmlRefusal(frame, at, totalBytes, options);
     if (artboard !== null) return artboard;
     if ("html" in frame) {
       if (frame.overrides !== undefined) {
@@ -626,21 +782,22 @@ export function validateSceneV2(input: unknown): SceneResult<SceneV2> {
   return { ok: true, value: copyValue(input) as SceneV2 };
 }
 
-export function readScene(text: string): SceneResult<Scene> {
+export function readScene(text: string, options: SceneValidationOptions = {}): SceneResult<Scene> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
   } catch {
     return refusal("malformed_scene", "$");
   }
-  return validateScene(parsed);
+  return validateScene(parsed, options);
 }
 
-const canonicalValue = (value: unknown): unknown => {
+const canonicalValue = (value: unknown): SceneCopiedValue => {
   if (typeof value === "number") return Object.is(value, -0) ? 0 : value;
+  if (typeof value === "string" || typeof value === "boolean" || value === null || value === undefined) return value;
   if (Array.isArray(value)) return value.map(canonicalValue);
-  if (!isRecord(value)) return value;
-  const sorted: Record<string, unknown> = {};
+  if (!isRecord(value)) throw new TypeError("scene value is not representable");
+  const sorted: { [key: string]: SceneCopiedValue } = {};
   for (const key of Object.keys(value).sort()) sorted[key] = canonicalValue(value[key]);
   return sorted;
 };

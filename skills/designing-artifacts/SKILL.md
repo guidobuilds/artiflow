@@ -36,12 +36,26 @@ for the change instead of starting over.
 
 ## The flow, in order
 
-1. Read `howto` topic `scenes` before the first write, and `artifacts` for what a kind commits you to.
-2. Name the pages and the artboards before you write, because a person navigates by name: what is being
-   compared, and which artboard each variant is.
-3. Create it with one write whose text is the first scene — `artifact_write` with kind `canvas`, or `deck`
-   for slides — then read it back with `scene_outline` to confirm what landed. The smallest scene that
-   validates is in topic `scenes`; keep the write, the pages and the first frames in one call.
+1. Read `howto` topic `scenes` before the first write, `progressive` before creating a new Design, and
+   `artifacts` for what a kind commits you to.
+2. A NEW Design (kind `canvas`) is created through the required progressive generation session as soon
+   as its title and kind are known, before drafting, researching or waiting for a plan: read topic
+   `progressive`, call `artifact_generation_start` with the title, kind `"canvas"` and the required
+   `idempotencyKey`; include an `outline` of labels only when they are already known (omit it if
+   unknown, never `[]`), each optionally carrying a placement, and append more reservations later with
+   `artifact_generation_update` (`append`). Keep the returned `artifactId`, `sessionId` and `draftSeq`.
+   The new-start link is handled as topic `progressive` and `creating-artifacts` say; other returned
+   links do not ask you to open them. Deliver each pending screen as soon as it is ready with `scene_apply`
+   `add_frame` carrying `generation: { sessionId, nextIntent?, close? }` on the same artifact, closing
+   on the last batch; never hold ready screens back for one giant final batch, and never touch
+   delivered content or the person's edits. A deck is unchanged: create it with one write whose text is
+   the first scene — `artifact_write` with kind `deck` — then read it back with `scene_outline` to
+   confirm what landed. The smallest scene that validates is in topic `scenes`; for a deck keep the
+   write, the pages and the first frames in one call. Existing Designs, imports and legacy revisions
+   stay with `scene_apply`.
+3. Name the pages and artboards as you plan and fill them, because a person navigates by name: what is
+   being compared, and which artboard each variant is. Labels can travel in the outline when known or
+   be appended later; naming them is not required before the start call.
 4. Add the artboards with `scene_apply` batches: `add_frame` brings an artboard with its HTML and its
    `mode`, `update_frame` changes one, and a variant is one more artboard on the same page. Geometry is
    absolute and there is no auto layout, so lay the artboards out yourself in a grid the person can read.
@@ -107,7 +121,7 @@ resending it. The ones a Design meets:
 ## Where the rest lives
 
 - The contract — payload shapes, fields, caps, refusals, what a reply carries — is in the `howto` topics
-  `scenes`, `artboard-editing`, `design-system`, `comments`, `artifacts` and `replies`. A refusal names
+  `scenes`, `progressive`, `artboard-editing`, `design-system`, `comments`, `artifacts` and `replies`. A refusal names
   its own guide, so read topic `refusal.<code>` for that code before the next call. A host with no
   skill installed reads topic `workflow` first and gets this flow.
 - What the platform can and cannot do (sharing, links, dashboard, auth, delivery export) is in

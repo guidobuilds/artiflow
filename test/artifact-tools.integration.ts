@@ -45,6 +45,9 @@ const TOOL_NAMES = [
   "artifact_add_comment",
   "artifact_commit",
   "artifact_edit_lines",
+  "artifact_generation_get",
+  "artifact_generation_start",
+  "artifact_generation_update",
   "artifact_get",
   "artifact_get_markdown",
   "artifact_get_scene",
@@ -85,7 +88,7 @@ type ToolResult = {
   isError?: boolean;
   content?: { type?: string; text?: string }[];
   structuredContent?: ToolPayload;
-  _meta?: { ui?: { resourceUri?: string } };
+  _meta?: { ui?: { resourceUri?: string }; "ui/resourceUri"?: string };
 };
 type ToolPayload = Record<string, unknown>;
 
@@ -98,6 +101,7 @@ let driver: S3Driver;
 let store: ArtifactStore;
 let databaseName = "";
 let ownerId = "";
+let publicOrigin = "";
 let writeToken = "";
 let readToken = "";
 let foreignToken = "";
@@ -130,6 +134,8 @@ const revisionObjects = async (): Promise<string[]> => {
 const payload = (): Uint8Array => randomBytes(3 * CHUNK + 17);
 const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
 const payloadOf = (result: ToolResult): ToolPayload => JSON.parse(result.content?.[0]?.text ?? "{}") as ToolPayload;
+const viewerUrlOf = (artifactId: unknown): string =>
+  `${publicOrigin}/artifact/${encodeURIComponent(String(artifactId))}`;
 
 const rpc = async (token: string, body: unknown) => {
   const response = await harness.request("/mcp", {
@@ -138,7 +144,10 @@ const rpc = async (token: string, body: unknown) => {
     body: JSON.stringify(body),
   });
   assert.equal(response.status, 200);
-  return (await response.json()) as { result?: { tools?: { name?: string }[] }; error?: { message?: string } };
+  return (await response.json()) as {
+    result?: { tools?: { name?: string; _meta?: Record<string, unknown> }[] };
+    error?: { message?: string };
+  };
 };
 
 const callTool = async (token: string, name: string, args: ToolPayload): Promise<ToolResult> => {
@@ -202,7 +211,6 @@ before(async () => {
   testUrl.pathname = `/${databaseName}`;
   database = createDatabase(testUrl.toString());
   pool = database.pool;
-  const _sdb = database.db;
   await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS });
   const endpoint = new URL(process.env.ARTIFLOW_S3_ENDPOINT ?? "");
   assert.equal(
@@ -220,7 +228,12 @@ before(async () => {
   });
   driver = new S3Driver(storage);
   store = new ArtifactStore(driver);
-  const tools = createArtifactTools({ backend: createMcpBackend(database, store), readScope: "artifacts:read" });
+  publicOrigin = config.publicOrigin;
+  const tools = createArtifactTools({
+    backend: createMcpBackend(database, store),
+    publicOrigin,
+    readScope: "artifacts:read",
+  });
   harness = await startOAuthHarness(config, {
     mount: ({ auth, baseUrl }) =>
       createMcpApp(auth, {
@@ -268,7 +281,21 @@ after(async () => {
 
 toolTest("tools/list advertises every artifact and document tool and a read-only token cannot write", async () => {
   const body = await rpc(writeToken, { jsonrpc: "2.0", id: 1, method: "tools/list" });
-  assert.deepEqual((body.result?.tools ?? []).map((tool) => tool.name).sort(), TOOL_NAMES);
+  const listed = body.result?.tools ?? [];
+  assert.deepEqual(listed.map((tool) => tool.name).sort(), TOOL_NAMES);
+  const startTool = listed.find((tool) => tool.name === "artifact_generation_start");
+  assert.ok(startTool);
+  assert.equal(startTool._meta?.ui, undefined, "the transport adds no MCP Apps binding to artifact_generation_start");
+  assert.equal(startTool._meta?.["ui/resourceUri"], undefined, "no flat UI key is injected either");
+  for (const name of ["artifact_write", "artifact_commit"]) {
+    const tool = listed.find((candidate) => candidate.name === name);
+    assert.ok(tool);
+    assert.deepEqual(
+      tool._meta?.ui,
+      { resourceUri: ARTIFACT_VIEWER_RESOURCE_URI },
+      `${name} keeps its MCP Apps viewer binding over HTTP`,
+    );
+  }
   const bytes = payload();
   const denied = expectError(
     await callTool(readToken, "artifact_start_upload", {
@@ -288,6 +315,39 @@ toolTest("tools/list advertises every artifact and document tool and a read-only
     "insufficient_scope",
   );
   expectError(await callTool(readToken, "artifact_commit", { uploadId: "upload-readonly" }), "insufficient_scope");
+});
+
+toolTest("artifact_generation_start over HTTP preserves identity and url without MCP Apps metadata", async () => {
+  const idempotencyKey = `generation-start-${randomUUID()}`;
+  const started = await callTool(writeToken, "artifact_generation_start", {
+    title: "HTTP generation start",
+    kind: "markdown",
+    idempotencyKey,
+  });
+  const startPayload = expectOk(started);
+  assert.equal(started._meta?.ui, undefined, "no nested ui metadata is added");
+  assert.equal(started._meta?.["ui/resourceUri"], undefined, "no flat UI key is added");
+  assert.equal(started._meta, undefined, "the start result carries no MCP Apps metadata");
+  assert.equal(typeof startPayload.artifactId, "string");
+  assert.equal(typeof startPayload.sessionId, "string");
+  assert.equal(startPayload.url, viewerUrlOf(startPayload.artifactId), "the start reply carries the viewer url");
+  assert.equal(started.structuredContent?.artifactId, startPayload.artifactId);
+  assert.equal(started.structuredContent?.sessionId, startPayload.sessionId);
+  assert.equal(started.structuredContent?.url, startPayload.url);
+  const metadata = expectOk(
+    await callTool(readToken, "artifact_get", { artifactId: String(startPayload.artifactId), metadataOnly: true }),
+  );
+  await recordRevisionKey(metadata.revisionId);
+  const repeated = await callTool(writeToken, "artifact_generation_start", {
+    title: "HTTP generation start",
+    kind: "markdown",
+    idempotencyKey,
+  });
+  const repeatedPayload = expectOk(repeated);
+  assert.equal(repeated._meta, undefined, "a repeated start still carries no MCP Apps metadata");
+  assert.equal(repeatedPayload.artifactId, startPayload.artifactId, "a repeated start returns the same artifact id");
+  assert.equal(repeatedPayload.sessionId, startPayload.sessionId, "a repeated start returns the same session id");
+  assert.equal(repeatedPayload.url, startPayload.url, "a repeated start returns the same viewer url");
 });
 
 toolTest("artifact_start_upload is idempotent per uploadId and refuses a changed declaration", async () => {
@@ -355,6 +415,7 @@ toolTest("artifact_commit concatenates staged bytes into a byte-exact revision",
     sizeBytes: structuredBytes.length,
     observedSizeBytes: structuredBytes.length,
     sha256: digestOf(structuredBytes),
+    url: viewerUrlOf(expectOk(structuredCommit).artifactId),
   });
   await recordRevisionKey(expectOk(structuredCommit).revisionId);
   await recordRevisionKey(committed.revisionId);

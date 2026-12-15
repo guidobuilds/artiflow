@@ -3,16 +3,67 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import test, { before } from "node:test";
 import { ensurePluginBundles } from "../scripts/ensure-plugin-bundles.ts";
+import { createAssociationOpener } from "../plugins/opencode/src/association-open.ts";
 
 before(async () => {
   await ensurePluginBundles();
 });
 
-function host() {
+function scheduler() {
+  let now = 0;
+  let tasks: { at: number; fn: () => void; cancelled: boolean }[] = [];
+  const schedule = (fn: () => void, ms: number) => {
+    const task = { at: now + ms, fn, cancelled: false };
+    tasks.push(task);
+    return () => {
+      task.cancelled = true;
+    };
+  };
+  const advance = (ms: number) => {
+    now += ms;
+    for (;;) {
+      const next = tasks
+        .filter((task) => !task.cancelled && task.at <= now)
+        .sort((left, right) => left.at - right.at)[0];
+      if (!next) return;
+      tasks = tasks.filter((task) => task !== next);
+      next.fn();
+    }
+  };
+  return { schedule, now: () => now, advance };
+}
+
+function host(
+  options: {
+    panelState?: string | ((key: string) => string);
+    acceptOpening?: boolean;
+    acceptPanel?: boolean;
+    throwPanel?: boolean;
+    server?: {
+      attached(input: { attached: boolean; clientId?: string }): { attached: boolean };
+      opened(input: { phase: string; [key: string]: unknown }): { accepted: boolean } | Promise<{ accepted: boolean }>;
+    };
+  } = {},
+) {
   const definitions = new Map<string, unknown>();
   const opens: unknown[] = [];
+  const closedTabs: unknown[] = [];
   const viewerOpens: unknown[] = [];
   const disposed: unknown[] = [];
+  const attachCalls: boolean[] = [];
+  const attachInputs: { attached: boolean; clientId?: string }[] = [];
+  const openedCalls: { phase: string; [key: string]: unknown }[] = [];
+  const order: string[] = [];
+  const timers = new Map<number, () => void>();
+  let timerId = 0;
+  const tickTimers = (limit = 200) => {
+    for (let count = 0; count < limit && timers.size > 0; count++) {
+      const [id, callback] = timers.entries().next().value as [number, () => void];
+      timers.delete(id);
+      callback();
+    }
+  };
+  let listenerRegistered = false;
   const persisted = {
     value: { mode: "grid" },
     set(value: { mode: string }) {
@@ -34,6 +85,36 @@ function host() {
     state: () => ({ views: [] }),
     show: async () => {},
   };
+  const rpc = {
+    "associated.list": async () => entries,
+    "viewer.token": async () => "access",
+    "viewer.attached": async (input: { attached: boolean; clientId?: string }) => {
+      attachCalls.push(input.attached);
+      attachInputs.push(input);
+      order.push(`attach:${input.attached}`);
+      return options.server ? options.server.attached(input) : { attached: input.attached };
+    },
+    "viewer.opened": async (input: { phase: string; [key: string]: unknown }) => {
+      openedCalls.push(input);
+      if (input.phase === "panel" && options.throwPanel) throw new Error("viewer.opened unavailable");
+      if (options.server) return options.server.opened(input);
+      const accepted =
+        input.phase === "opening"
+          ? (options.acceptOpening ?? true)
+          : input.phase === "panel"
+            ? (options.acceptPanel ?? true)
+            : true;
+      return { accepted };
+    },
+    events: {
+      on: (_name: string, callback: typeof written) => {
+        listenerRegistered = true;
+        order.push("subscribe");
+        written = callback;
+        return () => {};
+      },
+    },
+  };
   const context = {
     id: "artiflow",
     signal: new AbortController().signal,
@@ -44,23 +125,25 @@ function host() {
         return persisted;
       },
     },
-    client: {
-      rpc: () => ({
-        "associated.list": async () => entries,
-        "viewer.token": async () => "access",
-        events: {
-          on: (_name: string, callback: typeof written) => {
-            written = callback;
-            return () => {};
-          },
-        },
-      }),
-    },
+    client: { rpc: () => rpc },
     sessions: { list: () => [session] },
     layout: {
       open: (...args: unknown[]) => {
         opens.push(args);
       },
+      close: (...args: unknown[]) => {
+        closedTabs.push(args);
+      },
+      ...(options.panelState === "missing"
+        ? {}
+        : {
+            state: (key: string) => {
+              if (options.panelState === "throw") throw new Error("layout unavailable");
+              return typeof options.panelState === "function"
+                ? options.panelState(key)
+                : (options.panelState ?? "visible");
+            },
+          }),
     },
     toast: { show: () => {} },
     system: { openExternal: async () => {} },
@@ -102,11 +185,21 @@ function host() {
         (..._args: unknown[]) => ({}),
     },
   );
-  const exports = {} as { default: { setup: (context: unknown) => void } };
+  const exports = {} as { default: { setup: (context: unknown) => (() => void) | void } };
   runInNewContext(readFileSync(new URL("../plugins/opencode/dist/gui.cjs", import.meta.url), "utf8"), {
     exports,
     URL,
     console,
+    setTimeout: (callback: () => void) => {
+      const id = ++timerId;
+      timers.set(id, callback);
+      return id;
+    },
+    clearTimeout: (id: number) => {
+      timers.delete(id);
+    },
+    setInterval: () => 1,
+    clearInterval: () => {},
     require(name: string) {
       if (name === "solid-js/web")
         return {
@@ -130,7 +223,7 @@ function host() {
       throw new Error(`Unexpected module ${name}`);
     },
   });
-  (exports.default as { setup: (context: unknown) => void }).setup(context);
+  const cleanup = exports.default.setup(context);
   const panel = definitions.get("Panel") as {
     list: (input: unknown) => unknown[];
     focus: (input: unknown) => unknown;
@@ -147,16 +240,60 @@ function host() {
     input,
     session,
     opens,
+    closedTabs,
     viewerOpens,
     disposed,
+    attachCalls,
+    attachInputs,
+    openedCalls,
+    order,
+    listenerReady: () => listenerRegistered,
+    cleanup,
     persisted,
     flush,
-    write: (artifactId: string) =>
-      written({ data: { sessionID: "s", artifactId, title: artifactId, action: "updated" } }),
+    tickTimers,
+    deliver: (data: unknown) => written({ data }),
+    write: (artifactId: string, overrides: Record<string, unknown> = {}) =>
+      written({
+        data: {
+          sessionID: "s",
+          artifactId,
+          title: artifactId,
+          kind: "html",
+          action: "updated",
+          ...overrides,
+        },
+      }),
+    request: (artifactId: string, overrides: Record<string, unknown> = {}) =>
+      written({
+        data: {
+          sessionID: "s",
+          artifactId,
+          title: artifactId,
+          kind: "markdown",
+          action: "created",
+          requestId: `open-${artifactId}`,
+          ...overrides,
+        },
+      }),
   };
 }
 
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+
+test("built GUI subscribes before announcing attachment and detaches when it unmounts", async () => {
+  const h = host();
+  await h.flush();
+  assert.deepEqual(h.attachCalls, [true]);
+  assert.ok(h.listenerReady());
+  assert.deepEqual(h.order, ["subscribe", "attach:true"]);
+  assert.equal(typeof h.attachInputs[0]?.clientId, "string");
+  assert.ok(h.attachInputs[0]?.clientId);
+  h.cleanup?.();
+  await h.flush();
+  assert.deepEqual(h.attachCalls, [true, false]);
+  assert.equal(h.attachInputs[1]?.clientId, h.attachInputs[0]?.clientId);
+});
 
 test("built GUI calls host select once for new writes, but reloads existing tabs without any layout call", async () => {
   const h = host();
@@ -224,4 +361,287 @@ test("index persists layout, opens cards via host select, and never requests an 
   ]);
   await h.flush();
   assert.equal(h.viewerOpens.length, 0);
+});
+
+test("a requested open selects the matching session panel visibly before the host accepts it", async () => {
+  const h = host();
+  h.request("new");
+  await h.flush();
+  await h.flush();
+  assert.equal(h.opens.length, 1);
+  assert.deepEqual(plain(h.opens[0]), ["artiflow:artifact:new", h.session, { tab: "select" }]);
+  assert.deepEqual(
+    h.openedCalls.map((call) => call.phase),
+    ["opening", "panel"],
+  );
+  assert.equal(h.openedCalls[0]?.sessionID, "s");
+  assert.equal(h.openedCalls[0]?.artifactId, "new");
+  assert.equal(h.openedCalls[1]?.panel, "visible");
+  assert.equal(h.openedCalls[0]?.clientId, h.attachInputs[0]?.clientId);
+  assert.equal(h.openedCalls[1]?.clientId, h.attachInputs[0]?.clientId);
+  assert.equal(h.viewerOpens.length, 0);
+  assert.equal(h.closedTabs.length, 0);
+});
+
+test("a requested open for another session never claims or selects a panel", async () => {
+  const h = host();
+  h.request("foreign", { sessionID: "other-session" });
+  await h.flush();
+  assert.deepEqual(h.openedCalls, []);
+  assert.deepEqual(h.opens, []);
+});
+
+test("a late requested open rejected before opening leaves no panel and no browser duplicate", async () => {
+  const h = host({ acceptOpening: false });
+  h.request("late");
+  await h.flush();
+  await h.flush();
+  assert.deepEqual(
+    h.openedCalls.map((call) => call.phase),
+    ["opening"],
+  );
+  assert.deepEqual(h.opens, []);
+  assert.equal(h.viewerOpens.length, 0);
+});
+
+test("a panel still loading is confirmed only once it is visible without waiting for page load", async () => {
+  let reads = 0;
+  const h = host({
+    panelState: () => {
+      reads += 1;
+      return reads === 1 ? "closed" : "visible";
+    },
+  });
+  h.request("loading");
+  await h.flush();
+  h.tickTimers(1);
+  await h.flush();
+  await h.flush();
+  assert.deepEqual(
+    h.openedCalls.map((call) => call.phase),
+    ["opening", "panel"],
+  );
+  assert.equal(h.openedCalls[1]?.panel, "visible");
+  assert.ok(reads >= 2);
+});
+
+test("an active hidden pane is not accepted as visible", async () => {
+  const h = host({ panelState: "active" });
+  h.request("hidden");
+  await h.flush();
+  h.tickTimers(200);
+  await h.flush();
+  await h.flush();
+  assert.deepEqual(
+    h.openedCalls.map((call) => call.phase),
+    ["opening", "failed"],
+  );
+});
+
+test("missing or throwing layout state never confirms a panel", async () => {
+  for (const panelState of ["missing", "throw"] as const) {
+    const h = host({ panelState });
+    h.request("unavailable");
+    await h.flush();
+    await h.flush();
+    assert.deepEqual(
+      h.openedCalls.map((call) => call.phase),
+      ["opening", "failed"],
+    );
+    assert.equal(h.opens.length, 1);
+  }
+});
+
+test("a panel that never becomes available reports failure instead of confirming loading", async () => {
+  const h = host({ panelState: "closed" });
+  h.request("stuck");
+  await h.flush();
+  h.tickTimers(200);
+  await h.flush();
+  await h.flush();
+  assert.deepEqual(
+    h.openedCalls.map((call) => call.phase),
+    ["opening", "failed"],
+  );
+  assert.equal(h.opens.length, 1);
+});
+
+test("an expired or rejected panel acknowledgement leaves the visible tab alone", async () => {
+  const h = host({ acceptPanel: false });
+  h.request("raced");
+  await h.flush();
+  await h.flush();
+  assert.deepEqual(
+    h.openedCalls.map((call) => call.phase),
+    ["opening", "panel"],
+  );
+  assert.equal(h.opens.length, 1);
+  assert.deepEqual(h.closedTabs, []);
+  assert.deepEqual(h.disposed, []);
+});
+
+test("a transient panel RPC failure leaves the opened tab in place", async () => {
+  const h = host({ throwPanel: true });
+  h.request("transient");
+  await h.flush();
+  await h.flush();
+  assert.equal(h.opens.length, 1);
+  assert.deepEqual(
+    h.openedCalls.map((call) => call.phase),
+    ["opening", "panel"],
+  );
+  assert.deepEqual(h.closedTabs, []);
+  assert.deepEqual(h.disposed, []);
+});
+
+test("an explicit rejection never closes an existing user tab", async () => {
+  const h = host({ acceptPanel: false });
+  h.panel.list({ session: h.session, screen: {}, open: ["artifact:existing"] });
+  h.request("existing");
+  await h.flush();
+  await h.flush();
+  assert.equal(h.opens.length, 1);
+  assert.deepEqual(plain(h.opens[0]), ["artiflow:artifact:existing", h.session, { tab: "select" }]);
+  assert.deepEqual(plain(h.viewerOpens), [
+    { key: '["server:session","artifact:existing"]', artifactId: "existing", token: "access", reload: true },
+  ]);
+  assert.deepEqual(h.closedTabs, []);
+  assert.deepEqual(h.disposed, []);
+});
+
+test("a requested open selects and reloads an existing tab, then confirms its visible panel", async () => {
+  const h = host();
+  h.panel.list({ session: h.session, screen: {}, open: ["artifact:new"] });
+  h.request("new");
+  await h.flush();
+  await h.flush();
+  assert.equal(h.opens.length, 1);
+  assert.deepEqual(plain(h.opens[0]), ["artiflow:artifact:new", h.session, { tab: "select" }]);
+  assert.deepEqual(plain(h.viewerOpens), [
+    { key: '["server:session","artifact:new"]', artifactId: "new", token: "access", reload: true },
+  ]);
+  assert.deepEqual(
+    h.openedCalls.map((call) => call.phase),
+    ["opening", "panel"],
+  );
+  assert.equal(h.closedTabs.length, 0);
+});
+
+test("a GUI claim survives a later emit rejection while the panel acknowledgement is delayed", async () => {
+  const browserOpens: string[] = [];
+  let deliver: (data: unknown) => void = () => {};
+  let rejectEmit!: (error: Error) => void;
+  let resolvePanel!: () => void;
+  let markPanel!: () => void;
+  const panelStarted = new Promise<void>((resolve) => {
+    markPanel = resolve;
+  });
+  const opener = createAssociationOpener({
+    emitEvent: (value, requestId) => {
+      deliver(requestId ? { ...value, requestId } : value);
+      return new Promise<void>((_resolve, reject) => {
+        rejectEmit = reject;
+      });
+    },
+    openExternal: async (url) => {
+      browserOpens.push(url);
+    },
+    viewerUrl: (artifactId) => `https://artifacts.example/artifact/${artifactId}`,
+    confirmationTimeoutMs: 1_000,
+    panelTimeoutMs: 2_000,
+  });
+  const h = host({
+    server: {
+      attached: (input) => opener.attached(input),
+      opened: (input) => {
+        if (input.phase === "panel") {
+          markPanel();
+          return new Promise((resolve) => {
+            resolvePanel = () => resolve(opener.confirm(input as never));
+          });
+        }
+        return opener.confirm(input as never);
+      },
+    },
+  });
+  deliver = h.deliver;
+  await h.flush();
+  const pending = opener(
+    { sessionID: "s", artifactId: "a", title: "A", kind: "markdown", action: "created" },
+    "generation_start",
+  );
+  await panelStarted;
+  await h.flush();
+  assert.equal(h.opens.length, 1);
+  rejectEmit(new Error("emit failed after claim"));
+  await h.flush();
+  assert.deepEqual(browserOpens, []);
+  assert.deepEqual(h.closedTabs, []);
+  resolvePanel();
+  await h.flush();
+  await h.flush();
+  assert.equal(await pending, "gui");
+  assert.deepEqual(browserOpens, []);
+  assert.deepEqual(h.closedTabs, []);
+  assert.deepEqual(h.disposed, []);
+  assert.equal(h.opens.length, 1);
+});
+
+test("a panel acknowledgement after claim expiry is rejected without closing the visible tab", async () => {
+  const timer = scheduler();
+  const browserOpens: string[] = [];
+  let deliver: (data: unknown) => void = () => {};
+  let resolvePanel!: () => void;
+  let markPanel!: () => void;
+  const panelStarted = new Promise<void>((resolve) => {
+    markPanel = resolve;
+  });
+  const opener = createAssociationOpener({
+    emitEvent: (value, requestId) => {
+      deliver(requestId ? { ...value, requestId } : value);
+      return Promise.resolve();
+    },
+    openExternal: async (url) => {
+      browserOpens.push(url);
+    },
+    viewerUrl: (artifactId) => `https://artifacts.example/artifact/${artifactId}`,
+    confirmationTimeoutMs: 100,
+    panelTimeoutMs: 200,
+    presenceTtlMs: 300,
+    now: timer.now,
+    schedule: timer.schedule,
+  });
+  const h = host({
+    server: {
+      attached: (input) => opener.attached(input),
+      opened: (input) => {
+        if (input.phase === "panel") {
+          markPanel();
+          return new Promise((resolve) => {
+            resolvePanel = () => resolve(opener.confirm(input as never));
+          });
+        }
+        return opener.confirm(input as never);
+      },
+    },
+  });
+  deliver = h.deliver;
+  await h.flush();
+  const pending = opener(
+    { sessionID: "s", artifactId: "late", title: "Late", kind: "markdown", action: "created" },
+    "generation_start",
+  );
+  await panelStarted;
+  await h.flush();
+  assert.equal(h.opens.length, 1);
+  timer.advance(200);
+  assert.equal(await pending, "none");
+  assert.deepEqual(browserOpens, []);
+  resolvePanel();
+  await h.flush();
+  await h.flush();
+  assert.deepEqual(browserOpens, []);
+  assert.equal(h.opens.length, 1);
+  assert.deepEqual(h.closedTabs, []);
+  assert.deepEqual(h.disposed, []);
 });

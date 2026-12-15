@@ -13,6 +13,7 @@ import { validateSceneV2 } from "@artiflow/domain/scene";
 import {
   EXAMPLE_SCENE,
   HOWTO_INSTRUCTIONS,
+  HOWTO_LINK_POLICY,
   HOWTO_LISTING,
   HOWTO_TOPICS,
   WORKFLOW_RULES,
@@ -177,6 +178,81 @@ test("the workflow topic teaches the flow of each kind and the rules that go wit
     HOWTO_INSTRUCTIONS.includes('"workflow"'),
     "the instructions send a host with no skill installed to the workflow topic",
   );
+});
+
+test("the progressive topic makes generation_start the required first creation for a new Doc or Design", () => {
+  const progressive = HOWTO_TOPICS.find((topic) => topic.id === "progressive");
+  assert.ok(progressive, "the progressive topic exists");
+  const body = progressive.body;
+  assert.match(body, /required primary first creation/i);
+  assert.match(body, /artifact_generation_start/);
+  assert.match(body, /new markdown document/i);
+  assert.match(body, /new Design/i);
+  assert.match(body, /before drafting/i);
+  assert.match(body, /idempotencyKey/);
+  assert.match(body, /omit outline[^.]*never send outline: \[\]/i);
+  assert.match(body, /append/i);
+  assert.match(body, /as each section or screen becomes ready/i);
+  assert.match(body, /giant final batch/i);
+  assert.match(body, /close: true/);
+  assert.match(body, /delivered content and the person's edits/i);
+  assert.ok(body.includes(HOWTO_LINK_POLICY.mcp), "the MCP progressive topic carries the link-opening policy");
+  assert.match(body, /not for Pages[^.]*decks/i);
+  assert.match(body, /rewriting|existing artifact/i);
+});
+
+test("the link policy is scoped to a successful new progressive start and never assumes the client opens", () => {
+  assert.match(HOWTO_LINK_POLICY.mcp, /successful new progressive start/i);
+  assert.match(HOWTO_LINK_POLICY.mcp, /once immediately/i);
+  assert.match(HOWTO_LINK_POLICY.mcp, /unless the client is known to have already opened it automatically/i);
+  assert.match(HOWTO_LINK_POLICY.mcp, /supporting links does not mean/i);
+  assert.match(HOWTO_LINK_POLICY.mcp, /clickable link/i);
+  assert.match(HOWTO_LINK_POLICY.mcp, /continue/i);
+  assert.match(HOWTO_LINK_POLICY.mcp, /never wait/i);
+  assert.match(HOWTO_LINK_POLICY.mcp, /retry/);
+  assert.match(HOWTO_LINK_POLICY.mcp, /do not ask you to open/i);
+  assert.doesNotMatch(HOWTO_LINK_POLICY.mcp, /client opens the canonical returned url/i);
+  assert.match(HOWTO_LINK_POLICY.plugin, /plugin opens/i);
+  assert.match(HOWTO_LINK_POLICY.plugin, /integrated viewer panel/i);
+  assert.match(HOWTO_LINK_POLICY.plugin, /system browser/i);
+  assert.match(HOWTO_LINK_POLICY.plugin, /never delegates opening/i);
+  assert.match(HOWTO_LINK_POLICY.plugin, /never open an Artiflow link yourself/i);
+  assert.doesNotMatch(HOWTO_LINK_POLICY.plugin, /you open/i);
+});
+
+test("the workflow topic makes generation_start first for a new Doc or Design and keeps Pages and decks whole", () => {
+  const workflow = HOWTO_TOPICS.find((topic) => topic.id === "workflow");
+  assert.ok(workflow);
+  assert.match(workflow.body, /new markdown document/i);
+  assert.match(workflow.body, /new Design/i);
+  assert.match(workflow.body, /artifact_generation_start/);
+  assert.match(workflow.body, /before drafting/i);
+  assert.match(workflow.body, /deck is unchanged/i);
+  assert.match(workflow.body, /existing documents, imports and legacy revisions/i);
+  assert.match(workflow.body, /topic "progressive"[^.]*link/i);
+  for (const rule of WORKFLOW_RULES) {
+    assert.doesNotMatch(rule, /client opens|opens its link|auto-opens/i, "the golden rules assume no automatic open");
+  }
+  assert.ok(
+    HOWTO_INSTRUCTIONS.includes("artifact_generation_start"),
+    "the no-skill instructions send a new Doc or Design to artifact_generation_start",
+  );
+});
+
+test("the artifacts topic scopes url claims and keeps MCP Apps metadata off generation_start", () => {
+  const artifacts = HOWTO_TOPICS.find((topic) => topic.id === "artifacts");
+  assert.ok(artifacts);
+  assert.match(artifacts.body, /MCP Apps metadata/i);
+  assert.match(artifacts.body, /artifact_generation_start[^.]*none/i);
+  assert.match(artifacts.body, /document_create[^.]*does not/i);
+  assert.doesNotMatch(artifacts.body, /Every creation replies with url/i);
+  assert.ok(!artifacts.body.includes(HOWTO_LINK_POLICY.mcp), "the link policy lives in the progressive topic");
+  const documents = HOWTO_TOPICS.find((topic) => topic.id === "documents");
+  assert.ok(documents);
+  assert.ok(!documents.body.includes(HOWTO_LINK_POLICY.mcp));
+  const scenes = HOWTO_TOPICS.find((topic) => topic.id === "scenes");
+  assert.ok(scenes);
+  assert.ok(!scenes.body.includes(HOWTO_LINK_POLICY.mcp));
 });
 
 test("the creation skill teaches the flow and the same rules, and points at the contract", () => {

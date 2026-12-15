@@ -61,6 +61,23 @@ test("derived names persist through list and write events without changing reduc
   assert.deepEqual(events.at(-1), { sessionID: "s", artifactId: "a", title: "Demo", kind: "html", action: "updated" });
 });
 
+test("record passes the tool method to the emitter so only generation_start opens new artifacts", async () => {
+  const methods: string[] = [];
+  const associations = new Associations(
+    {
+      get: async () => undefined,
+      set: async () => {},
+    },
+    async (_event, method) => {
+      methods.push(method);
+    },
+  );
+  await associations.record("write", "s", { kind: "markdown" }, result("a"), at);
+  await associations.record("generation_start", "s", { kind: "canvas" }, result("b"), at);
+  await associations.record("get", "s", { kind: "markdown" }, result("c"), at);
+  assert.deepEqual(methods, ["write", "generation_start"]);
+});
+
 const at = "2026-11-08T12:00:00.000Z";
 const result = (artifactId: string, revisionNumber = 1) => ({
   artifactId,
@@ -211,9 +228,71 @@ test("portable RPC uses flat method names and validates list and event payloads"
   assert.deepEqual(Object.keys(Associated.methods), [
     "viewer.token",
     "viewer.consent",
+    "viewer.attached",
+    "viewer.opened",
     "associated.list",
     "config.url",
   ]);
+  const attachedInput = Associated.methods["viewer.attached"].input["~standard"];
+  const attachedOutput = Associated.methods["viewer.attached"].output["~standard"];
+  assert.deepEqual(await attachedInput.validate({ attached: true }), { value: { attached: true } });
+  assert.deepEqual(await attachedInput.validate({ attached: true, clientId: "gui-1" }), {
+    value: { attached: true, clientId: "gui-1" },
+  });
+  assert.ok((await attachedInput.validate({ attached: "yes" })).issues);
+  assert.deepEqual(await attachedOutput.validate({ attached: false }), { value: { attached: false } });
+  assert.ok((await attachedOutput.validate({})).issues);
+  const openedInput = Associated.methods["viewer.opened"].input["~standard"];
+  const openedOutput = Associated.methods["viewer.opened"].output["~standard"];
+  const confirmation = {
+    requestId: "open-1",
+    clientId: "gui-1",
+    sessionID: "s",
+    artifactId: "a",
+    phase: "panel",
+    panel: "visible",
+  };
+  assert.deepEqual(await openedInput.validate(confirmation), { value: confirmation });
+  assert.deepEqual(
+    await openedInput.validate({
+      requestId: "open-1",
+      clientId: "gui-1",
+      sessionID: "s",
+      artifactId: "a",
+      phase: "opening",
+    }),
+    {
+      value: { requestId: "open-1", clientId: "gui-1", sessionID: "s", artifactId: "a", phase: "opening" },
+    },
+  );
+  assert.ok((await openedInput.validate({ ...confirmation, clientId: undefined })).issues);
+  assert.ok((await openedInput.validate({ ...confirmation, phase: "done" })).issues);
+  assert.ok((await openedInput.validate({ ...confirmation, panel: "hidden" })).issues);
+  assert.ok((await openedInput.validate({ ...confirmation, panel: "active" })).issues);
+  assert.ok(
+    (
+      await openedInput.validate({
+        requestId: "open-1",
+        clientId: "gui-1",
+        sessionID: "s",
+        artifactId: "a",
+        phase: "panel",
+      })
+    ).issues,
+  );
+  assert.ok(
+    !(
+      await openedInput.validate({
+        requestId: "open-1",
+        clientId: "gui-1",
+        sessionID: "s",
+        artifactId: "a",
+        phase: "failed",
+      })
+    ).issues,
+  );
+  assert.deepEqual(await openedOutput.validate({ accepted: true }), { value: { accepted: true } });
+  assert.ok((await openedOutput.validate({})).issues);
   const tokenInput = Associated.methods["viewer.token"].input["~standard"];
   assert.deepEqual(await tokenInput.validate({}), { value: {} });
   const tokenOutput = Associated.methods["viewer.token"].output["~standard"];
@@ -233,6 +312,9 @@ test("portable RPC uses flat method names and validates list and event payloads"
   assert.ok((await input.validate({})).issues);
   const schema = Associated.events.written.schema["~standard"];
   assert.ok(!(await schema.validate({ sessionID: "s", artifactId: "a", action: "updated" })).issues);
+  assert.ok(
+    !(await schema.validate({ sessionID: "s", artifactId: "a", action: "created", requestId: "open-1" })).issues,
+  );
   assert.ok((await schema.validate({ sessionID: "s", artifactId: "a", action: "deleted" })).issues);
   const output = Associated.methods["associated.list"].output["~standard"];
   assert.ok(!(await output.validate([associationFromWrite({}, result("a"), at)!])).issues);

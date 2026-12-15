@@ -23,6 +23,7 @@ import { emptyLookup, type DesignSystemLookup } from "@artiflow/domain/design-va
 import { appliedArtboardOverridesOf } from "@artiflow/domain/scene-overrides";
 import { designRequestReference, designRequestStatus, designRequestStatusLabel } from "@artiflow/domain/design-request";
 import { presentsSlides } from "@artiflow/domain/kinds";
+import type { ReservationBox } from "@artiflow/domain/generation-layout";
 import { guideLines, scenePageContent, scenePages } from "@artiflow/domain/scene-pages";
 import { sceneViewHref, type SceneViewPlan } from "@artiflow/domain/scene-link";
 import { artboardPinsOf } from "@artiflow/domain/scene-thread-placement";
@@ -43,8 +44,10 @@ import {
   type SceneThreadPin,
 } from "../comments-data.ts";
 import type { DesignRequestShellConfig, ViewerModel } from "../model.ts";
+import type { ShareCanvasLiveConfig } from "../share-canvas-live-script.ts";
 import { artboardControllerScript } from "./artboard-controller.ts";
 import { canvasControllerScript } from "./canvas-controller.ts";
+import { canvasLiveControllerScript } from "./canvas-live-controller.ts";
 import { designRequestControllerScript, SCENE_REQUEST_STORAGE_KEY } from "../design-request-controller.ts";
 import { selectionBridgeScript, type SelectionBridgeNodePin } from "../selection-bridge-script.ts";
 import {
@@ -360,7 +363,7 @@ const renderArtboard = (
       : identity.mode === "fluid"
         ? renderViewportControls(frame, initialViewportOf(frame, identity.mode, view), view)
         : `<span class="scene-artboard-bar" role="group" aria-label="Artboard ${escapeAttribute(frame.name)}"><span class="scene-artboard-mode">Fixed ${num(frame.w)}</span>${renderBarActions(frame, view)}</span>`;
-  return `<div class="scene-artboard" style="width:${px(boxWidth)};height:${px(frame.h)}"><iframe class="scene-artboard-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${escapeAttribute(frame.name)}" src="data:text/html;base64,${sourcePageOf(content, bridge?.script ?? "", design.style, overridesScriptOf(frame, design.lookup))}" style="width:${num(width)}px;height:100%"></iframe>${bar}</div>`;
+  return `<div class="scene-artboard" style="width:${px(boxWidth)};height:${px(frame.h)}"><iframe class="scene-artboard-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${escapeAttribute(frame.name)}" src="data:text/html;charset=utf-8;base64,${sourcePageOf(content, bridge?.script ?? "", design.style, overridesScriptOf(frame, design.lookup))}" style="width:${num(width)}px;height:100%"></iframe>${bar}</div>`;
 };
 
 const renderFrame = (
@@ -526,6 +529,21 @@ const SLIDES_CSS = `.scene-slides{background-image:none}
 const SURFACE_CSS = `.scene-surface{position:absolute;top:0;left:0;transform-origin:0 0;will-change:transform}
 .scene-frame-body{overflow:visible}`;
 
+const LIVE_CSS = `.scene-surface[data-following="true"]{transition:transform .36s cubic-bezier(.22,.61,.36,1)}
+.scene-reservation{position:absolute;margin-top:24px;border-radius:2px}
+.scene-reservation::before{content:"";position:absolute;inset:0;border-radius:inherit;background:rgba(244,244,242,.07);animation:scene-reservation-breathe 3.6s ease-in-out infinite}
+.scene-reservation[data-agent="active"]::before{background:rgba(244,244,242,.1)}
+.scene-reservation p{position:absolute;top:0;left:0;margin:0;padding:12px 14px 0;width:calc(100% * var(--live-scale,1));overflow:hidden;color:#a7adb3;font-size:12.5px;font-weight:500;text-overflow:ellipsis;white-space:nowrap;transform:scale(var(--live-unit,1));transform-origin:0 0}
+.scene-live-cursor{position:absolute;z-index:3;width:0;height:0;pointer-events:none}
+.scene-live-cursor>span{position:absolute;top:0;left:0;transform:scale(var(--live-unit,1));transform-origin:0 0}
+.scene-live-cursor svg{display:block;fill:#ff6a2b;stroke:#141414;stroke-width:1.2;stroke-linejoin:round}
+.scene-live-cursor b{position:absolute;top:15px;left:12px;padding:2px 6px;border-radius:4px;background:#ff6a2b;color:#170b05;font-size:11px;font-weight:600;line-height:1.35;white-space:nowrap}
+.scene-live-arrived{animation:scene-live-arrive .28s ease-out both}
+body[data-scene-view="focus"] .scene-reservation,body[data-scene-view="play"] .scene-reservation,body[data-scene-view="focus"] .scene-live-cursor,body[data-scene-view="play"] .scene-live-cursor{display:none}
+@keyframes scene-reservation-breathe{0%,100%{opacity:1}50%{opacity:.62}}
+@keyframes scene-live-arrive{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.scene-reservation::before,.scene-live-arrived{animation:none}.scene-surface[data-following="true"]{transition:none}}`;
+
 const BASE_DOCUMENT_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 
@@ -536,10 +554,38 @@ export type SceneRequestThread = {
   readonly resolvedAt?: string | null;
 };
 
+export type SceneLiveInput = { readonly reservations: readonly ReservationBox[] };
+
+export type SceneLiveParts = {
+  readonly surface: string;
+  readonly index: string;
+  readonly w: number;
+  readonly h: number;
+  readonly x: number;
+  readonly y: number;
+};
+
 export type SceneDocumentRender = {
   readonly html: string;
   readonly frames: WrapperFrames;
+  readonly live: SceneLiveParts | null;
 };
+
+const renderReservation = (box: ReservationBox, origin: NodeOffset): string =>
+  `<div class="scene-reservation" data-reservation-id="${escapeAttribute(box.id)}" data-live-mark="${escapeAttribute(`${num(box.w)}:${num(box.h)}:${box.label}`)}" role="img" aria-label="${escapeAttribute(`Reserved screen: ${box.label}`)}" style="left:${px(box.x - origin.x)};top:${px(box.y - origin.y)};width:${px(box.w)};height:${px(box.h)}"><p>${escapeAttribute(box.label)}</p></div>`;
+
+const reservationArea = (box: ReservationBox): SceneNode => ({
+  id: box.id,
+  type: "rect",
+  fill: "transparent",
+  x: box.x,
+  y: box.y,
+  w: box.w,
+  h: box.h,
+});
+
+const frameMarkOf = (frame: SceneRenderFrame, design: string): string =>
+  htmlDigestOf(JSON.stringify([{ ...frame, x: 0, y: 0 }, design]));
 
 export function renderSceneDocument(
   scene: Scene | SceneV2,
@@ -565,10 +611,13 @@ export function renderSceneDocumentAndFrames(
   view: SceneRenderView = CANVAS_RENDER_VIEW,
   request?: DesignRequestShellConfig | undefined,
   pageId?: string | null,
+  liveInput?: SceneLiveInput | undefined,
 ): SceneDocumentRender {
   const render = renderSceneOf(scene);
   const slides = presentsSlides(kind);
   const framed = view.kind !== "canvas" && !slides;
+  const live = slides || framed ? undefined : liveInput;
+  const reservations = live?.reservations ?? [];
   const pages = slides ? [] : scenePages(render);
   const extended =
     pages.length > 1 ||
@@ -587,7 +636,7 @@ export function renderSceneDocumentAndFrames(
   const source = images !== undefined && origin !== null ? { ...images, origin } : undefined;
   let policy = source === undefined ? BASE_DOCUMENT_CSP : sceneDocumentCsp(source.origin);
   const looseNodes = pageNotes;
-  const empty = pageFrames.length === 0 && (slides || looseNodes.length === 0);
+  const empty = live === undefined && pageFrames.length === 0 && (slides || looseNodes.length === 0);
   const title = (paged ? activePage?.name : undefined) ?? pageFrames[0]?.name ?? (slides ? "Deck" : "Design");
   const selected = pageFrames.find((frame) => frame.id === frameId) ?? pageFrames[0];
   const selectedId = selected === undefined ? null : selected.id;
@@ -595,7 +644,7 @@ export function renderSceneDocumentAndFrames(
   const placement = sceneThreadPlacement(render, threads);
   const orphans = renderOrphans(placement.orphans);
   const pinsOf = (id: string): SceneThreadPin[] => placement.pins.filter((pin) => pin.frameId === id);
-  const surface = slides ? null : surfaceLayout(pageFrames, looseNodes);
+  const surface = slides ? null : surfaceLayout(pageFrames, [...looseNodes, ...reservations.map(reservationArea)]);
   const design: ArtboardDesign = {
     style: designSystemStyleTag(render.system),
     lookup: designLookupOf(render.system),
@@ -610,7 +659,7 @@ export function renderSceneDocumentAndFrames(
     if (frame.source === undefined) return undefined;
     return Object.hasOwn(artboards, frame.id) ? artboards[frame.id] : undefined;
   };
-  const hasArtboards = pageFrames.some((frame) => artboardIdentityOf(frame) !== null);
+  const hasArtboards = live !== undefined || pageFrames.some((frame) => artboardIdentityOf(frame) !== null);
   if (hasArtboards) policy = `${policy}; frame-src data:`;
   const requestPanelVisible = !slides && view.kind !== "play" && request !== undefined;
   const selectionEnabled = requestPanelVisible && request.canComment;
@@ -651,6 +700,13 @@ export function renderSceneDocumentAndFrames(
     const visible = framed ? looseNodes.filter((node) => node.annotation === undefined) : looseNodes;
     return `\n${visible.map((node) => renderNode(node, source, surfaceOrigin, decorationOf(node))).join("")}`;
   };
+  const markedLive = (frame: SceneRenderFrame, markup: string): string =>
+    live === undefined
+      ? markup
+      : markup.replace(
+          '<section class="scene-frame"',
+          () => `<section class="scene-frame" data-live-mark="${frameMarkOf(frame, design.style)}"`,
+        );
   const slidesOf = pageFrames.map((frame) =>
     slides
       ? renderFrame(
@@ -665,20 +721,25 @@ export function renderSceneDocumentAndFrames(
           undefined,
           design,
         )
-      : renderFrame(
+      : markedLive(
           frame,
-          true,
-          source,
-          pinsOf(frame.id),
-          placementOf(frame.id),
-          artboardOf(frame),
-          renderView,
-          framed && frame.id === selectedId,
-          bridgeOf(frame),
-          design,
+          renderFrame(
+            frame,
+            true,
+            source,
+            pinsOf(frame.id),
+            placementOf(frame.id),
+            artboardOf(frame),
+            renderView,
+            framed && frame.id === selectedId,
+            bridgeOf(frame),
+            design,
+          ),
         ),
   );
-  const surfaceSize = `data-surface-w="${num(surface === null ? 0 : surface.width)}" data-surface-h="${num(surface === null ? 0 : surface.height)}"`;
+  const surfaceSize = `data-surface-w="${num(surface === null ? 0 : surface.width)}" data-surface-h="${num(surface === null ? 0 : surface.height)}"${
+    live === undefined ? "" : ` data-surface-x="${num(surfaceOrigin.x)}" data-surface-y="${num(surfaceOrigin.y)}"`
+  }`;
   const indexHidden = pageFrames.length === 0 ? " hidden" : "";
   const guides =
     surface === null || render.guides === undefined || framed
@@ -705,8 +766,10 @@ export function renderSceneDocumentAndFrames(
           )
           .join("")}</div>`;
   const activeAttribute = requested === null ? "" : ` data-active-frame="${escapeAttribute(requested)}"`;
+  const surfaceContent = (): string =>
+    `${guidesOf()}${reservations.map((box) => renderReservation(box, surfaceOrigin)).join("")}${slidesOf.join("\n")}${looseOf()}`;
   const surfaceOf = (): string => `<div class="scene-surface" id="surface"${activeAttribute} ${surfaceSize}>
-${guidesOf()}${slidesOf.join("\n")}${looseOf()}
+${surfaceContent()}
 </div>`;
   const singleChrome = (): string =>
     `<div class="scene-stage" id="stage"${guides.length === 0 ? "" : ' data-guides="off"'}>${
@@ -819,15 +882,29 @@ ${body}${unavailable}${copy}<button type="button" class="scene-request-show" dat
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="content-security-policy" content="${policy}"><title>${escapeAttribute(title)}</title>
 <style>
-${slides ? `${DOCUMENT_CSS}\n${SLIDES_CSS}` : `${DOCUMENT_CSS}\n${SURFACE_CSS}${extended ? `\n${PAGES_CSS}` : ""}`}${hasArtboards ? `\n${ARTBOARD_CSS}` : ""}
+${slides ? `${DOCUMENT_CSS}\n${SLIDES_CSS}` : `${DOCUMENT_CSS}\n${SURFACE_CSS}${extended ? `\n${PAGES_CSS}` : ""}`}${hasArtboards ? `\n${ARTBOARD_CSS}` : ""}${live === undefined ? "" : `\n${LIVE_CSS}`}
 </style></head>
 ${"<body"}${viewAttributes}>
 ${chrome}${requestUi}${orphans === "" ? "" : `\n${orphans}`}${requestConfig}
 <script>
-${slides ? deckControllerScript() : canvasControllerScript()}
+${slides ? deckControllerScript() : canvasControllerScript(live === undefined ? "" : canvasLiveControllerScript())}
 </script>${hasArtboards ? `\n<script>\n${artboardControllerScript()}\n</script>` : ""}${requestFrames.length === 0 ? "" : `\n<script>\n${designRequestControllerScript()}\n</script>`}
 </body></html>`;
-  return { html, frames: hasArtboards ? "artboards" : "shell" };
+  return {
+    html,
+    frames: hasArtboards ? "artboards" : "shell",
+    live:
+      live === undefined || surface === null
+        ? null
+        : {
+            surface: surfaceContent(),
+            index: renderIndex(pageFrames, selectedId),
+            w: surface.width,
+            h: surface.height,
+            x: surfaceOrigin.x,
+            y: surfaceOrigin.y,
+          },
+  };
 }
 
 export type SceneViewInput = {
@@ -840,6 +917,7 @@ export type SceneViewInput = {
   readonly view?: SceneRenderView | undefined;
   readonly request?: DesignRequestShellConfig | undefined;
   readonly pageId?: string | null | undefined;
+  readonly live?: (SceneLiveInput & { readonly config: ShareCanvasLiveConfig }) | undefined;
 };
 
 export const sceneView = (model: ViewerModel, input: SceneViewInput): ArtifactPage => {
@@ -853,10 +931,12 @@ export const sceneView = (model: ViewerModel, input: SceneViewInput): ArtifactPa
     input.view ?? CANVAS_RENDER_VIEW,
     input.request ?? model.designRequest,
     input.pageId ?? null,
+    input.live,
   );
   return artifactView(model, {
     srcdoc: escapeAttribute(document.html),
     images: input.images?.origin,
     frames: document.frames,
+    live: document.live === null ? undefined : input.live?.config,
   });
 };

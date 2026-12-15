@@ -6,5 +6,6 @@
     "moduleResolution": "NodeNext",
     "types": ["node"]
   },
-  "include": ["apps/api/src/**/*.ts", "test/**/*.ts", "apps/dashboard/vite.config.ts", "drizzle.config.ts"]
+  "include": ["apps/api/src/**/*.ts", "test/**/*.ts", "apps/dashboard/vite.config.ts", "drizzle.config.ts"],
+  "exclude": ["test/editor-reservation-focus.test.ts"]
 }

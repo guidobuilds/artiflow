@@ -521,7 +521,7 @@ test("a comparison whose panes serve data: artboards allows them in the policy t
   const page = await view(world, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}&frame=home`);
   assert.equal(page.status, 200);
   assert.equal(
-    (page.body.match(/data:text\/html;base64,/g) ?? []).length,
+    (page.body.match(/data:text\/html;charset=utf-8;base64,/g) ?? []).length,
     1,
     "the publication that carries its artboard inline frames it from data:",
   );

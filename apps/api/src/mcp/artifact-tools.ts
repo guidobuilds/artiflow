@@ -49,7 +49,7 @@ export function createArtifactTools(options: {
     requireScope,
     readScope,
     viewerUrl,
-    viewerHtml: () => mcpAppsViewerHtml(undefined, { imageOrigin: publicOrigin }),
+    viewerHtml: () => mcpAppsViewerHtml(undefined, { imageOrigin: publicOrigin, artifactOrigin: publicOrigin }),
     sceneDocument: async ({ artifactId, kind, scene, userId }) =>
       renderSceneDocument(
         scene,

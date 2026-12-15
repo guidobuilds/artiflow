@@ -11,6 +11,13 @@ import {
   type FrameHtmlChange,
   type PublishState,
 } from "../documents/service.ts";
+import {
+  deliverGenerationScene,
+  type GenerationDeliveryBlock,
+  type GenerationDeliveryFailure,
+  type GenerationDeliveryGeneration,
+} from "../generation/delivery.ts";
+import type { GenerationStore } from "../generation/store.ts";
 
 export type SceneFailure = {
   ok: false;
@@ -21,6 +28,15 @@ export type SceneFailure = {
   opIndex?: number;
   currentHtmlDigest?: string;
   artboard?: ArtboardOpRejection;
+  reservationId?: string;
+  unavailable?: readonly { reservationId: string; reason: string }[];
+  remaining?: readonly string[];
+  generation?: unknown;
+  replayed?: boolean;
+  retryable?: boolean;
+  currentProgressSeq?: number;
+  status?: string;
+  projection?: unknown;
 };
 export type SceneResult<T> = { ok: true; value: T } | SceneFailure;
 
@@ -66,6 +82,7 @@ export type SceneApplyInput = {
   baseSeq: number;
   idempotencyKey: string;
   ops: SceneOperation[];
+  generation?: GenerationDeliveryBlock;
 };
 export type SceneApplied = {
   artifactId: string;
@@ -80,6 +97,8 @@ export type SceneApplied = {
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
   frames: FrameHtmlChange[];
+  stored?: boolean;
+  generation?: GenerationDeliveryGeneration;
 };
 
 export type SceneArtboardRef = { artifactId: string; revisionId: string };
@@ -105,6 +124,7 @@ export type ScenePorts = {
   storeAsset: (input: SceneAssetInput) => Promise<SceneAssetOutcome>;
   documents: DocumentStore;
   artifactStore: ArtifactStore;
+  generation?: GenerationStore;
 };
 
 export type SceneUseCase = {
@@ -114,6 +134,23 @@ export type SceneUseCase = {
   artboardStates: (viewerId: string, refs: readonly SceneArtboardRef[]) => Promise<SceneArtboardState[]>;
   uploadAsset: (input: SceneAssetInput & { ownerId: string }) => Promise<SceneAssetOutcome>;
 };
+
+const sceneFailureOfDelivery = (failure: GenerationDeliveryFailure): SceneFailure => ({
+  ok: false,
+  kind: failure.kind,
+  reason: failure.reason,
+  ...(failure.currentSeq === undefined ? {} : { currentSeq: failure.currentSeq }),
+  ...(failure.opIndex === undefined ? {} : { opIndex: failure.opIndex }),
+  ...(failure.reservationId === undefined ? {} : { reservationId: failure.reservationId }),
+  ...(failure.unavailable === undefined ? {} : { unavailable: failure.unavailable }),
+  ...(failure.remaining === undefined ? {} : { remaining: failure.remaining }),
+  ...(failure.generation === undefined ? {} : { generation: failure.generation }),
+  ...(failure.replayed === undefined ? {} : { replayed: failure.replayed }),
+  ...(failure.retryable === undefined ? {} : { retryable: failure.retryable }),
+  ...(failure.currentProgressSeq === undefined ? {} : { currentProgressSeq: failure.currentProgressSeq }),
+  ...(failure.status === undefined ? {} : { status: failure.status }),
+  ...(failure.projection === undefined ? {} : { projection: failure.projection }),
+});
 
 export function createSceneUseCase(ports: ScenePorts): SceneUseCase {
   const owned = async (ownerId: string, artifactId: string): Promise<SceneResult<SceneOwnedArtifact>> => {
@@ -151,6 +188,48 @@ export function createSceneUseCase(ports: ScenePorts): SceneUseCase {
     sceneApply: async (input) => {
       const artifact = await canvas(input.ownerId, input.artifactId);
       if (!artifact.ok) return artifact;
+      if (ports.generation !== undefined) {
+        const delivered = await deliverGenerationScene(
+          {
+            store: ports.generation,
+            documents: ports.documents,
+            artifactStore: ports.artifactStore,
+          },
+          {
+            artifactId: input.artifactId,
+            ownerId: input.ownerId,
+            authorKind: input.authorKind,
+            authorId: input.authorId,
+            baseSeq: input.baseSeq,
+            idempotencyKey: input.idempotencyKey,
+            ops: input.ops,
+            ...(input.generation === undefined ? {} : { generation: input.generation }),
+          },
+        );
+        if (!("mode" in delivered)) {
+          if (!delivered.ok) return sceneFailureOfDelivery(delivered);
+          const value = delivered.value;
+          return {
+            ok: true,
+            value: {
+              artifactId: input.artifactId,
+              seq: value.seq,
+              applied: value.applied,
+              replayed: value.replayed,
+              published: value.published,
+              revisionId: value.revisionId,
+              publishedSeq: value.publishedSeq,
+              publish: value.publish,
+              publishFailure: value.publishFailure,
+              boxes: value.boxes === undefined ? [] : [...value.boxes],
+              violations: value.violations === undefined ? [] : [...value.violations],
+              frames: value.frames === undefined ? [] : [...value.frames],
+              stored: true,
+              ...(value.generation === undefined ? {} : { generation: value.generation }),
+            },
+          };
+        }
+      }
       const applied = await applyOperationsAndFreeze({
         store: ports.documents,
         artifactStore: ports.artifactStore,

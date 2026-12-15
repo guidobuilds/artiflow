@@ -4,7 +4,7 @@ import type { DocumentOperation } from "@artiflow/domain/document-operations";
 import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/domain/scene-operations";
 import { UUID_RE, HEX_SHA256, BASE64 } from "./constants.ts";
 
-export type McpExecutor = unknown;
+export type McpExecutor = object | undefined;
 
 export type McpCaps = {
   maxArtifactBytes: number;
@@ -30,7 +30,105 @@ export type McpResult<T> =
       maxBytes?: number;
       currentHtmlDigest?: string;
       artboard?: ArtboardOpRejection;
+      reservationId?: string;
+      unavailable?: readonly { reservationId: string; reason: string }[];
+      remaining?: readonly string[];
+      generation?: unknown;
+      replayed?: boolean;
+      retryable?: boolean;
+      currentProgressSeq?: number;
+      status?: string;
+      projection?: unknown;
     };
+
+export type McpGenerationPlacement = {
+  pageId?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+export type McpGenerationReservation = {
+  id: string;
+  label: string;
+  state: "pending" | "completed" | "withdrawn";
+  placement?: McpGenerationPlacement;
+};
+
+export type McpGenerationIntent = { label: string; reservationId?: string } | null;
+
+export type McpGenerationBlock = {
+  sessionId: string;
+  nextIntent?: { label: string; reservationId?: string } | null;
+  close?: boolean;
+};
+
+export type McpGenerationMutation =
+  | { kind: "activity"; activity: string }
+  | { kind: "intent"; intent: { label: string; reservationId?: string } | null }
+  | {
+      kind: "append";
+      reservations: readonly { label: string; placement?: McpGenerationPlacement }[];
+    }
+  | { kind: "withdraw"; reservationIds: readonly string[] }
+  | { kind: "cancel" }
+  | { kind: "fail" }
+  | { kind: "complete" }
+  | { kind: "resume" };
+
+export type McpGenerationSnapshot = {
+  sessionId: string;
+  artifactId: string;
+  tabId: string;
+  kind: "markdown" | "canvas";
+  title: string | null;
+  status: "active" | "completed" | "cancelled" | "failed";
+  activity: "working" | "idle";
+  currentIntent: McpGenerationIntent;
+  progressSeq: number;
+  shareableSeq: number;
+  reservations: readonly McpGenerationReservation[];
+  createdAt: string;
+  updatedAt: string;
+  lastActivityAt: string;
+  closedAt: string | null;
+  draftSeq: number;
+  publishedSeq: number;
+};
+
+export type McpGenerationBatch = McpGenerationSnapshot & {
+  contentSeq: number;
+  completedReservationIds: readonly string[];
+  remaining: readonly string[];
+};
+
+export type McpGenerationUpdateResult = McpGenerationSnapshot & {
+  replayed: boolean;
+  reservationsAdded: readonly McpGenerationReservation[];
+  reservationsWithdrawn: readonly string[];
+};
+export type McpGenerationStartInput = {
+  ownerId: string;
+  title: string;
+  kind?: "markdown" | "canvas";
+  outline?: readonly {
+    label: string;
+    placement?: { pageId?: string; x: number; y: number; w: number; h: number };
+  }[];
+  idempotencyKey: string;
+};
+export type McpGenerationGetInput = {
+  ownerId: string;
+  sessionId?: string;
+  artifactId?: string;
+  tabId?: string;
+};
+export type McpGenerationUpdateCommand = McpGenerationGetInput & {
+  idempotencyKey: string;
+  expectedProgressSeq?: number;
+  mutation: McpGenerationMutation;
+};
 
 export type McpUploadRow = {
   id: string;
@@ -192,6 +290,7 @@ export type McpDocumentApplyInput = {
   idempotencyKey: string;
   ops: DocumentOperation[];
   tabId?: string;
+  generation?: McpGenerationBlock;
 };
 export type McpDocumentTab = {
   tabId: string;
@@ -277,6 +376,7 @@ export type McpChangedBlock = { id: string; line: number; endLine: number; hash:
 
 export type McpDocumentApplied = {
   artifactId: string;
+  tabId?: string;
   seq: number;
   applied: number;
   replayed: boolean;
@@ -288,6 +388,8 @@ export type McpDocumentApplied = {
   blocks: McpChangedBlock[];
   deletedBlocks: string[];
   notices: McpNotice[];
+  stored?: boolean;
+  generation?: McpGenerationBatch;
 };
 export type McpDocumentPublished = {
   artifactId: string;
@@ -305,6 +407,7 @@ export type McpSceneApplyInput = {
   baseSeq: number;
   idempotencyKey: string;
   ops: SceneOperation[];
+  generation?: McpGenerationBlock;
 };
 export type McpFrameHtmlChange = { id: string; htmlSha256: string };
 export type McpSceneApplied = {
@@ -320,6 +423,8 @@ export type McpSceneApplied = {
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
   frames?: McpFrameHtmlChange[];
+  stored?: boolean;
+  generation?: McpGenerationBatch;
 };
 
 export type McpAssetUploadInput = {
@@ -418,6 +523,9 @@ export type McpBackend = {
   documentTabDelete(input: McpDocumentTabDeleteInput): Promise<McpResult<McpDocumentTabsDeleted>>;
   documentDecide(input: McpDocumentDecideInput): Promise<McpResult<McpSuggestionDecided>>;
   documentPublish(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentPublished>>;
+  generationStart?(input: McpGenerationStartInput): Promise<McpResult<McpGenerationSnapshot>>;
+  generationGet?(input: McpGenerationGetInput): Promise<McpResult<McpGenerationSnapshot>>;
+  generationUpdate?(input: McpGenerationUpdateCommand): Promise<McpResult<McpGenerationUpdateResult>>;
   sceneApply(input: McpSceneApplyInput): Promise<McpResult<McpSceneApplied>>;
   artboardStates(requesterId: string, refs: readonly McpArtboardRef[]): Promise<McpArtboardState[]>;
   uploadAsset(input: McpAssetUploadInput): Promise<McpResult<McpAssetStored>>;

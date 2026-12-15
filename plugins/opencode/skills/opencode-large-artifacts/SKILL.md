@@ -1,23 +1,39 @@
 ---
 name: opencode-large-artifacts
-description: Choose inline or local-file writes for Artiflow in OpenCode. Load before sending a large HTML or markdown artifact, when a write call would carry a very large text payload, or when a write must update an existing artifact — it covers artiflow_write versus artiflow_write_file, path resolution, kind inference, revision updates and viewer links.
+description: Choose inline, local-file and progressive writes for Artiflow in OpenCode. Load before sending a large HTML or markdown payload, when a write call would carry very large text, or when updating an existing artifact — it covers progressive creation for new Docs and Designs, artiflow_write versus artiflow_write_file for Pages, decks, imports and legacy revisions, path resolution, kind inference, revision updates and viewer links.
 ---
 
 # Artiflow in OpenCode
 
-Choose the write path by payload size.
+Choose the path by kind first, then by payload size.
 
-- Inline write (`artiflow_write`) is for small HTML or markdown payloads that
-  already exist as text.
-- For large artifacts, use normal file tools to write a local file first.
-- Then call `artiflow_write_file` with its path, not its contents.
-- Tool arguments cannot carry very large payloads (model output-token limit).
-- Relative paths resolve against the OpenCode server's working directory.
-- The file must exist on that server and contain valid UTF-8.
-- `.md` and `.markdown` default to markdown; other extensions default to HTML.
+- A NEW markdown document (`kind: "markdown"`) or Design (`kind: "canvas"`) never starts
+  with `artiflow_write` or `artiflow_write_file`, whatever its size: call
+  `artiflow_generation_start` first as soon as the title and kind are known, before
+  drafting, researching or waiting for a plan. Read howto topic `progressive`:
+  `idempotencyKey` is required, `outline` is omitted while unknown and never sent as `[]`,
+  and `artiflow_generation_update` appends reservations later. Deliver ready sections or
+  screens with `artiflow_document_apply` or `artiflow_scene_apply` on the same artifact as
+  they become ready, and close the last batch.
+- A Page (HTML) or a deck is written whole. Inline `artiflow_write` is for small payloads
+  that already exist as text.
+- For a large Page or deck, use normal file tools to write a local file first, then call
+  `artiflow_write_file` with its path, not its contents; tool arguments cannot carry very
+  large payloads (model output-token limit). A file write is for HTML, decks, imports and
+  legacy whole-document revisions, never the normal creation path for a new Doc or Design.
+- `.md` and `.markdown` files sent to `artiflow_write_file` default to markdown for
+  legacy or import revisions; a new markdown document still starts with
+  `artiflow_generation_start`. Other extensions default to HTML.
+- Relative paths resolve against the OpenCode server's working directory; the file must
+  exist there and contain valid UTF-8.
 - Override `kind` when needed, and supply `title` for a display name.
-- Use `artifactId` and `expectedRevisionId` to update an existing artifact.
-- Both paths use the same instance validation and automatic panel display.
+- Use `artifactId` and `expectedRevisionId` to update an existing artifact; a stale
+  pointer refuses instead of overwriting.
+- Both write paths use the same instance validation and automatic panel display.
+- The plugin opens the link from a successful new-progressive start itself (integrated
+  viewer panel in OpenCode Desktop, or the system browser when headless) and never
+  delegates opening to the agent; never open an Artiflow link yourself in the plugin.
+  Other returned links do not ask you to open them.
 - The viewer reuses server-tool OAuth automatically; no extra clicks are needed.
 - `artiflow_viewer_url` returns a shareable link to an artifact with no network call.
 - If credentials are unavailable or the instance rejects viewer bearer auth, click

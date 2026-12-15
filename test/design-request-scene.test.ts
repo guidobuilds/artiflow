@@ -108,7 +108,7 @@ const cardOf = (raw: string, id: string): string => {
 };
 
 const htmlOf = (raw: string, index: number): string => {
-  const matches = [...raw.matchAll(/src="data:text\/html;base64,([^"]+)"/g)];
+  const matches = [...raw.matchAll(/src="data:text\/html;charset=utf-8;base64,([^"]+)"/g)];
   const found = matches[index];
   assert.ok(found !== undefined, `the page carries iframe ${index}`);
   return Buffer.from(found[1] ?? "", "base64").toString("utf8");
@@ -118,7 +118,7 @@ test("each live artboard carries its own selection bridge and only its own pins"
   const raw = page();
   const first = htmlOf(raw, 0);
   const second = htmlOf(raw, 1);
-  assert.equal([...raw.matchAll(/src="data:text\/html;base64,/g)].length, 2, "both artboards are served");
+  assert.equal([...raw.matchAll(/src="data:text\/html;charset=utf-8;base64,/g)].length, 2, "both artboards are served");
   for (const page of [first, second])
     assert.ok(page.includes("data-artiflow-selection="), "each artboard is selectable");
   assert.ok(first.includes("design-nonce:frame-a"), "frame A binds to its own nonce");
@@ -187,7 +187,11 @@ test("an artboard without html gets no bridge and no reference text", () => {
     { ...request, canComment: true },
   );
   assert.equal(raw.includes("This proposal has no html to show."), true);
-  assert.equal([...raw.matchAll(/src="data:text\/html;base64,/g)].length, 1, "the unreadable artboard has no document");
+  assert.equal(
+    [...raw.matchAll(/src="data:text\/html;charset=utf-8;base64,/g)].length,
+    1,
+    "the unreadable artboard has no document",
+  );
   assert.ok(htmlOf(raw, 0).includes("data-artiflow-selection="), "the readable artboard stays selectable");
   const card = cardOf(raw, "thread-a");
   assert.ok(card.includes('data-status="unavailable"'));

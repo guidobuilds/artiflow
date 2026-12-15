@@ -12,7 +12,7 @@ const panel = read("../apps/api/src/viewer/chrome/panel.ts");
 
 const canvasCss = styles.slice(styles.indexOf(".editor-canvas {"), styles.indexOf(".comment-margin-rail {"));
 const railCss = styles.slice(styles.indexOf(".comment-margin-rail {"), styles.indexOf(".editor-side-panel {"));
-const narrow = styles.slice(styles.lastIndexOf("@media (max-width: 800px)"));
+const narrow = styles.slice(styles.lastIndexOf("@media (max-width: 800px)", styles.lastIndexOf(".editor-docs-rail {")));
 
 test("the rail is a controlled container: the caller owns visibility and its persistence", () => {
   assert.match(rail, /export function CommentMarginRail\(\{ visible, onVisibleChange, children, className \}/);

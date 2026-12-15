@@ -38,6 +38,8 @@ import { SceneCommentReadingBar, SceneComments } from "./scene-comments.tsx";
 import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
 import { focusPlanOf } from "./canvas-focus.ts";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
+import type { CanvasAgentView } from "./stage/AgentReservations.tsx";
+import { AgentStatus } from "@/components/editor/agent-presence.tsx";
 import { FocusMode } from "./stage/FocusMode.tsx";
 import { PresentMode } from "./stage/PresentMode.tsx";
 import { presentFrameOf, presentStepOf } from "./canvas-present.ts";
@@ -115,6 +117,7 @@ export type CanvasWorkspaceProps = {
   readonly canUndo?: boolean;
   readonly canRedo?: boolean;
   readonly editing?: CanvasWorkspaceEditing;
+  readonly agent?: CanvasAgentView | null;
 };
 
 const CANVAS_ROUTE: CanvasRoute = {
@@ -172,6 +175,7 @@ export function CanvasWorkspace({
   canUndo = false,
   canRedo = false,
   editing,
+  agent,
 }: CanvasWorkspaceProps) {
   const { tool, setTool, claimPage } = gestures;
   useCanvasToolShortcuts({
@@ -530,7 +534,24 @@ export function CanvasWorkspace({
               suppressedReload={editing?.suppressedReload}
               publishedArtboards={publishedArtboards}
               publishedRevision={route.revision}
+              agent={agent ?? null}
             />
+            {agent === undefined || agent === null ? null : (
+              <div className="canvas-agent-status">
+                <AgentStatus
+                  phase={agent.phase}
+                  following={agent.following}
+                  canFollow={agent.targetId !== null}
+                  onFollow={agent.resume}
+                  medium="canvas"
+                />
+                {agent.notice === null ? null : (
+                  <p className="canvas-agent-notice" role="alert">
+                    {agent.notice}
+                  </p>
+                )}
+              </div>
+            )}
             {marquee === null ? null : (
               <div
                 aria-hidden="true"

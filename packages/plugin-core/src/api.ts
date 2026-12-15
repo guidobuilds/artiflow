@@ -23,6 +23,7 @@ import {
 } from "@artiflow/contracts/comments";
 import { acceptsTextOperations, capabilitiesFor } from "@artiflow/domain/kinds";
 import { applyLineOps, joinLines, toLines, type LineOp } from "@artiflow/domain/markdown";
+import type { DocumentOperation } from "@artiflow/domain/document-operations";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 
 export type Refusal = { error: string; message: string; [key: string]: unknown };
@@ -68,11 +69,57 @@ export type SceneReadInput = {
   elementId?: string;
 };
 
+export type GenerationPlacement = { pageId?: string; x: number; y: number; w: number; h: number };
+
+export type GenerationOutlineEntry = { label: string; placement?: GenerationPlacement };
+
+export type GenerationStartInput = {
+  title: string;
+  kind?: "markdown" | "canvas";
+  outline?: GenerationOutlineEntry[];
+  idempotencyKey: string;
+};
+
+export type GenerationIntent = { label: string; reservationId?: string } | null;
+
+export type GenerationBlock = { sessionId: string; nextIntent?: GenerationIntent; close?: boolean };
+
+export type GenerationMutation =
+  | { kind: "activity"; activity: "working" | "idle" }
+  | { kind: "intent"; intent: GenerationIntent }
+  | { kind: "append"; reservations: GenerationOutlineEntry[] }
+  | { kind: "withdraw"; reservationIds: string[] }
+  | { kind: "cancel" }
+  | { kind: "fail" }
+  | { kind: "complete" }
+  | { kind: "resume" };
+
+export type GenerationGetInput = { artifactId: string; tabId?: string };
+
+export type GenerationUpdateInput = {
+  artifactId: string;
+  tabId?: string;
+  sessionId?: string;
+  idempotencyKey: string;
+  expectedProgressSeq?: number;
+  mutation: GenerationMutation;
+};
+
+export type DocumentApplyInput = {
+  artifactId: string;
+  tabId?: string;
+  baseSeq: number;
+  idempotencyKey: string;
+  ops: DocumentOperation[];
+  generation?: GenerationBlock;
+};
+
 export type SceneApplyInput = {
   artifactId: string;
   baseSeq: number;
   idempotencyKey: string;
   ops: SceneOperation[];
+  generation?: GenerationBlock;
 };
 
 export type SceneSystemInput = { artifactId: string };
@@ -123,6 +170,10 @@ const messages: Record<string, string> = {
   source_unavailable: "anchor_source_is_not_readable",
   invalid_link: "invalid_link",
   unreadable_scene: "the_stored_scene_cannot_be_read",
+  generation_session_required: "generation_session_required",
+  generation_session_id_mismatch: "generation_session_id_mismatch",
+  generation_kind_mismatch: "generation_kind_mismatch",
+  generation_not_active: "generation_not_active",
 };
 
 const object = (value: unknown): Record<string, unknown> =>
@@ -194,7 +245,7 @@ export function createArtifactApi(options: ArtifactApiOptions) {
     return live.ok && typeof revision.id === "string" ? { currentRevisionId: revision.id } : {};
   };
 
-  const sceneReply = (response: { ok: boolean; status: number; payload: unknown }): Record<string, unknown> => {
+  const objectReply = (response: { ok: boolean; status: number; payload: unknown }): Record<string, unknown> => {
     if (!response.ok) return failure(response.payload, response.status);
     return object(response.payload);
   };
@@ -310,8 +361,55 @@ export function createArtifactApi(options: ArtifactApiOptions) {
       return { comments: listed.comments };
     },
 
+    async generationStart(input: GenerationStartInput): Promise<Record<string, unknown>> {
+      const body = {
+        title: input.title,
+        ...(input.kind === undefined ? {} : { kind: input.kind }),
+        ...(input.outline === undefined ? {} : { outline: input.outline }),
+        idempotencyKey: input.idempotencyKey,
+      };
+      return objectReply(await send("/artifacts/generation", { method: "POST", body: JSON.stringify(body) }));
+    },
+
+    async generationGet(input: GenerationGetInput): Promise<Record<string, unknown>> {
+      const query = input.tabId === undefined ? "" : `?tab=${encodeURIComponent(input.tabId)}`;
+      return objectReply(await send(`/artifacts/${encodeURIComponent(input.artifactId)}/generation${query}`));
+    },
+
+    async generationUpdate(input: GenerationUpdateInput): Promise<Record<string, unknown>> {
+      const body = {
+        ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+        ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+        idempotencyKey: input.idempotencyKey,
+        ...(input.expectedProgressSeq === undefined ? {} : { expectedProgressSeq: input.expectedProgressSeq }),
+        mutation: input.mutation,
+      };
+      return objectReply(
+        await send(`/artifacts/${encodeURIComponent(input.artifactId)}/generation/update`, {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+      );
+    },
+
+    async documentApply(input: DocumentApplyInput): Promise<Record<string, unknown>> {
+      const body = {
+        ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+        baseSeq: input.baseSeq,
+        idempotencyKey: input.idempotencyKey,
+        ops: input.ops,
+        ...(input.generation === undefined ? {} : { generation: input.generation }),
+      };
+      return objectReply(
+        await send(`/artifacts/${encodeURIComponent(input.artifactId)}/document/apply`, {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+      );
+    },
+
     async sceneOutline(input: SceneOutlineInput): Promise<Record<string, unknown>> {
-      return sceneReply(await send(`/artifacts/${encodeURIComponent(input.artifactId)}/scene/outline`));
+      return objectReply(await send(`/artifacts/${encodeURIComponent(input.artifactId)}/scene/outline`));
     },
 
     async sceneRead(input: SceneReadInput): Promise<Record<string, unknown>> {
@@ -327,12 +425,17 @@ export function createArtifactApi(options: ArtifactApiOptions) {
           : `elementId=${encodeURIComponent(input.elementId)}`,
       ].filter((part) => part.length > 0);
       const suffix = query.length === 0 ? "" : `?${query.join("&")}`;
-      return sceneReply(await send(`/artifacts/${encodeURIComponent(input.artifactId)}/scene/read${suffix}`));
+      return objectReply(await send(`/artifacts/${encodeURIComponent(input.artifactId)}/scene/read${suffix}`));
     },
 
     async sceneApply(input: SceneApplyInput): Promise<Record<string, unknown>> {
-      const body = { baseSeq: input.baseSeq, idempotencyKey: input.idempotencyKey, ops: input.ops };
-      return sceneReply(
+      const body = {
+        baseSeq: input.baseSeq,
+        idempotencyKey: input.idempotencyKey,
+        ops: input.ops,
+        ...(input.generation === undefined ? {} : { generation: input.generation }),
+      };
+      return objectReply(
         await send(`/artifacts/${encodeURIComponent(input.artifactId)}/scene/apply`, {
           method: "POST",
           body: JSON.stringify(body),
@@ -341,7 +444,7 @@ export function createArtifactApi(options: ArtifactApiOptions) {
     },
 
     async sceneSystem(input: SceneSystemInput): Promise<Record<string, unknown>> {
-      return sceneReply(await send(`/artifacts/${encodeURIComponent(input.artifactId)}/scene/system`));
+      return objectReply(await send(`/artifacts/${encodeURIComponent(input.artifactId)}/scene/system`));
     },
 
     async addComment(input: AddCommentInput): Promise<CommentMutationResponse> {
@@ -388,7 +491,7 @@ export function createArtifactApi(options: ArtifactApiOptions) {
     },
 
     async resolveLink(input: ResolveLinkInput): Promise<Record<string, unknown>> {
-      return sceneReply(await send(`/links/resolve?link=${encodeURIComponent(input.link)}`));
+      return objectReply(await send(`/links/resolve?link=${encodeURIComponent(input.link)}`));
     },
 
     async write(input: WriteInput): Promise<CreateArtifactResponse | Record<string, unknown>> {

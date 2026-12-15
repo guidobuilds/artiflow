@@ -46,7 +46,8 @@ are rejected.
 ## What you get
 
 - **Tools** — `artiflow_howto`, `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`,
-  `artiflow_write`, `artiflow_write_file`, `artiflow_list_comments`,
+  `artiflow_write`, `artiflow_write_file`, `artiflow_generation_start`, `artiflow_generation_get`,
+  `artiflow_generation_update`, `artiflow_document_apply`, `artiflow_list_comments`,
   `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`,
   `artiflow_unresolve_comment`, `artiflow_resolve_link`,
   `artiflow_scene_outline`, `artiflow_scene_read`, `artiflow_scene_system`,
@@ -55,6 +56,20 @@ are rejected.
   consent when needed. `artiflow_howto` serves the same rule topics as the MCP
   server's `howto` tool, written for these tool names, with every tool this
   plugin does not serve listed as unavailable at the end of the topic body.
+  New Docs and Designs start with `artiflow_generation_start` as their required first
+  creation as soon as title and kind are known, before drafting, researching or waiting
+  for a plan: `idempotencyKey` is required, `outline` is omitted while unknown and never
+  sent as `[]`, and `artiflow_generation_update` appends reservations later. Ready
+  sections or screens are delivered as they become ready with `artiflow_document_apply`
+  or `artiflow_scene_apply` on the same artifact, carrying `generation` with `nextIntent`
+  and `close`, and the last batch closes the session. Pages, decks, imports and existing
+  revisions keep their existing paths. The plugin opens the link returned by a successful
+  new-progressive start itself (integrated viewer panel in OpenCode Desktop, or the
+  system browser when headless) and never delegates opening to the agent; the agent must
+  never open it in the plugin. The flow, call model and link rule are in topic
+  `progressive`, so a client discovers them from the tool descriptions with no skill
+  installed; `opencode-large-artifacts` covers file writes for HTML, decks and imports
+  versus the progressive path for new Docs and Designs.
 - **Skills** — `creating-artifacts`, `designing-artifacts`, `using-artiflow` and
   `opencode-large-artifacts`, bundled and scoped to these tools. No manual install.
   `creating-artifacts`, `designing-artifacts` and `using-artiflow` are generated

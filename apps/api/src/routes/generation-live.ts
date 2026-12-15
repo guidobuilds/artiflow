@@ -1,0 +1,488 @@
+import { Hono, type Context } from "hono";
+import { and, eq, isNull } from "drizzle-orm";
+
+import { artifacts, artifactPublicLinks } from "../adapters/postgres/db/artifact-schema.ts";
+import { user } from "../adapters/postgres/db/schema.ts";
+import type { Database } from "../adapters/postgres/db/client.ts";
+import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
+import type { createAuth } from "../auth.ts";
+import { isActiveAccount } from "../identity/account-status.ts";
+import { cookieMutationGuard, isUuid, sessionUserId } from "../http/index.ts";
+import { readPrincipal } from "../http/principal.ts";
+import type { McpBearerVerifier } from "../http/bearer.ts";
+import { MAIN_TAB_ID, isTabId } from "../domain/documents/service.ts";
+import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
+import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../domain/generation/live.ts";
+import type { SceneV2 } from "@artiflow/domain/scene";
+import { updateGeneration } from "../domain/generation/service.ts";
+import type { GenerationResult } from "../domain/generation/model.ts";
+import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import { hashLinkToken } from "./sharing.ts";
+import { liveReservationsOf, shareableIsCurrent } from "./generation-reader-scene.ts";
+import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
+import { originOf } from "../viewer/artifact.ts";
+import { renderSceneDocumentAndFrames } from "../viewer/views/scene.ts";
+import { renderShareMarkdown } from "../viewer/views/markdown.ts";
+
+const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+const DEFAULT_POLL_INTERVAL_MS = 500;
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
+
+export type GenerationLiveOptions = {
+  database: Database;
+  store: ArtifactStore;
+  auth: ReturnType<typeof createAuth>;
+  bearerVerifier?: McpBearerVerifier;
+  principal?: true;
+  publicOrigin?: string;
+  pollIntervalMs?: number;
+  heartbeatIntervalMs?: number;
+};
+
+type LiveFailure = { ok: false; kind: string; reason: string; [key: string]: unknown };
+type GenerationLiveResult = GenerationResult<GenerationLiveSnapshot>;
+
+const STATUS_BY_KIND: Record<string, 400 | 401 | 403 | 404 | 409 | 500> = {
+  validation: 400,
+  not_found: 404,
+  forbidden: 403,
+  conflict: 409,
+  operation_rejected: 409,
+  error: 500,
+};
+
+const liveJsonHeaders = {
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "x-robots-tag": "noindex",
+};
+
+const sseHeaders = {
+  "content-type": "text/event-stream; charset=utf-8",
+  "cache-control": "no-cache, no-store, no-transform",
+  connection: "keep-alive",
+  "x-accel-buffering": "no",
+  "x-content-type-options": "nosniff",
+  "x-robots-tag": "noindex",
+};
+
+const failureResponse = (
+  c: Context,
+  failure: LiveFailure,
+  headers: Record<string, string> = liveJsonHeaders,
+): Response =>
+  c.json(
+    { error: failure.kind === "not_found" ? "generation_not_found" : failure.kind, message: failure.reason },
+    STATUS_BY_KIND[failure.kind] ?? 500,
+    headers,
+  );
+
+const parseTab = (c: Context): string | null => {
+  const tab = c.req.query("tab") ?? c.req.query("tabId");
+  if (tab === undefined || tab.length === 0) return MAIN_TAB_ID;
+  return isTabId(tab) ? tab : null;
+};
+
+const sseFrameOf = (snapshot: GenerationLiveSnapshot): string =>
+  `id: ${snapshot.progressSeq}\ndata: ${JSON.stringify(snapshot)}\n\n`;
+
+const unrefTimer = <T extends { unref?: () => void }>(timer: T): T => {
+  timer.unref?.();
+  return timer;
+};
+
+function openEventStream(input: {
+  initial: GenerationLiveSnapshot;
+  authorize: () => Promise<boolean>;
+  read: () => Promise<GenerationLiveResult>;
+  signal: AbortSignal;
+  pollIntervalMs: number;
+  heartbeatIntervalMs: number;
+}): Response {
+  const encoder = new TextEncoder();
+  let closed = false;
+  let pollTimer: ReturnType<typeof setTimeout> | undefined;
+  let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
+  let lastProgress = input.initial.progressSeq;
+  let lastShareable = input.initial.shareableSeq;
+
+  const cleanup = (): void => {
+    if (closed) return;
+    closed = true;
+    if (pollTimer !== undefined) clearTimeout(pollTimer);
+    if (heartbeatTimer !== undefined) clearInterval(heartbeatTimer);
+    input.signal.removeEventListener("abort", onAbort);
+  };
+  const onAbort = (): void => {
+    closeStream();
+  };
+  const enqueue = (text: string): void => {
+    if (closed || controllerRef === null) return;
+    try {
+      controllerRef.enqueue(encoder.encode(text));
+    } catch {
+      cleanup();
+    }
+  };
+  const closeStream = (): void => {
+    const controller = controllerRef;
+    cleanup();
+    if (controller === null) return;
+    try {
+      controller.close();
+    } catch {
+      return;
+    }
+  };
+  const tick = async (): Promise<void> => {
+    if (closed) return;
+    let allowed = false;
+    try {
+      allowed = await input.authorize();
+    } catch {
+      allowed = false;
+    }
+    if (closed) return;
+    if (!allowed) {
+      closeStream();
+      return;
+    }
+    let snapshot: GenerationLiveSnapshot | null = null;
+    try {
+      const read = await input.read();
+      snapshot = read.ok ? read.value : null;
+    } catch {
+      snapshot = null;
+    }
+    if (closed) return;
+    if (snapshot === null) {
+      closeStream();
+      return;
+    }
+    if (
+      snapshot.progressSeq < lastProgress ||
+      (snapshot.progressSeq === lastProgress && snapshot.shareableSeq <= lastShareable)
+    )
+      return;
+    if (snapshot.progressSeq === lastProgress && snapshot.shareableSeq === lastShareable) return;
+    lastProgress = snapshot.progressSeq;
+    lastShareable = snapshot.shareableSeq;
+    enqueue(sseFrameOf(snapshot));
+  };
+  const schedulePoll = (): void => {
+    pollTimer = unrefTimer(
+      setTimeout(() => {
+        if (closed) return;
+        void tick().finally(() => {
+          if (!closed) schedulePoll();
+        });
+      }, input.pollIntervalMs),
+    );
+  };
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controllerRef = controller;
+      enqueue(sseFrameOf(input.initial));
+      if (input.signal.aborted) {
+        cleanup();
+        try {
+          controller.close();
+        } catch {
+          return;
+        }
+        return;
+      }
+      input.signal.addEventListener("abort", onAbort, { once: true });
+      schedulePoll();
+      heartbeatTimer = unrefTimer(
+        setInterval(() => {
+          enqueue(": keepalive\n\n");
+        }, input.heartbeatIntervalMs),
+      );
+    },
+    cancel() {
+      cleanup();
+    },
+  });
+  return new Response(stream, { status: 200, headers: sseHeaders });
+}
+
+export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
+  const { database, store, auth } = options;
+  const db = database.db;
+  const ports = postgresGenerationPorts({ database, artifactStore: store });
+  const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+  const heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
+  const app = new Hono();
+
+  const authenticatedOwner = async (artifactId: string, userId: string): Promise<string | null> => {
+    const viewer = (await db.select({ status: user.status }).from(user).where(eq(user.id, userId)).limit(1))[0];
+    if (!viewer || !isActiveAccount(viewer.status)) return null;
+    const row = (
+      await db
+        .select({ ownerId: artifacts.ownerId, ownerStatus: user.status })
+        .from(artifacts)
+        .innerJoin(user, eq(user.id, artifacts.ownerId))
+        .where(and(eq(artifacts.id, artifactId), readableArtifactPredicate(userId)))
+        .limit(1)
+    )[0];
+    if (!row || !isActiveAccount(row.ownerStatus)) return null;
+    return row.ownerId;
+  };
+
+  const publicOwner = async (token: string): Promise<{ ownerId: string; artifactId: string } | null> => {
+    if (!LINK_TOKEN_RE.test(token)) return null;
+    const row = (
+      await db
+        .select({
+          artifactId: artifactPublicLinks.artifactId,
+          ownerId: artifacts.ownerId,
+          pinnedRevisionId: artifactPublicLinks.pinnedRevisionId,
+          ownerStatus: user.status,
+        })
+        .from(artifactPublicLinks)
+        .innerJoin(artifacts, eq(artifacts.id, artifactPublicLinks.artifactId))
+        .innerJoin(user, eq(user.id, artifacts.ownerId))
+        .where(
+          and(
+            eq(artifactPublicLinks.tokenHash, hashLinkToken(token)),
+            isNull(artifactPublicLinks.revokedAt),
+            isNull(artifacts.deletedAt),
+          ),
+        )
+        .limit(1)
+    )[0];
+    if (!row || !isActiveAccount(row.ownerStatus)) return null;
+    if (typeof row.pinnedRevisionId === "string" && row.pinnedRevisionId.length > 0) return null;
+    return { ownerId: row.ownerId, artifactId: row.artifactId };
+  };
+
+  const withDashboardViewer = (c: Context, respond: (userId: string) => Promise<Response>): Promise<Response> => {
+    if (options.principal === true) {
+      const principal = readPrincipal(c.req.raw.headers);
+      if (principal === null) return Promise.resolve(c.json({ error: "unauthorized" }, 401));
+      if (!principal.scopes.includes("artifacts:read"))
+        return Promise.resolve(c.json({ error: "insufficient_scope" }, 401));
+      return respond(principal.userId);
+    }
+    if (c.req.raw.headers.has("authorization")) {
+      if (options.bearerVerifier === undefined) return Promise.resolve(c.json({ error: "unauthorized" }, 401));
+      return options.bearerVerifier(c.req.raw, (_request, claims) => {
+        if (!claims.userId) {
+          c.header("www-authenticate", 'Bearer error="invalid_token"');
+          return c.json({ error: "unauthorized" }, 401);
+        }
+        if (!claims.scopes.includes("artifacts:read")) {
+          c.header("www-authenticate", 'Bearer error="insufficient_scope", scope="artifacts:read"');
+          return c.json({ error: "insufficient_scope" }, 401);
+        }
+        return respond(claims.userId);
+      });
+    }
+    return sessionUserId(auth, c.req.raw.headers).then((userId) =>
+      userId ? respond(userId) : c.json({ error: "unauthorized" }, 401),
+    );
+  };
+
+  const registerAuthenticated = (
+    path: string,
+    handler: (c: Context, userId: string, artifactId: string, tabId: string) => Promise<Response>,
+  ): void => {
+    app.get(path, async (c: Context) => {
+      const artifactId = c.req.param("id") ?? "";
+      if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+      const tabId = parseTab(c);
+      if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
+      return withDashboardViewer(c, (userId) => handler(c, userId, artifactId, tabId));
+    });
+  };
+
+  const openAuthorizedStream = async (
+    c: Context,
+    input: {
+      ownerId: string;
+      artifactId: string;
+      tabId: string;
+      authorize: () => Promise<boolean>;
+      headers?: Record<string, string>;
+    },
+  ): Promise<Response> => {
+    const initial = await readGenerationLiveSnapshot(ports, {
+      artifactOwnerId: input.ownerId,
+      artifactId: input.artifactId,
+      tabId: input.tabId,
+    });
+    if (!initial.ok) return failureResponse(c, initial, input.headers ?? liveJsonHeaders);
+    return openEventStream({
+      initial: initial.value,
+      authorize: input.authorize,
+      read: () =>
+        readGenerationLiveSnapshot(ports, {
+          artifactOwnerId: input.ownerId,
+          artifactId: input.artifactId,
+          tabId: input.tabId,
+        }),
+      signal: c.req.raw.signal,
+      pollIntervalMs,
+      heartbeatIntervalMs,
+    });
+  };
+
+  registerAuthenticated("/api/artifacts/:id/generation/live", async (c, userId, artifactId, tabId) => {
+    const ownerId = await authenticatedOwner(artifactId, userId);
+    if (ownerId === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    const snapshot = await readGenerationLiveSnapshot(ports, {
+      artifactOwnerId: ownerId,
+      artifactId,
+      tabId,
+    });
+    if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
+    return c.json(snapshot.value, 200, liveJsonHeaders);
+  });
+
+  registerAuthenticated("/api/artifacts/:id/generation/events", async (c, userId, artifactId, tabId) => {
+    const ownerId = await authenticatedOwner(artifactId, userId);
+    if (ownerId === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    return openAuthorizedStream(c, {
+      ownerId,
+      artifactId,
+      tabId,
+      authorize: async () => (await authenticatedOwner(artifactId, userId)) !== null,
+    });
+  });
+
+  const WITHDRAW_KEY_RE = /^[A-Za-z0-9_-]{8,128}$/;
+
+  app.post("/api/artifacts/:id/generation/withdraw", async (c: Context) => {
+    if (options.principal === true) return c.json({ error: "not_found" }, 404);
+    if (options.publicOrigin === undefined) return c.json({ error: "origin_not_allowed" }, 403, liveJsonHeaders);
+    const rejected = cookieMutationGuard(c, options.publicOrigin);
+    if (rejected !== null)
+      return c.json({ error: rejected }, rejected === "origin_not_allowed" ? 403 : 415, liveJsonHeaders);
+    const artifactId = c.req.param("id") ?? "";
+    if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    const userId = await sessionUserId(auth, c.req.raw.headers);
+    if (!userId) return c.json({ error: "unauthorized" }, 401, liveJsonHeaders);
+    const ownerId = await authenticatedOwner(artifactId, userId);
+    if (ownerId === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    if (ownerId !== userId) return c.json({ error: "forbidden" }, 403, liveJsonHeaders);
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const reservationId = body?.reservationId;
+    const idempotencyKey = body?.idempotencyKey;
+    const tabId = body?.tabId === undefined ? MAIN_TAB_ID : body.tabId;
+    if (
+      typeof reservationId !== "string" ||
+      reservationId.length === 0 ||
+      reservationId.length > 200 ||
+      typeof idempotencyKey !== "string" ||
+      !WITHDRAW_KEY_RE.test(idempotencyKey) ||
+      typeof tabId !== "string" ||
+      !isTabId(tabId)
+    )
+      return c.json({ error: "invalid_request" }, 400, liveJsonHeaders);
+    const updated = await updateGeneration(ports, {
+      ownerId,
+      target: { artifactId, tabId },
+      idempotencyKey: `withdraw-${idempotencyKey}`,
+      mutation: { kind: "withdraw", reservationIds: [reservationId] },
+    });
+    if (!updated.ok) return failureResponse(c, updated, liveJsonHeaders);
+    const snapshot = await readGenerationLiveSnapshot(ports, { artifactOwnerId: ownerId, artifactId, tabId });
+    if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
+    return c.json(snapshot.value, 200, liveJsonHeaders);
+  });
+
+  app.get("/api/share/:token/generation", async (c: Context) => {
+    const token = c.req.param("token") ?? "";
+    const access = await publicOwner(token);
+    if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    const tabId = parseTab(c);
+    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
+    const snapshot = await readGenerationLiveSnapshot(ports, {
+      artifactOwnerId: access.ownerId,
+      artifactId: access.artifactId,
+      tabId,
+    });
+    if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
+    return c.json(snapshot.value, 200, liveJsonHeaders);
+  });
+
+  app.get("/api/share/:token/generation/fragment", async (c: Context) => {
+    const token = c.req.param("token") ?? "";
+    const access = await publicOwner(token);
+    if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    const tabId = parseTab(c);
+    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
+    const snapshot = await readGenerationLiveSnapshot(ports, {
+      artifactOwnerId: access.ownerId,
+      artifactId: access.artifactId,
+      tabId,
+    });
+    if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
+    const shareable = snapshot.value.shareable;
+    const current = await shareableIsCurrent(db, access.artifactId, snapshot.value);
+    if (shareable.kind === "canvas") {
+      const scene = shareable.scene as SceneV2;
+      const page = c.req.query("page") ?? null;
+      const origin = originOf(c.req.url);
+      const images =
+        origin === null
+          ? undefined
+          : {
+              origin,
+              artifactId: access.artifactId,
+              digests: await sceneAssetDigests(db, access.artifactId, scene),
+              token,
+            };
+      const { live } = renderSceneDocumentAndFrames(
+        scene,
+        undefined,
+        images,
+        [],
+        "canvas",
+        {},
+        undefined,
+        undefined,
+        page,
+        { reservations: liveReservationsOf(snapshot.value, scene, page) },
+      );
+      return c.json(
+        {
+          progressSeq: snapshot.value.progressSeq,
+          shareableSeq: snapshot.value.shareableSeq,
+          current,
+          ...live,
+        },
+        200,
+        liveJsonHeaders,
+      );
+    }
+    return c.json(
+      {
+        progressSeq: snapshot.value.progressSeq,
+        shareableSeq: snapshot.value.shareableSeq,
+        current,
+        html: renderShareMarkdown(shareable.text, shareable.blocks),
+      },
+      200,
+      liveJsonHeaders,
+    );
+  });
+
+  app.get("/api/share/:token/generation/events", async (c: Context) => {
+    const token = c.req.param("token") ?? "";
+    const access = await publicOwner(token);
+    if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    const tabId = parseTab(c);
+    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
+    return openAuthorizedStream(c, {
+      ownerId: access.ownerId,
+      artifactId: access.artifactId,
+      tabId,
+      authorize: async () => (await publicOwner(token)) !== null,
+    });
+  });
+
+  return app;
+}

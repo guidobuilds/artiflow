@@ -2,6 +2,12 @@ import { assetsHead, assetsScripts, type Assets } from "./assets.ts";
 import { artifactBar } from "./chrome/bar.ts";
 import { commentsHost, PANEL_CSS, shellCommentsClass } from "./chrome/panel.ts";
 import { escapeAttribute, escapeJsonText, FAVICON_LINK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "./chrome/theme.ts";
+import {
+  SHARE_CANVAS_LIVE_BAR,
+  SHARE_CANVAS_LIVE_CSS,
+  SHARE_CANVAS_LIVE_SCRIPT,
+  type ShareCanvasLiveConfig,
+} from "./share-canvas-live-script.ts";
 import { DESIGN_REQUEST_STORAGE_KEY, designRequestShellScript } from "./design-request-shell.ts";
 import {
   bridgeComments,
@@ -290,6 +296,7 @@ export type ArtifactFrame = {
   readonly srcdoc: string;
   readonly images?: string | null;
   readonly frames?: WrapperFrames | undefined;
+  readonly live?: ShareCanvasLiveConfig | undefined;
 };
 
 export type ArtifactPage = { readonly html: string; readonly headers: Record<string, string> };
@@ -298,6 +305,7 @@ type ArtifactSlots = {
   readonly srcdoc: string;
   readonly images?: string | null;
   readonly frames?: WrapperFrames | undefined;
+  readonly live?: ShareCanvasLiveConfig | undefined;
   readonly chrome: ViewerChrome;
   readonly refresh: ViewerRefresh;
   readonly comments?: WrapperComments | undefined;
@@ -338,25 +346,31 @@ function artifactPage(slots: ArtifactSlots): ArtifactPage {
       : `<script type="application/json" id="${DESIGN_REQUEST_STORAGE_KEY}">${escapeJsonText(JSON.stringify(designRequest))}</script>`;
   const payloads = [commentsData, designRequestData].filter((value) => value !== "");
   const tail = payloads.length === 0 ? "" : `${payloads.join("\n")}\n${assetsScripts(...assets)}`;
+  const live = slots.live;
+  const refresh: ViewerRefresh = live === undefined ? slots.refresh : { ...slots.refresh, plan: { kind: "none" } };
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Artifact</title>
 ${FAVICON_LINK}
 ${THEME_BOOTSTRAP}
 <style>
 ${VIEWER_CHROME_CSS}
-${DOCUMENT_CSS}
+${DOCUMENT_CSS}${live === undefined ? "" : `\n${SHARE_CANVAS_LIVE_CSS}`}
 </style>
 ${assets.length === 0 ? "" : assetsHead(...assets)}</head>
 <body>${chrome}
 ${bannerMarkup(slots.banner)}<div class="docshell${shellCommentsClass(comments !== undefined)}" id="docshell">
 <iframe sandbox="${SANDBOX}" referrerpolicy="no-referrer" srcdoc="${slots.srcdoc}${bridge}"></iframe>
-${commentsHost(comments !== undefined)}
+${commentsHost(comments !== undefined)}${live === undefined ? "" : SHARE_CANVAS_LIVE_BAR}
 </div>
 ${tail}
 <script>
 ${FOCUS_SCRIPT}
-${viewerRefreshScript(slots.refresh)}
-</script>${designRequest === undefined ? "" : `\n<script>\n${designRequestShellScript()}\n</script>`}</body></html>`;
+${viewerRefreshScript(refresh)}
+</script>${designRequest === undefined ? "" : `\n<script>\n${designRequestShellScript()}\n</script>`}${
+    live === undefined
+      ? ""
+      : `\n<script type="application/json" id="share-live-config">${escapeJsonText(JSON.stringify(live))}</script>\n<script>\n${SHARE_CANVAS_LIVE_SCRIPT}\n</script>`
+  }</body></html>`;
   return { html, headers: wrapperHeaders(slots.images, slots.frames) };
 }
 
@@ -365,6 +379,7 @@ export const artifactView = (model: ViewerModel, frame: ArtifactFrame): Artifact
     srcdoc: frame.srcdoc,
     images: frame.images,
     frames: frame.frames,
+    live: frame.live,
     chrome: model.chrome,
     refresh: model.refresh,
     comments: bridgeComments(model.comments),

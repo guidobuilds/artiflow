@@ -226,7 +226,10 @@ test("a scene with no image origin still lets its wrapper frame the artboards it
   const policy = rendered.headers["content-security-policy"] ?? "";
   assert.equal(policy.includes("frame-src 'self' data:;"), true, "the fallback header carries the data: source too");
   assert.equal(imageSourceOf(policy), "'self'", "and the image source stays the one the fallback names");
-  assert.ok(srcdocOf(rendered.html).includes("data:text/html;base64,"), "the document frames its artboard");
+  assert.ok(
+    srcdocOf(rendered.html).includes("data:text/html;charset=utf-8;base64,"),
+    "the document frames its artboard",
+  );
 });
 
 test("the scene header and the frame policy name the same image origin", async () => {

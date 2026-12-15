@@ -496,10 +496,10 @@ test("a deck draws a slide-anchored pin and lists a thread with no node", () => 
 });
 
 const CANVAS_GOLDEN = {
-  first: "f53457d449a5411cc197a30c1769647028eaa897b4645614068045d18159aa5f",
-  second: "ebf1e97312ab54d8a023cef83b8c5b119f509f6b96db7ce4c0db1d0637989aa9",
-  pinned: "528d2163a51220d4a241649a11a1047641b8bf7c733f82cd214ff7223793e69f",
-  empty: "95eb3c8540b197dd109360920d2cc966ae58d947e31144903a65099d4170ad72",
+  first: "a069706942d7e8e33911031d49bc276dae0f43ba855fdad07f7c7d9946866c6c",
+  second: "0b6aad6aec39626c8f63d67021460b56cca8b388a28045081f096b89a19e1f05",
+  pinned: "1856136c40e006163bc0958a1aa38c5de325ba163d1b5ba7da017ea4b2dc71ed",
+  empty: "a9dc76b6d56a5d8bd2559bab546d63736827d5c386ab974a115ff5c7865bf679",
 };
 
 const canvasScene = scene(

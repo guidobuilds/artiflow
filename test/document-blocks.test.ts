@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { blockMarkdown } from "@artiflow/domain/document-block-resolve";
 import {
   PENDING_KIND,
   PENDING_MARKER,
@@ -159,4 +160,14 @@ test("a pending skeleton block is indexed with the pending kind and its intent",
     blockHash(pending?.content as string),
     "its hash covers its content like any other block",
   );
+});
+
+test("block markdown drops only the outer newlines, in linear time", () => {
+  assert.equal(blockMarkdown("\n\na\n\nb\n\n"), "a\n\nb");
+  assert.equal(blockMarkdown("\n\n"), "");
+  assert.equal(blockMarkdown(" a\r\n"), " a\r");
+  const inner = `a${"\n".repeat(200_000)}b`;
+  const started = performance.now();
+  assert.equal(blockMarkdown(`\n${inner}\n`), inner);
+  assert.ok(performance.now() - started < 1000, "a long inner run of newlines is not rescanned");
 });

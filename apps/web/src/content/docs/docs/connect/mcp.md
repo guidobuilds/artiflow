@@ -312,6 +312,16 @@ Auth         OAuth 2.1, approved in your browser
 
 The client opens your browser the first time it needs access.
 
+#### Pi
+
+Pi connects through the `pi-mcp-adapter` extension. After upgrading Artiflow, refresh the cached tool list once before the first `artifact_generation_start` call:
+
+```text
+/mcp-adapter reconnect artiflow
+```
+
+This updates the cached metadata for `artiflow` and drops the old MCP Apps binding for `artifact_generation_start`. Without it, a stale cache in a Pi configuration that exposes individual tools (`directTools`) can still open the MCP UI for that tool; restart Pi after the reconnect if the current session keeps the old tool definition.
+
 ## Validation status
 
 | Client       | Status                                |
@@ -343,8 +353,19 @@ own way, and end-to-end validation of every client's UI is still pending. Two
 consequences worth planning around:
 
 - **Inline preview is a host capability.** Clients that implement the MCP Apps extension render the
-  artifact viewer in the conversation; clients that do not still receive the full JSON result. The
-  artifact is published either way, and you open it in the browser.
+  viewer inline for committed writes (`artifact_write` and `artifact_commit`); when a committed write
+  result carries `url`, the viewer asks the host to open that canonical Artiflow link through
+  `ui/open-link` and keeps an **Open in Artiflow** fallback while the agent continues working; that
+  is the viewer's own behavior, not an instruction to the agent. Hosts that refuse the automatic open
+  still show the preview and the fallback. `artifact_generation_start` carries no MCP Apps metadata:
+  it returns its canonical `url` as plain JSON. For a successful new progressive start the agent
+  opens that canonical url once immediately unless the client is known to have already opened it
+  automatically; a client supporting links does not mean it opens them automatically. If the agent
+  has no capability to open it, or opening fails, it shows the person the immediately clickable link
+  and continues working. It never waits for the page to load and never opens it again on a retry;
+  other calls that return a link do not ask the agent to open it. Clients without MCP Apps receive the full JSON
+  result, including `url`, which the agent also includes in its report; the artifact is published
+  either way.
 - **The endpoint trusts only the hosts your operator configured.** A connection error or `403` while
   the same URL opens in a browser usually means the client's host is not in that list.
 

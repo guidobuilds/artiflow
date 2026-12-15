@@ -42,6 +42,9 @@ const TABLES = [
   "documentBlocks",
   "documentSuggestions",
   "documentSuggestionOps",
+  "generationSessions",
+  "generationRequestKeys",
+  "generationBatches",
 ];
 const tables = artifactSchema as unknown as Record<string, PgTable>;
 const drizzleDir = new URL("../drizzle/", import.meta.url);
@@ -220,6 +223,50 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["blockId", true],
       ["ifHash", true],
       ["op", true],
+    ],
+    generationSessions: [
+      ["id", true],
+      ["artifactId", true],
+      ["ownerId", true],
+      ["tabId", true],
+      ["kind", true],
+      ["status", true],
+      ["activity", true],
+      ["currentIntent", false],
+      ["plan", true],
+      ["progressSeq", true],
+      ["shareableSeq", true],
+      ["shareable", true],
+      ["lastActivityAt", true],
+      ["createdAt", true],
+      ["updatedAt", true],
+      ["closedAt", false],
+    ],
+    generationRequestKeys: [
+      ["id", true],
+      ["ownerId", true],
+      ["operation", true],
+      ["key", true],
+      ["payloadDigest", true],
+      ["artifactId", false],
+      ["sessionId", false],
+      ["createdAt", true],
+      ["completedAt", false],
+    ],
+    generationBatches: [
+      ["id", true],
+      ["sessionId", true],
+      ["artifactId", true],
+      ["tabId", true],
+      ["kind", true],
+      ["key", true],
+      ["payloadDigest", true],
+      ["status", true],
+      ["contentSeq", false],
+      ["result", false],
+      ["failure", false],
+      ["createdAt", true],
+      ["updatedAt", true],
     ],
   };
   const primaryKeys: Record<string, string | null> = {
@@ -715,7 +762,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 31, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 33, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -723,7 +770,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [30, "0030_goofy_pixie"],
+    [32, "0032_thankful_tarantula"],
     "the new migration is the last entry",
   );
   assert.deepEqual(

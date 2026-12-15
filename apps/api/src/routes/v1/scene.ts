@@ -33,6 +33,13 @@ const failureStatus: Record<string, 400 | 404 | 409 | 413 | 500> = {
   invalid_operation: 400,
   unreadable_scene: 500,
   too_large: 413,
+  validation: 400,
+  generation_session_required: 400,
+  generation_session_id_mismatch: 400,
+  generation_kind_mismatch: 400,
+  generation_not_active: 409,
+  conflict: 409,
+  error: 500,
 };
 
 const refused = (c: Context, refusal: SceneRefusalBody): Response =>
@@ -138,6 +145,7 @@ export function createSceneV1App({ database, store }: Options): Hono {
         baseSeq: parsed.data.baseSeq,
         idempotencyKey: parsed.data.idempotencyKey,
         ops: parsed.data.ops as SceneOperation[],
+        ...(parsed.data.generation === undefined ? {} : { generation: parsed.data.generation }),
       },
     );
     if (!outcome.ok) return refused(c, outcome.refusal);

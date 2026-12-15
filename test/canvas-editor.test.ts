@@ -1356,7 +1356,7 @@ test("a press on a frame drags the frame through one materialising write and one
   assert.ok(frameMove, "a dragged frame has its own move handler");
   assert.match(
     frameMove,
-    /gestureOf\(\)\?\.move\(\s*moveFrame\(pending\.snapshot, layout\.placements, pending\.frameId, dx, dy\)/,
+    /gestureOf\(\)\?\.move\(\s*moveFrame\(pending\.snapshot, placements, pending\.frameId, dx, dy\)/,
     "every move paints the frame without publishing the scene",
   );
   assert.doesNotMatch(frameMove, /update\(/, "a move never writes the document");
@@ -1939,13 +1939,13 @@ test("ctrl or cmd with z undoes and with shift redoes, on the one scene writer e
   assert.equal((page.match(/\.change\(/g) ?? []).length, 1, "one funnel still writes the scene");
   assert.equal(
     (page.match(/undoStack\.current =/g) ?? []).length,
-    4,
-    "only the edit, undo, redo and reload touch the stack",
+    5,
+    "only the edit, undo, redo, reload and the rebase over delivered Agent screens touch the stack",
   );
   assert.equal(
     (page.match(/redoStack\.current =/g) ?? []).length,
-    4,
-    "only the edit, undo, redo and reload touch the stack",
+    5,
+    "only the edit, undo, redo, reload and the rebase over delivered Agent screens touch the stack",
   );
 });
 

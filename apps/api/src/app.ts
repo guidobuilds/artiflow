@@ -31,6 +31,8 @@ import { createArtifactBytesV1App } from "./routes/v1/bytes.ts";
 import { createArtifactUpdateV1App } from "./routes/v1/update.ts";
 import { createLinksV1App } from "./routes/v1/links.ts";
 import { createSceneV1App } from "./routes/v1/scene.ts";
+import { createGenerationV1App } from "./routes/v1/generation.ts";
+import { createGenerationLiveApp } from "./routes/generation-live.ts";
 import { encodePrincipal, PRINCIPAL_HEADER, principalFromClaims } from "./http/principal.ts";
 import { accountIsActive } from "./identity/accounts.ts";
 import { readPasswordPolicyView } from "./password-policy/policy.ts";
@@ -39,16 +41,10 @@ import { jsonError } from "./http/index.ts";
 import { createShareViewerApp, createSharingApp } from "./routes/sharing.ts";
 import type { Database } from "./adapters/postgres/db/client.ts";
 import type { ArtifactStore } from "./domain/storage/artifact-store.ts";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-
-import type { appSchema } from "./adapters/postgres/db/app-schema.ts";
 
 export type ApiAppDeps = {
   config: AppConfig;
-  database: {
-    db: NodePgDatabase<typeof appSchema>;
-    check: () => Promise<void>;
-  };
+  database: Database;
   store: ArtifactStore;
   auth?: AuthHolder;
   build?: BuildInfo;
@@ -56,7 +52,7 @@ export type ApiAppDeps = {
 
 export function createApiApp({ config, database, store, auth: suppliedAuth, build: suppliedBuild }: ApiAppDeps) {
   const mcpNetwork = resolveMcpNetwork(config);
-  const databaseView = database as unknown as Database;
+  const databaseView = database;
   type AppEnv = { Variables: { requestId: string } };
   const app = new Hono<AppEnv>();
 
@@ -170,6 +166,16 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
   app.route("/", createShareViewerApp({ database: databaseView, store, maxArtifactBytes: MAX_ARTIFACT_BYTES }));
   app.route(
     "/",
+    createGenerationLiveApp({
+      database: databaseView,
+      store,
+      auth,
+      bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
+      publicOrigin: config.publicOrigin,
+    }),
+  );
+  app.route(
+    "/",
     createExamplesApp({
       auth,
       publicOrigin: config.publicOrigin,
@@ -223,6 +229,17 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
   v1Target.route("/", createArtifactBytesV1App({ database: databaseView, store }));
   v1Target.route("/", createArtifactUpdateV1App({ database: databaseView, store }));
   v1Target.route("/", createSceneV1App({ database: databaseView, store }));
+  v1Target.route("/", createGenerationV1App({ database: databaseView, store, publicOrigin: config.publicOrigin }));
+  v1Target.route(
+    "/",
+    createGenerationLiveApp({
+      database: databaseView,
+      store,
+      auth,
+      principal: true,
+      publicOrigin: config.publicOrigin,
+    }),
+  );
   v1Target.route("/", createLinksV1App({ database: databaseView, store, publicOrigin: config.publicOrigin }));
   v1Target.route(
     "/",
@@ -298,14 +315,13 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
         url.pathname = rewrittenPath;
         const headers = new Headers(verifiedRequest.headers);
         headers.set(PRINCIPAL_HEADER, encodePrincipal(principal));
-        return v1Target.fetch(
-          new Request(url, {
-            method: verifiedRequest.method,
-            headers,
-            body: verifiedRequest.body,
-            duplex: verifiedRequest.body ? "half" : undefined,
-          }),
-        );
+        const requestInit: RequestInit & { duplex?: "half" } = {
+          method: verifiedRequest.method,
+          headers,
+          body: verifiedRequest.body,
+        };
+        if (verifiedRequest.body) requestInit.duplex = "half";
+        return v1Target.fetch(new Request(url, requestInit));
       });
     } catch {
       return jsonError(c, "invalid_token", 401);

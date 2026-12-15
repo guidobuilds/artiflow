@@ -66,7 +66,7 @@ const frameTag = (html: string, id: string): string => {
 };
 
 const dataUrlOf = (tag: string): string | null => {
-  const match = /src="data:text\/html;base64,([A-Za-z0-9+/=]+)"/.exec(tag);
+  const match = /src="data:text\/html;charset=utf-8;base64,([A-Za-z0-9+/=]+)"/.exec(tag);
   return match === null ? null : Buffer.from(match[1] as string, "base64").toString("utf8");
 };
 

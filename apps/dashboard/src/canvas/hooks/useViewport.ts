@@ -286,9 +286,22 @@ export function useViewport({
     [fitZoom, fitted, frames, hasSurface, placementOf, viewport, zoom],
   );
 
+  const showArea = useCallback(
+    (area: SurfaceArea, nextScale: number, next: Point) => {
+      if (viewport.w === 0 || viewport.h === 0 || area.w <= 0 || area.h <= 0) return;
+      clearTimeout(settleTimer.current);
+      transient.current = null;
+      setFitted(false);
+      setZoom(nextScale);
+      setPan(next);
+    },
+    [viewport.h, viewport.w],
+  );
+
   return {
     viewport,
     fitted,
+    showArea,
     setFitted: chooseFitted,
     layout,
     hasSurface,

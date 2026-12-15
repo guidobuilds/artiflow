@@ -11,6 +11,7 @@ import {
   type McpDraftVersion,
   type McpDocumentSource,
   type McpDocumentState,
+  type McpExecutor,
   type McpDocumentSuggestInput,
   type McpDocumentSuggestions,
   type McpDocumentTab,
@@ -18,7 +19,6 @@ import {
   type McpDocumentTabDeleteInput,
   type McpDocumentTabRenameInput,
   type McpDocumentTabReorderInput,
-  type McpExecutor,
   type McpResult,
   type McpSuggestionDecided,
   type McpSuggestionRow,
@@ -59,6 +59,21 @@ import {
   type TabRecord,
 } from "../domain/documents/service.ts";
 import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
+import {
+  generationSessionView,
+  type GenerationSessionView,
+  readGeneration,
+  startGeneration,
+  updateGeneration,
+  type GenerationPorts,
+} from "../domain/generation/service.ts";
+import {
+  deliverGenerationDocument,
+  type GenerationDeliveryFailure,
+  type GenerationDeliveryGeneration,
+} from "../domain/generation/delivery.ts";
+import { drizzleGenerationStore } from "../adapters/postgres/generation-store.ts";
+import { drizzleGenerationArtifacts } from "../adapters/postgres/generation-service.ts";
 import { artifactCapsOf } from "../adapters/postgres/artifact-caps.ts";
 import { revisionBytesOf } from "../adapters/postgres/revision-bytes.ts";
 import { sceneUseCaseOf } from "../adapters/postgres/scene-use-case.ts";
@@ -73,6 +88,13 @@ export function createMcpBackend(
   const resolvedCaps: McpCaps = artifactCapsOf(caps);
   const db = database.db;
   const documents = drizzleDocumentStore(database);
+  const generationStore = drizzleGenerationStore(database);
+  const generationPorts: GenerationPorts = {
+    store: generationStore,
+    documents,
+    artifactStore,
+    artifacts: drizzleGenerationArtifacts(database, artifactStore),
+  };
   const scene = sceneUseCaseOf(database, artifactStore);
   const readRevisionBytes = revisionBytesOf(database, artifactStore);
   const executorOf = (executor: McpExecutor): AppDb | AppTx => (executor ?? db) as AppDb;
@@ -103,6 +125,99 @@ export function createMcpBackend(
       };
     return { ok: true, value: { kind: state.value.kind } };
   };
+  const generationFailureResult = <T>(failure: {
+    kind: string;
+    reason: string;
+    retryable?: boolean;
+    currentSeq?: number;
+    currentProgressSeq?: number;
+    reservationId?: string;
+    unavailable?: readonly { reservationId: string; reason: string }[];
+    status?: string;
+    opIndex?: number;
+    projection?: unknown;
+    generation?: unknown;
+    remaining?: readonly string[];
+    replayed?: boolean;
+  }): McpResult<T> => ({
+    ok: false,
+    kind: failure.kind,
+    reason: failure.reason,
+    ...(failure.retryable === undefined ? {} : { retryable: failure.retryable }),
+    ...(failure.currentSeq === undefined ? {} : { currentSeq: failure.currentSeq }),
+    ...(failure.currentProgressSeq === undefined ? {} : { currentProgressSeq: failure.currentProgressSeq }),
+    ...(failure.reservationId === undefined ? {} : { reservationId: failure.reservationId }),
+    ...(failure.unavailable === undefined ? {} : { unavailable: failure.unavailable }),
+    ...(failure.status === undefined ? {} : { status: failure.status }),
+    ...(failure.opIndex === undefined ? {} : { opIndex: failure.opIndex }),
+    ...(failure.projection === undefined ? {} : { projection: failure.projection }),
+    ...(failure.generation === undefined ? {} : { generation: failure.generation }),
+    ...(failure.remaining === undefined ? {} : { remaining: failure.remaining }),
+    ...(failure.replayed === undefined ? {} : { replayed: failure.replayed }),
+  });
+  const deliveryFailureResult = <T>(failure: GenerationDeliveryFailure): McpResult<T> =>
+    generationFailureResult<T>(failure);
+  const mcpReservation = (reservation: {
+    id: string;
+    label: string;
+    state: "pending" | "completed" | "withdrawn";
+    placement?: { pageId?: string; x: number; y: number; w: number; h: number };
+  }) => ({
+    id: reservation.id,
+    label: reservation.label,
+    state: reservation.state,
+    ...(reservation.placement === undefined ? {} : { placement: { ...reservation.placement } }),
+  });
+  const mcpGenerationView = (view: GenerationSessionView) => ({
+    ...view,
+    currentIntent:
+      view.currentIntent === null
+        ? null
+        : {
+            label: view.currentIntent.label,
+            ...(view.currentIntent.reservationId === undefined
+              ? {}
+              : { reservationId: view.currentIntent.reservationId }),
+          },
+    reservations: view.reservations.map(mcpReservation),
+  });
+  const mcpGenerationBatch = (generation: GenerationDeliveryGeneration) => ({
+    ...mcpGenerationView(generation),
+    contentSeq: generation.contentSeq,
+    completedReservationIds: [...generation.completedReservationIds],
+    remaining: [...generation.remaining],
+  });
+  const generationTargetOf = (input: {
+    sessionId?: string;
+    artifactId?: string;
+    tabId?: string;
+  }):
+    | { ok: true; target: { sessionId: string } | { artifactId: string; tabId?: string } }
+    | { ok: false; failure: McpResult<never> } => {
+    const hasSession = input.sessionId !== undefined && input.sessionId.length > 0;
+    const hasArtifact = input.artifactId !== undefined && input.artifactId.length > 0;
+    if (hasSession && hasArtifact)
+      return {
+        ok: false,
+        failure: generationFailureResult({
+          kind: "validation",
+          reason: "generation_target_ambiguous",
+        }),
+      };
+    if (hasSession) return { ok: true, target: { sessionId: input.sessionId as string } };
+    if (hasArtifact)
+      return {
+        ok: true,
+        target: {
+          artifactId: input.artifactId as string,
+          ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+        },
+      };
+    return {
+      ok: false,
+      failure: generationFailureResult({ kind: "validation", reason: "generation_target_required" }),
+    };
+  };
   const tabValue = (tab: TabRecord): McpDocumentTab => ({
     tabId: tab.tabId,
     name: tab.name,
@@ -132,11 +247,13 @@ export function createMcpBackend(
       (await selectReadRevision(executorOf(executor), ownerId, artifactId, revisionId)) ?? null,
     commentDocument: async (executor, userId, artifactId, access, lock) =>
       (await commentDocument(executorOf(executor), userId, artifactId, access as "owner" | "shared", lock)) ?? null,
-    findComment: async (executor, artifactId, commentId) =>
-      ((await findComment(executorOf(executor), artifactId, commentId)) ?? null) as McpCommentRow | null,
+    findComment: async (executor, artifactId, commentId) => {
+      const row = await findComment(executorOf(executor), artifactId, commentId);
+      return row === undefined ? null : { ...row, authorName: null, authorImage: null };
+    },
     insertComment: (executor, input) => insertComment(executorOf(executor), input),
     listComments: (executor, artifactId, includeAuthors) =>
-      listComments(executorOf(executor), artifactId, includeAuthors) as unknown as Promise<McpCommentRow[]>,
+      listComments(executorOf(executor), artifactId, includeAuthors).then((rows) => rows as McpCommentRow[]),
     setCommentResolved: (executor, commentId, resolved, resolvedBy) =>
       setCommentResolved(executorOf(executor), commentId, resolved, resolvedBy),
     currentRevision: async (executor, artifactId, requireMatching) =>
@@ -300,6 +417,51 @@ export function createMcpBackend(
     documentApply: async (input: McpDocumentApplyInput) => {
       const described = await documentOf(input.ownerId, input.artifactId);
       if (!described.ok) return described;
+      const tabId = input.tabId ?? MAIN_TAB_ID;
+      const generationSession = await generationStore.readSession({
+        lookup: { artifactId: input.artifactId, tabId },
+        ownerId: input.ownerId,
+      });
+      if (generationSession !== null) {
+        const delivered = await deliverGenerationDocument(
+          { store: generationStore, documents, artifactStore },
+          {
+            artifactId: input.artifactId,
+            tabId,
+            ownerId: input.ownerId,
+            authorKind: input.authorKind,
+            authorId: input.authorId,
+            baseSeq: input.baseSeq,
+            idempotencyKey: input.idempotencyKey,
+            ops: input.ops,
+            ...(input.generation === undefined ? {} : { generation: input.generation }),
+          },
+        );
+        if (!("mode" in delivered)) {
+          if (!delivered.ok) return deliveryFailureResult(delivered);
+          const value = delivered.value;
+          return {
+            ok: true,
+            value: {
+              artifactId: input.artifactId,
+              tabId: value.tabId,
+              seq: value.seq,
+              applied: value.applied,
+              replayed: value.replayed,
+              published: value.published,
+              revisionId: value.revisionId,
+              publishedSeq: value.publishedSeq,
+              publish: value.publish,
+              publishFailure: value.publishFailure,
+              blocks: value.blocks === undefined ? [] : [...value.blocks],
+              deletedBlocks: value.deletedBlocks === undefined ? [] : [...value.deletedBlocks],
+              notices: value.notices === undefined ? [] : [...value.notices],
+              stored: true,
+              generation: mcpGenerationBatch(value.generation),
+            },
+          };
+        }
+      }
       const applied = await applyOperationsAndFreeze({
         store: documents,
         artifactStore,
@@ -526,6 +688,51 @@ export function createMcpBackend(
       });
       if (!deleted.ok) return { ok: false, kind: deleted.kind, reason: deleted.reason };
       return { ok: true, value: { artifactId: deleted.value.artifactId, tabId: deleted.value.tabId } };
+    },
+    generationStart: async (input) => {
+      const started = await startGeneration(generationPorts, {
+        ownerId: input.ownerId,
+        idempotencyKey: input.idempotencyKey,
+        kind: input.kind ?? "markdown",
+        title: input.title,
+        ...(input.outline === undefined ? {} : { outline: [...input.outline] }),
+      });
+      if (!started.ok) return generationFailureResult(started);
+      const view = await generationSessionView(documents, started.value);
+      return { ok: true, value: mcpGenerationView(view) };
+    },
+    generationGet: async (input) => {
+      const target = generationTargetOf(input);
+      if (!target.ok) return target.failure;
+      const read = await readGeneration(generationPorts, {
+        ownerId: input.ownerId,
+        target: target.target,
+      });
+      if (!read.ok) return generationFailureResult(read);
+      const view = await generationSessionView(documents, read.value);
+      return { ok: true, value: mcpGenerationView(view) };
+    },
+    generationUpdate: async (input) => {
+      const target = generationTargetOf(input);
+      if (!target.ok) return target.failure;
+      const updated = await updateGeneration(generationPorts, {
+        ownerId: input.ownerId,
+        target: target.target,
+        idempotencyKey: input.idempotencyKey,
+        ...(input.expectedProgressSeq === undefined ? {} : { expectedProgressSeq: input.expectedProgressSeq }),
+        mutation: input.mutation,
+      });
+      if (!updated.ok) return generationFailureResult(updated);
+      const view = await generationSessionView(documents, updated.value.snapshot);
+      return {
+        ok: true,
+        value: {
+          ...mcpGenerationView(view),
+          replayed: updated.value.replayed,
+          reservationsAdded: updated.value.reservationsAdded.map(mcpReservation),
+          reservationsWithdrawn: [...updated.value.reservationsWithdrawn],
+        },
+      };
     },
     sceneApply: (input) => scene.sceneApply(input),
     artboardStates: (requesterId, refs) => scene.artboardStates(requesterId, refs),

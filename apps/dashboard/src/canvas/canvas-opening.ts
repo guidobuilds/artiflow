@@ -28,7 +28,7 @@ export function canvasOpeningOf(answer: PublishedAnswer): CanvasOpening {
 export function nextCanvasOpening(previous: CanvasOpening | null, answer: PublishedAnswer): CanvasOpening {
   if (previous === null || (previous.kind !== "edit" && previous.kind !== "read")) return canvasOpeningOf(answer);
   if (previous.kind === "edit") return previous;
-  if (!answer.ok) return previous;
+  if (!answer.ok) return canvasOpeningIsMissing(answer.code) ? { kind: "missing" } : previous;
   return answer.value.access === "edit"
     ? previous
     : { kind: "read", access: answer.value.access, published: answer.value };

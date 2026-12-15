@@ -60,7 +60,13 @@ export function associationFromWrite(input: unknown, result: unknown, at: string
   const args = object(input);
   const title = displayName(input);
   const kind =
-    typeof args.kind === "string" ? args.kind : typeof args.path === "string" ? fileKind(args.path) : undefined;
+    typeof args.kind === "string"
+      ? args.kind
+      : typeof args.path === "string"
+        ? fileKind(args.path)
+        : typeof value.kind === "string"
+          ? value.kind
+          : undefined;
   return {
     artifactId: value.artifactId,
     ...(title === undefined ? {} : { title }),
@@ -101,8 +107,8 @@ interface Storage {
 export class Associations {
   private readonly pending = new Map<string, Promise<void>>();
   private readonly storage: Storage;
-  private readonly emit: (event: AssociationEvent) => Promise<void>;
-  constructor(storage: Storage, emit: (event: AssociationEvent) => Promise<void>) {
+  private readonly emit: (event: AssociationEvent, method: string) => Promise<void>;
+  constructor(storage: Storage, emit: (event: AssociationEvent, method: string) => Promise<void>) {
     this.storage = storage;
     this.emit = emit;
   }
@@ -118,7 +124,7 @@ export class Associations {
     result: unknown,
     at = new Date().toISOString(),
   ): Promise<void> {
-    if (method !== "write") return;
+    if (method !== "write" && method !== "generation_start") return;
     const entry = associationFromWrite(input, result, at);
     if (!entry) return;
     const task = (this.pending.get(sessionID) ?? Promise.resolve())
@@ -127,7 +133,7 @@ export class Associations {
         const entries = reduceAssociations(await this.list(sessionID), entry);
         await this.storage.set(`assoc:${sessionID}`, entries);
         const [latest] = entries;
-        if (latest) await this.emit(associationEvent(sessionID, latest));
+        if (latest) await this.emit(associationEvent(sessionID, latest), method);
       });
     this.pending.set(sessionID, task);
     try {

@@ -49,6 +49,9 @@ scope in `WWW-Authenticate`.
 | `GET`    | `/artifacts/shared`                                      | `artifacts:read`  |
 | `GET`    | `/artifacts/{artifactId}`                                | `artifacts:read`  |
 | `GET`    | `/artifacts/{artifactId}/document`                       | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/generation`                     | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/generation/live`                | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/generation/events`              | `artifacts:read`  |
 | `GET`    | `/artifacts/{artifactId}/bytes`                          | `artifacts:read`  |
 | `GET`    | `/artifacts/{artifactId}/revisions`                      | `artifacts:read`  |
 | `GET`    | `/artifacts/{artifactId}/comments`                       | `artifacts:read`  |
@@ -56,10 +59,13 @@ scope in `WWW-Authenticate`.
 | `GET`    | `/artifacts/{artifactId}/scene/outline`                  | `artifacts:read`  |
 | `GET`    | `/artifacts/{artifactId}/scene/read`                     | `artifacts:read`  |
 | `PUT`    | `/artifacts/{artifactId}/document`                       | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/document/apply`                 | `artifacts:write` |
 | `PUT`    | `/artifacts/{artifactId}`                                | `artifacts:write` |
 | `POST`   | `/artifacts/{artifactId}/revisions/{revisionId}/restore` | `artifacts:write` |
 | `DELETE` | `/artifacts/{artifactId}`                                | `artifacts:write` |
 | `POST`   | `/artifacts`                                             | `artifacts:write` |
+| `POST`   | `/artifacts/generation`                                  | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/generation/update`              | `artifacts:write` |
 | `POST`   | `/artifacts/{artifactId}/comments`                       | `comments:write`  |
 | `POST`   | `/artifacts/{artifactId}/scene/apply`                    | `artifacts:write` |
 | `POST`   | `/artifacts/{artifactId}/comments/{commentId}/resolve`   | `comments:write`  |
@@ -106,6 +112,42 @@ instance origin in the server selector, paste the token into the bearer authenti
 the request. Requests go directly from your browser to your instance and need no proxy.
 
 <ApiPlayground />
+
+## Live generation stream
+
+`GET /api/artifacts/{artifactId}/generation/live` returns the confirmed generation state for a document
+or canvas: `progressSeq`, `shareableSeq`, the public `generation` snapshot with plan, intent and
+activity, and the confirmed `shareable` view for the current `tab` (default `main`). It reconciles
+pending markdown reservations through the same rules as the MCP generation tools, never exposes the
+private collaborative draft, and never publishes a revision or moves `publishedSeq` or
+`currentRevisionId`. The public link equivalent is `GET /api/share/{token}/generation`, which refuses
+revoked, pinned, invalid or inactive links.
+
+`GET /api/artifacts/{artifactId}/generation/events` opens a `text/event-stream` response with
+`cache-control: no-cache, no-store, no-transform` and `x-accel-buffering: no`. It sends the current
+snapshot immediately as an event with `id: <progressSeq>` and `data: <GenerationLiveSnapshot JSON>`,
+then one event whenever `progressSeq` or `shareableSeq` advances, plus periodic `: keepalive` comments.
+Reconnect with `Last-Event-ID` or `after`: the authoritative current snapshot is always sent first and a
+client drops events whose sequences it already applied. The stream closes on abort and its poll timer is
+cleaned up; every tick rechecks authorization and closes the stream when access is revoked or rotated.
+Dashboard `EventSource` calls authenticate with the existing session cookie; API v1 callers send an
+`Authorization` bearer header with `artifacts:read`, and query tokens are not accepted.
+
+A new markdown document or canvas starts with one `POST /api/artifacts/generation` call as soon as its
+title and kind are known, before drafting, researching or waiting for a plan, with the required
+`idempotencyKey`; `outline` is omitted while unknown and never sent as `[]`, and later sections or
+screens are appended with `POST /api/artifacts/{artifactId}/generation/update`. The agent then shows
+real partial deliveries with one `POST /api/artifacts/{artifactId}/document/apply` call per ready
+markdown section or `POST /api/artifacts/{artifactId}/scene/apply` call per ready canvas screen, both
+carrying `generation: { sessionId, nextIntent?, close? }` on the same artifact, and closes on the last
+batch. Four reservations delivered as they become ready cost one start plus batches as 1+2+1, not one
+giant final batch; no control call per section is needed. The session routes are artifact-scoped on
+this API (`GET /api/artifacts/{artifactId}/generation` and
+`POST /api/artifacts/{artifactId}/generation/update`; an update body may also name `sessionId`, which
+must match). Pages, decks, imports and existing revisions keep their existing routes. Readers receive
+the confirmed shareable view once per batch: a delivered section or frame appears when its batch
+lands, a block reveal rather than character streaming, while the live routes carry presence, activity
+and progress.
 
 ## Related
 

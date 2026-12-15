@@ -10,13 +10,16 @@ next:
   label: Review a suggested edit
 ---
 
-Some Docs are created from an outline: the agent writes the structure and leaves one placeholder per
-section. This guide shows how a placeholder looks, how the owner gets it filled, and how to tell that
-no placeholder is left.
+A new Doc an agent creates starts with the required progressive flow as soon as its title and type are
+known, before drafting or researching: the agent plans one placeholder per section and fills each one
+in as soon as its content is ready. When the sections were not known at the start, the agent appends
+them to the plan as they become known, and each one shows as a placeholder until it is filled. This
+guide shows how a placeholder looks, how the owner gets it filled, and how to tell that no placeholder
+is left.
 
 ## Prerequisites
 
-- A Doc whose agent created it from an outline, opened in the editor.
+- A Doc whose agent created it with planned sections, opened in the editor.
 - The agent that wrote the Doc, still connected.
 
 ## Steps
@@ -38,6 +41,14 @@ A placeholder is not an empty section. Its marker stays in the document text unt
 replaced, so every reader sees that the section is unfinished instead of finding a blank space. A
 public link renders the placeholder as a quote that starts with `[!pending]`. Exports leave a pending
 block out entirely, so a downloaded file never contains a half-written section.
+
+## When a placeholder is withdrawn
+
+A placeholder is single use: it is filled once or not at all. If you delete it or replace its text
+before the agent fills it, that section is withdrawn. The agent reads the session, leaves the
+withdrawn placeholder out and retries only the sections that are still pending, without recreating or
+renaming the one you removed. Delivered content is never rewritten by the agent, so your own edits
+around a filled section stay where you put them.
 
 ## Verify it worked
 

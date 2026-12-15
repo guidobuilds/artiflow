@@ -340,6 +340,67 @@ test("a Page keeps publishing without scene validation", async () => {
   );
 });
 
+test("a Design with truncated artboard html is refused on write while optional end tags pass", async () => {
+  const truncated = JSON.stringify({
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "home",
+        name: "Home",
+        x: 0,
+        y: 0,
+        w: 375,
+        h: 812,
+        html: "<!doctype html><html><head><style>body{",
+        mode: "fixed",
+        page: "page-1",
+      },
+    ],
+  });
+  const refusedHeld = world();
+  const refused = await writeArtifact({
+    database: fakeDatabase(refusedHeld),
+    artifactStore: refusedHeld.store,
+    ownerId: OWNER,
+    bytes: encoder.encode(truncated),
+    title: "Truncated",
+    kind: "canvas",
+  });
+  assert.equal(refusalOf(refused).kind, "validation");
+  assert.equal(refusalOf(refused).reason, "invalid_artboard_html");
+  assert.equal(refusedHeld.artifact, null);
+  assert.equal(refusedHeld.driver.objects.size, 0);
+  const optional = JSON.stringify({
+    formatVersion: 2,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "home",
+        name: "Home",
+        x: 0,
+        y: 0,
+        w: 375,
+        h: 812,
+        html: "<h1>Hola</h1><p>Texto",
+        mode: "fixed",
+        page: "page-1",
+      },
+    ],
+  });
+  const acceptedHeld = world();
+  const accepted = await writeArtifact({
+    database: fakeDatabase(acceptedHeld),
+    artifactStore: acceptedHeld.store,
+    ownerId: OWNER,
+    bytes: encoder.encode(optional),
+    title: "Optional",
+    kind: "canvas",
+  });
+  assert.equal(accepted.ok, true, JSON.stringify(accepted));
+  assert.equal(acceptedHeld.artifact?.kind, "canvas");
+});
+
 test("scene bytes that are not UTF-8 text are refused", async () => {
   const held = world();
   const result = await writeArtifact({

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import type { Scene } from "@artiflow/domain/scene";
@@ -6,7 +6,9 @@ import type { Scene } from "@artiflow/domain/scene";
 import type { CanvasRoute } from "../route-search.ts";
 import { canvasActionsOf } from "./canvas-actions.ts";
 import { canvasControlsOf, type CanvasAccess } from "./canvas-access.ts";
+import { readerSceneOf } from "./canvas-live.ts";
 import { CanvasWorkspace } from "./canvas-workspace.tsx";
+import { useAgentFollow, useCanvasAgent, useCanvasLive, useStageBusy } from "./hooks/useCanvasAgent.ts";
 import { useCanvasNavigationShortcuts } from "./hooks/useCanvasNavigationShortcuts.ts";
 import { canvasSceneViewOf, useCanvasView } from "./hooks/useCanvasView.ts";
 import { useInteriorSession } from "./hooks/useInteriorSession.ts";
@@ -23,7 +25,9 @@ const noSelection = () => {};
 
 export function ReadingCanvas({
   artifactId,
-  scene,
+  scene: publishedScene,
+  publishedAt = 0,
+  refreshPublished = noScene,
   documentTitle,
   revisionNumber,
   revisionId,
@@ -33,6 +37,8 @@ export function ReadingCanvas({
 }: {
   artifactId: string;
   scene: Scene;
+  publishedAt?: number;
+  refreshPublished?: () => void;
   documentTitle: string;
   revisionNumber: number | null;
   revisionId: string | null;
@@ -40,10 +46,48 @@ export function ReadingCanvas({
   access?: Exclude<CanvasAccess, "edit">;
   route: CanvasRoute;
 }) {
-  const canvas = useCanvasView({ firstFrame: scene.frames[0]?.id ?? null });
-  const { pages, page, frames, frame, visibleNotes } = canvasSceneViewOf(scene, canvas.activePage, canvas.activeFrame);
+  const canvas = useCanvasView({ firstFrame: publishedScene.frames[0]?.id ?? null });
   const stage = useRef<HTMLDivElement>(null);
-  const viewport = useViewport({ stage, frames, visibleNotes });
+  const stageBusy = useStageBusy(stage);
+  const beforeArrival = useRef<() => void>(() => {});
+  const live = useCanvasLive({
+    artifactId,
+    enabled: route.revision === null,
+    probe: revisionId,
+    busy: stageBusy,
+    beforeArrival,
+  });
+  const snapshot = live?.snapshot ?? null;
+  const active = snapshot?.generation.status === "active";
+  const [watch, setWatch] = useState<{ active: boolean; endedAt: number }>({ active: false, endedAt: 0 });
+  if (watch.active !== active) setWatch({ active, endedAt: active ? Number.POSITIVE_INFINITY : Date.now() });
+  const refresh = useRef(refreshPublished);
+  refresh.current = refreshPublished;
+  useEffect(() => {
+    if (!watch.active && watch.endedAt > 0) refresh.current();
+  }, [watch]);
+  const publishedIsNewer = publishedAt > watch.endedAt;
+  const scene = useMemo(
+    () => readerSceneOf({ published: publishedScene, snapshot, publishedIsNewer }),
+    [publishedIsNewer, publishedScene, snapshot],
+  );
+  const { pages, page, frames, frame, visibleNotes } = canvasSceneViewOf(scene, canvas.activePage, canvas.activeFrame);
+  const agent = useCanvasAgent({ live, scene, pageId: page?.id ?? null });
+  const layoutNotes = useMemo(
+    () => (agent.areas.length === 0 ? visibleNotes : [...visibleNotes, ...agent.areas]),
+    [agent.areas, visibleNotes],
+  );
+  const viewport = useViewport({ stage, frames, visibleNotes: layoutNotes });
+  beforeArrival.current = () => {
+    if (viewport.fitted && viewport.hasSurface && viewport.viewport.w > 0) viewport.freezeView();
+  };
+  const follow = useAgentFollow({
+    stage,
+    viewport,
+    agent,
+    pageId: page?.id ?? null,
+    openPage: canvas.setActivePage,
+  });
   const { scale, placementOf, view: stageView } = viewport;
   const controls = canvasControlsOf({ access, readOnly: true });
   const actions = canvasActionsOf(capabilities);
@@ -129,6 +173,16 @@ export function ReadingCanvas({
           endTextEdit={noSelection}
           commitOverrides={noScene}
           publishedArtboards
+          agent={{
+            reservations: agent.reservations,
+            phase: agent.phase,
+            targetId: agent.targetId,
+            following: follow.following,
+            moving: follow.moving,
+            resume: follow.resume,
+            withdraw: null,
+            notice: null,
+          }}
         />
       </div>
     </TooltipProvider>

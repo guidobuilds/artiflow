@@ -203,9 +203,12 @@ class FakeElement {
   }
 }
 
-const runScript = (html: string, hash = "") => {
+const runScript = (html: string, hash = "", size: Size = STAGE) => {
   const host = new FakeElement("document");
   const stage = new FakeElement("div");
+  stage.clientWidth = size.w;
+  stage.clientHeight = size.h;
+  const observers = new Set<() => void>();
   const surface = new FakeElement("div");
   const index = new FakeElement("nav");
   const fit = new FakeElement("button");
@@ -249,11 +252,38 @@ const runScript = (html: string, hash = "") => {
       },
     },
     window,
+    ResizeObserver: class {
+      readonly run: () => void;
+      constructor(run: () => void) {
+        this.run = run;
+      }
+      observe(): void {
+        observers.add(this.run);
+      }
+      disconnect(): void {
+        observers.delete(this.run);
+      }
+    },
   };
   vm.createContext(context);
   new vm.Script(inlineScript(html), { filename: "scene-viewer.js" }).runInContext(context);
-  return { host, stage, surface, index, fit, frames, tabs, window, location, document: context.document };
+  return { host, stage, surface, index, fit, frames, tabs, window, location, observers, document: context.document };
 };
+
+test("a canvas that starts before its stage has a size fits once the size arrives, and only once", () => {
+  const html = renderSceneDocument(twoFrames);
+  const expected = runScript(html).surface.view();
+  const run = runScript(html, "", { w: 0, h: 0 });
+  assert.equal(run.surface.view().scale, 0.02, "with no size the fit falls to the smallest scale");
+  for (const observer of run.observers) observer();
+  assert.equal(run.observers.size, 1, "it keeps waiting while the stage is still empty");
+  run.stage.clientWidth = STAGE.w;
+  run.stage.clientHeight = STAGE.h;
+  for (const observer of run.observers) observer();
+  sameView(run.surface.view(), expected, "the late fit");
+  assert.equal(run.observers.size, 0, "later size changes stay with the window resize");
+  assert.equal(runScript(html).observers.size, 0, "a stage that already has a size is not watched");
+});
 
 test("the scene doubles answer only the selector they are given", () => {
   const run = runScript(renderSceneDocument(twoFrames));
@@ -356,7 +386,7 @@ const digest = (text: string): string => createHash("sha256").update(text).diges
 test("PRESERVE: each controller script is pinned to the bytes it ships", () => {
   assert.equal(
     digest(canvasControllerScript()),
-    "110178d572c1bb5f4cae235f9f5cde5111c5c3443a7122bb1f035d192a92355c",
+    "932432f10a95b3bcf93c4e928573fc4da918d6555e604c7648141fb8c9280967",
     "the canvas controller is byte for byte the script the renderer used to inline",
   );
   assert.equal(

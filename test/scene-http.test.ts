@@ -4,7 +4,7 @@ import test from "node:test";
 
 import { sceneDraftResponseSchema, saveSceneRequestSchema, savedSceneSchema } from "@artiflow/contracts/scene";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
-import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { SCENE_FORMAT_VERSION, canonicalScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import { createSceneApp } from "../apps/api/src/routes/scene.ts";
@@ -565,6 +565,50 @@ test("a deck restore applies one replace_scene and publishes it", async () => {
     "the published bytes are the restored deck",
   );
   assert.deepEqual(world.draftScene(), REORDERED);
+});
+
+test("restoring a legacy scene with incomplete html keeps its bytes exact without strict completeness", async () => {
+  for (const html of ["<!doctype html><html><body><h1>Hola</h1><p>Texto", "<!doctype html><html><head><style>body{"]) {
+    const world = routeWorld({ kind: "deck" });
+    const legacy: SceneV2 = {
+      formatVersion: 2,
+      pages: [{ id: "page-1", name: "Page 1" }],
+      frames: [
+        {
+          id: "legacy",
+          name: "Legacy",
+          x: 0,
+          y: 0,
+          w: 390,
+          h: 640,
+          html,
+          mode: "fixed" as const,
+          page: "page-1",
+        },
+      ],
+    };
+    const restored = await restoreDocument({
+      store: world.documents,
+      artifactStore: world.store,
+      artifactId: CANVAS_ID,
+      authorKind: "person",
+      authorId: OWNER_ID,
+      idempotencyKey: `restore-legacy-${html.length}`,
+      scene: legacy,
+    });
+    assert.equal(restored.ok, true, JSON.stringify(restored));
+    if (!restored.ok) continue;
+    assert.equal(world.revisions.length, 2);
+    const stored = storedBytes(world, (world.revisions[1] as { storageKey: string }).storageKey);
+    assert.equal(stored, canonicalScene(legacy));
+    const restoredDraft = world.draftScene();
+    assert.ok(restoredDraft);
+    assert.equal(
+      (restoredDraft.frames[0] as { html?: string } | undefined)?.html,
+      html,
+      "the restored draft keeps the legacy html exact",
+    );
+  }
 });
 
 test("a markdown restore still rewinds text instead of a scene", async () => {

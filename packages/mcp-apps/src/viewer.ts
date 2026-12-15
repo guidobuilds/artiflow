@@ -14,7 +14,7 @@ export const viewerScriptMap = (capabilities: ViewerCapabilities): string =>
 export const VIEWER_DOCUMENT_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'";
 
-export type ViewerOptions = { imageOrigin?: string };
+export type ViewerOptions = { imageOrigin?: string; artifactOrigin?: string };
 
 const CSP_SAFE_ORIGIN = /^https?:\/\/[a-z0-9._:\-[\]]+$/i;
 
@@ -44,28 +44,35 @@ export const mcpAppsViewerHtml = (
 <style>
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
   body { margin: 0; background: var(--color-background-primary, transparent); color: var(--color-text-primary, inherit); }
-  #status { padding: 12px 16px; font-size: 13px; opacity: 0.75; }
+  #bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; }
+  #status { font-size: 13px; opacity: 0.75; }
   #status.error { opacity: 1; color: #b42318; }
+  #open-link { font: inherit; font-size: 12px; padding: 4px 10px; border: 1px solid currentColor; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
+  #open-link[hidden] { display: none; }
   #frame { display: block; width: 100%; height: 70vh; border: 0; background: #fff; }
   pre { margin: 0; padding: 12px 16px; font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
-<div id="status">Connecting…</div>
+<div id="bar"><div id="status">Connecting…</div><button id="open-link" type="button" hidden>Open in Artiflow</button></div>
 <pre id="text" hidden></pre>
 <iframe id="frame" hidden sandbox="allow-scripts" title="Artifact preview"></iframe>
 <script>
 "use strict";
 var statusEl = document.getElementById("status");
+var openLinkEl = document.getElementById("open-link");
 var textEl = document.getElementById("text");
 var frameEl = document.getElementById("frame");
 var DOCUMENT_CSP = "${VIEWER_DOCUMENT_CSP}";
 var SCENE_DOCUMENT_CSP = "${SCENE_DOCUMENT_CSP(options.imageOrigin)}";
+var ARTIFACT_ORIGIN = ${scriptJson(viewerImageOrigin(options.artifactOrigin))};
 var HOST_TOOL_CALL_CAP_MS = 4 * 60 * 1000;
 var REQUEST_TIMEOUT_MS = HOST_TOOL_CALL_CAP_MS - 60 * 1000;
 var loadSeq = 0;
 var currentBlobUrl = null;
 var currentArtifactId = null;
+var canonicalUrl = null;
+var requestedCanonicalUrls = Object.create(null);
 var pinned = null;
 var renderedSha256 = null;
 
@@ -89,8 +96,10 @@ function revokeCurrentBlob() {
 
 function cancelPending() {
   for (var key in pending) {
-    if (pending[key].timer !== undefined) clearTimeout(pending[key].timer);
+    var entry = pending[key];
     delete pending[key];
+    if (entry.timer !== undefined) clearTimeout(entry.timer);
+    entry.reject(new Error("request cancelled"));
   }
 }
 
@@ -121,6 +130,25 @@ function sendRequest(method, params) {
     window.parent.postMessage({ jsonrpc: "2.0", id: id, method: method, params: params }, "*");
   });
 }
+var nextOpenId = 1;
+var openPending = Object.create(null);
+function requestHostOpen(url) {
+  var id = "open-" + nextOpenId++;
+  return new Promise(function (resolve, reject) {
+    var entry = {
+      resolve: function (value) { clearTimeout(entry.timer); delete openPending[id]; resolve(value); },
+      reject: function (error) { clearTimeout(entry.timer); delete openPending[id]; reject(error); },
+      timer: undefined
+    };
+    entry.timer = setTimeout(function () {
+      if (openPending[id] !== entry) return;
+      delete openPending[id];
+      reject(new Error("ui/open-link did not answer within 3000 ms"));
+    }, 3000);
+    openPending[id] = entry;
+    window.parent.postMessage({ jsonrpc: "2.0", id: id, method: "ui/open-link", params: { url: url } }, "*");
+  });
+}
 function sendNotification(method, params) {
   window.parent.postMessage({ jsonrpc: "2.0", method: method, params: params }, "*");
 }
@@ -133,21 +161,62 @@ function base64Decode(value) {
 }
 
 function metadataOf(params) {
-  var out = { artifactId: null, revisionId: null, sha256: null };
-  var fill = function (structured) {
+  var out = { artifactId: null, revisionId: null, sha256: null, url: null };
+  var fill = function (structured, allowUrl) {
     if (!structured || typeof structured !== "object") return false;
     if (typeof structured.artifactId === "string") out.artifactId = structured.artifactId;
     if (typeof structured.revisionId === "string") out.revisionId = structured.revisionId;
     if (typeof structured.sha256 === "string") out.sha256 = structured.sha256;
+    if (allowUrl && typeof structured.url === "string") out.url = structured.url;
     return out.artifactId !== null;
   };
   var structured = params && params.structuredContent;
-  if (fill(structured)) return out;
+  if (fill(structured, true)) return out;
   try {
     var parsed = JSON.parse(params && params.content && params.content[0] && params.content[0].text);
-    fill(parsed);
+    fill(parsed, false);
   } catch (error) {}
   return out;
+}
+
+function isCanonicalArtifactUrl(url, artifactId) {
+  if (typeof url !== "string" || typeof artifactId !== "string" || artifactId === "") return false;
+  if (typeof ARTIFACT_ORIGIN !== "string") return false;
+  return url === ARTIFACT_ORIGIN + "/artifact/" + encodeURIComponent(artifactId);
+}
+
+function openInBrowser(url) {
+  if (typeof window.open !== "function") return false;
+  try {
+    return window.open(url, "_blank", "noopener,noreferrer") !== null;
+  } catch (error) {
+    return false;
+  }
+}
+
+function requestCanonicalOpen(url, force) {
+  if (!url) return;
+  if (!force && requestedCanonicalUrls[url]) return;
+  requestedCanonicalUrls[url] = true;
+  requestHostOpen(url).then(
+    function (result) {
+      if (result && result.isError === true) openInBrowser(url);
+    },
+    function () {
+      openInBrowser(url);
+    }
+  );
+}
+
+function showCanonicalLink(url, artifactId) {
+  if (!isCanonicalArtifactUrl(url, artifactId)) {
+    canonicalUrl = null;
+    openLinkEl.hidden = true;
+    return;
+  }
+  canonicalUrl = url;
+  openLinkEl.hidden = false;
+  requestCanonicalOpen(url, false);
 }
 
 function showHtml(html) {
@@ -268,9 +337,22 @@ function sameRenderedBytes(metadata) {
   return renderedSha256 !== null && metadata.sha256 === renderedSha256;
 }
 
+openLinkEl.onclick = function () {
+  if (!canonicalUrl) return;
+  if (openInBrowser(canonicalUrl)) return;
+  requestCanonicalOpen(canonicalUrl, true);
+};
+
 window.addEventListener("message", function (event) {
+  if (event.source !== window.parent) return;
   var data = event.data;
   if (!data || data.jsonrpc !== "2.0") return;
+  if (data.id !== undefined && openPending[data.id]) {
+    var openEntry = openPending[data.id];
+    if (data.error) openEntry.reject(new Error(data.error.message || JSON.stringify(data.error)));
+    else openEntry.resolve(data.result);
+    return;
+  }
   if (data.id !== undefined && pending[data.id]) {
     var entry = pending[data.id];
     delete pending[data.id];
@@ -282,15 +364,18 @@ window.addEventListener("message", function (event) {
     var metadata = metadataOf(data.params);
     if (!metadata.artifactId) {
       teardownPreviousLoad();
+      showCanonicalLink(null, null);
       setStatus("No artifact was created by this tool call.", true);
       return;
     }
     if (sameRenderedBytes(metadata)) {
+      showCanonicalLink(metadata.url, metadata.artifactId);
       pinned = metadata;
       return;
     }
     teardownPreviousLoad();
     pinned = metadata;
+    showCanonicalLink(metadata.url, metadata.artifactId);
     loadArtifact(metadata.artifactId, metadata.revisionId);
   }
 });

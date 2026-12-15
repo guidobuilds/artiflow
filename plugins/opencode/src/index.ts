@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { Plugin, type Skill } from "@opencode/plugin";
-import { ArtiflowAuth } from "@artiflow/plugin-core/auth";
+import { ArtiflowAuth, openBrowser } from "@artiflow/plugin-core/auth";
 import { viewerUrl } from "@artiflow/plugin-core/core";
 import { Associated } from "./associated-rpc.ts";
-import { Associations } from "@artiflow/plugin-core/associations";
+import { createAssociationOpener } from "./association-open.ts";
+import { Associations, type AssociationEvent } from "@artiflow/plugin-core/associations";
 import { configUrl, optionalInstanceUrl, type UrlSources } from "./instance.ts";
 import { howtoAnswer, howtoDescription } from "./howto.ts";
 import { setupCommand, setupRequiredMessage } from "./setup-command.ts";
@@ -34,13 +35,21 @@ export default Plugin.define({
       );
     });
     if (base === null) {
+      const opener = createAssociationOpener({
+        emitEvent: async () => {},
+        openExternal: async () => {},
+        viewerUrl: () => "",
+      });
       const bootstrap = await ctx.rpc.register(Associated, {
         "viewer.token": async () => null,
         "viewer.consent": async () => ({ error: setupRequiredMessage }),
+        "viewer.attached": async (input) => opener.attached(input),
+        "viewer.opened": async (input) => opener.confirm(input),
         "associated.list": async () => [],
         "config.url": () => configUrl(sources),
       });
       return async () => {
+        opener.dispose();
         await commands.dispose();
         await bootstrap.dispose();
       };
@@ -48,6 +57,12 @@ export default Plugin.define({
     const auth = new ArtiflowAuth(base, {
       get: (key) => ctx.storage.get(key),
       set: (key, value) => ctx.storage.set(key, value),
+    });
+    let emitWritten: (event: AssociationEvent, requestId?: string) => Promise<void> = async () => {};
+    const opener = createAssociationOpener({
+      emitEvent: (event, requestId) => emitWritten(event, requestId),
+      openExternal: (url) => openBrowser(url),
+      viewerUrl: (artifactId) => viewerUrl(base, artifactId),
     });
     const associations: Associations = new Associations(
       {
@@ -58,14 +73,21 @@ export default Plugin.define({
             value.map((entry) => ({ ...entry })),
           ),
       },
-      (event) => registration.events.emit("written", event),
+      (event, method) => {
+        void opener(event, method).catch(() => {});
+        return Promise.resolve();
+      },
     );
     const registration = await ctx.rpc.register(Associated, {
       "viewer.token": () => auth.viewerToken(),
       "viewer.consent": () => auth.consent(),
+      "viewer.attached": async (input) => opener.attached(input),
+      "viewer.opened": async (input) => opener.confirm(input),
       "associated.list": ({ sessionID }) => associations.list(sessionID),
       "config.url": () => configUrl(sources),
     });
+    emitWritten = (event, requestId) =>
+      registration.events.emit("written", requestId ? { ...event, requestId } : event);
     const skills = await Promise.all(
       ["creating-artifacts", "designing-artifacts", "using-artiflow", "opencode-large-artifacts"].map(async (name) => {
         const path = skillFilePath(import.meta.url, name);
@@ -116,6 +138,7 @@ export default Plugin.define({
       });
     });
     return async () => {
+      opener.dispose();
       await registeredTools.dispose();
       await registeredSkills.dispose();
       await commands.dispose();

@@ -111,6 +111,8 @@ function noteFor(harness, name, nativeNames) {
     `Native tools served by the ${harness.label}: ${tools}.`,
     "",
     "Use these names only; tool names from other harnesses do not exist here.",
+    "",
+    "The plugin opens created Artiflow artifacts for the person itself: in its integrated viewer panel on OpenCode Desktop, or in the system browser when no Desktop GUI is attached. The plugin never delegates opening to you: never open an Artiflow link yourself in the plugin, keep delivering and never wait for the page to load.",
   ].join("\n");
 }
 

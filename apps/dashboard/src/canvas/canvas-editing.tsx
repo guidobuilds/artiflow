@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
@@ -17,12 +17,18 @@ import { useSceneHistory } from "./hooks/useSceneHistory.ts";
 import { useSceneSession } from "./hooks/useSceneSession.ts";
 import { useStageGestures } from "./hooks/useStageGestures.ts";
 import { useViewport } from "./hooks/useViewport.ts";
+import { useAgentFollow, useCanvasAgent, useCanvasLive, useStageBusy } from "./hooks/useCanvasAgent.ts";
+import { agentAbsorptionOf, withAddedFrames } from "./canvas-live.ts";
+import { withdrawReservation } from "./canvas-agent-api.ts";
 import { interiorKeyOf } from "./interior-queue.ts";
 import { getScene, locateNode, type SceneDraft } from "./scene-api.ts";
 import { resolveReconnect } from "./scene-reconnect-coordinator.ts";
 import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
 import { frameHtmlOf, type Scene, type SceneNode } from "@artiflow/domain/scene";
 import type { CanvasRoute } from "../route-search.ts";
+
+const AGENT_ABSORB_RETRY_MS = 300;
+const AGENT_ABSORB_TRIES = 200;
 
 type RemoteDecision =
   | { readonly kind: "offline"; readonly code: string }
@@ -85,7 +91,34 @@ export function EditingCanvas({
     writesSettled,
     onInteriorOp: writes.enqueue,
   });
-  const viewport = useViewport({ stage, frames, visibleNotes });
+  const stageBusy = useStageBusy(stage);
+  const beforeArrival = useRef<() => void>(() => {});
+  const live = useCanvasLive({
+    artifactId: initial.artifactId,
+    enabled: route.revision === null,
+    probe: state.seq,
+    busy: stageBusy,
+    beforeArrival,
+  });
+  const [withdrawing, setWithdrawing] = useState<ReadonlySet<string>>(() => new Set());
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
+  const [withdrawNotice, setWithdrawNotice] = useState<string | null>(null);
+  const agent = useCanvasAgent({ live, scene, pageId: page?.id ?? null, hidden: withdrawing, dismissed });
+  const layoutNotes = useMemo(
+    () => (agent.areas.length === 0 ? visibleNotes : [...visibleNotes, ...agent.areas]),
+    [agent.areas, visibleNotes],
+  );
+  const viewport = useViewport({ stage, frames, visibleNotes: layoutNotes });
+  beforeArrival.current = () => {
+    if (viewport.fitted && viewport.hasSurface && viewport.viewport.w > 0) viewport.freezeView();
+  };
+  const follow = useAgentFollow({
+    stage,
+    viewport,
+    agent,
+    pageId: page?.id ?? null,
+    openPage: canvas.setActivePage,
+  });
   const { scale, placementOf, view: stageView } = viewport;
   const readOnly =
     state.status === "readonly" ||
@@ -110,6 +143,7 @@ export function EditingCanvas({
     undo,
     redo,
     forgetHistory,
+    rebaseHistory,
     canUndo,
     canRedo,
   } = useSceneHistory({ session, scene, readOnly: controls.editLocked, selectedNode, update });
@@ -252,11 +286,50 @@ export function EditingCanvas({
     }
     session.current?.retry();
   };
+  const client = useQueryClient();
+  const agentDraft = useRef<{ draft: SceneDraft; tries: number } | null>(null);
+  const agentTimer = useRef<number | undefined>(undefined);
+  const [agentRetry, setAgentRetry] = useState(0);
+  useEffect(() => () => window.clearTimeout(agentTimer.current), []);
+  const absorbAgent = (draft: SceneDraft): boolean => {
+    const controller = session.current;
+    if (controller === null || draft.seq <= controller.state.seq || agent.agentIds.size === 0) return false;
+    const verdict = agentAbsorptionOf({
+      saved: controller.savedBase,
+      local: controller.state.scene,
+      remote: draft.scene,
+      agentIds: agent.agentIds,
+    });
+    if (verdict.kind !== "absorb") return false;
+    const tries = agentDraft.current?.draft === draft ? agentDraft.current.tries + 1 : 0;
+    if (controller.settledBase === null || writes.holdsEdits || stageBusy()) {
+      if (tries >= AGENT_ABSORB_TRIES) {
+        agentDraft.current = null;
+        return false;
+      }
+      agentDraft.current = { draft, tries };
+      window.clearTimeout(agentTimer.current);
+      agentTimer.current = window.setTimeout(() => setAgentRetry((count) => count + 1), AGENT_ABSORB_RETRY_MS);
+      return true;
+    }
+    if (viewport.fitted) viewport.freezeView();
+    agentDraft.current = null;
+    if (!controller.absorb(draft, verdict.scene)) return false;
+    rebaseHistory((snapshot) => withAddedFrames(snapshot, verdict.added));
+    return true;
+  };
   const reconcileRun = useRef(0);
+  const missingAgentFrames = agent.missing;
   const settleReconnect = useRef<(next: SceneRefetchAnswer) => void>(() => {});
   settleReconnect.current = (next) => {
     const controller = session.current;
     if (controller === null) return;
+    if (next.kind === "scene" && absorbAgent(next.draft)) return;
+    if (next.kind === "scene" && next.draft.seq >= controller.state.seq) {
+      const held = new Set(next.draft.scene.frames.map((entry) => entry.id));
+      const absent = missingAgentFrames.split(",").filter((id) => id !== "" && !held.has(id));
+      if (absent.some((id) => !dismissed.has(id))) setDismissed(new Set([...dismissed, ...absent]));
+    }
     const run = reconcileRun.current + 1;
     reconcileRun.current = run;
     void resolveReconnect({
@@ -291,6 +364,30 @@ export function EditingCanvas({
   useEffect(() => {
     settleReconnect.current(answer);
   }, [answer]);
+  useEffect(() => {
+    const pending = agentDraft.current;
+    if (pending !== null) settleReconnect.current({ kind: "scene", draft: pending.draft });
+  }, [agentRetry]);
+  const agentShareableSeq = agent.shareableSeq;
+  useEffect(() => {
+    if (missingAgentFrames === "") return;
+    void client.invalidateQueries({ queryKey: queryKeys.artifact.scene(initial.artifactId) });
+  }, [client, initial.artifactId, missingAgentFrames, agentShareableSeq]);
+  const withdraw = useCallback(
+    async (reservationId: string) => {
+      setWithdrawNotice(null);
+      setWithdrawing((current) => new Set([...current, reservationId]));
+      const result = await withdrawReservation(initial.artifactId, reservationId);
+      if (result.ok) return;
+      setWithdrawing((current) => new Set([...current].filter((id) => id !== reservationId)));
+      setWithdrawNotice(
+        result.code === "operation_rejected" || result.code === "conflict"
+          ? "The Agent is already delivering this screen, so it stays."
+          : "Could not remove this reserved screen. Try again.",
+      );
+    },
+    [initial.artifactId],
+  );
   const edits = useInteriorEdits({
     initial,
     documentTitle,
@@ -328,6 +425,16 @@ export function EditingCanvas({
       redo={redo}
       canUndo={canUndo}
       canRedo={canRedo}
+      agent={{
+        reservations: agent.reservations,
+        phase: agent.phase,
+        targetId: agent.targetId,
+        following: follow.following,
+        moving: follow.moving,
+        resume: follow.resume,
+        withdraw: actions.delete && !controls.editLocked ? withdraw : null,
+        notice: withdrawNotice,
+      }}
       editing={{
         saveState: state,
         busy,

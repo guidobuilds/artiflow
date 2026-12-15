@@ -122,7 +122,11 @@ test("native wiring uses host select/dedupe, restores closed tabs, and gates art
   assert.match(gui, /displayed.tabs\(input.session.key, input.open\)/);
   assert.match(gui, /tab: "select",\s*background: true/);
   assert.match(gui, /if \(alreadyOpen\)/);
-  assert.match(gui, /openViewer\(session.key, artifactTabId\(event.data.artifactId\), true\)/);
+  assert.match(gui, /openViewer\(session.key, artifactTabId\(event\.artifactId\), true\)/);
+  assert.match(gui, /viewer\.opened/);
+  assert.match(gui, /ctx\.layout\.state/);
+  assert.match(gui, /clientId/);
+  assert.match(gui, /PANEL_WAIT_MS/);
   assert.match(gui, /closed\(input\)/);
   assert.match(gui, /bridge\.dispose\(/);
   assert.match(gui, /restore\(input\)/);

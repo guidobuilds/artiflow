@@ -46,6 +46,7 @@ const HELD_EDITS: readonly SceneSaveStatus[] = ["conflict", "error", "saving", "
 const publishStateOf = (seq: number, publishedSeq: number): ScenePublishState =>
   seq > publishedSeq ? "pending" : "published";
 const BLOCKED_RELOAD: readonly SceneSaveStatus[] = [...IN_FLIGHT];
+const ABSORBABLE: readonly SceneSaveStatus[] = ["saved", "unsaved", "stale"];
 
 const inStates = (states: readonly SceneSaveStatus[], status: SceneSaveStatus): boolean => states.includes(status);
 
@@ -119,9 +120,10 @@ export class SceneAutosave {
   }
   flush(force = false): Promise<void> {
     const run = this.runFlush(force);
-    this.pending = run.finally(() => {
-      if (this.pending === run) this.pending = null;
+    const tracked: Promise<void> = run.finally(() => {
+      if (this.pending === tracked) this.pending = null;
     });
+    this.pending = tracked;
     return run;
   }
   hold() {
@@ -287,6 +289,39 @@ export class SceneAutosave {
     if (this.disposed || inStates(BLOCKED_RELOAD, this.state.status)) return false;
     clearTimeout(this.timer);
     this.publish({ status: "restoring" });
+    return true;
+  }
+  get savedBase(): Scene {
+    return this.savedScene;
+  }
+  get settledBase(): Scene | null {
+    if (this.disposed || this.forbidden || this.uncertain !== null || this.pending !== null) return null;
+    if (this.holds > 0 || this.suspended) return null;
+    const agentConflict = this.state.status === "conflict" && this.state.code === "concurrent_edit";
+    if (!agentConflict && !inStates(ABSORBABLE, this.state.status)) return null;
+    return this.savedScene;
+  }
+  absorb(document: SceneAutosaveDocument, scene: Scene): boolean {
+    if (this.settledBase === null || document.seq <= this.state.seq) return false;
+    clearTimeout(this.timer);
+    this.baseline = canonicalScene(document.scene);
+    this.savedScene = document.scene;
+    const dirty = canonicalScene(scene) !== this.baseline;
+    const headSeq = Math.max(document.seq, this.state.headSeq);
+    const behind = headSeq > document.seq;
+    this.publish({
+      scene,
+      seq: document.seq,
+      headSeq,
+      publishedSeq: document.publishedSeq,
+      revisionId: document.revisionId,
+      dirty,
+      code: behind ? "head_moved" : undefined,
+      status: behind ? "stale" : dirty ? "unsaved" : "saved",
+      publish: publishStateOf(document.seq, document.publishedSeq),
+      publishFailure: null,
+    });
+    this.schedule();
     return true;
   }
   replace(document: SceneAutosaveDocument) {

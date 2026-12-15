@@ -57,9 +57,12 @@ import type {
   McpDocumentAuthorKind,
   McpArtboardState,
   McpFrameHtmlChange,
+  McpGenerationBatch,
+  McpGenerationBlock,
   McpPublishState,
 } from "./ports.ts";
 import { versionStateOf, type VersionState } from "./constants.ts";
+import { generationBlockSchema } from "./generation-tools.ts";
 
 export const MAX_SCENE_READ_NODES = 200;
 export const MAX_SCENE_READ_BYTES = 65_536;
@@ -269,6 +272,7 @@ export const sceneApplyInput = z.object({
   baseSeq: z.number().int().min(0),
   idempotencyKey: z.string().min(1).max(100),
   ops: z.array(sceneOp).min(1).max(MAX_SCENE_APPLY_OPS),
+  generation: generationBlockSchema.optional(),
 });
 
 export type SceneJsonObject = {
@@ -312,6 +316,15 @@ type SceneFailure = {
   opIndex?: number;
   currentHtmlDigest?: string;
   artboard?: { reason: string; index: number; kind: string; nodeId: string | null };
+  reservationId?: string;
+  unavailable?: readonly { reservationId: string; reason: string }[];
+  remaining?: readonly string[];
+  generation?: unknown;
+  replayed?: boolean;
+  retryable?: boolean;
+  currentProgressSeq?: number;
+  status?: string;
+  projection?: unknown;
 };
 
 const failureRefusal = (failure: SceneFailure, artifactId?: string): SceneRefusalBody => {
@@ -321,6 +334,15 @@ const failureRefusal = (failure: SceneFailure, artifactId?: string): SceneRefusa
   if (failure.opIndex !== undefined) detail.opIndex = failure.opIndex;
   if (failure.currentHtmlDigest !== undefined) detail.currentHtmlDigest = failure.currentHtmlDigest;
   if (failure.artboard !== undefined) detail.artboard = failure.artboard;
+  if (failure.reservationId !== undefined) detail.reservationId = failure.reservationId;
+  if (failure.unavailable !== undefined) detail.unavailable = failure.unavailable;
+  if (failure.remaining !== undefined) detail.remaining = failure.remaining;
+  if (failure.generation !== undefined) detail.generation = failure.generation;
+  if (failure.replayed !== undefined) detail.replayed = failure.replayed;
+  if (failure.retryable !== undefined) detail.retryable = failure.retryable;
+  if (failure.currentProgressSeq !== undefined) detail.currentProgressSeq = failure.currentProgressSeq;
+  if (failure.status !== undefined) detail.status = failure.status;
+  if (failure.projection !== undefined) detail.projection = failure.projection;
   return {
     error: failure.kind === "operation_rejected" ? "invalid_operation" : failure.kind,
     message: failure.reason,
@@ -732,6 +754,8 @@ export type SceneApplyValue = {
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
   frames?: McpFrameHtmlChange[];
+  stored?: boolean;
+  generation?: McpGenerationBatch;
 };
 
 export type SceneApplyCommand = {
@@ -739,6 +763,7 @@ export type SceneApplyCommand = {
   baseSeq: number;
   idempotencyKey: string;
   ops: SceneOperation[];
+  generation?: McpGenerationBlock;
 };
 
 export async function sceneApplyOf(
@@ -754,6 +779,7 @@ export async function sceneApplyOf(
     baseSeq: input.baseSeq,
     idempotencyKey: input.idempotencyKey,
     ops: input.ops,
+    ...(input.generation === undefined ? {} : { generation: input.generation }),
   });
   if (!applied.ok) return { ok: false, refusal: failureRefusal(applied, input.artifactId) };
   return {
@@ -774,6 +800,8 @@ export async function sceneApplyOf(
       ...(applied.value.frames === undefined || applied.value.frames.length === 0
         ? {}
         : { frames: applied.value.frames }),
+      ...(applied.value.stored === undefined ? {} : { stored: applied.value.stored }),
+      ...(applied.value.generation === undefined ? {} : { generation: applied.value.generation }),
     },
   };
 }

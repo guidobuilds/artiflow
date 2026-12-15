@@ -4,6 +4,7 @@ import { diffDocumentOperations } from "@artiflow/domain/document-operations";
 
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { applyOperations, freezeIfDue, openDraft, type DocumentStore } from "../domain/documents/service.ts";
+import { mergeDocumentText } from "./text-merge.ts";
 
 export const COLLAB_FLUSH_KEY_PREFIX = "collab-flush";
 export const COLLAB_FLUSH_ATTEMPTS = 2;
@@ -32,8 +33,10 @@ export function collabFlushKey(input: { artifactId: string; tabId: string; baseS
 }
 
 export async function flushDocumentText(input: FlushTextInput): Promise<FlushOutcome> {
-  const { store, artifactStore, artifactId, tabId, authorId, text } = input;
+  const { store, artifactStore, artifactId, tabId, authorId } = input;
   let base = input.base;
+  let text = input.text;
+  let ancestor = input.base.text;
   for (let attempt = 1; attempt <= COLLAB_FLUSH_ATTEMPTS; attempt += 1) {
     const operations = diffDocumentOperations(base.text, text);
     if (operations.length === 0) return { status: "unchanged", seq: base.seq };
@@ -63,7 +66,11 @@ export async function flushDocumentText(input: FlushTextInput): Promise<FlushOut
     if (applied.kind !== "concurrent_edit") return { status: "failed", reason: applied.reason, attempts: attempt };
     const reloaded = await openDraft({ store, artifactStore, artifactId, tabId, now: input.now });
     if (!reloaded.ok) return { status: "failed", reason: reloaded.reason, attempts: attempt };
+    const reconciled = mergeDocumentText({ base: ancestor, mine: text, theirs: reloaded.value.text });
+    if (reconciled.status !== "clean") return { status: "failed", reason: reconciled.reason, attempts: attempt };
+    ancestor = reloaded.value.text;
     base = { text: reloaded.value.text, seq: reloaded.value.seq };
+    text = reconciled.text;
   }
   return { status: "failed", reason: "sequence_race_lost_twice", attempts: COLLAB_FLUSH_ATTEMPTS };
 }

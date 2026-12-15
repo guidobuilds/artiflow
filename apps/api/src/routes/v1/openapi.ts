@@ -29,6 +29,11 @@ import {
   shareListResponseSchema,
 } from "@artiflow/contracts/shares";
 import { sceneApplyInput } from "@artiflow/mcp-server/scene-tools";
+import {
+  documentApplyRequestSchema,
+  generationStartInputSchema,
+  generationUpdateInputSchema,
+} from "@artiflow/mcp-server/generation-tools";
 
 import { API_V1_RULES } from "./scopes.ts";
 
@@ -141,6 +146,73 @@ const sceneApplySchema = z.looseObject({
   frames: z.array(z.record(z.string(), z.unknown())).optional(),
 });
 const sceneApplyRequestSchema = sceneApplyInput.omit({ artifactId: true });
+const generationSessionResponseSchema = z.looseObject({
+  sessionId: z.string(),
+  artifactId: z.string(),
+  tabId: z.string(),
+  kind: z.enum(["markdown", "canvas"]),
+  title: z.string().nullable(),
+  status: z.enum(["active", "completed", "cancelled", "failed"]),
+  activity: z.enum(["working", "idle"]),
+  currentIntent: z.object({ label: z.string(), reservationId: z.string().optional() }).nullable(),
+  progressSeq: z.number().int(),
+  shareableSeq: z.number().int(),
+  reservations: z.array(z.record(z.string(), z.unknown())),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  lastActivityAt: z.string(),
+  closedAt: z.string().nullable(),
+  draftSeq: z.number().int(),
+  publishedSeq: z.number().int(),
+  url: z.string().optional(),
+});
+const generationUpdateResponseSchema = generationSessionResponseSchema.extend({
+  replayed: z.boolean(),
+  reservationsAdded: z.array(z.record(z.string(), z.unknown())),
+  reservationsWithdrawn: z.array(z.string()),
+});
+const generationLiveResponseSchema = z.looseObject({
+  progressSeq: z.number().int(),
+  shareableSeq: z.number().int(),
+  generation: z.looseObject({
+    sessionId: z.string(),
+    artifactId: z.string(),
+    tabId: z.string(),
+    kind: z.enum(["markdown", "canvas"]),
+    title: z.string().nullable(),
+    status: z.enum(["active", "completed", "cancelled", "failed"]),
+    activity: z.enum(["working", "idle"]),
+    currentIntent: z.object({ label: z.string(), reservationId: z.string().optional() }).nullable(),
+    progressSeq: z.number().int(),
+    shareableSeq: z.number().int(),
+    reservations: z.array(z.record(z.string(), z.unknown())),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    lastActivityAt: z.string(),
+    closedAt: z.string().nullable(),
+  }),
+  shareable: z.looseObject({
+    kind: z.enum(["markdown", "canvas"]),
+  }),
+});
+const documentApplyResponseSchema = z.looseObject({
+  artifactId: z.string(),
+  tabId: z.string(),
+  baseSeq: z.number().int(),
+  seq: z.number().int(),
+  applied: z.number().int(),
+  replayed: z.boolean(),
+  published: z.boolean(),
+  revisionId: z.string().nullable(),
+  publishedSeq: z.number().int(),
+  publish: z.enum(["published", "pending", "failed"]),
+  publishFailure: z.string().nullable(),
+  blocks: z.array(z.record(z.string(), z.unknown())),
+  deletedBlocks: z.array(z.string()),
+  notices: z.array(z.record(z.string(), z.unknown())),
+  stored: z.boolean().optional(),
+  generation: z.record(z.string(), z.unknown()).optional(),
+});
 
 const schemas: Record<string, JsonObject> = {
   Error: jsonSchema(errorSchema),
@@ -174,6 +246,13 @@ const schemas: Record<string, JsonObject> = {
   SceneSystem: jsonSchema(sceneSystemSchema),
   SceneApply: jsonSchema(sceneApplySchema),
   SceneApplyRequest: jsonSchema(sceneApplyRequestSchema),
+  GenerationSessionResponse: jsonSchema(generationSessionResponseSchema),
+  GenerationLiveSnapshot: jsonSchema(generationLiveResponseSchema),
+  GenerationStartRequest: jsonSchema(generationStartInputSchema),
+  GenerationUpdateRequest: jsonSchema(generationUpdateInputSchema),
+  GenerationUpdateResponse: jsonSchema(generationUpdateResponseSchema),
+  DocumentApplyRequest: jsonSchema(documentApplyRequestSchema),
+  DocumentApply: jsonSchema(documentApplyResponseSchema),
   Ok: jsonSchema(okResponseSchema),
 };
 
@@ -443,6 +522,143 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
           "500": internalError(),
         },
       };
+    case "POST /api/artifacts/generation":
+      return {
+        operationId: "startGeneration",
+        summary: "Start a progressive generation session",
+        description:
+          "Creates a markdown document or canvas with its first valid revision, a draft at sequence 0 and a generation session plan of pending reservations. kind defaults to markdown and outline creates placeholder blocks or canvas frame ids. idempotencyKey replays the same artifact and session for the same payload and refuses a different payload with request_payload_mismatch. Returns the session snapshot with draftSeq as the baseSeq document_apply or scene_apply takes, plus url when the viewer origin is configured.",
+        tags: ["Generation"],
+        body: {
+          schema: "GenerationStartRequest",
+          required: true,
+          description:
+            "The title, kind, optional outline of reservation labels and placements, and the idempotency key.",
+        },
+        responses: {
+          "201": jsonResponse("The new session snapshot and its viewer link.", "GenerationSessionResponse"),
+          "400": invalidRequest("The body or an outline entry is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "409": conflict("The idempotency key conflicts with another creation payload or is still in progress."),
+          "500": internalError(),
+        },
+      };
+    case "GET /api/artifacts/:id/generation/live":
+      return {
+        operationId: "getGenerationLive",
+        summary: "Read the confirmed live generation view",
+        description:
+          "Returns the authorized confirmed generation state for an artifact and tab: progressSeq, shareableSeq, the public session snapshot (plan reservations, status, activity, intent, timestamps) and the confirmed shareable view. It never returns private draft text or draft block ids, never moves publishedSeq or currentRevisionId, and reconciles pending markdown reservations through the A2/A3 rules. Accepts a dashboard session cookie or an Authorization bearer token with artifacts:read. Query tokens are not accepted.",
+        tags: ["Generation"],
+        parameters: [queryParameter("tab", "Tab id of the session. Defaults to main.")],
+        responses: {
+          "200": jsonResponse("The authorized confirmed generation snapshot.", "GenerationLiveSnapshot"),
+          "400": invalidRequest("The tab id is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("No generation session exists, the artifact is not readable, or the account is inactive."),
+          "500": internalError(),
+        },
+      };
+    case "GET /api/artifacts/:id/generation/events":
+      return {
+        operationId: "streamGenerationEvents",
+        summary: "Stream confirmed live generation events",
+        description:
+          "Opens a Server-Sent Events stream (text/event-stream, no-store, x-accel-buffering:no) with the authorized confirmed generation snapshot. Immediately sends the current snapshot as an event whose id is progressSeq and whose data is the GenerationLiveSnapshot JSON, then sends an event whenever progressSeq or shareableSeq advances, ordered and without duplicates or regressions, plus periodic keepalive comments. Supports reconnection with Last-Event-ID or after: the current authoritative snapshot is always sent first and the client deduplicates by progressSeq/shareableSeq. Authorization is rechecked every tick and the stream closes when access is revoked, a public link is rotated or revoked or becomes pinned, the artifact is deleted, the account is deactivated or the session disappears. Dashboard EventSource clients authenticate with the session cookie; API v1 clients must use an Authorization bearer header (for example fetch streaming), because query tokens are not accepted.",
+        tags: ["Generation"],
+        parameters: [
+          queryParameter("tab", "Tab id of the session. Defaults to main."),
+          queryParameter(
+            "after",
+            "Last progressSeq already received by the client. The current snapshot is still sent first.",
+          ),
+        ],
+        responses: {
+          "200": {
+            description:
+              "A Server-Sent Events stream of GenerationLiveSnapshot payloads. Each event carries id: <progressSeq> and data: <GenerationLiveSnapshot JSON>.",
+            content: { "text/event-stream": { schema: { type: "string" } } },
+          },
+          "400": invalidRequest("The tab id is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("No generation session exists, the artifact is not readable, or the account is inactive."),
+          "500": internalError(),
+        },
+      };
+    case "GET /api/artifacts/:id/generation":
+      return {
+        operationId: "getGeneration",
+        summary: "Read a generation session",
+        description:
+          "Returns the session snapshot for an artifact and tab (query tab, default main), reconciling pending markdown reservations against the live document: a placeholder deleted or consumed by a person becomes withdrawn persistently and the confirmed shareable view drops only that placeholder. Includes draftSeq and url when the viewer origin is configured.",
+        tags: ["Generation"],
+        parameters: [queryParameter("tab", "Tab id of the document session. Defaults to main.")],
+        responses: {
+          "200": jsonResponse("The reconciled session snapshot and viewer link.", "GenerationSessionResponse"),
+          "400": invalidRequest("The tab id is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("No generation session exists for this artifact and tab."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/generation/update":
+      return {
+        operationId: "updateGeneration",
+        summary: "Update a generation session",
+        description:
+          "Applies one atomic mutation to the artifact's generation session: activity, intent, append reservations, withdraw pending reservations, or the lifecycle actions cancel, fail, complete and resume. sessionId, when sent, must match the session of the artifact and tab. idempotencyKey replays the same payload without advancing progressSeq or shareableSeq; a different payload refuses with request_payload_mismatch. expectedProgressSeq guards against concurrent updates with a retryable progress_seq_mismatch carrying currentProgressSeq.",
+        tags: ["Generation"],
+        body: {
+          schema: "GenerationUpdateRequest",
+          required: true,
+          description:
+            "The mutation, its idempotency key, optional expectedProgressSeq and optional matching sessionId or tabId.",
+        },
+        responses: {
+          "200": jsonResponse(
+            "The updated session snapshot, mutation accounting and viewer link.",
+            "GenerationUpdateResponse",
+          ),
+          "400": invalidRequest("The body, target or mutation is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("No generation session exists for this artifact and tab."),
+          "409": conflict("The session state or expected progress sequence conflicts with this update."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/document/apply":
+      return {
+        operationId: "applyDocumentOperations",
+        summary: "Apply document operations",
+        description:
+          "Applies an atomic batch of markdown operations under baseSeq and idempotencyKey, the same contract as the document_apply MCP tool. Without a generation session the historical behavior is unchanged. With a generation session, generation.sessionId is required and the active session accepts only replace_block operations on distinct live pending reservations; a successful batch marks them completed, updates the session plan and confirmed shareable view, and never publishes the historical revision.",
+        tags: ["Revisions and bytes"],
+        body: {
+          schema: "DocumentApplyRequest",
+          required: true,
+          description: "The base sequence, idempotency key, operations and optional generation block.",
+        },
+        responses: {
+          "200": jsonResponse(
+            "The applied sequence, changed blocks and optional generation batch state.",
+            "DocumentApply",
+          ),
+          "400": invalidRequest("The body, an operation or the generation block is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact is unknown or not owned by this account."),
+          "409": conflict(
+            "The artifact is not a markdown document, the base sequence is stale, the idempotency key conflicts, or the generation session is not active.",
+          ),
+          "413": tooLarge(),
+          "500": internalError(),
+        },
+      };
     case "PUT /api/artifacts/:id/document":
       return {
         operationId: "saveArtifactDocument",
@@ -584,7 +800,7 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
         operationId: "applySceneOperations",
         summary: "Apply scene operations",
         description:
-          "Applies a batch of scene operations to the draft under a sequence and idempotency key. The previous batch is replayed when the key repeats.",
+          "Applies a batch of scene operations to the draft under a sequence and idempotency key. The previous batch is replayed when the key repeats. With an active generation session, generation.sessionId is required and only add_frame operations whose frame.id matches a distinct pending canvas reservation are accepted, honoring its planned placement; the response then adds stored and generation without publishing the historical revision.",
         tags: ["Scenes"],
         body: {
           schema: "SceneApplyRequest",
@@ -866,6 +1082,7 @@ export function buildOpenApiDocument(): JsonObject {
       { name: "Revisions and bytes", description: "Read and write artifact bytes, documents and revisions." },
       { name: "Comments", description: "Read and write comment threads." },
       { name: "Scenes", description: "Read and edit canvas and deck scenes." },
+      { name: "Generation", description: "Start, read and update progressive generation sessions." },
       { name: "Sharing", description: "Invite accounts to an artifact." },
       { name: "Links", description: "Create, resolve and revoke public links." },
     ],

@@ -2,7 +2,7 @@ export const PLAY_CHANNEL = "artiflow-play";
 export const PLAY_VERSION = 1;
 export const PLAY_STATE_MAX_LENGTH = 2048;
 
-export const canvasControllerScript = (): string => `(() => {
+export const canvasControllerScript = (live = ""): string => `(() => {
   const stage = document.getElementById("stage");
   const surface = document.getElementById("surface");
   const index = document.getElementById("frame-index");
@@ -403,14 +403,23 @@ export const canvasControllerScript = (): string => `(() => {
     if (id !== "") show(id, false);
   });
 
-  window.addEventListener("resize", () => {
+  const refit = () => {
     if (sceneMode === "canvas") {
       fit();
       return;
     }
     const focused = activeFrameOf();
     if (focused !== null) fitFrame(focused);
-  });
+  };
+  window.addEventListener("resize", refit);
+  if (stage.clientWidth === 0 && typeof ResizeObserver === "function") {
+    const sized = new ResizeObserver(() => {
+      if (stage.clientWidth === 0) return;
+      sized.disconnect();
+      refit();
+    });
+    sized.observe(stage);
+  }
 
   sceneMode = modeOf(bodyAttributeOf("data-scene-view"));
   if (frames.length > 0) {
@@ -428,4 +437,4 @@ export const canvasControllerScript = (): string => `(() => {
       }
     }
   }
-})();`;
+${live}})();`;
