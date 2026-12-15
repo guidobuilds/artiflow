@@ -22,6 +22,7 @@ import {
   artifactRevisions,
   artifacts,
   artifactShares,
+  documentTabs,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
@@ -199,6 +200,7 @@ function commentsDatabase(world: CommentWorld): Database {
       const read = (): unknown[] => {
         if (table === artifacts && joins.has(artifactShares)) return [{ ...world.doc }];
         if (table === artifacts && joins.has(artifactRevisions)) return [{ ...world.revision }];
+        if (table === documentTabs) return [{ revisionId: world.revision.id }];
         if (table === artifactRevisions) return [{ ...world.revision }];
         if (table === artifactComments) return [...world.comments];
         return [];
@@ -1209,4 +1211,20 @@ test("the published design draws an interior thread as a node pin and never draw
     ),
   );
   assert.equal(reader.includes('"nodeId":"0/1/0"'), false, "a reader without comment permission sees no pin");
+});
+
+test("the agent surface refuses a comment when the current revision is missing", async () => {
+  const world = workspace({ kind: "markdown", text: MARKDOWN });
+  const { backend, comments } = mcpComments(world, MARKDOWN_ID, "markdown");
+  const withoutRevision: McpBackend = { ...backend, currentRevision: async () => undefined as never };
+  const callTool = await connect(withoutRevision);
+  const result = await callTool("artifact_add_comment", {
+    artifactId: MARKDOWN_ID,
+    anchor: { kind: "text-range", startLine: 3, startCol: 5, endLine: 3, endCol: 22, quotedText: "anchored sentence" },
+    body: "A note",
+  });
+  assert.equal(result.isError, true);
+  assert.equal(payloadOf(result).error, "not_found");
+  assert.equal(payloadOf(result).message, "revision_not_found");
+  assert.deepEqual(comments, []);
 });

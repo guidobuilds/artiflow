@@ -11,6 +11,7 @@ import {
   artifactRevisions,
   artifacts,
   artifactShares,
+  documentTabs,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createCommentsApp } from "../apps/api/src/routes/comments.ts";
 import { flushDocumentText } from "../apps/api/src/collab/flush.ts";
@@ -216,6 +217,7 @@ function fakeDatabase(world: World) {
       const read = (): unknown[] => {
         if (table === artifacts && joins.has(artifactShares)) return [{ ...world.doc }];
         if (table === artifacts && joins.has(artifactRevisions)) return [{ ...world.revision }];
+        if (table === documentTabs) return [{ revisionId: world.revisions.at(-1)?.id ?? world.revision.id }];
         if (table === artifactRevisions) return world.revisions.filter((row) => bound.includes(row.id));
         if (table === artifactComments) return [...world.comments];
         return [];

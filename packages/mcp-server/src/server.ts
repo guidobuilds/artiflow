@@ -63,6 +63,10 @@ import {
   sceneAnchorIsOrphaned,
   sceneAnchorRefusal,
   type AnyCommentAnchor,
+  type ArtboardPointAnchor,
+  type BlockAnchor,
+  type SceneAnchor,
+  type TextRangeAnchor,
 } from "@artiflow/domain/comment-anchors";
 import { commentAnchorSchema } from "@artiflow/contracts/comments";
 import { sceneArtboardIdentitiesOf } from "@artiflow/domain/scene-artboard";
@@ -2166,102 +2170,158 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async ({ artifactId, anchor, body, tabId }) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
-        return mutateComment(access.userId, artifactId, async (client, doc) => {
-          const rejected = bodyError(body);
-          if (rejected) return rejected;
-          if (!anchorKindAllowed(doc.kind, anchor.kind))
-            return refusal("unsupported_anchor_kind", "unsupported_anchor_kind", {
-              acceptedKinds: anchorKindsForDocument(doc.kind),
-            });
-          const tab = storedCommentTab(tabId);
-          if (tabId !== undefined && !rendersInlineMarkdown(doc.kind))
-            return refusal("unknown_tab", "document_has_no_tabs", { artifactId, kind: doc.kind });
-          const onTab = tab === null ? null : await openDocument(access.userId, artifactId, tabId);
-          if (onTab !== null && "content" in onTab) return onTab;
-          const revision = await currentRevision(client, artifactId, true);
-          if (!revision) return refusal("not_found", "revision_not_found");
+        const preGate = await commentGate(undefined, access.userId, artifactId);
+        if ("content" in preGate) return preGate;
+        const doc = preGate;
+        const rejected = bodyError(body);
+        if (rejected) return rejected;
+        if (!anchorKindAllowed(doc.kind, anchor.kind))
+          return refusal("unsupported_anchor_kind", "unsupported_anchor_kind", {
+            acceptedKinds: anchorKindsForDocument(doc.kind),
+          });
+        const tab = storedCommentTab(tabId);
+        if (tabId !== undefined && !rendersInlineMarkdown(doc.kind))
+          return refusal("unknown_tab", "document_has_no_tabs", { artifactId, kind: doc.kind });
+        let onTab: McpDocumentState | null = null;
+        if (tab !== null) {
+          const opened = await openDocument(access.userId, artifactId, tabId);
+          if ("content" in opened) return opened;
+          onTab = opened;
+        }
+        type PreparedAnchor =
+          | { kind: "block"; anchor: BlockAnchor; refusal: ToolReply; aligned: null }
+          | {
+              kind: "block";
+              anchor: BlockAnchor;
+              refusal: null;
+              aligned: Extract<Awaited<ReturnType<typeof alignedBlocks>>, { pairs: unknown }>;
+            }
+          | { kind: "text-range"; anchor: TextRangeAnchor; source: string | ToolReply | null }
+          | { kind: "scene"; anchor: SceneAnchor; loaded: Awaited<ReturnType<typeof loadScene>> }
+          | { kind: "artboard"; anchor: ArtboardPointAnchor; loaded: Awaited<ReturnType<typeof loadScene>> }
+          | { kind: "plain" };
+        const prepareAnchor = async (
+          preRevision: { id: string; storageKey: string; sha256: string } | null,
+        ): Promise<PreparedAnchor> => {
           if (anchor.kind === "block") {
             const opened = onTab ?? (await openDocument(access.userId, artifactId));
-            if ("content" in opened) return opened;
+            if ("content" in opened) return { kind: "block", anchor, refusal: opened, aligned: null };
             const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
-            if ("content" in aligned) return aligned;
-            const named = aligned.pairs.find((entry) => entry.row.blockId === anchor.blockId);
-            if (named === undefined || !blockAnchorIsCurrent(named.block.content, anchor))
-              return refusal("unknown_block", "anchor_block_is_not_live", {
-                artifactId,
-                blockId: anchor.blockId,
-              });
+            if ("content" in aligned) return { kind: "block", anchor, refusal: aligned, aligned: null };
+            return { kind: "block", anchor, refusal: null, aligned };
           }
           if (anchor.kind === "text-range") {
-            if (Array.from(anchor.quotedText).length > MAX_COMMENT_QUOTE)
-              return refusal("too_large", "comment_quote_exceeds_cap", { maxCharacters: MAX_COMMENT_QUOTE });
-            const source =
-              onTab === null
-                ? await (async (): Promise<string | ToolReply> => {
-                    const read = await getRevisionBytes({
-                      storageKey: revision.storageKey,
-                      maxBytes: MAX_ARTIFACT_BYTES,
-                    });
-                    if (!read.ok) return refusalOf(read);
-                    const decoded = decodeMarkdownText(read.value.bytes);
-                    if (!decoded.ok)
-                      return refusal("not_valid_utf8_markdown", "stored markdown bytes are not valid UTF-8");
-                    return decoded.text;
-                  })()
-                : onTab.text;
-            if (typeof source !== "string") return source;
-            const selected = anchorText(source, anchor);
-            if (selected === null) return refusal("validation", "invalid_anchor");
-            if (selected !== anchor.quotedText) return refusal("anchor_mismatch", "anchor_mismatch");
+            if (onTab !== null) return { kind: "text-range", anchor, source: onTab.text };
+            if (preRevision === null) return { kind: "text-range", anchor, source: null };
+            const read = await getRevisionBytes({
+              storageKey: preRevision.storageKey,
+              maxBytes: MAX_ARTIFACT_BYTES,
+            });
+            if (!read.ok) return { kind: "text-range", anchor, source: refusalOf(read) };
+            const decoded = decodeMarkdownText(read.value.bytes);
+            return {
+              kind: "text-range",
+              anchor,
+              source: decoded.ok
+                ? decoded.text
+                : refusal("not_valid_utf8_markdown", "stored markdown bytes are not valid UTF-8"),
+            };
           }
-          if (isSceneAnchor(anchor)) {
-            const loaded = await loadScene(backend, access.userId, artifactId);
-            if (!loaded.ok) return sceneRefusalOf(loaded.refusal);
-            if (sceneAnchorRefusal(loaded.value.scene, anchor) !== null)
-              return refusal("unknown_node", "anchor_node_is_not_in_the_scene", {
-                artifactId,
-                nodeId: anchor.nodeId,
-              });
-          }
-          if (isArtboardAnchor(anchor)) {
-            const loaded = await loadScene(backend, access.userId, artifactId);
-            if (!loaded.ok) return sceneRefusalOf(loaded.refusal);
-            const identity = sceneArtboardIdentitiesOf(loaded.value.scene)[anchor.boardId];
-            if (!loaded.value.scene.frames.some((candidate) => candidate.id === anchor.boardId))
-              return refusal("unknown_frame", "anchor_frame_is_not_in_the_scene", {
-                artifactId,
-                boardId: anchor.boardId,
-              });
-            if (identity === undefined)
-              return refusal("unknown_source", "anchor_frame_has_no_artboard", {
-                artifactId,
-                boardId: anchor.boardId,
-              });
-            const anchorRefusal = artboardAnchorRefusalOf(identity, anchor);
-            if (anchorRefusal !== null)
-              return refusal(
-                anchorRefusal,
-                anchorRefusal === "revision_mismatch"
-                  ? "anchor_revision_is_not_the_pinned_source"
-                  : "anchor_names_no_artboard_content",
-                {
+          if (isSceneAnchor(anchor))
+            return { kind: "scene", anchor, loaded: await loadScene(backend, access.userId, artifactId) };
+          if (isArtboardAnchor(anchor))
+            return { kind: "artboard", anchor, loaded: await loadScene(backend, access.userId, artifactId) };
+          return { kind: "plain" };
+        };
+        for (let attempt = 0; ; attempt += 1) {
+          const preRevision = (await currentRevision(undefined, artifactId, true)) ?? null;
+          const prepared = await prepareAnchor(preRevision);
+          let retry = false;
+          const reply = await mutateComment(access.userId, artifactId, async (client) => {
+            const revision = (await currentRevision(client, artifactId, true)) ?? null;
+            if (!revision) return refusal("not_found", "revision_not_found");
+            const retryConflict = (): ToolReply => {
+              if (attempt >= 2)
+                return refusal("concurrent_edit", "revision_changed_while_loading_anchor", {
                   artifactId,
-                  boardId: anchor.boardId,
-                  ...(anchor.revisionId === undefined ? {} : { revisionId: anchor.revisionId }),
-                },
-              );
-            const sourceId = pinnedArtboardAnchorSourceOf(identity, anchor);
-            if (sourceId !== null) {
-              const sourceDocument = await backend.commentDocument(client, access.userId, sourceId, "shared");
-              if (!artboardSourceIsReadable(sourceDocument))
-                return refusal("source_unavailable", "source_is_not_readable", {
+                  currentRevisionId: revision.id,
+                });
+              retry = true;
+              return refusal("concurrent_edit", "revision_changed_while_loading_anchor", { artifactId });
+            };
+            if (
+              anchor.kind === "text-range" &&
+              onTab === null &&
+              (preRevision === null || preRevision.id !== revision.id)
+            )
+              return retryConflict();
+            if (prepared.kind === "text-range") {
+              if (prepared.source === null) return retryConflict();
+              if (typeof prepared.source !== "string") return prepared.source;
+              if (Array.from(prepared.anchor.quotedText).length > MAX_COMMENT_QUOTE)
+                return refusal("too_large", "comment_quote_exceeds_cap", { maxCharacters: MAX_COMMENT_QUOTE });
+              const selected = anchorText(prepared.source, prepared.anchor);
+              if (selected === null) return refusal("validation", "invalid_anchor");
+              if (selected !== prepared.anchor.quotedText) return refusal("anchor_mismatch", "anchor_mismatch");
+            }
+            if (prepared.kind === "block") {
+              if (prepared.refusal !== null) return prepared.refusal;
+              const named = prepared.aligned.pairs.find((entry) => entry.row.blockId === prepared.anchor.blockId);
+              if (named === undefined || !blockAnchorIsCurrent(named.block.content, prepared.anchor))
+                return refusal("unknown_block", "anchor_block_is_not_live", {
                   artifactId,
-                  sourceArtifactId: sourceId,
+                  blockId: prepared.anchor.blockId,
                 });
             }
-          }
-          return insertStored(client, artifactId, access.userId, null, anchor, tab, revision.id, body);
-        });
+            if (prepared.kind === "scene") {
+              if (!prepared.loaded.ok) return sceneRefusalOf(prepared.loaded.refusal);
+              if (sceneAnchorRefusal(prepared.loaded.value.scene, prepared.anchor) !== null)
+                return refusal("unknown_node", "anchor_node_is_not_in_the_scene", {
+                  artifactId,
+                  nodeId: prepared.anchor.nodeId,
+                });
+            }
+            if (prepared.kind === "artboard") {
+              if (!prepared.loaded.ok) return sceneRefusalOf(prepared.loaded.refusal);
+              const identity = sceneArtboardIdentitiesOf(prepared.loaded.value.scene)[prepared.anchor.boardId];
+              if (!prepared.loaded.value.scene.frames.some((candidate) => candidate.id === prepared.anchor.boardId))
+                return refusal("unknown_frame", "anchor_frame_is_not_in_the_scene", {
+                  artifactId,
+                  boardId: prepared.anchor.boardId,
+                });
+              if (identity === undefined)
+                return refusal("unknown_source", "anchor_frame_has_no_artboard", {
+                  artifactId,
+                  boardId: prepared.anchor.boardId,
+                });
+              const anchorRefusal = artboardAnchorRefusalOf(identity, prepared.anchor);
+              if (anchorRefusal !== null)
+                return refusal(
+                  anchorRefusal,
+                  anchorRefusal === "revision_mismatch"
+                    ? "anchor_revision_is_not_the_pinned_source"
+                    : "anchor_names_no_artboard_content",
+                  {
+                    artifactId,
+                    boardId: prepared.anchor.boardId,
+                    ...(prepared.anchor.revisionId === undefined ? {} : { revisionId: prepared.anchor.revisionId }),
+                  },
+                );
+              const sourceId = pinnedArtboardAnchorSourceOf(identity, prepared.anchor);
+              if (sourceId !== null) {
+                const sourceDocument = await backend.commentDocument(client, access.userId, sourceId, "shared");
+                if (!artboardSourceIsReadable(sourceDocument))
+                  return refusal("source_unavailable", "source_is_not_readable", {
+                    artifactId,
+                    sourceArtifactId: sourceId,
+                  });
+              }
+            }
+            return insertStored(client, artifactId, access.userId, null, anchor, tab, revision.id, body);
+          });
+          if (retry) continue;
+          return reply;
+        }
       },
     );
     server.registerTool(
