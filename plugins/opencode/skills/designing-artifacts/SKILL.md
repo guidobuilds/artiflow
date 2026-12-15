@@ -7,7 +7,7 @@ description: The working flow for Artiflow Designs. Load before creating or chan
 
 Generated from `skills/designing-artifacts/SKILL.md` by `bun run skills:build`; edit the canonical skill, never this file.
 
-Native tools served by the OpenCode plugin: `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_list_comments`, `artiflow_resolve_link`, `artiflow_write`, `artiflow_write_file`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read`, `artiflow_scene_apply`, `artiflow_howto`, `artiflow_viewer_url`.
+Native tools served by the OpenCode plugin: `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_list_comments`, `artiflow_resolve_link`, `artiflow_write`, `artiflow_write_file`, `artiflow_generation_start`, `artiflow_generation_get`, `artiflow_generation_update`, `artiflow_document_apply`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read`, `artiflow_scene_apply`, `artiflow_howto`, `artiflow_viewer_url`.
 
 Use these names only; tool names from other harnesses do not exist here.
 
@@ -47,7 +47,10 @@ for the change instead of starting over.
    compared, and which artboard each variant is.
 3. Create it with one write whose text is the first scene — `artiflow_write` with kind `canvas`, or `deck`
    for slides — then read it back with `artiflow_scene_outline` to confirm what landed. The smallest scene that
-   validates is in topic `scenes`; keep the write, the pages and the first frames in one call.
+   validates is in topic `scenes`; keep the write, the pages and the first frames in one call. When a
+   new Design should fill in progressively, read topic `progressive` instead: start a session with
+   `artiflow_generation_start` and deliver each pending reservation once with `artiflow_scene_apply` `add_frame`
+   carrying `generation`, in one batch or several, closing on the last one.
 4. Add the artboards with `artiflow_scene_apply` batches: `add_frame` brings an artboard with its HTML and its
    `mode`, `update_frame` changes one, and a variant is one more artboard on the same page. Geometry is
    absolute and there is no auto layout, so lay the artboards out yourself in a grid the person can read.
@@ -113,7 +116,7 @@ resending it. The ones a Design meets:
 ## Where the rest lives
 
 - The contract — payload shapes, fields, caps, refusals, what a reply carries — is in the `howto` topics
-  `scenes`, `artboard-editing`, `design-system`, `comments`, `artifacts` and `replies`. A refusal names
+  `scenes`, `progressive`, `artboard-editing`, `design-system`, `comments`, `artifacts` and `replies`. A refusal names
   its own guide, so read topic `refusal.<code>` for that code before the next call. A host with no
   skill installed reads topic `workflow` first and gets this flow.
 - What the platform can and cannot do (sharing, links, dashboard, auth, delivery export) is in

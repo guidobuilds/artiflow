@@ -182,6 +182,25 @@ export const generationBatchOutputSchema = generationSnapshotOutputSchema.extend
   remaining: z.array(z.string()),
 });
 
+export type GenerationJsonObject = {
+  type: "object";
+  properties: Record<string, unknown>;
+  required: string[];
+};
+
+const jsonObjectOf = (schema: z.ZodType): GenerationJsonObject => {
+  const generated = z.toJSONSchema(schema, { io: "input" }) as {
+    properties?: Record<string, unknown>;
+    required?: string[];
+  };
+  return { type: "object", properties: generated.properties ?? {}, required: generated.required ?? [] };
+};
+
+export const generationStartInputFragment = jsonObjectOf(generationStartInputSchema);
+export const generationGetInputFragment = jsonObjectOf(generationGetInputSchema);
+export const generationUpdateInputFragment = jsonObjectOf(generationUpdateInputSchema);
+export const documentApplyRequestFragment = jsonObjectOf(documentApplyRequestSchema);
+
 export type GenerationStartInput = z.infer<typeof generationStartInputSchema>;
 export type GenerationGetInput = z.infer<typeof generationGetInputSchema>;
 export type GenerationUpdateInput = z.infer<typeof generationUpdateInputSchema>;

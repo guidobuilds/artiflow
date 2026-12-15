@@ -39,6 +39,14 @@ replaced, so every reader sees that the section is unfinished instead of finding
 public link renders the placeholder as a quote that starts with `[!pending]`. Exports leave a pending
 block out entirely, so a downloaded file never contains a half-written section.
 
+## When a placeholder is withdrawn
+
+A placeholder is single use: it is filled once or not at all. If you delete it or replace its text
+before the agent fills it, that section is withdrawn. The agent reads the session, leaves the
+withdrawn placeholder out and retries only the sections that are still pending, without recreating or
+renaming the one you removed. Delivered content is never rewritten by the agent, so your own edits
+around a filled section stay where you put them.
+
 ## Verify it worked
 
 - [ ] The boxed block and its **Pending** label are gone.

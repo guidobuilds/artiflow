@@ -7,7 +7,7 @@ description: The working flow for Artiflow artifacts. Load before writing artifa
 
 Generated from `skills/creating-artifacts/SKILL.md` by `bun run skills:build`; edit the canonical skill, never this file.
 
-Native tools served by the OpenCode plugin: `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_list_comments`, `artiflow_resolve_link`, `artiflow_write`, `artiflow_write_file`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read`, `artiflow_scene_apply`, `artiflow_howto`, `artiflow_viewer_url`.
+Native tools served by the OpenCode plugin: `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_list_comments`, `artiflow_resolve_link`, `artiflow_write`, `artiflow_write_file`, `artiflow_generation_start`, `artiflow_generation_get`, `artiflow_generation_update`, `artiflow_document_apply`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read`, `artiflow_scene_apply`, `artiflow_howto`, `artiflow_viewer_url`.
 
 Use these names only; tool names from other harnesses do not exist here.
 
@@ -68,9 +68,29 @@ creating or changing a Design or a deck, and it carries the steps from the first
    line patch.
 7. When the person did not ask you to change the text, propose the edit instead of applying it.
 
+## A progressive Doc or Design
+
+When a new Doc or a new Design has several sections or frames and the person should watch it fill in,
+open one progressive generation session instead of a single big write: read `howto` topic `progressive`
+first. This flow is only for a new artifact; never open a session to rewrite an existing one.
+
+1. Start early with one call: `artiflow_generation_start` with the title, the kind (`"markdown"` or
+   `"canvas"`) and an outline of labels, each canvas label optionally carrying its placement. Keep the
+   `artifactId`, `sessionId` and `draftSeq` it answers, and hand the person the `url` at once.
+2. Deliver each pending reservation exactly once with one atomic batch carrying
+   `generation: { sessionId, nextIntent?, close? }`: `artiflow_document_apply` for a Doc, replacing the
+   reservation's placeholder block (`replace_block`), or `artiflow_scene_apply` for a Design, adding the
+   reservation's frame as the Design skill describes. A batch may carry one reservation or several:
+   1+2+1 or all of them at once; no control call per section is needed, because `nextIntent` and
+   `close` travel in the same batch.
+3. Leave delivered content and the person's edits alone: never rewrite, watch or restore what was
+   already delivered. If a reservation was withdrawn, omit it and retry only the pending ones; never
+   recreate or rename it. Close on the last batch with `close: true`, and read `artiflow_generation_get`
+   only when a reply was lost or the plan needs reconciliation.
+
 ## The rules that keep it honest
 
-1. A long document is born as its skeleton, headings with one pending block per section, and the person gets the link before the first section is written; fill one section per call and say in one line what you added between calls.
+1. A long document is born as its skeleton, headings with one pending block per section, and the person gets the link before the first section is written; fill each pending section once, alone or in a batch of pending sections, and say in one line what you added between calls.
 2. Tell the person what changed on the artifact and give them the link, never the mechanism: no ids, no sequence numbers, no tool names.
 3. Read the comments a person left before you change what they point at, and answer them in their thread.
 4. When a write is refused because the artifact moved, the person's version wins: re-read it, rebuild only your own change on top of it, never force or overwrite theirs, and say in one line what you kept; the guide the refusal names says how.
@@ -87,8 +107,8 @@ creating or changing a Design or a deck, and it carries the steps from the first
 ## Where the rest lives
 
 - The contract — payload shapes, fields, caps, refusals, what every reply carries and the viewer's
-  sandbox — is in the `howto` topics `artifacts`, `documents`, `scenes`, `artboard-editing`,
-  `design-system`, `comments` and `replies`. A refusal names its own guide: read `howto` topic
+  sandbox — is in the `howto` topics `artifacts`, `documents`, `scenes`, `progressive`,
+  `artboard-editing`, `design-system`, `comments` and `replies`. A refusal names its own guide: read `howto` topic
   `refusal.<code>` for that code before you send the call again. A host with no skill installed reads
   topic `workflow` first and gets this flow.
 - What the platform itself can and cannot do (sharing, links, dashboard, auth) is in

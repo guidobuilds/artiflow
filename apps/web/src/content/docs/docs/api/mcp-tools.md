@@ -108,6 +108,37 @@ updates the confirmed shareable view without publishing the historical revision,
 refused batch writes nothing and carries `unavailable`, `remaining` and the session snapshot; replaying
 the same `idempotencyKey` and payload returns `replayed: true` without writing or advancing sequences.
 
+Descriptions and `howto` carry the flow, so a client with no skill installed discovers it from the
+tools themselves: `artifact_generation_start` names the link to hand over and the progressive topic,
+`document_apply` and `scene_apply` name the `generation` block, and `howto` topic `progressive` holds
+the single-use placeholder rules and the call model. The approved agent flow is:
+
+1. Start early in one call with `title`, `kind` and an `outline`, and give the person `url` at once.
+2. Deliver each pending reservation exactly once: `replace_block` on its placeholder block through
+   `document_apply`, or `add_frame` naming it as the frame id through `scene_apply`, honoring a planned
+   placement. A batch may carry one reservation (1+2+1) or every pending one in one call, and
+   `nextIntent` and `close` travel in the same request, so no control call is required per section and
+   the document is never re-read.
+3. Never touch delivered content or a person's edits, and never monitor or restore them. If a
+   reservation was withdrawn (by an update, or because a person deleted or edited its placeholder),
+   omit it and retry only the pending ids without recreating or renaming it.
+4. Close on the last batch with `close: true`. The flow is for a new artifact only; never open a
+   session to rewrite an existing one.
+
+Call model: the happy path costs one start call plus one apply call per batch. Four reservations take
+two calls delivered together (start plus one batch) or four calls as 1+2+1 (start plus three
+batches), and `artifact_generation_get` or `artifact_generation_update` adds a call only when the plan
+changes, a reservation is withdrawn or a reply was lost. A lost reply recovers with the same
+`idempotencyKey` and payload (`replayed: true`), while reusing the key with a different payload is
+`request_payload_mismatch` and a stale `expectedProgressSeq` is `progress_seq_mismatch` with the
+current pointer.
+
+The confirmed shareable view advances once per batch: readers see a delivered section or frame appear
+when its batch lands (a block reveal), not text streamed character by character. Presence and activity
+over the live routes tell a person watching that the agent is working, and a generation batch never
+publishes the historical revision, so `published` stays `false` and `publishedSeq` and
+`currentRevisionId` do not move.
+
 ## The 40 tools
 
 | Tool                         | Scope             | What it does                                                           |
@@ -157,16 +188,17 @@ the same `idempotencyKey` and payload returns `replayed: true` without writing o
 
 Every other tool's description is a short contract: what it does, its key parameters, what it returns
 and the topic of rules it depends on, written as `Rules: howto topic "scenes".`. The rules themselves
-(the invariants, the typed refusals, the caps and the order in which to read and write) live in eight
+(the invariants, the typed refusals, the caps and the order in which to read and write) live in nine
 topics, so a description stays bounded and a client pays for the rules only when it writes. The
-listing adds a ninth entry that explains the `refusal.<code>` shape rather than a topic of rules.
+listing adds a tenth entry that explains the `refusal.<code>` shape rather than a topic of rules.
 
 | Topic              | Covers                                                                            |
 | ------------------ | --------------------------------------------------------------------------------- |
-| `workflow`         | the working flow for each kind, and the four rules that keep the work honest      |
+| `workflow`         | the working flow for each kind, and the five rules that keep the work honest      |
 | `artifacts`        | the four kinds, writing texts, staged uploads, viewer links, rename, assets       |
 | `documents`        | reading, `document_apply`, suggestions, publishing, export and tabs of a document |
 | `scenes`           | the scene model, `scene_outline`, `scene_read`, batches, pages and delivery marks |
+| `progressive`      | single-use reservations, batches, `nextIntent`, close and recovery of a session   |
 | `artboard-editing` | element edits inside one inline artboard, digests and their refusals              |
 | `design-system`    | tokens, components and their use across the artboards of one Design               |
 | `comments`         | threads, their anchors, replies and resolution                                    |

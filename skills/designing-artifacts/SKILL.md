@@ -41,7 +41,10 @@ for the change instead of starting over.
    compared, and which artboard each variant is.
 3. Create it with one write whose text is the first scene — `artifact_write` with kind `canvas`, or `deck`
    for slides — then read it back with `scene_outline` to confirm what landed. The smallest scene that
-   validates is in topic `scenes`; keep the write, the pages and the first frames in one call.
+   validates is in topic `scenes`; keep the write, the pages and the first frames in one call. When a
+   new Design should fill in progressively, read topic `progressive` instead: start a session with
+   `artifact_generation_start` and deliver each pending reservation once with `scene_apply` `add_frame`
+   carrying `generation`, in one batch or several, closing on the last one.
 4. Add the artboards with `scene_apply` batches: `add_frame` brings an artboard with its HTML and its
    `mode`, `update_frame` changes one, and a variant is one more artboard on the same page. Geometry is
    absolute and there is no auto layout, so lay the artboards out yourself in a grid the person can read.
@@ -107,7 +110,7 @@ resending it. The ones a Design meets:
 ## Where the rest lives
 
 - The contract — payload shapes, fields, caps, refusals, what a reply carries — is in the `howto` topics
-  `scenes`, `artboard-editing`, `design-system`, `comments`, `artifacts` and `replies`. A refusal names
+  `scenes`, `progressive`, `artboard-editing`, `design-system`, `comments`, `artifacts` and `replies`. A refusal names
   its own guide, so read topic `refusal.<code>` for that code before the next call. A host with no
   skill installed reads topic `workflow` first and gets this flow.
 - What the platform can and cannot do (sharing, links, dashboard, auth, delivery export) is in

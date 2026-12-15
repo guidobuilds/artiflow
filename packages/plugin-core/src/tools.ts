@@ -6,7 +6,11 @@ import {
   type AddCommentInput,
   type ArtifactApi,
   type CommentReferenceInput,
+  type DocumentApplyInput,
   type EditLinesInput,
+  type GenerationGetInput,
+  type GenerationStartInput,
+  type GenerationUpdateInput,
   type MarkdownInput,
   type ReplyCommentInput,
   type ResolveLinkInput,
@@ -15,6 +19,12 @@ import {
   type SceneReadInput,
   type WriteInput,
 } from "./api.ts";
+import {
+  documentApplyRequestFragment,
+  generationStartInputFragment,
+  generationUpdateInputFragment,
+  type GenerationJsonObject,
+} from "@artiflow/mcp-server/generation-tools";
 import { fileKind } from "./write-kind.ts";
 
 interface ToolContext {
@@ -78,6 +88,14 @@ function dispatch(name: string, input: unknown, api: ArtifactApi): Promise<unkno
       return api.editLines(input as EditLinesInput);
     case "list_comments":
       return api.listComments(input as { artifactId: string });
+    case "generation_start":
+      return api.generationStart(input as GenerationStartInput);
+    case "generation_get":
+      return api.generationGet(input as GenerationGetInput);
+    case "generation_update":
+      return api.generationUpdate(input as GenerationUpdateInput);
+    case "document_apply":
+      return api.documentApply(input as DocumentApplyInput);
     case "scene_outline":
       return api.sceneOutline(input as SceneOutlineInput);
     case "scene_read":
@@ -102,6 +120,35 @@ function dispatch(name: string, input: unknown, api: ArtifactApi): Promise<unkno
       throw new Error(`Artiflow unknown tool: ${name}`);
   }
 }
+
+const artifactTargetProperties = {
+  artifactId: { type: "string", minLength: 1, maxLength: 100 },
+  tabId: { type: "string", pattern: "^[a-z0-9][a-z0-9_-]{0,31}$" },
+};
+
+export const generationStartInputSchema: GenerationJsonObject = generationStartInputFragment;
+
+export const generationGetInputSchema: GenerationJsonObject = {
+  type: "object",
+  properties: artifactTargetProperties,
+  required: ["artifactId"],
+};
+
+export const generationUpdateInputSchema: GenerationJsonObject = {
+  type: "object",
+  properties: {
+    ...generationUpdateInputFragment.properties,
+    artifactId: artifactTargetProperties.artifactId,
+    tabId: artifactTargetProperties.tabId,
+  },
+  required: ["artifactId", ...generationUpdateInputFragment.required.filter((name) => name !== "artifactId")],
+};
+
+export const documentApplyInputSchema: GenerationJsonObject = {
+  type: "object",
+  properties: { artifactId: artifactTargetProperties.artifactId, ...documentApplyRequestFragment.properties },
+  required: ["artifactId", ...documentApplyRequestFragment.required],
+};
 
 export { ARTIFACT_TOOL_NAMES } from "@artiflow/contracts/artifacts";
 export { sceneApplyInputSchema, sceneOutlineInputSchema, sceneReadInputSchema } from "@artiflow/mcp-server/scene-tools";

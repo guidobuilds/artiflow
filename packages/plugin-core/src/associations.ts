@@ -60,7 +60,13 @@ export function associationFromWrite(input: unknown, result: unknown, at: string
   const args = object(input);
   const title = displayName(input);
   const kind =
-    typeof args.kind === "string" ? args.kind : typeof args.path === "string" ? fileKind(args.path) : undefined;
+    typeof args.kind === "string"
+      ? args.kind
+      : typeof args.path === "string"
+        ? fileKind(args.path)
+        : typeof value.kind === "string"
+          ? value.kind
+          : undefined;
   return {
     artifactId: value.artifactId,
     ...(title === undefined ? {} : { title }),
@@ -118,7 +124,7 @@ export class Associations {
     result: unknown,
     at = new Date().toISOString(),
   ): Promise<void> {
-    if (method !== "write") return;
+    if (method !== "write" && method !== "generation_start") return;
     const entry = associationFromWrite(input, result, at);
     if (!entry) return;
     const task = (this.pending.get(sessionID) ?? Promise.resolve())

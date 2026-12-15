@@ -1,6 +1,10 @@
 import { ARTIFACT_KINDS } from "@artiflow/domain/kinds";
 import {
   commentAnchorJsonSchema,
+  documentApplyInputSchema,
+  generationGetInputSchema,
+  generationStartInputSchema,
+  generationUpdateInputSchema,
   sceneApplyInputSchema,
   sceneOutlineInputSchema,
   sceneReadInputSchema,
@@ -107,6 +111,34 @@ export const toolDefinitions: ToolDefinition[] = [
     required: ["path"],
   },
   {
+    name: "generation_start",
+    description:
+      "Start a progressive generation session for a new markdown document or canvas: creates the artifact, its first revision, the draft at sequence 0 and a plan of pending single-use reservations. outline (labels, optional canvas placement { pageId?, x, y, w, h }) creates placeholder blocks or frame ids; kind defaults to markdown. Returns artifactId, sessionId, draftSeq (the baseSeq document_apply or scene_apply takes), reservations and url when the viewer origin is configured: give the person that link right away. idempotencyKey makes retries safe: the same key and payload answers the same artifact and session, a different payload refuses with request_payload_mismatch. Read howto topic progressive before the first call.",
+    properties: generationStartInputSchema.properties,
+    required: generationStartInputSchema.required,
+  },
+  {
+    name: "generation_get",
+    description:
+      "Read one generation session of an owned artifact and return its snapshot: status, activity, currentIntent, progressSeq, shareableSeq, reservations with state and placement, draftSeq and url. Reading reconciles pending markdown reservations whose placeholder a person deleted or edited, marking them withdrawn. Requires artifactId; tabId is optional and defaults to main. Read-only, creates no revision: use it to recover when a reply was lost, never to re-read delivered content. The flow and the call model are in howto topic progressive.",
+    properties: generationGetInputSchema.properties,
+    required: generationGetInputSchema.required,
+  },
+  {
+    name: "generation_update",
+    description:
+      "Update one generation session of an owned artifact with one atomic mutation: activity working|idle, intent set or clear (a reservationId must name a live pending reservation), append new pending reservations, withdraw pending reservations, or the lifecycle actions cancel, fail, complete and resume. Requires artifactId; tabId and sessionId are optional and sessionId must match. idempotencyKey makes retries safe: the same key and payload replays without advancing sequences, a different payload refuses with request_payload_mismatch; expectedProgressSeq refuses with a retryable progress_seq_mismatch and currentProgressSeq. Control calls are optional: nextIntent and close travel with the delivery batch, so do not call this per section. Read howto topic progressive.",
+    properties: generationUpdateInputSchema.properties,
+    required: generationUpdateInputSchema.required,
+  },
+  {
+    name: "document_apply",
+    description:
+      "Apply one atomic batch of typed document operations to an owned markdown document: replace_text, insert_text, delete_range, append_blocks, replace_document, replace_block, insert_blocks, delete_block and move_block, guarded by ifHash and ifRev. baseSeq is the sequence you read; a stale baseSeq refuses with concurrent_edit and currentSeq, and idempotencyKey makes the same batch replay instead of applying twice. When the document holds an active generation session include generation: { sessionId, nextIntent?, close? }: only replace_block operations on distinct live pending reservation block ids are accepted, each reservation completes once, nextIntent and close travel in this request and the reply adds stored plus generation with completedReservationIds and remaining. A refused batch writes nothing and names unavailable and remaining; omit a withdrawn reservation and retry only the pending ones without recreating or renaming. Batches are welcome: deliver 1+2+1 or all pending reservations at once. Read howto topic documents and progressive.",
+    properties: documentApplyInputSchema.properties,
+    required: documentApplyInputSchema.required,
+  },
+  {
     name: "add_comment",
     description:
       "Comment on one owned artifact at a discriminated anchor: markdown accepts { kind: 'text-range', startLine, startCol, endLine, endCol, quotedText } with 1-indexed UTF-16 columns, end-exclusive, and quotedText matching the CURRENT source exactly, or { kind: 'block', blockId, offset, quotedText } with offset counted inside that block's own content; html accepts { kind: 'element', ... } and { kind: 'page-point', ... }; a canvas accepts { kind: 'board-point', ... }, { kind: 'artboard-point', ... } and { kind: 'interior-point', frameId, nodeId, tag, digest, point } for an element inside a live artboard. The plugin reads the document revision immediately before posting it as expectedRevisionId, so a concurrent edit refuses with revision_conflict and writes nothing. Nonblank body, at most 4000 characters; the quote at most 2000. Refusals keep the instance's typed form: validation, anchor_mismatch, unknown_block, unsupported_anchor_kind, unknown_node, unknown_frame, too_large, not_found, gone and wrong_kind. Commenting needs comments:write, so a connection that never granted it is asked to reauthorize once instead of reusing an old token.",
@@ -158,7 +190,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "scene_apply",
     description:
-      "One atomic batch of canvas operations against baseSeq: add/update/remove frames, nodes, canvas nodes, design pages, the guides spec and the per-frame lock, or replace_scene. edit_artboard edits the elements inside one inline artboard by the node ids scene_read reports, with the htmlSha256 it read as htmlDigest, and stores the HTML the editor's own serializer would produce for the same batch; a stale digest refuses with stale_artboard and the currentHtmlDigest, a failing element operation with invalid_artboard_operation, and a locked artboard with frame_locked. idempotencyKey makes a retried batch replay instead of applying twice. A stale baseSeq refuses with concurrent_edit carrying currentSeq — re-read with scene_outline or scene_read and retry once with that fresh sequence, never blind-retry. The reply carries the new sequence with the computed boxes and violations, and a batch publishes as it applies, so publish says published and the person sees the change at once.",
+      "One atomic batch of canvas operations against baseSeq: add/update/remove frames, nodes, canvas nodes, design pages, the guides spec and the per-frame lock, or replace_scene. edit_artboard edits the elements inside one inline artboard by the node ids scene_read reports, with the htmlSha256 it read as htmlDigest, and stores the HTML the editor's own serializer would produce for the same batch; a stale digest refuses with stale_artboard and the currentHtmlDigest, a failing element operation with invalid_artboard_operation, and a locked artboard with frame_locked. idempotencyKey makes a retried batch replay instead of applying twice. A stale baseSeq refuses with concurrent_edit carrying currentSeq — re-read with scene_outline or scene_read and retry once with that fresh sequence, never blind-retry. The reply carries the new sequence with the computed boxes and violations, and a batch publishes as it applies, so publish says published and the person sees the change at once. When the canvas holds an active generation session include generation: { sessionId, nextIntent?, close? }: only add_frame operations whose frame.id equals a distinct live pending reservation are accepted, honoring its placement, each reservation completes once, nextIntent and close travel in this batch, and the reply adds stored plus generation with completedReservationIds and remaining; a withdrawn or completed reservation refuses the whole batch with unavailable and remaining, so omit it and retry only the pending ones. Read howto topic scenes and progressive.",
     properties: sceneApplyInputSchema.properties,
     required: sceneApplyInputSchema.required,
   },

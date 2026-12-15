@@ -7,7 +7,7 @@ description: What Artiflow is and what it can and cannot do as a platform. Load 
 
 Generated from `skills/using-artiflow/SKILL.md` by `bun run skills:build`; edit the canonical skill, never this file.
 
-Native tools served by the OpenCode plugin: `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_list_comments`, `artiflow_resolve_link`, `artiflow_write`, `artiflow_write_file`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read`, `artiflow_scene_apply`, `artiflow_howto`, `artiflow_viewer_url`.
+Native tools served by the OpenCode plugin: `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_list_comments`, `artiflow_resolve_link`, `artiflow_write`, `artiflow_write_file`, `artiflow_generation_start`, `artiflow_generation_get`, `artiflow_generation_update`, `artiflow_document_apply`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read`, `artiflow_scene_apply`, `artiflow_howto`, `artiflow_viewer_url`.
 
 Use these names only; tool names from other harnesses do not exist here.
 
@@ -26,7 +26,12 @@ artifact bytes: there is no upload form and no dashboard route that accepts them
 covers text the agent already holds; `artiflow_get`
 reads revisions, `artiflow_get_markdown` and `artiflow_edit_lines` read and patch a markdown document
 by line, and the tools read, edit, propose,
-publish and export it by block. Designs are created by `artiflow_write` and then read with
+publish and export it by block. A new Doc or Design can instead be written progressively: the three
+tools start, read and update one session
+
+plan of single-use reservations, and the delivery batch (`artiflow_document_apply` for markdown or `artiflow_scene_apply`
+for canvas) carries `generation` with `nextIntent` and `close`; topic `progressive` holds the flow and the
+call model. Designs are created by `artiflow_write` and then read with
 `artiflow_scene_outline` and `artiflow_scene_read` and edited with `artiflow_scene_apply`;
 comments are read and written with the comment tools. Which tool takes what, and what it refuses, is in
 the `howto` topics.

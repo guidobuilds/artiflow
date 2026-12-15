@@ -24,7 +24,12 @@ covers text the agent already holds<!-- harness:mcp-only -->, and the byte pipel
 `artifact_start_upload`, `artifact_put_chunk` and `artifact_commit`<!-- /harness -->; `artifact_get`
 reads revisions, `artifact_get_markdown` and `artifact_edit_lines` read and patch a markdown document
 by line, and the <!-- harness:mcp-only -->`document_*` <!-- /harness -->tools read, edit, propose,
-publish and export it by block. Designs are created by `artifact_write` and then read with
+publish and export it by block. A new Doc or Design can instead be written progressively: the three
+<!-- harness:mcp-only -->`artifact_generation_*` <!-- /harness -->tools start, read and update one session
+
+plan of single-use reservations, and the delivery batch (`document_apply` for markdown or `scene_apply`
+for canvas) carries `generation` with `nextIntent` and `close`; topic `progressive` holds the flow and the
+call model. Designs are created by `artifact_write` and then read with
 `scene_outline` and `scene_read` and edited with `scene_apply`<!-- harness:mcp-only -->; a raster image is a separate `asset_upload`<!-- /harness -->;
 comments are read and written with the comment tools. Which tool takes what, and what it refuses, is in
 the `howto` topics.

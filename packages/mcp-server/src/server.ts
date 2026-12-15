@@ -265,7 +265,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read the Artiflow rules",
         annotations: { readOnlyHint: true },
-        description: `List the Artiflow rule topics, or answer one topic's rules: pass topic for the topic a tool's description names, or refusal.<code> with the code a refusal named. Without topic it returns { topics: [{ id, summary }] }; with a known topic { id, body }; an unknown topic refuses with unknown_topic and the valid ids. Requires ${readScope}.`,
+        description:
+          "List the rule topics, or answer one topic's rules: pass topic for a topic a tool names, or refusal.<code> with a code a refusal named. Without topic returns { topics }; with a known topic { id, body }; an unknown topic refuses with unknown_topic and the valid ids. Requires " +
+          readScope,
         inputSchema: { topic: z.string().min(1).max(64).optional() },
       },
       async ({ topic }) => {
@@ -287,7 +289,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_start_upload",
       {
         title: "Start an artifact upload",
-        description: `Open a bounded staging upload for the authenticated owner: uploadId, the final decoded size and its sha256. Re-sending the same uploadId with the same declaration is idempotent. Returns the open upload. Requires ${scope}. Continue with artifact_put_chunk. Rules: howto topic "artifacts".`,
+        description: `Open a bounded staging upload for the owner: uploadId, the final decoded size and its sha256; the same uploadId and declaration is idempotent. Returns the open upload. Requires ${scope}. Continue with artifact_put_chunk. Rules: howto topic "artifacts".`,
         inputSchema: {
           declaredSizeBytes: z.number().int().min(1).max(MAX_ARTIFACT_BYTES),
           declaredSha256: z.string().regex(HEX_SHA256),
@@ -356,7 +358,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_commit",
       {
         title: "Commit a staged upload",
-        description: `Verify every staged chunk and commit the upload as a new artifact or, with expectedRevisionId, a compare-and-set revision. kind selects the output and commits the choice: "html" (default) is a Page, a self-contained HTML page the person uses in its viewer; "canvas" is a Design, a JSON scene of frames the person refines in its own canvas space; "markdown" is a document edited over MCP. Returns artifactId, revisionId and url, the link that opens the artifact's viewer. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Verify every staged chunk and commit the upload as a new artifact or, with expectedRevisionId, a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". Returns artifactId, revisionId and url, the viewer link. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           uploadId: z.string().min(1).max(100),
           artifactId: z.string().min(1).max(100).optional(),
@@ -452,7 +454,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_write",
       {
         title: "Write a whole text artifact in one call",
-        description: `Create an artifact from text you already hold, or with artifactId plus expectedRevisionId commit a compare-and-set revision. kind commits the output the person asked for: "html" (default) is a Page the person uses in its viewer, "canvas" is a Design of frames the person refines in its own canvas space, "markdown" is a document edited over MCP. One call, no staging: the server computes the sha256 itself. Returns artifactId, revisionId and url, the viewer link. Content over ${Math.floor(MAX_CHUNK_BYTES / 1024)} KiB decoded or any binary artifact goes through the upload tools. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Create an artifact from text you already hold, or with artifactId and expectedRevisionId commit a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". Returns artifactId, revisionId and url, the viewer link. Larger or binary content goes through upload tools. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           text: z.string().min(1),
           kind: z.enum(ARTIFACT_KINDS).optional(),
@@ -575,7 +577,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Resume an artifact from its link",
         annotations: { readOnlyHint: true },
-        description: `Turn a viewer link a person pasted back into a usable reference: the artifact, the revision it pins, and the artboard and page it names. link takes the absolute viewer URL or the /artifact/<id> path with its query. Returns artifactId, revisionId, frame, page and missing. Requires ${readScope}. Rules: howto topic "artifacts".`,
+        description: `Turn a viewer link a person pasted back into a usable reference: the artifact, pinned revision, artboard and page, reporting missing ones. link accepts the absolute viewer URL or the /artifact/<id> path with its query. Requires ${readScope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           link: z.string().min(1).max(ARTIFACT_LINK_MAX_LENGTH),
         },
@@ -601,7 +603,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_update_metadata",
       {
         title: "Rename an artifact",
-        description: `Change one artifact's title without creating a revision: the current revision, its bytes and its sha256 stay exactly as they are. expectedRevisionId refuses when a concurrent commit moved the pointer; omit it to rename regardless. Returns the title, the revision pointer and the revision count. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Change one artifact's title without creating a revision: bytes, sha256 and revision pointer stay as they are. expectedRevisionId refuses a concurrent commit; omit it to rename regardless. Returns the title, pointer and revision count. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           artifactId: z.string().min(1).max(100),
           title: z.string().min(1).max(200),
@@ -713,7 +715,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_edit_lines",
       {
         title: "Edit a markdown document with line patch operations",
-        description: `Apply bounded line operations (replace/insert/delete, 1-indexed, ranges inclusive) to one markdown artifact and commit the result as a new revision. expectedRevisionId is required. Returns the new revisionId, revisionNumber and lineCount. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Apply bounded line operations (replace/insert/delete, 1-indexed, ranges inclusive) to one markdown artifact and commit the result as a new revision. expectedRevisionId is required; returns revisionId, revisionNumber and lineCount. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: z.string().min(1).max(100),
           expectedRevisionId: z.string().min(1).max(100),
@@ -1009,7 +1011,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_generation_start",
       {
         title: "Start a progressive artifact generation session",
-        description: `Start a progressive generation session for a new markdown document or canvas: creates the artifact, its first valid revision, the draft at sequence 0 and a session plan of pending reservations. An outline of up to 20 labels creates real placeholder blocks or canvas frame ids (frm_xxxxxxxx); canvas entries may carry an optional placement { pageId?, x, y, w, h }. kind defaults to "markdown". idempotencyKey makes the call safe to retry: the same key and payload answers the same artifact and session, and the same key with a different payload refuses with request_payload_mismatch. Returns the session snapshot with draftSeq as the sequence document_apply or scene_apply takes as baseSeq, plus url when the viewer origin is configured. Requires ${scope}. Rules: howto topic "documents" or "scenes".`,
+        description: `Start a progressive session for a new markdown document or canvas: creates the artifact, its first revision, the draft at sequence 0 and a plan of single-use pending reservations from title, kind ("markdown" default or "canvas") and outline of labels (canvas entries may carry placement { pageId?, x, y, w, h }). Returns the snapshot with draftSeq as the baseSeq document_apply or scene_apply takes, reservations and url: give that link to the person at once. idempotencyKey replays the same artifact and session. Requires ${scope}. Rules: howto topic "progressive".`,
         inputSchema: generationStartInputSchema.shape,
         _meta: VIEWER_TOOL_META,
         outputSchema: generationSnapshotWithUrlSchema.shape,
@@ -1037,7 +1039,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read a generation session",
         annotations: { readOnlyHint: true },
-        description: `Read one progressive generation session by artifactId or sessionId (exactly one; tabId is optional and defaults to main) and return its snapshot: status, activity, currentIntent, progressSeq, shareableSeq, plan reservations with their state and placement, timestamps and draftSeq. Reading reconciles pending markdown reservations against the live document: a pending reservation whose placeholder block was deleted or consumed by a person becomes withdrawn persistently, and the confirmed shareable view drops only that placeholder. A completed or withdrawn reservation is never revived. Returns url when the viewer origin is configured. Requires ${readScope}. Rules: howto topic "documents" or "scenes".`,
+        description: `Read one progressive session by artifactId or sessionId (exactly one; tabId optional): returns status, activity, currentIntent, progressSeq, shareableSeq, reservations with state and placement, draftSeq and url. Reading reconciles pending markdown reservations whose placeholder a person deleted or edited, marking them withdrawn; completed or withdrawn reservations never revive. Read-only; use it to recover a lost reply. Requires ${readScope}. Rules: howto topic "progressive".`,
         inputSchema: generationGetInputSchema.shape,
         outputSchema: generationSnapshotWithUrlSchema.shape,
       },
@@ -1056,7 +1058,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_generation_update",
       {
         title: "Update a generation session",
-        description: `Update one progressive generation session by artifactId or sessionId (exactly one, tabId optional) with one atomic mutation: activity working|idle, intent set or clear (a reservationId, when present, must name a live pending reservation), append new pending reservations, withdraw pending reservations (completed or unknown ids refuse the whole mutation), or the lifecycle actions cancel, fail, complete and resume. idempotencyKey makes retries safe: the same key and payload replays without advancing sequences, and a different payload refuses with request_payload_mismatch. expectedProgressSeq, when sent, refuses with a retryable progress_seq_mismatch carrying currentProgressSeq. Each semantic mutation advances progressSeq once; shareableSeq advances only when the confirmed shareable view changes. Returns the updated snapshot plus replayed, reservationsAdded and reservationsWithdrawn, with url when the viewer origin is configured. Requires ${scope}. Rules: howto topic "documents" or "scenes".`,
+        description: `Update one progressive session by artifactId or sessionId (tabId optional) with one atomic mutation: activity working|idle, intent set or clear (a reservationId must name a live pending reservation), append or withdraw reservations, or cancel, fail, complete and resume. idempotencyKey replays the same payload and refuses a different one with request_payload_mismatch; expectedProgressSeq refuses with progress_seq_mismatch and currentProgressSeq. Returns the snapshot with replayed, reservationsAdded, reservationsWithdrawn and url. Control calls are optional: nextIntent and close travel with the delivery batch. Requires ${scope}. Rules: howto topic "progressive".`,
         inputSchema: generationUpdateInputSchema.shape,
         outputSchema: generationSnapshotOutputSchema.extend({
           url: z.string().optional(),
@@ -1086,7 +1088,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_create",
       {
         title: "Create a markdown document",
-        description: `Create a markdown document inside the product in one call: no upload, no chunking, no file on disk. text or outline builds the first content. Returns the artifact identity, seq as the baseSeq document_apply takes, the pending skeleton blocks and the notices. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Create a markdown document in one call: text or outline builds the first content. Returns the artifact identity, seq as the baseSeq document_apply takes, pending skeleton blocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           title: z.string().min(1).max(200),
           kind: z.enum(ARTIFACT_KINDS).optional(),
@@ -1173,7 +1175,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Outline a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Return the block index of one markdown document's current draft: one entry per block with its stable id, kind, line, endLine, hash and rev, never the text, plus seq as the baseSeq document_apply takes. Requires ${readScope}. Rules: howto topic "documents".`,
+        description: `Return the block index of one markdown document's draft: one entry per block with its stable id, kind, line, endLine, hash and rev, never the text, plus seq as baseSeq. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema },
       },
       async ({ artifactId, tabId }) => {
@@ -1203,7 +1205,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read a window of a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Read a bounded window of one markdown document: no arguments answers the outline projection, blockIds reads complete blocks by stable id and from/to numbered lines. Returns blocks or lines with their ids, hashes and revision guards. Requires ${readScope}. Rules: howto topic "documents".`,
+        description: `Read a bounded window of one markdown document: no arguments answers the outline, blockIds reads complete blocks and from/to numbered lines. Returns blocks or lines with ids, hashes and revision guards. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1410,7 +1412,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_apply",
       {
         title: "Apply operations to a markdown document",
-        description: `Apply a batch of typed operations to one markdown document in one atomic call instead of resending it: replace_text, insert_text, delete_range, append_blocks, replace_document and the four block operations replace_block, insert_blocks, delete_block and move_block, guarded by ifHash and ifRev. baseSeq is the sequence you read and idempotencyKey names the operation. Returns the new seq, the changed and deleted blocks, the notices and the historical publish state. When the artifact and tab hold an active generation session you must include generation: { sessionId, nextIntent?, close? }: only replace_block operations on distinct live pending reservations are accepted, each reservation is marked completed, nextIntent sets or clears the current intent, close completes the session on the last batch, and the reply adds stored: true plus generation with the snapshot, contentSeq, completedReservationIds and remaining. Generation delivery writes the draft and the confirmed shareable view without publishing a historical revision, so published stays false and publish stays pending; an unavailable, completed or withdrawn reservation, a stale guard, an invalid nextIntent or a projection conflict refuses the whole batch with unavailable, remaining and the session snapshot and writes nothing. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Apply one atomic batch of typed operations to one markdown document under baseSeq and idempotencyKey: replace_text, insert_text, delete_range, append_blocks, replace_document and the four block operations, guarded by ifHash and ifRev. With an active generation session pass generation: { sessionId, nextIntent?, close? }: only replace_block on distinct live pending reservation ids is accepted, nextIntent and close travel in this call, and the reply adds stored plus generation with completedReservationIds and remaining. A refused batch writes nothing and names unavailable and remaining; retry only pending ids. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1497,7 +1499,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_suggest",
       {
         title: "Propose operations on a markdown document",
-        description: `Store a proposal against one markdown document without touching its text or its sequence: ops takes the four block operations document_apply accepts, each with its ifHash. Returns suggestionId, status open, asOf and members. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Store a proposal against one markdown document without touching its text or sequence: ops takes the four block operations document_apply accepts, each with ifHash. Returns suggestionId, status open, asOf and members. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1540,7 +1542,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "List suggestions on a markdown document",
         annotations: { readOnlyHint: true },
-        description: `List the proposals stored against one markdown document, oldest first, without touching its text. status filters to open, accepted, rejected or withdrawn. Returns each suggestion with its id, status, author, createdAt, asOf and guarded blocks. Requires ${readScope}. Rules: howto topic "documents".`,
+        description: `List the proposals stored against one markdown document, oldest first, without touching its text; status filters open, accepted, rejected or withdrawn. Returns each id, status, author, createdAt, asOf and guarded blocks. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema, status: suggestionStatus.optional() },
         outputSchema: {
           artifactId: z.string(),
@@ -1582,7 +1584,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_decide",
       {
         title: "Decide a suggestion on a markdown document",
-        description: `Accept, reject or withdraw one stored suggestion. Accept applies its operations through the same guarded batch document_apply uses. Returns the decided status and, for an accept, the applied sequence, blocks, deletedBlocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Accept, reject or withdraw one stored suggestion; accept applies its operations through the same guarded batch document_apply uses. Returns the decided status and, for an accept, the sequence, blocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           suggestionId: z.string().min(1).max(100),
           tabId: tabIdSchema,
@@ -1637,7 +1639,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_publish",
       {
         title: "Publish a markdown document",
-        description: `Snapshot one markdown document's current draft and move the published pointer to it in one transaction, so the viewer and the public link serve the edits made with document_apply right away. Returns the published revisionId and the sequence it covers, seqFrom through seqTo. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Snapshot one markdown document's draft and move the published pointer to it in one transaction, so the viewer and public links serve recent edits at once. Returns revisionId and the covered seqFrom through seqTo. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema },
         outputSchema: {
           artifactId: z.string(),
@@ -1731,7 +1733,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_tab_create",
       {
         title: "Create a tab on a markdown document",
-        description: `Create one tab on a markdown document and answer it with an empty draft, sequence 0 and no published revision: tabId names the tab every other document tool then takes, position places it among the others. Returns the created tab. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Create one tab on a markdown document: returns it with an empty draft, sequence 0 and no published revision; tabId names it for other document tools and position orders it. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdRequired,
@@ -1825,7 +1827,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Outline a canvas scene",
         annotations: { readOnlyHint: true },
-        description: `Return the frame index of one canvas's current draft: one entry per frame with its id, name, node count, bbox and delivery mark, plus the pages, the guides, the scene version, the loose node count and the handoff once a delivery is marked. Requires ${readScope}. Rules: howto topic "scenes".`,
+        description: `Return the frame index of one canvas draft: one entry per frame with id, name, node count, bbox and delivery mark, plus pages, guides, version, loose node count and handoff. Requires ${readScope}. Rules: howto topic "scenes".`,
         inputSchema: sceneOutlineInput.shape,
       },
       async ({ artifactId }) => {
@@ -1843,7 +1845,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Render a canvas or deck for the host viewer",
         annotations: { readOnlyHint: true },
-        description: `Render one canvas or deck's current draft as a complete HTML document, the same document the instance's own viewer serves: a canvas as one surface with its frames and a fit control, a deck as one slide at a time. Requires ${readScope}. Rules: howto topic "scenes".`,
+        description: `Render one canvas or deck's current draft as a complete HTML document, the same the instance viewer serves: a canvas as one surface with frames and a fit control, a deck as one slide at a time. Requires ${readScope}. Rules: howto topic "scenes".`,
         inputSchema: { artifactId: documentIdSchema },
       },
       async ({ artifactId }) => {
@@ -1871,7 +1873,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read a canvas design system",
         annotations: { readOnlyHint: true },
-        description: `Read one Design's design system: the colour, font-size and spacing tokens with the values they resolve to, the CSS variables the sealed bridge declares inside every artboard, and each named component with its locators, styles and the proposals that apply it. Requires ${readScope}. Rules: howto topic "design-system".`,
+        description: `Read one Design's design system: colour, font-size and spacing tokens, the CSS variables the sealed bridge declares, and each component's locators, styles and applying artboards. Requires ${readScope}. Rules: howto topic "design-system".`,
         inputSchema: sceneSystemInput.shape,
       },
       async ({ artifactId }) => {
@@ -1889,7 +1891,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read one canvas frame or the canvas level",
         annotations: { readOnlyHint: true },
-        description: `Read one frame of one canvas's current draft — id, name, geometry, bbox, nodes, delivery mark — or, with no frameId, the loose canvas-level nodes; nodeIds narrows either read. includeElements answers an inline artboard's element tree instead. Returns the frame or canvas JSON. Requires ${readScope}. Rules: howto topic "scenes".`,
+        description: `Read one frame of a canvas draft — its geometry, nodes and delivery mark — or, without frameId, its loose canvas-level nodes; nodeIds narrows either read and includeElements answers an inline artboard's element tree. Requires ${readScope}. Rules: howto topic "scenes".`,
         inputSchema: sceneReadInput.shape,
       },
       async ({ artifactId, frameId, nodeIds, includeHtml, includeElements, elementId }) => {
@@ -1920,7 +1922,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "scene_apply",
       {
         title: "Apply operations to a canvas scene",
-        description: `Apply a batch of id-addressed operations to one canvas in one atomic call instead of resending the scene: frames, nodes, canvas nodes, pages, edit_artboard, set_scene_delivery, set_system, apply_component, remove_component and replace_scene. baseSeq is the draft sequence you read and idempotencyKey names the operation. Returns the new seq, the computed boxes, the violations and the publish state: a historical batch publishes as it applies, so the person sees it at once. frames lists the frames whose html this batch changed, each with its new htmlSha256, and is absent when the batch changed no frame html. When the artifact holds an active generation session you must include generation: { sessionId, nextIntent?, close? }: only add_frame operations whose frame.id is exactly one distinct pending canvas reservation are accepted, honoring the reservation placement when the plan carries one, the reservation becomes completed, nextIntent sets or clears the current intent, close completes the session on the last batch, and the reply adds stored: true plus generation with the snapshot, contentSeq, completedReservationIds and remaining. Generation delivery writes the draft and confirmed shareable scene without moving publishedSeq or currentRevisionId, so published stays false and publish stays pending; a withdrawn or completed reservation, a placement mismatch, an invalid operation or an invalid nextIntent refuses the whole batch with unavailable, remaining and the session snapshot and writes nothing. Requires ${scope}. Rules: howto topic "scenes".`,
+        description: `Apply one atomic batch of id-addressed canvas operations against baseSeq under idempotencyKey: frames, nodes, pages, edit_artboard, delivery, design system and replace_scene. Returns seq, boxes, violations, frames when frame html changed, and publish state; a historical batch publishes as it applies. With an active generation session pass generation: { sessionId, nextIntent?, close? }: only add_frame naming a pending reservation as frame.id is accepted, honoring its placement; nextIntent and close travel in this call, and the reply adds stored plus generation with remaining. A refusal writes nothing and names unavailable and remaining. Requires ${scope}. Rules: howto topic "scenes".`,
         inputSchema: sceneApplyInput.shape,
         outputSchema: {
           artifactId: z.string(),
@@ -1980,7 +1982,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "asset_upload",
       {
         title: "Attach one raster asset to an artifact",
-        description: `Store one raster image once, by its content address, and reference it from one owned artifact: the reply's sha256 is the digest a canvas scene's image node names. contentBase64 decodes to at most ${MAX_MCP_ASSET_BYTES} bytes, the largest asset the request body can carry in one call. Returns the sha256 and the byte count. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Store one raster image once by content address and reference it from one owned artifact: contentBase64 holds the bytes, bounded by the asset cap; the reply's sha256 is the digest a canvas image node names. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           artifactId: z.string().min(1).max(100),
           contentType: z.string().min(1).max(200),
@@ -2098,7 +2100,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "List comment threads",
         annotations: { readOnlyHint: true },
-        description: `List an owned document's roots with ordered nested replies, including anchors, bodies and resolution timestamps. Each markdown root carries the tabId it belongs to, and an optional tabId answers only the threads of that document tab. Authors come back as { id, name, image }. Requires ${readScope}. Rules: howto topic "comments".`,
+        description: `List an owned document's roots with ordered replies, anchors, bodies and resolution timestamps; optional tabId narrows to one tab. Authors come back as { id, name, image }. Requires ${readScope}. Rules: howto topic "comments".`,
         inputSchema: { artifactId: artifactIdSchema, tabId: tabIdSchema },
       },
       async ({ artifactId, tabId }) => {
@@ -2157,7 +2159,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_add_comment",
       {
         title: "Comment on a document anchor",
-        description: `Add a root comment to an owned document at a discriminated anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point. A markdown document accepts an optional tabId from document_tabs, defaulting to the main tab, and its anchors are read against that tab's draft. Body is nonblank and at most ${MAX_COMMENT_BODY} characters, quote at most ${MAX_COMMENT_QUOTE}. Returns the created root. Requires ${scope}. Rules: howto topic "comments".`,
+        description: `Add a root comment to an owned document at a discriminated anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point; tabId defaults to main. Body is nonblank and bounded; returns the created root. Requires ${scope}. Rules: howto topic "comments".`,
         inputSchema: {
           artifactId: artifactIdSchema,
           anchor: commentAnchorSchema,

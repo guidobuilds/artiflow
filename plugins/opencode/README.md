@@ -46,7 +46,8 @@ are rejected.
 ## What you get
 
 - **Tools** — `artiflow_howto`, `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`,
-  `artiflow_write`, `artiflow_write_file`, `artiflow_list_comments`,
+  `artiflow_write`, `artiflow_write_file`, `artiflow_generation_start`, `artiflow_generation_get`,
+  `artiflow_generation_update`, `artiflow_document_apply`, `artiflow_list_comments`,
   `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`,
   `artiflow_unresolve_comment`, `artiflow_resolve_link`,
   `artiflow_scene_outline`, `artiflow_scene_read`, `artiflow_scene_system`,
@@ -55,6 +56,10 @@ are rejected.
   consent when needed. `artiflow_howto` serves the same rule topics as the MCP
   server's `howto` tool, written for these tool names, with every tool this
   plugin does not serve listed as unavailable at the end of the topic body.
+  The progressive tools start a Doc or Design generation session, read and update
+  its plan, and deliver pending reservations in batches with `generation` carrying
+  `nextIntent` and `close`; the flow and the call model are in topic `progressive`,
+  so a client discovers them from the tool descriptions with no skill installed.
 - **Skills** — `creating-artifacts`, `designing-artifacts`, `using-artiflow` and
   `opencode-large-artifacts`, bundled and scoped to these tools. No manual install.
   `creating-artifacts`, `designing-artifacts` and `using-artiflow` are generated

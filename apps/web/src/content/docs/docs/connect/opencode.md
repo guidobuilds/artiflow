@@ -31,11 +31,33 @@ instance.
 
 ## What you get
 
-| Capability        | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Native tools      | `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_write`, `artiflow_write_file`, `artiflow_list_comments`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_resolve_link` and `artiflow_viewer_url` call your instance's API directly, alongside the canvas tools `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read` and `artiflow_scene_apply`. |
-| Skills            | `creating-artifacts`, `designing-artifacts`, `using-artiflow` and `opencode-large-artifacts` register automatically, adapted to the native tools, with no manual skill installation.                                                                                                                                                                                                                                                                                |
-| `/artiflow` panel | In OpenCode Desktop: an artifact library and a viewer panel with OAuth sign-in.                                                                                                                                                                                                                                                                                                                                                                                     |
+| Capability        | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Native tools      | `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_write`, `artiflow_write_file`, `artiflow_list_comments`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_resolve_link` and `artiflow_viewer_url` call your instance's API directly, alongside the canvas tools `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read` and `artiflow_scene_apply`, the progressive session tools `artiflow_generation_start`, `artiflow_generation_get` and `artiflow_generation_update`, and `artiflow_document_apply`. |
+| Skills            | `creating-artifacts`, `designing-artifacts`, `using-artiflow` and `opencode-large-artifacts` register automatically, adapted to the native tools, with no manual skill installation.                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `/artiflow` panel | In OpenCode Desktop: an artifact library and a viewer panel with OAuth sign-in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+
+## Progressive writing
+
+The plugin serves the same progressive flow natively over the HTTP API, with no MCP connection in
+between and no skill to install: the tools arrive with their descriptions, and `artiflow_howto` topic
+`progressive` holds the single-use placeholder rules. `artiflow_generation_start` creates a Doc or
+Design early from a title, a kind and an outline of labels, returns the stable `url` to hand the person
+at once, and answers the `artifactId`, `sessionId` and `draftSeq`. Deliver each pending reservation
+once with `artiflow_document_apply` (markdown, `replace_block` on the reservation's block) or
+`artiflow_scene_apply` (canvas, `add_frame` naming the reservation as the frame id), alone or in a
+batch, carrying `generation: { sessionId, nextIntent?, close? }` in the same call. The plugin talks to
+the artifact-scoped v1 routes, so `artiflow_generation_get` and `artiflow_generation_update` take the
+`artifactId` (`tabId` optional) instead of a `sessionId` alone; `artiflow_viewer_url` returns the same
+link without a network call.
+
+The call model is one start call plus one apply call per batch: four reservations take two calls
+delivered together or four calls as 1+2+1, with `nextIntent` and `close` travelling in the same batch
+and no control call per section. `artiflow_generation_update` is needed only when the plan changes or a
+reservation is withdrawn, and `artiflow_generation_get` only recovers a lost reply. A withdrawn
+placeholder is omitted and the batch is retried with the pending reservations only, never recreated;
+delivered content and the person's edits are left alone. The flow is for a new Doc or Design, never to
+rewrite an existing artifact.
 
 ## MCP server instead
 
