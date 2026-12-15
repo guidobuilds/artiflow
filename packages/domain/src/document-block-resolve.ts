@@ -29,7 +29,13 @@ export const lineOfOffset = (text: string, offset: number): number => {
   return line;
 };
 
-export const blockMarkdown = (markdown: string): string => markdown.replace(/^\n+/, "").replace(/\n+$/, "");
+export const blockMarkdown = (markdown: string): string => {
+  let start = 0;
+  let end = markdown.length;
+  while (start < end && markdown.charCodeAt(start) === 10) start += 1;
+  while (end > start && markdown.charCodeAt(end - 1) === 10) end -= 1;
+  return markdown.slice(start, end);
+};
 
 export function nextBlockStartOf(text: string, end: number): number {
   let at = end;
