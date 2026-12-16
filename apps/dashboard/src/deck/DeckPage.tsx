@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
+import { accessFailureKeepsOpenView } from "@artiflow/domain/artifact-access";
 import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
+import { AccessFailureScreen } from "@/access/access-failure-screen.tsx";
 import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
 import {
@@ -20,6 +22,7 @@ import { designSystemSignatureOf } from "../canvas/artboard-preview.ts";
 import { presentScaleOf, type PresentBox } from "../canvas/canvas-present.ts";
 import { getPublishedScene, type PublishedScene } from "../canvas/scene-api.ts";
 import { artifactRoleOf, getArtifactDetail } from "../editor-api.ts";
+import { useLastGood } from "../query/use-last-good.ts";
 import { viewStatus } from "../artifact-status.ts";
 import { queryKeys } from "../query/keys.ts";
 import { deckSearch } from "../route-search.ts";
@@ -28,7 +31,6 @@ import { VersionCompare } from "../revisions/version-compare.tsx";
 import { VersionHistoryPanel } from "../revisions/version-history-panel.tsx";
 import { useRestoreVersion } from "../revisions/use-restore-version.ts";
 import { useVersionHistory } from "../revisions/use-version-history.ts";
-import { UNKNOWN_REVISION_NOTICE } from "../revisions/revision-access.ts";
 import { useOnline } from "../lib/use-online.ts";
 import { sceneHandoffOf } from "../canvas/scene-surface.ts";
 import {
@@ -66,14 +68,19 @@ export default function DeckPage({
   const retry = useCallback(() => {
     void published.refetch();
   }, [published]);
+  const lastPublished = useLastGood(published.data?.ok ? published.data.value : null);
   if (published.data === undefined) return <DeckNotice text="Loading deck…" busy />;
+  const answer: PublishedAnswer =
+    !published.data.ok && accessFailureKeepsOpenView(published.data.code) && lastPublished !== null
+      ? { ok: true, value: lastPublished }
+      : published.data;
   return (
     <OpenedDeck
       artifactId={artifactId}
       frame={frame}
       revision={revision}
       compare={compare}
-      answer={published.data}
+      answer={answer}
       retry={retry}
       panel={panel}
     />
@@ -98,14 +105,10 @@ function OpenedDeck({
   panel: ArtifactPanelController;
 }) {
   if (!answer.ok) {
-    if (revision !== null && answer.code === "not_found")
-      return <DeckNotice text={UNKNOWN_REVISION_NOTICE} href={`/deck/${encodeURIComponent(artifactId)}`} />;
-    if (answer.code === "not_found" || answer.code === "forbidden")
-      return <DeckNotice text="This deck does not exist or is not shared with you." />;
     if (answer.code === "wrong_kind")
       return <DeckNotice text="This artifact is not a deck, so it has no deck presentation." />;
     if (answer.code === "no_current_revision") return <DeckNotice text="This deck has not been published yet." />;
-    return <DeckNotice text="Could not load this deck." retry={retry} />;
+    return <AccessFailureScreen code={answer.code} version={revision !== null} onRetry={retry} />;
   }
   return (
     <DeckPresentation
@@ -139,7 +142,8 @@ function DeckPresentation({
     queryKey: queryKeys.artifact.detail(artifactId),
     queryFn: () => getArtifactDetail(artifactId),
   });
-  const kind = detail.data?.ok ? (detail.data.value.kind ?? "") : null;
+  const detailValue = useLastGood(detail.data?.ok ? detail.data.value : null);
+  const kind = detailValue === null ? null : (detailValue.kind ?? "");
   const handoff = kind === null ? null : sceneHandoffOf("deck", kind, artifactId);
   useEffect(() => {
     if (handoff === null) return;
@@ -155,11 +159,11 @@ function DeckPresentation({
   const slides = scene.frames;
   const slide = deckSlideOf(slides, frame);
   const index = deckSlideIndex(slides, frame);
-  const capabilities = detail.data?.ok ? detail.data.value.capabilities : null;
+  const capabilities = detailValue?.capabilities ?? null;
   const canDelete = capabilities?.delete === true;
   const [titleOverride, setTitleOverride] = useState<string | null>(null);
   const browserOnline = useOnline();
-  const title = titleOverride ?? (detail.data?.ok ? detail.data.value.title : null) ?? "Untitled deck";
+  const title = titleOverride ?? detailValue?.title ?? "Untitled deck";
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const stage = useRef<HTMLDivElement | null>(null);
   const [showResolved, setShowResolved] = useState(false);
@@ -202,7 +206,7 @@ function DeckPresentation({
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [slide?.id, detail.data === undefined, compare]);
+  }, [slide?.id, detailValue === null, compare]);
   useEffect(() => {
     const sync = () => setPresented(document.fullscreenElement === stage.current);
     document.addEventListener("fullscreenchange", sync);
@@ -245,9 +249,10 @@ function DeckPresentation({
   };
   const total = slides.length;
   const scale = slide === null ? 1 : presentScaleOf(box, slide);
-  const role = detail.data?.ok
-    ? artifactRoleOf(detail.data.value)
-    : artifactRoleOf({ id: artifactId, revision: null, capabilities, canEdit: false });
+  const role =
+    detailValue !== null
+      ? artifactRoleOf(detailValue)
+      : artifactRoleOf({ id: artifactId, revision: null, capabilities, canEdit: false });
   const controls = artifactControlsOf({
     access: role,
     artifact: "deck",
@@ -277,7 +282,7 @@ function DeckPresentation({
     canCreate: controls.comment.kind === "enabled",
     stageRef: stage,
   });
-  if (detail.data === undefined) return <DeckNotice text="Loading deck…" busy />;
+  if (detailValue === null) return <DeckNotice text="Loading deck…" busy />;
   if (handoff !== null) return <DeckNotice text="Opening canvas…" busy />;
   const status = viewStatus({
     role,

@@ -155,9 +155,24 @@ const ownerView = async (input: {
 }): Promise<Probe> => {
   const revision = revisionOf(input.bytes);
   let queries = 0;
+  const pinnedRevision = new URLSearchParams((input.query ?? "").replace(/^\?/, "")).get("revision");
   const rows = queryBuilder(
     [
       [{ id: ARTIFACT_ID, title: TITLE, kind: input.kind, ...revision }],
+      ...(pinnedRevision === null
+        ? []
+        : [
+            [
+              {
+                id: pinnedRevision,
+                revisionNumber: revision.revisionNumber,
+                sizeBytes: revision.sizeBytes,
+                storageKey: revision.storageKey,
+                sha256: revision.sha256,
+                createdAt: new Date("2026-01-01T00:00:00.000Z"),
+              },
+            ],
+          ]),
       ...(input.assetResults ?? []),
       ...(input.commentResults ?? []),
     ],
@@ -607,7 +622,7 @@ test("a canvas with an unknown ?frame answers that the artboard is gone and show
   assert.equal(reply.status, 404);
   assert.match(reply.body, /404 · Artboard not found/);
   assert.match(reply.body, /This artboard isn&#39;t here\./);
-  assert.match(reply.body, new RegExp(`<a href="/artifact/${ARTIFACT_ID}">Back to the Design</a>`));
+  assert.match(reply.body, new RegExp(`<a class="cta p" href="/artifact/${ARTIFACT_ID}">Back to the Design</a>`));
   assert.equal(reply.body.includes("data-frame-id"), false, "no frame is rendered in place of the missing one");
   assert.equal(reply.body.includes("formatVersion"), false, "the scene is not shown as a fallback");
 });
@@ -629,7 +644,7 @@ test("the public link names a missing or malformed target instead of drawing the
     const reply = await shareView({ bytes: SCENE_BYTES, kind: "canvas", query });
     assert.equal(reply.status, 404, query.slice(0, 24));
     assert.match(reply.body, heading);
-    assert.match(reply.body, new RegExp(`<a href="/share/${SHARE_TOKEN}">Back to the Design</a>`));
+    assert.match(reply.body, new RegExp(`<a class="cta p" href="/share/${SHARE_TOKEN}">Back to the Design</a>`));
     assert.equal(reply.body.includes("data-frame-id"), false);
   }
   const known = await shareView({ bytes: SCENE_BYTES, kind: "canvas", query: "?frame=checkout" });

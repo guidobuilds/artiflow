@@ -50,7 +50,10 @@ link, decides which version it shows, and turns it off again.
   publications and never shows comments.
 
 A public link does not expire on its own. It stops when the owner revokes or rotates it, or when the
-artifact is deleted. Copies that someone already opened elsewhere are not recalled.
+artifact is deleted. A revoked or rotated link answers the screen **This link was turned off**, with a
+**Sign in** action. An unknown token, a deleted artifact or a pinned version that no longer exists
+answers the shared **This artifact doesn’t exist** screen. Copies that someone already opened
+elsewhere are not recalled.
 
 ## Embedding
 
@@ -63,16 +66,17 @@ the public page.
 - [ ] The dialog reads **Anyone with it can read** and shows the link was created.
 - [ ] Opening the URL in a private window shows the artifact without signing in.
 - [ ] The visitor has no **Share…**, **Delete…**, edit or comment control.
-- [ ] After **Revoke link**, the same URL shows **This page isn't here.**
+- [ ] After **Revoke link**, the same URL shows **This link was turned off**.
 
 ## Troubleshooting
 
-| Symptom                                     | Likely cause                                                                        | Fix                                                                             |
-| ------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| The old URL shows **This page isn't here.** | The link was revoked or rotated, or the artifact was deleted                        | Create or rotate a link, and send the new URL                                   |
-| The URL was lost                            | A link is shown only once when it is created                                        | Choose **Rotate link** to get a new one                                         |
-| The link shows an older version             | The link is pinned to one version                                                   | Create a link that follows the latest publication                               |
-| Comments are missing from the link          | **Show comments** is off, the link is pinned, or the artifact is a Design or a Deck | Turn the option on, unpin the link, or accept that scene links have no comments |
+| Symptom                                        | Likely cause                                                                        | Fix                                                                             |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| The old URL shows **This link was turned off** | The link was revoked or rotated                                                     | Create or rotate a link, and send the new URL                                   |
+| The URL shows **This artifact doesn’t exist**  | The token is unknown, the artifact was deleted, or its pinned version is gone       | Create a new link, or ask the owner to restore or share it                      |
+| The URL was lost                               | A link is shown only once when it is created                                        | Choose **Rotate link** to get a new one                                         |
+| The link shows an older version                | The link is pinned to one version                                                   | Create a link that follows the latest publication                               |
+| Comments are missing from the link             | **Show comments** is off, the link is pinned, or the artifact is a Design or a Deck | Turn the option on, unpin the link, or accept that scene links have no comments |
 
 ## Related
 

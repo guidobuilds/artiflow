@@ -1,3 +1,10 @@
+import {
+  accessScreenOf,
+  currentVersionPath,
+  loginReturnHref,
+  type AccessReason,
+} from "@artiflow/domain/artifact-access";
+
 export const FAVICON_PATH = "/api/favicon.svg";
 
 export const FAVICON_LINK = `<link rel="icon" type="image/svg+xml" href="${FAVICON_PATH}">`;
@@ -20,6 +27,7 @@ const STRUCTURE_DARK = [
   ["bg", "#0b0f0d"],
   ["bg-raised", "#111613"],
   ["surface", "#161c18"],
+  ["surface-3", "#222a25"],
   ["line", "#212924"],
   ["line-strong", "#2f3933"],
   ["fg", "#f4f4f2"],
@@ -30,6 +38,7 @@ const STRUCTURE_LIGHT = [
   ["bg", "#ffffff"],
   ["bg-raised", "#ffffff"],
   ["surface", "#f4f4f3"],
+  ["surface-3", "#e4e4e1"],
   ["line", "#ebebea"],
   ["line-strong", "#d9d9d6"],
   ["fg", "#0f1d16"],
@@ -86,54 +95,113 @@ export const WRAPPER_CSP =
 export const NOT_FOUND_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'";
 
-export const NOT_FOUND_PAGE = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found — Artiflow</title>
+export type AccessPageAction = { readonly label: string; readonly href: string };
+
+export type AccessPageInput = {
+  readonly reason: AccessReason;
+  readonly email?: string | null;
+  readonly versionNumber?: number | null;
+  readonly returnTo?: string | null;
+  readonly title?: string;
+  readonly text?: string;
+  readonly actions?: readonly AccessPageAction[];
+  readonly documentTitle?: string;
+};
+
+const accessActionHref = (
+  kind: "sign-in" | "switch-account" | "go-library" | "open-current" | "try-again",
+  reason: AccessReason,
+  returnTo: string,
+): string => {
+  if (kind === "sign-in") return reason === "link" ? "/login" : loginReturnHref(returnTo);
+  if (kind === "switch-account") return loginReturnHref(returnTo);
+  if (kind === "go-library") return "/library";
+  if (kind === "open-current") return currentVersionPath(returnTo);
+  return returnTo;
+};
+
+export function accessPage(input: AccessPageInput): string {
+  const screen = accessScreenOf(input.reason, {
+    email: input.email,
+    versionNumber: input.versionNumber,
+  });
+  const returnTo = input.returnTo ?? "/";
+  const actions =
+    input.actions ??
+    screen.actions.map((action) => ({
+      label: action.label,
+      href: accessActionHref(action.kind, input.reason, returnTo),
+    }));
+  const title = input.title ?? screen.title;
+  const text = input.text ?? screen.text;
+  const showBack = input.reason !== "login" && input.reason !== "link" && input.reason !== "expired";
+  const documentTitle = input.documentTitle ?? `${title} — Artiflow`;
+  const actionsHtml = actions
+    .map(
+      (action, index) =>
+        `<a class="cta${index === 0 ? " p" : ""}" href="${escapeAttribute(action.href)}">${escapeAttribute(action.label)}</a>`,
+    )
+    .join("");
+  const backHtml = showBack
+    ? `<a class="back" href="/library" aria-label="Back to library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"></path></svg></a>`
+    : "";
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeAttribute(documentTitle)}</title>
 ${FAVICON_LINK}
 <style>
 ${VIEWER_TOKENS}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%}
-body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-header{display:flex;align-items:center;gap:9px;flex:0 0 54px;padding:0 22px;border-bottom:1px solid var(--line);font-size:15px;font-weight:500;letter-spacing:-0.02em}
-header svg{width:20px;height:20px}
-main{flex:1;display:grid;place-content:center;justify-items:start;gap:14px;width:min(620px,100%);margin:0 auto;padding:40px 16px}
-small{color:var(--fg-subtle);font:13px ${MONO}}
-h1{margin:0;font-size:clamp(32px,5vw,52px);font-weight:600;line-height:1.08;letter-spacing:-0.045em;text-wrap:balance}
-.caret{display:inline-block;width:.52em;height:.95em;margin-left:.08em;vertical-align:-.08em;background:var(--accent);animation:blink 1.1s steps(1) infinite}
-@keyframes blink{50%{opacity:0}}
-p{margin:0;max-width:52ch;color:var(--fg-muted);font-size:16px}
-a{display:inline-flex;align-items:center;height:38px;margin-top:10px;padding:0 16px;border-radius:8px;background:var(--fg);color:var(--bg);font-size:13.5px;font-weight:500;text-decoration:none}
-a:hover{opacity:.9}
+body{min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;container-type:inline-size}
+.bar{display:flex;align-items:center;gap:2px;height:52px;flex:none;padding:0 8px;border-bottom:1px solid var(--line);background:var(--bg)}
+.back{display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;border-radius:8px;color:var(--fg);text-decoration:none;transition:background-color .12s}
+.back:hover{background:var(--hover)}
+.back svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:square}
+.logo{padding:0 8px;font-size:16px;font-weight:600;letter-spacing:-.03em}
+.logo::after{content:"";display:inline-block;width:6px;height:6px;margin-left:2px;border-radius:50%;background:var(--accent)}
+.err{flex:1;display:grid;place-content:center;justify-items:center;padding:0 24px 52px;text-align:center}
+.err>.mark{width:46px;height:46px;margin-bottom:17.5px;color:var(--accent-text);fill:none;stroke:currentColor;stroke-width:1.1;stroke-linecap:square}
+.err h1{margin:0;max-width:100%;font-size:32px;line-height:1.15;letter-spacing:-.02em;font-weight:600;text-wrap:balance}
+.err p{max-width:42ch;margin:14px 0 0;font-size:16px;line-height:1.5;color:var(--fg-muted)}
+.as{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:24.5px}
+.cta{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 18px;border:1px solid var(--line-strong);border-radius:10px;background:none;color:var(--fg);font-size:14px;font-weight:500;text-decoration:none}
+.cta:hover{background:var(--surface-3)}
+.cta.p{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+.cta.p:hover{opacity:.86}
 a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-@media(prefers-reduced-motion:reduce){.caret{animation:none}}
+@container (max-width:680px){.bar{padding:0 4px;gap:0}.back{width:44px;height:44px}.logo{padding:0 6px}.err h1{font-size:27px}}
+@media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;animation-duration:.01ms!important}}
 </style></head>
 <body>
-<header>${LOGO_MARK}<span>artiflow</span></header>
-<main>
-<small>404 · Not found</small>
-<h1>This page isn&#39;t here.<span class="caret" aria-hidden="true"></span></h1>
-<p>The link may be mistyped, or the artifact was deleted or never shared with you. If someone sent it, ask them to share it with your account.</p>
-<a href="/">Back to your library</a>
+<header class="bar">${backHtml}<span class="logo">artiflow</span></header>
+<main class="err">
+<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="${escapeAttribute(screen.iconPath)}"></path></svg>
+<h1>${escapeAttribute(title)}</h1>
+<p>${escapeAttribute(text)}</p>
+<div class="as">${actionsHtml}</div>
 </main>
 </body></html>`;
+}
+
+export const NOT_FOUND_PAGE = accessPage({ reason: "missing" });
 
 export type MissingTarget = "artboard" | "page" | "revision";
 
 const MISSING_TARGET_COPY: Record<MissingTarget, { label: string; heading: string; body: string; back: string }> = {
   artboard: {
     label: "404 · Artboard not found",
-    heading: "This artboard isn&#39;t here.",
+    heading: "This artboard isn't here.",
     body: "The link names an artboard this Design no longer has. Open the Design to see what it holds now.",
     back: "Back to the Design",
   },
   page: {
     label: "404 · Page not found",
-    heading: "This page isn&#39;t here.",
+    heading: "This page isn't here.",
     body: "The link names a page this Design no longer has. Open the Design to see what it holds now.",
     back: "Back to the Design",
   },
   revision: {
     label: "404 · Version not found",
-    heading: "This version isn&#39;t here.",
+    heading: "This version isn't here.",
     body: "The link pins a version this artifact no longer has. Open the artifact to see its current version.",
     back: "Open the artifact",
   },
@@ -141,36 +209,22 @@ const MISSING_TARGET_COPY: Record<MissingTarget, { label: string; heading: strin
 
 export const missingTargetPage = (target: MissingTarget, backHref: string): string => {
   const copy = MISSING_TARGET_COPY[target];
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${copy.label} — Artiflow</title>
-${FAVICON_LINK}
-<style>
-${VIEWER_TOKENS}
-*{box-sizing:border-box}html,body{margin:0;min-height:100%}
-body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-header{display:flex;align-items:center;gap:9px;flex:0 0 54px;padding:0 22px;border-bottom:1px solid var(--line);font-size:15px;font-weight:500;letter-spacing:-0.02em}
-header svg{width:20px;height:20px}
-main{flex:1;display:grid;place-content:center;justify-items:start;gap:14px;width:min(620px,100%);margin:0 auto;padding:40px 16px}
-small{color:var(--fg-subtle);font:13px ${MONO}}
-h1{margin:0;font-size:clamp(32px,5vw,52px);font-weight:600;line-height:1.08;letter-spacing:-0.045em;text-wrap:balance}
-p{margin:0;max-width:52ch;color:var(--fg-muted);font-size:16px}
-a{display:inline-flex;align-items:center;height:38px;margin-top:10px;padding:0 16px;border-radius:8px;background:var(--fg);color:var(--bg);font-size:13.5px;font-weight:500;text-decoration:none}
-a:hover{opacity:.9}
-a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-</style></head>
-<body>
-<header>${LOGO_MARK}<span>artiflow</span></header>
-<main>
-<small>${copy.label}</small>
-<h1>${copy.heading}</h1>
-<p>${copy.body}</p>
-<a href="${escapeAttribute(backHref)}">${copy.back}</a>
-</main>
-</body></html>`;
+  return accessPage({
+    reason: "missing",
+    title: copy.heading,
+    text: copy.body,
+    actions: [{ label: copy.back, href: backHref }],
+    documentTitle: `${copy.label} — Artiflow`,
+  });
 };
 
 export const NOT_FOUND_HEADERS = {
   "content-security-policy": NOT_FOUND_CSP,
   "x-content-type-options": "nosniff",
   "cache-control": "no-store",
+} as const;
+
+export const ARTIFACT_PAGE_HEADERS = {
+  ...NOT_FOUND_HEADERS,
+  vary: "accept",
 } as const;

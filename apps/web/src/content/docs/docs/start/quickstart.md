@@ -90,7 +90,8 @@ Larger pages go through the [staged upload tools](/docs/api/mcp-transfers/).
 ## 3. Open the page
 
 Open `<origin>/artifact/<artifactId>` while signed in, or choose **Open** in the library. The server
-sends you to the viewer at `/view/<artifactId>`.
+sends you to the viewer at `/view/<artifactId>`. When you are signed out, that address shows the
+**Sign in to open this** screen and returns you there after you sign in.
 
 The bar above the page shows **Pricing comparison**, `v1`, **Focus** and **Comment**, with **Revisions** below it. Click the title to open the
 page title menu with **Version 1**, **Share…**, **Rename** and **Delete…**. **Focus** (or `F`) hides

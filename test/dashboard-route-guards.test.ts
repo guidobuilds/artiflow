@@ -23,11 +23,9 @@ const SESSION_ROUTES = [
   "/admin/sso",
   "/admin/password-policy",
   "/admin/invitations",
-  "/edit/$artifactId",
-  "/canvas/$artifactId",
-  "/deck/$artifactId",
-  "/view/$artifactId",
 ];
+
+const ARTIFACT_ROUTES = ["/edit/$artifactId", "/canvas/$artifactId", "/deck/$artifactId", "/view/$artifactId"];
 
 const PUBLIC_ROUTES = ["/login", "/register", "/reset-password", "/consent"];
 
@@ -117,10 +115,19 @@ test("a failed session read stays an error instead of being read as signed out",
   );
 });
 
-test("every session route declares the guard and the public routes stay open", () => {
+test("every session route declares the guard, artifact routes use the access gate, and the public routes stay open", () => {
   const router = read(ROUTER);
   for (const path of SESSION_ROUTES) assert.match(routeBlock(router, path), /beforeLoad: requireSession/, path);
   for (const path of PUBLIC_ROUTES) assert.doesNotMatch(routeBlock(router, path), /beforeLoad/, path);
+  for (const path of ARTIFACT_ROUTES) {
+    assert.doesNotMatch(routeBlock(router, path), /beforeLoad: requireSession/, path);
+    assert.match(router, /<ArtifactAccessGate key=\{artifactId\} artifactId=\{artifactId\}>/, path);
+  }
+  const loaders = read(`${SRC}/access/artifact-loaders.ts`);
+  assert.match(loaders, /async function hasSession\(context: \{ queryClient: QueryClient \}\)/);
+  assert.match(loaders, /ensureQueryData\(\{ \.\.\.sessionQueryOptions, networkMode: "always", retry: false \}\)/);
+  assert.match(loaders, /if \(!\(await hasSession\(context\)\)\) return;/);
+  assert.match(router, /from "\.\/access\/artifact-loaders\.ts"/);
   assert.match(
     router,
     /const requireSession = async \(\{\s*context,\s*location,\s*\}: \{\s*context: \{ queryClient: QueryClient \};\s*location: \{ pathname: string; searchStr: string \};\s*\}\)/,

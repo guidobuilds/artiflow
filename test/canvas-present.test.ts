@@ -16,6 +16,7 @@ const WORKSPACE = source("../apps/dashboard/src/canvas/canvas-workspace.tsx");
 const HEADER = source("../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx");
 const READER = source("../apps/dashboard/src/canvas/canvas-reading.tsx");
 const ROUTER = source("../apps/dashboard/src/router.tsx");
+const LOADERS = source("../apps/dashboard/src/access/artifact-loaders.ts");
 const CSS = source("../apps/dashboard/src/styles/globals.css");
 
 const frame = (id: string, page?: string): SceneFrame => ({
@@ -80,8 +81,8 @@ test("the canvas route carries the presented artboard in its search", () => {
     "a reload of that URL opens the presentation again",
   );
   assert.match(ROUTER, /loader: prefetchScene,/, "the canvas route normalizes its search where it loads");
-  assert.match(ROUTER, /presentMigrationOf\(Object\.fromEntries\(new URLSearchParams\(location\.searchStr\)\)\)/);
-  assert.match(ROUTER, /search: canvasSearch\(migrated\),\s*replace: true,/);
+  assert.match(LOADERS, /presentMigrationOf\(Object\.fromEntries\(new URLSearchParams\(location\.searchStr\)\)\)/);
+  assert.match(LOADERS, /search: canvasSearch\(migrated\),\s*replace: true,/);
   assert.equal(
     ROUTER.includes("const navigate = useNavigate();"),
     false,

@@ -19,7 +19,7 @@ import { revisionRow } from "../domain/revisions.ts";
 import { MAIN_TAB_ID } from "../domain/documents/service.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { originOf } from "../viewer/artifact.ts";
-import { missingTargetPage, NOT_FOUND_HEADERS, NOT_FOUND_PAGE } from "../viewer/chrome/theme.ts";
+import { accessPage, missingTargetPage, NOT_FOUND_HEADERS, NOT_FOUND_PAGE } from "../viewer/chrome/theme.ts";
 import { commentThreads } from "../viewer/model.ts";
 import { pinnedLinkBanner } from "../viewer/revisions.ts";
 import { prepareViewer } from "../viewer/prepare.ts";
@@ -196,6 +196,9 @@ async function publicArtifact(db: AppDb, tokenHash: string) {
     await db
       .select({
         artifactId: artifactPublicLinks.artifactId,
+        revokedAt: artifactPublicLinks.revokedAt,
+        renewed: sql<boolean>`exists (select 1 from ${artifactPublicLinks} renewed_link where renewed_link."rotatedFromId" = ${artifactPublicLinks.id})`,
+        deletedAt: artifacts.deletedAt,
         ownerId: artifacts.ownerId,
         title: artifacts.title,
         showComments: artifactPublicLinks.showComments,
@@ -215,14 +218,19 @@ async function publicArtifact(db: AppDb, tokenHash: string) {
         generationSessions,
         and(eq(generationSessions.artifactId, artifacts.id), eq(generationSessions.tabId, MAIN_TAB_ID)),
       )
-      .where(
-        and(
-          eq(artifactPublicLinks.tokenHash, tokenHash),
-          isNull(artifactPublicLinks.revokedAt),
-          isNull(artifacts.deletedAt),
-        ),
-      )
+      .where(eq(artifactPublicLinks.tokenHash, tokenHash))
   )[0];
+}
+
+export type PublicLinkState = "live" | "link" | "missing";
+
+export function publicLinkState(
+  row: { revokedAt?: Date | null; renewed?: boolean | null; deletedAt?: Date | null } | undefined,
+): PublicLinkState {
+  if (row === undefined) return "missing";
+  if ((row.revokedAt !== null && row.revokedAt !== undefined) || row.renewed === true) return "link";
+  if (row.deletedAt !== null && row.deletedAt !== undefined) return "missing";
+  return "live";
 }
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 export type ShareViewerOptions = {
@@ -465,7 +473,13 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     if (!LINK_TOKEN_RE.test(token)) return c.json({ error: "not_found" }, 404, publicHeaders);
     const row = await publicArtifact(db, hashLinkToken(token));
     const pinned = typeof row?.pinnedRevisionId === "string" && row.pinnedRevisionId !== "";
-    if (!row || pinned || !row.showComments || viewerFor(row.kind) === "scene")
+    if (
+      row === undefined ||
+      publicLinkState(row) !== "live" ||
+      pinned ||
+      !row.showComments ||
+      viewerFor(row.kind) === "scene"
+    )
       return c.json({ error: "not_found" }, 404, publicHeaders);
     const rows = commentsOnTab(await listComments(db, row.artifactId, true), MAIN_TAB_ID);
     const serialize = (comment: (typeof rows)[number]) => ({
@@ -500,7 +514,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     const token = c.req.param("token");
     if (!LINK_TOKEN_RE.test(token)) return c.json({ error: "not_found" }, 404, publicHeaders);
     const row = await publicArtifact(db, hashLinkToken(token));
-    if (!row) return c.json({ error: "not_found" }, 404, publicHeaders);
+    if (row === undefined || publicLinkState(row) !== "live") return c.json({ error: "not_found" }, 404, publicHeaders);
     const wrongKind = requireScene(c, row);
     if (wrongKind) return wrongKind;
     const pinnedRevisionId =
@@ -524,12 +538,14 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
 
   app.get("/share/:token", async (c) => {
     const token = c.req.param("token");
-    if (!LINK_TOKEN_RE.test(token)) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+    const missingRefusal = () => c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+    if (!LINK_TOKEN_RE.test(token)) return missingRefusal();
     const meta = new URL(c.req.url).searchParams.getAll("meta");
-    if (meta.length > 1 || (meta.length === 1 && meta[0] !== "1"))
-      return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+    if (meta.length > 1 || (meta.length === 1 && meta[0] !== "1")) return missingRefusal();
     const row = await publicArtifact(db, hashLinkToken(token));
-    if (!row) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+    const state = publicLinkState(row);
+    if (state === "link") return c.html(accessPage({ reason: "link" }), 404, NOT_FOUND_HEADERS);
+    if (row === undefined || state !== "live") return missingRefusal();
     const pinnedRevisionId =
       typeof row.pinnedRevisionId === "string" && row.pinnedRevisionId !== "" ? row.pinnedRevisionId : null;
     const pinned = pinnedRevisionId === null ? undefined : await revisionRow(db, row.artifactId, pinnedRevisionId);

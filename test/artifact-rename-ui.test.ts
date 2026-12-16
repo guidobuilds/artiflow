@@ -58,7 +58,7 @@ test("ArtifactTopBar owns the shared rename dialog and the views keep none", () 
 test("the HTML viewer delegates rename to the shared menu and keeps its title override", () => {
   const source = read(HTML_VIEW);
   assert.match(source, /const \[titleOverride, setTitleOverride\] = useState<string \| null>\(null\);/);
-  assert.match(source, /const title = titleOverride \?\? detail\.data\.value\.title \?\? "Untitled page";/);
+  assert.match(source, /const title = titleOverride \?\? detailValue\.title \?\? "Untitled page";/);
   assert.match(source, /onRenamed=\{setTitleOverride\}/);
   assert.equal(source.includes('panel === "rename"'), false, "the local rename panel is gone");
 });

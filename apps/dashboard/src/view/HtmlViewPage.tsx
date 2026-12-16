@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useNavigate } from "@tanstack/react-router";
 
 import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
+import { AccessFailureScreen } from "@/access/access-failure-screen.tsx";
 import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
 import { narrowPanelViewport, useArtifactPanel } from "@/components/chrome/use-artifact-panel.ts";
@@ -27,13 +28,11 @@ import { focusKeyOf, viewHandoffOf, viewsHtmlInApp } from "@/html-surface.ts";
 import { commentPanelStatus } from "@/query/comments.ts";
 import { queryKeys } from "@/query/keys.ts";
 import { useSessionUser } from "@/query/session.ts";
+import { useLastGood } from "@/query/use-last-good.ts";
 import { viewSearch } from "@/route-search.ts";
 import { VersionHistoryPanel } from "@/revisions/version-history-panel.tsx";
 import { useVersionHistory } from "@/revisions/use-version-history.ts";
 import { frameThread, htmlViewTransport } from "@/view/html-view-transport.ts";
-import { UNKNOWN_REVISION_NOTICE } from "@/revisions/revision-access.ts";
-
-const MISSING = "This page does not exist or is not shared with you.";
 
 function identityOf(
   revision: { revisionNumber: number; sha256: string } | null | undefined,
@@ -89,7 +88,8 @@ export default function HtmlViewPage({
     refetchInterval: pinned || !visible ? false : HTML_REFRESH_MS,
     refetchIntervalInBackground: false,
   });
-  const kind = detail.data?.ok ? (detail.data.value.kind ?? "") : null;
+  const detailValue = useLastGood(detail.data?.ok ? detail.data.value : null);
+  const kind = detailValue === null ? null : (detailValue.kind ?? "");
   const handoff = kind === null ? null : viewHandoffOf(kind, revision);
   useEffect(() => {
     if (handoff === null) return;
@@ -108,8 +108,10 @@ export default function HtmlViewPage({
     enabled: kind !== null && viewsHtmlInApp(kind),
     placeholderData: keepPreviousData,
   });
-  const loaded = documentQuery.data?.ok ? documentQuery.data.value : null;
-  const latest = detail.data?.ok ? identityOf(detail.data.value.revision) : null;
+  const retainedLoaded = useLastGood(documentQuery.data?.ok ? documentQuery.data.value : null);
+  const documentFailure = documentQuery.data !== undefined && !documentQuery.data.ok ? documentQuery.data : null;
+  const loaded = documentFailure !== null && documentFailure.code === "revision_not_found" ? null : retainedLoaded;
+  const latest = detailValue === null ? null : identityOf(detailValue.revision);
   const seen = loaded === null ? null : identityOf(loaded);
   const decision = htmlRefreshDecision({ pinned, seen, next: latest, draftHasText });
   const reloadKey =
@@ -191,28 +193,28 @@ export default function HtmlViewPage({
     void documentQuery.refetch();
   }, [detail, documentQuery]);
 
-  if (detail.data === undefined || (kind !== null && handoff !== null))
-    return <HtmlNotice text={handoff === null ? "Loading page…" : openingLabel(handoff.to)} busy />;
-  if (!detail.data.ok) {
-    if (detail.data.code === "not_found" || detail.data.code === "forbidden") return <HtmlNotice text={MISSING} />;
-    return <HtmlNotice text="Could not load this page." retry={retry} />;
+  if (detailValue === null) {
+    if (detail.data !== undefined && !detail.data.ok)
+      return <AccessFailureScreen code={detail.data.code} onRetry={retry} />;
+    return <HtmlNotice text="Loading page…" busy />;
   }
-  if (kind === null || kind === "" || !viewsHtmlInApp(kind)) return <HtmlNotice text={MISSING} />;
-  if (documentQuery.data === undefined) return <HtmlNotice text="Loading page…" busy />;
-  if (!documentQuery.data.ok) {
-    if (documentQuery.data.code === "revision_not_found")
-      return <HtmlNotice text={UNKNOWN_REVISION_NOTICE} href={`/view/${encodeURIComponent(artifactId)}`} />;
-    if (documentQuery.data.code === "not_found" || documentQuery.data.code === "forbidden")
-      return <HtmlNotice text={MISSING} />;
-    if (documentQuery.data.code === "not_html") return <HtmlNotice text="This artifact is not a page." />;
-    return <HtmlNotice text="Could not load this page." retry={retry} />;
+  if (kind !== null && handoff !== null) return <HtmlNotice text={openingLabel(handoff.to)} busy />;
+  if (kind === null || kind === "" || !viewsHtmlInApp(kind)) return <HtmlNotice text="This artifact is not a page." />;
+  if (loaded === null) {
+    if (documentQuery.data === undefined) return <HtmlNotice text="Loading page…" busy />;
+    if (!documentQuery.data.ok) {
+      const code = documentQuery.data.code;
+      if (code === "not_html" || code === "wrong_kind") return <HtmlNotice text="This artifact is not a page." />;
+      return <AccessFailureScreen code={code} version={pinned} onRetry={retry} />;
+    }
+    return <HtmlNotice text="Loading page…" busy />;
   }
 
-  const value = documentQuery.data.value;
+  const value = loaded;
   const frameProps = htmlFrameProps(value.html);
-  const title = titleOverride ?? detail.data.value.title ?? "Untitled page";
-  const capabilities = detail.data.value.capabilities;
-  const role = artifactRoleOf(detail.data.value);
+  const title = titleOverride ?? detailValue.title ?? "Untitled page";
+  const capabilities = detailValue.capabilities;
+  const role = artifactRoleOf(detailValue);
   const controls = artifactControlsOf({
     access: role,
     artifact: "html",

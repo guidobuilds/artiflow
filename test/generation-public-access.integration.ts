@@ -22,10 +22,11 @@ import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
 import { applyOperationsAndFreeze } from "../apps/api/src/domain/documents/service.ts";
 import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
-import { NOT_FOUND_PAGE } from "../apps/api/src/viewer/html.ts";
+import { accessPage, NOT_FOUND_PAGE } from "../apps/api/src/viewer/html.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
+const LINK_PAGE = accessPage({ reason: "link" });
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
 const S3_VARS = [
   "ARTIFLOW_S3_ENDPOINT",
@@ -390,7 +391,7 @@ test(
     const revoked = await mutate("DELETE", `/api/artifacts/${canvas.artifactId}/links/${link.id}`);
     assert.deepEqual([revoked.status, revoked.json], [200, { ok: true }]);
     const page = await publicPage(link.token);
-    assert.deepEqual([page.status, page.text], [404, NOT_FOUND_PAGE]);
+    assert.deepEqual([page.status, page.text], [404, LINK_PAGE]);
     assert.equal((await publicMeta(link.token)).status, 404, "the meta mode answers the same refusal after revocation");
     assert.deepEqual((await publishedContent(link.token)).json, { error: "not_found" });
     const row = await database.pool.query<{ revokedAt: Date | null }>(
@@ -399,7 +400,8 @@ test(
     );
     assert.equal(row.rows[0]?.revokedAt instanceof Date, true, "revocation is a timestamp, not a delete");
     const unknown = (await publicPage(randomBytes(32).toString("base64url"))).text;
-    assert.equal(page.text, unknown, "a revoked link is indistinguishable from an unknown token");
+    assert.equal(page.text, LINK_PAGE, "a revoked link names itself as turned off");
+    assert.equal(unknown, NOT_FOUND_PAGE, "an unknown token stays the missing page");
   },
 );
 
@@ -462,7 +464,7 @@ test(
     assert.notEqual(reveal.token, original.token);
     assert.equal(reveal.pinnedRevisionId, null, "the successor keeps following the publication");
     const oldPage = await publicPage(original.token);
-    assert.deepEqual([oldPage.status, oldPage.text], [404, NOT_FOUND_PAGE]);
+    assert.deepEqual([oldPage.status, oldPage.text], [404, LINK_PAGE]);
     assert.deepEqual((await publishedContent(original.token)).json, { error: "not_found" });
     const newPage = await publicPage(String(reveal.token));
     assert.equal(newPage.status, 200);
@@ -501,7 +503,7 @@ test(
     const revoked = await mutate("DELETE", `/api/artifacts/${documentArtifact.artifactId}/links/${link.id}`);
     assert.equal(revoked.status, 200);
     const after = await publicPage(link.token);
-    assert.deepEqual([after.status, after.text], [404, NOT_FOUND_PAGE]);
+    assert.deepEqual([after.status, after.text], [404, LINK_PAGE]);
     assert.equal(after.text.includes(PUBLISHED_TEXT), false, "revocation stops the published document delivery");
   },
 );
