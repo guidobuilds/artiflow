@@ -260,7 +260,11 @@ test("a deck is the fourth kind with its own icon, plural and slide anchor", () 
   assert.equal(wireNameFor("deck"), "deck", "the wire value is the kind itself");
   assert.equal(viewerFor("deck"), "scene", "a deck is rendered by the scene renderer");
   assert.equal(capabilities.comments, true);
-  assert.deepEqual(capabilities.anchors, ["slide-point"], "a deck anchors a comment to a slide");
+  assert.deepEqual(
+    capabilities.anchors,
+    ["slide-point", "artboard-point"],
+    "a deck anchors a comment to a slide or its HTML slide artboard",
+  );
   assert.equal(capabilities.agentWrite, "replace-document");
   assert.equal(capabilities.appEdit, false, "the deck editor is a later slice");
   assert.deepEqual(extensionsFor("deck"), [".deck"]);
@@ -273,10 +277,12 @@ test("a deck is the fourth kind with its own icon, plural and slide anchor", () 
   assert.equal(new Set(icons).size, icons.length, "no kind borrows another kind's icon");
 });
 
-test("a deck accepts the slide anchor and refuses the canvas one", () => {
-  assert.deepEqual(anchorKindsFor("deck"), ["slide-point"]);
+test("a deck accepts slide and artboard anchors and refuses the canvas-only ones", () => {
+  assert.deepEqual(anchorKindsFor("deck"), ["slide-point", "artboard-point"]);
   assert.equal(anchorKindAllowed("deck", "slide-point"), true);
+  assert.equal(anchorKindAllowed("deck", "artboard-point"), true, "an HTML slide takes an artboard anchor");
   assert.equal(anchorKindAllowed("deck", "board-point"), false, "a deck is not a board");
+  assert.equal(anchorKindAllowed("deck", "interior-point"), false, "a deck keeps slides, not editable artboards");
   assert.equal(anchorKindAllowed("canvas", "slide-point"), false, "a canvas is not a deck");
   const anchor: SlidePointAnchor = { kind: "slide-point", slideId: "home", nodeId: "card", x: 0.25, y: 0.5 };
   assert.equal(anchorShapeIsValid(anchor), true);

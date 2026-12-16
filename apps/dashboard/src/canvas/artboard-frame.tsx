@@ -5,11 +5,7 @@ import { encodeInteriorAppearanceCommand, type InteriorStylePatch } from "@artif
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
 import { encodeInteriorInsertCommand, encodeInteriorStructureCommand } from "@artiflow/domain/interior-insert";
 import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
-import {
-  artboardPinsOf,
-  scenePinViewportOffset,
-  type ScenePinFrameIdentity,
-} from "@artiflow/domain/scene-thread-placement";
+import { scenePinViewportOffset, type ScenePinFrameIdentity } from "@artiflow/domain/scene-thread-placement";
 
 import { dismissTopLayer } from "@/components/ui/dismiss-stack.ts";
 
@@ -36,6 +32,8 @@ import {
   SCENE_PIN_VERSION,
   scenePinBridgeScript,
   scenePinFrameEventOf,
+  scenePinThreadKeyOf,
+  scenePinWireOf,
   type ScenePinWire,
 } from "./scene-pin-bridge.ts";
 
@@ -133,23 +131,12 @@ export function ArtboardCard({
       : identity.kind === "inline"
         ? `inline:${identity.htmlDigest}`
         : `source:${identity.revisionId}`;
-  const threadKey =
-    scenePins === null
-      ? ""
-      : scenePins.threads.map((thread) => `${thread.id}:${JSON.stringify(thread.anchor)}`).join("\n");
+  const threadKey = scenePins === null ? "" : scenePinThreadKeyOf(scenePins.threads);
   const showResolved = scenePins?.showResolved === true;
   const selecting = scenePins?.selecting === true && scenePins.permission.create;
   const wire = useMemo((): ScenePinWire[] => {
-    if (scenePins === null || identity === null) return [];
-    const rows = showResolved ? scenePins.threads : scenePins.threads.filter((thread) => thread.resolvedAt === null);
-    return artboardPinsOf(rows, frame.id, identity).map(({ id, number, selector, textHint, x, y }) => ({
-      id,
-      number,
-      selector,
-      textHint,
-      x,
-      y,
-    }));
+    if (scenePins === null) return [];
+    return scenePinWireOf(scenePins.threads, frame.id, identity, showResolved);
   }, [frame.id, identityKey, showResolved, threadKey]);
   useEffect(() => {
     const channel = interiorChannel;

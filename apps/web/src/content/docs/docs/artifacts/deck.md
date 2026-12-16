@@ -44,9 +44,9 @@ revisions side by side with **A** and **B** labels.
 
 ## Comments
 
-Comments on a Deck anchor to a slide, a node on that slide, or a point inside a node. Numbered pins
-open their threads, where you can reply, resolve and reopen. A reader sees the threads without the
-comment actions.
+Comments on a Deck anchor to a slide, a node on that slide, a point inside a node, or an element inside
+an HTML slide. Numbered pins open their threads, where you can reply, resolve and reopen. A reader sees
+the threads without the comment actions.
 
 ## The public link
 
