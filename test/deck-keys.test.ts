@@ -27,6 +27,7 @@ const options = (patch: Partial<DeckKeyOptions> = {}): DeckKeyOptions => ({
   next: true,
   comment: true,
   play: true,
+  full: false,
   zoom: true,
   ...patch,
 });
@@ -45,6 +46,12 @@ test("unmodified arrows, C, P and zoom keys dispatch only when enabled", () => {
   assert.equal(deckKeyAction(press({ key: "C" }), options({ comment: false })), "ignore");
   assert.equal(deckKeyAction(press({ key: "p" }), options()), "play");
   assert.equal(deckKeyAction(press({ key: "p" }), options({ play: false })), "ignore");
+  assert.equal(deckKeyAction(press({ key: "f" }), options({ full: true })), "full");
+  assert.equal(deckKeyAction(press({ key: "F" }), options({ full: true })), "full");
+  assert.equal(deckKeyAction(press({ key: "f" }), options({ full: false })), "ignore");
+  assert.equal(deckKeyAction(press({ key: "f", ctrlKey: true }), options({ full: true })), "ignore");
+  assert.equal(deckKeyAction(press({ key: "f", altKey: true }), options({ full: true })), "ignore");
+  assert.equal(deckKeyAction(press({ key: "f", shiftKey: true }), options({ full: true })), "ignore");
   assert.equal(deckKeyAction(press({ key: "1" }), options()), "zoom-fit");
   assert.equal(deckKeyAction(press({ key: "1" }), options({ zoom: false })), "ignore");
   assert.equal(deckKeyAction(press({ key: "-", metaKey: true }), options()), "zoom-out");
@@ -84,6 +91,7 @@ test("typing fields, menus and dialogs block every key while toolbars and lists 
     assert.equal(deckKeyAction(press({ key: "ArrowRight", target }), options()), "ignore", `${field} arrow`);
     assert.equal(deckKeyAction(press({ key: "c", target }), options()), "ignore", `${field} C`);
     assert.equal(deckKeyAction(press({ key: "p", target }), options()), "ignore", `${field} P`);
+    assert.equal(deckKeyAction(press({ key: "f", target }), options({ full: true })), "ignore", `${field} F`);
     assert.equal(deckKeyAction(press({ key: "1", target }), options()), "ignore", `${field} fit`);
   }
   for (const owner of ['role="toolbar"', 'role="listbox"']) {
@@ -91,13 +99,15 @@ test("typing fields, menus and dialogs block every key while toolbars and lists 
     assert.equal(deckKeyAction(press({ key: "ArrowRight", target }), options()), "ignore", `${owner} keeps arrows`);
     assert.equal(deckKeyAction(press({ key: "ArrowLeft", target }), options()), "ignore", `${owner} keeps arrows`);
     assert.equal(deckKeyAction(press({ key: "c", target }), options()), "comment");
+    assert.equal(deckKeyAction(press({ key: "f", target }), options({ full: true })), "full");
   }
 });
 
 test("bar items omit the position without a slide and drop loose separators", () => {
   const enabled = { kind: "enabled" } as const;
+  const absent = { kind: "absent" } as const;
   const full = deckBarItems({
-    controls: { previous: enabled, next: enabled },
+    controls: { previous: enabled, next: enabled, fullScreen: absent },
     index: 1,
     total: 3,
     hasSlide: true,
@@ -110,8 +120,33 @@ test("bar items omit the position without a slide and drop loose separators", ()
   );
   const text = full.find((item) => item.type === "text");
   assert.equal(text?.type === "text" ? text.text : "", "2 / 3");
+  const playing = deckBarItems({
+    controls: { previous: enabled, next: enabled, fullScreen: enabled },
+    index: 0,
+    total: 3,
+    hasSlide: true,
+    picking: false,
+    comment: enabled,
+  });
+  assert.deepEqual(
+    playing.map((item) => (item.type === "action" ? item.id : item.type)),
+    ["previous", "text", "next", "separator", "full-screen", "separator", "comment"],
+  );
+  const fullScreen = playing.find((item) => item.type === "action" && item.id === "full-screen");
+  assert.equal(fullScreen?.type === "action" ? fullScreen.value.label : "", "Full screen");
+  const leaving = deckBarItems({
+    controls: { previous: enabled, next: enabled, fullScreen: enabled },
+    index: 0,
+    total: 3,
+    hasSlide: true,
+    picking: false,
+    comment: enabled,
+    full: true,
+  });
+  const leaveItem = leaving.find((item) => item.type === "action" && item.id === "full-screen");
+  assert.equal(leaveItem?.type === "action" ? leaveItem.value.label : "", "Leave full screen");
   const noSlide = deckBarItems({
-    controls: { previous: { kind: "absent" }, next: { kind: "absent" } },
+    controls: { previous: { kind: "absent" }, next: { kind: "absent" }, fullScreen: absent },
     index: -1,
     total: 0,
     hasSlide: false,
@@ -123,7 +158,7 @@ test("bar items omit the position without a slide and drop loose separators", ()
     ["comment"],
   );
   const viewer = deckBarItems({
-    controls: { previous: { kind: "absent" }, next: { kind: "absent" } },
+    controls: { previous: { kind: "absent" }, next: { kind: "absent" }, fullScreen: absent },
     index: -1,
     total: 0,
     hasSlide: false,

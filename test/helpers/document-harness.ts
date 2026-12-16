@@ -16,7 +16,7 @@ import {
 } from "../../apps/dashboard/src/components/editor/document-reading.ts";
 import { readingKeyAction, writingTarget } from "../../apps/dashboard/src/components/editor/document-keys.ts";
 import { Autosave } from "../../apps/dashboard/src/editor-autosave.ts";
-import { DISMISS_LEVEL } from "../../apps/dashboard/src/components/ui/dismiss-stack.ts";
+import { DISMISS_LEVEL, type DismissStack } from "../../apps/dashboard/src/components/ui/dismiss-stack.ts";
 
 type Element = { type: unknown; props: Record<string, unknown>; key: string | number | null };
 type HookCell = {
@@ -36,11 +36,17 @@ export type ShellHarness = {
   childKey: () => string | number | null;
   childProps: () => Record<string, unknown> | null;
   scrollerAttributes: () => { tabIndex?: unknown; ariaLabel?: unknown } | null;
+  frameProps: () => Record<string, unknown> | null;
+  navigations: () => Record<string, unknown>[];
+  setReading: (reading: boolean) => void;
   unmount: () => void;
 };
 
 type Harness = ShellHarness & {
   tabId: string;
+  currentReading: () => boolean;
+  idleState: { idle: boolean } | undefined;
+  dismissStack: DismissStack | undefined;
   onSave: (
     artifactId: string,
     text: string,
@@ -63,6 +69,7 @@ class Instance {
   scrollerRef: unknown = null;
   autosave: Autosave | null = null;
   scrollerAttributes: { tabIndex?: unknown; ariaLabel?: unknown } | null = null;
+  frame: Record<string, unknown> | null = null;
   component: unknown;
   props: Record<string, unknown>;
   key: string | number | null;
@@ -201,6 +208,8 @@ const genericModule: unknown = new Proxy(
 
 const placeholderComponent = () => null;
 
+const ArtifactFrame = (_props: Record<string, unknown>) => null;
+
 const stableCommentList = {
   list: { comments: [], canComment: true },
   status: "ready",
@@ -275,8 +284,15 @@ const requireModule =
     }
     if (specifier === "@tanstack/react-router") {
       return {
-        useSearch: () => ({ tab: harness.tabId }),
-        useNavigate: () => () => {},
+        useSearch: (searchOptions?: { select?: (search: Record<string, unknown>) => unknown }) => {
+          const search: Record<string, unknown> = { tab: harness.tabId };
+          if (harness.currentReading()) search.view = "read";
+          return typeof searchOptions?.select === "function" ? searchOptions.select(search) : search;
+        },
+        useNavigate: () => (next: Record<string, unknown>) => {
+          harness.navigations().push(next);
+          return Promise.resolve();
+        },
       };
     }
     if (specifier === "./editor-autosave.ts") {
@@ -320,7 +336,24 @@ const requireModule =
     }
     if (specifier === "./components/editor/document-keys.ts") return { readingKeyAction, writingTarget };
     if (specifier === "./components/ui/dismiss-stack.ts") return { DISMISS_LEVEL };
-    if (specifier === "./components/chrome/use-idle-bars.ts") return { useIdleBars: () => stableIdle };
+    if (specifier === "./components/ui/use-dismiss-layer.ts") {
+      const stack = harness.dismissStack;
+      if (stack === undefined) return { useDismissLayer: () => {} };
+      return {
+        useDismissLayer: (open: boolean, close: () => void, level: number) => {
+          const latest = hooks.useRef(close);
+          hooks.useEffect(() => {
+            latest.current = close;
+          }, [close]);
+          hooks.useEffect(() => {
+            if (!open) return;
+            return stack.register(level, () => latest.current());
+          }, [open, level]);
+        },
+      };
+    }
+    if (specifier === "./components/chrome/use-idle-bars.ts")
+      return { useIdleBars: () => harness.idleState ?? stableIdle };
     if (specifier === "./components/chrome/use-artifact-panel.ts") {
       return { useArtifactPanel: () => stablePanel, narrowPanelViewport: () => false };
     }
@@ -368,7 +401,7 @@ const requireModule =
     if (specifier === "./components/comments/markdown-comments.tsx") return { default: placeholderComponent };
     if (specifier === "./components/chrome/agent-pill.tsx") return { AgentPill: placeholderComponent };
     if (specifier === "./components/chrome/artifact-top-bar.tsx") return { ArtifactTopBar: placeholderComponent };
-    if (specifier === "./components/chrome/artifact-frame.tsx") return { ArtifactFrame: placeholderComponent };
+    if (specifier === "./components/chrome/artifact-frame.tsx") return { ArtifactFrame };
     if (specifier === "./components/chrome/artifact-people.tsx") return { ArtifactPeople: placeholderComponent };
     if (specifier === "./components/ui/tooltip.tsx") return { TooltipProvider: placeholderComponent };
     if (specifier === "./components/ui/text-link.tsx") return { TextLink: placeholderComponent };
@@ -414,7 +447,6 @@ const requireModule =
       };
     }
     if (specifier === "./viewer-tabs.ts") return { DEFAULT_TAB_ID: "main", tabRevisionIdOf: () => null };
-    if (specifier === "./components/ui/use-dismiss-layer.ts") return { useDismissLayer: () => {} };
     if (specifier === "./lib/editor-freshness.ts") {
       return {
         createEditorFreshness: () => new Promise(() => {}),
@@ -498,11 +530,17 @@ export function createDocumentShellHarness(options: {
     expectedSeq: number | undefined,
     tabId: string,
   ) => Promise<unknown>;
+  page?: boolean;
+  reading?: boolean;
+  idleState?: { idle: boolean };
+  dismissStack?: DismissStack;
 }): ShellHarness {
   let shellInstance: Instance | null = null;
   let editorInstance: Instance | null = null;
   let rendering = false;
   let dirty = false;
+  let readingState = options.reading === true;
+  const navigations: Record<string, unknown>[] = [];
 
   const harness = {
     render,
@@ -517,6 +555,13 @@ export function createDocumentShellHarness(options: {
     childKey: () => editorInstance?.key ?? null,
     childProps: () => editorInstance?.props ?? null,
     scrollerAttributes: () => editorInstance?.scrollerAttributes ?? null,
+    frameProps: () => editorInstance?.frame ?? shellInstance?.frame ?? null,
+    navigations: () => navigations,
+    setReading(next: boolean) {
+      readingState = next;
+      render();
+    },
+    currentReading: () => readingState,
     unmount() {
       editorInstance?.cleanup();
       shellInstance?.cleanup();
@@ -525,6 +570,8 @@ export function createDocumentShellHarness(options: {
     },
     tabId: options.tabId ?? "main",
     onSave: options.onSave,
+    idleState: options.idleState,
+    dismissStack: options.dismissStack,
   } as Harness;
   const require = requireModule(harness);
   const source = readFileSync(
@@ -551,7 +598,8 @@ export function createDocumentShellHarness(options: {
   const DocumentShell = module.exports.DocumentShell;
   const DocumentEditor = module.exports.DocumentEditor;
 
-  shellInstance = new Instance(DocumentShell, options.props, null, harness);
+  const shellComponent = options.page === true ? module.exports.default : DocumentShell;
+  shellInstance = new Instance(shellComponent, options.props, null, harness);
 
   function renderComponent(instance: Instance, component: unknown, props: Record<string, unknown>): unknown {
     const previous = current;
@@ -609,7 +657,11 @@ export function createDocumentShellHarness(options: {
         editorInstance.scroller = scroller;
       }
       editorInstance.props = child.props;
-      const editorRendered = renderComponent(editorInstance, child.type, child.props);
+      const renderedInstance = editorInstance;
+      const editorRendered = renderComponent(renderedInstance, child.type, child.props);
+      walk(editorRendered, (element) => {
+        if (element.type === ArtifactFrame) renderedInstance.frame = element.props;
+      });
       const scrollerHolder: { current: Element | null } = { current: null };
       walk(editorRendered, (element) => {
         if (

@@ -1,6 +1,7 @@
 import { editingTarget } from "../html-surface.ts";
 
-export type PageKeyAction = "comment" | "reload" | "shortcuts" | "zoom-in" | "zoom-out" | "zoom-fit" | "ignore";
+export type PageKeyAction =
+  "comment" | "reload" | "shortcuts" | "zoom-in" | "zoom-out" | "zoom-fit" | "play" | "full" | "ignore";
 
 export type PageKeyEvent = {
   readonly key: string;
@@ -13,7 +14,12 @@ export type PageKeyEvent = {
   readonly isComposing?: boolean;
 };
 
-export function pageKeyAction(event: PageKeyEvent): PageKeyAction {
+export type PageKeyOptions = {
+  readonly playing: boolean;
+  readonly canPlay: boolean;
+};
+
+export function pageKeyAction(event: PageKeyEvent, options: PageKeyOptions): PageKeyAction {
   if (event.defaultPrevented === true || event.isComposing === true) return "ignore";
   if (editingTarget(event.target)) return "ignore";
   const modifier = event.metaKey || event.ctrlKey;
@@ -26,5 +32,7 @@ export function pageKeyAction(event: PageKeyEvent): PageKeyAction {
   const key = event.key.toLowerCase();
   if (key === "c") return "comment";
   if (key === "r") return "reload";
+  if (key === "p" && !options.playing && options.canPlay) return "play";
+  if (key === "f" && options.playing) return "full";
   return "ignore";
 }

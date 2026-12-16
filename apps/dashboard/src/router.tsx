@@ -170,7 +170,11 @@ function ViewRoute() {
   const search = viewRoute.useSearch();
   return (
     <ArtifactAccessGate key={artifactId} artifactId={artifactId}>
-      <HtmlViewPage artifactId={artifactId} revision={search.revision ?? null} focus={search.view === "focus"} />
+      <HtmlViewPage
+        artifactId={artifactId}
+        revision={search.revision ?? null}
+        initialPlaying={search.view === "focus"}
+      />
     </ArtifactAccessGate>
   );
 }

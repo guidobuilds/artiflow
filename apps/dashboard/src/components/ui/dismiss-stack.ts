@@ -2,6 +2,7 @@ export const DISMISS_LEVEL = {
   tabList: 4,
   oldVersion: 5,
   play: 8,
+  fullScreen: 9,
   selection: 10,
   tool: 15,
   interaction: 20,

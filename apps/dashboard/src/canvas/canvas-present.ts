@@ -1,12 +1,23 @@
 import type { SceneFrame } from "@artiflow/domain/scene";
 
-const PRESENT_PADDING = 32;
+export const PRESENT_PADDING = 32;
 
 export type PresentBox = { readonly w: number; readonly h: number };
 
 export function presentFrameOf(frames: readonly SceneFrame[], present: string | null): SceneFrame | null {
   if (present === null) return null;
   return frames.find((entry) => entry.id === present) ?? null;
+}
+
+export function presentPageFramesOf(
+  frames: readonly SceneFrame[],
+  present: string | null,
+  homePage: string | null,
+): readonly SceneFrame[] {
+  const frame = presentFrameOf(frames, present);
+  if (frame === null) return [];
+  const pageId = frame.page ?? homePage;
+  return frames.filter((entry) => (entry.page ?? homePage) === pageId);
 }
 
 export function presentStepOf(frames: readonly SceneFrame[], present: string | null, delta: number): string | null {

@@ -8,7 +8,7 @@ import { BRIDGE_CHANNEL, BRIDGE_VERSION, createMessageBudget } from "../packages
 import { htmlFrameProps, parseHtmlDocument } from "../apps/dashboard/src/html-document-api.ts";
 import { acceptFrameMessage } from "../apps/dashboard/src/html-frame-bridge.ts";
 import { htmlFollowStamp, htmlRefreshDecision } from "../apps/dashboard/src/html-refresh.ts";
-import { focusKeyOf, viewHandoffOf } from "../apps/dashboard/src/html-surface.ts";
+import { viewHandoffOf } from "../apps/dashboard/src/html-surface.ts";
 import { openSurfaceHref, openSurfaceOf, ownArtifactOpenHref } from "../apps/dashboard/src/library-access.ts";
 import { parseViewSearch, viewSearch } from "../apps/dashboard/src/route-search.ts";
 import { renameMessage, renameNotice, renameState } from "../apps/dashboard/src/artifact-api.ts";
@@ -59,16 +59,15 @@ test("a frame message with the wrong nonce or from another source is dropped", (
   assert.match(bridge, /commandCarriesCommentText\(command\)/);
 });
 
-test("view search keeps a revision pin and focus, and drops anything else", () => {
+test("view search keeps a revision pin and still reads the legacy focus view without writing it", () => {
   assert.deepEqual(parseViewSearch({ revision: "rev-1", view: "focus" }), { revision: "rev-1", view: "focus" });
   assert.deepEqual(parseViewSearch({ revision: "  rev-2  ", view: "play" }), { revision: "rev-2" });
   assert.deepEqual(parseViewSearch({ revision: "   ", view: "focus" }), { view: "focus" });
   assert.deepEqual(parseViewSearch({ revision: 4, view: 1 }), {});
-  assert.deepEqual(parseViewSearch(viewSearch({ revision: "rev-1", view: "focus" })), {
-    revision: "rev-1",
-    view: "focus",
-  });
-  assert.deepEqual(viewSearch({ revision: null, view: null }), {});
+  const written = viewSearch({ revision: "rev-1" });
+  assert.deepEqual(written, { revision: "rev-1" });
+  assert.equal("view" in written, false, "nothing writes the legacy focus view");
+  assert.deepEqual(viewSearch({ revision: null }), {});
 });
 
 test("a page opens at /view and another kind leaves that route for its own surface", () => {
@@ -80,28 +79,6 @@ test("a page opens at /view and another kind leaves that route for its own surfa
   assert.equal(viewHandoffOf("deck", null)?.to, "/deck/$artifactId");
   assert.equal(viewHandoffOf("markdown", "rev-1")?.to, "/edit/$artifactId");
   assert.deepEqual(viewHandoffOf("canvas", "rev-1")?.search, { revision: "rev-1" });
-  assert.equal(
-    focusKeyOf({ key: "f", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, target: null }, false),
-    "enter",
-  );
-  assert.equal(
-    focusKeyOf(
-      {
-        key: "F",
-        altKey: false,
-        ctrlKey: false,
-        metaKey: false,
-        shiftKey: false,
-        target: { tagName: "INPUT" } as unknown as EventTarget,
-      },
-      false,
-    ),
-    "ignore",
-  );
-  assert.equal(
-    focusKeyOf({ key: "Escape", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, target: null }, true),
-    "exit",
-  );
 });
 
 test("a live page reloads on a new revision, waits while a draft has text, and a pin never reloads", () => {
@@ -259,13 +236,13 @@ test("the viewer header keeps comment mode and reads the shared panel preference
   );
 });
 
-test("focus mode passes no bar to the frame", () => {
+test("the old focus exit is gone from the page viewer", () => {
   const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
   const styles = read("../apps/dashboard/src/styles/globals.css");
-  assert.match(page, /const bar = focus \? null : \(/);
-  assert.match(page, /bar=\{bar\}/);
-  assert.match(page, /mode=\{focus \? "full" : "normal"\}/);
-  assert.equal(styles.includes(".html-view-focus"), false, "the old focus selectors are gone");
+  assert.equal(page.includes("Exit focus"), false, "the old focus exit is gone");
+  assert.equal(page.includes("html-view-exit"), false, "the old exit button is gone");
+  assert.equal(page.includes("focusKeyOf"), false, "the old focus key reader is gone");
+  assert.equal(styles.includes(".html-view-exit"), false, "the old exit style is gone");
 });
 
 test("the html viewer reads and writes threads in a popover over the page stage", () => {

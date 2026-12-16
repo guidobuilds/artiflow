@@ -32,7 +32,7 @@ export const FIRST_ADMIN_USERS_FILTER: AdminUserFilter = {
 };
 
 export type CanvasSearch = {
-  view?: "focus" | "play";
+  view?: "play";
   frame?: string;
   width?: ArtboardViewportWidth;
   page?: string;
@@ -41,7 +41,7 @@ export type CanvasSearch = {
 };
 export type CanvasSearchParams = Partial<CanvasSearch>;
 export type CanvasSearchInput = {
-  view?: "canvas" | "focus" | "play" | null;
+  view?: "canvas" | "play" | null;
   frame?: string | null;
   page?: string | null;
   width?: ArtboardViewportWidth | number | string | null;
@@ -49,7 +49,7 @@ export type CanvasSearchInput = {
   compare?: string | null;
 };
 export type CanvasRoute = {
-  view: "canvas" | "focus" | "play";
+  view: "canvas" | "play";
   frame: string | null;
   page: string | null;
   width: ArtboardViewportWidth;
@@ -61,7 +61,7 @@ export type DeckSearchParams = Partial<DeckSearch>;
 export type DeckSearchInput = { frame?: string | null; revision?: string | null; compare?: string | null };
 export type ViewSearch = { revision?: string; view?: "focus" };
 export type ViewSearchParams = Partial<ViewSearch>;
-export type ViewSearchInput = { revision?: string | null; view?: "focus" | null };
+export type ViewSearchInput = { revision?: string | null };
 
 const FOCUS_FRAME_MAX = 200;
 
@@ -135,7 +135,8 @@ export function parseCanvasSearch(search: Record<string, unknown>): CanvasSearch
   const link = linkOf(search);
   const present = legacyPresentOf(search);
   const inheritedPlay = link.view === "canvas" && present !== null;
-  const view = inheritedPlay ? "play" : link.view;
+  const rawView = inheritedPlay ? "play" : link.view;
+  const view = rawView === "focus" ? "play" : rawView;
   const frameId = inheritedPlay ? present : link.frameId;
   const parsed: CanvasSearch = {};
   const revision = revisionOf(search.revision);
@@ -143,9 +144,9 @@ export function parseCanvasSearch(search: Record<string, unknown>): CanvasSearch
   const compare = revision === null ? null : revisionOf(search.compare);
   if (compare !== null) parsed.compare = compare;
   if (link.page !== null) parsed.page = link.page;
-  if (view === "focus" || view === "play") {
+  if (view === "play") {
     if (frameId === null) return parsed;
-    parsed.view = view;
+    parsed.view = "play";
     parsed.frame = frameId;
     parsed.width = link.width ?? focusWidthOf(search.width);
     return parsed;
@@ -159,7 +160,7 @@ export function presentMigrationOf(search: Record<string, unknown>): CanvasSearc
   const rest = { ...search };
   delete rest.present;
   const kept = parseCanvasSearch(rest);
-  if (kept.view === "focus" || kept.view === "play") return kept;
+  if (kept.view === "play") return kept;
   const present = legacyPresentOf(search);
   return parseCanvasSearch({ ...rest, view: "play", frame: present });
 }
@@ -184,10 +185,8 @@ export function parseViewSearch(search: Record<string, unknown>): ViewSearch {
 }
 
 export function viewSearch(input: ViewSearchInput = {}): ViewSearchParams {
-  return parseViewSearch({
-    ...(input.revision === undefined || input.revision === null ? {} : { revision: input.revision }),
-    ...(input.view === undefined || input.view === null ? {} : { view: input.view }),
-  });
+  if (input.revision === undefined || input.revision === null) return {};
+  return parseViewSearch({ revision: input.revision });
 }
 
 export function parseDeckSearch(search: Record<string, unknown>): DeckSearch {
@@ -266,7 +265,7 @@ export function canvasSearch(input: CanvasSearchInput = {}): CanvasSearchParams 
   const width = query.get("width");
   const page = query.get("page");
   if (frame !== null) written.frame = frame;
-  if (view === "focus" || view === "play") written.view = view;
+  if (view === "play") written.view = "play";
   if (width !== null) {
     const parsed = ARTBOARD_VIEWPORT_WIDTHS.find((candidate) => String(candidate) === width);
     if (parsed !== undefined) written.width = parsed;

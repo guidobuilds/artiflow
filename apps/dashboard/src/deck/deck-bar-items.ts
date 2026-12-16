@@ -34,7 +34,7 @@ export const deckSlideControls = (
   return { previous: narrow(controls.previous), next: narrow(controls.next) };
 };
 
-export type DeckBarIcon = "prev" | "right" | "chat";
+export type DeckBarIcon = "prev" | "right" | "max" | "min" | "chat";
 
 export type DeckBarAction = {
   readonly label: string;
@@ -46,12 +46,13 @@ export type DeckBarAction = {
 export type DeckBarItem = BarItem<DeckBarAction>;
 
 export type DeckBarInput = {
-  readonly controls: Pick<ArtifactControls, "previous" | "next">;
+  readonly controls: Pick<ArtifactControls, "previous" | "next" | "fullScreen">;
   readonly index: number;
   readonly total: number;
   readonly hasSlide: boolean;
   readonly picking: boolean;
   readonly comment: ControlState;
+  readonly full?: boolean;
 };
 
 export function deckBarItems({
@@ -61,6 +62,7 @@ export function deckBarItems({
   hasSlide,
   picking,
   comment,
+  full = false,
 }: DeckBarInput): readonly DeckBarItem[] {
   const items: readonly DeckBarItem[] = [
     {
@@ -77,6 +79,13 @@ export function deckBarItems({
       value: { label: "Next slide", icon: "right", shortcut: "→" },
     },
     { type: "separator", id: "separator" },
+    {
+      type: "action",
+      id: "full-screen",
+      control: controls.fullScreen,
+      value: { label: full ? "Leave full screen" : "Full screen", icon: full ? "min" : "max", shortcut: "F" },
+    },
+    { type: "separator", id: "separator-full" },
     {
       type: "action",
       id: "comment",

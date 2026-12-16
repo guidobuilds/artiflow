@@ -20,7 +20,7 @@ Choose a Deck when the result is a presentation: a pitch, a walkthrough, a seque
 should fill the view. Choose a [Design](/docs/artifacts/canvas/) when you need to edit and compare
 several artboards on a canvas, and a [Page](/docs/artifacts/pages/) for one screen.
 
-## Present a deck
+## Open and play a deck
 
 Opening a Deck from the library goes to the deck screen, not an editor. It shows one slide on the
 stage under the shared 52px top bar. The title menu offers **Rename** to the owner, **Copy link to
@@ -44,10 +44,13 @@ refits into the space above it.
   multiplies the automatic fit, and resets to 100% when a Deck opens. An open panel keeps only the
   percentage button. Zooming in enlarges the slide inside a scrollable area; the frame keeps its own
   proportions and comment pins stay on their positions.
-- **Play** in the top bar (`P`) fills the screen with the slide. While presenting, the action row
-  keeps **Previous slide**, the counter, **Next slide**, **Add comment** and **Exit presentation**; the
-  normal bottom bar and docks stay out of the way. `Esc` leaves the fallback presentation and the
-  browser exits native fullscreen.
+- **Play** in the top bar, or `P`, fills the screen with the slide: the top bar turns its Play button
+  into the X **Exit**, and the normal bottom bar and docks stay out of the way. The tools bar keeps
+  **Previous slide** (`←`), the counter, **Next slide** (`→`), **Full screen** (`F`, **Leave full
+  screen** while on) and **Add comment** (`C`). In full screen the bars fade after a moment without
+  activity and come back on a move, a key or a touch; on the last slide they stay. `Esc` leaves full
+  screen first and then Play, and the browser exits native fullscreen by itself. A Deck with nothing
+  to show greys **Play** with **Nothing to show yet**.
 - `?` or **Shortcuts** in the title menu lists only the keys that work for your role and the current
   slide. Arrow keys and shortcuts pause while you type, while a menu or dialog is open, and while a
   comment draft is waiting to be sent or cancelled. Changing slide is blocked until you send or

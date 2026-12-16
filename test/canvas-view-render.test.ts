@@ -1001,7 +1001,7 @@ const inspectorOf = (arrange: ControlState, download: ControlState, pending = fa
       exportNotice: null,
       exportError: null,
       revisionId: null,
-      onFocus: () => {},
+      onPlay: () => {},
       onToggleLock: () => {},
       onMoveToPage: () => {},
       onExport: () => {},
@@ -1096,8 +1096,8 @@ test("the header keeps Play and Interact enabled when ready and blocks them whil
   assert.equal(old.includes(OLD_VERSION_REASON), true);
   const download = tagBefore(old, "Download PNG", "button");
   assert.equal(download.includes("aria-disabled"), false, "Export stays available on an old version");
-  const focus = tagBefore(old, "Focus", "button");
-  assert.equal(focus.includes("aria-disabled"), false, "Focus stays available on an old version");
+  const play = tagBefore(old, "Play", "button");
+  assert.equal(play.includes("aria-disabled"), false, "Play stays available on an old version");
   const editable = inspectorOf(ENABLED, ENABLED);
   const freeLock = tagBefore(editable, "Lock position", "button");
   assert.equal(freeLock.includes("aria-disabled"), false, "an editable version leaves Lock free");
@@ -1151,7 +1151,7 @@ test("the rendered header and inspector expose their control states and reasons"
   assert.match(ready, /canvas-artboard-name-text[^>]*>Board</);
   assert.equal(ready.includes('aria-label="Play from here"'), true);
   assert.equal(ready.includes("<svg"), true);
-  assert.equal(ready.includes('aria-label="Focus"'), false, "Focus lives in the artboard panel");
+  assert.equal(ready.includes('aria-label="Play"'), false, "Play lives in the artboard panel");
   const blocked = headerOf({ kind: "blocked", reason: "Wait for the agent to finish" }, ENABLED, true);
   assert.match(tagBefore(blocked, "Interact here", "button"), /aria-disabled="true"/);
   assert.equal(blocked.includes("Wait for the agent to finish"), true);
@@ -1170,7 +1170,7 @@ test("the rendered header and inspector expose their control states and reasons"
   assert.equal(locked.includes(CANVAS_LOCKED_REASON), true);
   assert.match(tagBefore(locked, "Lock position", "button"), /aria-disabled="true"/);
   assert.match(tagBefore(locked, "Download PNG", "button"), /@max-\[681px\]:h-11/);
-  assert.match(tagBefore(locked, 'aria-label="Focus"', "button"), /@max-\[681px\]:min-w-11/);
+  assert.match(tagBefore(locked, 'aria-label="Play"', "button"), /@max-\[681px\]:min-w-11/);
 });
 
 test("the rendered pill and comment catchers follow permission, picking and composing states", () => {
@@ -1690,7 +1690,7 @@ function App() {
           frameId: frame.id, name: frame.name, width: frame.w, height: frame.h, locked: false,
           pageId: "page-1", pages: [{ id: "page-1", name: "Page 1" }], arrange: enabled, download,
           exportPending: false, exportNotice: null, exportError: null, revisionId: null,
-          onFocus: () => {}, onToggleLock: () => {}, onMoveToPage: () => {},
+          onPlay: () => {}, onToggleLock: () => {}, onMoveToPage: () => {},
           onExport: () => { calls.export += 1; }, onClose: () => {},
         }),
       ),

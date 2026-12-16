@@ -13,8 +13,11 @@ import { useNavigate } from "@tanstack/react-router";
 import type { ArtifactControls, ControlState } from "@artiflow/domain/artifact-controls";
 
 import type { ArtifactStatus, ArtifactStatusAction } from "../artifact-status.ts";
+import { ActionBar } from "@/components/chrome/action-bar.tsx";
 import { StagePill } from "@/components/chrome/stage-pill.tsx";
 import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
+import { useIdleBars } from "@/components/chrome/use-idle-bars.ts";
+import { usePlayFullscreen } from "@/components/chrome/use-play-fullscreen.ts";
 import { narrowPanelViewport, type ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
@@ -66,14 +69,14 @@ import {
 } from "./scene-comments.tsx";
 import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
 import { SelectionInspector } from "./inspector/SelectionInspector.tsx";
-import { focusPlanOf } from "./canvas-focus.ts";
+import { canvasPlayBarItems } from "./canvas-play-tools.ts";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
 import type { CanvasAgentView } from "./stage/AgentReservations.tsx";
-import { FocusMode } from "./stage/FocusMode.tsx";
-import { PresentMode } from "./stage/PresentMode.tsx";
-import { presentFrameOf, presentStepOf } from "./canvas-present.ts";
+import { PlayMode } from "./stage/PlayMode.tsx";
+import { presentFrameOf, presentPageFramesOf, presentStepOf } from "./canvas-present.ts";
 import { useNodeRenderers } from "./stage/useNodeRenderers.tsx";
 import { useCanvasToolShortcuts } from "./hooks/useCanvasShortcuts.ts";
+import { useCanvasPlayShortcuts } from "./hooks/useCanvasNavigationShortcuts.ts";
 import { canvasSceneViewOf, type CanvasView } from "./hooks/useCanvasView.ts";
 import type { InteriorEdits } from "./hooks/useInteriorEdits.ts";
 import type { InteriorSession } from "./hooks/useInteriorSession.ts";
@@ -202,6 +205,11 @@ export function CanvasWorkspace({
     [],
   );
   const [dismissRequest, setDismissRequest] = useState(0);
+  const playing = route.view === "play";
+  const playStage = useRef<HTMLDivElement | null>(null);
+  const playOpenerFrame = useRef<string | null>(null);
+  const fullscreen = usePlayFullscreen({ active: playing });
+  const idleBars = useIdleBars({ active: playing });
   const { tool, setTool, claimPage } = gestures;
   const comparing = compareActive(route.revision, route.compare);
   const [titleOverride, setTitleOverride] = useState<string | null>(null);
@@ -260,7 +268,7 @@ export function CanvasWorkspace({
     revisionId: revisionId ?? "",
     scene,
     kind: "canvas",
-    layoutKey: `${stageView.x}:${stageView.y}:${scale}`,
+    layoutKey: playing ? `play:${route.width}` : `${stageView.x}:${stageView.y}:${scale}`,
     panel,
     showResolved,
     onShowResolvedChange: setShowResolved,
@@ -271,7 +279,7 @@ export function CanvasWorkspace({
       canResolve: topControls.resolve.kind === "enabled",
     }),
     interior,
-    stageRef: stage,
+    stageRef: playing ? playStage : stage,
   });
   const { pages, page, frames, frame, visibleNotes } = canvasSceneViewOf(scene, activePage, activeFrame);
   useLayoutEffect(() => claimPage(page?.id ?? null), [claimPage, page?.id]);
@@ -340,19 +348,19 @@ export function CanvasWorkspace({
     (scene.nodes ?? []).filter((entry) => (entry.page ?? pageHome) === id).length;
   const viewerHref = `/artifact/${encodeURIComponent(artifactId)}`;
   const navigate = useNavigate();
-  const playId = route.view === "play" ? route.frame : null;
+  const playId = playing ? route.frame : null;
   const presentFrame = presentFrameOf(scene.frames, playId);
   const playable = presentFrame !== null && frameArtboardModeOf(presentFrame) !== null;
   const homePageId = pages[0]?.id ?? null;
-  const presentPageId = presentFrame === null ? null : (presentFrame.page ?? homePageId);
   const presentFrames = useMemo(
-    () => (presentPageId === null ? [] : scene.frames.filter((entry) => (entry.page ?? homePageId) === presentPageId)),
-    [scene.frames, presentPageId, homePageId],
+    () => presentPageFramesOf(scene.frames, playId, homePageId),
+    [scene.frames, playId, homePageId],
   );
   const presentIndex = presentFrame === null ? -1 : presentFrames.findIndex((entry) => entry.id === presentFrame.id);
+  const onLastPresent = presentIndex >= 0 && presentIndex === presentFrames.length - 1;
   const keptSearch = useCallback(
     (patch: {
-      view?: "canvas" | "focus" | "play" | null;
+      view?: "canvas" | "play" | null;
       frame?: string | null;
       page?: string | null;
       width?: ArtboardViewportWidth | null;
@@ -389,41 +397,27 @@ export function CanvasWorkspace({
       resetScroll: false,
     });
   }, [artifactId, keptSearch, navigate, route.frame]);
-  const focus = route.view === "focus" && route.frame !== null ? { frame: route.frame, width: route.width } : null;
-  const focusPlan = focusPlanOf(scene.frames, focus);
-  const focusFrame =
-    focusPlan.kind === "focus" ? (scene.frames.find((entry) => entry.id === focusPlan.frameId) ?? null) : null;
-  const openFocus = useCallback(
+  const enterPlay = useCallback(
     (frameId: string) => {
-      void navigate({
-        to: "/canvas/$artifactId",
-        params: { artifactId },
-        search: keptSearch({ view: "focus", frame: frameId, width: DEFAULT_ARTBOARD_VIEWPORT }),
-        resetScroll: false,
-      });
+      const active = typeof document === "undefined" ? null : document.activeElement;
+      playOpenerFrame.current =
+        active instanceof HTMLElement && active.closest(".canvas-artboard-header") !== null ? frameId : null;
+      openPresent(frameId);
     },
-    [artifactId, keptSearch, navigate],
+    [openPresent],
   );
-  const closeFocus = useCallback(() => {
-    void navigate({
-      to: "/canvas/$artifactId",
-      params: { artifactId },
-      search: keptSearch({ view: "canvas", frame: route.frame }),
-      resetScroll: false,
-    });
-  }, [artifactId, keptSearch, navigate, route.frame]);
-  const setFocusWidth = useCallback(
+  const setPlayWidth = useCallback(
     (width: ArtboardViewportWidth) => {
-      if (focusPlan.kind !== "focus") return;
+      if (!playing || route.frame === null) return;
       void navigate({
         to: "/canvas/$artifactId",
         params: { artifactId },
-        search: keptSearch({ view: "focus", frame: focusPlan.frameId, width }),
+        search: keptSearch({ view: "play", frame: route.frame, width }),
         replace: true,
         resetScroll: false,
       });
     },
-    [artifactId, focusPlan, keptSearch, navigate],
+    [artifactId, keptSearch, navigate, playing, route.frame],
   );
   const stepPresent = useCallback(
     (delta: 1 | -1) => {
@@ -432,6 +426,10 @@ export function CanvasWorkspace({
     },
     [openPresent, playId, presentFrames],
   );
+  const restartPlay = useCallback(() => {
+    const first = presentFrames[0];
+    if (first !== undefined && first.id !== playId) openPresent(first.id);
+  }, [openPresent, playId, presentFrames]);
   const openRevision = useCallback(
     (revisionId: string | null) => {
       void navigate({
@@ -521,8 +519,20 @@ export function CanvasWorkspace({
     if (playId !== null && !playable) closePresent();
   }, [playId, playable, closePresent]);
   useEffect(() => {
-    if (focus !== null && focusPlan.kind === "canvas") closeFocus();
-  }, [focus, focusPlan.kind, closeFocus]);
+    if (playing) return;
+    const openerFrame = playOpenerFrame.current;
+    if (openerFrame === null) return;
+    playOpenerFrame.current = null;
+    const frameElement = [...document.querySelectorAll<HTMLElement>(".canvas-frame[data-frame-id]")].find(
+      (element) => element.dataset.frameId === openerFrame,
+    );
+    const button = frameElement?.querySelector<HTMLElement>(
+      '.canvas-artboard-header button[aria-label="Play from here"]',
+    );
+    if (button !== null && button !== undefined && button.isConnected && button.closest("[inert]") === null) {
+      button.focus({ preventScroll: true });
+    }
+  }, [playing]);
   const { interiorSelectedBox = null, interiorAppearanceNode = null } = edits ?? {};
   const { interiorSelection, clearInteriorSelection } = interior;
   const multiSelected = selected.length > 1;
@@ -710,7 +720,7 @@ export function CanvasWorkspace({
       : (scene.frames.find((entry) => frameArtboardModeOf(entry) !== null) ?? null);
   const play = () => {
     if (commentDraftOpen) return;
-    if (playableTarget !== null) openPresent(playableTarget.id);
+    if (playableTarget !== null) enterPlay(playableTarget.id);
   };
   const picking = sceneComments.selecting;
   const shownTool = picking ? "select" : tool;
@@ -761,6 +771,46 @@ export function CanvasWorkspace({
     toggleComment: () => toggleSceneCommenting(sceneComments),
     play,
     textEditing: interior.interiorText !== null,
+  });
+  const playBarItems = useMemo(
+    () =>
+      canvasPlayBarItems({
+        controls: shownTopControls,
+        width: route.width,
+        index: presentIndex,
+        total: presentFrames.length,
+        full: fullscreen.full,
+        picking,
+        composing: sceneComments.draft !== null || sceneComments.interiorComposing,
+        onRestart: restartPlay,
+        onStep: stepPresent,
+        onWidth: setPlayWidth,
+        onFullToggle: fullscreen.toggle,
+        onComment: () => toggleSceneCommenting(sceneComments),
+      }),
+    [
+      fullscreen.full,
+      fullscreen.toggle,
+      picking,
+      presentFrames.length,
+      presentIndex,
+      restartPlay,
+      route.width,
+      sceneComments,
+      setPlayWidth,
+      shownTopControls,
+      stepPresent,
+    ],
+  );
+  useCanvasPlayShortcuts({
+    enabled: playing,
+    previous: shownTopControls.previous.kind === "enabled",
+    next: shownTopControls.next.kind === "enabled",
+    full: shownTopControls.fullScreen.kind === "enabled",
+    comment: shownTopControls.comment.kind === "enabled",
+    onStep: stepPresent,
+    onFullToggle: fullscreen.toggle,
+    onComment: () => toggleSceneCommenting(sceneComments),
   });
   const compareTarget = comparing ? { revisionId: route.revision!, compareId: route.compare! } : null;
   const designChrome = route.view === "canvas" && compareTarget === null;
@@ -870,7 +920,7 @@ export function CanvasWorkspace({
           arrange={arrangeControl}
           download={downloadControl}
           runInteriorExport={runInteriorExport.runInteriorExport}
-          onFocus={openFocus}
+          onPlay={enterPlay}
           revisionId={route.revision}
         />
       )
@@ -931,6 +981,8 @@ export function CanvasWorkspace({
     <SceneComments value={sceneComments}>
       <ArtifactFrame
         labelledBy="editor-title"
+        mode={playing ? (fullscreen.full ? "full" : "play") : "normal"}
+        idle={playing && fullscreen.full && !onLastPresent && idleBars.idle}
         bar={
           <TopBar
             controls={shownTopControls}
@@ -945,6 +997,8 @@ export function CanvasWorkspace({
             onToggleRevisions={() => panel.toggle("history")}
             onReturnRevisions={returnToCurrent}
             onPlay={play}
+            playing={playing}
+            onExit={closePresent}
             onReload={() => statusActions.reload?.()}
             onRenamed={setTitleOverride}
             viewerHref={viewerHref}
@@ -955,24 +1009,26 @@ export function CanvasWorkspace({
         }
         panel={panelNode}
         tools={
-          designChrome
-            ? cover(
-                <CanvasBar
-                  controls={shownTopControls}
-                  tool={shownTool}
-                  onTool={onTool}
-                  canUndo={canUndo}
-                  canRedo={canRedo}
-                  undo={undo}
-                  redo={redo}
-                  add={add}
-                  frame={frame}
-                  lock={lockReason}
-                />,
-              )
-            : undefined
+          playing && presentFrame !== null
+            ? cover(<ActionBar label="Tools" items={playBarItems} placement="float" />)
+            : designChrome
+              ? cover(
+                  <CanvasBar
+                    controls={shownTopControls}
+                    tool={shownTool}
+                    onTool={onTool}
+                    canUndo={canUndo}
+                    canRedo={canRedo}
+                    undo={undo}
+                    redo={redo}
+                    add={add}
+                    frame={frame}
+                    lock={lockReason}
+                  />,
+                )
+              : undefined
         }
-        fewTools={fewTools}
+        fewTools={playing ? false : fewTools}
         dockLeft={
           designChrome
             ? cover(
@@ -1038,6 +1094,24 @@ export function CanvasWorkspace({
             frame={route.frame ?? activeFrame}
             onExit={() => exitCompare(null)}
           />
+        ) : playing && presentFrame !== null ? (
+          <PlayMode
+            frame={presentFrame}
+            designId={artifactId}
+            systemSignature={systemSignature}
+            width={route.width}
+            onWidth={setPlayWidth}
+            hasPrevious={presentIndex > 0}
+            hasNext={presentIndex >= 0 && presentIndex < presentFrames.length - 1}
+            onStep={stepPresent}
+            onRestart={restartPlay}
+            full={fullscreen.full}
+            onFullToggle={fullscreen.toggle}
+            published={publishedArtboards}
+            publishedRevision={route.revision}
+            onExit={closePresent}
+            stageRef={playStage}
+          />
         ) : (
           <>
             <CanvasStage
@@ -1058,7 +1132,7 @@ export function CanvasWorkspace({
               interaction={interaction}
               readOnly={controls.editLocked}
               writeReason={writeReason}
-              onPresent={openPresent}
+              onPresent={enterPlay}
               toggleInteraction={toggleInteraction}
               selectArtboard={selectArtboardFromHeader}
               topControls={shownTopControls}
@@ -1096,34 +1170,6 @@ export function CanvasWorkspace({
         )}
       </ArtifactFrame>
       {compareTarget === null ? <SceneCommentDock /> : null}
-      {compareTarget !== null || focusFrame === null || focusPlan.kind !== "focus" ? null : (
-        <FocusMode
-          open
-          frame={focusFrame}
-          designId={artifactId}
-          systemSignature={systemSignature}
-          width={focusPlan.width}
-          onWidth={setFocusWidth}
-          onExit={closeFocus}
-          published={publishedArtboards}
-          publishedRevision={route.revision}
-        />
-      )}
-      {compareTarget !== null || presentFrame === null || focusFrame !== null ? null : (
-        <PresentMode
-          open
-          frame={presentFrame}
-          designId={artifactId}
-          systemSignature={systemSignature}
-          hasPrevious={presentIndex > 0}
-          hasNext={presentIndex >= 0 && presentIndex < presentFrames.length - 1}
-          onStep={stepPresent}
-          onExit={closePresent}
-          published={publishedArtboards}
-          publishedRevision={route.revision}
-          width={route.width}
-        />
-      )}
     </SceneComments>
   );
 }

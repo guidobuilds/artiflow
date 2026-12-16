@@ -596,9 +596,7 @@ test("Escape closes choosing before the panel, and clearing active selection avo
   expect(active).not.toContain("artiflow-pin-active");
 });
 
-test("shortcuts focus returns to the dock with ?, to the title from the menu, and focus suppresses new keys", async ({
-  page,
-}) => {
+test("shortcuts focus returns to the dock with ? and to the title from the menu", async ({ page }) => {
   const state = stateOf();
   await mount(page, state);
   await expect(page.locator("iframe.html-view-frame")).toBeVisible();
@@ -620,34 +618,71 @@ test("shortcuts focus returns to the dock with ?, to the title from the menu, an
   await page.keyboard.press("Escape");
   await expect(shortcutsWindow(page)).toHaveCount(0);
   await expect(title).toBeFocused();
-  await page.getByRole("button", { name: "Play" }).click();
-  await expect(page.getByRole("button", { name: "Exit focus mode" })).toBeVisible();
+});
+
+test("Play keeps the top bar and tools, hides the docks, suppresses zoom and closes the shortcuts window before leaving", async ({
+  page,
+}) => {
+  const state = stateOf();
+  await mount(page, state);
+  await expect(page.locator("iframe.html-view-frame")).toBeVisible();
+  const play = page.getByRole("button", { name: "Play" });
+  const exit = page.getByRole("button", { name: "Exit" });
+  await play.click();
+  await expect(exit).toBeVisible();
+  await expect(page.locator("#editor-title")).toBeVisible();
+  await expect(page.getByRole("toolbar", { name: "Shortcuts" })).toHaveCount(0);
+  await expect(page.getByRole("toolbar", { name: "Page zoom" })).toHaveCount(0);
+  const tools = page.getByRole("toolbar", { name: "Page tools" });
+  for (const name of ["Reload page", "Full screen", "Add comment"]) {
+    await expect(tools.getByRole("button", { name })).toBeVisible();
+  }
   const zoomBefore = await page.locator("iframe.html-view-frame").getAttribute("style");
   await page.keyboard.press("Control+Equal");
   expect(await page.locator("iframe.html-view-frame").getAttribute("style")).toBe(zoomBefore);
+  await tools.getByRole("button", { name: "Full screen" }).click();
+  await expect(tools.getByRole("button", { name: "Leave full screen" })).toBeVisible();
+  await tools.getByRole("button", { name: "Leave full screen" }).click();
+  await expect(tools.getByRole("button", { name: "Full screen" })).toBeVisible();
   await page.keyboard.press("?");
-  await page.keyboard.press("f");
-  await expect(page.getByRole("button", { name: "Exit focus mode" })).toHaveCount(0);
+  await expect(shortcutsWindow(page)).toBeVisible();
+  await expect(shortcutsWindow(page)).toContainText("Full screen");
+  await expect(shortcutsWindow(page)).not.toContainText("Zoom in");
+  await page.keyboard.press("Escape");
   await expect(shortcutsWindow(page)).toHaveCount(0);
+  await expect(exit).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(exit).toHaveCount(0);
+  await expect(play).toBeVisible();
+  await expect(play).toBeFocused();
+  await expect(page.getByRole("toolbar", { name: "Shortcuts" })).toBeVisible();
+  await expect(page.getByRole("toolbar", { name: "Page zoom" })).toBeVisible();
 });
 
-test("reload does not remount the iframe in focus mode while C still toggles choosing", async ({ page }) => {
+test("Play reloads the iframe with R and cancels choosing before leaving with Esc", async ({ page }) => {
   const state = stateOf();
   await mount(page, state);
   await expect(page.locator("iframe.html-view-frame")).toBeVisible();
   await page.getByRole("button", { name: "Play" }).click();
-  await expect(page.getByRole("button", { name: "Exit focus mode" })).toBeVisible();
+  const exit = page.getByRole("button", { name: "Exit" });
+  await expect(exit).toBeVisible();
   await page.locator("iframe.html-view-frame").evaluate((node) => {
     (window as unknown as { __frame?: Element }).__frame = node;
   });
   await page.keyboard.press("r");
-  await page.waitForTimeout(200);
-  expect(
-    await page.evaluate(
-      () => (window as unknown as { __frame?: Element }).__frame === document.querySelector("iframe.html-view-frame"),
-    ),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { __frame?: Element }).__frame !== document.querySelector("iframe.html-view-frame"),
+      ),
+    )
+    .toBe(true);
+  await expect(page.locator("iframe.html-view-frame")).toBeVisible();
+  await page.locator("iframe.html-view-frame").evaluate((node) => {
+    (window as unknown as { __frame?: Element }).__frame = node;
+  });
   await page.keyboard.press("c");
+  await expect(page.getByRole("status").filter({ hasText: "Click where you want to comment" })).toBeVisible();
   await expect
     .poll(() =>
       frame(page)
@@ -663,7 +698,71 @@ test("reload does not remount the iframe in focus mode while C still toggles cho
         .evaluate((node) => node.style.cursor),
     )
     .toBe("");
-  await expect(page.getByRole("button", { name: "Exit focus mode" })).toBeVisible();
+  await expect(exit).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(exit).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __frame?: Element }).__frame === document.querySelector("iframe.html-view-frame"),
+    ),
+  ).toBe(true);
+});
+
+test("Play exits with X and Esc keeping zoom, reload counter, draft and panel state", async ({ page }) => {
+  const state = stateOf({ comments: [thread] });
+  await page.addInitScript(() => localStorage.setItem("artiflow:view-page-zoom", "1.3"));
+  await mount(page, state);
+  await expect(page.locator("iframe.html-view-frame")).toBeVisible();
+  const zoomStyle = await page.locator("iframe.html-view-frame").getAttribute("style");
+  expect(zoomStyle).toContain("scale(1.3)");
+  await frame(page).locator('button.artiflow-pin[data-pin-id="thread-1"]').click();
+  await expect(page.locator("#document-comments")).toBeVisible();
+  await pickPoint(page, "#pricing-copy");
+  const textarea = page.locator(".comment-new-box textarea");
+  await textarea.fill("Draft kept through Play");
+  await reloadButton(page).click();
+  await expect(textarea).toHaveValue("Draft kept through Play");
+  await page.keyboard.press("p");
+  const exit = page.getByRole("button", { name: "Exit" });
+  await expect(exit).toBeVisible();
+  await expect(page.getByRole("toolbar", { name: "Page zoom" })).toHaveCount(0);
+  await expect(page.getByRole("toolbar", { name: "Shortcuts" })).toHaveCount(0);
+  await expect(page.locator("#document-comments")).toBeVisible();
+  await expect(textarea).toHaveValue("Draft kept through Play");
+  await expect(textarea).toBeVisible();
+  const tools = page.getByRole("toolbar", { name: "Page tools" });
+  await expect(tools.getByRole("button", { name: "Full screen" })).toBeVisible();
+  await exit.click();
+  await expect(exit).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Play" })).toBeFocused();
+  await expect(page.getByRole("toolbar", { name: "Page zoom" })).toBeVisible();
+  await expect(page.locator("#document-comments")).toBeVisible();
+  await expect(textarea).toHaveValue("Draft kept through Play");
+  expect(await page.locator("iframe.html-view-frame").getAttribute("style")).toBe(zoomStyle);
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(page.locator(".comment-new-box")).toHaveCount(0);
+  await expect(page.locator("#document-comments")).toBeVisible();
+  await page.keyboard.press("p");
+  await expect(exit).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#document-comments")).toHaveCount(0);
+  await expect(exit).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(exit).toHaveCount(0);
+  expect(await page.locator("iframe.html-view-frame").getAttribute("style")).toBe(zoomStyle);
+});
+
+test("a legacy view=focus link starts the page in Play", async ({ page }) => {
+  const state = stateOf();
+  await mount(page, state);
+  await page.goto(`/view/${ARTIFACT_ID}?view=focus`);
+  const exit = page.getByRole("button", { name: "Exit" });
+  await expect(exit).toBeVisible();
+  await expect(
+    page.getByRole("toolbar", { name: "Page tools" }).getByRole("button", { name: "Full screen" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(exit).toHaveCount(0);
 });
 
 test("conflict keeps the text, drops the old pin, loads the new revision and sends at a new place", async ({

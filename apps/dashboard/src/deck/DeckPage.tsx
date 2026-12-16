@@ -9,6 +9,8 @@ import { ArtifactEmpty } from "@/components/chrome/artifact-empty.tsx";
 import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
 import { StagePill } from "@/components/chrome/stage-pill.tsx";
+import { useIdleBars } from "@/components/chrome/use-idle-bars.ts";
+import { usePlayFullscreen } from "@/components/chrome/use-play-fullscreen.ts";
 import {
   narrowPanelViewport,
   useArtifactPanel,
@@ -45,7 +47,7 @@ import { useVersionHistory } from "../revisions/use-version-history.ts";
 import { useOnline } from "../lib/use-online.ts";
 import { DeckSlide } from "./DeckStage.tsx";
 import { deckSlideIndex, deckSlideOf, deckStepOf } from "./deck-slides.ts";
-import { DeckBar, DeckPresentBar, DeckSlidesDock, DeckZoomBar } from "./deck-bar.tsx";
+import { DeckBar, DeckSlidesDock, DeckZoomBar } from "./deck-bar.tsx";
 import { DECK_EMPTY_TITLE, deckCommentControl, deckEmptyText, deckSlideControls } from "./deck-bar-items.ts";
 import { deckKeyAction } from "./deck-keys.ts";
 import {
@@ -64,8 +66,6 @@ type PublishedAnswer =
 type DeckStageBounds = { readonly w: number; readonly h: number; readonly frameW: number };
 
 const NO_STAGE: DeckStageBounds = { w: 0, h: 0, frameW: 0 };
-
-const fullscreenElement = (): Element | null => (typeof document === "undefined" ? null : document.fullscreenElement);
 
 function useDeckStageBounds() {
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -292,11 +292,13 @@ function DeckPresentation({
   const navigate = useNavigate();
   const browserOnline = useOnline();
   const { stageRef, setStage, bounds } = useDeckStageBounds();
+  const [playing, setPlaying] = useState(false);
+  const fullscreen = usePlayFullscreen({ active: playing });
+  const idleBars = useIdleBars({ active: playing });
   const [titleOverride, setTitleOverride] = useState<string | null>(null);
   const [showResolved, setShowResolved] = useState(false);
   const [slidesOpen, setSlidesOpen] = useState(false);
   const [zoom, setZoom] = useState(DECK_ZOOM_DEFAULT);
-  const [presented, setPresented] = useState(false);
   const scene = published.scene;
   const slides = scene.frames;
   const slide = deckSlideOf(slides, frame);
@@ -347,7 +349,7 @@ function DeckPresentation({
     artifact: "deck",
     entry: "app",
     phase,
-    playing: false,
+    playing,
     agentWorking: false,
     step: stepArg,
     fixedWidth: false,
@@ -409,19 +411,8 @@ function DeckPresentation({
     if (sceneComments.selecting) sceneComments.setSelecting(false);
     if (sceneComments.openId !== null) sceneComments.closeThread();
   }, [sceneComments, slide?.id]);
-  useEffect(() => {
-    const sync = () => setPresented(fullscreenElement() === stageRef.current);
-    document.addEventListener("fullscreenchange", sync);
-    return () => document.removeEventListener("fullscreenchange", sync);
-  }, [stageRef]);
-  const exitPresent = useCallback(() => {
-    if (fullscreenElement() !== null) {
-      void document.exitFullscreen();
-      return;
-    }
-    setPresented(false);
-  }, []);
-  useDismissLayer(presented && fullscreenElement() !== stageRef.current, exitPresent, DISMISS_LEVEL.dialog);
+  const exitPlay = useCallback(() => setPlaying(false), []);
+  useDismissLayer(playing, exitPlay, DISMISS_LEVEL.play);
   const stepSlide = useCallback(
     (delta: -1 | 1) => {
       if (comparing || composing) return;
@@ -432,23 +423,17 @@ function DeckPresentation({
     },
     [comparing, composing, controls.next.kind, controls.previous.kind, frame, show, slides],
   );
-  const enterPresent = useCallback(() => {
+  const enterPlay = useCallback(() => {
     if (comparing || slide === null || total === 0) return;
-    const node = stageRef.current;
-    if (node === null) return;
     setSlidesOpen(false);
     if (sceneComments.selecting) sceneComments.setSelecting(false);
     if (sceneComments.openId !== null) sceneComments.closeThread();
-    if (typeof node.requestFullscreen === "function") {
-      void node.requestFullscreen().catch(() => setPresented(true));
-      return;
-    }
-    setPresented(true);
-  }, [comparing, sceneComments, slide, stageRef, total]);
+    setPlaying(true);
+  }, [comparing, sceneComments, slide, total]);
   const picking = sceneComments.selecting;
   const pickingNotice = picking && sceneComments.draft === null && sceneComments.openId === null;
-  const zoomEnabled = !presented && !comparing && controls.zoom.kind === "enabled";
-  const playEnabled = !presented && !comparing && controls.play.kind === "enabled" && bounds.w > 0 && bounds.h > 0;
+  const zoomEnabled = !playing && !comparing && controls.zoom.kind === "enabled";
+  const playEnabled = !playing && !comparing && controls.play.kind === "enabled" && bounds.w > 0 && bounds.h > 0;
   useEffect(() => {
     if (comparing) return;
     const onKey = (event: KeyboardEvent) => {
@@ -457,6 +442,7 @@ function DeckPresentation({
         next: controls.next.kind === "enabled",
         comment: commentEnabled,
         play: playEnabled,
+        full: playing && controls.fullScreen.kind === "enabled",
         zoom: zoomEnabled,
         zoomIn: zoom < DECK_ZOOM_MAX,
         zoomOut: zoom > DECK_ZOOM_MIN,
@@ -467,7 +453,8 @@ function DeckPresentation({
       else if (action === "next") stepSlide(1);
       else if (action === "comment") {
         if (commentEnabled) toggleSceneCommenting(sceneComments);
-      } else if (action === "play") enterPresent();
+      } else if (action === "play") enterPlay();
+      else if (action === "full") fullscreen.toggle();
       else if (action === "zoom-in") setZoom(nextDeckZoom(zoom, 1));
       else if (action === "zoom-out") setZoom(nextDeckZoom(zoom, -1));
       else if (action === "zoom-fit") setZoom(DECK_ZOOM_DEFAULT);
@@ -477,10 +464,13 @@ function DeckPresentation({
   }, [
     commentEnabled,
     comparing,
+    controls.fullScreen.kind,
     controls.next.kind,
     controls.previous.kind,
-    enterPresent,
+    enterPlay,
+    fullscreen.toggle,
     playEnabled,
+    playing,
     sceneComments,
     stepSlide,
     zoom,
@@ -536,12 +526,20 @@ function DeckPresentation({
         onClose={() => panel.close()}
       />
     ) : null;
-  const tools =
-    presented || comparing
-      ? undefined
-      : cover(<DeckBar controls={controls} index={index} total={total} onStep={stepSlide} />);
+  const tools = comparing
+    ? undefined
+    : cover(
+        <DeckBar
+          controls={controls}
+          index={index}
+          total={total}
+          onStep={stepSlide}
+          full={fullscreen.full}
+          onFullToggle={fullscreen.toggle}
+        />,
+      );
   const dockLeft =
-    presented || comparing || controls.navigator.kind === "absent"
+    playing || comparing || controls.navigator.kind === "absent"
       ? undefined
       : cover(
           <DeckSlidesDock
@@ -561,7 +559,7 @@ function DeckPresentation({
           />,
         );
   const dockRight =
-    presented || comparing || controls.zoom.kind === "absent"
+    playing || comparing || controls.zoom.kind === "absent"
       ? undefined
       : cover(
           <DeckZoomBar
@@ -572,13 +570,16 @@ function DeckPresentation({
             onFit={() => setZoom(DECK_ZOOM_DEFAULT)}
           />,
         );
-  const notice = !presented && pickingNotice ? <StagePill label="Click where you want to comment" /> : null;
+  const notice = pickingNotice ? <StagePill label="Click where you want to comment" /> : null;
+  const onLastSlide = total > 0 && index === total - 1;
   return (
     <SceneComments value={sceneComments}>
       <TooltipProvider>
         <ArtifactFrame
           labelledBy="deck-title"
           fewTools
+          mode={playing ? (fullscreen.full ? "full" : "play") : "normal"}
+          idle={playing && fullscreen.full && !onLastSlide && idleBars.idle}
           panel={panelNode}
           bar={
             <ArtifactTopBar
@@ -609,9 +610,9 @@ function DeckPresentation({
                 controls: "document-comments",
                 onToggle: sceneComments.toggleComments,
               }}
-              onPlay={enterPresent}
-              playing={presented}
-              onExit={exitPresent}
+              onPlay={enterPlay}
+              playing={playing}
+              onExit={exitPlay}
               onReload={() => window.location.reload()}
               onRenamed={setTitleOverride}
             />
@@ -634,11 +635,7 @@ function DeckPresentation({
               }}
             />
           ) : (
-            <div
-              ref={setStage}
-              className={presented ? "deck-stage deck-stage-presented" : "deck-stage"}
-              data-empty={empty ? "true" : undefined}
-            >
+            <div ref={setStage} className="deck-stage" data-empty={empty ? "true" : undefined}>
               {empty ? (
                 <ArtifactEmpty title={DECK_EMPTY_TITLE} text={deckEmptyText(detailValue.canEdit === true)} />
               ) : (
@@ -684,20 +681,6 @@ function DeckPresentation({
                           </div>
                         </div>
                       </div>
-                    </div>
-                  ) : null}
-                  {presented ? (
-                    <DeckPresentBar
-                      controls={controls}
-                      index={index}
-                      total={total}
-                      onStep={stepSlide}
-                      onExit={exitPresent}
-                    />
-                  ) : null}
-                  {presented && pickingNotice ? (
-                    <div className="deck-present-notice">
-                      <StagePill label="Click where you want to comment" />
                     </div>
                   ) : null}
                 </>

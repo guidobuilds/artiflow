@@ -20,6 +20,8 @@ export function TopBar({
   onToggleRevisions,
   onReturnRevisions,
   onPlay,
+  playing,
+  onExit,
   onReload,
   onRenamed,
   viewerHref,
@@ -39,6 +41,8 @@ export function TopBar({
   onToggleRevisions: () => void;
   onReturnRevisions: () => void;
   onPlay: () => void;
+  playing?: boolean;
+  onExit?: () => void;
   onReload: () => void;
   onRenamed: (title: string) => void;
   viewerHref: string;
@@ -75,6 +79,8 @@ export function TopBar({
             }
       }
       onPlay={onPlay}
+      playing={playing}
+      onExit={onExit}
       onReload={onReload}
       onRenamed={onRenamed}
       onOverlayChange={onOverlayChange}

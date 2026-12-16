@@ -143,7 +143,7 @@ The inspector edits the selection:
   action works for readers and on old versions too, using the revision they are viewing.
 
 With the artboard selected, the inspector also shows **Size**, **Arrange** (page, **Lock position**)
-for permitted editors, **Export** for everyone, **Copy link to this artboard** and **Focus**.
+for permitted editors, **Export** for everyone, **Copy link to this artboard** and **Play**.
 
 Double-click a text element to retype it where it sits. A floating format bar changes weight, colour,
 links, lists and alignment.
@@ -171,13 +171,25 @@ any open panel so a click lands on the artboard. A notice reads **Click where yo
 while picking, above **You’re using this screen** while interacting and **Agent is working** when the
 agent is busy. Choosing another tool ends picking.
 
-## Focus, Play and the design system
+## Play and the design system
 
-- **Focus**, in the artboard inspector, fills the view with one artboard at 390 or 1280, without the
-  canvas chrome.
-- **Play from here** on an artboard header, or **Play** in the top bar, runs one artboard at a time
-  and follows the connections the Design declares, with no editing tools, notes or guides.
-- Focus and Play open over the canvas, so leaving them keeps the camera, the page and the selection.
+- **Play** in the top bar and **Play from here** on an artboard header open Play, and the artboard
+  inspector has **Play** too. `P` opens Play for a commenter or viewer; for an owner or editor `P`
+  still picks the Pencil. An old `?view=focus` link opens Play.
+- Play shows one artboard at a time on the Play stage, with no editing tools, notes or guides, and
+  steps through the screens of its page. The tools bar holds **Restart from the first screen**
+  (`R`), **Previous screen** (`←`), the counter (`1 / 3`), **Next screen** (`→`), **Phone width** and
+  **Desktop width** (the active one is pressed, and the pair is hidden on a narrow screen), **Full
+  screen** (`F`) and **Add comment** (`C`) for the roles that can comment. A fixed-width screen
+  greys the width pair with **This screen has a fixed width**, and the ends grey the arrows with
+  **This is the first one** and **This is the last one**.
+- **Full screen** becomes **Leave full screen** while on. In full screen the top bar and the tools
+  bar fade after a moment without activity and come back on a move, a key or a touch; on the last
+  screen they stay. `Esc` closes each layer in turn (a comment draft, picking, menus and windows,
+  full screen) and finally Play, and the X in the top bar leaves Play at once.
+- Comments work on the frozen Play screen: **Add comment** opens the composer beside the point you
+  pick, and the button stays pressed while picking or composing.
+- Play opens over the canvas, so leaving it keeps the camera, the page and the selection.
 
 **Design system** opens from the **Pages and layers** list: choose **Design system**, the list drills
 in, and **Back to the list** returns. It edits the Design's shared tokens and components. Tokens cover

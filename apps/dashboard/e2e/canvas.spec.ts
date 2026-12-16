@@ -739,7 +739,7 @@ test.describe("canvas editor", () => {
     await expect(page.locator("aside").filter({ has: page.getByRole("heading", { name: "Comments" }) })).toBeVisible();
   });
 
-  test("Play from an inactive frame and Focus from the inspector open over the canvas and keep the camera", async ({
+  test("Play from an inactive frame and from the inspector open inside the canvas shell and keep the camera", async ({
     page,
   }) => {
     await page.goto(CANVAS);
@@ -751,28 +751,118 @@ test.describe("canvas editor", () => {
     const playHere = second.getByRole("button", { name: "Play from here" });
     await expect(playHere).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
     await playHere.click();
-    const dialog = page.getByRole("dialog", { name: /Presenting/ });
-    await expect(dialog).toBeVisible();
+    const playStage = page.locator(".canvas-play-stage");
+    await expect(playStage).toBeVisible();
     const playUrl = new URL(page.url());
     expect(playUrl.searchParams.get("view")).toBe("play");
     expect(playUrl.searchParams.get("frame")).toBe(secondId);
-    const inspector = page.locator("aside[aria-label='Artboard inspector']");
-    await expect(page.getByRole("toolbar", { name: "Tools" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Exit" })).toBeVisible();
+    const playTools = page.getByRole("toolbar", { name: "Tools" });
+    await expect(playTools.getByRole("button", { name: "Restart from the first screen" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Pages and layers" })).toHaveCount(0);
     await expect(page.getByRole("toolbar", { name: "Canvas zoom" })).toHaveCount(0);
     await page.keyboard.press("a");
     await expect(toolByName(page, "Artboard")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Exit presentation" }).click();
-    await expect(dialog).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(playStage).toHaveCount(0);
+    await expect(second).toBeVisible();
+    const inspector = page.locator("aside[aria-label='Artboard inspector']");
     await second.getByRole("button", { name: /^Select / }).click();
     await expect(inspector).toBeVisible();
-    await inspector.getByRole("button", { name: "Focus" }).click();
-    const focus = page.getByRole("dialog", { name: /Focus/ });
-    await expect(focus).toBeVisible();
-    await expect(page.getByRole("toolbar", { name: "Tools" })).toHaveCount(0);
-    await focus.getByRole("button", { name: "Back to canvas" }).click();
-    await expect(focus).toHaveCount(0);
+    await inspector.getByRole("button", { name: "Play" }).click();
+    await expect(playStage).toBeVisible();
+    await expect(page.getByRole("button", { name: "Exit" })).toBeVisible();
+    await page.getByRole("button", { name: "Exit" }).click();
+    await expect(playStage).toHaveCount(0);
     await expect(second).toBeVisible();
+  });
+
+  test("Play steps, restarts, changes width, toggles full screen and exits with X", async ({ page }) => {
+    const scene = emptyScene();
+    scene.frames.push(frameOf(scene, "frame-1", "Inicio", { mode: "fluid" }));
+    scene.frames.push(frameOf(scene, "frame-2", "Reserva", { mode: "fluid" }));
+    scene.frames.push(frameOf(scene, "frame-3", "Confirmada", { mode: "fluid" }));
+    const id = await newCanvas(page, "Playable canvas", scene);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(`/canvas/${id}`);
+    await page.getByRole("button", { name: "Play" }).click();
+    const playStage = page.locator(".canvas-play-stage");
+    await expect(playStage).toBeVisible();
+    const opened = new URL(page.url());
+    expect(opened.searchParams.get("view")).toBe("play");
+    expect(opened.searchParams.get("frame")).toBe("frame-1");
+    const tools = page.getByRole("toolbar", { name: "Tools" });
+    await expect(tools.getByText("1 / 3")).toBeVisible();
+    const previous = tools.getByRole("button", { name: "Previous screen" });
+    await expect(previous).toHaveAttribute("aria-disabled", "true");
+    await previous.click({ force: true });
+    await expect(tools.getByText("1 / 3")).toBeVisible();
+    await tools.getByRole("button", { name: "Next screen" }).click();
+    await expect(tools.getByText("2 / 3")).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("frame")).toBe("frame-2");
+    await tools.getByRole("button", { name: "Next screen" }).click();
+    await expect(tools.getByText("3 / 3")).toBeVisible();
+    await expect(tools.getByRole("button", { name: "Next screen" })).toHaveAttribute("aria-disabled", "true");
+    await tools.getByRole("button", { name: "Restart from the first screen" }).click();
+    await expect(tools.getByText("1 / 3")).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("frame")).toBe("frame-1");
+    await expect(tools.getByRole("button", { name: "Desktop width" })).toHaveAttribute("aria-pressed", "true");
+    await tools.getByRole("button", { name: "Phone width" }).click();
+    await expect(tools.getByRole("button", { name: "Phone width" })).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => new URL(page.url()).searchParams.get("width")).toBe("390");
+    await tools.getByRole("button", { name: "Full screen" }).click();
+    await expect(tools.getByRole("button", { name: "Leave full screen" })).toBeVisible();
+    await tools.getByRole("button", { name: "Leave full screen" }).click();
+    await expect(tools.getByRole("button", { name: "Full screen" })).toBeVisible();
+    const darkPlay = await playStage.evaluate((node) => getComputedStyle(node).backgroundColor);
+    expect(darkPlay).toBe("rgb(5, 7, 6)");
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme ?? "")).toBe("light");
+    const lightPlay = await playStage.evaluate((node) => getComputedStyle(node).backgroundColor);
+    expect(lightPlay).toBe("rgb(228, 229, 225)");
+    await page.getByRole("button", { name: "Exit" }).click();
+    await expect(playStage).toHaveCount(0);
+    expect(new URL(page.url()).searchParams.get("view")).toBeNull();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/canvas/${id}?view=play&frame=frame-1&width=390`);
+    await expect(page.locator(".canvas-play-stage")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Phone width" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Desktop width" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Restart from the first screen" })).toBeVisible();
+  });
+
+  test("Play keeps a comment draft open while Esc closes draft, pick and Play in that order", async ({ page }) => {
+    const scene = emptyScene();
+    scene.frames.push(frameOf(scene, "frame-1", "Inicio", { mode: "fluid" }));
+    const id = await newCanvas(page, "Play comments canvas", scene);
+    await page.goto(`/canvas/${id}?view=play&frame=frame-1`);
+    const playStage = page.locator(".canvas-play-stage");
+    await expect(playStage).toBeVisible();
+    const add = page.getByRole("button", { name: "Add comment" });
+    await add.click();
+    await expect(page.getByRole("status").filter({ hasText: "Click where you want to comment" })).toBeVisible();
+    await expect(add).toHaveAttribute("aria-pressed", "true");
+    const catcher = page.locator(".canvas-play-stage .scene-comment-catcher");
+    await expect(catcher).toBeVisible({ timeout: 10_000 });
+    const catcherBox = await catcher.boundingBox();
+    if (catcherBox === null) throw new Error("the play catcher has no box");
+    await page.mouse.click(
+      catcherBox.x + (100 / 1280) * catcherBox.width,
+      catcherBox.y + (45 / 800) * catcherBox.height,
+    );
+    const dock = page.locator("[data-scene-comment-dock]");
+    await expect(dock).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dock).toHaveCount(0);
+    await expect(playStage).toBeVisible();
+    await expect(add).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(add).toHaveAttribute("aria-pressed", "false");
+    await expect(playStage).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(playStage).toHaveCount(0);
+    expect(new URL(page.url()).searchParams.get("view")).toBeNull();
   });
 
   test("the name button selects one artboard, reopens the same inspector and replaces other panels", async ({
@@ -1423,7 +1513,7 @@ test.describe("canvas editor", () => {
     await expect(dock).toBeVisible();
     await expect(field).toHaveValue("Keep this");
     await expect(page.locator("aside[aria-label='Artboard inspector']")).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: /Presenting/ })).toHaveCount(0);
+    await expect(page.locator(".canvas-play-stage")).toHaveCount(0);
     await expect(page.getByRole("status").filter({ hasText: "You’re using this screen" })).toHaveCount(0);
   });
 
@@ -1580,7 +1670,7 @@ test.describe("canvas editor", () => {
     await frame.click({ position: { x: 40, y: 6 } });
     const inspector = page.locator("aside").first();
     await expect(inspector).toBeVisible();
-    for (const name of ["Lock position", "Download PNG", "Copy link to this artboard", "Focus"]) {
+    for (const name of ["Lock position", "Download PNG", "Copy link to this artboard", "Play"]) {
       const actionBox = await inspector.getByRole("button", { name }).boundingBox();
       if (actionBox === null) throw new Error(`the ${name} action has no box`);
       expect(actionBox.height).toBeGreaterThanOrEqual(44);

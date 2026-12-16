@@ -4,11 +4,11 @@ import { test } from "node:test";
 
 import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
 
-import { focusPlanOf } from "../apps/dashboard/src/canvas/canvas-focus.ts";
 import { sceneHandoffOf } from "../apps/dashboard/src/canvas/scene-surface.ts";
 import { deckFrameFallsBack, deckSlideOf, deckStepOf } from "../apps/dashboard/src/deck/deck-slides.ts";
 import { openSurfaceHref, ownArtifactOpenHref } from "../apps/dashboard/src/library-access.ts";
 import {
+  canvasRouteOf,
   canvasSearch,
   deckSearch,
   parseCanvasSearch,
@@ -20,24 +20,24 @@ const source = (path: string) => readFileSync(new URL(path, import.meta.url), "u
 
 const slides = [{ id: "one" }, { id: "two" }, { id: "three" }];
 
-test("canvas search keeps focus, play, page and revision, and falls back on a bad width", () => {
+test("canvas search reads a legacy focus link as Play, keeps page and revision, and falls back on a bad width", () => {
   assert.deepEqual(parseCanvasSearch({ present: "board-a", view: "focus", frame: "board-b", width: "390" }), {
-    view: "focus",
+    view: "play",
     frame: "board-b",
     width: 390,
   });
   assert.deepEqual(parseCanvasSearch({ view: "focus", frame: "board-b" }), {
-    view: "focus",
+    view: "play",
     frame: "board-b",
     width: DEFAULT_ARTBOARD_VIEWPORT,
   });
   assert.deepEqual(parseCanvasSearch({ view: "focus", frame: "board-b", width: "999" }), {
-    view: "focus",
+    view: "play",
     frame: "board-b",
     width: DEFAULT_ARTBOARD_VIEWPORT,
   });
   assert.deepEqual(parseCanvasSearch({ view: "focus", frame: "board-b", width: 1280 }), {
-    view: "focus",
+    view: "play",
     frame: "board-b",
     width: 1280,
   });
@@ -70,18 +70,20 @@ test("canvas search keeps focus, play, page and revision, and falls back on a ba
     width: DEFAULT_ARTBOARD_VIEWPORT,
   });
   assert.deepEqual(canvasSearch({}), {});
-  assert.deepEqual(canvasSearch({ view: "focus", frame: "board-b", width: 390, page: "review" }), {
-    view: "focus",
+  assert.deepEqual(canvasSearch({ view: "play", frame: "board-b", width: 390, page: "review" }), {
+    view: "play",
     frame: "board-b",
     width: 390,
     page: "review",
   });
-  assert.deepEqual(parseCanvasSearch(canvasSearch({ view: "focus", frame: "board-b", width: null })), {
-    view: "focus",
+  assert.deepEqual(parseCanvasSearch(canvasSearch({ view: "play", frame: "board-b", width: null })), {
+    view: "play",
     frame: "board-b",
     width: DEFAULT_ARTBOARD_VIEWPORT,
   });
-  assert.deepEqual(canvasSearch({ view: "focus", frame: "" }), {});
+  assert.deepEqual(canvasSearch({ view: "play", frame: "" }), {});
+  assert.deepEqual(canvasSearch({ frame: "board-b" }), { frame: "board-b" });
+  assert.equal(JSON.stringify(canvasSearch({ view: "play", frame: "board-b" })).includes("focus"), false);
   assert.deepEqual(presentMigrationOf({ present: "board-a" }), {
     view: "play",
     frame: "board-a",
@@ -89,19 +91,28 @@ test("canvas search keeps focus, play, page and revision, and falls back on a ba
   });
   assert.equal(presentMigrationOf({ view: "focus", frame: "board-b" }), null);
   assert.deepEqual(presentMigrationOf({ present: "board-a", view: "focus", frame: "board-b", width: "390" }), {
-    view: "focus",
+    view: "play",
     frame: "board-b",
     width: 390,
   });
 });
 
-test("an unknown focus frame plans a return to the canvas, and a known one stays", () => {
-  assert.deepEqual(focusPlanOf(slides, null), { kind: "canvas" });
-  assert.deepEqual(focusPlanOf(slides, { frame: "missing", width: 390 }), { kind: "canvas" });
-  assert.deepEqual(focusPlanOf(slides, { frame: "two", width: 390 }), {
-    kind: "focus",
-    frameId: "two",
+test("a legacy focus route opens Play on that frame and keeps the width", () => {
+  assert.deepEqual(canvasRouteOf(parseCanvasSearch({ view: "focus", frame: "two", width: "390" })), {
+    view: "play",
+    frame: "two",
+    page: null,
     width: 390,
+    revision: null,
+    compare: null,
+  });
+  assert.deepEqual(canvasRouteOf(parseCanvasSearch({ view: "focus" })), {
+    view: "canvas",
+    frame: null,
+    page: null,
+    width: DEFAULT_ARTBOARD_VIEWPORT,
+    revision: null,
+    compare: null,
   });
 });
 
@@ -170,12 +181,11 @@ test("the deck header is the shared artifact top bar with capability-gated actio
   assert.match(page, /canDelete=\{canDelete\}/);
   assert.match(page, /capabilities\?\.delete === true/);
   assert.match(page, /published\.revisionNumber > 0 \? published\.revisionNumber : null/);
-  assert.match(page, /onPlay=\{enterPresent\}/, "Play enters presentation mode");
-  assert.match(page, /onPlay=\{enterPresent\}/);
+  assert.match(page, /onPlay=\{enterPlay\}/, "Play enters play mode");
   assert.equal(page.includes(">Present<"), false, "the stage Present button is gone");
-  assert.match(deckBar, /Exit presentation/, "leaving presentation stays on the stage");
-  assert.match(page, /<DeckPresentBar/);
-  assert.match(page, /onExit=\{exitPresent\}/);
+  assert.match(deckBar, /onFullToggle/, "the play bar carries the full screen toggle");
+  assert.match(page, /onExit=\{exitPlay\}/);
+  assert.equal(page.includes("deck-stage-presented"), false, "the bespoke presented stage is gone");
   assert.equal(page.includes("<ShareModal"), false, "the shared bar owns Share");
   assert.equal(page.includes("<DeleteModal"), false, "the shared bar owns Delete");
   assert.equal(page.includes("setPanel"), false, "the local share and delete panels are gone");
@@ -189,9 +199,9 @@ test("the deck header is the shared artifact top bar with capability-gated actio
   assert.equal(page.includes("getScene("), false, "a deck never loads the editor draft");
 });
 
-test("focus stays an overlay on the mounted stage, and the deck reuses the canvas renderers", () => {
+test("Play renders inside the canvas shell, and the deck reuses the canvas renderers", () => {
   const workspace = source("../apps/dashboard/src/canvas/canvas-workspace.tsx");
-  const focus = source("../apps/dashboard/src/canvas/stage/FocusMode.tsx");
+  const play = source("../apps/dashboard/src/canvas/stage/PlayMode.tsx");
   const stage = source("../apps/dashboard/src/deck/DeckStage.tsx");
   const page = source("../apps/dashboard/src/deck/DeckPage.tsx");
   const router = source("../apps/dashboard/src/router.tsx");
@@ -199,14 +209,14 @@ test("focus stays an overlay on the mounted stage, and the deck reuses the canva
   const caddy = source("../docker/Caddyfile");
   const vite = source("../apps/dashboard/vite.config.ts");
   assert.match(workspace, /<CanvasStage/);
-  assert.match(workspace, /<FocusMode/);
+  assert.match(workspace, /<PlayMode/);
   assert.match(workspace, /replace: true/);
-  assert.match(focus, /Back to canvas/);
-  assert.match(focus, /ARTBOARD_VIEWPORT_WIDTHS/);
-  assert.match(focus, /useDismissLayer\(open, onExit, DISMISS_LEVEL\.dialog\);/);
-  assert.match(focus, /<ArtboardCard/);
-  assert.match(focus, /\binteractive\b/);
-  assert.equal(focus.includes('event.key === "Escape"'), false);
+  assert.match(play, /<ArtboardCard/);
+  assert.match(play, /\binteractive\b/);
+  assert.match(play, /textEditing=\{false\}/);
+  assert.match(play, /<FrameScenePins frame=\{frame\} \/>/);
+  assert.match(play, /useDismissLayer\(true, onExit, DISMISS_LEVEL\.play\);/);
+  assert.equal(play.includes('event.key === "Escape"'), false);
   assert.match(stage, /useNodeRenderers/);
   assert.match(stage, /<ArtboardCard/);
   assert.match(stage, /frameNodesOf\(frame\)/);
@@ -218,7 +228,7 @@ test("focus stays an overlay on the mounted stage, and the deck reuses the canva
   );
   assert.match(page, /This artifact is not a deck, so it has no deck presentation\./);
   assert.match(page, /\$\{index \+ 1\} \/ \$\{total\}/);
-  assert.match(page, /requestFullscreen/);
+  assert.match(page, /<DeckBar/);
   assert.match(page, /deckSearch\(\{\s*frame: next,\s*revision: nextRevision,\s*compare:/);
   assert.equal(page.includes("getScene("), false, "a deck never loads the editor draft");
   assert.match(router, /path: "\/deck\/\$artifactId"/);

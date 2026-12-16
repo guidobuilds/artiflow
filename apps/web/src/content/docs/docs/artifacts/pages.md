@@ -29,9 +29,10 @@ A Page opens in the viewer, not in an editor, with the shared 52 px top bar:
 
 - On the left: the back link, the title menu, the status button and the version button. The version
   button reads `v1`, `v2` and so on and moves when your agent publishes.
-- On the right: **Play**, which turns on focus mode and gives the page the whole window; then the
-  **Comments** button and, for the owner, **Share**. The `F` key toggles focus mode and `Esc` leaves
-  it.
+- On the right: **Play**, which opens Play and gives the page the whole window; then the **Comments**
+  button and, for the owner, **Share**. `P` opens Play, `F` toggles full screen inside it, and `Esc`
+  leaves full screen first and then Play; the X **Exit** in the top bar leaves Play at once. An old
+  `?view=focus` link opens Play.
 - The title menu: **Rename**, **Copy link to this artifact**, **Export** (blocked as **Not available
   for this type yet**), **Reload**, **Shortcuts**, **Show resolved comments** and **Delete**. Only the
   owner sees **Rename**, **Delete** and the **Share** button.
@@ -39,15 +40,19 @@ A Page opens in the viewer, not in an editor, with the shared 52 px top bar:
 The page fills the stage below the top bar, and three bars float over it:
 
 - The bottom bar carries **Reload page (R)** and, for the owner, editor and commenter, **Add comment
-  (C)** after a separator. **Reload page** loads the same version again: scripts and scroll start
-  over, and a comment that is being written keeps its text. A viewer only sees **Reload page**.
+  (C)** after a separator. In Play it puts **Full screen (F)** between them, so a viewer keeps
+  **Reload page** and **Full screen** with no comment action. **Reload page** loads the same version
+  again: scripts and scroll start over, and a comment that is being written keeps its text.
 - The bottom left dock carries **Shortcuts (?)**, which opens the shortcuts window: **Reload page**,
-  **Add comment**, **Zoom out**, **Zoom in**, **Fit to screen**, **Full screen** and **Close or exit**.
+  **Add comment**, **Zoom out**, **Zoom in**, **Fit to screen**, **Play**, **Full screen** and **Close
+  or exit**.
 - The bottom right dock carries the zoom: **Zoom out (⌘−)**, the current percentage (**Back to
   100%**), **Zoom in (⌘+)** and **Fit to screen (1)**. The page runs from 80% to 160% in 10% steps
   and scales the frame itself, so the bars never change size. The zoom is stored apart from a Doc's
   zoom. With a panel open the dock keeps only the percentage, and on a narrow screen the dock is
-  hidden.
+  hidden. Both docks and the zoom keys stay out of the way during Play, and in full screen the top
+  bar and tools bar fade after a moment without activity and come back on a move, a key or a touch.
+  Leaving Play keeps the zoom, the reload counter, a draft and an open panel as they were.
 
 A page whose stored HTML has nothing to show (no text, and only styles or the comment bridge) shows
 **Nothing here yet** with **Or ask your agent to make it.** for an owner or editor and **It shows up
@@ -74,9 +79,9 @@ Comment bodies are capped at 4000 characters and a quoted selection at 2000.
 
 ## The public link
 
-A public link renders the same page in the same sandbox, behind a bar that carries the brand and
-**Focus** only: no title, no version and no link back to the app. Visitors cannot comment, edit, see
-the version history or learn who else has access.
+A public link renders the same page in the same sandbox, behind a bar that carries the brand and a
+single focus-mode control only: no title, no version and no link back to the app. Visitors cannot
+comment, edit, see the version history or learn who else has access.
 
 If the owner turns on **Show comments to visitors**, visitors see the existing threads read-only, with names but
 no email addresses. The option is off by default, and a link that is pinned to one version never shows

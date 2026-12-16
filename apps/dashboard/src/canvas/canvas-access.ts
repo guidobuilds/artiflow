@@ -31,7 +31,7 @@ export const CANVAS_NOTHING_TO_REDO_REASON = "Nothing to redo";
 export const CANVAS_NOT_READY_REASON = "Not ready yet";
 export const CANVAS_COMPARE_PLAY_REASON = "Exit comparison first";
 export const CANVAS_COMMENT_DRAFT_REASON = "Finish the comment first";
-export const CANVAS_PREVIEW_FAILED_REASON = "This artboard could not be rendered here; open it with Focus or Play.";
+export const CANVAS_PREVIEW_FAILED_REASON = "This artboard could not be rendered here; open it with Play.";
 
 export type CanvasPreviewStatus = "loading" | "ready" | "unavailable";
 
@@ -81,6 +81,9 @@ export type CanvasSceneFacts = {
   readonly looseNodes: number;
   readonly playable: boolean;
   readonly anchorable: boolean;
+  readonly playing?: boolean;
+  readonly step?: { readonly index: number; readonly total: number } | null;
+  readonly fixedWidth?: boolean;
 };
 
 export const canvasPhaseOf = ({ comparing, oldVersion, frames, looseNodes }: CanvasSceneFacts): ArtifactPhase => {
@@ -102,10 +105,10 @@ export const canvasTopControlsOf = ({
     artifact: "canvas",
     entry: "app",
     phase: canvasPhaseOf(facts),
-    playing: false,
+    playing: facts.playing === true,
     agentWorking,
-    step: null,
-    fixedWidth: false,
+    step: facts.step ?? null,
+    fixedWidth: facts.fixedWidth === true,
   });
   return {
     ...base,

@@ -99,3 +99,58 @@ test("the bar follows the state table with the control reasons for grey buttons"
     assert.deepEqual(controlOf(items, "reload-page"), expected);
   }
 });
+test("in Play the page tools add Full screen between Reload page and Add comment", () => {
+  const playControls = (access: ArtifactAccess) =>
+    artifactControlsOf({
+      access,
+      artifact: "html",
+      entry: "app",
+      phase: "ready",
+      playing: true,
+      agentWorking: false,
+      step: null,
+      fixedWidth: false,
+    });
+  const calls: string[] = [];
+  const items = pageBarItems({
+    controls: playControls("owner"),
+    commenting: false,
+    onReload: () => calls.push("reload"),
+    onFullToggle: () => calls.push("full"),
+    onComment: () => calls.push("comment"),
+  });
+  assert.deepEqual(idsOf(items), ["reload-page", "separator-page", "full-screen", "separator-full", "comment"]);
+  assert.deepEqual(controlOf(items, "full-screen"), { kind: "enabled" });
+  const full = actionOf(items, "full-screen");
+  if (full?.type !== "action") return assert.fail("the full screen action is present");
+  assert.equal(full.value.label, "Full screen");
+  assert.equal(full.value.icon, "max");
+  assert.equal(full.value.shortcut, "F");
+  full.value.onClick();
+  assert.deepEqual(calls, ["full"]);
+  const leaveItems = pageBarItems({
+    controls: playControls("owner"),
+    commenting: false,
+    full: true,
+    onReload: () => {},
+    onFullToggle: () => {},
+    onComment: () => {},
+  });
+  const leave = actionOf(leaveItems, "full-screen");
+  if (leave?.type !== "action") return assert.fail("the leaving full screen action is present");
+  assert.equal(leave.value.label, "Leave full screen");
+  assert.equal(leave.value.icon, "min");
+  const viewer = pageBarItems({
+    controls: playControls("reader"),
+    commenting: false,
+    onReload: () => {},
+    onFullToggle: () => {},
+    onComment: () => {},
+  });
+  assert.deepEqual(idsOf(viewer), ["reload-page", "separator-page", "full-screen"]);
+});
+
+test("outside Play the page tools keep no Full screen item", () => {
+  const items = itemsOf("owner", "ready");
+  assert.equal(actionOf(items, "full-screen"), undefined);
+});

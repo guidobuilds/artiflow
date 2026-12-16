@@ -55,7 +55,7 @@ export function ActionBar({ label, items, placement }: ActionBarProps) {
     <Toolbar label={label} tooltipSide="top" className={PLACEMENT[placement]}>
       {visible.map((item) => {
         if (item.type === "separator") {
-          return <ToolbarSeparator key={item.id} className="mx-[5px]" />;
+          return <ToolbarSeparator key={item.id} className={cn("mx-[5px]", item.className)} />;
         }
         if (item.type === "text") {
           return (

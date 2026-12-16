@@ -46,7 +46,6 @@ after(async () => {
 const DeckBar = barModule.DeckBar as ComponentType<Record<string, unknown>>;
 const DeckZoomBar = barModule.DeckZoomBar as ComponentType<Record<string, unknown>>;
 const DeckSlidesDock = barModule.DeckSlidesDock as ComponentType<Record<string, unknown>>;
-const DeckPresentBar = barModule.DeckPresentBar as ComponentType<Record<string, unknown>>;
 const DeckLoadingView = deckModule.DeckLoadingView as ComponentType<Record<string, unknown>>;
 const SceneComments = commentsModule.SceneComments as ComponentType<{ value: unknown; children?: ReactNode }>;
 const TooltipProvider = tooltipModule.TooltipProvider as ComponentType<{ children?: ReactNode }>;
@@ -118,7 +117,7 @@ const within = (node: ReactNode, pins: Record<string, unknown> | null = pinsValu
 
 const barMarkup = (
   controls: ArtifactControls,
-  patch: { index?: number; total?: number; pins?: Record<string, unknown> | null } = {},
+  patch: { index?: number; total?: number; pins?: Record<string, unknown> | null; full?: boolean } = {},
 ) =>
   within(
     createElement(DeckBar, {
@@ -126,6 +125,8 @@ const barMarkup = (
       index: patch.index ?? 1,
       total: patch.total ?? 3,
       onStep: () => {},
+      full: patch.full,
+      onFullToggle: () => {},
     }),
     patch.pins === undefined ? pinsValue() : patch.pins,
   );
@@ -351,28 +352,33 @@ test("the loading shell shows Deck, the loading status, the placeholder and a gr
   assert.equal(viewer.includes('role="toolbar"'), false);
 });
 
-test("the presented row keeps Previous, counter, Next, one comment toggle and Exit presentation", () => {
-  const render = (controls: ArtifactControls, pins: Record<string, unknown> = pinsValue(), index = 1, total = 3) =>
-    within(createElement(DeckPresentBar, { controls, index, total, onStep: () => {}, onExit: () => {} }), pins);
-  const html = render(controlsFor("owner"));
-  assert.match(html, /canvas-present-actions/);
-  assert.match(html, /deck-present-actions/);
-  assert.deepEqual(buttonLabels(html), ["Previous slide", "Next slide", "Add comment", "Exit presentation"]);
+test("the play bar keeps Previous, counter, Next, Full screen and one comment toggle with no exit button", () => {
+  const playing = controlsFor("owner", "ready", { playing: true });
+  const html = barMarkup(playing);
+  assert.match(html, /role="toolbar"/);
+  assert.deepEqual(buttonLabels(html), ["Previous slide", "Next slide", "Full screen", "Add comment"]);
   assert.match(html, />2 \/ 3</);
+  assert.equal(separatorsOf(html), 2);
   assert.equal((html.match(/data-scene-comment-toggle/g) ?? []).length, 1);
-  assert.equal(html.includes('aria-label="Tools"'), false, "the normal tools bar is not mounted here");
-  assert.equal(buttonTag(html, "Exit presentation").includes('aria-disabled="true"'), false);
-  const edges = render(controlsFor("owner", "ready", { step: { index: 0, total: 1 } }), pinsValue(), 0, 1);
+  assert.equal(html.includes("Exit presentation"), false);
+  assert.equal(buttonTag(html, "Full screen").includes('aria-disabled="true"'), false);
+  const leaving = barMarkup(playing, { full: true });
+  assert.deepEqual(buttonLabels(leaving), ["Previous slide", "Next slide", "Leave full screen", "Add comment"]);
+  const edges = barMarkup(controlsFor("owner", "ready", { playing: true, step: { index: 0, total: 1 } }), {
+    index: 0,
+    total: 1,
+  });
   assert.match(buttonTag(edges, "Previous slide"), /aria-disabled="true"/);
   assert.match(buttonTag(edges, "Next slide"), /aria-disabled="true"/);
   assert.match(edges, /This is the first one/);
   assert.match(edges, /This is the last one/);
   assert.equal(/\sdisabled(?:\s|=|>)/.test(edges), false);
-  const picking = render(controlsFor("owner"), pinsValue({ selecting: true }));
+  const picking = barMarkup(playing, { pins: pinsValue({ selecting: true }) });
   assert.match(buttonTag(picking, "Add comment"), /aria-pressed="true"/);
-  const viewer = render(controlsFor("reader"));
-  assert.deepEqual(buttonLabels(viewer), ["Previous slide", "Next slide", "Exit presentation"]);
-  const old = render(controlsFor("owner", "old-version"));
+  const viewer = barMarkup(controlsFor("reader", "ready", { playing: true }));
+  assert.deepEqual(buttonLabels(viewer), ["Previous slide", "Next slide", "Full screen"]);
+  assert.equal(separatorsOf(viewer), 1);
+  const old = barMarkup(controlsFor("owner", "old-version", { playing: true }));
   assert.match(buttonTag(old, "Add comment"), /aria-disabled="true"/);
   assert.match(old, /Go back to the current version to comment/);
 });
