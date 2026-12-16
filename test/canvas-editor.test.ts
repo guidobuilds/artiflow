@@ -1562,7 +1562,7 @@ test("the canvas chrome is one shared bar, a pages panel, an edit pill, the zoom
     false,
     "the bar offers no loose Share button beside the menu item",
   );
-  assert.match(sharedBar, /<ShareModal artifactId=\{artifactId\}/, "Share reuses the library modal");
+  assert.match(sharedBar, /<ShareWindow[\s\S]*?artifactId=\{artifactId\}/, "Share uses the shared share window");
   assert.match(sharedBar, /<ArtifactDeleteWindow/, "Delete uses the shared confirmation window");
   assert.match(sharedBar, /data-artifact-bar/, "the bar is addressable for focus mode");
   assert.equal(css.includes(".artifact-topbar"), false, "the old bar classes and rules are gone");

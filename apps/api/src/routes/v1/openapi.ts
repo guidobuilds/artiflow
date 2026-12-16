@@ -27,6 +27,9 @@ import {
   linkListResponseSchema,
   linkRevealSchema,
   shareListResponseSchema,
+  shareRoleSchema,
+  updateShareRoleRequestSchema,
+  updateShareRoleResponseSchema,
 } from "@artiflow/contracts/shares";
 import { sceneApplyInput } from "@artiflow/mcp-server/scene-tools";
 import {
@@ -47,7 +50,7 @@ const jsonSchema = (schema: z.ZodType): JsonObject => {
 const errorSchema = z
   .object({ error: z.string() })
   .describe(
-    "A route refusal. Codes include invalid_request, text_required, not_found, gone, forbidden, insufficient_scope, invalid_token, method_not_allowed, conflict, concurrent_commit, concurrent_edit, wrong_kind, no_current_revision, already_shared, already_revoked, revision_not_found, comment_not_found, recipient_not_found, artifact_unavailable and internal_error.",
+    "A route refusal. Codes include invalid_request, text_required, not_found, gone, forbidden, insufficient_scope, invalid_token, method_not_allowed, conflict, concurrent_commit, concurrent_edit, wrong_kind, no_current_revision, already_shared, already_revoked, invalid_role, revision_not_found, comment_not_found, recipient_not_found, artifact_unavailable and internal_error.",
   );
 const tooLargeSchema = z
   .object({ error: z.literal("too_large"), maxBytes: z.number().int().optional() })
@@ -73,6 +76,7 @@ const shareGrantResponseSchema = z.looseObject({
   id: z.string().min(1),
   sharedWith: z.object({ email: z.string() }),
   createdAt: z.string(),
+  role: shareRoleSchema,
 });
 const linkResolutionSchema = z.looseObject({
   artifactId: z.string(),
@@ -236,6 +240,8 @@ const schemas: Record<string, JsonObject> = {
   CommentMutation: jsonSchema(commentMutationResponseSchema),
   ShareList: jsonSchema(shareListResponseSchema),
   CreateShareRequest: jsonSchema(createShareRequestSchema),
+  UpdateShareRoleRequest: jsonSchema(updateShareRoleRequestSchema),
+  ShareRoleResponse: jsonSchema(updateShareRoleResponseSchema),
   ShareGrant: jsonSchema(shareGrantResponseSchema),
   LinkList: jsonSchema(linkListResponseSchema),
   CreateLinkRequest: jsonSchema(createLinkRequestSchema),
@@ -888,7 +894,8 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
       return {
         operationId: "listShares",
         summary: "List invitations",
-        description: "Lists the accounts this artifact is shared with, oldest first, at most 200 rows.",
+        description:
+          "Lists the accounts this artifact is shared with, oldest first, at most 200 rows. Each row carries its role.",
         tags: ["Sharing"],
         responses: {
           "200": jsonResponse("The invitations.", "ShareList"),
@@ -902,20 +909,43 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
       return {
         operationId: "createShare",
         summary: "Invite an account",
-        description: "Grants read access to an existing account on this instance. The route has no role parameter.",
+        description:
+          "Grants access to an existing account on this instance with the chosen role, reader when role is omitted.",
         tags: ["Sharing"],
         body: {
           schema: "CreateShareRequest",
           required: true,
-          description: "The email address of an existing account.",
+          description: "The email address of an existing account and an optional role.",
         },
         responses: {
           "201": jsonResponse("The new invitation.", "ShareGrant"),
-          "400": invalidRequest("The email is not plausible, or it belongs to the owner."),
+          "400": invalidRequest(
+            "The email is not plausible, the role is unknown (invalid_role), or the email belongs to the owner.",
+          ),
           "401": unauthorized(),
           "403": insufficientScope(),
           "404": notFound("The artifact is not yours, or no account has that address."),
           "409": conflict("That account already has access (already_shared)."),
+          "500": internalError(),
+        },
+      };
+    case "PATCH /api/artifacts/:id/shares/:cid":
+      return {
+        operationId: "updateShareRole",
+        summary: "Change an invitation role",
+        description: "Changes the role of an existing grant. The new role applies on the account's next request.",
+        tags: ["Sharing"],
+        body: {
+          schema: "UpdateShareRoleRequest",
+          required: true,
+          description: "The new role: reader, commenter or editor.",
+        },
+        responses: {
+          "200": jsonResponse("The updated invitation id and role.", "ShareRoleResponse"),
+          "400": invalidRequest("role is not one of the accepted roles (invalid_role)."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact or the invitation is unknown."),
           "500": internalError(),
         },
       };

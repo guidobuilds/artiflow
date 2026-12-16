@@ -107,7 +107,10 @@ test("the library menu decides share, delete and the owner note from that access
   assert.match(page, /const access = libraryRowAccess\(\{ kind: artifact\.kind, owner \}\);/);
   assert.match(page, /!access\.canShare \|\| !access\.canDelete \?/);
   assert.match(page, /Shared by \{access\.ownerLabel\}/);
-  assert.match(page, /onClick=\{\(\) => setActive\(\{ artifact, panel: "share" \}\)\}/);
+  assert.match(
+    page,
+    /onClick=\{\(\) => \{\s*shareReturnFocus\.current = actionButtons\.current\.get\(artifact\.id\) \?\? null;\s*setActive\(\{ artifact, panel: "share" \}\);\s*\}\}/,
+  );
   assert.doesNotMatch(page, /\{owner !== undefined \? \(\n\s*<MenuItem icon="users" disabled>/);
 });
 

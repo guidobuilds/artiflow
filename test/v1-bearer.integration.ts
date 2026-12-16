@@ -367,6 +367,41 @@ test("share management under shares:manage creates and lists a public link", asy
   assert.equal(JSON.stringify(rows).includes('"token"'), false, "listed links never carry the raw token");
 });
 
+test("PATCH shares needs shares:manage and changes the role through the bearer API", async () => {
+  const recipient = await seedSession();
+  const email =
+    (await database.pool.query<{ email: string }>(`select "email" from "user" where "id" = $1`, [recipient.id])).rows[0]
+      ?.email ?? "";
+  const created = await request(`/api/v1/artifacts/${documentId}/shares`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${ownerWide}` },
+    body: JSON.stringify({ email, role: "commenter" }),
+  });
+  if (created.status !== 201) throw new Error(`share create failed: HTTP ${created.status} — ${await created.text()}`);
+  const grant = (await created.json()) as { id: string; role: string };
+  assert.equal(grant.role, "commenter");
+  const refused = await request(`/api/v1/artifacts/${documentId}/shares/${grant.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", authorization: `Bearer ${ownerRead}` },
+    body: JSON.stringify({ role: "editor" }),
+  });
+  assert.equal(refused.status, 403);
+  assert.match(refused.headers.get("www-authenticate") ?? "", /scope="shares:manage"/);
+  const changed = await request(`/api/v1/artifacts/${documentId}/shares/${grant.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", authorization: `Bearer ${ownerWide}` },
+    body: JSON.stringify({ role: "editor" }),
+  });
+  assert.equal(changed.status, 200);
+  assert.deepEqual(await changed.json(), { id: grant.id, role: "editor" });
+  const bad = await request(`/api/v1/artifacts/${documentId}/shares/${grant.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", authorization: `Bearer ${ownerWide}` },
+    body: JSON.stringify({ role: "owner" }),
+  });
+  assert.deepEqual([bad.status, await bad.json()], [400, { error: "invalid_role" }]);
+});
+
 test("creation by HTTP under artifacts:write returns MCP-shaped results and reaches the surface", async () => {
   const text = `<!doctype html><h1>Created by SDK ${randomUUID()}</h1>`;
   const created = await request("/api/v1/artifacts", {

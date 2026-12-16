@@ -17,7 +17,7 @@ live collaboration and what to do when the document moved on without you.
 
 - A Doc in your library. To create one, see
   [Create an artifact with your agent](/docs/guides/create-with-agent/).
-- Edit access. The owner can edit; an invited reader sees **You can view** in the status window instead of the save state.
+- Edit access. The owner and an account invited with **Can edit** can change it; a **Can view** or **Can comment** account sees **You can view** or **You can view and comment** in the status window instead of the save state.
 
 ## Steps
 
@@ -45,13 +45,13 @@ live collaboration and what to do when the document moved on without you.
 
 ## Troubleshooting
 
-| Symptom                                                                                                                     | Likely cause                                                          | Fix                                                                                          |
-| --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| **You can view** appears in the status window                                                                               | You are reading a Doc shared with you, and an invitation is read-only | Ask the owner to make the change, or to share the source with you another way                |
-| **Someone changed the same part** appears in the status window and saving stops                                             | Another session or the agent saved a newer revision first             | Reload the page, then make the edit again on the current revision                            |
-| **Live collaboration is unavailable right now. Your edits are still saved automatically.**                                  | The live session could not connect                                    | Keep editing; autosave still runs                                                            |
-| **Live collaboration was refused for this document. Your edits are saved automatically only if your permissions allow it.** | The session was refused, for example after access changed             | Stop editing and reload; if it persists, ask the owner about your access                     |
-| A change disappeared after closing the tab                                                                                  | The last edit was never confirmed                                     | Reopen the Doc and make the change again; the browser warns before leaving with unsaved work |
+| Symptom                                                                                                                     | Likely cause                                              | Fix                                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| **You can view** appears in the status window                                                                               | You are reading a Doc shared with you as **Can view**     | Ask the owner to change your role to **Can comment** or **Can edit**                         |
+| **Someone changed the same part** appears in the status window and saving stops                                             | Another session or the agent saved a newer revision first | Reload the page, then make the edit again on the current revision                            |
+| **Live collaboration is unavailable right now. Your edits are still saved automatically.**                                  | The live session could not connect                        | Keep editing; autosave still runs                                                            |
+| **Live collaboration was refused for this document. Your edits are saved automatically only if your permissions allow it.** | The session was refused, for example after access changed | Stop editing and reload; if it persists, ask the owner about your access                     |
+| A change disappeared after closing the tab                                                                                  | The last edit was never confirmed                         | Reopen the Doc and make the change again; the browser warns before leaving with unsaved work |
 
 ## What you cannot change here
 
