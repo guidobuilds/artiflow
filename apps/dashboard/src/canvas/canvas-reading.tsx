@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
-import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
 import { frameArtboardModeOf, type Scene } from "@artiflow/domain/scene";
 
 import { designStatus, type ArtifactStatusAction } from "../artifact-status.ts";
@@ -16,7 +15,7 @@ import type { CanvasRoute } from "../route-search.ts";
 import { compareActive } from "../revisions/version-compare-model.ts";
 import type { ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 import { canvasActionsOf } from "./canvas-actions.ts";
-import { canvasControlsOf, type CanvasAccess } from "./canvas-access.ts";
+import { canvasControlsOf, canvasTopControlsOf, type CanvasAccess } from "./canvas-access.ts";
 import { readerSceneOf } from "./canvas-live.ts";
 import { CanvasWorkspace } from "./canvas-workspace.tsx";
 import { useAgentFollow, useCanvasAgent, useCanvasLive, useStageBusy } from "./hooks/useCanvasAgent.ts";
@@ -114,6 +113,18 @@ export function ReadingCanvas({
     detail.data?.ok === true
       ? artifactRoleOf(detail.data.value)
       : artifactRoleOf({ id: artifactId, revision: null, capabilities, canEdit: false });
+  const playable = scene.frames.some((entry) => frameArtboardModeOf(entry) !== null);
+  const topControls = canvasTopControlsOf({
+    role,
+    agentWorking: isPhaseLive(agent.phase),
+    comparing: compareActive(route.revision, route.compare),
+    oldVersion: route.revision !== null,
+    frames: scene.frames.length,
+    looseNodes: scene.nodes?.length ?? 0,
+    playable,
+    anchorable: scene.frames.length > 0,
+  });
+  const sceneWrites = topControls.edit.kind === "enabled" && !controls.editLocked;
   const interior = useInteriorSession({
     interiorKey: interiorKeyOf(frame),
     frame,
@@ -132,15 +143,15 @@ export function ReadingCanvas({
     frame,
     selected: canvas.selected,
     readOnly: true,
+    sceneWrites,
     session: noSession,
     endTextEdit: noSelection,
     frames,
     activeFrame: canvas.activeFrame,
   });
   useCanvasNavigationShortcuts({
-    enabled: !compareActive(route.revision, route.compare),
+    enabled: route.view === "canvas" && !compareActive(route.revision, route.compare) && canvas.interaction === null,
     stepFrame: navigation.stepFrame,
-    setUtility: canvas.setUtility,
   });
   const gestures = useStageGestures({
     stage,
@@ -152,6 +163,7 @@ export function ReadingCanvas({
     frame,
     readOnly: true,
     allowEdits: false,
+    sceneWrites,
     endTextEdit: noSelection,
     isSelected: (id) => canvas.selected.includes(id),
     selected: canvas.selected,
@@ -172,17 +184,6 @@ export function ReadingCanvas({
     showFrame: navigation.showFrame,
     freezeView: viewport.freezeView,
     interior,
-  });
-  const playable = scene.frames.some((entry) => frameArtboardModeOf(entry) !== null);
-  const topControls = artifactControlsOf({
-    access: role,
-    artifact: "canvas",
-    entry: "app",
-    phase: route.compare !== null ? "compare" : route.revision !== null ? "old-version" : playable ? "ready" : "empty",
-    playing: false,
-    agentWorking: isPhaseLive(agent.phase),
-    step: null,
-    fixedWidth: false,
   });
   const status = designStatus({
     role,
@@ -225,6 +226,7 @@ export function ReadingCanvas({
           panel={panel}
           controls={controls}
           topControls={topControls}
+          sceneWrites={sceneWrites}
           status={status}
           statusActions={statusActions}
           documentTitle={documentTitle}

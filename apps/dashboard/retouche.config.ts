@@ -30,7 +30,6 @@ export default defineConfig({
     "Kbd",
     "MenuHead",
     "MenuItem",
-    "PageSwitcher",
     "PasswordPolicyNotice",
     "SaveBar",
     "SegmentedItem",

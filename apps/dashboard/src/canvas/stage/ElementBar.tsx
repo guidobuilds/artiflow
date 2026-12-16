@@ -18,7 +18,7 @@ export function ElementBar({
   anchor,
   inverse,
   busy,
-  readOnly,
+  writeReason,
   canSelectParent,
   canEditText,
   onSelectParent,
@@ -33,7 +33,7 @@ export function ElementBar({
   anchor: "above" | "below";
   inverse: number;
   busy: boolean;
-  readOnly: boolean;
+  writeReason: string | null;
   canSelectParent: boolean;
   canEditText: boolean;
   onSelectParent: () => void;
@@ -41,7 +41,7 @@ export function ElementBar({
   onInsert: (kind: InteriorInsertKind) => void;
   onStructure: (op: InteriorStructureOp) => void;
 }) {
-  const blocked = readOnly ? "This design is read only" : busy ? "Working…" : undefined;
+  const blocked = writeReason ?? (busy ? "Working…" : undefined);
   const label = `Element actions for ${tag}`;
   const identity = `${tag}|${left}|${top}`;
   const [open, setOpen] = useState(false);
@@ -104,7 +104,7 @@ export function ElementBar({
                 <DropdownMenuItem
                   key={action.id}
                   icon={action.icon}
-                  disabled={blocked !== undefined}
+                  disabledReason={blocked}
                   onSelect={() => onInsert(action.id)}
                 >
                   {action.label}

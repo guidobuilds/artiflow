@@ -40,7 +40,28 @@ import { AgentCursor, AgentReservations, type CanvasAgentView } from "./AgentRes
 
 const noop = (): void => {};
 
+export function CanvasEmptyState({ readOnly, onAddArtboard }: { readOnly: boolean; onAddArtboard: () => void }) {
+  return (
+    <div className="canvas-empty">
+      {readOnly ? (
+        <>
+          <h2 className="canvas-empty-title">Nothing here yet</h2>
+          <p className="canvas-empty-text">It shows up here as soon as someone adds it.</p>
+        </>
+      ) : (
+        <>
+          <button type="button" className="canvas-empty-title canvas-empty-action" onClick={onAddArtboard}>
+            Draw an artboard to start
+          </button>
+          <p className="canvas-empty-text">Or ask your agent to make it.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function CanvasStage({
+  stageRef,
   controls,
   hasSurface,
   tool = "select",
@@ -56,6 +77,7 @@ export function CanvasStage({
   artboardSelected,
   interaction,
   readOnly,
+  writeReason,
   page,
   pages,
   onFocus,
@@ -78,6 +100,7 @@ export function CanvasStage({
   publishedRevision = null,
   agent = null,
 }: {
+  stageRef?: React.RefObject<HTMLDivElement | null>;
   controls: CanvasControls;
   hasSurface: boolean;
   tool?: CanvasTool;
@@ -93,6 +116,7 @@ export function CanvasStage({
   artboardSelected: string | null;
   interaction: ArtboardInteraction | null;
   readOnly: boolean;
+  writeReason?: string | null;
   page: ScenePage | null;
   pages: ScenePage[];
   onFocus: (frameId: string) => void;
@@ -185,6 +209,7 @@ export function CanvasStage({
   useLayoutEffect(() => claimTool(tool), [claimTool, tool]);
   return (
     <div
+      ref={stageRef}
       className="canvas-stage"
       data-tool={tool}
       onPointerDownCapture={(event) => {
@@ -253,7 +278,7 @@ export function CanvasStage({
                     locked={frameIsLocked(entry)}
                     live={frameIsInteractive(interaction, entry.id)}
                     ready
-                    readOnly={readOnly}
+                    writeReason={writeReason ?? null}
                     pageId={entry.page ?? page?.id ?? ""}
                     pages={pages}
                     onFocus={() => onFocus(entry.id)}
@@ -339,7 +364,7 @@ export function CanvasStage({
                   anchor={interiorGeometry.quickBar.anchor}
                   inverse={1 / interiorUnit}
                   busy={interiorInsertPending}
-                  readOnly={readOnly}
+                  writeReason={writeReason ?? null}
                   canSelectParent={interiorParent !== null}
                   canEditText={interiorElementHasTextOf(
                     interiorSnapshotNodeAt(interiorSnapshot, interiorSelectedBox.hit.id),
@@ -354,14 +379,7 @@ export function CanvasStage({
           )}
         </div>
       ) : (
-        <p className="canvas-empty" role="status">
-          This canvas has no frames yet.
-          {controls.toolActions ? (
-            <button className="canvas-empty-add" type="button" onClick={() => onTool("artboard")}>
-              Add artboard
-            </button>
-          ) : null}
-        </p>
+        <CanvasEmptyState readOnly={readOnly} onAddArtboard={() => onTool("artboard")} />
       )}
       {gestures.artboardBox === null ? null : (
         <div

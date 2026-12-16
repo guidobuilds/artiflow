@@ -3,18 +3,26 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
 import { accessFailureKeepsOpenView } from "@artiflow/domain/artifact-access";
+import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
+import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { AccessFailureScreen } from "@/access/access-failure-screen.tsx";
+import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
+import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { useArtifactPanel, type ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 import { browserCommentStorage } from "@/comment-visibility.ts";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
-import { getArtifactDetail } from "../editor-api.ts";
+import { designStatus } from "../artifact-status.ts";
+import { artifactRoleOf, getArtifactDetail } from "../editor-api.ts";
 import { useLastGood } from "../query/use-last-good.ts";
 import { sceneHandoffOf } from "./scene-surface.ts";
 import { queryKeys } from "../query/keys.ts";
 import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
 
 import type { CanvasRoute } from "../route-search.ts";
+import { CANVAS_STILL_LOADING_REASON, narrowEnabled } from "./canvas-access.ts";
+import { canvasBarFew, canvasBarItems } from "./canvas-tools.ts";
+import { CanvasBar } from "./chrome/CanvasBar.tsx";
 import { EditingCanvas } from "./canvas-editing.tsx";
 import { nextCanvasOpening, type CanvasOpening, type PublishedAnswer } from "./canvas-opening.ts";
 import { ReadingCanvas } from "./canvas-reading.tsx";
@@ -107,8 +115,10 @@ function OpenedCanvas({
         : published.data;
   const opening = published.data === undefined ? decided.current : nextCanvasOpening(decided.current, published.data);
   if (decidedOpening(opening)) decided.current = opening;
+  const detailTitle = detailValue?.title ?? "Design";
+  const detailRole: ArtifactAccess = detailValue === null ? "reader" : artifactRoleOf(detailValue);
   if (detailValue === null || (!pinned && opening === null) || pinnedAnswer === undefined)
-    return <CanvasNotice text="Loading canvas…" busy />;
+    return <CanvasLoading artifactId={artifactId} title={detailTitle} role={detailRole} />;
   if (handoff !== null) return <CanvasNotice text="Opening deck…" busy />;
   if (pinned) {
     if (!pinnedAnswer.ok) {
@@ -129,9 +139,18 @@ function OpenedCanvas({
       />
     );
   }
-  if (opening === null) return <CanvasNotice text="Loading canvas…" busy />;
+  if (opening === null) return <CanvasLoading artifactId={artifactId} title={detailTitle} role={detailRole} />;
   if (opening.kind === "edit")
-    return <DraftCanvas key={artifactId} artifactId={artifactId} route={route} panel={panel} />;
+    return (
+      <DraftCanvas
+        key={artifactId}
+        artifactId={artifactId}
+        title={detailTitle}
+        role={detailRole}
+        route={route}
+        panel={panel}
+      />
+    );
   if (opening.kind === "read")
     return (
       <PublishedCanvas
@@ -154,10 +173,14 @@ function OpenedCanvas({
 
 function DraftCanvas({
   artifactId,
+  title,
+  role,
   route,
   panel,
 }: {
   artifactId: string;
+  title: string;
+  role: ArtifactAccess;
   route: CanvasRoute;
   panel: ArtifactPanelController;
 }) {
@@ -196,7 +219,7 @@ function DraftCanvas({
     );
   }
   const failed = scene.data !== undefined && !scene.data.ok ? scene.data : null;
-  if (failed === null) return <CanvasNotice text="Loading canvas…" busy />;
+  if (failed === null) return <CanvasLoading artifactId={artifactId} title={title} role={role} />;
   if (failed.code === "wrong_kind")
     return <CanvasNotice text="This artifact is not a canvas, so it has no canvas editor." />;
   if (failed.code === "forbidden") return <CanvasNotice text="Read-only: this canvas is not available for editing." />;
@@ -241,6 +264,117 @@ function PublishedCanvas({
       route={route}
       panel={panel}
     />
+  );
+}
+
+export function CanvasLoading({
+  artifactId,
+  title,
+  role,
+}: {
+  artifactId: string;
+  title: string;
+  role: ArtifactAccess;
+}) {
+  const base = artifactControlsOf({
+    access: role,
+    artifact: "canvas",
+    entry: "app",
+    phase: "loading",
+    playing: false,
+    agentWorking: false,
+    step: null,
+    fixedWidth: false,
+  });
+  const controls = {
+    ...base,
+    comments: narrowEnabled(base.comments, true, CANVAS_STILL_LOADING_REASON),
+    history: narrowEnabled(base.history, true, CANVAS_STILL_LOADING_REASON),
+  };
+  const status = designStatus({
+    role,
+    loading: true,
+    withdrawn: false,
+    unsavedEdits: false,
+    conflict: false,
+    artboardConflict: false,
+    failure: null,
+    artboardFailure: null,
+    offline: false,
+    offlineRetry: true,
+    liveEditingOff: null,
+    saving: false,
+    oldVersion: null,
+    agent: null,
+    decide: false,
+    paused: false,
+    publishFailed: false,
+    publishPending: false,
+  });
+  const items = canvasBarItems({
+    controls,
+    tool: "select",
+    frame: null,
+    canUndo: false,
+    canRedo: false,
+    picking: false,
+    composing: false,
+    lock: null,
+    stageReady: false,
+  });
+  return (
+    <TooltipProvider>
+      <div className="min-w-0 flex-1">
+        <ArtifactFrame
+          labelledBy="editor-title"
+          bar={
+            <ArtifactTopBar
+              artifactId={artifactId}
+              kind="canvas"
+              title={title}
+              titleId="editor-title"
+              controls={controls}
+              canDelete={false}
+              status={status}
+              version={{ number: null, old: false, open: false, onToggle: () => {}, onReturn: () => {} }}
+              comments={{ open: false, count: 0, controls: "document-comments", onToggle: () => {} }}
+              onPlay={() => {}}
+              onReload={() => {}}
+              onRenamed={() => {}}
+            />
+          }
+          tools={
+            <CanvasBar
+              controls={controls}
+              tool="select"
+              onTool={() => {}}
+              canUndo={false}
+              canRedo={false}
+              undo={() => {}}
+              redo={() => {}}
+              add={() => {}}
+              frame={null}
+              stageReady={false}
+            />
+          }
+          fewTools={canvasBarFew(items)}
+        >
+          <div className="canvas-stage" aria-busy="true">
+            <p role="status" className="sr-only">
+              Loading design…
+            </p>
+            <div aria-hidden="true" className="canvas-loading">
+              {[0, 1, 2].map((index) => (
+                <div key={index} className="canvas-loading-frame" data-loading-frame={index}>
+                  <div className="canvas-loading-label" style={{ width: 70 + index * 10 }} />
+                  <div className="canvas-loading-body" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </ArtifactFrame>
+      </div>
+    </TooltipProvider>
   );
 }
 

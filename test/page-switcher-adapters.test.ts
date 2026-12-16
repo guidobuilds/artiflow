@@ -92,6 +92,12 @@ test("the stylesheet drops the old tab bar and page corner for the dock", () => 
     ".editor-block-type {",
     ".selection-bubble {",
     ".page-switcher-error {",
+    ".page-switcher {",
+    ".page-switcher-panel {",
+    ".canvas-pages-panel {",
+    ".canvas-pill {",
+    ".canvas-zoom {",
+    ".canvas-dock {",
   ])
     assert.equal(styles.includes(dead), false, `the stylesheet no longer draws ${dead}`);
   for (const deadVariable of [
@@ -115,9 +121,9 @@ test("the stylesheet drops the old tab bar and page corner for the dock", () => 
     "a narrow frame keeps 20 px at each side and the shorter top gap",
   );
   assert.match(
-    styles,
-    /\.canvas-pages-panel \{[^}]*top: 12px;[^}]*left: 12px;[^}]*max-height:/,
-    "the canvas keeps its floating corner",
+    source("apps/dashboard/src/components/chrome/nav-dock.tsx"),
+    /absolute bottom-\[74px\] left-4 z-\[25\] flex max-h-\[calc\(100dvh-134px\)\] w-\[230px\] flex-col rounded-\[13px\] border border-line-strong bg-bg-raised p-\[6px\] shadow-bar @max-\[681px\]:bottom-\[82px\] @max-\[681px\]:left-3/,
+    "the shared dock sits in the left corner over the stage",
   );
 });
 

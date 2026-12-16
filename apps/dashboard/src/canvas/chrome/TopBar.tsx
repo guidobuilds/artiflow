@@ -21,8 +21,6 @@ export function TopBar({
   onReload,
   onRenamed,
   viewerHref,
-  shortcutsOpen,
-  onShortcutsOpenChange,
 }: {
   artifactId: string;
   documentTitle: string;
@@ -39,8 +37,6 @@ export function TopBar({
   onReload: () => void;
   onRenamed: (title: string) => void;
   viewerHref: string;
-  shortcutsOpen: boolean;
-  onShortcutsOpenChange: (open: boolean) => void;
 }) {
   const pins = useScenePins();
   return (
@@ -78,8 +74,6 @@ export function TopBar({
           Open in viewer
         </DropdownMenuItem>
       }
-      shortcutsOpen={shortcutsOpen}
-      onShortcutsOpenChange={onShortcutsOpenChange}
     />
   );
 }

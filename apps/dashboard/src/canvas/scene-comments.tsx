@@ -43,7 +43,6 @@ import type {
 import { useArtifactComments } from "@/components/comments/use-artifact-comments.ts";
 import type { ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
-import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import { useSessionUser } from "@/query/session.ts";
 
@@ -136,23 +135,6 @@ export function SceneComments({ value, children }: { value: ScenePinContextValue
 
 export function ScenePinsSuppressed({ children }: { children: ReactNode }) {
   return <ScenePinContext.Provider value={null}>{children}</ScenePinContext.Provider>;
-}
-
-export function SceneCommentReadingBar() {
-  const pins = useScenePins();
-  if (pins === null || !pins.permission.create) return null;
-  return (
-    <Toolbar label="Comment" floating className="canvas-pill">
-      <ToolbarButton
-        label={pins.selecting ? "Done" : "Comment"}
-        icon="chat"
-        pressed={pins.selecting}
-        data-scene-comment-toggle=""
-        onClick={() => toggleSceneCommenting(pins)}
-        size="sm"
-      />
-    </Toolbar>
-  );
 }
 
 const quoteOf = (thread: CommentThread): string => {
@@ -648,6 +630,15 @@ export function SceneCommentDock() {
   const [style, setStyle] = useState<CSSProperties | null>(null);
   const draft = pins?.draft ?? null;
   const stage = pins?.stageRef?.current ?? null;
+  const hadDraft = useRef(false);
+  useEffect(() => {
+    const had = hadDraft.current;
+    hadDraft.current = draft !== null;
+    if (!had || draft !== null || typeof document === "undefined") return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    document.querySelector<HTMLElement>("[data-scene-comment-toggle]")?.focus({ preventScroll: true });
+  }, [draft]);
   useLayoutEffect(() => {
     if (pins === null || draft === null) {
       setStyle(null);

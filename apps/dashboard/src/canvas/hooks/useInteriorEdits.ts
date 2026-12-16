@@ -32,14 +32,14 @@ export function useInteriorEdits({
   documentTitle,
   placementOf,
   scale,
-  readOnly,
+  sceneWrites,
   interior,
 }: {
   initial: SceneDraft;
   documentTitle: string;
   placementOf: (id: string) => SurfacePlacement;
   scale: number;
-  readOnly: boolean;
+  sceneWrites: boolean;
   interior: InteriorSession;
 }) {
   const {
@@ -70,6 +70,7 @@ export function useInteriorEdits({
     interiorSelectedBox === null ? null : interiorSnapshotNodeOf(interiorSnapshot, interiorSelectedBox.hit.id);
   const interiorAppearance = interiorAppearanceNode === null ? null : interiorAppearanceOf(interiorAppearanceNode);
   const applyInteriorAppearance = (next: InteriorAppearance) => {
+    if (!sceneWrites) return;
     const channel = interiorChannel.current;
     const node = interiorAppearanceNode;
     if (channel === null || node === null) return;
@@ -127,6 +128,7 @@ export function useInteriorEdits({
       : null;
   const interiorUnit = scale > 0 && Number.isFinite(scale) ? scale : 1;
   const applyInteriorInsert = (kind: InteriorInsertKind) => {
+    if (!sceneWrites) return;
     const channel = interiorChannel.current;
     const view = interiorView.current;
     if (channel === null || view.frameId === null || interiorSelectedBox === null) return;
@@ -149,7 +151,7 @@ export function useInteriorEdits({
   const applyInteriorStructure = (op: InteriorStructureOp) => {
     const channel = interiorChannel.current;
     const view = interiorView.current;
-    if (readOnly || channel === null || view.frameId === null || interiorSelectedBox === null) return;
+    if (!sceneWrites || channel === null || view.frameId === null || interiorSelectedBox === null) return;
     if (interiorHitSelectsArtboard(interiorSelectedBox.hit)) return;
     interiorSeq.current += 1;
     const requestId = interiorRequestIdOf("insert", interiorSeq.current);

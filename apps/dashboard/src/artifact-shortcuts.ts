@@ -32,34 +32,58 @@ const documentShortcuts = (canEdit: boolean, canComment: boolean, canZoom: boole
   closeOrExit,
 ];
 
-const canvasShortcuts = (canEdit: boolean): readonly ArtifactShortcut[] => [
-  ...(canEdit
-    ? [
-        { label: "Select", keys: "V" },
-        { label: "Move around", keys: "H" },
-        { label: "Artboard", keys: "A" },
-        { label: "Note", keys: "N" },
-        { label: "Pencil", keys: "P" },
-        { label: "Undo", keys: "⌘Z" },
-        { label: "Redo", keys: "⇧⌘Z" },
-        { label: "Delete selection", keys: "Del / ⌫" },
-        { label: "Duplicate element", keys: "⌘D" },
-        { label: "Move layer up / down", keys: "⌥↑ / ⌥↓" },
-        { label: "Add to selection", keys: "⇧ Click" },
-      ]
-    : []),
-  { label: "Deselect", keys: "Esc" },
-  { label: "Previous / next frame", keys: "← / →" },
-  { label: "Previous / next frame", keys: "PgUp / PgDn" },
-  { label: "Pan", keys: "Wheel · ⇧ Wheel" },
-  { label: "Pan by dragging", keys: "Space + drag" },
-  { label: "Pan by dragging", keys: "Middle button" },
-  { label: "Zoom", keys: "⌘ Wheel" },
-  { label: "Zoom to fit", keys: "⇧ 1" },
-  { label: "Zoom to selection", keys: "⇧ 2" },
-  { label: "Zoom to 100%", keys: "⌘ 0" },
-  { label: "Show shortcuts", keys: "?" },
-];
+const canvasShortcuts = (controls: ArtifactControls): readonly ArtifactShortcut[] => {
+  const canEdit = controls.edit.kind === "enabled";
+  const canComment = controls.comment.kind === "enabled";
+  const canZoom = controls.zoom.kind === "enabled";
+  const canSelect = controls.select.kind !== "absent";
+  return [
+    ...(canEdit
+      ? [
+          { label: "Undo", keys: "⌘Z" },
+          { label: "Redo", keys: "⇧⌘Z" },
+        ]
+      : []),
+    ...(canSelect
+      ? [
+          { label: "Select", keys: "V" },
+          { label: "Move around", keys: "H" },
+        ]
+      : []),
+    ...(canEdit
+      ? [
+          { label: "Artboard", keys: "A" },
+          { label: "Note", keys: "N" },
+          { label: "Pencil", keys: "P" },
+          { label: "Text", keys: "T" },
+          { label: "Rectangle", keys: "R" },
+          { label: "Delete selection", keys: "Del / ⌫" },
+          { label: "Duplicate element", keys: "⌘D" },
+          { label: "Move layer up / down", keys: "⌥↑ / ⌥↓" },
+          { label: "Add to selection", keys: "⇧ Click" },
+        ]
+      : []),
+    ...(canComment ? [{ label: "Add comment", keys: "C" }] : []),
+    ...(!canEdit && controls.play.kind === "enabled" ? [{ label: "Play", keys: "P" }] : []),
+    { label: "Deselect", keys: "Esc" },
+    { label: "Previous / next frame", keys: "← / →" },
+    { label: "Previous / next frame", keys: "PgUp / PgDn" },
+    { label: "Pan", keys: "Wheel · ⇧ Wheel" },
+    { label: "Pan by dragging", keys: "Space + drag" },
+    { label: "Pan by dragging", keys: "Middle button" },
+    ...(canZoom
+      ? [
+          { label: "Zoom", keys: "⌘ Wheel" },
+          { label: "Zoom out", keys: "⌘−" },
+          { label: "Zoom in", keys: "⌘+" },
+          { label: "Fit to screen", keys: "1" },
+          { label: "Zoom to selection", keys: "⇧ 2" },
+          { label: "Zoom to 100%", keys: "⌘ 0" },
+        ]
+      : []),
+    { label: "Show shortcuts", keys: "?" },
+  ];
+};
 
 const pageShortcuts = (canComment: boolean): readonly ArtifactShortcut[] => [
   { label: "Full screen", keys: "F" },
@@ -78,7 +102,7 @@ export function artifactShortcuts(kind: ArtifactKind, controls: ArtifactControls
   const canComment = controls.comment.kind === "enabled";
   const canZoom = controls.zoom.kind === "enabled";
   if (kind === "markdown") return documentShortcuts(canEdit, canComment, canZoom);
-  if (kind === "canvas") return canvasShortcuts(canEdit);
+  if (kind === "canvas") return canvasShortcuts(controls);
   if (kind === "html") return pageShortcuts(controls.comment.kind === "enabled");
   if (kind === "deck") return deckShortcuts();
   return [];
