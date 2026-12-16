@@ -122,10 +122,8 @@ test("a pinned revision is part of the published pick URL and the preview cache 
   assert.equal(artboardPreviewKeyOf(id, frame, "system", null), current);
   const card = source("../apps/dashboard/src/canvas/artboard-frame.tsx");
   const deck = source("../apps/dashboard/src/deck/DeckStage.tsx");
-  const focus = source("../apps/dashboard/src/canvas/stage/FocusMode.tsx");
-  const play = source("../apps/dashboard/src/canvas/stage/PresentMode.tsx");
+  const play = source("../apps/dashboard/src/canvas/stage/PlayMode.tsx");
   assert.match(card, /publishedRevision/);
   assert.match(deck, /publishedRevision=\{publishedRevision\}/);
-  assert.match(focus, /publishedRevision=\{publishedRevision\}/);
   assert.match(play, /publishedRevision=\{publishedRevision\}/);
 });

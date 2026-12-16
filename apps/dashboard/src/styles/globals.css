@@ -1487,7 +1487,8 @@ mark.viewer-comment-mark-flash {
   cursor: pointer;
   pointer-events: auto;
 }
-.canvas-frame .scene-comment-pin {
+.canvas-frame .scene-comment-pin,
+.canvas-play-artboard .scene-comment-pin {
   width: 28px;
   height: 28px;
   border-radius: 50% 50% 50% 4px;
@@ -2710,71 +2711,55 @@ mark.viewer-comment-mark-resolved {
   white-space: pre-wrap;
 }
 
-.canvas-present {
-  position: fixed;
+.canvas-play-stage {
+  position: absolute;
   inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
+  padding-bottom: 64px;
   overflow: hidden;
-  background: #0b0c0e;
-  user-select: none;
+  background: var(--stage-play);
 }
-.canvas-present-artboard {
+.canvas-play-stage[data-full="true"] {
+  padding-bottom: 0;
+}
+.canvas-play-artboard {
+  position: relative;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--slide-bg);
+  box-shadow: var(--shadow-slide);
+}
+.canvas-play-artboard[data-fluid="true"] {
+  width: min(84%, 980px);
+  aspect-ratio: 16 / 10;
+  max-height: 84%;
+}
+[data-artifact-frame][data-mode="full"] .canvas-play-artboard[data-fluid="true"] {
+  width: min(94%, 1180px);
+  max-height: 94%;
+}
+.canvas-play-artboard[data-fluid="true"][data-width="390"] {
+  width: auto;
+  height: 88%;
+  max-height: none;
+  aspect-ratio: 9 / 17;
+  border-radius: 18px;
+}
+[data-artifact-frame][data-mode="full"] .canvas-play-artboard[data-fluid="true"][data-width="390"] {
+  width: auto;
+  height: 88%;
+  max-height: none;
+}
+.canvas-play-artboard.frozen {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.canvas-play-scene {
   position: absolute;
   top: 50%;
   left: 50%;
   transform-origin: center center;
-  background: #ffffff;
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
-}
-.canvas-present-actions {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.canvas-present-button {
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 999px;
-  background: rgba(24, 26, 30, 0.92);
-  color: #f3f4f6;
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.canvas-present-button:hover {
-  background: rgba(40, 43, 48, 0.96);
-}
-.canvas-present-button:disabled {
-  color: rgba(243, 244, 246, 0.4);
-  cursor: default;
-}
-.canvas-present-exit {
-  border-color: rgba(255, 255, 255, 0.32);
-}
-.canvas-focus-widths {
-  display: inline-flex;
-  gap: 8px;
-}
-.canvas-focus-fixed {
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  background: rgba(24, 26, 30, 0.92);
-  color: rgba(243, 244, 246, 0.72);
-  font-size: 12.5px;
-  line-height: 32px;
-}
-.canvas-present-button[aria-pressed="true"] {
-  border-color: #ff6a2b;
-  color: #ffffff;
 }
 .deck-stage {
   position: relative;
@@ -2818,9 +2803,16 @@ mark.viewer-comment-mark-resolved {
   background: var(--slide-bg);
 }
 .deck-present-actions {
+  position: absolute;
+  top: 16px;
+  right: 16px;
   left: 16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
+  gap: 8px;
 }
 .deck-present-notice {
   position: absolute;
@@ -2829,11 +2821,36 @@ mark.viewer-comment-mark-resolved {
   z-index: 3;
   transform: translateX(-50%);
 }
-.canvas-present-button[aria-disabled="true"] {
+.deck-present-button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(24, 26, 30, 0.92);
+  color: #f3f4f6;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.deck-present-button:hover {
+  background: rgba(40, 43, 48, 0.96);
+}
+.deck-present-button:disabled {
+  color: rgba(243, 244, 246, 0.4);
+  cursor: default;
+}
+.deck-present-exit {
+  border-color: rgba(255, 255, 255, 0.32);
+}
+.deck-present-button[aria-pressed="true"] {
+  border-color: #ff6a2b;
+  color: #ffffff;
+}
+.deck-present-button[aria-disabled="true"] {
   color: rgba(243, 244, 246, 0.4);
   cursor: not-allowed;
 }
-.canvas-present-button[aria-disabled="true"]:hover {
+.deck-present-button[aria-disabled="true"]:hover {
   background: rgba(24, 26, 30, 0.92);
 }
 .deck-counter {
@@ -2850,7 +2867,7 @@ mark.viewer-comment-mark-resolved {
   white-space: nowrap;
 }
 @media (max-width: 681px) {
-  .deck-present-actions .canvas-present-button {
+  .deck-present-actions .deck-present-button {
     min-width: 42px;
     height: 44px;
   }

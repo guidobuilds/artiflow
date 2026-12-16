@@ -238,3 +238,39 @@ export function canvasKeyActionOf(
   if (key === "c") return enabled.has("comment") ? { kind: "comment" } : null;
   return null;
 }
+
+export type CanvasPlayKeyAction =
+  { readonly kind: "step"; readonly delta: -1 | 1 } | { readonly kind: "full" } | { readonly kind: "comment" };
+
+export type CanvasPlayKeyOptions = {
+  readonly previous: boolean;
+  readonly next: boolean;
+  readonly full: boolean;
+  readonly comment: boolean;
+};
+
+const playKeyBlocked = (event: ToolShortcutEvent): boolean => {
+  if (event.defaultPrevented === true || event.isComposing === true || event.repeat === true) return true;
+  if (event.metaKey === true || event.ctrlKey === true || event.altKey === true || event.shiftKey === true) return true;
+  return typingSurface(event.target);
+};
+
+const playStepDeltaOf = (key: string): -1 | 1 | 0 => {
+  if (key === "ArrowRight" || key === "PageDown") return 1;
+  if (key === "ArrowLeft" || key === "PageUp") return -1;
+  return 0;
+};
+
+export function canvasPlayKeyActionOf(
+  event: ToolShortcutEvent,
+  options: CanvasPlayKeyOptions,
+): CanvasPlayKeyAction | null {
+  if (playKeyBlocked(event)) return null;
+  const key = event.key.toLowerCase();
+  if (key === "f") return options.full ? { kind: "full" } : null;
+  if (key === "c") return options.comment ? { kind: "comment" } : null;
+  const delta = playStepDeltaOf(event.key);
+  if (delta === 1) return options.next ? { kind: "step", delta } : null;
+  if (delta === -1) return options.previous ? { kind: "step", delta } : null;
+  return null;
+}

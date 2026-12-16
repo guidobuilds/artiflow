@@ -3,7 +3,7 @@ import type { ControlState } from "@artiflow/domain/artifact-controls";
 export type BarItem<T> =
   | { readonly type: "action"; readonly id: string; readonly control: ControlState; readonly value: T }
   | { readonly type: "text"; readonly id: string; readonly text: string }
-  | { readonly type: "separator"; readonly id: string };
+  | { readonly type: "separator"; readonly id: string; readonly className?: string };
 
 const dropLooseSeparators = <T>(items: readonly BarItem<T>[]): readonly BarItem<T>[] => {
   const kept = items.filter((item, index) => {

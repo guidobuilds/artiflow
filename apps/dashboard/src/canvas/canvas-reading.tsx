@@ -17,6 +17,7 @@ import type { ArtifactPanelController } from "@/components/chrome/use-artifact-p
 import { canvasActionsOf } from "./canvas-actions.ts";
 import { artboardPreviewKeyOf, designSystemSignatureOf } from "./artboard-preview.ts";
 import { canvasControlsOf, canvasTopControlsOf, type CanvasAccess } from "./canvas-access.ts";
+import { presentPageFramesOf } from "./canvas-present.ts";
 import { readerSceneSourceOf } from "./canvas-live.ts";
 import { CanvasWorkspace } from "./canvas-workspace.tsx";
 import { useAgentFollow, useCanvasAgent, useCanvasLive, useStageBusy } from "./hooks/useCanvasAgent.ts";
@@ -120,6 +121,11 @@ export function ReadingCanvas({
       ? artifactRoleOf(detail.data.value)
       : artifactRoleOf({ id: artifactId, revision: null, capabilities, canEdit: false });
   const playable = scene.frames.some((entry) => frameArtboardModeOf(entry) !== null);
+  const playing = route.view === "play";
+  const presentedFrame = playing ? (scene.frames.find((entry) => entry.id === route.frame) ?? null) : null;
+  const presentedFrames = playing ? presentPageFramesOf(scene.frames, route.frame, pages[0]?.id ?? null) : [];
+  const presentedIndex =
+    presentedFrame === null ? -1 : presentedFrames.findIndex((entry) => entry.id === presentedFrame.id);
   const topControls = canvasTopControlsOf({
     role,
     agentWorking: isPhaseLive(agent.phase),
@@ -129,6 +135,12 @@ export function ReadingCanvas({
     looseNodes: scene.nodes?.length ?? 0,
     playable,
     anchorable: scene.frames.length > 0,
+    playing,
+    step:
+      playing && presentedFrame !== null && presentedIndex >= 0
+        ? { index: presentedIndex, total: presentedFrames.length }
+        : null,
+    fixedWidth: playing && presentedFrame !== null && frameArtboardModeOf(presentedFrame) !== "fluid",
   });
   const sceneWrites = topControls.edit.kind === "enabled" && !controls.editLocked;
   const interior = useInteriorSession({

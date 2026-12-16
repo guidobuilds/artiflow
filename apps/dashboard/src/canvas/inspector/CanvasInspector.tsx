@@ -33,7 +33,7 @@ export function CanvasInspector({
   arrange,
   download,
   runInteriorExport,
-  onFocus,
+  onPlay,
   revisionId,
 }: {
   inspectorShown: boolean;
@@ -55,7 +55,7 @@ export function CanvasInspector({
   arrange: ControlState;
   download: ControlState;
   runInteriorExport: (request: InteriorExportRequest) => void | Promise<void>;
-  onFocus: (frameId: string) => void;
+  onPlay: (frameId: string) => void;
   revisionId: string | null;
 }) {
   const editSource: Partial<InteriorEdits> = edits ?? {};
@@ -136,7 +136,7 @@ export function CanvasInspector({
       exportNotice={interiorExport.notice}
       exportError={interiorExport.error}
       revisionId={revisionId}
-      onFocus={() => onFocus(artboardFrame.id)}
+      onPlay={() => onPlay(artboardFrame.id)}
       onToggleLock={toggleFrameLock}
       onMoveToPage={assignSelectionToPage}
       onExport={(exportScale) => void runInteriorExport({ target: "artboard", scale: exportScale })}

@@ -28,7 +28,7 @@ export function ArtboardInspector({
   exportNotice,
   exportError,
   revisionId,
-  onFocus,
+  onPlay,
   onToggleLock,
   onMoveToPage,
   onExport,
@@ -47,7 +47,7 @@ export function ArtboardInspector({
   exportNotice: string | null;
   exportError: string | null;
   revisionId: string | null;
-  onFocus: () => void;
+  onPlay: () => void;
   onToggleLock: () => void;
   onMoveToPage: (pageId: string) => void;
   onExport: (scale: ArtboardExportScale) => void;
@@ -182,7 +182,7 @@ export function ArtboardInspector({
           )}
         </section>
       )}
-      <section aria-label="Link and focus">
+      <section aria-label="Link and Play">
         <div className="mt-[18px] flex flex-col items-start gap-2">
           <ToolbarButton
             label="Copy link to this artboard"
@@ -197,11 +197,11 @@ export function ArtboardInspector({
             </p>
           )}
           <ToolbarButton
-            label="Focus"
-            icon="max"
+            label="Play"
+            icon="play"
             size="sm"
             className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
-            onClick={onFocus}
+            onClick={onPlay}
           />
         </div>
       </section>

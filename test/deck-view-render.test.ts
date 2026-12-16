@@ -355,7 +355,7 @@ test("the presented row keeps Previous, counter, Next, one comment toggle and Ex
   const render = (controls: ArtifactControls, pins: Record<string, unknown> = pinsValue(), index = 1, total = 3) =>
     within(createElement(DeckPresentBar, { controls, index, total, onStep: () => {}, onExit: () => {} }), pins);
   const html = render(controlsFor("owner"));
-  assert.match(html, /canvas-present-actions/);
+  assert.match(html, /deck-present-actions/);
   assert.match(html, /deck-present-actions/);
   assert.deepEqual(buttonLabels(html), ["Previous slide", "Next slide", "Add comment", "Exit presentation"]);
   assert.match(html, />2 \/ 3</);

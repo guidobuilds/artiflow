@@ -26,6 +26,7 @@ import {
   type InteriorBridgeChannel,
   type InteriorBridgeReply,
 } from "./interior-selection.ts";
+import { CANVAS_PREVIEW_FAILED_REASON } from "./canvas-access.ts";
 import { artboardDraftAnchor, useScenePins } from "./scene-comments.tsx";
 import {
   iframePointOf,
@@ -421,9 +422,7 @@ export function ArtboardCard({
       ) : null}
       {preview.status === "ready" ? null : (
         <p className="canvas-artboard-status" role="status">
-          {preview.status === "loading"
-            ? "Rendering this artboard…"
-            : "This artboard could not be rendered here; open it with Focus or Play."}
+          {preview.status === "loading" ? "Rendering this artboard…" : CANVAS_PREVIEW_FAILED_REASON}
         </p>
       )}
     </div>

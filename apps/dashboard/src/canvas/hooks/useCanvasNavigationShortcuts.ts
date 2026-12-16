@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { dismissStack } from "@/components/ui/dismiss-stack.ts";
 
 import { navigationShortcutOf } from "../canvas-navigation.ts";
+import { canvasPlayKeyActionOf } from "../canvas-tools.ts";
 
 export const editableTarget = (target: EventTarget | null): boolean =>
   typeof HTMLElement !== "undefined" &&
@@ -29,6 +30,42 @@ export const shortcutBlocked = (target: EventTarget | null): boolean => {
     document.activeElement instanceof HTMLIFrameElement
   );
 };
+
+export function useCanvasPlayShortcuts({
+  enabled,
+  previous,
+  next,
+  full,
+  comment,
+  onStep,
+  onFullToggle,
+  onComment,
+}: {
+  enabled: boolean;
+  previous: boolean;
+  next: boolean;
+  full: boolean;
+  comment: boolean;
+  onStep: (delta: -1 | 1) => void;
+  onFullToggle: () => void;
+  onComment: () => void;
+}) {
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (shortcutBlocked(event.target)) return;
+      const action = canvasPlayKeyActionOf(event, { previous, next, full, comment });
+      if (action === null) return;
+      if (action.kind === "step" && chromeTarget(event.target)) return;
+      event.preventDefault();
+      if (action.kind === "step") onStep(action.delta);
+      else if (action.kind === "full") onFullToggle();
+      else onComment();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [comment, enabled, full, next, onComment, onFullToggle, onStep, previous]);
+}
 
 export function useCanvasNavigationShortcuts({
   enabled = true,

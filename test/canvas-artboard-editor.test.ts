@@ -204,10 +204,10 @@ test("the preview takes the width and height of its own frame", () => {
   assert.match(card, /height: frame\.h/);
 });
 
-test("the artboard header plays and the inspector focuses, both inside the app", () => {
+test("the artboard header plays and the inspector plays, both inside the app", () => {
   const page = canvasEditorSource();
-  assert.match(page, /view: "focus"/);
-  assert.equal(page.includes("sceneViewHref("), false, "Focus no longer leaves for the old viewer");
+  assert.equal(page.includes('view: "focus"'), false, "nothing writes the legacy focus view any more");
+  assert.equal(page.includes("sceneViewHref("), false, "Play no longer leaves for the old viewer");
   assert.match(page, /view: "play"/, "Play stays in the app under the same view name");
   assert.equal(page.includes("playHref"), false, "the header takes no viewer play link");
   assert.equal(page.includes("focusHref"), false, "the header takes no viewer focus link");

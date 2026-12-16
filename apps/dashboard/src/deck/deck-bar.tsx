@@ -170,7 +170,7 @@ function PresentButton({
       <TooltipTrigger asChild>
         <button
           type="button"
-          className={cn("canvas-present-button", className)}
+          className={cn("deck-present-button", className)}
           aria-label={label}
           aria-pressed={pressed}
           aria-disabled={blocked ? true : undefined}
@@ -211,7 +211,7 @@ export function DeckPresentBar({ controls, index, total, onStep, onExit }: DeckP
   const nextReason = slideControls.next.kind === "blocked" ? slideControls.next.reason : undefined;
   const commentReason = comment.kind === "blocked" ? comment.reason : undefined;
   return (
-    <div className="canvas-present-actions deck-present-actions">
+    <div className="deck-present-actions">
       <PresentButton label="Previous slide" shortcut="←" reason={previousReason} onClick={() => onStep(-1)}>
         Previous
       </PresentButton>
@@ -233,7 +233,7 @@ export function DeckPresentBar({ controls, index, total, onStep, onExit }: DeckP
           Add comment
         </PresentButton>
       )}
-      <PresentButton label="Exit presentation" className="canvas-present-exit" onClick={onExit}>
+      <PresentButton label="Exit presentation" className="deck-present-exit" onClick={onExit}>
         Exit presentation
       </PresentButton>
     </div>

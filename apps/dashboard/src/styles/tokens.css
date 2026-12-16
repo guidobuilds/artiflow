@@ -47,6 +47,7 @@
   --shadow-pop: 0 20px 48px -18px rgba(0, 0, 0, 0.67);
   --shadow-slide: 0 20px 50px -30px rgba(0, 0, 0, 0.67);
   --slide-bg: #ffffff;
+  --stage-play: #050706;
 
   --avatar-a: #cfe3d6;
   --avatar-a-fg: #13241b;
@@ -101,6 +102,7 @@
     --shadow-bar: 0 14px 34px -14px rgba(15, 29, 22, 0.25);
     --shadow-pop: 0 20px 48px -18px rgba(15, 29, 22, 0.25);
     --shadow-slide: 0 20px 50px -30px rgba(15, 29, 22, 0.25);
+    --stage-play: #e4e5e1;
 
     --avatar-a: #cfe3d6;
     --avatar-a-fg: #13241b;
@@ -155,6 +157,7 @@
   --shadow-bar: 0 14px 34px -14px rgba(15, 29, 22, 0.25);
   --shadow-pop: 0 20px 48px -18px rgba(15, 29, 22, 0.25);
   --shadow-slide: 0 20px 50px -30px rgba(15, 29, 22, 0.25);
+  --stage-play: #e4e5e1;
 
   --avatar-a: #cfe3d6;
   --avatar-a-fg: #13241b;
