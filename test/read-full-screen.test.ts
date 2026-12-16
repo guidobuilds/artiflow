@@ -5,6 +5,8 @@ import { test } from "node:test";
 import { compileFunction } from "node:vm";
 
 import { readingKeyAction, writingTarget } from "../apps/dashboard/src/components/editor/document-keys.ts";
+import { documentBarItems } from "../apps/dashboard/src/components/editor/document-bar-items.ts";
+import { DISMISS_LEVEL, createDismissStack } from "../apps/dashboard/src/components/ui/dismiss-stack.ts";
 import {
   documentEditorPhase,
   documentEffectiveEditing,
@@ -841,4 +843,137 @@ test("exiting returns focus to Read full screen and entering never focuses Exit"
   assert.deepEqual(focused, [{ name: "play", preventScroll: true }], "exiting focuses Read full screen");
   effect(false, wasPlaying, playRef, exitRef);
   assert.equal(focused.length, 1, "staying outside reading does not steal focus again");
+});
+
+const readingProps = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  initial: {
+    artifactId: "artifact-1",
+    title: "Guide",
+    kind: "markdown",
+    revisionId: "r1",
+    revisionNumber: 1,
+    text: "# Start\n\nBody",
+    seq: 1,
+    publishedSeq: 1,
+  },
+  tabId: "notes",
+  tabs: [],
+  canEdit: true,
+  role: "owner",
+  canDelete: true,
+  currentRevisionId: "r1",
+  currentRevisionNumber: 1,
+  pinnedRevision: null,
+  onOpenRevision: () => {},
+  collab: null,
+  fallback: null,
+  ready: true,
+  reading: true,
+  onReadingChange: () => {},
+  ...overrides,
+});
+
+test("reading behaves as Play: X exits, the frame goes full with idle bars and tools reduce to Add comment", () => {
+  const globals = globalThis as { window?: unknown };
+  const original = globals.window;
+  globals.window = focusWindow().win;
+  const idleState = { idle: false };
+  const readingCalls: boolean[] = [];
+  const harness = createDocumentShellHarness({
+    props: readingProps({ onReadingChange: (next: boolean) => readingCalls.push(next) }),
+    tabId: "notes",
+    onSave: () => Promise.resolve({ ok: false }),
+    idleState,
+  });
+  try {
+    const frame = harness.frameProps();
+    assert.ok(frame, "the reading frame renders");
+    assert.equal(frame.mode, "full");
+    assert.equal(frame.idle, false, "bars are awake while the reader is active");
+    const bar = frame.bar as { props: { playing?: boolean; onExit?: () => void } };
+    assert.equal(bar.props.playing, true, "the top bar carries the X exit while reading");
+    bar.props.onExit?.();
+    assert.deepEqual(readingCalls, [false], "X leaves reading");
+    const tools = frame.tools as { props: { controls: Parameters<typeof documentBarItems>[0]["controls"] } };
+    const controls = tools.props.controls;
+    assert.equal(controls.edit.kind, "absent");
+    assert.equal(controls.suggestions.kind, "absent");
+    assert.equal(controls.zoom.kind, "absent");
+    assert.equal(controls.comment.kind, "enabled");
+    assert.deepEqual(
+      documentBarItems({
+        controls,
+        blockLabel: "Text",
+        active: {},
+        suggestionsOpen: false,
+        suggestionCount: 0,
+        hasSelection: true,
+        editRefused: false,
+      }).map((item) => item.id),
+      ["comment"],
+      "the tools bar keeps only Add comment",
+    );
+    idleState.idle = true;
+    harness.render();
+    assert.equal(harness.frameProps()?.idle, true, "idle hides the top bar and the tools");
+    idleState.idle = false;
+    harness.setProps(readingProps({ reading: false }));
+    const normal = harness.frameProps();
+    assert.equal(normal?.mode, "normal");
+    assert.equal(normal?.idle, false);
+    const playBar = normal?.bar as { props: { playing?: boolean } };
+    assert.equal(playBar.props.playing, false, "outside reading the top bar offers Read full screen again");
+  } finally {
+    harness.unmount();
+    globals.window = original;
+  }
+});
+
+test("Esc leaves reading through the Play dismiss level after inner layers close", () => {
+  const stack = createDismissStack();
+  const harness = createDocumentShellHarness({
+    props: { artifactId: "artifact-1" },
+    tabId: "notes",
+    reading: true,
+    page: true,
+    dismissStack: stack,
+    onSave: () => Promise.resolve({ ok: false }),
+  });
+  const escape = {
+    key: "Escape",
+    preventDefault: () => {},
+    stopPropagation: () => {},
+  };
+  try {
+    let innerClosed = 0;
+    const releaseInner = stack.register(DISMISS_LEVEL.panel, () => {
+      innerClosed += 1;
+    });
+    assert.equal(stack.handleKey(escape), true);
+    assert.equal(innerClosed, 1, "an inner layer closes first");
+    assert.equal(harness.navigations().length, 0, "reading stays while an inner layer is open");
+    releaseInner();
+    assert.equal(stack.handleKey(escape), true);
+    assert.equal(harness.navigations().length, 1);
+    const navigation = harness.navigations()[0] as { search?: Record<string, unknown>; replace?: boolean };
+    assert.deepEqual(navigation.search, { tab: "notes" });
+    assert.equal(navigation.replace, true, "leaving reading replaces the address");
+  } finally {
+    harness.unmount();
+  }
+  const outsideStack = createDismissStack();
+  const outside = createDocumentShellHarness({
+    props: { artifactId: "artifact-1" },
+    tabId: "main",
+    reading: false,
+    page: true,
+    dismissStack: outsideStack,
+    onSave: () => Promise.resolve({ ok: false }),
+  });
+  try {
+    assert.equal(outsideStack.handleKey(escape), false, "reading is not registered outside Play");
+    assert.equal(outside.navigations().length, 0);
+  } finally {
+    outside.unmount();
+  }
 });

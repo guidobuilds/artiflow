@@ -123,13 +123,14 @@ test("canvas shortcuts keep the reference order and only working keys", () => {
   assert.deepEqual(commenter.slice(0, 4), ["Select V", "Move around H", "Add comment C", "Play P"]);
 });
 
-test("page shortcuts list reload, comment, zoom, focus and close", () => {
+test("page shortcuts list reload, comment, zoom, play, full screen and close", () => {
   assert.deepEqual(labels("html", true), [
     "Reload page R",
     "Add comment C",
     "Zoom out ⌘−",
     "Zoom in ⌘+",
     "Fit to screen 1",
+    "Play P",
     "Full screen F",
     "Close or exit Esc",
   ]);
@@ -138,9 +139,29 @@ test("page shortcuts list reload, comment, zoom, focus and close", () => {
     "Zoom out ⌘−",
     "Zoom in ⌘+",
     "Fit to screen 1",
+    "Play P",
     "Full screen F",
     "Close or exit Esc",
   ]);
+  const empty = artifactShortcuts(
+    "html",
+    artifactControlsOf({
+      access: "owner",
+      artifact: "html",
+      entry: "app",
+      phase: "empty",
+      playing: false,
+      agentWorking: false,
+      step: null,
+      fixedWidth: false,
+    }),
+  ).map((entry) => `${entry.label} ${entry.keys}`);
+  assert.equal(
+    empty.some((entry) => entry === "Play P"),
+    false,
+    "a page with nothing to show does not offer Play",
+  );
+  assert.ok(empty.includes("Full screen F"), "Full screen stays listed for the Play full screen");
 });
 
 test("deck shortcuts list only the keys that work for the role and phase", () => {
