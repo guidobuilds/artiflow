@@ -181,12 +181,11 @@ test("the deck header is the shared artifact top bar with capability-gated actio
   assert.match(page, /canDelete=\{canDelete\}/);
   assert.match(page, /capabilities\?\.delete === true/);
   assert.match(page, /published\.revisionNumber > 0 \? published\.revisionNumber : null/);
-  assert.match(page, /onPlay=\{enterPresent\}/, "Play enters presentation mode");
-  assert.match(page, /onPlay=\{enterPresent\}/);
+  assert.match(page, /onPlay=\{enterPlay\}/, "Play enters play mode");
   assert.equal(page.includes(">Present<"), false, "the stage Present button is gone");
-  assert.match(deckBar, /Exit presentation/, "leaving presentation stays on the stage");
-  assert.match(page, /<DeckPresentBar/);
-  assert.match(page, /onExit=\{exitPresent\}/);
+  assert.match(deckBar, /onFullToggle/, "the play bar carries the full screen toggle");
+  assert.match(page, /onExit=\{exitPlay\}/);
+  assert.equal(page.includes("deck-stage-presented"), false, "the bespoke presented stage is gone");
   assert.equal(page.includes("<ShareModal"), false, "the shared bar owns Share");
   assert.equal(page.includes("<DeleteModal"), false, "the shared bar owns Delete");
   assert.equal(page.includes("setPanel"), false, "the local share and delete panels are gone");
@@ -229,7 +228,7 @@ test("Play renders inside the canvas shell, and the deck reuses the canvas rende
   );
   assert.match(page, /This artifact is not a deck, so it has no deck presentation\./);
   assert.match(page, /\$\{index \+ 1\} \/ \$\{total\}/);
-  assert.match(page, /requestFullscreen/);
+  assert.match(page, /<DeckBar/);
   assert.match(page, /deckSearch\(\{\s*frame: next,\s*revision: nextRevision,\s*compare:/);
   assert.equal(page.includes("getScene("), false, "a deck never loads the editor draft");
   assert.match(router, /path: "\/deck\/\$artifactId"/);

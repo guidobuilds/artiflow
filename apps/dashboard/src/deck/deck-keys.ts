@@ -1,4 +1,5 @@
-export type DeckKeyAction = "previous" | "next" | "comment" | "play" | "zoom-in" | "zoom-out" | "zoom-fit" | "ignore";
+export type DeckKeyAction =
+  "previous" | "next" | "comment" | "play" | "full" | "zoom-in" | "zoom-out" | "zoom-fit" | "ignore";
 
 export type DeckKeyEvent = {
   readonly key: string;
@@ -16,6 +17,7 @@ export type DeckKeyOptions = {
   readonly next: boolean;
   readonly comment: boolean;
   readonly play: boolean;
+  readonly full?: boolean;
   readonly zoom: boolean;
   readonly zoomIn?: boolean;
   readonly zoomOut?: boolean;
@@ -48,6 +50,7 @@ export function deckKeyAction(event: DeckKeyEvent, options: DeckKeyOptions): Dec
   if (key === "1") return options.zoom ? "zoom-fit" : "ignore";
   if (key === "c") return options.comment ? "comment" : "ignore";
   if (key === "p") return options.play ? "play" : "ignore";
+  if (key === "f") return options.full === true ? "full" : "ignore";
   if (key === "arrowleft") {
     if (!options.previous || closestOf(event.target, ARROW_OWNER)) return "ignore";
     return "previous";

@@ -591,7 +591,7 @@ test("shortcut guards respect typing, toolbars, lists and menus", async ({ page 
   await expect(textarea).toHaveValue("Texto en borrador");
   await expect(page.getByRole("button", { name: "Back to 100%" })).toHaveText("100%");
   await page.keyboard.press("p");
-  await expect(page.locator(".deck-stage-presented")).toHaveCount(0);
+  await expect(page.locator("[data-artifact-frame]")).toHaveAttribute("data-mode", "normal");
   await expect(page.getByRole("button", { name: "Previous slide" })).toHaveAttribute("aria-disabled", "true");
   await page.getByRole("button", { name: "Previous slide" }).focus();
   await page.keyboard.press("ArrowRight");
@@ -616,7 +616,7 @@ test("shortcut guards respect typing, toolbars, lists and menus", async ({ page 
   await page.keyboard.press("c");
   await page.keyboard.press("p");
   await expect(page.getByRole("status").filter({ hasText: "Click where you want to comment" })).toHaveCount(0);
-  await expect(page.locator(".deck-stage-presented")).toHaveCount(0);
+  await expect(page.locator("[data-artifact-frame]")).toHaveAttribute("data-mode", "normal");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(title).toBeFocused();
@@ -777,7 +777,7 @@ test("old versions preserve the revision and compare keeps only its own navigato
   await expect(page).not.toHaveURL(/compare=/);
 });
 
-test("fallback presentation wraps its row, hides normal chrome, steps with arrows and exits to Play focus", async ({
+test("play keeps the floating tools bar, hides normal chrome, steps with arrows and exits to the Play focus", async ({
   page,
 }) => {
   await useFallbackPresentation(page);
@@ -786,28 +786,35 @@ test("fallback presentation wraps its row, hides normal chrome, steps with arrow
   await mount(page, state);
   await expect(frameBox(page)).toBeVisible();
   await page.getByRole("button", { name: "Play" }).click();
-  const presented = page.locator(".deck-stage-presented");
-  await expect(presented).toBeVisible();
-  await expect(page.getByRole("toolbar", { name: "Tools" })).toHaveCount(0);
+  const frame = page.locator("[data-artifact-frame]");
+  await expect(frame).toHaveAttribute("data-mode", "play");
+  await expect(page.getByRole("button", { name: "Exit" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Slides" })).toHaveCount(0);
   await expect(page.getByRole("toolbar", { name: "Slide zoom" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Exit presentation" })).toBeVisible();
+  const tools = page.getByRole("toolbar", { name: "Tools" });
+  await expect(tools).toBeVisible();
   await expect(page.getByRole("button", { name: "Previous slide" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Next slide" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Full screen" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add comment" })).toHaveAttribute("data-scene-comment-toggle", "");
   await expect(page.locator("[data-scene-comment-toggle]")).toHaveCount(1);
-  const row = await page.locator(".deck-present-actions").boundingBox();
+  const row = await tools.boundingBox();
   expect((row?.x ?? 0) >= 0 && (row?.x ?? 0) + (row?.width ?? 0) <= 391).toBe(true);
   await page.keyboard.press("ArrowRight");
   await expect(page).toHaveURL(/frame=slide-2/);
+  await page.keyboard.press("f");
+  await expect(frame).toHaveAttribute("data-mode", "full");
+  await expect(page.getByRole("button", { name: "Leave full screen" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(presented).toHaveCount(0);
+  await expect(frame).toHaveAttribute("data-mode", "play");
+  await page.keyboard.press("Escape");
+  await expect(frame).toHaveAttribute("data-mode", "normal");
   await expect(page.getByRole("button", { name: "Play" })).toBeFocused();
-  await expect(page.getByRole("toolbar", { name: "Tools" })).toBeVisible();
+  await expect(tools).toBeVisible();
   await page.keyboard.press("p");
-  await expect(presented).toBeVisible();
-  await page.getByRole("button", { name: "Exit presentation" }).click();
-  await expect(presented).toHaveCount(0);
+  await expect(frame).toHaveAttribute("data-mode", "play");
+  await page.getByRole("button", { name: "Exit" }).click();
+  await expect(frame).toHaveAttribute("data-mode", "normal");
 });
 
 test("dark theme uses surface tokens and keeps the slide background independent", async ({ page }) => {
@@ -826,7 +833,7 @@ test("dark theme uses surface tokens and keeps the slide background independent"
   expect(dotted).toContain("radial-gradient");
 });
 
-test("native presentation enters fullscreen and exits back to Play focus when available", async ({ page }) => {
+test("native full screen covers the frame and returns to Play when the browser leaves it", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const supported = await page.evaluate(() => typeof Element.prototype.requestFullscreen === "function");
   test.skip(!supported, "native fullscreen is not available in this browser");
@@ -834,10 +841,16 @@ test("native presentation enters fullscreen and exits back to Play focus when av
   await mount(page, state);
   await expect(frameBox(page)).toBeVisible();
   await page.getByRole("button", { name: "Play" }).click();
-  await expect(page.locator(".deck-stage-presented")).toBeVisible();
+  const frame = page.locator("[data-artifact-frame]");
+  await expect(frame).toHaveAttribute("data-mode", "play");
+  await page.keyboard.press("f");
+  await expect(frame).toHaveAttribute("data-mode", "full");
   await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
-  await expect(page.getByRole("toolbar", { name: "Tools" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Leave full screen" })).toBeVisible();
   await page.evaluate(() => document.exitFullscreen());
-  await expect(page.locator(".deck-stage-presented")).toHaveCount(0);
+  await expect(frame).toHaveAttribute("data-mode", "play");
+  await expect(page.getByRole("button", { name: "Full screen" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(frame).toHaveAttribute("data-mode", "normal");
   await expect(page.getByRole("button", { name: "Play" })).toBeFocused();
 });
