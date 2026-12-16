@@ -811,19 +811,6 @@ export function SceneCommentChrome() {
   if (pins === null) return null;
   return (
     <>
-      {pins.kind === "deck" && pins.permission.create ? (
-        <div className="scene-comment-tools">
-          <button
-            type="button"
-            className="scene-comment-toggle"
-            data-scene-comment-toggle=""
-            aria-pressed={pins.selecting}
-            onClick={() => toggleSceneCommenting(pins)}
-          >
-            {pins.selecting ? "Done" : "Comment"}
-          </button>
-        </div>
-      ) : null}
       {pins.notice !== null && pins.draft === null && pins.openId === null ? (
         <p className="scene-comment-notice" role="status">
           {pins.notice}

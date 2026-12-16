@@ -143,9 +143,66 @@ test("page shortcuts list reload, comment, zoom, focus and close", () => {
   ]);
 });
 
-test("deck shortcuts list the two slide keys and close", () => {
-  assert.deepEqual(labels("deck", true), ["Previous slide ←", "Next slide →", "Close or exit Esc"]);
-  assert.deepEqual(labels("deck", false), ["Previous slide ←", "Next slide →", "Close or exit Esc"]);
+test("deck shortcuts list only the keys that work for the role and phase", () => {
+  const deck = (
+    access: "owner" | "editor" | "commenter" | "reader",
+    phase: "ready" | "old-version" | "empty" | "loading" | "compare" = "ready",
+    controlsPatch: Partial<ReturnType<typeof artifactControlsOf>> = {},
+  ) =>
+    artifactShortcuts("deck", {
+      ...artifactControlsOf({
+        access,
+        artifact: "deck",
+        entry: "app",
+        phase,
+        playing: false,
+        agentWorking: false,
+        step: phase === "ready" || phase === "old-version" ? { index: 1, total: 3 } : null,
+        fixedWidth: false,
+      }),
+      ...controlsPatch,
+    }).map((entry) => `${entry.label} ${entry.keys}`);
+  for (const role of ["owner", "editor", "commenter"] as const)
+    assert.deepEqual(deck(role), [
+      "Previous slide ←",
+      "Next slide →",
+      "Add comment C",
+      "Zoom out ⌘−",
+      "Zoom in ⌘+",
+      "Fit to screen 1",
+      "Play P",
+      "Close or exit Esc",
+    ]);
+  assert.deepEqual(deck("reader"), [
+    "Previous slide ←",
+    "Next slide →",
+    "Zoom out ⌘−",
+    "Zoom in ⌘+",
+    "Fit to screen 1",
+    "Play P",
+    "Close or exit Esc",
+  ]);
+  assert.deepEqual(deck("owner", "old-version"), [
+    "Previous slide ←",
+    "Next slide →",
+    "Zoom out ⌘−",
+    "Zoom in ⌘+",
+    "Fit to screen 1",
+    "Play P",
+    "Close or exit Esc",
+  ]);
+  assert.deepEqual(deck("owner", "empty"), ["Zoom out ⌘−", "Zoom in ⌘+", "Fit to screen 1", "Close or exit Esc"]);
+  assert.deepEqual(deck("owner", "loading"), ["Close or exit Esc"]);
+  assert.deepEqual(deck("owner", "compare", { play: { kind: "absent" }, zoom: { kind: "absent" } }), [
+    "Close or exit Esc",
+  ]);
+  for (const role of ["owner", "editor", "commenter", "reader"] as const)
+    for (const phase of ["ready", "old-version", "empty", "loading", "compare"] as const)
+      assert.equal(
+        deck(role, phase).some((entry) => entry.startsWith("Full screen") || entry.endsWith(" F")),
+        false,
+        `${role}/${phase} offers no F before Play changes`,
+      );
 });
 
 test("Add comment follows the control table and whether the key works for that role", () => {

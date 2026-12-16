@@ -22,15 +22,36 @@ several artboards on a canvas, and a [Page](/docs/artifacts/pages/) for one scre
 
 ## Present a deck
 
-Opening a Deck from the library goes to the deck screen, not an editor. It shows one slide against the
-rest of the window under the shared top bar. The title menu offers **Rename** to the owner, **Copy
-link to this artifact**, **Export** (blocked as **Not available for this type yet**), **Reload**,
-**Shortcuts** and **Delete**; the version button toggles **Revisions**.
+Opening a Deck from the library goes to the deck screen, not an editor. It shows one slide on the
+stage under the shared 52px top bar. The title menu offers **Rename** to the owner, **Copy link to
+this artifact**, **Export** (blocked as **Not available for this type yet**), **Reload**,
+**Shortcuts** and **Delete**. The owner also sees **Share**; the version button opens the version
+history, and an old version adds **Back to the current version**.
 
-- The counter reads `3 / 12`.
-- **Previous** and **Next** move one slide, and so do the left and right arrow keys.
-- **Play** in the top bar opens the slide fullscreen. While presenting, **Exit presentation** stays on
-  the stage to leave it. There is no zoom or pan: a slide scales to fit the screen.
+The stage fits the slide automatically before its first paint, at every width and while a panel is
+open. On a phone the open panel becomes a sheet over the lower part of the screen and the slide
+refits into the space above it.
+
+- The floating tools bar at the bottom holds **Previous slide** (`←`), the counter (for example
+  `1 / 3`), **Next slide** (`→`) and **Add comment** (`C`). At the first or last slide the arrow is
+  grey and explains **This is the first one** or **This is the last one**. A single-slide deck shows
+  `1 / 1` with both arrows grey.
+- **Slides** at the bottom left opens the read-only list of slides in deck order, numbered with their
+  real names. Selecting a row moves to that slide and closes the list; the arrow keys, Home and End
+  move through the list, and Escape closes it and returns focus to **Slides**.
+- The zoom dock at the bottom right holds **Zoom out** (`⌘−`), the percentage (**Back to 100%**),
+  **Zoom in** (`⌘+`) and **Fit to screen** (`1`). Zoom runs from 50% to 150% in 10-point steps, only
+  multiplies the automatic fit, and resets to 100% when a Deck opens. An open panel keeps only the
+  percentage button. Zooming in enlarges the slide inside a scrollable area; the frame keeps its own
+  proportions and comment pins stay on their positions.
+- **Play** in the top bar (`P`) fills the screen with the slide. While presenting, the action row
+  keeps **Previous slide**, the counter, **Next slide**, **Add comment** and **Exit presentation**; the
+  normal bottom bar and docks stay out of the way. `Esc` leaves the fallback presentation and the
+  browser exits native fullscreen.
+- `?` or **Shortcuts** in the title menu lists only the keys that work for your role and the current
+  slide. Arrow keys and shortcuts pause while you type, while a menu or dialog is open, and while a
+  comment draft is waiting to be sent or cancelled. Changing slide is blocked until you send or
+  cancel the draft, with **Send or cancel your comment first** on the arrows.
 
 ![A deck on its deck screen, showing one slide with Previous, the slide counter 1 / 4 and Next.](../../../../assets/docs/deck.png)
 
@@ -48,6 +69,12 @@ Comments on a Deck anchor to a slide, a node on that slide, a point inside a nod
 an HTML slide. Numbered pins open their threads, where you can reply, resolve and reopen. A reader sees
 the threads without the comment actions.
 
+**Add comment** (or `C`) starts picking on a normal slide and opens a notice that reads **Click where
+you want to comment**. On an HTML slide you pick an element inside the slide. Your comment opens a
+composer next to the point; sending or cancelling returns focus to **Add comment** when focus would
+otherwise be lost. While the comment permission is loading the action is grey with **One moment**; on
+an old version it reads **Go back to the current version to comment**. A reader never sees it.
+
 ## The public link
 
 A public link does not open the deck screen. It renders the deck in the viewer, one slide at a time,
@@ -60,6 +87,7 @@ comments, whatever the **Show comments to visitors** option says.
 - **No file export.** There is no PDF or image export for a Deck; present it in the app.
 - **No transitions, templates or speaker notes.** Slides are frames, nothing more.
 - **No editing in the public viewer.** A visitor moves between slides and nothing else.
+- **No pan tool.** When you zoom past the fitted size you scroll the slide; there is no drag-to-pan.
 
 ## Related
 

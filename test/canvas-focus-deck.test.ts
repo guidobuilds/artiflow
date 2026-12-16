@@ -155,6 +155,7 @@ test("a deck opens at /deck and is never sent to the canvas editor", () => {
 
 test("the deck header is the shared artifact top bar with capability-gated actions", () => {
   const page = source("../apps/dashboard/src/deck/DeckPage.tsx");
+  const deckBar = source("../apps/dashboard/src/deck/deck-bar.tsx");
   assert.match(page, /import \{ ArtifactTopBar \} from "@\/components\/chrome\/artifact-top-bar\.tsx";/);
   assert.match(page, /<ArtifactTopBar/);
   assert.match(page, /kind="deck"/);
@@ -172,12 +173,18 @@ test("the deck header is the shared artifact top bar with capability-gated actio
   assert.match(page, /onPlay=\{enterPresent\}/, "Play enters presentation mode");
   assert.match(page, /onPlay=\{enterPresent\}/);
   assert.equal(page.includes(">Present<"), false, "the stage Present button is gone");
-  assert.match(page, /Exit presentation/, "leaving presentation stays on the stage");
+  assert.match(deckBar, /Exit presentation/, "leaving presentation stays on the stage");
+  assert.match(page, /<DeckPresentBar/);
+  assert.match(page, /onExit=\{exitPresent\}/);
   assert.equal(page.includes("<ShareModal"), false, "the shared bar owns Share");
   assert.equal(page.includes("<DeleteModal"), false, "the shared bar owns Delete");
   assert.equal(page.includes("setPanel"), false, "the local share and delete panels are gone");
   assert.match(page, /open: panel\.panel === "history"/, "history is open only while its panel is open");
-  assert.match(page, /onToggle: \(\) => panel\.toggle\("history"\)/, "the history button toggles always");
+  assert.match(
+    page,
+    /onToggle: \(\) => \{\s*closeSlides\(\);\s*panel\.toggle\("history"\);\s*\}/,
+    "the history button closes the slide list and toggles always",
+  );
   assert.equal(page.includes("canvas-topbar"), false, "the deck no longer draws the canvas bar");
   assert.equal(page.includes("getScene("), false, "a deck never loads the editor draft");
 });
@@ -203,13 +210,14 @@ test("focus stays an overlay on the mounted stage, and the deck reuses the canva
   assert.match(stage, /useNodeRenderers/);
   assert.match(stage, /<ArtboardCard/);
   assert.match(stage, /frameNodesOf\(frame\)/);
-  assert.match(page, /This deck has no slides yet\./);
+  assert.equal(page.includes("This deck has no slides yet."), false, "the old empty paragraph is gone");
+  assert.match(page, /<ArtifactEmpty/);
   assert.match(
     page,
     /return <AccessFailureScreen code=\{answer\.code\} version=\{revision !== null\} onRetry=\{retry\} \/>;/,
   );
   assert.match(page, /This artifact is not a deck, so it has no deck presentation\./);
-  assert.match(page, /\{index \+ 1\} \/ \{total\}/);
+  assert.match(page, /\$\{index \+ 1\} \/ \$\{total\}/);
   assert.match(page, /requestFullscreen/);
   assert.match(page, /deckSearch\(\{\s*frame: next,\s*revision: nextRevision,\s*compare:/);
   assert.equal(page.includes("getScene("), false, "a deck never loads the editor draft");
