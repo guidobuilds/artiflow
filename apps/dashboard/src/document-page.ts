@@ -1,4 +1,5 @@
 export const PAGE_ZOOM_KEY = "artiflow:document-page-zoom";
+export const PAGE_VIEW_ZOOM_KEY = "artiflow:view-page-zoom";
 export const PAGE_ZOOM_MIN = 0.8;
 export const PAGE_ZOOM_MAX = 1.6;
 export const PAGE_ZOOM_STEP = 0.1;
@@ -31,17 +32,17 @@ export function parsePageZoom(stored: string | null): number {
   return Number.isFinite(value) ? clampPageZoom(value) : PAGE_ZOOM_DEFAULT;
 }
 
-export function readPageZoom(storage: Reader | null | undefined): number {
+export function readPageZoom(storage: Reader | null | undefined, key: string = PAGE_ZOOM_KEY): number {
   try {
-    return parsePageZoom(storage?.getItem(PAGE_ZOOM_KEY) ?? null);
+    return parsePageZoom(storage?.getItem(key) ?? null);
   } catch {
     return PAGE_ZOOM_DEFAULT;
   }
 }
 
-export function writePageZoom(storage: Writer | null | undefined, zoom: number): boolean {
+export function writePageZoom(storage: Writer | null | undefined, zoom: number, key: string = PAGE_ZOOM_KEY): boolean {
   try {
-    storage?.setItem(PAGE_ZOOM_KEY, String(clampPageZoom(zoom)));
+    storage?.setItem(key, String(clampPageZoom(zoom)));
     return true;
   } catch {
     return false;

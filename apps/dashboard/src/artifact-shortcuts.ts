@@ -61,9 +61,17 @@ const canvasShortcuts = (canEdit: boolean): readonly ArtifactShortcut[] => [
   { label: "Show shortcuts", keys: "?" },
 ];
 
-const pageShortcuts = (canComment: boolean): readonly ArtifactShortcut[] => [
-  { label: "Full screen", keys: "F" },
+const pageShortcuts = (canComment: boolean, canZoom: boolean): readonly ArtifactShortcut[] => [
+  { label: "Reload page", keys: "R" },
   ...(canComment ? [{ label: "Add comment", keys: "C" }] : []),
+  ...(canZoom
+    ? [
+        { label: "Zoom out", keys: "⌘−" },
+        { label: "Zoom in", keys: "⌘+" },
+        { label: "Fit to screen", keys: "1" },
+      ]
+    : []),
+  { label: "Full screen", keys: "F" },
   closeOrExit,
 ];
 
@@ -79,7 +87,7 @@ export function artifactShortcuts(kind: ArtifactKind, controls: ArtifactControls
   const canZoom = controls.zoom.kind === "enabled";
   if (kind === "markdown") return documentShortcuts(canEdit, canComment, canZoom);
   if (kind === "canvas") return canvasShortcuts(canEdit);
-  if (kind === "html") return pageShortcuts(controls.comment.kind === "enabled");
+  if (kind === "html") return pageShortcuts(canComment, canZoom);
   if (kind === "deck") return deckShortcuts();
   return [];
 }

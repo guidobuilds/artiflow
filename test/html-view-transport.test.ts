@@ -63,6 +63,29 @@ test("reloading the thread list after a write reaches the server even while the 
   client.clear();
 });
 
+test("a revision conflict carries the conflict code", async () => {
+  const client = new QueryClient();
+  const api: HtmlViewCommentsApi = {
+    list: async () => ({ ok: true, value: { canComment: true, comments: [] } }),
+    create: async () => ({ ok: false, error: "conflict", code: "revision_conflict", signInRequired: false }),
+    resolve: async () => ({ ok: true, value: "resolved" }),
+    remove: async () => ({ ok: true, value: "deleted" }),
+  };
+  const transport = htmlViewTransport(client, ARTIFACT, REVISION, api);
+  await assert.rejects(
+    transport.create!({
+      anchor: { kind: "element", selector: "#cta", textHint: "", point: { x: 0.5, y: 0.5 }, viewportWidth: 1280 },
+      body: "Changed",
+      expectedRevisionId: REVISION,
+    }),
+    (error: unknown) =>
+      error instanceof Error &&
+      (error as { code?: string }).code === "revision_conflict" &&
+      /Reload/.test(error.message),
+  );
+  client.clear();
+});
+
 test("a failed write surfaces the comment error instead of resolving", async () => {
   const client = new QueryClient();
   const api: HtmlViewCommentsApi = {

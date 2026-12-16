@@ -420,8 +420,8 @@ test("the shared page anchors marks with the framed viewer's one coordinate syst
   assert.match(frame, /void reload\(\)/);
   assert.doesNotMatch(viewer, /refetch|config\.threads = |reconcileActive/, "no list is mutated from the shared page");
   assert.match(frame, /send\(\{ type: "pins", pins: pins\(\) \}\);/);
-  assert.match(frame, /setDraft\(null\)/, "the draft is cleared only after a successful create");
-  assert.equal(/onSubmitDraft=\{\(body\) => \{[^}]*setDraft\(null\)/.test(frame), false);
+  assert.match(frame, /setDraftNext\(null\)/, "the draft is cleared only after a successful create");
+  assert.equal(/onSubmitDraft=\{\(body\) => \{[^}]*setDraftNext\(null\)/.test(frame), false);
   assert.match(viewer, /block: "center", behavior: reducedMotion\(\) \? "instant" : "smooth"/);
   assert.match(viewer, /classList\.add\(`\$\{MARK\}-flash`\)/);
 });

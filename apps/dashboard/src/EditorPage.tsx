@@ -81,7 +81,8 @@ import { listTabs, type TabSummary } from "./tabs-api.ts";
 import { DEFAULT_TAB_ID, tabRevisionIdOf } from "./viewer-tabs.ts";
 import { DocumentTabSwitcher } from "./components/editor/document-tabs.tsx";
 import { DocumentBar } from "./components/editor/document-bar.tsx";
-import { DocumentZoomBar } from "./components/editor/document-zoom-bar.tsx";
+import { PageZoomBar } from "./components/chrome/page-zoom-bar.tsx";
+import { ArtifactEmpty } from "./components/chrome/artifact-empty.tsx";
 import { readingKeyAction, writingTarget } from "./components/editor/document-keys.ts";
 import {
   documentEditorPhase,
@@ -90,13 +91,9 @@ import {
   documentPanelShown,
   readingNavigation,
 } from "./components/editor/document-reading.ts";
-import {
-  DocumentEmptyPlaceholder,
-  DocumentEmptyReadOnly,
-  DocumentLoadingColumn,
-} from "./components/editor/document-states.tsx";
+import { DocumentEmptyPlaceholder, DocumentLoadingColumn } from "./components/editor/document-states.tsx";
 import { linkShortcut } from "./components/editor/editor-actions.ts";
-import { AgentPill } from "./components/chrome/agent-pill.tsx";
+import { StagePill } from "./components/chrome/stage-pill.tsx";
 import { PENDING_PRESENCE_META, PendingBlocks, type PendingAgentPresence } from "./components/editor/pending-blocks.ts";
 import { useAgentStatusPhase, useGenerationLive } from "./components/editor/agent-presence.tsx";
 import { REVEAL_META, RevealBlocks, type RevealRequest } from "./components/editor/reveal-blocks.ts";
@@ -1804,7 +1801,7 @@ function DocumentEditor({
     ) : null;
   const zoomDock =
     controls.zoom.kind === "absent" ? null : (
-      <DocumentZoomBar
+      <PageZoomBar
         zoom={pageZoom}
         control={controls.zoom}
         onlyPercentage={panel.panel !== null}
@@ -1839,7 +1836,7 @@ function DocumentEditor({
       }
       dockLeft={tabsDock}
       dockRight={zoomDock}
-      notice={agentWorking ? <AgentPill /> : null}
+      notice={agentWorking ? <StagePill /> : null}
       panel={panelNode}
     >
       <div
@@ -1851,7 +1848,9 @@ function DocumentEditor({
         aria-label={reading ? "Document content" : undefined}
         ref={attachScroller}
       >
-        {emptyReadOnly ? <DocumentEmptyReadOnly /> : null}
+        {emptyReadOnly ? (
+          <ArtifactEmpty title="Nothing here yet" text="It shows up here as soon as someone adds it." />
+        ) : null}
         <div className="editor-workspace" hidden={emptyReadOnly} data-live-hold={holdReader ? "true" : undefined}>
           <div className="editor-canvas" ref={canvasRef}>
             {emptyEditable ? <DocumentEmptyPlaceholder /> : null}
