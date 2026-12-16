@@ -29,7 +29,7 @@ const require = createRequire(new URL("../apps/dashboard/package.json", import.m
 const { chromium } = require("@playwright/test") as {
   chromium: { launch(): Promise<Browser>; executablePath(): string };
 };
-const BROWSER_SKIP = existsSync(chromium.executablePath())
+const NO_BROWSER_REASON = existsSync(chromium.executablePath())
   ? false
   : "Playwright Chromium not installed; browser e2e covers this";
 
@@ -37,7 +37,7 @@ let server: Awaited<ReturnType<typeof createServer>> | null = null;
 let browser: Browser | null = null;
 let ORIGIN = "";
 
-if (!BROWSER_SKIP) {
+if (!NO_BROWSER_REASON) {
   const started = await createServer({
     configFile,
     cacheDir: EMBED_CACHE_DIR,
@@ -234,7 +234,7 @@ const openEmbed = async (fixture: Fixture): Promise<void> => {
 
 test(
   "every surface renders the embed frame instead of owner chrome for a real ?embed=1 URL",
-  { skip: BROWSER_SKIP },
+  { skip: NO_BROWSER_REASON },
   async () => {
     for (const fixture of FIXTURES) await openEmbed(fixture);
   },

@@ -47,7 +47,7 @@ const require = createRequire(new URL("../apps/dashboard/package.json", import.m
 const { chromium } = require("@playwright/test") as {
   chromium: { launch: () => Promise<HarnessBrowser>; executablePath: () => string };
 };
-const BROWSER_SKIP = existsSync(chromium.executablePath())
+const NO_BROWSER_REASON = existsSync(chromium.executablePath())
   ? false
   : "Playwright Chromium not installed; browser e2e covers this";
 const HARNESS_CACHE_DIR = fileURLToPath(new URL(`../node_modules/.vite-harness-${process.pid}`, import.meta.url));
@@ -2566,7 +2566,7 @@ const until = async <T>(read: () => Promise<T>, done: (value: T) => boolean, mes
   return last;
 };
 
-const testBrowser = (name: string, run: () => Promise<void>) => test(name, { skip: BROWSER_SKIP }, run);
+const testBrowser = (name: string, run: () => Promise<void>) => test(name, { skip: NO_BROWSER_REASON }, run);
 
 testBrowser("an interior composer stays in the sibling layout and keeps its draft on another frame press", async () => {
   await openHarness(async (page) => {
@@ -3562,6 +3562,37 @@ testBrowser("a non-Design deck card never steals focus when its preview loads", 
     );
     assert.equal(active, "outside", "a non-Design card leaves the person's focus alone when its HTML loads");
   });
+});
+
+testBrowser("the export fragment strips scripts and event handlers while keeping styles and markup", async () => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage();
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__canvas_style_harness__`, { waitUntil: "domcontentloaded" });
+    const fragment = await page.evaluate(async () => {
+      const modulePath = "/src/canvas/artboard-export-png.ts";
+      const loaded = await import(modulePath);
+      const fragmentOf = loaded.artboardExportFragmentOf as (
+        html: string,
+      ) => { readonly css: string; readonly body: string } | null;
+      return fragmentOf(
+        '<!doctype html><html><head><meta charset="utf-8"><style>h1{color:#111}</style></head><body><h1 id="hero" onclick="boom()">Hi</h1><a href="/x" onmouseover="boom()">Link</a><script data-artiflow-selection="artiflow-comments">window.__bridge = true;</script></body></html>',
+      );
+    });
+    assert.ok(fragment !== null);
+    assert.equal(fragment.body.includes("script"), false, "the fragment drops scripts");
+    assert.equal(fragment.body.includes("__bridge"), false, "the selection bridge never reaches the SVG");
+    assert.equal(fragment.body.includes("onclick"), false, "inline handlers are stripped");
+    assert.equal(fragment.body.includes("onmouseover"), false);
+    assert.match(fragment.body, /<h1 id="hero">Hi<\/h1>/);
+    assert.match(fragment.body, /<a href="\/x">Link<\/a>/);
+    assert.equal(fragment.css, "h1{color:#111}");
+  } finally {
+    await page.close();
+  }
 });
 
 testBrowser(
