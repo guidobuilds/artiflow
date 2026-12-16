@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -23,23 +24,47 @@ type Browser = {
 };
 
 const configFile = fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url));
-const server = await createServer({
-  configFile,
-  server: { host: "127.0.0.1", port: 0, strictPort: false },
-  logLevel: "silent",
-});
-await server.listen();
-const address = server.httpServer?.address();
-if (address === null || address === undefined || typeof address === "string") throw new Error("no dev port");
-const ORIGIN = `http://127.0.0.1:${address.port}`;
-
+const EMBED_CACHE_DIR = fileURLToPath(new URL(`../node_modules/.vite-embed-${process.pid}`, import.meta.url));
 const require = createRequire(new URL("../apps/dashboard/package.json", import.meta.url));
-const { chromium } = require("@playwright/test") as { chromium: { launch(): Promise<Browser> } };
-const browser = await chromium.launch();
+const { chromium } = require("@playwright/test") as {
+  chromium: { launch(): Promise<Browser>; executablePath(): string };
+};
+const BROWSER_SKIP = existsSync(chromium.executablePath())
+  ? false
+  : "Playwright Chromium not installed; browser e2e covers this";
+
+let server: Awaited<ReturnType<typeof createServer>> | null = null;
+let browser: Browser | null = null;
+let ORIGIN = "";
+
+if (!BROWSER_SKIP) {
+  const started = await createServer({
+    configFile,
+    cacheDir: EMBED_CACHE_DIR,
+    server: { host: "127.0.0.1", port: 0, strictPort: false },
+    logLevel: "silent",
+  });
+  try {
+    await started.listen();
+    const address = started.httpServer?.address();
+    if (address === null || address === undefined || typeof address === "string") throw new Error("no dev port");
+    ORIGIN = `http://127.0.0.1:${address.port}`;
+    browser = await chromium.launch();
+    server = started;
+  } catch (error) {
+    await started.close();
+    rmSync(EMBED_CACHE_DIR, { recursive: true, force: true });
+    throw error;
+  }
+}
 
 after(async () => {
-  await browser.close();
-  await server.close();
+  try {
+    if (browser !== null) await browser.close();
+    if (server !== null) await server.close();
+  } finally {
+    rmSync(EMBED_CACHE_DIR, { recursive: true, force: true });
+  }
 });
 
 const OWNER = { id: "owner-1", name: "E2E Owner", email: "e2e-owner@example.test", image: null };
@@ -170,6 +195,7 @@ const until = async <T>(read: () => Promise<T>, done: (value: T) => boolean, tim
 };
 
 const openEmbed = async (fixture: Fixture): Promise<void> => {
+  if (browser === null) throw new Error("the embed browser is unavailable");
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   try {
     await page.route("**/api/**", (route) =>
@@ -206,6 +232,10 @@ const openEmbed = async (fixture: Fixture): Promise<void> => {
   }
 };
 
-test("every surface renders the embed frame instead of owner chrome for a real ?embed=1 URL", async () => {
-  for (const fixture of FIXTURES) await openEmbed(fixture);
-});
+test(
+  "every surface renders the embed frame instead of owner chrome for a real ?embed=1 URL",
+  { skip: BROWSER_SKIP },
+  async () => {
+    for (const fixture of FIXTURES) await openEmbed(fixture);
+  },
+);

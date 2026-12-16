@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -43,6 +43,13 @@ import { addTextNode, bringToFront, removeNode, sendToBack } from "../apps/dashb
 import { radixSsrPlugin } from "./helpers/radix-ssr-plugin.ts";
 
 const configFile = fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url));
+const require = createRequire(new URL("../apps/dashboard/package.json", import.meta.url));
+const { chromium } = require("@playwright/test") as {
+  chromium: { launch: () => Promise<HarnessBrowser>; executablePath: () => string };
+};
+const BROWSER_SKIP = existsSync(chromium.executablePath())
+  ? false
+  : "Playwright Chromium not installed; browser e2e covers this";
 const HARNESS_CACHE_DIR = fileURLToPath(new URL(`../node_modules/.vite-harness-${process.pid}`, import.meta.url));
 const server = await createServer({
   configFile,
@@ -105,9 +112,14 @@ try {
 
 after(async () => {
   if (sharedHarness !== null) {
-    const shared = await sharedHarness;
-    await shared.browser.close();
-    await shared.server.close();
+    const shared = await sharedHarness.catch(() => null);
+    if (shared !== null) {
+      try {
+        await shared.browser.close();
+      } finally {
+        await shared.server.close();
+      }
+    }
     rmSync(HARNESS_CACHE_DIR, { recursive: true, force: true });
   }
   await server.close();
@@ -2344,10 +2356,6 @@ const harnessOf = () => {
         });
       },
     };
-    const require = createRequire(new URL("../apps/dashboard/package.json", import.meta.url));
-    const { chromium } = require("@playwright/test") as {
-      chromium: { launch: () => Promise<HarnessBrowser> };
-    };
     const server = await createServer({
       configFile,
       plugins: [harnessPlugin],
@@ -2355,9 +2363,14 @@ const harnessOf = () => {
       server: { host: "127.0.0.1", port: 0, strictPort: false },
       logLevel: "silent",
     });
-    await server.listen();
-    const browser = await chromium.launch();
-    return { browser, server };
+    try {
+      await server.listen();
+      const browser = await chromium.launch();
+      return { browser, server };
+    } catch (error) {
+      await server.close();
+      throw error;
+    }
   })();
   return sharedHarness;
 };
@@ -2553,7 +2566,9 @@ const until = async <T>(read: () => Promise<T>, done: (value: T) => boolean, mes
   return last;
 };
 
-test("an interior composer stays in the sibling layout and keeps its draft on another frame press", async () => {
+const testBrowser = (name: string, run: () => Promise<void>) => test(name, { skip: BROWSER_SKIP }, run);
+
+testBrowser("an interior composer stays in the sibling layout and keeps its draft on another frame press", async () => {
   await openHarness(async (page) => {
     await page.evaluate(() =>
       (
@@ -2699,7 +2714,7 @@ test("an interior composer stays in the sibling layout and keeps its draft on an
   });
 });
 
-test("surface send, discard and the mobile Comments sheet restore the comment trigger", async () => {
+testBrowser("surface send, discard and the mobile Comments sheet restore the comment trigger", async () => {
   await openHarness(async (page) => {
     const openInterior = () =>
       page.evaluate(() =>
@@ -2916,7 +2931,7 @@ test("surface send, discard and the mobile Comments sheet restore the comment tr
   });
 });
 
-test("scene and interior composers guard each other in both directions and against a late reply", async () => {
+testBrowser("scene and interior composers guard each other in both directions and against a late reply", async () => {
   await openHarness(async (page) => {
     await page.evaluate(() =>
       (
@@ -3106,153 +3121,156 @@ const cardSnapshot = (page: HarnessPage) =>
     ).__cardApi.snapshot(),
   );
 
-test("a slow replacement disables Play, Interact and Download and uses the published preview identity", async () => {
-  await openCardHarness(async (page) => {
-    await until(
-      async () => (await cardSnapshot(page)).ready,
-      (ready) => ready,
-      "the first preview becomes ready",
-    );
-    const first = await cardSnapshot(page);
-    assert.equal(first.channel, true);
-    await page.evaluate(() => {
-      const view = globalThis as unknown as {
-        __cardControl: { hold: boolean; nextHtml: string };
-        __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> };
-      };
-      view.__cardControl.hold = true;
-      view.__cardControl.nextHtml = '<!doctype html><html><body><h1 id="hero">Two</h1><p>Same copy</p></body></html>';
-    });
-    await page.evaluate(() =>
-      (
-        globalThis as unknown as { __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> } }
-      ).__cardApi.set({ variant: "two" }),
-    );
-    const pending = await until(
-      () => cardSnapshot(page),
-      (snapshot) => !snapshot.ready && snapshot.status === "loading",
-      "the replacement preview loads",
-    );
-    assert.equal(pending.channel, false, "the superseded channel is cleared while the replacement loads");
-    const callsWhileWaiting = await page.evaluate(() => {
-      const view = globalThis as unknown as {
-        __cardCalls: {
-          fetch: string[];
-          beginDraft: number;
-          present: number;
-          interact: number;
-          select: number;
-          export: number;
-        };
-        document: { querySelector: (selector: string) => { click: () => void } | null };
-      };
-      view.document.querySelector('#card-header button[aria-label="Interact here"]')?.click();
-      view.document.querySelector('#card-header button[aria-label="Play from here"]')?.click();
-      view.document.querySelector('#card-inspector button[aria-label="Download PNG"]')?.click();
-      return { ...view.__cardCalls };
-    });
-    assert.equal(callsWhileWaiting.fetch.length, 2);
-    assert.equal(callsWhileWaiting.interact, 0);
-    assert.equal(callsWhileWaiting.present, 0);
-    assert.equal(callsWhileWaiting.export, 0);
-    await page.evaluate(() => {
-      const view = globalThis as unknown as {
-        __cardControl: { hold: boolean; waiters: (() => void)[] };
-      };
-      view.__cardControl.hold = false;
-      for (const release of view.__cardControl.waiters.splice(0)) release();
-    });
-    const replaced = await until(
-      () => cardSnapshot(page),
-      (snapshot) => snapshot.ready && snapshot.key !== first.key,
-      "the equal-length replacement becomes ready under a new identity",
-    );
-    assert.notEqual(replaced.key, first.key);
-    assert.equal(replaced.channel, true);
-    await page.evaluate(() => {
-      const view = globalThis as unknown as {
-        document: { querySelector: (selector: string) => { click: () => void } | null };
-      };
-      view.document.querySelector('#card-header button[aria-label="Interact here"]')?.click();
-      view.document.querySelector('#card-header button[aria-label="Play from here"]')?.click();
-      view.document.querySelector('#card-inspector button[aria-label="Download PNG"]')?.click();
-    });
-    const afterReady = await page.evaluate(() => {
-      const view = globalThis as unknown as {
-        __cardCalls: { interact: number; present: number; export: number };
-      };
-      return {
-        interact: view.__cardCalls.interact,
-        present: view.__cardCalls.present,
-        export: view.__cardCalls.export,
-      };
-    });
-    assert.deepEqual(afterReady, { interact: 1, present: 1, export: 1 });
-
-    await page.evaluate(() => {
-      const view = globalThis as unknown as {
-        __cardControl: { nextHtml: string };
-        __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> };
-      };
-      view.__cardControl.nextHtml = '<!doctype html><html><body><h1 id="hero">One</h1><p>Same copy</p></body></html>';
-    });
-    await page.evaluate(() =>
-      (
-        globalThis as unknown as {
+testBrowser(
+  "a slow replacement disables Play, Interact and Download and uses the published preview identity",
+  async () => {
+    await openCardHarness(async (page) => {
+      await until(
+        async () => (await cardSnapshot(page)).ready,
+        (ready) => ready,
+        "the first preview becomes ready",
+      );
+      const first = await cardSnapshot(page);
+      assert.equal(first.channel, true);
+      await page.evaluate(() => {
+        const view = globalThis as unknown as {
+          __cardControl: { hold: boolean; nextHtml: string };
           __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> };
-        }
-      ).__cardApi.set({
-        variant: "one",
-        published: true,
-        publishedRevision: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70",
-      }),
-    );
-    await until(
-      () => cardSnapshot(page),
-      (snapshot) => snapshot.ready,
-      "the first published revision loads",
-    );
-    const firstPublished = await page.evaluate(() =>
-      (
-        globalThis as unknown as {
-          __cardCalls: { fetch: string[] };
-        }
-      ).__cardCalls.fetch.filter((url) => url.includes("/published/frames/")),
-    );
-    assert.equal(
-      firstPublished.some((url) => url.includes("revision=8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70")),
-      true,
-    );
-    await page.evaluate(() =>
-      (
-        globalThis as unknown as { __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> } }
-      ).__cardApi.set({ publishedRevision: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11" }),
-    );
-    await until(
-      () => cardSnapshot(page),
-      (snapshot) => snapshot.ready,
-      "the second published revision loads",
-    );
-    const publishedUrls = await page.evaluate(() =>
-      (
-        globalThis as unknown as {
-          __cardCalls: { fetch: string[] };
-        }
-      ).__cardCalls.fetch.filter((url) => url.includes("/published/frames/")),
-    );
-    assert.equal(
-      publishedUrls.some((url) => url.includes("revision=0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11")),
-      true,
-    );
-    assert.equal(
-      publishedUrls.every((url) => url.includes("revision=")),
-      true,
-      "published previews never request the unpinned latest revision",
-    );
-  });
-});
+        };
+        view.__cardControl.hold = true;
+        view.__cardControl.nextHtml = '<!doctype html><html><body><h1 id="hero">Two</h1><p>Same copy</p></body></html>';
+      });
+      await page.evaluate(() =>
+        (
+          globalThis as unknown as { __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> } }
+        ).__cardApi.set({ variant: "two" }),
+      );
+      const pending = await until(
+        () => cardSnapshot(page),
+        (snapshot) => !snapshot.ready && snapshot.status === "loading",
+        "the replacement preview loads",
+      );
+      assert.equal(pending.channel, false, "the superseded channel is cleared while the replacement loads");
+      const callsWhileWaiting = await page.evaluate(() => {
+        const view = globalThis as unknown as {
+          __cardCalls: {
+            fetch: string[];
+            beginDraft: number;
+            present: number;
+            interact: number;
+            select: number;
+            export: number;
+          };
+          document: { querySelector: (selector: string) => { click: () => void } | null };
+        };
+        view.document.querySelector('#card-header button[aria-label="Interact here"]')?.click();
+        view.document.querySelector('#card-header button[aria-label="Play from here"]')?.click();
+        view.document.querySelector('#card-inspector button[aria-label="Download PNG"]')?.click();
+        return { ...view.__cardCalls };
+      });
+      assert.equal(callsWhileWaiting.fetch.length, 2);
+      assert.equal(callsWhileWaiting.interact, 0);
+      assert.equal(callsWhileWaiting.present, 0);
+      assert.equal(callsWhileWaiting.export, 0);
+      await page.evaluate(() => {
+        const view = globalThis as unknown as {
+          __cardControl: { hold: boolean; waiters: (() => void)[] };
+        };
+        view.__cardControl.hold = false;
+        for (const release of view.__cardControl.waiters.splice(0)) release();
+      });
+      const replaced = await until(
+        () => cardSnapshot(page),
+        (snapshot) => snapshot.ready && snapshot.key !== first.key,
+        "the equal-length replacement becomes ready under a new identity",
+      );
+      assert.notEqual(replaced.key, first.key);
+      assert.equal(replaced.channel, true);
+      await page.evaluate(() => {
+        const view = globalThis as unknown as {
+          document: { querySelector: (selector: string) => { click: () => void } | null };
+        };
+        view.document.querySelector('#card-header button[aria-label="Interact here"]')?.click();
+        view.document.querySelector('#card-header button[aria-label="Play from here"]')?.click();
+        view.document.querySelector('#card-inspector button[aria-label="Download PNG"]')?.click();
+      });
+      const afterReady = await page.evaluate(() => {
+        const view = globalThis as unknown as {
+          __cardCalls: { interact: number; present: number; export: number };
+        };
+        return {
+          interact: view.__cardCalls.interact,
+          present: view.__cardCalls.present,
+          export: view.__cardCalls.export,
+        };
+      });
+      assert.deepEqual(afterReady, { interact: 1, present: 1, export: 1 });
 
-test("live focus is opt-in for Design Interact and delayed loads never steal outside focus", async () => {
+      await page.evaluate(() => {
+        const view = globalThis as unknown as {
+          __cardControl: { nextHtml: string };
+          __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> };
+        };
+        view.__cardControl.nextHtml = '<!doctype html><html><body><h1 id="hero">One</h1><p>Same copy</p></body></html>';
+      });
+      await page.evaluate(() =>
+        (
+          globalThis as unknown as {
+            __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> };
+          }
+        ).__cardApi.set({
+          variant: "one",
+          published: true,
+          publishedRevision: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70",
+        }),
+      );
+      await until(
+        () => cardSnapshot(page),
+        (snapshot) => snapshot.ready,
+        "the first published revision loads",
+      );
+      const firstPublished = await page.evaluate(() =>
+        (
+          globalThis as unknown as {
+            __cardCalls: { fetch: string[] };
+          }
+        ).__cardCalls.fetch.filter((url) => url.includes("/published/frames/")),
+      );
+      assert.equal(
+        firstPublished.some((url) => url.includes("revision=8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70")),
+        true,
+      );
+      await page.evaluate(() =>
+        (
+          globalThis as unknown as { __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> } }
+        ).__cardApi.set({ publishedRevision: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11" }),
+      );
+      await until(
+        () => cardSnapshot(page),
+        (snapshot) => snapshot.ready,
+        "the second published revision loads",
+      );
+      const publishedUrls = await page.evaluate(() =>
+        (
+          globalThis as unknown as {
+            __cardCalls: { fetch: string[] };
+          }
+        ).__cardCalls.fetch.filter((url) => url.includes("/published/frames/")),
+      );
+      assert.equal(
+        publishedUrls.some((url) => url.includes("revision=0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11")),
+        true,
+      );
+      assert.equal(
+        publishedUrls.every((url) => url.includes("revision=")),
+        true,
+        "published previews never request the unpinned latest revision",
+      );
+    });
+  },
+);
+
+testBrowser("live focus is opt-in for Design Interact and delayed loads never steal outside focus", async () => {
   await openCardHarness(async (page) => {
     await until(
       async () => (await cardSnapshot(page)).ready,
@@ -3326,7 +3344,7 @@ test("live focus is opt-in for Design Interact and delayed loads never steal out
   });
 });
 
-test("real HTML catcher replies expire after Escape and a frame switch", async () => {
+testBrowser("real HTML catcher replies expire after Escape and a frame switch", async () => {
   await openCardHarness(async (page) => {
     await until(
       async () => (await cardSnapshot(page)).ready,
@@ -3396,7 +3414,7 @@ test("real HTML catcher replies expire after Escape and a frame switch", async (
   });
 });
 
-test("a queued interior pick expires when picking ends or the board changes", async () => {
+testBrowser("a queued interior pick expires when picking ends or the board changes", async () => {
   await openHarness(async (page) => {
     await page.evaluate(() =>
       (
@@ -3500,7 +3518,7 @@ test("a queued interior pick expires when picking ends or the board changes", as
   });
 });
 
-test("a non-Design deck card never steals focus when its preview loads", async () => {
+testBrowser("a non-Design deck card never steals focus when its preview loads", async () => {
   await openDeckHarness(async (page) => {
     await page.evaluate(() => {
       const view = globalThis as unknown as {
@@ -3546,370 +3564,386 @@ test("a non-Design deck card never steals focus when its preview loads", async (
   });
 });
 
-test("the reading workspace pins preview and export to the displayed revision of an unpinned viewer", async () => {
-  await openReadingHarness(async (page) => {
-    await page.evaluate(() =>
-      (
-        globalThis as unknown as {
-          document: { querySelector: (selector: string) => { click: () => void } | null };
-        }
-      ).document
-        .querySelector(".canvas-frame [aria-label^='Select ']")
-        ?.click(),
-    );
-    const ready = await until(
-      () =>
-        page.evaluate(() => {
-          const button = (
-            globalThis as unknown as {
-              document: {
-                querySelector: (selector: string) => { getAttribute: (name: string) => string | null } | null;
-              };
-            }
-          ).document.querySelector('button[aria-label="Download PNG"]');
-          return button !== null && button.getAttribute("aria-disabled") !== "true";
-        }),
-      (state) => state,
-      "the reader download becomes ready",
-    );
-    assert.equal(ready, true);
-    await page.evaluate(() =>
-      (
-        globalThis as unknown as {
-          document: { querySelector: (selector: string) => { click: () => void } | null };
-        }
-      ).document
-        .querySelector('button[aria-label="Download PNG"]')
-        ?.click(),
-    );
-    const revisionId = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
-    const calls = await until(
-      () =>
-        page.evaluate(
-          () =>
-            (
+testBrowser(
+  "the reading workspace pins preview and export to the displayed revision of an unpinned viewer",
+  async () => {
+    await openReadingHarness(async (page) => {
+      await page.evaluate(() =>
+        (
+          globalThis as unknown as {
+            document: { querySelector: (selector: string) => { click: () => void } | null };
+          }
+        ).document
+          .querySelector(".canvas-frame [aria-label^='Select ']")
+          ?.click(),
+      );
+      const ready = await until(
+        () =>
+          page.evaluate(() => {
+            const button = (
               globalThis as unknown as {
-                __readingCalls: { readonly picks: string[]; readonly writes: string[] };
+                document: {
+                  querySelector: (selector: string) => { getAttribute: (name: string) => string | null } | null;
+                };
               }
-            ).__readingCalls,
-        ),
-      (value) => value.picks.length >= 2,
-      "the preview and export requests are sent",
-    );
-    assert.equal(calls.picks.length >= 2, true);
-    assert.equal(
-      calls.picks.every((url) => url.includes(`/published/frames/frame-1/pick?revision=${revisionId}`)),
-      true,
-      "both the preview and the export request the displayed published revision",
-    );
-    assert.equal(
-      calls.picks.some((url) => url.includes("/frames/") && !url.includes("/published/frames/")),
-      false,
-      "the unpinned reader never requests the draft preview",
-    );
-    assert.deepEqual(calls.writes, [], "reading never writes");
-  });
-});
+            ).document.querySelector('button[aria-label="Download PNG"]');
+            return button !== null && button.getAttribute("aria-disabled") !== "true";
+          }),
+        (state) => state,
+        "the reader download becomes ready",
+      );
+      assert.equal(ready, true);
+      await page.evaluate(() =>
+        (
+          globalThis as unknown as {
+            document: { querySelector: (selector: string) => { click: () => void } | null };
+          }
+        ).document
+          .querySelector('button[aria-label="Download PNG"]')
+          ?.click(),
+      );
+      const revisionId = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
+      const calls = await until(
+        () =>
+          page.evaluate(
+            () =>
+              (
+                globalThis as unknown as {
+                  __readingCalls: { readonly picks: string[]; readonly writes: string[] };
+                }
+              ).__readingCalls,
+          ),
+        (value) => value.picks.length >= 2,
+        "the preview and export requests are sent",
+      );
+      assert.equal(calls.picks.length >= 2, true);
+      assert.equal(
+        calls.picks.every((url) => url.includes(`/published/frames/frame-1/pick?revision=${revisionId}`)),
+        true,
+        "both the preview and the export request the displayed published revision",
+      );
+      assert.equal(
+        calls.picks.some((url) => url.includes("/frames/") && !url.includes("/published/frames/")),
+        false,
+        "the unpinned reader never requests the draft preview",
+      );
+      assert.deepEqual(calls.writes, [], "reading never writes");
+    });
+  },
+);
 
-test("a live reader exports the loaded preview and never the newer unpinned styles before publication", async () => {
-  await openReadingHarness(async (page) => {
-    await page.locator(".canvas-frame [aria-label='Select Live board']").waitFor({ timeout: 20_000 });
-    await page.getByRole("button", { name: "Select Live board" }).click();
-    const download = page.locator('button[aria-label="Download PNG"]');
-    await until(
-      () =>
-        page.evaluate(() => {
-          const doc = (
-            globalThis as unknown as {
-              document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
-            }
-          ).document;
-          return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
-        }),
-      (ready) => ready,
-      "the live-only frame preview and snapshot become ready",
-    );
-    await installExportProbe(page);
-    await page.evaluate(() =>
-      (
-        globalThis as unknown as {
-          __readingApi: { setServedStyle: (css: string) => void };
-        }
-      ).__readingApi.setServedStyle("h1 { color: rgb(255, 0, 0); }"),
-    );
-    await download.click();
-    const firstExport = await until(
-      () => exportProbeState(page),
-      (state) => state.saves.length >= 1,
-      "the live download saves the loaded preview",
-    );
-    assert.equal(firstExport.svgs.length >= 1, true);
-    assert.equal(
-      firstExport.svgs[0]?.includes("rgb(1, 1, 1)"),
-      true,
-      "the live export keeps the styles of the loaded preview",
-    );
-    assert.equal(
-      firstExport.svgs[0]?.includes("rgb(255, 0, 0)"),
-      false,
-      "a newer unpinned style never reaches the export with the old snapshot",
-    );
-    const revisionId = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
-    const nextRevisionId = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
-    const liveCalls = await until(
-      () =>
-        page.evaluate(
-          () =>
-            (globalThis as unknown as { __readingCalls: { picks: string[]; writes: string[]; draft: string[] } })
-              .__readingCalls,
-        ),
-      (value) => value.picks.filter((url) => url.includes("/published/frames/frame-2/pick")).length >= 1,
-      "the live-only frame asks for its preview",
-    );
-    assert.equal(
-      liveCalls.picks.every((url) => url.includes("/published/frames/")),
-      true,
-    );
-    const liveOnlyPicks = liveCalls.picks.filter((url) => url.includes("/published/frames/frame-2/pick"));
-    assert.equal(liveOnlyPicks.length, 1, "the live export uses the loaded preview without refetching the pick");
-    assert.equal(
-      liveOnlyPicks.some((url) => url.includes("revision=")),
-      false,
-      "a live shareable frame uses the published live path",
-    );
-    assert.equal(
-      liveOnlyPicks.some((url) => url.includes(revisionId)),
-      false,
-    );
-    assert.deepEqual(liveCalls.draft, [], "a reader never asks for a draft pick");
-    assert.deepEqual(liveCalls.writes, [], "a reader never writes");
+testBrowser(
+  "a live reader exports the loaded preview and never the newer unpinned styles before publication",
+  async () => {
+    await openReadingHarness(async (page) => {
+      await page.locator(".canvas-frame [aria-label='Select Live board']").waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: "Select Live board" }).click();
+      const download = page.locator('button[aria-label="Download PNG"]');
+      await until(
+        () =>
+          page.evaluate(() => {
+            const doc = (
+              globalThis as unknown as {
+                document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+              }
+            ).document;
+            return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+          }),
+        (ready) => ready,
+        "the live-only frame preview and snapshot become ready",
+      );
+      await installExportProbe(page);
+      await page.evaluate(() =>
+        (
+          globalThis as unknown as {
+            __readingApi: { setServedStyle: (css: string) => void };
+          }
+        ).__readingApi.setServedStyle("h1 { color: rgb(255, 0, 0); }"),
+      );
+      await download.click();
+      const firstExport = await until(
+        () => exportProbeState(page),
+        (state) => state.saves.length >= 1,
+        "the live download saves the loaded preview",
+      );
+      assert.equal(firstExport.svgs.length >= 1, true);
+      assert.equal(
+        firstExport.svgs[0]?.includes("rgb(1, 1, 1)"),
+        true,
+        "the live export keeps the styles of the loaded preview",
+      );
+      assert.equal(
+        firstExport.svgs[0]?.includes("rgb(255, 0, 0)"),
+        false,
+        "a newer unpinned style never reaches the export with the old snapshot",
+      );
+      const revisionId = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
+      const nextRevisionId = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
+      const liveCalls = await until(
+        () =>
+          page.evaluate(
+            () =>
+              (globalThis as unknown as { __readingCalls: { picks: string[]; writes: string[]; draft: string[] } })
+                .__readingCalls,
+          ),
+        (value) => value.picks.filter((url) => url.includes("/published/frames/frame-2/pick")).length >= 1,
+        "the live-only frame asks for its preview",
+      );
+      assert.equal(
+        liveCalls.picks.every((url) => url.includes("/published/frames/")),
+        true,
+      );
+      const liveOnlyPicks = liveCalls.picks.filter((url) => url.includes("/published/frames/frame-2/pick"));
+      assert.equal(liveOnlyPicks.length, 1, "the live export uses the loaded preview without refetching the pick");
+      assert.equal(
+        liveOnlyPicks.some((url) => url.includes("revision=")),
+        false,
+        "a live shareable frame uses the published live path",
+      );
+      assert.equal(
+        liveOnlyPicks.some((url) => url.includes(revisionId)),
+        false,
+      );
+      assert.deepEqual(liveCalls.draft, [], "a reader never asks for a draft pick");
+      assert.deepEqual(liveCalls.writes, [], "a reader never writes");
 
-    await page.evaluate(() => {
-      const api = globalThis as unknown as {
-        __readingApi: {
-          setLive: (snapshot: unknown) => void;
-          dropStream: () => void;
-          setPublished: (next: {
-            scene: unknown;
-            revisionId: string;
-            revisionNumber: number;
-            publishedAt: number;
-          }) => void;
+      await page.evaluate(() => {
+        const api = globalThis as unknown as {
+          __readingApi: {
+            setLive: (snapshot: unknown) => void;
+            dropStream: () => void;
+            setPublished: (next: {
+              scene: unknown;
+              revisionId: string;
+              revisionNumber: number;
+              publishedAt: number;
+            }) => void;
+          };
+          __readingCalls: { picks: string[] };
         };
-        __readingCalls: { picks: string[] };
-      };
-      const live = {
-        progressSeq: 2,
-        shareableSeq: 1,
-        generation: {
-          sessionId: "session-1",
-          artifactId: "design-1",
-          tabId: "main",
-          kind: "canvas",
-          title: "Doc",
-          status: "completed",
-          activity: "idle",
-          currentIntent: null,
+        const live = {
           progressSeq: 2,
           shareableSeq: 1,
-          reservations: [],
-          createdAt: "2026-01-01T00:00:00.000Z",
-          updatedAt: "2026-01-01T00:00:00.000Z",
-          lastActivityAt: "2026-01-01T00:00:00.000Z",
-          closedAt: "2026-01-01T00:01:00.000Z",
-        },
-        shareable: {
-          kind: "canvas",
-          scene: { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [], nodes: [] },
-          frames: [],
-        },
-      };
-      api.__readingApi.setLive(live);
-      api.__readingApi.dropStream();
-      api.__readingApi.setPublished({
-        scene: {
-          formatVersion: 2,
-          pages: [{ id: "page-1", name: "Page 1" }],
-          frames: [
-            {
-              id: "frame-1",
-              name: "Board",
-              x: 0,
-              y: 0,
-              w: 400,
-              h: 300,
-              page: "page-1",
-              html: "<!doctype html><html><body><h1>Hi</h1></body></html>",
-              mode: "fixed",
-            },
-            {
-              id: "frame-2",
-              name: "Live board",
-              x: 480,
-              y: 0,
-              w: 400,
-              h: 300,
-              page: "page-1",
-              html: '<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Live board</h1></body></html>',
-              mode: "fixed",
-            },
-          ],
-          nodes: [],
-        },
-        revisionId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
-        revisionNumber: 3,
-        publishedAt: Date.now() + 60_000,
+          generation: {
+            sessionId: "session-1",
+            artifactId: "design-1",
+            tabId: "main",
+            kind: "canvas",
+            title: "Doc",
+            status: "completed",
+            activity: "idle",
+            currentIntent: null,
+            progressSeq: 2,
+            shareableSeq: 1,
+            reservations: [],
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            lastActivityAt: "2026-01-01T00:00:00.000Z",
+            closedAt: "2026-01-01T00:01:00.000Z",
+          },
+          shareable: {
+            kind: "canvas",
+            scene: { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [], nodes: [] },
+            frames: [],
+          },
+        };
+        api.__readingApi.setLive(live);
+        api.__readingApi.dropStream();
+        api.__readingApi.setPublished({
+          scene: {
+            formatVersion: 2,
+            pages: [{ id: "page-1", name: "Page 1" }],
+            frames: [
+              {
+                id: "frame-1",
+                name: "Board",
+                x: 0,
+                y: 0,
+                w: 400,
+                h: 300,
+                page: "page-1",
+                html: "<!doctype html><html><body><h1>Hi</h1></body></html>",
+                mode: "fixed",
+              },
+              {
+                id: "frame-2",
+                name: "Live board",
+                x: 480,
+                y: 0,
+                w: 400,
+                h: 300,
+                page: "page-1",
+                html: '<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Live board</h1></body></html>',
+                mode: "fixed",
+              },
+            ],
+            nodes: [],
+          },
+          revisionId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
+          revisionNumber: 3,
+          publishedAt: Date.now() + 60_000,
+        });
       });
-    });
-    const pinned = await until(
-      () =>
-        page.evaluate(() => (globalThis as unknown as { __readingCalls: { picks: string[] } }).__readingCalls.picks),
-      (picks) => picks.some((url) => url.includes(`/published/frames/frame-2/pick?revision=${nextRevisionId}`)),
-      "the published frame pins to the new revision",
-    );
-    const liveCount = liveCalls.picks.filter((url) => url.includes("/published/frames/frame-2/pick")).length;
-    const afterPublication = pinned.filter((url) => url.includes("/published/frames/frame-2/pick")).slice(liveCount);
-    assert.equal(afterPublication.length > 0, true);
-    assert.equal(
-      afterPublication.every((url) => url.includes(`/published/frames/frame-2/pick?revision=${nextRevisionId}`)),
-      true,
-      "after publication every pick is pinned to the displayed revision",
-    );
-    await until(
-      () =>
-        page.evaluate(() => {
-          const doc = (
-            globalThis as unknown as {
-              document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
-            }
-          ).document;
-          return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
-        }),
-      (ready) => ready,
-      "the published preview and snapshot become ready again",
-    );
-    await download.click();
-    const secondExport = await until(
-      () => exportProbeState(page),
-      (state) => state.saves.length >= 2,
-      "the download after publication saves the published preview",
-    );
-    assert.equal(
-      secondExport.svgs[1]?.includes("rgb(255, 0, 0)"),
-      true,
-      "the published export uses the newly published styles",
-    );
-    const finalCalls = await page.evaluate(
-      () => (globalThis as unknown as { __readingCalls: { draft: string[]; writes: string[] } }).__readingCalls,
-    );
-    assert.deepEqual(finalCalls.draft, []);
-    assert.deepEqual(finalCalls.writes, []);
-  }, "?live=1&style=old");
-});
+      const pinned = await until(
+        () =>
+          page.evaluate(() => (globalThis as unknown as { __readingCalls: { picks: string[] } }).__readingCalls.picks),
+        (picks) => picks.some((url) => url.includes(`/published/frames/frame-2/pick?revision=${nextRevisionId}`)),
+        "the published frame pins to the new revision",
+      );
+      const liveCount = liveCalls.picks.filter((url) => url.includes("/published/frames/frame-2/pick")).length;
+      const afterPublication = pinned.filter((url) => url.includes("/published/frames/frame-2/pick")).slice(liveCount);
+      assert.equal(afterPublication.length > 0, true);
+      assert.equal(
+        afterPublication.every((url) => url.includes(`/published/frames/frame-2/pick?revision=${nextRevisionId}`)),
+        true,
+        "after publication every pick is pinned to the displayed revision",
+      );
+      await until(
+        () =>
+          page.evaluate(() => {
+            const doc = (
+              globalThis as unknown as {
+                document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+              }
+            ).document;
+            return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+          }),
+        (ready) => ready,
+        "the published preview and snapshot become ready again",
+      );
+      await download.click();
+      const secondExport = await until(
+        () => exportProbeState(page),
+        (state) => state.saves.length >= 2,
+        "the download after publication saves the published preview",
+      );
+      assert.equal(
+        secondExport.svgs[1]?.includes("rgb(255, 0, 0)"),
+        true,
+        "the published export uses the newly published styles",
+      );
+      const finalCalls = await page.evaluate(
+        () => (globalThis as unknown as { __readingCalls: { draft: string[]; writes: string[] } }).__readingCalls,
+      );
+      assert.deepEqual(finalCalls.draft, []);
+      assert.deepEqual(finalCalls.writes, []);
+    }, "?live=1&style=old");
+  },
+);
 
-test("early bridge ready and delayed load keep Play, Interact and Download waiting for the post-load snapshot", async () => {
-  await openReadingHarness(async (page) => {
-    await page.getByRole("button", { name: "Select Board" }).click();
-    await page.locator('button[aria-label="Download PNG"]').waitFor({ timeout: 10_000 });
-    const eventsWhileLoading = await until(
-      () =>
-        page.evaluate(() => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events),
-      (events) => events.includes("ready"),
-      "the inline bridge announces ready before the deferred load",
-    );
-    assert.equal(eventsWhileLoading.includes("loaded"), false, "the iframe load is still deferred");
-    assert.equal(
-      eventsWhileLoading.some((entry) => entry.startsWith("snapshot:")),
-      false,
-      "no snapshot is requested before load",
-    );
-    const blocked = await page.evaluate(() => {
-      const doc = (
-        globalThis as unknown as {
-          document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
-        }
-      ).document;
-      const attributes = (label: string) =>
-        doc.querySelector('button[aria-label="' + label + '"]')?.getAttribute("aria-disabled") ?? null;
-      return {
-        interact: attributes("Interact here"),
-        play: attributes("Play from here"),
-        download: attributes("Download PNG"),
-      };
-    });
-    assert.deepEqual(blocked, { interact: "true", play: "true", download: "true" });
-    const events = await until(
-      () =>
-        page.evaluate(() => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events),
-      (all) => all.includes("loaded") && all.some((entry) => entry.startsWith("snapshot:")),
-      "the iframe loads and the snapshot is requested afterwards",
-    );
-    assert.ok(events.indexOf("ready") < events.indexOf("loaded"), "the bridge ready reply preceded the load");
-    assert.equal(
-      events.filter((entry) => entry.startsWith("snapshot:")).every((entry) => entry === "snapshot:complete"),
-      true,
-      "every snapshot request happens after the document completed loading",
-    );
-    await until(
-      () =>
-        page.evaluate(() => {
-          const doc = (
-            globalThis as unknown as {
-              document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
-            }
-          ).document;
-          const attributes = (label: string) =>
-            doc.querySelector('button[aria-label="' + label + '"]')?.getAttribute("aria-disabled") ?? null;
-          return {
-            interact: attributes("Interact here"),
-            play: attributes("Play from here"),
-            download: attributes("Download PNG"),
-          };
-        }),
-      (state) => state.interact !== "true" && state.play !== "true" && state.download !== "true",
-      "all three actions enable after the loaded preview and snapshot are ready",
-    );
-  }, "?slow=1");
-});
+testBrowser(
+  "early bridge ready and delayed load keep Play, Interact and Download waiting for the post-load snapshot",
+  async () => {
+    await openReadingHarness(async (page) => {
+      await page.getByRole("button", { name: "Select Board" }).click();
+      await page.locator('button[aria-label="Download PNG"]').waitFor({ timeout: 10_000 });
+      const eventsWhileLoading = await until(
+        () =>
+          page.evaluate(
+            () => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events,
+          ),
+        (events) => events.includes("ready"),
+        "the inline bridge announces ready before the deferred load",
+      );
+      assert.equal(eventsWhileLoading.includes("loaded"), false, "the iframe load is still deferred");
+      assert.equal(
+        eventsWhileLoading.some((entry) => entry.startsWith("snapshot:")),
+        false,
+        "no snapshot is requested before load",
+      );
+      const blocked = await page.evaluate(() => {
+        const doc = (
+          globalThis as unknown as {
+            document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+          }
+        ).document;
+        const attributes = (label: string) =>
+          doc.querySelector('button[aria-label="' + label + '"]')?.getAttribute("aria-disabled") ?? null;
+        return {
+          interact: attributes("Interact here"),
+          play: attributes("Play from here"),
+          download: attributes("Download PNG"),
+        };
+      });
+      assert.deepEqual(blocked, { interact: "true", play: "true", download: "true" });
+      const events = await until(
+        () =>
+          page.evaluate(
+            () => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events,
+          ),
+        (all) => all.includes("loaded") && all.some((entry) => entry.startsWith("snapshot:")),
+        "the iframe loads and the snapshot is requested afterwards",
+      );
+      assert.ok(events.indexOf("ready") < events.indexOf("loaded"), "the bridge ready reply preceded the load");
+      assert.equal(
+        events.filter((entry) => entry.startsWith("snapshot:")).every((entry) => entry === "snapshot:complete"),
+        true,
+        "every snapshot request happens after the document completed loading",
+      );
+      await until(
+        () =>
+          page.evaluate(() => {
+            const doc = (
+              globalThis as unknown as {
+                document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+              }
+            ).document;
+            const attributes = (label: string) =>
+              doc.querySelector('button[aria-label="' + label + '"]')?.getAttribute("aria-disabled") ?? null;
+            return {
+              interact: attributes("Interact here"),
+              play: attributes("Play from here"),
+              download: attributes("Download PNG"),
+            };
+          }),
+        (state) => state.interact !== "true" && state.play !== "true" && state.download !== "true",
+        "all three actions enable after the loaded preview and snapshot are ready",
+      );
+    }, "?slow=1");
+  },
+);
 
-test("a reader selects an already loaded HTML card after a node-only first frame and Download enables", async () => {
-  await openReadingHarness(async (page) => {
-    const eventsOf = () =>
-      page.evaluate(() => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events);
-    await until(
-      eventsOf,
-      (events) => events.includes("loaded:frame-2"),
-      "the mixed HTML card loads while it is not the active artboard",
-    );
-    const before = await eventsOf();
-    assert.equal(
-      before.some((entry) => entry.startsWith("snapshot:")),
-      false,
-      "an inactive loaded card requests no snapshot",
-    );
-    await page.getByRole("button", { name: "Select Mixed board" }).click();
-    await until(
-      eventsOf,
-      (events) => events.includes("snapshot:complete"),
-      "the already loaded card acquires its snapshot after selection",
-    );
-    await until(
-      () =>
-        page.evaluate(() => {
-          const doc = (
-            globalThis as unknown as {
-              document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
-            }
-          ).document;
-          return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
-        }),
-      (ready) => ready,
-      "Download enables for the already loaded mixed card",
-    );
-  }, "?mixed=1");
-});
+testBrowser(
+  "a reader selects an already loaded HTML card after a node-only first frame and Download enables",
+  async () => {
+    await openReadingHarness(async (page) => {
+      const eventsOf = () =>
+        page.evaluate(() => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events);
+      await until(
+        eventsOf,
+        (events) => events.includes("loaded:frame-2"),
+        "the mixed HTML card loads while it is not the active artboard",
+      );
+      const before = await eventsOf();
+      assert.equal(
+        before.some((entry) => entry.startsWith("snapshot:")),
+        false,
+        "an inactive loaded card requests no snapshot",
+      );
+      await page.getByRole("button", { name: "Select Mixed board" }).click();
+      await until(
+        eventsOf,
+        (events) => events.includes("snapshot:complete"),
+        "the already loaded card acquires its snapshot after selection",
+      );
+      await until(
+        () =>
+          page.evaluate(() => {
+            const doc = (
+              globalThis as unknown as {
+                document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+              }
+            ).document;
+            return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+          }),
+        (ready) => ready,
+        "Download enables for the already loaded mixed card",
+      );
+    }, "?mixed=1");
+  },
+);
 
-test("an unrelated card load during an export keeps Download ready and does not cancel the save", async () => {
+testBrowser("an unrelated card load during an export keeps Download ready and does not cancel the save", async () => {
   await openReadingHarness(async (page) => {
     const eventsOf = () =>
       page.evaluate(() => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events);
@@ -3980,7 +4014,7 @@ test("an unrelated card load during an export keeps Download ready and does not 
   }, "?mixed=1");
 });
 
-test("copy link confirmation stays with the artboard it copied", async () => {
+testBrowser("copy link confirmation stays with the artboard it copied", async () => {
   await openReadingHarness(async (page) => {
     await page.evaluate(() => {
       const host = globalThis as unknown as {
@@ -4079,7 +4113,7 @@ test("copy link confirmation stays with the artboard it copied", async () => {
   }, "?mixed=1");
 });
 
-test("a typed Design draft survives a real pin click", async () => {
+testBrowser("a typed Design draft survives a real pin click", async () => {
   await openHarness(async (page) => {
     await page.locator(".scene-comment-pin").first().waitFor({ timeout: 10_000 });
     await page.evaluate(() =>
@@ -4116,7 +4150,7 @@ test("a typed Design draft survives a real pin click", async () => {
   }, "?pin=1");
 });
 
-test("a typed shortcut draft survives a real pin click", async () => {
+testBrowser("a typed shortcut draft survives a real pin click", async () => {
   await openHarness(async (page) => {
     await page.locator(".scene-comment-pin").first().waitFor({ timeout: 10_000 });
     await page.evaluate(() =>
@@ -4148,7 +4182,7 @@ test("a typed shortcut draft survives a real pin click", async () => {
   }, "?pin=1");
 });
 
-test("a typed Design draft blocks page navigation with a visible reason", async () => {
+testBrowser("a typed Design draft blocks page navigation with a visible reason", async () => {
   await openReadingHarness(async (page) => {
     await until(
       () =>
@@ -4242,7 +4276,7 @@ test("a typed Design draft blocks page navigation with a visible reason", async 
   }, "?commenter=1");
 });
 
-test("the reading viewport stays still while the inspector opens and closes", async () => {
+testBrowser("the reading viewport stays still while the inspector opens and closes", async () => {
   await openReadingHarness(async (page) => {
     const readTransform = () =>
       page.evaluate(() => {
@@ -4291,7 +4325,7 @@ test("the reading viewport stays still while the inspector opens and closes", as
   }, "?css=1");
 });
 
-test("the reader enters Interact from the header and Escape returns focus to that button", async () => {
+testBrowser("the reader enters Interact from the header and Escape returns focus to that button", async () => {
   await openReadingHarness(async (page) => {
     const interact = page.getByRole("button", { name: "Interact here" });
     await until(
@@ -4329,7 +4363,7 @@ test("the reader enters Interact from the header and Escape returns focus to tha
   });
 });
 
-test("the interior shortcut draft survives a body press on another board without a catcher", async () => {
+testBrowser("the interior shortcut draft survives a body press on another board without a catcher", async () => {
   await openStageHarness(async (page) => {
     await until(
       () =>
@@ -4466,7 +4500,7 @@ test("the interior shortcut draft survives a body press on another board without
   });
 });
 
-test("the zoomed artboard header keeps its screen size inside the scaled surface", async () => {
+testBrowser("the zoomed artboard header keeps its screen size inside the scaled surface", async () => {
   await openStyleHarness(async (page) => {
     const boxes = await page.evaluate(() => {
       const doc = (
@@ -4487,7 +4521,7 @@ test("the zoomed artboard header keeps its screen size inside the scaled surface
   });
 });
 
-test("Design pins follow the theme while Deck keeps its original pin colors and size", async () => {
+testBrowser("Design pins follow the theme while Deck keeps its original pin colors and size", async () => {
   await openStyleHarness(async (page) => {
     for (const theme of ["dark", "light"]) {
       await page.evaluate((next: string) => {
@@ -4542,7 +4576,7 @@ test("Design pins follow the theme while Deck keeps its original pin colors and 
   });
 });
 
-test("a non-Design card keeps its previous iframe while uncached replacement content loads", async () => {
+testBrowser("a non-Design card keeps its previous iframe while uncached replacement content loads", async () => {
   await openCardHarness(async (page) => {
     await until(
       async () => (await cardSnapshot(page)).ready,

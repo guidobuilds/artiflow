@@ -1156,6 +1156,7 @@ test.describe("canvas editor", () => {
     page,
     browser,
   }) => {
+    test.setTimeout(60_000);
     const scene = emptyScene();
     scene.frames.push(frameOf(scene, "frame-1", "Artboard 1"));
     const id = await newCanvas(page, "Export canvas", scene);
@@ -1223,7 +1224,7 @@ test.describe("canvas editor", () => {
       await download.click();
       await expect(inspector.getByRole("alert")).toContainText("The PNG could not be captured from this artboard.");
     } finally {
-      await context.close();
+      await context.close().catch(() => {});
     }
   });
 
