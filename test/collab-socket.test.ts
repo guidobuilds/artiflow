@@ -1188,3 +1188,78 @@ test("a failed periodic read keeps the open session", async () => {
     await harness.close();
   }
 });
+
+test("a malformed queued message stops the loop so the following edit is not applied and reaches nobody", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const base = collabFor(seeded, artifactStore);
+  let reads = 0;
+  let releaseRead: () => void = () => undefined;
+  let readStarted: () => void = () => undefined;
+  const readGate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  const waiting = new Promise<void>((resolve) => {
+    readStarted = resolve;
+  });
+  const authorize: CollabAuthorizer = async (input) => {
+    reads += 1;
+    if (reads === 2) {
+      readStarted();
+      await readGate;
+    }
+    return authorizer(input);
+  };
+  const harness = await startHarness(base, 60_000, authorize);
+  const first = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-2` },
+  });
+  first.on("error", () => undefined);
+  let firstCode: number | null = null;
+  first.on("close", (closed: number) => {
+    firstCode = closed;
+  });
+  const firstOpened = new Promise<void>((resolve) => {
+    first.once("open", () => resolve());
+  });
+  const second = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-1` },
+  });
+  second.on("error", () => undefined);
+  const secondMessages: unknown[] = [];
+  second.on("message", (data: unknown) => secondMessages.push(data));
+  const secondSynced = new Promise<void>((resolve) => {
+    second.once("message", () => resolve());
+  });
+  let secondCode: number | null = null;
+  second.on("close", (closed: number) => {
+    secondCode = closed;
+  });
+  try {
+    await Promise.all([firstOpened, waiting]);
+    await secondSynced;
+    await waitFor(() => base.room(DOC_ID, MAIN_TAB_ID)?.clients.size === 2, "the second person to join the same room");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const deliveredBefore = secondMessages.length;
+    first.send(Uint8Array.from([0, 99]));
+    first.send(editMessage("# Queued after the malformed message\n\nshould never apply"));
+    releaseRead();
+    await waitFor(() => firstCode !== null, "the first client to be refused as a protocol error");
+    assert.equal(firstCode, 1002);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(seeded.operations.length, 0, "nothing was saved");
+    assert.equal(base.room(DOC_ID, MAIN_TAB_ID)?.clients.size, 1, "only the second person stays in the room");
+    assert.equal(secondMessages.length, deliveredBefore, "nothing reaches the second person");
+    assert.equal(secondCode, null, "the second person's session stays open");
+    const room = base.room(DOC_ID, MAIN_TAB_ID);
+    assert.ok(room, "the room is still open for the second person");
+    assert.equal(readMarkdownFromFragment(room.doc.getXmlFragment(COLLAB_MARKDOWN_FIELD)), START);
+  } finally {
+    first.terminate();
+    second.terminate();
+    await harness.close();
+  }
+});
