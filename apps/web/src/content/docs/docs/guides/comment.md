@@ -23,7 +23,7 @@ closes it.
 ## Steps
 
 1. Start comment mode on the surface:
-   - On a Page, choose **Comment on an element (C)** in the top bar, or press `C`.
+   - On a Page, choose **Add comment (C)** in the bottom bar, or press `C`.
    - In a Doc, select the passage and choose **Comment on this** in the floating selection menu,
      choose **Add comment** in the tools bar, or press `C` when the cursor is not in the text.
    - In a Design or on a Deck, choose **Comment** on the stage. Choose **Done** when you have placed the
@@ -55,13 +55,14 @@ closes it.
 
 ## Troubleshooting
 
-| Symptom                                                      | Likely cause                                             | Fix                                                                      |
-| ------------------------------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------ |
-| No **Comment** control appears                               | The account cannot comment on this artifact              | Ask the owner, or comment from the owner's account                       |
-| A thread shows **Text changed**                              | The document changed since the comment was written       | Read the thread; the quote is kept from the version it was written on    |
-| A thread on a Page shows **Element changed**                 | The element's text or appearance changed                 | The pin stays on the element; resolve the thread if it no longer applies |
-| **This artifact was republished while your draft was open.** | A new revision landed while you were writing             | Finish or cancel the comment; the page reloads as soon as you do         |
-| The comment is refused with a length error                   | The body is over 4000 characters, or the quote over 2000 | Shorten the text and send it again                                       |
+| Symptom                                                         | Likely cause                                             | Fix                                                                      |
+| --------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------ |
+| No **Comment** control appears                                  | The account cannot comment on this artifact              | Ask the owner, or comment from the owner's account                       |
+| A thread shows **Text changed**                                 | The document changed since the comment was written       | Read the thread; the quote is kept from the version it was written on    |
+| A thread on a Page shows **Element changed**                    | The element's text or appearance changed                 | The pin stays on the element; resolve the thread if it no longer applies |
+| **This artifact was republished while your draft was open.**    | A new revision landed while you were writing             | Finish or cancel the comment; the page reloads as soon as you do         |
+| **The page changed. Click where you want to comment** on a Page | A new revision landed before the comment was sent        | Click the new place to keep the text; `Esc` discards it                  |
+| The comment is refused with a length error                      | The body is over 4000 characters, or the quote over 2000 | Shorten the text and send it again                                       |
 
 ## Related
 

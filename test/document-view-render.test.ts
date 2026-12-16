@@ -23,6 +23,7 @@ let navModule: Record<string, unknown>;
 let suggestionsModule: Record<string, unknown>;
 let selectionModule: Record<string, unknown>;
 let statesModule: Record<string, unknown>;
+let emptyModule: Record<string, unknown>;
 let pillModule: Record<string, unknown>;
 let tooltipModule: Record<string, unknown>;
 let widgetModule: Record<string, unknown>;
@@ -32,7 +33,8 @@ try {
   suggestionsModule = await server.ssrLoadModule("/src/components/editor/document-suggestions.tsx");
   selectionModule = await server.ssrLoadModule("/src/components/editor/selection-menu.tsx");
   statesModule = await server.ssrLoadModule("/src/components/editor/document-states.tsx");
-  pillModule = await server.ssrLoadModule("/src/components/chrome/agent-pill.tsx");
+  emptyModule = await server.ssrLoadModule("/src/components/chrome/artifact-empty.tsx");
+  pillModule = await server.ssrLoadModule("/src/components/chrome/stage-pill.tsx");
   tooltipModule = await server.ssrLoadModule("/src/components/ui/tooltip.tsx");
   widgetModule = await server.ssrLoadModule("/src/components/editor/suggestion-widget.ts");
 } catch (error) {
@@ -53,9 +55,9 @@ const suggestionWidget = widgetModule.suggestionWidget as (
 ) => () => unknown;
 const SelectionMenu = selectionModule.SelectionMenu as ComponentType<Record<string, unknown>>;
 const DocumentEmptyPlaceholder = statesModule.DocumentEmptyPlaceholder as ComponentType<Record<string, unknown>>;
-const DocumentEmptyReadOnly = statesModule.DocumentEmptyReadOnly as ComponentType<Record<string, unknown>>;
+const ArtifactEmpty = emptyModule.ArtifactEmpty as ComponentType<Record<string, unknown>>;
 const DocumentLoadingColumn = statesModule.DocumentLoadingColumn as ComponentType<Record<string, unknown>>;
-const AgentPill = pillModule.AgentPill as ComponentType<Record<string, unknown>>;
+const StagePill = pillModule.StagePill as ComponentType<Record<string, unknown>>;
 const TooltipProvider = tooltipModule.TooltipProvider as ComponentType<{ children?: ReactNode }>;
 
 const withProvider = (node: ReactNode) => renderToStaticMarkup(createElement(TooltipProvider, null, node));
@@ -328,11 +330,22 @@ test("the two empty states and the loading column render their copy and attribut
   assert.match(editable, /<h1>Untitled<\/h1>/);
   assert.match(editable, /Start writing, or ask your agent\./);
   assert.match(editable, /doc-empty-placeholder/);
-  const readOnly = withProvider(createElement(DocumentEmptyReadOnly, {}));
+  const readOnly = withProvider(
+    createElement(ArtifactEmpty, {
+      title: "Nothing here yet",
+      text: "It shows up here as soon as someone adds it.",
+    }),
+  );
   assert.match(readOnly, /Nothing here yet/);
   assert.match(readOnly, /It shows up here as soon as someone adds it\./);
   assert.equal(readOnly.includes("Untitled"), false);
   assert.equal(readOnly.includes("aria-hidden"), false);
+  const editablePage = withProvider(
+    createElement(ArtifactEmpty, { title: "Nothing here yet", text: "Or ask your agent to make it." }),
+  );
+  assert.match(editablePage, />Nothing here yet</);
+  assert.match(editablePage, /Or ask your agent to make it\./);
+  assert.equal(editablePage.includes("It shows up here as soon as someone adds it."), false);
   const loading = withProvider(createElement(DocumentLoadingColumn, {}));
   assert.match(loading, /aria-busy="true"/);
   assert.match(loading, /class="sr-only">\s*Loading document…\s*<\/p>/);
@@ -342,8 +355,8 @@ test("the two empty states and the loading column render their copy and attribut
   assert.match(loading, /h-\[38px\]/);
 });
 
-test("the agent pill is a status with a dot", () => {
-  const html = renderToStaticMarkup(createElement(AgentPill, {}));
+test("the stage pill is a status with a dot", () => {
+  const html = renderToStaticMarkup(createElement(StagePill, {}));
   assert.match(html, /role="status"/);
   assert.match(html, /Agent is working/);
   assert.match(html, /rounded-\[99px\]/);

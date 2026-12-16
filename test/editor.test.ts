@@ -84,7 +84,7 @@ test("the tools bar, the tabs button and the zoom dock live in the shared frame"
   assert.match(editor, /tools=\{\s*<DocumentBar/);
   assert.match(editor, /dockLeft=\{tabsDock\}/);
   assert.match(editor, /dockRight=\{zoomDock\}/);
-  assert.match(editor, /notice=\{agentWorking \? <AgentPill \/> : null\}/);
+  assert.match(editor, /notice=\{agentWorking \? <StagePill \/> : null\}/);
   assert.match(
     editor,
     /const tabsDock =\s+pinnedRevision === null \? \(\s*<DocumentTabSwitcher/,
@@ -102,7 +102,10 @@ test("the tools bar, the tabs button and the zoom dock live in the shared frame"
   assert.match(states, /<p role="status" className="sr-only">\s*Loading document…\s*<\/p>/);
   assert.match(page, /<DocumentLoadingColumn \/>/);
   assert.match(editor, /<DocumentEmptyPlaceholder \/>/);
-  assert.match(editor, /<DocumentEmptyReadOnly \/>/);
+  assert.match(
+    editor,
+    /<ArtifactEmpty title="Nothing here yet" text="It shows up here as soon as someone adds it\." \/>/,
+  );
 });
 
 test("the editor shows the failure screen, then the inline error, then the loading frame", () => {

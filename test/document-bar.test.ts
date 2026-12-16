@@ -13,10 +13,9 @@ import {
   ONE_MOMENT_REASON,
   SELECT_TEXT_REASON,
   documentBarItems,
-  pageZoomBarItems,
   type DocumentBarItem,
-  type PageZoomBarItem,
 } from "../apps/dashboard/src/components/editor/document-bar-items.ts";
+import { pageZoomBarItems, type PageZoomBarItem } from "../apps/dashboard/src/components/chrome/page-zoom-bar-items.ts";
 import { PAGE_ZOOM_MAX, PAGE_ZOOM_MIN } from "../apps/dashboard/src/document-page.ts";
 import { blockTypes, documentIsEmpty } from "../apps/dashboard/src/editor-markdown.ts";
 import { Editor } from "@tiptap/core";
@@ -356,7 +355,7 @@ test("the bar menus return focus to the document and the dock returns it to Tabs
   assert.match(nav, /ref: buttonRef,/);
   const actionBar = read("components/chrome/action-bar.tsx");
   assert.match(actionBar, /"aria-disabled:bg-bg-raised aria-disabled:hover:bg-bg-raised"/);
-  const zoomBar = read("components/editor/document-zoom-bar.tsx");
+  const zoomBar = read("components/chrome/page-zoom-bar.tsx");
   assert.match(zoomBar, /w-\[47\.2px\] min-w-\[47\.2px\]/, "the percentage has a fixed width");
 });
 

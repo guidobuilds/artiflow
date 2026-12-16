@@ -1,13 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
+import { commentPopoverPlacement, placeNewCommentBox, STAGE_EDGE, type PopoverRect } from "@/view/page-geometry.ts";
+
 export type CommentPopoverProps = {
   frame: HTMLIFrameElement | null;
   scrollX: number;
   scrollY: number;
   anchorX: number;
   anchorY: number;
+  zoom?: number;
+  placement?: "beside" | "below";
+  reserveBottom?: number;
   className?: string;
   autoFocus?: boolean;
+  focusEnd?: boolean;
   children: ReactNode;
 };
 
@@ -17,8 +23,12 @@ export function CommentPopover({
   scrollY,
   anchorX,
   anchorY,
+  zoom = 1,
+  placement = "beside",
+  reserveBottom = 0,
   className,
   autoFocus = false,
+  focusEnd = false,
   children,
 }: CommentPopoverProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -29,27 +39,58 @@ export function CommentPopover({
   });
   useLayoutEffect(() => {
     const popover = rootRef.current;
-    const stage = frame?.parentElement ?? null;
-    if (popover === null || stage === null) return;
+    if (popover === null) return;
+    const below = placement === "below";
+    const stage = below ? (popover.parentElement ?? frame?.parentElement ?? null) : (frame?.parentElement ?? null);
+    if (stage === null) return;
+    const rectOf = (element: Element | null): PopoverRect | null => {
+      if (element === null) return null;
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    };
     const place = () => {
-      const frameRect = frame?.getBoundingClientRect();
-      const stageRect = stage.getBoundingClientRect();
-      if (frameRect === undefined) return;
-      const pinLeft = anchorX - scrollX + (frameRect.left - stageRect.left);
-      const pinTop = anchorY - scrollY + (frameRect.top - stageRect.top);
+      const result = commentPopoverPlacement({
+        placement,
+        frameRect: rectOf(frame),
+        frameParentRect: rectOf(frame?.parentElement ?? null),
+        popoverParentRect: rectOf(popover.parentElement),
+        anchorX,
+        anchorY,
+        scrollX,
+        scrollY,
+        zoom,
+      });
+      if (result === null) return;
+      const { stageRect, pin, hidden } = result;
       const width = popover.offsetWidth;
       const height = popover.offsetHeight;
-      const hidden = pinTop < 0 || pinTop > (frame?.clientHeight ?? 0);
       if (hidden) {
         setPosition((current) => (current.hidden ? current : { left: current.left, top: current.top, hidden: true }));
         return;
       }
-      let left = pinLeft + 12;
-      let top = pinTop + 12;
-      if (left + width > stageRect.width) left = pinLeft - width - 12;
-      if (top + height > stageRect.height) top = pinTop - height - 12;
-      left = Math.max(8, Math.min(left, Math.max(8, stageRect.width - width - 8)));
-      top = Math.max(8, Math.min(top, Math.max(8, stageRect.height - height - 8)));
+      if (below) {
+        const placed = placeNewCommentBox({
+          pinLeft: pin.x,
+          pinTop: pin.y,
+          stageWidth: stageRect.width,
+          stageHeight: stageRect.height,
+          width,
+          height,
+          reserveBottom,
+        });
+        setPosition((current) =>
+          current.left === placed.left && current.top === placed.top && current.hidden === false
+            ? current
+            : { left: placed.left, top: placed.top, hidden: false },
+        );
+        return;
+      }
+      let left = pin.x + 12;
+      let top = pin.y + 12;
+      if (left + width > stageRect.width) left = pin.x - width - 12;
+      if (top + height > stageRect.height) top = pin.y - height - 12;
+      left = Math.max(STAGE_EDGE, Math.min(left, Math.max(STAGE_EDGE, stageRect.width - width - STAGE_EDGE)));
+      top = Math.max(STAGE_EDGE, Math.min(top, Math.max(STAGE_EDGE, stageRect.height - height - STAGE_EDGE)));
       setPosition((current) =>
         current.left === Math.round(left) && current.top === Math.round(top) && current.hidden === false
           ? current
@@ -65,11 +106,15 @@ export function CommentPopover({
       observer?.disconnect();
       window.removeEventListener("resize", place);
     };
-  }, [anchorX, anchorY, frame, scrollX, scrollY]);
+  }, [anchorX, anchorY, frame, placement, reserveBottom, scrollX, scrollY, zoom]);
   useEffect(() => {
     if (position.hidden || !autoFocus) return;
-    rootRef.current?.querySelector<HTMLElement>("textarea, input")?.focus();
-  }, [autoFocus, position.hidden]);
+    const field = rootRef.current?.querySelector<HTMLElement>("textarea, input");
+    if (field === null || field === undefined) return;
+    field.focus();
+    if (focusEnd && field instanceof HTMLTextAreaElement)
+      field.setSelectionRange(field.value.length, field.value.length);
+  }, [autoFocus, focusEnd, position.hidden]);
   return (
     <div
       ref={rootRef}

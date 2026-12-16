@@ -295,7 +295,8 @@ body:has([data-artifact-frame]) {
   overflow-x: hidden;
   background: var(--bg);
 }
-.document-editor[data-empty="true"] {
+.document-editor[data-empty="true"],
+.html-view-stage[data-empty="true"] {
   background-color: var(--surface);
   background-image: radial-gradient(circle at 1px 1px, var(--line-strong) 1px, transparent 0);
   background-size: 22px 22px;
@@ -304,22 +305,23 @@ body:has([data-artifact-frame]) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-.document-empty {
+.artifact-empty {
   display: grid;
   place-content: center;
   justify-items: center;
   gap: 8px;
+  width: 100%;
   min-height: 100%;
   padding: 0 24px 60px;
   text-align: center;
 }
-.document-empty h2 {
+.artifact-empty h2 {
   margin: 0;
   font-size: 20px;
   font-weight: 600;
   color: var(--fg);
 }
-.document-empty p {
+.artifact-empty p {
   margin: 0;
   font-size: 14px;
   color: var(--fg-muted);
@@ -1249,8 +1251,10 @@ mark.viewer-comment-mark-flash {
   position: relative;
   display: flex;
   flex: 1;
+  height: 100%;
   min-height: 0;
   min-width: 0;
+  overflow: hidden;
 }
 .html-comment-popover {
   position: absolute;
@@ -1261,8 +1265,9 @@ mark.viewer-comment-mark-flash {
   max-height: calc(100dvh - 96px);
 }
 .html-view-frame {
-  flex: 1;
-  min-width: 0;
+  position: absolute;
+  top: 0;
+  left: 0;
   border: 0;
   background: #fff;
 }
@@ -1844,6 +1849,11 @@ mark.viewer-comment-mark-flash {
   border-radius: 12px;
   background: var(--bg-raised);
   box-shadow: var(--shadow-bar);
+}
+.comment-new-box-page {
+  max-height: max(0px, calc(100% - 88px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .canvas-comment-notice {
   position: absolute;

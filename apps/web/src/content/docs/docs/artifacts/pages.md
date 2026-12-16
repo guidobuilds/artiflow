@@ -30,11 +30,29 @@ A Page opens in the viewer, not in an editor, with the shared 52 px top bar:
 - On the left: the back link, the title menu, the status button and the version button. The version
   button reads `v1`, `v2` and so on and moves when your agent publishes.
 - On the right: **Play**, which turns on focus mode and gives the page the whole window; then the
-  **Comment on an element (C)** action, the **Comments** button and, for the owner, **Share**. The `F`
-  key toggles focus mode and `Esc` leaves it.
+  **Comments** button and, for the owner, **Share**. The `F` key toggles focus mode and `Esc` leaves
+  it.
 - The title menu: **Rename**, **Copy link to this artifact**, **Export** (blocked as **Not available
   for this type yet**), **Reload**, **Shortcuts**, **Show resolved comments** and **Delete**. Only the
   owner sees **Rename**, **Delete** and the **Share** button.
+
+The page fills the stage below the top bar, and three bars float over it:
+
+- The bottom bar carries **Reload page (R)** and, for the owner, editor and commenter, **Add comment
+  (C)** after a separator. **Reload page** loads the same version again: scripts and scroll start
+  over, and a comment that is being written keeps its text. A viewer only sees **Reload page**.
+- The bottom left dock carries **Shortcuts (?)**, which opens the shortcuts window: **Reload page**,
+  **Add comment**, **Zoom out**, **Zoom in**, **Fit to screen**, **Full screen** and **Close or exit**.
+- The bottom right dock carries the zoom: **Zoom out (⌘−)**, the current percentage (**Back to
+  100%**), **Zoom in (⌘+)** and **Fit to screen (1)**. The page runs from 80% to 160% in 10% steps
+  and scales the frame itself, so the bars never change size. The zoom is stored apart from a Doc's
+  zoom. With a panel open the dock keeps only the percentage, and on a narrow screen the dock is
+  hidden.
+
+A page whose stored HTML has nothing to show (no text, and only styles or the comment bridge) shows
+**Nothing here yet** with **Or ask your agent to make it.** for an owner or editor and **It shows up
+here as soon as someone adds it.** for anyone else. While the page loads, the frame, the top bar
+with the title **Page** and the bottom bar are already there with the skeleton column.
 
 The status button opens a window with the role message (**You can view** or **You can view and
 comment**), loading, offline and newer-version notices. A newer published version waiting for a comment
@@ -72,6 +90,12 @@ title; the artifact keeps its history and gains a version.
 An open page notices a new revision within about eight seconds and reloads. If you are typing a
 comment when the new version lands, the page waits: it says **A newer version is published. It will
 load after this comment is sent or cancelled.** and reloads once you post or cancel.
+
+If a comment is sent on an older revision, the server refuses it: the page keeps the typed text,
+drops the old pin, loads the new version and turns on choosing a place with **The page changed.
+Click where you want to comment**. Click the new place to reopen the box with the text and send it.
+`Esc` discards the kept text. If the new version cannot load, or cannot take comments, the box stays
+open with the text and the error or reason.
 
 ## What it does not do yet
 

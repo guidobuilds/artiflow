@@ -24,11 +24,13 @@ import { attemptMutation } from "@/viewer-mutations.ts";
 import { draftFlagOf, republishedSince, viewportAnchor } from "@/viewer-thread-sync.ts";
 
 import { acceptFrameMessage, encodeFrameCommand } from "./html-frame-bridge.ts";
-import { openPins } from "./html-frame-pins.ts";
-import { editingTarget } from "./html-surface.ts";
+import { DRAFT_PIN_ID, draftPinOf, openPins } from "./html-frame-pins.ts";
 import type { HtmlFrameThread, HtmlFrameTransport, HtmlFrameWriter } from "./html-frame-transport.ts";
 
 export type { HtmlFrameThread, HtmlFrameTransport } from "./html-frame-transport.ts";
+
+const revisionConflictOf = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && (error as { code?: unknown }).code === "revision_conflict";
 
 type Draft = { anchor: ElementAnchor; x: number; y: number };
 type PinGeometry = { x: number; y: number; visible: boolean };
@@ -53,6 +55,9 @@ export type HtmlFrameCommentsArgs = {
   onCommentingChange?: (on: boolean) => void;
   republished?: boolean;
   onDraftTyped?: (typed: boolean) => void;
+  onDraftConflict?: () => void;
+  onDraftCreated?: () => void;
+  currentDraftText?: () => string;
   onThreadOpened?: (id: string) => void;
 };
 
@@ -84,6 +89,7 @@ export type HtmlFrameCommentsController = {
   deleteThread: ((thread: CommentThread, reply?: ThreadReply) => Promise<string | null>) | undefined;
   onSubmitDraft: (body: string) => Promise<string | null>;
   onCancelDraft: () => void;
+  restoreDraft: (draft: { anchor: ElementAnchor; x: number; y: number }) => void;
   chrome: ReturnType<typeof commentsVisibilityChrome>;
 };
 
@@ -106,6 +112,9 @@ export function useHtmlFrameComments({
   onCommentingChange,
   republished = false,
   onDraftTyped,
+  onDraftConflict,
+  onDraftCreated,
+  currentDraftText,
   onThreadOpened,
 }: HtmlFrameCommentsArgs): HtmlFrameCommentsController {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -127,9 +136,20 @@ export function useHtmlFrameComments({
   const [retry, setRetry] = useState<(() => void) | null>(null);
   const [shellRepublished, setShellRepublished] = useState(false);
   const scrollRef = useRef<FrameScroll>({ x: 0, y: 0 });
+  const draftGenerationRef = useRef(0);
+  const threadsRef = useRef(threads);
+  threadsRef.current = threads;
+  const draftRef = useRef<Draft | null>(null);
+  const visibleRef = useRef(true);
+  const showResolvedRef = useRef(false);
+  const revisionIdRef = useRef(revisionId);
   const visible = visibleProp ?? visibleState;
   const canCreateNow = canCreate ?? canComment;
   const showResolved = showResolvedProp ?? showResolvedState;
+  draftRef.current = draft;
+  visibleRef.current = visible;
+  showResolvedRef.current = showResolved;
+  revisionIdRef.current = revisionId;
   const visibilityControlled = onVisibleChange !== undefined;
   const controlled = onCommentingChange !== undefined;
   const commentMode = controlled ? commenting === true : ownedCommenting;
@@ -140,6 +160,26 @@ export function useHtmlFrameComments({
     },
     [controlled, onCommentingChange],
   );
+  const clearDraftGeometry = useCallback(() => {
+    setGeometry((current) => {
+      if (!(DRAFT_PIN_ID in current)) return current;
+      const next = { ...current };
+      delete next[DRAFT_PIN_ID];
+      return next;
+    });
+  }, []);
+  const resetScroll = useCallback(() => {
+    scrollRef.current = { x: 0, y: 0 };
+    setScroll({ x: 0, y: 0 });
+  }, []);
+  const setDraftNext = useCallback(
+    (next: Draft | null) => {
+      draftGenerationRef.current += 1;
+      setDraft(next);
+      clearDraftGeometry();
+    },
+    [clearDraftGeometry],
+  );
   const setVisible = useCallback(
     (next: boolean) => {
       if (!visibilityControlled) setVisibleState(next);
@@ -147,10 +187,10 @@ export function useHtmlFrameComments({
       if (!next) {
         setCommentMode(false);
         setActiveId(null);
-        setDraft(null);
+        setDraftNext(null);
       }
     },
-    [onVisibleChange, setCommentMode, visibilityControlled],
+    [onVisibleChange, setCommentMode, setDraftNext, visibilityControlled],
   );
   const setShowResolved = useCallback(
     (next: boolean) => {
@@ -175,7 +215,17 @@ export function useHtmlFrameComments({
     (rows: readonly HtmlFrameThread[]) => (visible ? openPins(bridgePins(rows), rows, showResolved) : []),
     [showResolved, visible],
   );
-  const pins = useCallback(() => pinsFor(threads), [pinsFor, threads]);
+  const pinsWith = useCallback((rows: readonly HtmlFrameThread[]) => {
+    if (!visibleRef.current) return [];
+    const saved = openPins(bridgePins(rows), rows, showResolvedRef.current);
+    const draftPin = draftPinOf(draftRef.current, rows.length + 1);
+    return draftPin === null ? saved : [...saved, draftPin];
+  }, []);
+  const pins = useCallback(() => {
+    const saved = pinsFor(threads);
+    const draftPin = draftPinOf(draft, threads.length + 1);
+    return draftPin === null ? saved : [...saved, draftPin];
+  }, [draft, pinsFor, threads]);
 
   const writer = useMemo<HtmlFrameWriter | null>(() => {
     const { create, reply, resolve, remove } = transport;
@@ -183,38 +233,58 @@ export function useHtmlFrameComments({
     return { create, reply, resolve, remove };
   }, [transport]);
 
-  const reload = useCallback(async () => {
-    const next = await transport.reload();
-    const known = new Set(next.threads.map((thread) => thread.id));
-    setActiveId((current) => (current !== null && known.has(current) ? current : null));
-    setStaleIds((current) => current.filter((id) => known.has(id)));
-    setGeometry((current) => Object.fromEntries(Object.entries(current).filter(([id]) => known.has(id))));
-    setError(null);
-    setRetry(null);
-    return next.threads;
-  }, [transport]);
+  const reload = useCallback(
+    async (accept?: () => boolean): Promise<HtmlFrameThread[] | null> => {
+      const next = await transport.reload();
+      if (accept !== undefined && !accept()) return null;
+      const known = new Set(next.threads.map((thread) => thread.id));
+      setActiveId((current) => (current !== null && known.has(current) ? current : null));
+      setStaleIds((current) => current.filter((id) => known.has(id)));
+      setGeometry((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([id]) => known.has(id) || (draftRef.current !== null && id === DRAFT_PIN_ID)),
+        ),
+      );
+      setError(null);
+      setRetry(null);
+      return next.threads;
+    },
+    [transport],
+  );
 
   const mutate = useCallback(
-    async (run: () => Promise<unknown>, after: () => void = () => {}): Promise<string | null> => {
+    async (
+      run: () => Promise<unknown>,
+      after: () => void = () => {},
+      stillCurrent?: () => boolean,
+    ): Promise<string | null> => {
+      const current = () => stillCurrent === undefined || stillCurrent();
+      const writeFrame = frameRef.current;
+      const writeRevision = revisionIdRef.current;
+      const accept = () => frameRef.current === writeFrame && revisionIdRef.current === writeRevision;
       setBusy(true);
-      setError(null);
+      if (current()) setError(null);
       const outcome = await attemptMutation(run);
       setBusy(false);
       if (outcome.ok) {
-        setRetry(null);
-        after();
-        void reload().then((next) => {
-          send({ type: "pins", pins: pinsFor(next) });
+        if (current()) {
+          setRetry(null);
+          after();
+        }
+        void reload(accept).then((next) => {
+          if (next === null || !accept()) return;
+          send({ type: "pins", pins: pinsWith(next) });
         });
         return null;
       }
+      if (!current()) return outcome.message;
       setError(outcome.message);
       setRetry(() => () => {
-        void mutate(run, after);
+        void mutate(run, after, stillCurrent);
       });
       return outcome.message;
     },
-    [pinsFor, reload, send],
+    [pinsWith, reload, send],
   );
 
   useEffect(() => {
@@ -224,15 +294,19 @@ export function useHtmlFrameComments({
   }, [pins, send, threads, nonce, frame]);
 
   const onFrameLoad = useEffectEvent(() => {
+    clearDraftGeometry();
+    resetScroll();
     send({ type: "pins", pins: pins() });
   });
   useEffect(() => {
+    clearDraftGeometry();
+    resetScroll();
     const node = frameRef.current;
     if (node === null) return;
     const sync = () => onFrameLoad();
     node.addEventListener("load", sync);
     return () => node.removeEventListener("load", sync);
-  }, [frame]);
+  }, [clearDraftGeometry, frame, nonce, resetScroll]);
 
   const onFrameMessage = useEffectEvent((event: MessageEvent) => {
     const message = acceptFrameMessage(event, {
@@ -242,6 +316,7 @@ export function useHtmlFrameComments({
     });
     if (message === null) return;
     if (message.type === "ready") {
+      clearDraftGeometry();
       send({ type: "pins", pins: pins() });
       if (activeRef.current !== null) send({ type: "focus", id: activeRef.current });
       if (commentingRef.current) send({ type: "mode", on: true });
@@ -252,35 +327,42 @@ export function useHtmlFrameComments({
         ...current,
         [message.id]: { x: message.x, y: message.y, visible: message.visible },
       }));
-      setStaleIds((current) => {
-        const stale = current.includes(message.id);
-        if (!message.visible && !stale) return [...current, message.id];
-        if (message.visible && stale) return current.filter((id) => id !== message.id);
-        return current;
-      });
+      if (message.id !== DRAFT_PIN_ID) {
+        setStaleIds((current) => {
+          const stale = current.includes(message.id);
+          if (!message.visible && !stale) return [...current, message.id];
+          if (message.visible && stale) return current.filter((id) => id !== message.id);
+          return current;
+        });
+      }
       return;
     }
     if (message.type === "scroll") {
-      setScroll((current) => ({ x: message.x ?? current.x, y: message.y }));
+      const nextScroll = { x: message.x ?? 0, y: message.y };
+      scrollRef.current = nextScroll;
+      setScroll(nextScroll);
       return;
     }
     if (message.type === "dismiss") {
       setActiveId(null);
-      setDraft(null);
+      const root = rootRef.current;
+      if (root === null || draftFlagOf(root) === null) setDraftNext(null);
       return;
     }
     if (message.type === "pin-click") {
+      if (message.id === DRAFT_PIN_ID) return;
+      if (!threadsRef.current.some((thread) => thread.id === message.id)) return;
       setActiveId(message.id);
       send({ type: "focus", id: message.id });
       onThreadOpened?.(message.id);
       return;
     }
     if (message.type === "pick") {
-      if (!canCreateNow) return;
+      if (!commentingRef.current || !canCreateNow) return;
       setCommentMode(false);
       setActiveId(null);
       send({ type: "focus", id: null });
-      setDraft({
+      setDraftNext({
         anchor: {
           kind: "element",
           selector: message.selector,
@@ -305,34 +387,6 @@ export function useHtmlFrameComments({
   }, []);
 
   useEffect(() => {
-    if (!canCreateNow) return;
-    const button = document.querySelector<HTMLButtonElement>('[data-control="comment"]');
-    if (button === null) return;
-    button.setAttribute("aria-pressed", String(commentMode));
-    if (controlled) return;
-    const toggle = () => setCommentMode(!commentingRef.current);
-    button.addEventListener("click", toggle);
-    return () => button.removeEventListener("click", toggle);
-  }, [canCreateNow, commentMode, controlled, setCommentMode]);
-
-  useEffect(() => {
-    if (!canCreateNow) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (event.key !== "c" && event.key !== "C") return;
-      if (editingTarget(event.target)) return;
-      if (event.target !== document.body && event.target !== document.documentElement) return;
-      event.preventDefault();
-      const next = !commentingRef.current;
-      if (next && !visible) setVisible(true);
-      setCommentMode(next);
-      send({ type: "mode", on: next });
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [canCreateNow, send, setCommentMode, setVisible, visible]);
-
-  useEffect(() => {
     send({ type: "mode", on: commentMode && visible });
   }, [commentMode, send, visible]);
 
@@ -340,7 +394,12 @@ export function useHtmlFrameComments({
     setCommentMode(false);
     send({ type: "mode", on: false });
   }, [send, setCommentMode]);
-  useDismissLayer(commentMode && visible && draft === null && activeId === null, closePick, DISMISS_LEVEL.commentPick);
+  useEffect(() => {
+    if (!commentMode || activeId === null) return;
+    setActiveId(null);
+    send({ type: "focus", id: null });
+  }, [activeId, commentMode, send]);
+  useDismissLayer(commentMode && visible && draft === null, closePick, DISMISS_LEVEL.commentPick);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -421,31 +480,75 @@ export function useHtmlFrameComments({
     async (body: string): Promise<string | null> => {
       if (draft === null || writer === null) return null;
       const anchor = draft.anchor;
+      const submittedGeneration = draftGenerationRef.current;
+      const submittedRevision = revisionIdRef.current;
+      const submittedFrame = frameRef.current;
+      const stillCurrent = () =>
+        draftGenerationRef.current === submittedGeneration &&
+        frameRef.current === submittedFrame &&
+        revisionIdRef.current === submittedRevision;
       let createdId = "";
+      let conflict = false;
       const failure = await mutate(
         () =>
-          writer.create({ anchor, body, expectedRevisionId: revisionId }).then((id) => {
-            createdId = id;
-          }),
+          writer.create({ anchor, body, expectedRevisionId: submittedRevision }).then(
+            (id) => {
+              createdId = id;
+            },
+            (error: unknown) => {
+              if (revisionConflictOf(error)) conflict = true;
+              throw error;
+            },
+          ),
         () => {
-          setDraft(null);
+          if (currentDraftText !== undefined && currentDraftText() !== body) return;
+          setDraftNext(null);
           setCommentMode(false);
           send({ type: "mode", on: false });
           if (createdId !== "") {
             setActiveId(createdId);
             onThreadOpened?.(createdId);
           }
+          onDraftCreated?.();
         },
+        stillCurrent,
       );
+      if (conflict && onDraftConflict !== undefined && stillCurrent()) {
+        setError(null);
+        setRetry(null);
+        setActiveId(null);
+        setDraftNext(null);
+        setCommentMode(false);
+        send({ type: "mode", on: false });
+        send({ type: "focus", id: null });
+        onDraftConflict();
+        return null;
+      }
       return failure;
     },
-    [draft, mutate, onThreadOpened, revisionId, send, setCommentMode],
+    [
+      currentDraftText,
+      draft,
+      mutate,
+      onDraftConflict,
+      onDraftCreated,
+      onThreadOpened,
+      send,
+      setCommentMode,
+      setDraftNext,
+    ],
   );
   const onCancelDraft = useCallback(() => {
-    setDraft(null);
+    setDraftNext(null);
     setCommentMode(false);
     send({ type: "mode", on: false });
-  }, [send, setCommentMode]);
+  }, [send, setCommentMode, setDraftNext]);
+  const restoreDraft = useCallback(
+    (next: Draft) => {
+      setDraftNext(next);
+    },
+    [setDraftNext],
+  );
   const closeActive = useCallback(() => setActiveId(null), []);
   const activate = useCallback(
     (id: string | null) => {
@@ -490,6 +593,7 @@ export function useHtmlFrameComments({
     deleteThread,
     onSubmitDraft,
     onCancelDraft,
+    restoreDraft,
     chrome,
   };
 }
@@ -513,6 +617,9 @@ export function HtmlFrameComments({
   onCommentingChange,
   republished = false,
   onDraftTyped,
+  onDraftConflict,
+  onDraftCreated,
+  currentDraftText,
 }: HtmlFrameCommentsArgs) {
   const controller = useHtmlFrameComments({
     frame,
@@ -533,6 +640,9 @@ export function HtmlFrameComments({
     onCommentingChange,
     republished,
     onDraftTyped,
+    onDraftConflict,
+    onDraftCreated,
+    currentDraftText,
   });
   const {
     rootRef,

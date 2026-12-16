@@ -80,9 +80,24 @@ test("canvas shortcuts keep the reference order and only working keys", () => {
   assert.ok(readOnly.includes("Show shortcuts ?"));
 });
 
-test("page shortcuts list focus, comment and close", () => {
-  assert.deepEqual(labels("html", true), ["Full screen F", "Add comment C", "Close or exit Esc"]);
-  assert.deepEqual(labels("html", false), ["Full screen F", "Close or exit Esc"]);
+test("page shortcuts list reload, comment, zoom, focus and close", () => {
+  assert.deepEqual(labels("html", true), [
+    "Reload page R",
+    "Add comment C",
+    "Zoom out ⌘−",
+    "Zoom in ⌘+",
+    "Fit to screen 1",
+    "Full screen F",
+    "Close or exit Esc",
+  ]);
+  assert.deepEqual(labels("html", false), [
+    "Reload page R",
+    "Zoom out ⌘−",
+    "Zoom in ⌘+",
+    "Fit to screen 1",
+    "Full screen F",
+    "Close or exit Esc",
+  ]);
 });
 
 test("deck shortcuts list the two slide keys and close", () => {

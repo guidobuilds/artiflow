@@ -260,7 +260,7 @@ test("the draft panel says the artifact was republished while the draft was open
   assert.match(field, /role="status"/);
   assert.match(
     view,
-    /republished=\{frameComments\.republished\}/,
+    /republished=\{frameComments\.draft !== null && frameComments\.republished\}/,
     "the page field receives the deferred reload notice",
   );
   assert.match(
@@ -424,13 +424,14 @@ test("the framed viewer names the revision its page was served and words a confl
   const frame = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
   const submitStart = frame.lastIndexOf("const onSubmitDraft");
   const submit = frame.slice(submitStart, frame.indexOf("const onCancelDraft", submitStart));
-  assert.match(submit, /expectedRevisionId: revisionId/, "a root comment names the served revision");
+  assert.match(submit, /const submittedRevision = revisionIdRef\.current/, "the submission binds the served revision");
+  assert.match(submit, /expectedRevisionId: submittedRevision/, "a root comment names the served revision");
   assert.doesNotMatch(submit, /parentId/, "a reply carries the anchor's thread and no revision");
   assert.match(viewer, /revisionId\?: string/, "the island reads it from the page config");
   assert.match(frame, /const writer = useMemo<HtmlFrameWriter \| null>/, "the writer is narrowed once");
   assert.match(
     frame,
-    /writer\.create\(\{ anchor, body, expectedRevisionId: revisionId \}\)/,
+    /writer\.create\(\{ anchor, body, expectedRevisionId: submittedRevision \}\)/,
     "only the signed-in framed viewer writes",
   );
   assert.doesNotMatch(frame, /\w+!\s*[,)(]/, "no non-null assertion marks a write the page may not have");
