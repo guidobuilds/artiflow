@@ -553,7 +553,7 @@ test("a signed-in browser gets denied, missing, version and server pages; client
   const noCurrentJson = await request(noCurrent, `/artifact/${ARTIFACT}?embed=1`, { headers: jsonHeaders });
   assert.deepEqual([noCurrentJson.status, noCurrentJson.json], [409, { error: "no_current_revision" }]);
 
-  const unavailableWorld = worldOf({ bytes: {} });
+  const unavailableWorld = worldOf({ bytes: {}, kind: "template" });
   const unavailable = appFor(unavailableWorld, { account: OWNER });
   const unavailablePage = await request(unavailable, `/artifact/${ARTIFACT}?embed=1`, { headers: htmlHeaders });
   assertPage(unavailablePage, 500, "Something broke on our side");

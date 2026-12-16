@@ -207,7 +207,7 @@ test("the viewer uses the shared role-driven menu and version action", () => {
   assert.match(page, /artifactControlsOf\(\{/, "the viewer derives the controls from its role");
   assert.match(page, /access: role,/);
   assert.match(page, /artifact: "html"/);
-  assert.match(page, /canDelete=\{capabilities\?\.delete === true\}/);
+  assert.match(page, /canDelete=\{embed \? false : capabilities\?\.delete === true\}/);
   assert.match(bar, /number: value\.revisionNumber > 0 \? value\.revisionNumber : null/);
   assert.match(bar, /old: revision !== null/);
   assert.match(menu, /controls\.rename/, "Rename follows the control table");
@@ -308,3 +308,86 @@ function walk(directory: string): string[] {
 }
 
 void root;
+
+test("the four surfaces render viewer chrome under embed and normal routes keep their own bar", () => {
+  const bar = read("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx");
+  assert.match(bar, /embed\?: boolean;/, "the bar gains an embed prop");
+  assert.match(bar, /embed = false,/, "embed is off by default, so normal routes keep their chrome");
+  assert.match(
+    bar,
+    /import \{[^}]*\breaderStatus\b[^}]*\} from "@\/artifact-status.ts";/,
+    "embed reuses the reader status instead of a second copy",
+  );
+  assert.match(bar, /const barStatus = embed \? readerStatus\(\) : status;/, "and only under embed");
+  assert.doesNotMatch(bar, /EMBED_STATUS/, "the bar keeps no duplicate of the reader status to drift");
+  assert.match(
+    read("../apps/dashboard/src/artifact-status.ts"),
+    /export const readerStatus = \(\): ArtifactStatus => \(\{[\s\S]*?title: "You can view"/,
+    "artifact-status exports the reader status embed forces",
+  );
+  assert.match(bar, /embed \? \(\s*<TopBarWordmark \/>/, "embed swaps Back to library for the wordmark");
+  assert.match(bar, /function TopBarWordmark\(\)[\s\S]*?artiflow/, "the wordmark reads artiflow");
+  assert.match(
+    bar,
+    /function TopBarOpenInArtiflow[\s\S]*?href=\{`\/artifact\/\$\{encodeURIComponent\(artifactId\)\}`\}/,
+    "Open in Artiflow links at the artifact",
+  );
+  assert.match(bar, /aria-label="Open in Artiflow"/, "the link carries its accessible name");
+  assert.match(bar, /controls\.people\.kind === "absent" \|\| embed/, "embed hides the people avatars");
+  assert.match(
+    bar,
+    /embed \? \(\s*<TopBarOpenInArtiflow artifactId=\{artifactId\} \/>/,
+    "embed swaps Share for the link",
+  );
+  assert.match(bar, /embed \? undefined : extraMenu/, "embed hides the canvas app-only menu item");
+  assert.match(
+    bar,
+    /controls\.back\.kind === "absent" \? null : \(\s*<TopBarBack/,
+    "without embed Back to library stays",
+  );
+
+  const html = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  assert.match(html, /const role = embed \|\| detailValue === null \? "reader" : artifactRoleOf\(detailValue\);/);
+  assert.match(html, /const canComment = embed \? false : pageCanComment;/);
+  assert.match(html, /embed=\{embed\}/);
+  assert.match(html, /viewSearch\(\{ revision: next, embed: embed \? "1" : null \}\)/);
+
+  const editor = read("../apps/dashboard/src/EditorPage.tsx");
+  assert.match(editor, /const canEdit = embed \? false : detail\?\.canEdit === true;/);
+  assert.match(
+    editor,
+    /const role: ArtifactAccess = embed \|\| detail === null \? "reader" : artifactRoleOf\(detail\);/,
+  );
+  assert.match(editor, /embed=\{embed\}/);
+  assert.match(editor, /canDelete=\{embed \? false : detail\.capabilities\?\.delete === true\}/);
+
+  const deck = read("../apps/dashboard/src/deck/DeckPage.tsx");
+  assert.match(deck, /const role = embed \? "reader" : artifactRoleOf\(detailValue\);/);
+  assert.match(deck, /const canDelete = embed \? false : detailValue\.capabilities\?\.delete === true;/);
+  assert.match(deck, /embed=\{embed\}/);
+
+  const canvas = read("../apps/dashboard/src/canvas/CanvasEditorPage.tsx");
+  assert.match(
+    canvas,
+    /const shownOpening = embed \? embeddedOpening\(opening, published\.data\) : opening;/,
+    "without embed the opening table decides unchanged",
+  );
+  assert.match(
+    canvas,
+    /const embeddedOpening = \([\s\S]*?if \(opening\.kind !== "edit"\) return opening;[\s\S]*?return \{ kind: "read", access: "view", published: answer\.value \};/,
+    "an embedded owner opens the published scene read-only",
+  );
+  assert.match(
+    canvas,
+    /const detailRole: ArtifactAccess = embed \|\| detailValue === null \? "reader" : artifactRoleOf\(detailValue\);/,
+  );
+  assert.match(canvas, /capabilities = embed \? \{ share: false, delete: false \} :/);
+  assert.match(canvas, /access=\{embed \? "view" : access\}/);
+  assert.match(canvas, /embed=\{embed\}/);
+  const reading = read("../apps/dashboard/src/canvas/canvas-reading.tsx");
+  assert.match(reading, /route\.embed === "1"\s*\?\s*"reader"/, "the embedded canvas computes the viewer role");
+  const workspace = read("../apps/dashboard/src/canvas/canvas-workspace.tsx");
+  assert.match(workspace, /embed=\{route\.embed === "1"\}/, "the canvas bar receives embed");
+  const topBar = read("../apps/dashboard/src/canvas/chrome/TopBar.tsx");
+  assert.match(topBar, /embed=\{embed\}/, "the canvas bar forwards embed to the shared bar");
+});

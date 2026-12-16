@@ -98,12 +98,13 @@ const SEATS: readonly Seat[] = ["owner", "reader", "commenter", "editor", "beare
 
 const accessOf = (seat: Seat): string | null => {
   if (seat === "public-on" || seat === "public-off") return null;
-  if (seat === "owner" || seat === "embed") return "owner";
-  if (seat === "bearer") return "commenter";
+  if (seat === "owner") return "owner";
+  if (seat === "bearer" || seat === "embed") return "commenter";
   return seat;
 };
-const ownsArtifact = (seat: Seat): boolean => seat === "owner" || seat === "embed";
+const ownsArtifact = (seat: Seat): boolean => seat === "owner";
 const isPublic = (seat: Seat): boolean => seat === "public-on" || seat === "public-off";
+const isBearer = (seat: Seat): boolean => seat === "bearer" || seat === "embed";
 const appSurfaceOf = (seat: Seat, kind: ArtifactKind): string | null => {
   if (isPublic(seat) || seat === "bearer" || seat === "embed") return null;
   const id = encodeURIComponent(ARTIFACT_ID);
@@ -124,7 +125,7 @@ const RIGHTS: Record<Seat, Rights> = {
   bearer: { canComment: true, canResolve: true, threadCanDelete: false, threadCanResolve: true },
   "public-on": { canComment: false, canResolve: false, threadCanDelete: false, threadCanResolve: false },
   "public-off": { canComment: false, canResolve: false, threadCanDelete: false, threadCanResolve: false },
-  embed: { canComment: true, canResolve: true, threadCanDelete: true, threadCanResolve: true },
+  embed: { canComment: true, canResolve: true, threadCanDelete: false, threadCanResolve: true },
 };
 const CHROME: Record<Seat, ViewerChrome> = {
   owner: "none",
@@ -134,7 +135,7 @@ const CHROME: Record<Seat, ViewerChrome> = {
   bearer: "none",
   "public-on": "anonymous",
   "public-off": "anonymous",
-  embed: "none",
+  embed: "embed",
 };
 
 const actionsOf = (seat: Seat): ViewerActions =>
@@ -150,12 +151,12 @@ const actionsOf = (seat: Seat): ViewerActions =>
 const audienceOf = (seat: Seat): ViewerAudience =>
   isPublic(seat)
     ? { kind: "public", showComments: showsComments(seat) }
-    : seat === "bearer"
+    : isBearer(seat)
       ? { kind: "bearer", viewerId: VIEWER_ID }
       : { kind: "session", viewerId: VIEWER_ID, access: accessOf(seat) ?? "owner" };
 
 const planKindOf = (seat: Seat, kind: ArtifactKind): "page" | "document" | "none" =>
-  seat === "embed" || seat === "bearer"
+  isBearer(seat)
     ? "none"
     : rendersScene(kind)
       ? isPublic(seat)
@@ -267,7 +268,7 @@ type Cell = { status: number; page: string; headers: Headers; model: ViewerModel
 const requestOf = (seat: Seat): ViewerRequest =>
   isPublic(seat)
     ? { kind: "public", token: TOKEN, showComments: showsComments(seat) }
-    : seat === "bearer"
+    : isBearer(seat)
       ? { kind: "bearer", viewerId: VIEWER_ID }
       : { kind: "session", viewerId: VIEWER_ID };
 
@@ -286,7 +287,7 @@ const cellOf = async (seat: Seat, kind: ArtifactKind, grant: string | null = acc
         database,
         store: seededStore(row.storageKey, bytes),
         auth: SESSION_AUTH,
-        ...(seat === "bearer" ? { bearerVerifier: BEARER } : {}),
+        ...(isBearer(seat) ? { bearerVerifier: BEARER } : {}),
       }),
     );
   const query =
@@ -300,14 +301,14 @@ const cellOf = async (seat: Seat, kind: ArtifactKind, grant: string | null = acc
   const response = isPublic(seat)
     ? await app.request(`/share/${TOKEN}`)
     : await app.request(`/artifact/${ARTIFACT_ID}${query}`, {
-        headers: seat === "bearer" ? { authorization: "Bearer one" } : { cookie: "session=one" },
+        headers: isBearer(seat) ? { authorization: "Bearer one" } : { cookie: "session=one" },
       });
   const page = await response.text();
   const model = await prepareViewer({
     db: fakeDb(row, grant, comments, () => undefined),
     artifact: row,
     request: requestOf(seat),
-    embed: seat === "embed" || seat === "bearer",
+    embed: seat === "embed",
     source: kind === "markdown" ? MARKDOWN_SOURCE : null,
     ...(rendersScene(kind) ? { publishedScene: async () => SCENE } : {}),
   });
@@ -411,7 +412,7 @@ test("the page path reads the artifact, the access and the threads once; a publi
             ? showsComments(seat) && !rendersScene(kind)
               ? 2
               : 1
-            : seat === "embed" || seat === "bearer"
+            : isBearer(seat)
               ? 2
               : 3;
       assert.equal((await cellOf(seat, kind)).queries, expected, `${seat} x ${kind} query count`);
@@ -462,7 +463,8 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
       );
       assert.deepEqual(model.audience, audienceOf(seat), `${label} records who is reading`);
       assert.equal(model.chrome, CHROME[seat], `${label} decides the chrome`);
-      assert.equal(model.embed, CHROME[seat] === "none", `${label} embed is the chrome that is none`);
+      assert.equal(model.title, TITLE, `${label} names its title`);
+      assert.equal(model.embed, seat === "embed", `${label} embed marks the embed page alone`);
       assert.deepEqual(
         model.actions,
         actionsOf(seat),
@@ -503,7 +505,42 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
       assert.equal(headers.get("x-robots-tag"), isPublic(seat) ? "noindex" : null, `${label} indexability`);
 
       const bar = barOf(page);
-      if (model.chrome === "none") {
+      const embedBar = /<header class="vembed-bar">([\s\S]*?)<\/header>/.exec(page)?.[1] ?? null;
+      if (model.chrome === "embed") {
+        assert.equal(bar, null, `${label} the embed page draws no anonymous bar`);
+        assert.notEqual(embedBar, null, `${label} renders the embed bar`);
+        assert.ok((embedBar ?? "").includes('<span class="vembed-logo">artiflow</span>'), `${label} wordmark`);
+        assert.ok((embedBar ?? "").includes(`>${TITLE}<`), `${label} title`);
+        assert.ok((embedBar ?? "").includes(">You can view<"), `${label} viewer status`);
+        assert.ok((embedBar ?? "").includes(`>v${REVISION_NUMBER}<`), `${label} version`);
+        assert.ok(
+          (embedBar ?? "").includes(`<a class="vembed-open" href="/artifact/${ARTIFACT_ID}"`),
+          `${label} Open in Artiflow link`,
+        );
+        assert.ok((embedBar ?? "").includes(">Open in Artiflow<"), `${label} link label`);
+        assert.equal((embedBar ?? "").includes("vbar-"), false, `${label} no anonymous bar class`);
+        assert.equal((embedBar ?? "").includes("Share"), false, `${label} no Share`);
+        assert.equal((embedBar ?? "").includes("Back to library"), false, `${label} no Back to library`);
+        assert.equal(/<button/.test(embedBar ?? ""), false, `${label} the embed bar mounts no button`);
+        assert.equal(/<[a-z][^>]*\sdata-control=/.test(page), false, `${label} embed renders no control`);
+        for (const [name, needle] of [
+          ["comments host", 'id="viewer-comments"'],
+          ["comments config", 'id="viewer-comments-data"'],
+          ["comments bundle", '<script type="module"'],
+          ["bridge", "data-artiflow-bridge"],
+          ["pins", "let PINS"],
+          ["comments shell class", "comments-available"],
+        ] as const)
+          assert.equal(page.includes(needle), false, `${label} embed ships no ${name}`);
+        if (kind === "html")
+          assert.equal(srcdocOf(page), HTML_SOURCE, `${label} embed hands the frame the stored bytes`);
+        if (kind === "markdown")
+          assert.equal(
+            /<main class="mdpage" id="document">([\s\S]*?)<\/main>/.exec(page)?.[1],
+            renderMarkdownFragment(MARKDOWN_SOURCE),
+            `${label} embed renders the document and nothing else`,
+          );
+      } else if (model.chrome === "none") {
         assert.equal(bar, null, `${label} embed renders no bar`);
         assert.equal(/<[a-z][^>]*\sdata-control=/.test(page), false, `${label} embed renders no control`);
         for (const [name, needle] of [
@@ -535,17 +572,19 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
         assert.ok((bar ?? "").includes('data-control="signIn"'), `${label} Sign in is a bar cell`);
         assert.equal(/vbar-focus/.test(page), false, `${label} no control is addressed by a class`);
       }
-      if (model.chrome === "none") assert.equal(page.match(/<a /g)?.length ?? 0, 0, `${label} embed links nowhere`);
-      else
+      if (model.chrome === "none") {
+        assert.equal(page.match(/<a /g)?.length ?? 0, 0, `${label} embed links nowhere`);
+        assert.equal(page.includes(TITLE), false, `${label} the artifact title reaches no bar-less page`);
+      } else if (model.chrome === "embed") {
+        assert.equal(page.match(/<a /g)?.length ?? 0, 1, `${label} only the embed bar links anywhere`);
+        assert.ok(page.includes(TITLE), `${label} the embed bar names the artifact`);
+      } else {
         assert.ok(
           page.includes('<a class="vb" href="/login" data-control="signIn"'),
           `${label} Sign in is a plain link`,
         );
-      assert.equal(
-        page.includes(TITLE),
-        model.chrome === "anonymous",
-        `${label} the artifact title reaches only the public shell`,
-      );
+        assert.ok(page.includes(TITLE), `${label} the public shell names the artifact`);
+      }
 
       const plan = model.comments;
       assert.equal(plan.kind, planKindOf(seat, kind), `${label} comment plan`);
@@ -656,6 +695,25 @@ test("one shell for the four formats: the chrome decides whether it is drawn, th
   assert.match(cellsSource, /phase: phaseOf\(facts\)/, "the phase follows the content the link has");
 });
 
+test("one bar for the four formats: the chrome decides whether it is drawn, and the kind decides nothing", () => {
+  assert.match(barSource, /props\.chrome === "none"/, "the model's chrome is the only reason to draw nothing");
+  assert.match(barSource, /props\.chrome === "embed"/, "the embed chrome draws its own read-only bar");
+  for (const field of ["chrome", "control", "artifactId", "kind", "title", "revisionNumber"])
+    assert.match(barSource, new RegExp(`readonly ${field}`), `the bar reads ${field}`);
+  for (const retired of ["backHref", "meta", "management", "versions"])
+    assert.equal(barSource.includes(retired), false, `the bar reads no ${retired} any more`);
+  const markdownSource = sourceOf("../apps/api/src/viewer/views/markdown.ts");
+  for (const caller of [artifactSource, markdownSource])
+    assert.match(caller, /artifactBar\(/, "every format takes its header from the one bar");
+  assert.equal(
+    [...artifactSource.matchAll(/artifactBar\(/g)].length + [...markdownSource.matchAll(/artifactBar\(/g)].length,
+    2,
+    "there is no second header builder",
+  );
+  assert.equal(/<header/.test(artifactSource + barSource), true, "the header markup lives in the bar");
+  assert.equal(/<header/.test(markdownSource), false, "not in a view");
+});
+
 test("controls are addressed by data-control, so no lookup depends on a class", () => {
   const shellScriptSource = sourceOf("../apps/api/src/viewer/shell-script.ts");
   for (const [name, source] of [
@@ -736,7 +794,8 @@ test("ownership is projected, not inferred from the reader", () => {
   assert.match(librarySource, /kind: "bearer", viewerId/, "the bearer audience is built from the reader");
   assert.match(librarySource, /kind: "session", viewerId/, "the session audience is built from the reader");
   assert.match(sharingSource, /kind: "public", token, showComments/, "the public audience is built from the link");
-  assert.match(modelSource, /export type ViewerChrome = "anonymous" \| "none"/, "the chrome vocabulary");
+  assert.match(modelSource, /export type ViewerChrome = "anonymous" \| "none" \| "embed"/, "the chrome vocabulary");
+  assert.match(modelSource, /readonly title: string;/, "the model carries the title the embed bar shows");
   assert.match(
     modelSource,
     /export type RefreshPlan = \{ kind: "reload"; metaUrl: string \} \| \{ kind: "none" \}/,

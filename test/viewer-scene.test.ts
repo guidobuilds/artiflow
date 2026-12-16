@@ -403,20 +403,53 @@ test("PRESERVE: the public comments endpoint still hides the threads of a link w
   }
 });
 
-test("a bearer read is the document page: no bar, no comments, no bundle, embed or not", async () => {
+test("a bearer read keeps its bare page without embed and carries the embed bar with it", async () => {
   const sources: Record<string, Uint8Array> = {
     html: new TextEncoder().encode(HTML_SOURCE),
     markdown: new TextEncoder().encode(MARKDOWN_SOURCE),
     canvas: SCENE_BYTES,
   };
+  const surfaces: Record<string, string> = {
+    html: `/view/${ARTIFACT_ID}?embed=1`,
+    markdown: `/edit/${ARTIFACT_ID}?view=read&embed=1`,
+    canvas: `/canvas/${ARTIFACT_ID}?embed=1`,
+  };
   for (const kind of ["html", "markdown", "canvas"]) {
     const bytes = sources[kind] as Uint8Array;
     const bare = await ownerView({ bytes, kind, bearer: true });
     assert.deepEqual([bare.status, bare.location], [200, null], `${kind} bearer read serves the document`);
+    assert.equal(bare.body.includes("<header"), false, `${kind} the bare bearer page draws no bar`);
     const embedded = await ownerView({ bytes, kind, bearer: true, query: "?embed=1" });
-    assert.equal(embedded.body, bare.body, `${kind} embed changes nothing for a bearer read`);
+    assert.equal(embedded.status, 200, `${kind} bearer embed serves the server page`);
+    assert.notEqual(embedded.body, bare.body, `${kind} embed adds the design bar`);
+    assert.match(embedded.body, /<header class="vembed-bar">/, `${kind} embed renders the bar`);
+    assert.ok(embedded.body.includes(">artiflow<"), `${kind} the bar carries the wordmark`);
+    assert.ok(embedded.body.includes(">A canvas<"), `${kind} the bar carries the title`);
+    assert.ok(embedded.body.includes(">You can view<"), `${kind} the bar carries the viewer status`);
+    assert.ok(embedded.body.includes(">v1<"), `${kind} the bar carries the version`);
+    assert.ok(
+      embedded.body.includes(`<a class="vembed-open" href="/artifact/${ARTIFACT_ID}"`),
+      `${kind} the bar links Open in Artiflow back to the artifact`,
+    );
+    assert.ok(embedded.body.includes(">Open in Artiflow<"), `${kind} the link carries its label`);
+    for (const retired of [
+      "Share",
+      "Back to library",
+      'id="viewer-comments"',
+      "viewer-comments-data",
+      "data-artiflow-bridge",
+      "viewer-actions",
+      'class="vbar-',
+    ])
+      assert.equal(embedded.body.includes(retired), false, `${kind} the embed page ships no ${retired}`);
+    if (kind === "markdown") {
+      assert.ok(embedded.body.includes('<main class="mdpage" id="document">'), "the document content stays");
+    } else {
+      assert.equal(srcdocOf(embedded.body), srcdocOf(bare.body), `${kind} the artifact content is not restyled`);
+    }
     const session = await ownerView({ bytes, kind, query: "?embed=1" });
-    assert.equal(session.body, bare.body, `${kind} a signed-in embed read is the same document page`);
+    assert.equal(session.status, 302, `${kind} a signed-in embed read reaches the app`);
+    assert.equal(session.location, surfaces[kind], `${kind} the redirect keeps embed=1`);
     for (const retired of [
       "<header",
       'id="viewer-comments"',
@@ -424,7 +457,7 @@ test("a bearer read is the document page: no bar, no comments, no bundle, embed 
       "data-artiflow-bridge",
       "viewer-actions",
     ])
-      assert.equal(bare.body.includes(retired), false, `${kind} document page ships no ${retired}`);
+      assert.equal(bare.body.includes(retired), false, `${kind} bare bearer page ships no ${retired}`);
     if (kind === "markdown") assert.equal(/<iframe/.test(bare.body), false, "the document renders inline");
     else assert.equal((bare.body.match(/<iframe /g) ?? []).length, 1, `${kind} keeps its one sandboxed frame`);
   }
@@ -470,7 +503,11 @@ test("an html page opens in the app, and a signed-in canvas or deck forwards its
     kind: "html",
     query: "?embed=1",
   });
-  assert.deepEqual([htmlEmbedded.status, htmlEmbedded.location], [200, null], "embed keeps the old viewer");
+  assert.deepEqual(
+    [htmlEmbedded.status, htmlEmbedded.location],
+    [302, `/view/${ARTIFACT_ID}?embed=1`],
+    "a signed-in embed read reaches the app with embed=1",
+  );
   const htmlBearer = await ownerView({ bytes: new TextEncoder().encode(HTML_SOURCE), kind: "html", bearer: true });
   assert.deepEqual([htmlBearer.status, htmlBearer.location], [200, null], "a bearer request keeps the old viewer");
   const deck = await ownerView({ bytes: SCENE_BYTES, kind: "deck", query: "" });
@@ -503,7 +540,28 @@ test("an html page opens in the app, and a signed-in canvas or deck forwards its
     );
   }
   const embedded = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&frame=home" });
-  assert.deepEqual([embedded.status, embedded.location], [200, null], "embed keeps the old viewer");
+  assert.deepEqual(
+    [embedded.status, embedded.location],
+    [302, `/canvas/${ARTIFACT_ID}?frame=home&embed=1`],
+    "a signed-in embed read forwards its viewer parameters and embed=1 to the canvas",
+  );
+  const embeddedDeck = await ownerView({ bytes: SCENE_BYTES, kind: "deck", query: "?embed=1&frame=home" });
+  assert.deepEqual(
+    [embeddedDeck.status, embeddedDeck.location],
+    [302, `/deck/${ARTIFACT_ID}?frame=home&embed=1`],
+    "a signed-in embed read reaches the deck with embed=1",
+  );
+  const embedRevision = "11111111-1111-4111-8111-111111111111";
+  const embeddedDocument = await ownerView({
+    bytes: new TextEncoder().encode("# Notes\n"),
+    kind: "markdown",
+    query: `?embed=1&revision=${embedRevision}`,
+  });
+  assert.deepEqual(
+    [embeddedDocument.status, embeddedDocument.location],
+    [302, `/edit/${ARTIFACT_ID}?revision=${embedRevision}&view=read&embed=1`],
+    "a document embed read keeps its revision and opens the reading view",
+  );
   const bearer = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?frame=home&view=play", bearer: true });
   assert.deepEqual([bearer.status, bearer.location], [200, null], "a bearer request keeps the old viewer");
   for (const query of ["", "?view=focus&frame=home", "?embed=0", "?width=390&page=p1"]) {
@@ -528,7 +586,7 @@ test("an html page opens in the app, and a signed-in canvas or deck forwards its
 });
 
 test("the owner viewer of a canvas serves the rendered scene inside the one sandboxed frame", async () => {
-  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas" });
+  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", bearer: true });
   assert.equal(reply.status, 200);
   assert.equal(reply.csp, SCENE_PAGE_POLICY, "the canvas page adds the same-origin icon beside its image source");
   assert.equal(reply.contentType, "text/html; charset=UTF-8");
@@ -541,7 +599,7 @@ test("the owner viewer of a canvas serves the rendered scene inside the one sand
 });
 
 test("the canvas document arrives as markup, never as the stored JSON", async () => {
-  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas" });
+  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", bearer: true });
   const document = srcdocOf(reply.body);
   assert.ok(document.includes('data-frame-id="home"'), document);
   assert.ok(document.includes('data-frame-id="checkout"'), document);
@@ -553,7 +611,7 @@ test("the canvas document arrives as markup, never as the stored JSON", async ()
 });
 
 test("the canvas document puts every frame on one surface, positioned by its own place", async () => {
-  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas" });
+  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", bearer: true });
   const document = srcdocOf(reply.body);
   assert.deepEqual(
     sectionTags(document).map((tag) => tag.includes("hidden")),
@@ -578,7 +636,7 @@ test("the canvas document puts every frame on one surface, positioned by its own
 });
 
 test("?frame names the frame to open and the viewer still renders every frame", async () => {
-  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&frame=checkout" });
+  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&frame=checkout", bearer: true });
   assert.equal(reply.status, 200);
   const document = srcdocOf(reply.body);
   assert.equal(document, servedScene("checkout"));
@@ -598,19 +656,24 @@ test("a frame or page present but malformed answers as a missing target, never t
     ["?frame=%01", /404 · Artboard not found/],
     [`?page=${overlong}`, /404 · Page not found/],
   ] as const) {
-    const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: `?embed=1&${query.slice(1)}` });
+    const reply = await ownerView({
+      bytes: SCENE_BYTES,
+      kind: "canvas",
+      query: `?embed=1&${query.slice(1)}`,
+      bearer: true,
+    });
     assert.equal(reply.status, 404, query.slice(0, 24));
     assert.match(reply.body, heading);
     assert.equal(reply.body.includes("data-frame-id"), false, "no frame is drawn in place of the malformed one");
   }
-  const empty = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&frame=" });
+  const empty = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&frame=", bearer: true });
   assert.equal(empty.status, 200, "an empty value names no target");
   assert.equal(srcdocOf(empty.body), servedScene());
 });
 
 test("reopening the same link serves the same version and the same content", async () => {
-  const first = await ownerView({ bytes: SCENE_BYTES, kind: "canvas" });
-  const second = await ownerView({ bytes: SCENE_BYTES, kind: "canvas" });
+  const first = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", bearer: true });
+  const second = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", bearer: true });
   assert.equal(first.status, 200);
   assert.equal(second.status, 200);
   assert.equal(second.body, first.body, "a second open publishes nothing and changes nothing");
@@ -618,7 +681,7 @@ test("reopening the same link serves the same version and the same content", asy
 });
 
 test("a canvas with an unknown ?frame answers that the artboard is gone and shows nothing else", async () => {
-  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&frame=missing" });
+  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&frame=missing", bearer: true });
   assert.equal(reply.status, 404);
   assert.match(reply.body, /404 · Artboard not found/);
   assert.match(reply.body, /This artboard isn&#39;t here\./);
@@ -628,7 +691,7 @@ test("a canvas with an unknown ?frame answers that the artboard is gone and show
 });
 
 test("a canvas with an unknown ?page answers that the page is gone and shows nothing else", async () => {
-  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&page=approved" });
+  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&page=approved", bearer: true });
   assert.equal(reply.status, 404);
   assert.match(reply.body, /404 · Page not found/);
   assert.equal(reply.body.includes("data-frame-id"), false);
@@ -652,7 +715,7 @@ test("the public link names a missing or malformed target instead of drawing the
 });
 
 test("the public link serves the canvas content in the shared shell, with server navigation", async () => {
-  const owner = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&frame=checkout" });
+  const owner = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&frame=checkout", bearer: true });
   const shared = await shareView({ bytes: SCENE_BYTES, kind: "canvas", query: "?frame=checkout", showComments: true });
   assert.equal(shared.status, 200);
   assert.equal(shared.csp, SCENE_PAGE_POLICY);
@@ -671,7 +734,7 @@ test("the public link serves the canvas content in the shared shell, with server
 });
 
 test("a canvas reads its threads for the pins and still mounts no comments panel or bridge", async () => {
-  const owner = await ownerView({ bytes: SCENE_BYTES, kind: "canvas" });
+  const owner = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", bearer: true });
   assert.equal(owner.queries, 2, "the artifact row and one comment access read, nothing else");
   assert.equal(owner.body.includes('id="viewer-comments"'), false, "no margin");
   assert.equal(owner.body.includes("viewer-comments-data"), false, "no comment data island");
@@ -688,7 +751,7 @@ test("a canvas reads its threads for the pins and still mounts no comments panel
 test("a deck renders as slides with the counter and no strip, on both viewers", async () => {
   const images = { origin: "http://localhost", artifactId: ARTIFACT_ID, digests: new Set<string>() };
   const deck = renderSceneDocument(scene, undefined, images, [], "deck");
-  const owner = await ownerView({ bytes: SCENE_BYTES, kind: "deck" });
+  const owner = await ownerView({ bytes: SCENE_BYTES, kind: "deck", bearer: true });
   assert.equal(owner.status, 200);
   assert.equal(owner.csp, SCENE_PAGE_POLICY, "the deck keeps the canvas policy unchanged");
   assert.ok(owner.body.includes(`sandbox="${SANDBOX}"`), "the deck keeps the same sandbox");
@@ -709,7 +772,7 @@ test("a deck renders as slides with the counter and no strip, on both viewers", 
 });
 
 test("a deck's ?frame deep link picks the slide and its counter", async () => {
-  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "deck", query: "?embed=1&frame=checkout" });
+  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "deck", query: "?embed=1&frame=checkout", bearer: true });
   assert.equal(reply.status, 200);
   const document = srcdocOf(reply.body);
   assert.equal(
@@ -728,7 +791,7 @@ test("a deck's ?frame deep link picks the slide and its counter", async () => {
 });
 
 test("the canvas path still passes its kind and keeps the index strip and no counter", async () => {
-  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas" });
+  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", bearer: true });
   const document = srcdocOf(reply.body);
   assert.equal(document, servedScene(), "the canvas document is the same document it served before the deck");
   assert.equal(document.includes('class="scene-counter"'), false);
@@ -736,7 +799,7 @@ test("the canvas path still passes its kind and keeps the index strip and no cou
 });
 
 test("a canvas whose stored bytes are not a scene is refused instead of rendered blank", async () => {
-  const owner = await ownerView({ bytes: new TextEncoder().encode("not a scene"), kind: "canvas" });
+  const owner = await ownerView({ bytes: new TextEncoder().encode("not a scene"), kind: "canvas", bearer: true });
   assert.deepEqual([owner.status, owner.body], [500, JSON.stringify({ error: "artifact_unavailable" })]);
   const shared = await shareView({ bytes: new TextEncoder().encode("not a scene"), kind: "canvas" });
   assert.deepEqual([shared.status, shared.body], [404, NOT_FOUND_PAGE]);
@@ -748,6 +811,7 @@ test("PRESERVE: an embedded html artifact keeps its stored bytes in the sandboxe
     bytes,
     kind: "html",
     query: "?embed=1",
+    bearer: true,
     commentResults: [[{ access: "owner" }], []],
   });
   assert.equal(reply.status, 200);
@@ -760,7 +824,7 @@ test("PRESERVE: an embedded html artifact keeps its stored bytes in the sandboxe
 test("PRESERVE: a markdown artifact keeps its exact page bytes", async () => {
   const bytes = new TextEncoder().encode(MARKDOWN_SOURCE);
   const revision = revisionOf(bytes);
-  const reply = await ownerView({ bytes, kind: "markdown", query: "?embed=1" });
+  const reply = await ownerView({ bytes, kind: "markdown", bearer: true });
   assert.equal(reply.status, 200);
   assert.equal(/<iframe/.test(reply.body), false, "the markdown viewer keeps rendering inline");
   assert.equal(
@@ -775,7 +839,7 @@ test("PRESERVE: a markdown artifact keeps its exact page bytes", async () => {
 });
 
 test("a canvas still renders when the comment store cannot be read", async () => {
-  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas" });
+  const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", bearer: true });
   assert.equal(reply.status, 200);
   const document = srcdocOf(reply.body);
   assert.equal(document.includes('class="scene-pin"'), false, "no pins without threads");
@@ -788,6 +852,7 @@ test("the canvas page allows images from its own origin and exactly this instanc
     bytes: imageSceneBytes(),
     kind: "canvas",
     assetResults: [[{ sha256: IMAGE_DIGEST }]],
+    bearer: true,
   });
   assert.equal(reply.status, 200);
   assert.equal(reply.csp, SCENE_PAGE_POLICY, "the icon and the one image source, every other directive unchanged");
@@ -825,13 +890,14 @@ test("PRESERVE: html keeps its exact policy string and markdown keeps that list 
   const html = await ownerView({
     bytes: new TextEncoder().encode(HTML_SOURCE),
     kind: "html",
+    bearer: true,
     commentResults: [[{ access: "owner" }], []],
   });
   assert.equal(html.csp, VIEWER_CSP, "the html page keeps the viewer policy");
   const markdown = await ownerView({
     bytes: new TextEncoder().encode(MARKDOWN_SOURCE),
     kind: "markdown",
-    query: "?embed=1",
+    bearer: true,
   });
   assert.equal(markdown.csp, DOCUMENT_CSP, "the markdown page serves its one policy in the response");
   assert.equal(
@@ -846,6 +912,7 @@ test("the owner viewer emits the delivery url for a referenced asset and no shar
     bytes: imageSceneBytes(),
     kind: "canvas",
     assetResults: [[{ sha256: IMAGE_DIGEST }]],
+    bearer: true,
   });
   const document = srcdocOf(reply.body);
   const tags = imageTagsOf(document);
@@ -880,7 +947,7 @@ test("the public link renders images the same token can fetch", async () => {
 });
 
 test("an image the artifact does not reference stays a labelled placeholder on both viewers", async () => {
-  const owner = await ownerView({ bytes: imageSceneBytes(), kind: "canvas", assetResults: [[]] });
+  const owner = await ownerView({ bytes: imageSceneBytes(), kind: "canvas", assetResults: [[]], bearer: true });
   const shared = await shareView({ bytes: imageSceneBytes(), kind: "canvas", assetResults: [[]] });
   for (const document of [srcdocOf(owner.body), srcdocOf(shared.body)]) {
     assert.deepEqual(imageTagsOf(document), [], "no bytes are fetched for an unreferenced digest");
@@ -937,6 +1004,7 @@ test("a v2 scene frames its artboards from data: urls, so the wrapper it inherit
   const reply = await ownerView({
     bytes: artboardSceneBytes(),
     kind: "canvas",
+    bearer: true,
     commentResults: [[{ access: "owner" }], []],
   });
   assert.equal(reply.status, 200);
@@ -962,12 +1030,18 @@ test("a v2 scene frames its artboards from data: urls, so the wrapper it inherit
 });
 
 test("a v1 scene and a v2 scene without artboards keep the exact frame source they had", async () => {
-  const v1 = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", commentResults: [[{ access: "owner" }], []] });
+  const v1 = await ownerView({
+    bytes: SCENE_BYTES,
+    kind: "canvas",
+    bearer: true,
+    commentResults: [[{ access: "owner" }], []],
+  });
   assert.equal(v1.status, 200);
   assert.equal(v1.csp, SCENE_PAGE_POLICY, "a node scene serves the policy it always served");
   const nodesOnly = await ownerView({
     bytes: artboardSceneBytes([nodeFrame]),
     kind: "canvas",
+    bearer: true,
     commentResults: [[{ access: "owner" }], []],
   });
   assert.equal(nodesOnly.status, 200);
@@ -979,13 +1053,14 @@ test("the other wrappers keep their policy: html and markdown frame nothing new,
   const html = await ownerView({
     bytes: new TextEncoder().encode(HTML_SOURCE),
     kind: "html",
+    bearer: true,
     commentResults: [[{ access: "owner" }], []],
   });
   assert.equal(html.csp, VIEWER_CSP, "a saved html artifact keeps the viewer policy");
   const markdown = await ownerView({
     bytes: new TextEncoder().encode(MARKDOWN_SOURCE),
     kind: "markdown",
-    query: "?embed=1",
+    bearer: true,
   });
   assert.equal(markdown.csp, DOCUMENT_CSP, "markdown still frames nothing at all");
   const shared = await shareView({ bytes: artboardSceneBytes(), kind: "canvas" });
@@ -1010,6 +1085,7 @@ test("an asset id that is not a digest degrades to the placeholder, never to a u
     bytes: imageSceneBytes(hostile),
     kind: "canvas",
     assetResults: [[{ sha256: hostile }]],
+    bearer: true,
   });
   const document = srcdocOf(reply.body);
   assert.deepEqual(imageTagsOf(document), []);
@@ -1023,6 +1099,7 @@ test("alt text taken from the scene is escaped on the served page", async () => 
     bytes: imageSceneBytes(IMAGE_DIGEST, hostile),
     kind: "canvas",
     assetResults: [[{ sha256: IMAGE_DIGEST }]],
+    bearer: true,
   });
   const document = srcdocOf(reply.body);
   const tag = imageTagsOf(document)[0] ?? "";

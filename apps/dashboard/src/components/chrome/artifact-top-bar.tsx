@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ArtifactKind } from "@artiflow/contracts/artifacts";
 import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
 
-import type { ArtifactStatus, ArtifactStatusAction } from "@/artifact-status.ts";
+import { readerStatus, type ArtifactStatus, type ArtifactStatusAction } from "@/artifact-status.ts";
 import { artifactShortcuts } from "@/artifact-shortcuts.ts";
 import { ArtifactRenameDialog } from "@/components/artifact-rename-dialog.tsx";
 import { ArtifactDeleteWindow } from "@/components/chrome/artifact-delete.tsx";
@@ -73,7 +73,36 @@ export type ArtifactTopBarProps = {
   extraActions?: ReactNode;
   shortcutsOpen?: boolean;
   onShortcutsOpenChange?: (open: boolean) => void;
+  embed?: boolean;
 };
+
+function TopBarWordmark() {
+  return (
+    <span className="flex shrink-0 items-center px-2 text-[16px] leading-none font-semibold tracking-[-.03em] text-fg">
+      artiflow
+      <span aria-hidden="true" className="ml-0.5 inline-block size-1.5 rounded-full bg-accent" />
+    </span>
+  );
+}
+
+function TopBarOpenInArtiflow({ artifactId }: { artifactId: string }) {
+  return (
+    <Tooltip disableHoverableContent>
+      <TooltipTrigger asChild>
+        <a
+          href={`/artifact/${encodeURIComponent(artifactId)}`}
+          aria-label="Open in Artiflow"
+          className={toolbarButtonClass("md")}
+        >
+          <Icon name="ext" className="size-[18px]" />
+        </a>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" align="end">
+        Open in Artiflow
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 function TopBarBack({ disabledReason }: { disabledReason?: string }) {
   const blocked = disabledReason !== undefined;
@@ -122,6 +151,7 @@ export function ArtifactTopBar({
   extraActions,
   shortcutsOpen: controlledShortcutsOpen,
   onShortcutsOpenChange,
+  embed = false,
 }: ArtifactTopBarProps) {
   const client = useQueryClient();
   const toast = useToast();
@@ -219,9 +249,10 @@ export function ArtifactTopBar({
     return () => window.removeEventListener("keydown", onKey);
   }, [shortcutsControlled]);
 
-  const statusKey = `${status.state}\u0000${status.title}\u0000${status.text}`;
+  const barStatus = embed ? readerStatus() : status;
+  const statusKey = `${barStatus.state}\u0000${barStatus.title}\u0000${barStatus.text}`;
   useEffect(() => {
-    if (!status.opensItself) {
+    if (!barStatus.opensItself) {
       seenStatus.current = null;
       return;
     }
@@ -230,7 +261,7 @@ export function ArtifactTopBar({
     setStatusByUser(false);
     if (shortcutsControlled && controlledShortcutsOpen === true) onShortcutsOpenChange?.(false);
     setOpenWindow("status");
-  }, [controlledShortcutsOpen, onShortcutsOpenChange, shortcutsControlled, status.opensItself, statusKey]);
+  }, [barStatus.opensItself, controlledShortcutsOpen, onShortcutsOpenChange, shortcutsControlled, statusKey]);
 
   useEffect(() => {
     if (shortcutsOpen && openWindow === "share") setOpenWindow(null);
@@ -313,7 +344,11 @@ export function ArtifactTopBar({
 
   const left = (
     <>
-      {controls.back.kind === "absent" ? null : <TopBarBack disabledReason={blockedReasonOf(controls.back)} />}
+      {embed ? (
+        <TopBarWordmark />
+      ) : controls.back.kind === "absent" ? null : (
+        <TopBarBack disabledReason={blockedReasonOf(controls.back)} />
+      )}
       {controls.menu.kind === "absent" ? null : (
         <h1 className="m-0 flex min-w-0 items-center @max-[681px]:flex-1">
           <DropdownMenu
@@ -341,7 +376,7 @@ export function ArtifactTopBar({
               controls={controls}
               kind={kind}
               canDelete={canDelete}
-              extraMenu={extraMenu}
+              extraMenu={embed ? undefined : extraMenu}
               onRename={() => {
                 setOpenWindow(null);
                 setRenameOpen(true);
@@ -366,7 +401,7 @@ export function ArtifactTopBar({
       )}
       {controls.status.kind === "absent" ? null : (
         <ArtifactStatusButton
-          status={status}
+          status={barStatus}
           disabledReason={blockedReasonOf(controls.status)}
           open={openWindow === "status" && !shortcutsOpen}
           onOpenChange={(next) => {
@@ -420,7 +455,7 @@ export function ArtifactTopBar({
 
   const right = (
     <>
-      {controls.people.kind === "absent" ? null : <ArtifactPeople people={people} />}
+      {controls.people.kind === "absent" || embed ? null : <ArtifactPeople people={people} />}
       {extraActions}
       {comments === undefined || controls.comments.kind === "absent" ? null : (
         <ToolbarButton
@@ -436,7 +471,9 @@ export function ArtifactTopBar({
           onClick={comments.onToggle}
         />
       )}
-      {controls.share.kind === "absent" ? null : (
+      {embed ? (
+        <TopBarOpenInArtiflow artifactId={artifactId} />
+      ) : controls.share.kind === "absent" ? null : (
         <ToolbarButton
           ref={shareRef}
           label="Share"
@@ -506,7 +543,7 @@ export function ArtifactTopBar({
         <div className={ARTIFACT_BAR_RIGHT}>{rightWithWindow}</div>
       </header>
       <span role="status" aria-live="polite" className="sr-only">
-        {status.title}
+        {barStatus.title}
       </span>
       <ArtifactShortcutsWindow
         open={shortcutsOpen}

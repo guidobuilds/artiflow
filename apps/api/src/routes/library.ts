@@ -390,13 +390,18 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     if (transport !== "session") return null;
     if (row.id === undefined || row.kind === undefined) return null;
     const search = new URL(c.req.url).searchParams;
-    if (search.get("embed") === "1") return null;
+    const embed = search.get("embed") === "1";
     const id = encodeURIComponent(row.id);
     if (editsDocumentInApp(row.kind)) {
+      const query = new URLSearchParams();
       const revision = search.get("revision");
-      return revision === null || revision === ""
-        ? `/edit/${id}`
-        : `/edit/${id}?revision=${encodeURIComponent(revision)}`;
+      if (revision !== null && revision !== "") query.set("revision", revision);
+      if (embed) {
+        query.set("view", "read");
+        query.set("embed", "1");
+      }
+      const suffix = query.toString();
+      return suffix === "" ? `/edit/${id}` : `/edit/${id}?${suffix}`;
     }
     const html = rendersSandboxedHtml(row.kind);
     const path = html
@@ -413,6 +418,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       const value = search.get(name);
       if (value !== null && value !== "") query.set(name, value);
     }
+    if (embed) query.set("embed", "1");
     const suffix = query.toString();
     return suffix === "" ? path : `${path}?${suffix}`;
   };
@@ -436,7 +442,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
           c.header("www-authenticate", 'Bearer error="insufficient_scope", scope="artifacts:read"');
           return c.json({ error: "insufficient_scope" }, 401);
         }
-        return viewerPage(c, c.req.param("id"), claims.userId, true, "bearer", revision.id);
+        return viewerPage(c, c.req.param("id"), claims.userId, c.req.query("embed") === "1", "bearer", revision.id);
       });
     }
     const browser = await browserIdentity(auth, c.req.raw.headers);

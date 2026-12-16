@@ -2,7 +2,7 @@ import MarkdownIt from "markdown-it";
 
 import { assetsHead, assetsScripts } from "../assets.ts";
 import { DOCUMENT_HEADERS, viewerRefreshScript, type ArtifactPage } from "../artifact.ts";
-import { publicShell } from "../chrome/bar.ts";
+import { artifactBar, publicShell, type ArtifactBarIdentity } from "../chrome/bar.ts";
 import { commentsHost } from "../chrome/panel.ts";
 import type { ShellFacts } from "../chrome/shell-cells.ts";
 import { escapeJsonText, FAVICON_LINK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
@@ -148,7 +148,7 @@ export function markdownViewerPage(
   refresh: ViewerRefresh,
   comments?: ViewerMarginalComments,
   live?: ShareLiveConfig,
-  facts?: ShellFacts,
+  shellInput?: ShellFacts | ArtifactBarIdentity,
 ): ArtifactPage {
   const shareCss = live !== undefined || fragment.includes('class="share-pending"') ? `\n${SHARE_PENDING_CSS}` : "";
   const liveBar =
@@ -166,10 +166,12 @@ export function markdownViewerPage(
   const assets = comments === undefined || comments.assets.script === "" ? [] : [comments.assets];
   const tail = commentsData === "" ? "" : `${commentsData}\n${assetsScripts(...assets)}`;
   const document = `${liveBar}<main class="mdpage" id="document">${fragment}</main>`;
+  const providedFacts = shellInput !== undefined && !("artifactId" in shellInput) ? shellInput : undefined;
+  const barIdentity = shellInput !== undefined && "artifactId" in shellInput ? shellInput : undefined;
   const shellFacts: ShellFacts | undefined =
     chrome !== "anonymous"
       ? undefined
-      : (facts ?? {
+      : (providedFacts ?? {
           kind: "markdown",
           title: "Document",
           revisionNumber: refresh.revisionNumber,
@@ -181,6 +183,8 @@ export function markdownViewerPage(
         });
   const poller = viewerRefreshScript(refresh);
   const pollerTag = poller === "" ? "" : `<script>\n${poller}\n</script>`;
+  const bar =
+    chrome === "embed" ? artifactBar(barIdentity === undefined ? { chrome } : { chrome, ...barIdentity }) : "";
   const body =
     shellFacts === undefined
       ? `<div class="docshell solo" id="docshell"><div class="doc-stage">${document}</div>${comments === undefined ? "" : commentsHost(true)}</div>`
@@ -196,7 +200,7 @@ ${VIEWER_CHROME_CSS}
 ${DOCUMENT_CSS}
 ${DOCUMENT_SHELL_CSS}${shareCss}
 </style></head>
-<body>${body}
+<body>${bar}${body}
 ${shellFacts === undefined ? "" : `<script>\n${shellScript()}\n</script>\n`}${pollerTag}
 ${tail}${liveTail}
 </body></html>`;
@@ -220,5 +224,10 @@ export const markdownView = (model: ViewerModel, fragment: string, live?: ShareL
           scene: null,
           playing: false,
         }
-      : undefined,
+      : {
+          artifactId: model.id,
+          kind: model.kind,
+          title: model.title,
+          revisionNumber: model.revision.number,
+        },
   );

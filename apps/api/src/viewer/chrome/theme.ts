@@ -158,6 +158,22 @@ body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);fon
 .vnav{position:absolute;left:16px;bottom:74px;z-index:25;width:230px;max-height:60vh;overflow-y:auto;padding:6px;border:1px solid var(--line-strong);border-radius:13px;background:var(--bg-raised);box-shadow:var(--shadow-pop)}
 .vtoast{position:absolute;left:50%;bottom:84px;z-index:50;display:flex;align-items:center;gap:8px;transform:translateX(-50%);padding:9px 14px;border-radius:10px;background:var(--fg);color:var(--bg);font-size:13px;white-space:nowrap}
 .vtoast svg{width:16px;height:16px}
+.vembed-bar{display:flex;align-items:center;gap:2px;flex:0 0 52px;height:52px;padding:0 8px;border-bottom:1px solid var(--line);background:var(--bg)}
+.vembed-grp{display:flex;align-items:center;gap:2px;min-width:0}
+.vembed-left{flex:1 1 auto}
+.vembed-right{flex:none}
+.vembed-logo{padding:0 8px;font-size:16px;font-weight:600;letter-spacing:-.03em;white-space:nowrap}
+.vembed-logo::after{content:"";display:inline-block;width:6px;height:6px;margin-left:2px;border-radius:50%;background:var(--accent)}
+.vembed-title{display:inline-flex;align-items:center;gap:6px;flex:0 1 auto;max-width:320px;height:36px;padding:0 8px;border-radius:8px;font-size:14px;font-weight:600;white-space:nowrap}
+.vembed-title-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vembed-status{display:inline-flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0;height:36px;padding:0 8px;font-size:13px;white-space:nowrap}
+.vembed-status-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vembed-version{display:inline-flex;align-items:center;flex:none;height:36px;padding:0 8px;font-size:13px;font-variant-numeric:tabular-nums}
+.vembed-title svg,.vembed-status svg,.vembed-open svg{width:18px;height:18px;flex:none;display:block;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:square}
+.vembed-open{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-width:36px;height:36px;padding:0 8px;border-radius:8px;font-size:13px;white-space:nowrap;color:inherit;text-decoration:none;transition:background-color .12s}
+.vembed-open:hover{background:var(--surface-3)}
+.vembed-open:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media(max-width:680px){.vembed-bar{padding:0 4px;gap:0}.vembed-grp{gap:0}.vembed-open{min-width:40px;height:44px;padding:0 6px}.vembed-title{flex:1 1 0;justify-content:flex-start}.vembed-title svg{display:none}.vembed-logo{padding:0 6px}}
 @container (max-width:680px){
 .docshell .vbar{padding:0 4px;gap:0}
 .docshell .vbar .vb{min-width:40px;height:44px;padding:0 6px}
@@ -179,7 +195,7 @@ body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);fon
 .vnav{left:12px;bottom:82px}
 .vmi{height:44px}
 }
-@media(prefers-reduced-motion:reduce){.docshell *{transition:none!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}`;
+@media(prefers-reduced-motion:reduce){.docshell *,.vembed-bar *{transition:none!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}`;
 
 export const VIEWER_CHROME_CSS = `${VIEWER_TOKENS}
 ${SHELL_CSS}`;

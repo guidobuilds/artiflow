@@ -105,14 +105,16 @@ test("a legacy focus route opens Play on that frame and keeps the width", () => 
     width: 390,
     revision: null,
     compare: null,
+    embed: null,
   });
-  assert.deepEqual(canvasRouteOf(parseCanvasSearch({ view: "focus" })), {
+  assert.deepEqual(canvasRouteOf(parseCanvasSearch({ view: "focus", embed: "1" })), {
     view: "canvas",
     frame: null,
     page: null,
     width: DEFAULT_ARTBOARD_VIEWPORT,
     revision: null,
     compare: null,
+    embed: "1",
   });
 });
 

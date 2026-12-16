@@ -843,12 +843,16 @@ test("editor wiring keeps explicit discard confirmations, history and reader con
 
 test("a caller who may only read keeps the document and the comments, and loses every edit action", () => {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  assert.match(page, /const canEdit = detail\?\.canEdit === true;/, "the detail alone says who may edit");
+  assert.match(
+    page,
+    /const canEdit = embed \? false : detail\?\.canEdit === true;/,
+    "the detail alone says who may edit",
+  );
   assert.match(page, /const readOnly = !canEdit \|\| editRefused;/, "a caller who may not edit is read-only");
   assert.match(page, /commentLocked: editRefused/, "and reading alone does not lock the comments");
   assert.match(
     page,
-    /const role: ArtifactAccess = detail === null \? "reader" : artifactRoleOf\(detail\);/,
+    /const role: ArtifactAccess = embed \|\| detail === null \? "reader" : artifactRoleOf\(detail\);/,
     "one function gives the role",
   );
   assert.match(page, /artifactControlsOf\(\{/, "the controls follow the role");
@@ -890,7 +894,7 @@ test("the editor offers sharing only to a caller who can share, through the shar
   );
   assert.match(
     page,
-    /const role: ArtifactAccess = detail === null \? "reader" : artifactRoleOf\(detail\);/,
+    /const role: ArtifactAccess = embed \|\| detail === null \? "reader" : artifactRoleOf\(detail\);/,
     "the role comes from the detail",
   );
   assert.match(page, /access: role,/, "the control table reads that role");

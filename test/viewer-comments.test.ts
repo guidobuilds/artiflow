@@ -308,7 +308,11 @@ test("the shared viewer loads comments for a reader but refuses writes", () => {
     /list: threads\s*\?\s*async \(\) => commentsOnTab\(await listComments\(db, artifactId, true\), MAIN_TAB_ID\)\s*:\s*async \(\) => \[\]/,
     "the threads are read for a served page and never for an embed, whose permissions do not need them",
   );
-  assert.match(prepare, /sessionLoad\(input\.db, request\.viewerId, input\.artifact, !input\.embed\)/);
+  assert.match(
+    prepare,
+    /!input\.embed && request\.kind !== "bearer"/,
+    "a bearer read never loads threads and an embed skips them too",
+  );
   assert.match(prepare, /canComment: loaded\.canComment/);
   assert.match(
     prepare,

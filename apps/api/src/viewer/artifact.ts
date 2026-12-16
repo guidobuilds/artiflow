@@ -1,5 +1,5 @@
 import { assetsHead, assetsScripts, type Assets } from "./assets.ts";
-import { publicShell } from "./chrome/bar.ts";
+import { artifactBar, publicShell, type ArtifactBarIdentity } from "./chrome/bar.ts";
 import { commentsHost, PANEL_CSS, shellCommentsClass } from "./chrome/panel.ts";
 import { escapeAttribute, escapeJsonText, FAVICON_LINK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "./chrome/theme.ts";
 import type { ShellFacts } from "./chrome/shell-cells.ts";
@@ -276,6 +276,7 @@ type ArtifactSlots = {
   readonly frames?: WrapperFrames | undefined;
   readonly live?: ShareCanvasLiveConfig | undefined;
   readonly chrome: ViewerChrome;
+  readonly bar?: ArtifactBarIdentity | undefined;
   readonly refresh: ViewerRefresh;
   readonly comments?: WrapperComments | undefined;
   readonly designRequest?: DesignRequestShellConfig | undefined;
@@ -323,6 +324,7 @@ function artifactPage(slots: ArtifactSlots): ArtifactPage {
   const comments = slots.comments;
   const assets = [comments?.assets].filter((set): set is Assets => set !== undefined);
   const bridge = comments === undefined ? "" : escapeAttribute(comments.bridge);
+  const bar = slots.chrome === "embed" ? artifactBar({ chrome: slots.chrome, ...slots.bar }) : "";
   const commentsData =
     comments === undefined
       ? ""
@@ -354,7 +356,7 @@ ${VIEWER_CHROME_CSS}
 ${DOCUMENT_CSS}${live === undefined ? "" : `\n${SHARE_CANVAS_LIVE_CSS}`}
 </style>
 ${assets.length === 0 ? "" : assetsHead(...assets)}</head>
-<body>${bannerMarkup(slots.banner)}
+<body>${bar}${bannerMarkup(slots.banner)}
 ${shell}${facts === undefined ? liveBar : ""}
 ${tail}
 ${facts === undefined ? "" : `<script>\n${shellScript()}\n</script>\n`}${pollerTag}${designRequest === undefined ? "" : `\n<script>\n${designRequestShellScript()}\n</script>`}${
@@ -373,6 +375,12 @@ export const artifactView = (model: ViewerModel, frame: ArtifactFrame): Artifact
     frames: frame.frames,
     live: frame.live,
     chrome: model.chrome,
+    bar: {
+      artifactId: model.id,
+      kind: model.kind,
+      title: model.title,
+      revisionNumber: model.revision.number,
+    },
     refresh: model.refresh,
     comments,
     designRequest: model.designRequest,

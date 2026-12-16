@@ -117,9 +117,11 @@ export function ReadingCanvas({
   const controls = canvasControlsOf({ access, readOnly: true });
   const actions = canvasActionsOf(capabilities);
   const role =
-    detail.data?.ok === true
-      ? artifactRoleOf(detail.data.value)
-      : artifactRoleOf({ id: artifactId, revision: null, capabilities, canEdit: false });
+    route.embed === "1"
+      ? "reader"
+      : detail.data?.ok === true
+        ? artifactRoleOf(detail.data.value)
+        : artifactRoleOf({ id: artifactId, revision: null, capabilities, canEdit: false });
   const playable = scene.frames.some((entry) => frameArtboardModeOf(entry) !== null);
   const playing = route.view === "play";
   const presentedFrame = playing ? (scene.frames.find((entry) => entry.id === route.frame) ?? null) : null;

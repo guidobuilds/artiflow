@@ -121,6 +121,9 @@ Two families, self-hosted: Geist and Geist Mono.
   design stage is `--surface` with 1px `--line-strong` dots on a 22px grid. With a desktop panel open
   the tools centre shifts left by 160px and the right dock sits 336px from the edge; the leftover
   zoom dock keeps only the percentage.
+- **Outside-app panels:** the OpenCode plugin panel and the MCP Apps viewer keep the 52px app top
+  bar with the `artiflow` wordmark, the artifact title, **You can view**, the version and **Open in
+  Artiflow** on the right, read-only.
 - **Decks:** the stage is `--surface`. The slide fits between the 52px bar and a 64px bottom reserve:
   at fit its scale is `min(min(.84 * W, 980) / slide.w, .84 * (H - 64) / slide.h)`, enlargement
   allowed, centred in the area above the reserve. A frame 680px wide or narrower uses `.92 * W` as
