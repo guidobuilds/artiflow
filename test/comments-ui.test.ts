@@ -12,14 +12,15 @@ import {
 import type { TextRangeAnchor } from "@artiflow/domain/comment-anchors";
 import { Autosave } from "../apps/dashboard/src/editor-autosave.ts";
 import { canvasTreeSource } from "./helpers/canvas-source.ts";
-import { toolbarGroups, blockTypes } from "../apps/dashboard/src/editor-markdown.ts";
+import { editorCommands, blockTypes } from "../apps/dashboard/src/editor-markdown.ts";
 import { CONFLICT_MESSAGE } from "../apps/dashboard/src/components/comments/comment-errors.ts";
 import { DRAFT_FLAG_SELECTOR, publishDraftFlag, republishedSince } from "../apps/dashboard/src/viewer-thread-sync.ts";
 
 test("every editor chrome, selection and comment action uses the shared noninteractive tooltip", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
   const page = read("../apps/dashboard/src/EditorPage.tsx");
-  const toolbar = read("../apps/dashboard/src/components/editor/formatting-toolbar.tsx");
+  const toolbar = read("../apps/dashboard/src/components/editor/document-bar.tsx");
+  const toolbarItems = read("../apps/dashboard/src/components/editor/document-bar-items.ts");
   const sidebar = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
   const card = read("../apps/dashboard/src/components/comments/comment-thread-card.tsx");
   const composer = read("../apps/dashboard/src/components/comments/comment-composer.tsx");
@@ -31,73 +32,61 @@ test("every editor chrome, selection and comment action uses the shared noninter
   const actions = [
     ...(page + sidebar + card + composer).matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g),
   ].map((match) => [match[1], match[2]]);
-  const toolbarActions = [...toolbar.matchAll(/<IconAction\s+icon="([^"]+)"\s+label=("[^"]+"|\{[^}]+\})/g)].map(
-    (match) => [match[1], match[2]],
-  );
   const bar = read("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx");
   assert.match(bar, /icon="history"/, "the version history action lives in the shared bar");
   assert.match(bar, /<ArtifactStatusButton\b/, "the save status lives in the shared bar");
   assert.match(page, /documentStatus\(\{/, "the reload and retry actions come from the status table");
-  assert.deepEqual(
-    [...actions.slice(0, 1), ...toolbarActions, ...actions.slice(1)],
-    [
-      ["left", '"Previous thread"'],
-      ["plus", '"Add row"'],
-      ["plus", '"Add column"'],
-      ["trash", '"Delete row"'],
-      ["trash", '"Delete column"'],
-      ["trash", '"Delete table"'],
-      ["right", '"Next thread"'],
-      ["x", '"Close thread"'],
-      ["trash", "{`Delete reply by ${authorName(entry.author)}"],
-      ["x", '"Cancel comment"'],
-    ],
-  );
+  assert.deepEqual(actions, [
+    ["left", '"Previous thread"'],
+    ["right", '"Next thread"'],
+    ["x", '"Close thread"'],
+    ["trash", "{`Delete reply by ${authorName(entry.author)}"],
+    ["x", '"Cancel comment"'],
+  ]);
   assert.equal(
     [...(page + toolbar).matchAll(/<button\b/g)].length,
-    1,
-    "only the text-valued block type trigger bypasses IconAction",
+    0,
+    "every bar control is drawn by the shared toolbar button",
   );
+  for (const label of ["Add row", "Add column", "Delete row", "Delete column", "Delete table"])
+    assert.match(toolbar, new RegExp(`>\\s*${label}\\s*<`), `the table menu offers ${label}`);
+  assert.match(toolbarItems, /documentBarItems/);
   const control = read("../apps/dashboard/src/components/comments/comment-topbar-control.tsx");
   assert.match(control, /<Icon name="chat" className="size-4" \/>/, "the topbar toggle keeps the chat glyph");
   assert.match(control, /<Tooltip|title=\{visible \? "Hide comments" : "Show comments"\}/);
   const menu = read("../apps/dashboard/src/components/editor/selection-menu.tsx");
   assert.deepEqual(
     [...menu.matchAll(/<ToolbarButton\s+label="([^"]+)"/g)].map((match) => match[1]),
-    ["Bold", "Italic", "Strikethrough", "Inline code"],
-    "the selection bubble is the same Toolbar the canvas element bar renders",
+    ["Bold", "Italic", "Strikethrough", "Code", "Link", "Comment on this"],
+    "the selection bubble uses the shared toolbar buttons",
   );
-  assert.match(menu, /<Toolbar label="Selection actions"/, "the bubble keeps role=toolbar and its name");
+  assert.match(menu, /<Toolbar\b[^>]*label="Selection actions"/s, "the bubble keeps role=toolbar and its name");
   assert.match(
     menu,
-    /\{canFormat && canComment \? <ToolbarSeparator \/> : null\}/,
+    /\{canFormat && canComment \? <ToolbarSeparator[^>]*\/> : null\}/,
     "the separator only shows between formatting and Comment",
   );
   assert.match(menu, /\{canFormat \? \(/, "formatting buttons follow the canFormat prop");
-  assert.match(
-    menu,
-    /\{canComment \? <CommentActionButton showLabel onComment=\{onComment\} \/> : null\}/,
-    "commenting shows its label",
-  );
+  assert.match(menu, /label="Comment on this"/, "commenting is icon-only in the bubble");
+  assert.equal(menu.includes("showLabel"), false, "the word Comment disappears");
   assert.match(
     sidebar,
     /<button\s+ref=\{pillRef\}\s+type="button"/,
     "only the pill is a native button so keyboard focus works; every icon action keeps the shared tooltip",
   );
-  assert.match(toolbar, /icon=\{entry\.icon\}\s+label=\{entry\.label\}/, "every toolbar entry uses the shared tooltip");
+  assert.match(toolbar, /<ActionBar\b/, "the bar is drawn by the shared action bar");
   assert.deepEqual(
-    toolbarGroups.flatMap((g) => g.entries.map((e) => e.label)),
+    editorCommands.map((entry) => entry.label),
     [
       "Undo",
       "Redo",
-      "Block type",
       "Bold",
       "Italic",
       "Strikethrough",
-      "Inline code",
-      "Bulleted list",
+      "Code",
+      "Bullet list",
       "Numbered list",
-      "Checklist",
+      "Task list",
       "Link",
       "Image",
       "Table",
@@ -106,13 +95,13 @@ test("every editor chrome, selection and comment action uses the shared noninter
   );
   assert.deepEqual(
     blockTypes.map((e) => e.label),
-    ["Paragraph", "Heading 1", "Heading 2", "Heading 3", "Quote", "Code block"],
+    ["Text", "Heading 1", "Heading 2", "Heading 3", "Quote", "Code block"],
   );
-  assert.match(toolbar, /<TooltipContent>Block type<\/TooltipContent>/);
-  assert.match(
-    toolbar,
-    /<MenuItem[^]*?icon=\{block\.icon\}[^]*?>\s*\{block\.label\}\s*<\/MenuItem>/,
-    "dropdown options have visible names and icons",
+  assert.match(toolbar, /blockTypes\.map/, "the text style menu lists the block types");
+  assert.match(toolbar, /icon=\{block\.icon\}/, "dropdown options have visible names and icons");
+  assert.ok(
+    toolbar.indexOf("<DropdownMenuSeparator") < toolbar.lastIndexOf(">\n                Divider\n"),
+    "Divider sits at the end of the text style menu after a separator",
   );
   const icon = read("../apps/dashboard/src/components/ui/icon.tsx");
   assert.match(
@@ -210,12 +199,19 @@ test("the editor markers follow the thread state and stay visible with the panel
 
 test("anchor positions recompute on resize, scroll, content and font load", () => {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  assert.match(page, /coordsAtPos\(range\.from\)\.top \+ window\.scrollY - base/);
+  assert.equal(page.includes("window.scrollY"), false, "the stage scrolls, not the window");
+  assert.equal(page.includes("window.scrollTo"), false, "the stage scrolls, not the window");
+  assert.match(page, /const base = canvas\.getBoundingClientRect\(\)\.top \+ scroller\.scrollTop;/);
+  assert.match(page, /coordsAtPos\(range\.from\)\.top \+ scroller\.scrollTop - base/);
   assert.match(page, /new ResizeObserver\(frame\)/);
-  assert.match(page, /canvas\.addEventListener\("scroll", frame\)/);
   assert.match(page, /scroller\?\.addEventListener\("scroll", frame\)/);
   assert.match(page, /window\.addEventListener\("resize", frame\)/);
   assert.match(page, /document\.fonts\?\.ready\.then\(frame\)/);
+  assert.match(
+    page,
+    /scroller\?\.addEventListener\("scroll", onScroll, \{ passive: true \}\)/,
+    "following listens to the stage",
+  );
   assert.match(page, /\[measureAnchors, comments\.list, state\.text, showResolved, pageZoom\]/);
 });
 

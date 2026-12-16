@@ -21,17 +21,17 @@ and its appendix, two languages, or two chapters without publishing separate art
 
 ## Steps
 
-1. Open the Doc. The tab switcher sits above the page and shows the tab you are on.
-2. Choose the tab name to open the list and switch tabs. The address keeps `?tab=<id>`, so a link you
-   copy opens the same tab.
-3. Choose **New tab**. The new tab opens as **Untitled tab** (or **Untitled tab 2**) and asks for a
+1. Open the Doc. The **Tabs** button sits at the bottom left and opens the list above it.
+2. Choose the tab name in the list to switch tabs. The list stays open until you press **Tabs** again
+   or press Esc; on a narrow screen it closes when you choose. The address keeps `?tab=<id>`, so a link
+   you copy opens the same tab.
+3. Choose **Add tab**. The new tab opens as **Untitled tab** (or **Untitled tab 2**) and asks for a
    name. A tab name is up to 120 characters.
 4. Rename a tab from its actions menu: choose **Rename**, or double-click the tab.
 5. Reorder tabs with **Move up** and **Move down** in the same menu.
-6. To keep the list on screen instead of a pill, turn on **Show on page**. The switch is below the
-   list and the choice is remembered in this browser.
-7. Delete a tab from its actions menu with **Delete**, then **Delete tab** in the confirmation. The
-   confirmation reads: the tab, its document and its saved revisions are deleted for good.
+6. Delete a tab from its actions menu with **Delete**, then **Delete tab** in the confirmation. The
+   confirmation reads: the tab, its document and its saved revisions are deleted for good. The main
+   tab and the last tab cannot be deleted.
 
 ## What a tab keeps
 
@@ -46,20 +46,20 @@ delete action is disabled, with that reason, when either rule applies.
 
 ## Verify it worked
 
-- [ ] The tab switcher lists the new tab with the name you gave it.
+- [ ] The **Tabs** list shows the new tab with the name you gave it.
 - [ ] Switching tabs changes the text, and the address shows a different `?tab=` value.
 - [ ] Copying the address and opening it in a new tab lands on the same tab.
 - [ ] The version badge for each tab matches that tab's own history.
 
 ## Troubleshooting
 
-| Symptom                                                          | Likely cause                                  | Fix                                                                     |
-| ---------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------- |
-| **Delete** is disabled with "The main tab cannot be deleted."    | You are on the first tab                      | Rename or use another tab; the main tab always stays                    |
-| **Delete** is disabled with "A document keeps at least one tab." | This is the only tab                          | Add a tab first, or delete the whole artifact                           |
-| An old link opens **Main**                                       | The tab in the link no longer exists          | The editor falls back to the main tab; choose the tab from the switcher |
-| A tab shows older text than another                              | Each tab publishes on its own                 | Ask the agent to publish the tab you are looking at                     |
-| **Export** downloads one tab                                     | **Export** always works on the tab you are on | Switch to the tab you need, then export                                 |
+| Symptom                                                          | Likely cause                                  | Fix                                                                        |
+| ---------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------- |
+| **Delete** is disabled with "The main tab cannot be deleted."    | You are on the first tab                      | Rename or use another tab; the main tab always stays                       |
+| **Delete** is disabled with "A document keeps at least one tab." | This is the only tab                          | Add a tab first, or delete the whole artifact                              |
+| An old link opens **Main**                                       | The tab in the link no longer exists          | The editor falls back to the main tab; choose the tab in the **Tabs** list |
+| A tab shows older text than another                              | Each tab publishes on its own                 | Ask the agent to publish the tab you are looking at                        |
+| **Export** downloads one tab                                     | **Export** always works on the tab you are on | Switch to the tab you need, then export                                    |
 
 ## Related
 

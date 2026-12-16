@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
 import type { ManageResult } from "@/auth-client.ts";
+import { NavDock, type NavFocusRequest, type NavFocusTarget, type NavRowItem } from "@/components/chrome/nav-dock.tsx";
+import { narrowPanelViewport } from "@/components/chrome/use-artifact-panel.ts";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogFoot, DialogHead, DialogSection, DialogTitle } from "@/components/ui/dialog.tsx";
-import { PageSwitcher, type PageSwitcherItem } from "@/components/ui/page-switcher.tsx";
 import { queryKeys } from "@/query/keys.ts";
 import { editorTabSearch } from "@/route-search.ts";
 import { createTab, deleteTab, renameTab, reorderTabs, tabMessage } from "@/tabs-api.ts";
@@ -22,7 +23,7 @@ import {
 const PINNED_KEY = "artiflow:doc-tabs-pinned";
 const RENAME_KEY = "artiflow:doc-tabs-rename";
 
-const readPinned = (): boolean => {
+const readOpen = (): boolean => {
   try {
     return window.localStorage.getItem(PINNED_KEY) === "true";
   } catch {
@@ -30,9 +31,9 @@ const readPinned = (): boolean => {
   }
 };
 
-const writePinned = (pinned: boolean) => {
+const writeOpen = (open: boolean) => {
   try {
-    window.localStorage.setItem(PINNED_KEY, String(pinned));
+    window.localStorage.setItem(PINNED_KEY, String(open));
   } catch {
     return;
   }
@@ -79,29 +80,116 @@ const deleteBlocked = (tab: DocumentTab, count: number): string | null => {
   return tab.tabId === DEFAULT_TAB_ID ? "The main tab cannot be deleted." : "A document keeps at least one tab.";
 };
 
+export const tabsStartOpen = (remembered: boolean, narrow: boolean, pendingRename: boolean): boolean =>
+  pendingRename || (!narrow && remembered);
+
+export const tabsPersistOpen = (narrow: boolean): boolean => !narrow;
+
+export type TabsFocusTarget = "active-row" | "tabs-button";
+
+export type TabDialogOutcome = "cancelled" | "deleted";
+
+export const focusAfterDeletingTab = (open: boolean): TabsFocusTarget => (open ? "active-row" : "tabs-button");
+
+export const dialogCloseFocus = (outcome: TabDialogOutcome, open: boolean): "return-focus" | TabsFocusTarget =>
+  outcome === "cancelled" ? "return-focus" : focusAfterDeletingTab(open);
+
+const navTargetOf = (target: TabsFocusTarget): NavFocusTarget => (target === "active-row" ? "active-row" : "button");
+
+let pendingFocusAfterDelete: TabsFocusTarget | null = null;
+
+export const rememberTabFocusOnMount = (target: TabsFocusTarget): void => {
+  pendingFocusAfterDelete = target;
+};
+
+export const peekPendingTabFocus = (): TabsFocusTarget | null => pendingFocusAfterDelete;
+
+export const consumePendingTabFocus = (): TabsFocusTarget | null => {
+  const target = pendingFocusAfterDelete;
+  pendingFocusAfterDelete = null;
+  return target;
+};
+
 export function DocumentTabSwitcher({
   artifactId,
   tabs,
   activeTabId,
   readOnly,
+  canAddTab,
 }: {
   artifactId: string;
   tabs: readonly DocumentTab[];
   activeTabId: string;
   readOnly: boolean;
+  canAddTab: boolean;
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState<DocumentTab | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pinned, setPinned] = useState(readPinned);
-  const [pendingRenameId] = useState(readRenameRequest);
+  const [initial] = useState(() => ({
+    pendingRenameId: readRenameRequest(),
+    narrow: narrowPanelViewport(),
+    remembered: readOpen(),
+    focus: peekPendingTabFocus(),
+  }));
+  const [pendingRenameId, setPendingRenameId] = useState<string | null>(initial.pendingRenameId);
+  const [open, setOpen] = useState(() =>
+    tabsStartOpen(initial.remembered, initial.narrow, initial.pendingRenameId !== null),
+  );
+  const alive = useRef(true);
+  const deleteReturnFocus = useRef<HTMLElement | null>(null);
+  const deleteActive = useRef(false);
+  const deleteOutcome = useRef<TabDialogOutcome | null>(null);
+  const focusSerial = useRef(initial.focus === null ? 0 : 1);
+  const [navFocus, setNavFocus] = useState<NavFocusRequest | null>(() =>
+    initial.focus === null ? null : { target: navTargetOf(initial.focus), serial: 1 },
+  );
+
+  useEffect(() => {
+    alive.current = true;
+    consumePendingTabFocus();
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (pendingRenameId === null) return;
     forgetRenameRequest();
-  }, [pendingRenameId]);
+    if (tabsPersistOpen(initial.narrow)) writeOpen(true);
+  }, [pendingRenameId, initial.narrow]);
+
+  const requestNavFocus = (target: TabsFocusTarget) => {
+    focusSerial.current += 1;
+    setNavFocus({ target: navTargetOf(target), serial: focusSerial.current });
+  };
+
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    if (!next) setPendingRenameId(null);
+    if (tabsPersistOpen(narrowPanelViewport())) writeOpen(next);
+  };
+
+  const handleDialogClosed = () => {
+    if (!alive.current) return;
+    const outcome = deleteOutcome.current ?? "cancelled";
+    deleteOutcome.current = null;
+    const target = dialogCloseFocus(outcome, open);
+    if (target === "return-focus") {
+      const element = deleteReturnFocus.current;
+      deleteReturnFocus.current = null;
+      if (element !== null && element.isConnected) {
+        element.focus({ preventScroll: true });
+        return;
+      }
+      requestNavFocus(focusAfterDeletingTab(open));
+      return;
+    }
+    if (deleteActive.current) return;
+    requestNavFocus(target);
+  };
 
   const refresh = () => client.invalidateQueries({ queryKey: queryKeys.artifact.tabs(artifactId) });
 
@@ -123,7 +211,7 @@ export function DocumentTabSwitcher({
     await refresh();
   };
 
-  const items: PageSwitcherItem[] = tabs.map((tab) => ({ id: tab.tabId, name: tabLabel(tab) }));
+  const items: NavRowItem[] = tabs.map((tab) => ({ id: tab.tabId, name: tabLabel(tab), icon: "doc" }));
 
   const create = async () => {
     const draft = nextTabDraft(tabs);
@@ -160,23 +248,33 @@ export function DocumentTabSwitcher({
   };
 
   return (
-    <div className="editor-page-switcher">
-      <PageSwitcher
+    <>
+      <NavDock
+        buttonLabel="Tabs"
+        buttonIcon="doc"
         label="Document tabs"
         items={items}
         activeId={activeTabId}
+        open={open}
+        onOpenChange={changeOpen}
+        focusRequest={navFocus}
+        onPendingRenameDone={() => setPendingRenameId(null)}
         onSelect={(tabId) => {
           if (tabId === activeTabId) return;
           openTab(tabId);
         }}
-        onCreate={() => void create()}
-        createLabel="New tab"
+        onAfterSelect={() => {
+          if (narrowPanelViewport()) changeOpen(false);
+        }}
         onRename={rename}
         onMove={move}
-        onDelete={(tabId) => {
+        onDelete={(tabId, returnFocus) => {
           const tab = tabs.find((candidate) => candidate.tabId === tabId);
           if (tab === undefined) return;
           setError(null);
+          deleteReturnFocus.current = returnFocus;
+          deleteActive.current = tabId === activeTabId;
+          deleteOutcome.current = null;
           setDeleting(tab);
         }}
         removeBlocked={(tabId) => {
@@ -184,18 +282,19 @@ export function DocumentTabSwitcher({
           return tab === undefined ? null : deleteBlocked(tab, tabs.length);
         }}
         readOnly={readOnly}
-        pinned={pinned}
-        onPinnedChange={(next) => {
-          setPinned(next);
-          writePinned(next);
-        }}
+        createLabel="Add tab"
+        onCreate={canAddTab && !readOnly ? () => void create() : undefined}
         pendingRenameId={pendingRenameId}
-      />
-      {error !== null && deleting === null ? (
-        <p role="alert" className="page-switcher-error">
-          {error}
-        </p>
-      ) : null}
+      >
+        {error !== null && deleting === null ? (
+          <p
+            role="alert"
+            className="mx-0 mt-1.5 mb-0 max-w-[34ch] rounded-[8px] border border-line-strong bg-bg-raised px-2 py-1 text-[11.5px] leading-[1.4] text-danger-text"
+          >
+            {error}
+          </p>
+        ) : null}
+      </NavDock>
       {deleting === null ? null : (
         <TabDeleteDialog
           tab={deleting}
@@ -203,20 +302,28 @@ export function DocumentTabSwitcher({
           error={error}
           onClose={() => {
             if (busy) return;
+            deleteOutcome.current = "cancelled";
             setDeleting(null);
             setError(null);
           }}
+          onClosed={handleDialogClosed}
           onConfirm={() =>
             void run(
               () => deleteTab(artifactId, deleting.tabId),
               () => {
-                if (deleting.tabId === activeTabId) openTab(DEFAULT_TAB_ID);
+                deleteOutcome.current = "deleted";
+                if (deleting.tabId === activeTabId) {
+                  rememberTabFocusOnMount(
+                    focusAfterDeletingTab(tabsStartOpen(readOpen(), narrowPanelViewport(), false)),
+                  );
+                  openTab(DEFAULT_TAB_ID);
+                }
               },
             )
           }
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -225,17 +332,26 @@ function TabDeleteDialog({
   busy,
   error,
   onClose,
+  onClosed,
   onConfirm,
 }: {
   tab: DocumentTab;
   busy: boolean;
   error: string | null;
   onClose: () => void;
+  onClosed: () => void;
   onConfirm: () => void;
 }) {
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent size="sm" aria-describedby={undefined}>
+      <DialogContent
+        size="sm"
+        aria-describedby={undefined}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onClosed();
+        }}
+      >
         <DialogHead />
         <DialogTitle>Delete “{tabLabel(tab)}”?</DialogTitle>
         <DialogSection className="border-t-0">

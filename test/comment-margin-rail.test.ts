@@ -132,7 +132,8 @@ test("the gutter to the right of the rail is part of its hover target", () => {
 test("the document text is centred inside the stage and the old rail column is gone", () => {
   assert.match(
     canvasCss,
-    /\.editor-canvas \{[^}]*display: grid;[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\);[^}]*justify-content: center;/,
+    /\.editor-canvas \{[^}]*width: min\(calc\(660px \* var\(--doc-page-zoom\)\), calc\(100% - 48px\)\);[^}]*margin-inline: auto;/,
+    "the column is centred in the stage and scales with the zoom",
   );
   assert.equal(styles.includes(".editor-margin-open"), false);
   assert.equal(page.includes("editor-docs-rail"), false);

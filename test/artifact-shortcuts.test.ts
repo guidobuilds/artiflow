@@ -23,22 +23,26 @@ const labels = (kind: "markdown" | "canvas" | "html" | "deck", active: boolean) 
 test("document shortcuts start with the reference keys that work, then today's keys", () => {
   const editable = labels("markdown", true);
   assert.deepEqual(editable.slice(0, 2), ["Bold ⌘B", "Italic ⌘I"]);
-  assert.equal(
-    editable.some((entry) => entry.startsWith("Link ")),
-    false,
-    "a key that does nothing is not listed",
-  );
   for (const expected of [
     "Strikethrough ⇧⌘S",
     "Code ⌘E",
+    "Link ⌘K",
     "Undo ⌘Z",
     "Redo ⇧⌘Z",
-    "Add comment ⌘⌥M",
+    "Zoom out ⌘−",
+    "Zoom in ⌘+",
+    "Fit to screen 1",
+    "Add comment C",
     "Close or exit Esc",
   ])
     assert.ok(editable.includes(expected), `document shortcuts list ${expected}`);
+  assert.equal(
+    editable.filter((entry) => entry.startsWith("Add comment ")).length,
+    1,
+    "Add comment is listed once, with C",
+  );
   const readOnly = labels("markdown", false);
-  assert.deepEqual(readOnly, ["Close or exit Esc"]);
+  assert.deepEqual(readOnly, ["Zoom out ⌘−", "Zoom in ⌘+", "Fit to screen 1", "Close or exit Esc"]);
 });
 
 test("canvas shortcuts keep the reference order and only working keys", () => {
@@ -106,11 +110,19 @@ test("Add comment follows the control table and whether the key works for that r
     false,
   );
   const docCommenter = artifactShortcuts("markdown", controls("commenter", "markdown"));
+  assert.ok(
+    docCommenter.some((entry) => entry.label === "Add comment" && entry.keys === "C"),
+    "a commenter comments the selection in a Doc without typing into it",
+  );
+  const docReader = artifactShortcuts("markdown", controls("reader", "markdown"));
   assert.equal(
-    docCommenter.some((entry) => entry.label === "Add comment"),
+    docReader.some((entry) => entry.label === "Add comment"),
     false,
-    "a commenter cannot edit the selection in a Doc",
+    "a reader cannot comment",
   );
   const docOwner = artifactShortcuts("markdown", controls("owner", "markdown"));
-  assert.ok(docOwner.some((entry) => entry.label === "Add comment" && entry.keys === "⌘⌥M"));
+  assert.deepEqual(
+    docOwner.filter((entry) => entry.label === "Add comment").map((entry) => entry.keys),
+    ["C"],
+  );
 });

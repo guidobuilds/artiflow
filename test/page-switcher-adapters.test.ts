@@ -15,29 +15,38 @@ const documentTabs = () => source("apps/dashboard/src/components/editor/document
 const editorPage = () => source("apps/dashboard/src/EditorPage.tsx");
 const css = () => source("apps/dashboard/src/styles/globals.css");
 
-test("the document tabs are the shared switcher, pinned the same way inside the canvas", () => {
+test("the document tabs are the shared dock, opened the same way inside the frame", () => {
   const page = documentTabs();
   const editor = editorPage();
   assert.doesNotMatch(editor, /editor-tabbar|DocumentTabs\b/, "the horizontal tab bar is gone");
   assert.doesNotMatch(editor, /className="editor-tablist"/);
-  assert.match(page, /import \{ PageSwitcher, type PageSwitcherItem \}/);
+  assert.match(
+    page,
+    /import \{ NavDock, type NavFocusRequest, type NavFocusTarget, type NavRowItem \} from "@\/components\/chrome\/nav-dock\.tsx";/,
+  );
+  assert.doesNotMatch(page, /PageSwitcher/, "the document panel no longer draws its own rows");
   assert.match(page, /export function DocumentTabSwitcher\(/);
   assert.match(page, /label="Document tabs"/);
-  assert.match(page, /createLabel="New tab"/);
-  assert.match(page, /const PINNED_KEY = "artiflow:doc-tabs-pinned";/, "the pinned choice survives the session");
-  assert.match(page, /window\.localStorage\.setItem\(PINNED_KEY, String\(pinned\)\)/);
+  assert.match(page, /buttonLabel="Tabs"/);
+  assert.match(page, /buttonIcon="doc"/);
+  assert.match(page, /createLabel="Add tab"/);
+  assert.match(page, /const PINNED_KEY = "artiflow:doc-tabs-pinned";/, "the open choice survives the session");
+  assert.match(page, /window\.localStorage\.setItem\(PINNED_KEY, String\(open\)\)/);
+  assert.match(page, /icon: "doc"/, "every tab row carries the doc icon");
   assert.equal((editor.match(/<DocumentTabSwitcher\b/g) ?? []).length, 1, "one switcher serves the document");
   const body = editor.slice(editor.indexOf("function DocumentEditor"));
   assert.ok(
-    body.indexOf("<DocumentTabSwitcher") < body.indexOf('className="editor-workspace"'),
-    "the tab list renders inside the stage above the text",
+    body.indexOf("<DocumentTabSwitcher") < body.indexOf("editor-workspace"),
+    "the tab list renders as the left dock of the frame",
   );
-  assert.match(body, /<DocumentTabSwitcher\s+artifactId=\{initial\.artifactId\}/, "tabs sit on the page, not in a bar");
+  assert.match(body, /dockLeft=\{tabsDock\}/, "tabs live in the frame dock");
+  assert.match(body, /<DocumentTabSwitcher\s+artifactId=\{initial\.artifactId\}/);
   assert.match(
     body,
     /readOnly=\{!canEdit \|\| readOnly\}/,
     "a read-only document keeps the switcher but loses its actions",
   );
+  assert.match(body, /canAddTab=\{controls\.addPage\.kind === "enabled"\}/, "Add tab follows addPage");
   const canvas = between(editor, '<div className="editor-canvas" ref={canvasRef}>', "{editor ? (");
   assert.doesNotMatch(canvas, /DocumentTabSwitcher/, "the keyed canvas no longer owns the tab list");
 });
@@ -67,7 +76,7 @@ test("export moves to the document actions while the tab rules stay with the tab
   assert.match(shared, /exportUrl\(artifactId, format, exportTab\)/, "export keeps the offering URLs");
 });
 
-test("the stylesheet drops the old tab bar and canvas page rows for the shared switcher", () => {
+test("the stylesheet drops the old tab bar and page corner for the dock", () => {
   const styles = css();
   for (const dead of [
     ".editor-tabbar {",
@@ -76,29 +85,34 @@ test("the stylesheet drops the old tab bar and canvas page rows for the shared s
     ".canvas-page-row {",
     ".canvas-page-line {",
     ".canvas-pages-head {",
+    ".editor-page-switcher {",
+    ".editor-chrome-page {",
+    ".editor-formatting {",
+    ".editor-zoom {",
+    ".editor-block-type {",
+    ".selection-bubble {",
+    ".page-switcher-error {",
   ])
     assert.equal(styles.includes(dead), false, `the stylesheet no longer draws ${dead}`);
+  for (const deadVariable of [
+    "--doc-page-gutter",
+    "--doc-page-min",
+    "--doc-page-max",
+    "--doc-page-base",
+    "--doc-page-fit",
+    "--doc-page-width",
+    "--doc-page-font",
+  ])
+    assert.equal(styles.includes(deadVariable), false, `the stylesheet no longer defines ${deadVariable}`);
   assert.match(
     styles,
-    /\.editor-page-switcher \{[^}]*position: absolute;[^}]*top: 12px;[^}]*left: 12px;/,
-    "the document switcher floats in the page corner",
+    /\.editor-canvas \{[^}]*width: min\(calc\(660px \* var\(--doc-page-zoom\)\), calc\(100% - 48px\)\);[^}]*margin-inline: auto;[^}]*padding: 52px 0 120px;/,
+    "the column is centred with the design measures",
   );
   assert.match(
     styles,
-    /\.editor-chrome-page \{[^}]*position: relative;[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\);[^}]*padding: clamp\(44px, 7vh, 88px\) var\(--doc-page-gutter\) 0;/,
-    "the shell row keeps the original top gap over the text column",
-  );
-  assert.equal(styles.includes(".editor-margin-open"), false, "the comment rail column is gone");
-  assert.equal(styles.includes(".editor-panel-open"), false, "the side panel column is gone");
-  assert.match(
-    styles,
-    /\.editor-canvas \{[^}]*padding: 0 var\(--doc-page-gutter\) 120px;/,
-    "the shell row owns the top gap once, so the text column does not move",
-  );
-  assert.match(
-    styles,
-    /@media \(max-width: 800px\) \{\s*\.document-editor \{\s*--doc-page-gutter: 24px;[\s\S]{0,900}?\.editor-page-switcher \{\s*position: static;/,
-    "a narrow screen puts the switcher back in the flow above the text",
+    /@container \(max-width: 680px\) \{\s*\.editor-canvas \{\s*width: min\(calc\(660px \* var\(--doc-page-zoom\)\), calc\(100% - 40px\)\);\s*padding-top: 32px;/,
+    "a narrow frame keeps 20 px at each side and the shorter top gap",
   );
   assert.match(
     styles,

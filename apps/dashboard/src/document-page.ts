@@ -59,3 +59,20 @@ export function browserPageZoomStorage(): PageZoomStorage | null {
 export const canZoomOut = (zoom: number): boolean => clampPageZoom(zoom) > PAGE_ZOOM_MIN;
 
 export const canZoomIn = (zoom: number): boolean => clampPageZoom(zoom) < PAGE_ZOOM_MAX;
+
+export const PAGE_ZOOM_COLUMN = 660;
+export const PAGE_ZOOM_STAGE_PADDING = 48;
+export const PAGE_ZOOM_OUT_BLOCKED = "This is the smallest size";
+export const PAGE_ZOOM_IN_BLOCKED = "This is the largest size";
+
+export function zoomStepBlockedReason(zoom: number, direction: -1 | 1): string | null {
+  if (direction === -1) return canZoomOut(zoom) ? null : PAGE_ZOOM_OUT_BLOCKED;
+  return canZoomIn(zoom) ? null : PAGE_ZOOM_IN_BLOCKED;
+}
+
+export function fitPageZoom(stageWidth: number): number {
+  const available = stageWidth - PAGE_ZOOM_STAGE_PADDING;
+  if (!Number.isFinite(available) || available <= 0) return PAGE_ZOOM_MIN;
+  const steps = Math.floor((available / PAGE_ZOOM_COLUMN - PAGE_ZOOM_MIN) / PAGE_ZOOM_STEP + 1e-9);
+  return clampPageZoom(PAGE_ZOOM_MIN + Math.max(0, steps) * PAGE_ZOOM_STEP);
+}

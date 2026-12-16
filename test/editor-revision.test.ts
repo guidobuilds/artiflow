@@ -130,7 +130,7 @@ test("the editor keeps one version list and opens it in the shared panel", () =>
   assert.equal(page.includes("Restoring creates a new version"), false, "the old paragraph is gone");
   assert.match(
     page,
-    /\{pinnedRevision === null \? \(\n\s+<DocumentTabSwitcher/,
+    /pinnedRevision === null \? \(\n\s+<DocumentTabSwitcher/,
     "a pinned version hides the tab switcher",
   );
   assert.match(
@@ -351,7 +351,7 @@ test("a pinned version keeps its comments answerable but offers no new comment",
   assert.match(page, /const readOnly = !canEdit \|\| editRefused;/);
   assert.match(
     page,
-    /canCreateComment=\{controls\.comment\.kind === "enabled"\}/,
+    /const canCreateComment = controls\.comment\.kind === "enabled";/,
     "new comments follow the control table",
   );
   assert.match(page, /commentLocked: editRefused[,\n]/, "a pinned version keeps the threads readable and answerable");

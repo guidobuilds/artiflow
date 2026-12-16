@@ -168,7 +168,7 @@ test("the field frees Send and shows the message after a failure, also when moun
   assert.match(fieldSource, /bare && "mx-\[10px\] mb-2"/, "bare field messages clear the box border");
 });
 
-test("the selection menu for someone who can only comment shows only Comment", () => {
+test("the selection menu for someone who can only comment shows only Comment on this", () => {
   const html = renderToStaticMarkup(
     createElement(
       TooltipProvider,
@@ -182,8 +182,9 @@ test("the selection menu for someone who can only comment shows only Comment", (
       }),
     ),
   );
-  assert.match(html, /aria-label="Comment"/);
-  for (const label of ["Bold", "Italic", "Strikethrough", "Inline code"]) {
+  assert.match(html, /aria-label="Comment on this"/);
+  assert.equal(html.includes('aria-label="Comment"'), false, "the word Comment disappears");
+  for (const label of ["Bold", "Italic", "Strikethrough", "Code", "Link"]) {
     assert.equal(html.includes(`aria-label="${label}"`), false, `${label} is absent for a commenter`);
   }
   assert.equal(html.includes("w-px"), false, "no separator without formatting buttons");
@@ -201,7 +202,23 @@ test("the selection menu for someone who can only comment shows only Comment", (
     ),
   );
   assert.match(formatting, /aria-label="Bold"/);
+  assert.match(formatting, /aria-label="Link"/);
+  assert.match(formatting, /aria-label="Comment on this"/);
   assert.match(formatting, /w-px/, "the separator sits between formatting and Comment");
+  const viewer = renderToStaticMarkup(
+    createElement(
+      TooltipProvider,
+      null,
+      createElement(SelectionMenu, {
+        editor: {},
+        active: null,
+        canComment: false,
+        canFormat: false,
+        onComment: () => {},
+      }),
+    ),
+  );
+  assert.equal(viewer, "", "a viewer does not see the selection menu");
 });
 
 test("the page comment panel reports loading, error, empty and ready", async () => {

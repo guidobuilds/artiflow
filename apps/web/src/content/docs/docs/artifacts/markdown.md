@@ -24,15 +24,17 @@ Choose a [Page](/docs/artifacts/pages/) instead when the result is one visual sc
 ## Reading and editing
 
 Opening a Doc from the library goes straight to the editor. The editor is a rich-text surface with the
-shared 52 px top bar, a formatting toolbar, a tab switcher, comments and, when a proposal is waiting,
-the suggestions panel. The suggestions button sits at the end of the formatting toolbar. A reader who
-was invited to the artifact opens the same document, the status button says **You can view**, and
-nothing saves.
+shared 52 px top bar, a floating tools bar at the bottom, a **Tabs** button at the bottom left, the
+page zoom at the bottom right, comments and, when a proposal is waiting, the suggestions panel. The
+**Suggestions** button sits at the end of the tools bar and always shows, with the number of open
+suggestions when there is one. A reader who was invited to the artifact opens the same document, the
+status button says **You can view**, and nothing saves. A reader sees only **Suggestions** in the
+tools bar; a commenter sees **Suggestions** and **Add comment**.
 
 The top bar carries the back link, the title menu, the status button, the version button, the people
 who are here, the comments button and, for the owner, **Share**. The title menu offers **Rename** to
 the owner, **Copy link to this artifact**, **Export** with the Markdown, Word and PDF formats,
-**Reload**, **Shortcuts**, **Show resolved comments** and **Delete**. The version button reads `v1`,
+**Reload**, **Shortcuts** and **Delete**. The version button reads `v1`,
 `v2` and so on and toggles the history panel; a previous version opens read-only and the version button
 turns to **Viewing version N. Open the history** with **Back to the current version** beside it.
 
@@ -86,14 +88,15 @@ it was turned off. With reduced motion turned on, nothing blinks, pulses or anim
 
 ## Comments on a Doc
 
-Select text and choose **Comment** to start a thread anchored to that selection. The selection is
-quoted as it appears in the source. If the text changes later, the thread is marked **Text changed**
-instead of being moved to different words. You can reply (one level deep), resolve and reopen, and a
-comment never changes the document or adds a revision. Bodies are capped at 4000 characters and quoted
-selections at 2000.
+Select text and choose **Comment on this** in the floating menu, or **Add comment** in the tools bar, to
+start a thread anchored to that selection. The selection is quoted as it appears in the source. If the
+text changes later, the thread is marked **Text changed** instead of being moved to different words.
+You can reply (one level deep), resolve and reopen, and a comment never changes the document or adds a
+revision. Bodies are capped at 4000 characters and quoted selections at 2000. Resolved threads are shown
+or hidden with **Show resolved comments** in the comments panel.
 
-The owner can comment. An invitation from the share dialog does not grant commenting, so an invited
-reader sees the document without the comment tools.
+The owner, and anyone invited with **Can comment** or **Can edit**, can comment. A **Can view**
+invitation cannot comment, so that reader sees the document without the comment tools.
 
 ## Versions and copies
 

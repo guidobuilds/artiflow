@@ -40,6 +40,7 @@ const PLACEMENT: Record<ActionBarProps["placement"], string> = {
 const LAST_FLOAT_BUTTON = cn(
   "@max-[681px]:sticky @max-[681px]:right-[-5px] @max-[681px]:bg-bg-raised @max-[681px]:hover:bg-bg-raised",
   "@max-[681px]:aria-pressed:bg-fg @max-[681px]:aria-pressed:hover:bg-fg",
+  "aria-disabled:bg-bg-raised aria-disabled:hover:bg-bg-raised",
   "@max-[681px]:group-data-[mode=play]/frame:static @max-[681px]:group-data-[mode=play]/frame:right-auto",
   "@max-[681px]:group-data-[mode=full]/frame:static @max-[681px]:group-data-[mode=full]/frame:right-auto",
 );

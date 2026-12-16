@@ -1531,6 +1531,7 @@ test("the canvas chrome is one shared bar, a pages panel, an edit pill, the zoom
   const page = canvasPage();
   const css = source("../apps/dashboard/src/styles/globals.css");
   const switcher = source("../apps/dashboard/src/components/ui/page-switcher.tsx");
+  const rows = source("../apps/dashboard/src/components/chrome/nav-dock.tsx");
   const pagesPanel = source("../apps/dashboard/src/canvas/chrome/PagesPanel.tsx");
   const sharedBar = source("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx");
   const topbar = source("../apps/dashboard/src/canvas/chrome/TopBar.tsx");
@@ -1583,30 +1584,23 @@ test("the canvas chrome is one shared bar, a pages panel, an edit pill, the zoom
   assert.match(panel, /label="Design pages"/, "the canvas calls the shared switcher by its own label");
   assert.match(pagesPanel, /onSelect=\{onShow\}/, "a page row switches the active page");
   assert.match(page, /onShow=\{showPage\}/);
-  assert.match(switcher, /aria-current=\{current \? "page" : undefined\}/, "the active page is marked");
+  assert.match(rows, /aria-current=\{current \? "page" : undefined\}/, "the active page is marked");
   assert.match(pagesPanel, /createLabel="New page"/, "the panel creates a page");
-  assert.match(
-    switcher,
-    /aria-label=\{`Actions for \$\{item\.name\}`\}/,
-    "every page row carries its own actions menu",
-  );
+  assert.match(rows, /aria-label=\{`Actions for \$\{item\.name\}`\}/, "every page row carries its own actions menu");
   for (const item of ["Rename", "Move up", "Move down", "Delete"])
-    assert.match(switcher, new RegExp(`>\\s*${item}\\s*<`), `the page menu offers ${item}`);
-  assert.match(switcher, /disabled=\{blocked !== null\}/, "removal is disabled with a reason");
-  assert.match(switcher, /<p className="page-switcher-note">\{blocked\}<\/p>/, "the menu says why it cannot delete");
+    assert.match(rows, new RegExp(`>\\s*${item}\\s*<`), `the page menu offers ${item}`);
+  assert.match(rows, /disabled=\{blocked !== null\}/, "removal is disabled with a reason");
+  assert.match(rows, /<p className=\{classes\.note\}>\{blocked\}<\/p>/, "the menu says why it cannot delete");
+  assert.match(switcher, /note: "page-switcher-note"/, "the page rows keep their style names");
   assert.match(page, /"A design keeps at least one page\."/);
   assert.match(page, /"Move or delete what is on this page first\."/);
   assert.match(
-    switcher,
+    rows,
     /onDoubleClick=\{\(\) => \{\s*if \(readOnly \|\| onRename === undefined\) return;\s*setRenaming\(item\.id\);/,
     "double click renames in place",
   );
-  const rename = between(switcher, "function PageRename(", "\n}\n");
-  assert.match(
-    rename,
-    /useDismissLayer\(true, \(\) => settle\(null\), DISMISS_LEVEL\.rename\)/,
-    "Esc cancels the rename",
-  );
+  const rename = between(rows, "function NavRename(", "\n}\n");
+  assert.match(rename, /useDismissLayer\(true, \(\) => settle\(null\), level\)/, "Esc cancels the rename");
   assert.match(rename, /if \(event\.key !== "Enter"\) return;[\s\S]*settle\(value\)/, "Enter confirms it");
   assert.doesNotMatch(panel, /aria-label="Move selection to page"|Lock artboard/, "lock and move live on the artboard");
   assert.doesNotMatch(panel, /Alignment guides|guideLines/, "guides leave the pages panel for the view controls");
@@ -2518,7 +2512,6 @@ test("a replay that reports an older sequence or a newer head never moves the co
 test("the element bar leaves commenting to the toolbar and the shortcut", () => {
   const page = canvasEditorSource();
   const bar = between(page, "export function ElementBar(", "\n}\n");
-  assert.equal(bar.includes("CommentActionButton"), false, "the bar no longer hosts a comment action");
   assert.equal(bar.includes("canComment"), false, "and no longer takes the comment permission");
   assert.equal(bar.includes("onComment"), false, "the element bar reports no comment request upwards");
   assert.equal(bar.includes('label="Comment"'), false, "no second visible Comment entry in the selection panel");

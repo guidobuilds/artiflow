@@ -5,7 +5,6 @@ import {
   canWithdrawSuggestion,
   pendingIntentOf,
   suggestionAuthorLabel,
-  suggestionDay,
   suggestionOpLabel,
   suggestionRows,
 } from "../apps/dashboard/src/viewer-blocks.ts";
@@ -24,17 +23,17 @@ test("a block that does not open with the marker is not pending", () => {
   assert.equal(pendingIntentOf(""), undefined);
 });
 
-test("suggestion labels name the operation, the author kind and the day", () => {
-  assert.equal(suggestionOpLabel("replace"), "Replace");
-  assert.equal(suggestionOpLabel("insert"), "Insert");
-  assert.equal(suggestionOpLabel("delete"), "Delete");
-  assert.equal(suggestionOpLabel("move"), "Move");
-  assert.equal(suggestionOpLabel("rewrap"), "rewrap");
+test("suggestion labels name the block operation and the author kind", () => {
+  assert.equal(suggestionOpLabel("replace_block"), "Replace");
+  assert.equal(suggestionOpLabel("insert_blocks"), "Insert");
+  assert.equal(suggestionOpLabel("delete_block"), "Delete");
+  assert.equal(suggestionOpLabel("move_block"), "Move");
+  assert.equal(suggestionOpLabel("rewrap"), "Change");
+  assert.equal(suggestionOpLabel("replace_text"), "Change", "an operation the review does not know reads as a change");
+  assert.equal(suggestionOpLabel(""), "Change");
   assert.equal(suggestionAuthorLabel("person"), "Person");
   assert.equal(suggestionAuthorLabel("agent"), "Agent");
   assert.equal(suggestionAuthorLabel("service"), "service");
-  assert.equal(suggestionDay("2026-03-04T10:00:00.000Z"), "2026-03-04");
-  assert.equal(suggestionDay("not a date"), "date unknown");
 });
 
 const suggestion = (overrides: Partial<Suggestion> = {}): Suggestion => ({
@@ -44,7 +43,7 @@ const suggestion = (overrides: Partial<Suggestion> = {}): Suggestion => ({
   authorId: "u1",
   createdAt: "2026-03-04T10:00:00.000Z",
   asOf: "rev-7",
-  blocks: [{ blockId: "b_00000001", op: "replace", markdown: "New words" }],
+  blocks: [{ blockId: "b_00000001", op: "replace_block", markdown: "New words" }],
   ...overrides,
 });
 
@@ -78,7 +77,7 @@ test("a suggestion row carries the proposal and the block line of the document v
         text: "Step one",
         truncated: false,
         intent: null,
-        suggestion: { id: "s1", op: "replace", markdown: "New words", placement: null },
+        suggestion: { id: "s1", op: "replace_block", markdown: "New words", placement: null },
       },
     ]),
   );
@@ -89,9 +88,8 @@ test("a suggestion row carries the proposal and the block line of the document v
     authorKind: "person",
     authorLabel: "Person",
     createdAt: "2026-03-04T10:00:00.000Z",
-    day: "2026-03-04",
     blockId: "b_00000001",
-    op: "replace",
+    op: "replace_block",
     opLabel: "Replace",
     markdown: "New words",
     line: 4,
@@ -100,14 +98,14 @@ test("a suggestion row carries the proposal and the block line of the document v
 
 test("a row without a document view or a known block keeps the proposal and no line", () => {
   const rows = suggestionRows(
-    [suggestion({ blocks: [{ blockId: "b_00000009", op: "delete", markdown: null }] })],
+    [suggestion({ blocks: [{ blockId: "b_00000009", op: "delete_block", markdown: null }] })],
     null,
   );
   assert.equal(rows[0]?.line, null);
   assert.equal(rows[0]?.markdown, null);
   assert.equal(rows[0]?.opLabel, "Delete");
   const missing = suggestionRows(
-    [suggestion({ blocks: [{ blockId: "b_0000000a", op: "insert", markdown: "" }] })],
+    [suggestion({ blocks: [{ blockId: "b_0000000a", op: "insert_blocks", markdown: "" }] })],
     view([]),
   );
   assert.equal(missing[0]?.line, null);
@@ -119,11 +117,11 @@ test("every block of a suggestion becomes its own review row", () => {
     [
       suggestion({
         blocks: [
-          { blockId: "b_00000001", op: "replace", markdown: "A" },
-          { blockId: "b_00000002", op: "delete", markdown: null },
+          { blockId: "b_00000001", op: "replace_block", markdown: "A" },
+          { blockId: "b_00000002", op: "delete_block", markdown: null },
         ],
       }),
-      suggestion({ id: "s2", blocks: [{ blockId: "b_00000003", op: "insert", markdown: "B" }] }),
+      suggestion({ id: "s2", blocks: [{ blockId: "b_00000003", op: "insert_blocks", markdown: "B" }] }),
     ],
     view([
       {

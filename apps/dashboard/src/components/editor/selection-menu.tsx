@@ -1,7 +1,8 @@
 import { Extension, type Editor } from "@tiptap/core";
 
-import { CommentActionButton } from "@/components/comments/comment-action-button.tsx";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar.tsx";
+
+import { applyLink } from "./editor-actions.ts";
 
 export const SELECTION_COMMENT_SHORTCUT = "Mod-Alt-m";
 
@@ -15,43 +16,62 @@ export type SelectionMenuProps = {
   onComment: () => void;
 };
 
+const BUBBLE_BUTTON = "@max-[681px]:h-11 @max-[681px]:min-w-11";
+
 export function SelectionMenu({ editor, active, canComment, canFormat = true, onComment }: SelectionMenuProps) {
+  if (!canFormat && !canComment) return null;
   return (
-    <Toolbar label="Selection actions" className="selection-bubble" onMouseDown={(event) => event.preventDefault()}>
+    <Toolbar
+      label="Selection actions"
+      className="gap-px rounded-[11px] border border-line-strong bg-bg-raised p-1 shadow-bar"
+      onMouseDown={(event) => event.preventDefault()}
+    >
       {canFormat ? (
         <>
           <ToolbarButton
             label="Bold"
             icon="bold"
+            shortcut="⌘B"
             pressed={active?.toggleBold === true}
             onClick={() => editor.chain().focus().toggleBold().run()}
-            size="sm"
+            className={BUBBLE_BUTTON}
           />
           <ToolbarButton
             label="Italic"
             icon="italic"
+            shortcut="⌘I"
             pressed={active?.toggleItalic === true}
             onClick={() => editor.chain().focus().toggleItalic().run()}
-            size="sm"
+            className={BUBBLE_BUTTON}
           />
           <ToolbarButton
             label="Strikethrough"
             icon="strike"
             pressed={active?.toggleStrike === true}
             onClick={() => editor.chain().focus().toggleStrike().run()}
-            size="sm"
+            className={BUBBLE_BUTTON}
           />
           <ToolbarButton
-            label="Inline code"
+            label="Code"
             icon="code"
             pressed={active?.toggleCode === true}
             onClick={() => editor.chain().focus().toggleCode().run()}
-            size="sm"
+            className={BUBBLE_BUTTON}
+          />
+          <ToolbarButton
+            label="Link"
+            icon="link"
+            shortcut="⌘K"
+            pressed={active?.setLink === true}
+            onClick={() => applyLink(editor)}
+            className={BUBBLE_BUTTON}
           />
         </>
       ) : null}
-      {canFormat && canComment ? <ToolbarSeparator /> : null}
-      {canComment ? <CommentActionButton showLabel onComment={onComment} /> : null}
+      {canFormat && canComment ? <ToolbarSeparator className="mx-[5px] h-5 w-px shrink-0 bg-line-strong" /> : null}
+      {canComment ? (
+        <ToolbarButton label="Comment on this" icon="chat" shortcut="C" onClick={onComment} className={BUBBLE_BUTTON} />
+      ) : null}
     </Toolbar>
   );
 }

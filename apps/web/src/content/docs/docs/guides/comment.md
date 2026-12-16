@@ -24,7 +24,8 @@ closes it.
 
 1. Start comment mode on the surface:
    - On a Page, choose **Comment on an element (C)** in the top bar, or press `C`.
-   - In a Doc, select the passage and choose **Comment** in the floating selection menu.
+   - In a Doc, select the passage and choose **Comment on this** in the floating selection menu,
+     choose **Add comment** in the tools bar, or press `C` when the cursor is not in the text.
    - In a Design or on a Deck, choose **Comment** on the stage. Choose **Done** when you have placed the
      pin.
 2. Place the anchor:
@@ -33,14 +34,15 @@ closes it.
    - In a Design or on a Deck, click the artboard, element or slide.
 
    A numbered pin appears where you clicked, and **New comment** opens with the quoted selection. In a
-   Doc the thread opens in the margin beside the passage.
+   Doc the selection carries a comment mark and the thread opens in the comments panel beside the text.
 
 3. Write the comment and choose **Comment**. The pin keeps its number and the thread opens with your
    name and the quote.
 4. Open a pin and type in **Reply…**, then choose **Reply**. Replies stay one level below the thread,
    so a reply to a reply is not offered.
 5. Choose **Resolve** when the thread is settled. Resolved threads stay in the artifact and can be
-   reopened with **Reopen**. On a Doc, **Show resolved** shows or hides them.
+   reopened with **Reopen**. On a Doc, **Show resolved comments** in the comments panel shows or hides
+   them.
 6. Delete your own comment with **Delete** on the thread or on your reply. Deleting a root removes its
    replies.
 
