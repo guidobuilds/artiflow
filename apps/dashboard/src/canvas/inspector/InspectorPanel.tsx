@@ -4,7 +4,7 @@ import type { ControlState } from "@artiflow/domain/artifact-controls";
 import { ArtifactPanel } from "@/components/chrome/artifact-panel.tsx";
 import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 
-const SECTION_TITLE = "text-[11px] font-semibold tracking-[0.06em] text-fg-subtle uppercase";
+const SECTION_TITLE = "mt-[18px] mb-2 text-[13px] font-semibold";
 
 export type InspectorArrange = {
   readonly count: number;
@@ -18,6 +18,7 @@ export function InspectorPanel({
   label,
   title,
   detail,
+  flush = false,
   onClose,
   onBlurOutside,
   arrange,
@@ -26,6 +27,7 @@ export function InspectorPanel({
   label: string;
   title: string;
   detail?: string;
+  flush?: boolean;
   onClose: () => void;
   onBlurOutside?: () => void;
   arrange?: InspectorArrange;
@@ -46,12 +48,12 @@ export function InspectorPanel({
         onBlurOutside();
       }}
     >
-      <div className="flex min-h-0 flex-col gap-4 py-4">
+      <div className={flush ? "flex min-h-0 flex-col" : "flex min-h-0 flex-col gap-4 py-4"}>
         {children}
         {arrange === undefined || arrange.control.kind === "absent" ? null : (
-          <section className="flex flex-col gap-2" aria-label="Arrange">
+          <section className="flex flex-col" aria-label="Arrange">
             <h3 className={SECTION_TITLE}>Arrange</h3>
-            <p aria-live="polite" className="text-[12px] text-fg-muted">
+            <p aria-live="polite" className="mt-0 mb-2 text-[12px] text-fg-muted">
               {arrange.count} selected
             </p>
             <Toolbar label="Arrange">

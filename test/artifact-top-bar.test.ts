@@ -340,10 +340,11 @@ test("the menu blocks Export for every kind that cannot export and opens a subme
   }
   assert.match(menuSource, /EXPORT_OFFERINGS\.map/);
   assert.match(menuSource, /Not available for this type yet/);
-  for (const kind of ["canvas", "html", "deck"] as const)
+  for (const kind of ["html", "deck"] as const)
     assert.deepEqual(controlsFor("owner", kind).export, {
       kind: "blocked",
       reason: "Not available for this type yet",
     });
+  assert.deepEqual(controlsFor("owner", "canvas").export, { kind: "absent" });
   assert.deepEqual(controlsFor("owner", "markdown").export, { kind: "enabled" });
 });

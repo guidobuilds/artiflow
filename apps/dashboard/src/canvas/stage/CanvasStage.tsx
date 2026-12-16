@@ -1,39 +1,39 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
 import type { InteriorEdits } from "../hooks/useInteriorEdits.ts";
 import type { StageGestures } from "../hooks/useStageGestures.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
 import { interiorElementHasTextOf, interiorSnapshotNodeAt } from "../interior-selection.ts";
 import {
+  frameArtboardModeOf,
   frameNodesOf,
   type Scene,
   type SceneCanvasNode,
   type SceneFrame,
   type SceneNode,
-  type ScenePage,
   type SurfaceLayout,
   type SurfacePlacement,
 } from "@artiflow/domain/scene";
+import type { ArtifactControls, ControlState } from "@artiflow/domain/artifact-controls";
 import type { Point } from "../hooks/useViewport.ts";
 import { useInteriorCommentShortcut } from "../hooks/useInteriorCommentShortcut.ts";
-import { useArtifactComments } from "@/components/comments/use-artifact-comments.ts";
 import { usePointerHold } from "../hooks/usePointerHold.ts";
 import { ArtboardCard } from "../artboard-frame.tsx";
+import { artboardPreviewKeyOf } from "../artboard-preview.ts";
 import { frameIsInteractive, type ArtboardInteraction } from "../artboard-interaction.ts";
 import { SelectionOverlay, TextEditOverlay } from "./SelectionOverlay.tsx";
 import { InteriorCommentLayer, type InteriorCommentRequest } from "../interior-comments.tsx";
-import { interiorCommentPickingOf } from "../interior-comments.ts";
+import { interiorCommentPickingOf, interiorSnapshotMissingOf } from "../interior-comments.ts";
 import { FrameScenePins, SceneCommentChrome, useScenePins } from "../scene-comments.tsx";
 import { ArtboardHeader } from "./ArtboardHeader.tsx";
 import { ElementBar } from "./ElementBar.tsx";
+import { frameCarriesInlineArtboard, frameIsLocked, guideLines } from "../scene-api.ts";
 import {
-  assignFramePage,
-  frameCarriesInlineArtboard,
-  frameIsLocked,
-  guideLines,
-  setFrameLocked,
-} from "../scene-api.ts";
-import type { CanvasControls } from "../canvas-access.ts";
+  CANVAS_COMMENT_DRAFT_REASON,
+  CANVAS_NOTHING_TO_SHOW_REASON,
+  frameDoubleClickStartsTextEditOf,
+  type CanvasControls,
+} from "../canvas-access.ts";
 import { CREATE_TOOLS, type CanvasTool } from "../canvas-tools.ts";
 import { STROKE_COLOR, STROKE_WIDTH, strokePathData } from "../pencil.ts";
 import { AgentCursor, AgentReservations, type CanvasAgentView } from "./AgentReservations.tsx";
@@ -78,18 +78,12 @@ export function CanvasStage({
   interaction,
   readOnly,
   writeReason,
-  page,
-  pages,
-  onFocus,
   onPresent,
   toggleInteraction,
-  editScene,
-  showFrame,
-  setArtboardSelected,
-  setInspectorClosedFor,
+  selectArtboard,
+  topControls,
   nodeMarkup,
   artifactId,
-  revisionId,
   visibleNotes,
   interior,
   gestures,
@@ -98,10 +92,14 @@ export function CanvasStage({
   suppressedReload,
   publishedArtboards = false,
   publishedRevision = null,
+  liveShareable = false,
+  liveFrameDigests,
   agent = null,
+  onPreviewStatusChange,
 }: {
   stageRef?: React.RefObject<HTMLDivElement | null>;
   controls: CanvasControls;
+  topControls: ArtifactControls;
   hasSurface: boolean;
   tool?: CanvasTool;
   onTool?: (tool: CanvasTool) => void;
@@ -117,18 +115,11 @@ export function CanvasStage({
   interaction: ArtboardInteraction | null;
   readOnly: boolean;
   writeReason?: string | null;
-  page: ScenePage | null;
-  pages: ScenePage[];
-  onFocus: (frameId: string) => void;
   onPresent: (frameId: string) => void;
   toggleInteraction: (frameId: string) => void;
-  editScene: (next: Scene) => void;
-  showFrame: (id: string) => void;
-  setArtboardSelected: React.Dispatch<React.SetStateAction<string | null>>;
-  setInspectorClosedFor: React.Dispatch<React.SetStateAction<string | null>>;
+  selectArtboard: (id: string) => void;
   nodeMarkup: (node: SceneNode, active: boolean, offset?: Point) => React.JSX.Element;
   artifactId: string;
-  revisionId: string;
   visibleNotes: SceneCanvasNode[];
   interior: InteriorSession;
   gestures: StageGestures;
@@ -137,7 +128,15 @@ export function CanvasStage({
   suppressedReload?: (frame: SceneFrame) => boolean;
   publishedArtboards?: boolean;
   publishedRevision?: string | null;
+  liveShareable?: boolean;
+  liveFrameDigests?: Readonly<Record<string, string | null>>;
   agent?: CanvasAgentView | null;
+  onPreviewStatusChange?: (
+    frameId: string,
+    status: "loading" | "ready" | "unavailable",
+    key: string | null,
+    html: string | null,
+  ) => void;
 }) {
   const editSource: Partial<InteriorEdits> = edits ?? {};
   const {
@@ -173,6 +172,7 @@ export function CanvasStage({
     artboardFrame,
     interiorText,
     interiorChannel,
+    pendingTextStopFrames,
     onInteriorReply,
     interiorMoveOffset,
     interiorInsertPending,
@@ -180,37 +180,118 @@ export function CanvasStage({
     beginTextEdit,
   } = interior;
   const held = usePointerHold();
-  const comments = useArtifactComments({ artifactId, revisionId, commentLocked: readOnly });
   const scenePins = useScenePins();
   const commentSerial = useRef(0);
   const [commentRequest, setCommentRequest] = useState<InteriorCommentRequest | null>(null);
+  const canCreateComments = scenePins?.permission.create === true;
   const commentPicking = interiorCommentPickingOf({
     selecting: scenePins?.selecting === true,
-    canComment: comments.canComment,
+    canComment: canCreateComments,
   });
+  const sceneDraftOpen = scenePins?.draft != null;
+  const interiorComposing = scenePins?.interiorComposing === true;
+  const commentDraftOpen = sceneDraftOpen || interiorComposing;
+  const draftBlocked = (control: ControlState): ControlState =>
+    commentDraftOpen && control.kind === "enabled" ? { kind: "blocked", reason: CANVAS_COMMENT_DRAFT_REASON } : control;
+  const pickEpoch = scenePins?.pickEpoch ?? 0;
+  const canRequestInteriorComment = canCreateComments && !commentDraftOpen;
   const endCommentPicking = () => scenePins?.setSelecting(false);
   const commentBox = interiorSelectedBox === null ? null : interiorSelectedBox.hit.box;
   const requestCommentAt = (point: Point) => {
+    const target = interior.artboardFrame;
+    if (!canRequestInteriorComment || target === null) return;
     commentSerial.current += 1;
-    setCommentRequest({ serial: commentSerial.current, point });
+    setCommentRequest({
+      serial: commentSerial.current,
+      point,
+      frameId: target.id,
+      pickEpoch,
+      mode: "pick",
+    });
   };
   const requestComment = () => {
-    if (commentBox === null) return;
+    const target = interior.artboardFrame;
+    if (!canRequestInteriorComment || commentBox === null || target === null) return;
     commentSerial.current += 1;
     setCommentRequest({
       serial: commentSerial.current,
       point: { x: commentBox.x + commentBox.width / 2, y: commentBox.y + commentBox.height / 2 },
+      frameId: target.id,
+      pickEpoch,
+      mode: "shortcut",
     });
   };
   useInteriorCommentShortcut({
-    enabled: controls.elementBar && comments.canComment && commentBox !== null && !textEditingHere,
+    enabled: canRequestInteriorComment && commentBox !== null && !textEditingHere,
     onComment: requestComment,
   });
+  const selectingWas = useRef(false);
+  const activeArtboardId = interior.artboardFrame?.id ?? null;
+  useEffect(() => {
+    const selectingNow = scenePins?.selecting === true;
+    if (selectingWas.current && !selectingNow) setCommentRequest(null);
+    selectingWas.current = selectingNow;
+  }, [scenePins?.selecting]);
+  useEffect(() => {
+    setCommentRequest(null);
+  }, [activeArtboardId]);
+  useEffect(() => {
+    if (interiorComposing) setCommentRequest(null);
+  }, [interiorComposing]);
+  useEffect(() => {
+    interior.expireInteriorPick();
+  }, [interior.expireInteriorPick, pickEpoch]);
+  const [readyFrames, setReadyFrames] = useState<Readonly<Record<string, string>>>({});
+  const setFrameReady = useCallback((frameId: string, ready: boolean, key: string | null) => {
+    setReadyFrames((current) => {
+      const next = ready && key !== null ? key : null;
+      if ((current[frameId] ?? null) === next) return current;
+      if (next === null) {
+        const copy = { ...current };
+        delete copy[frameId];
+        return copy;
+      }
+      return { ...current, [frameId]: next };
+    });
+  }, []);
+  const previewKeyOf = useCallback(
+    (entry: SceneFrame) =>
+      artboardPreviewKeyOf(artifactId, entry, systemSignature, publishedArtboards ? publishedRevision : null),
+    [artifactId, publishedArtboards, publishedRevision, systemSignature],
+  );
+  const target = interior.artboardFrame;
+  const targetPreviewKey = target === null ? null : previewKeyOf(target);
+  useEffect(() => {
+    if (target === null || artboardSelected !== target.id || targetPreviewKey === null) return;
+    if (readyFrames[target.id] !== targetPreviewKey) return;
+    if (
+      !interiorSnapshotMissingOf({
+        frameId: target.id,
+        snapshotFrame: interior.interiorSnapshotFrame,
+        snapshot: interior.interiorSnapshot,
+        sourceKey: targetPreviewKey,
+        snapshotSource: interior.interiorSnapshotSource,
+      })
+    )
+      return;
+    interior.requestInteriorSnapshot();
+  }, [
+    artboardSelected,
+    interior.interiorSnapshot,
+    interior.interiorSnapshotFrame,
+    interior.interiorSnapshotSource,
+    interior.requestInteriorSnapshot,
+    previewKeyOf,
+    readyFrames,
+    target,
+    targetPreviewKey,
+  ]);
   useLayoutEffect(() => claimTool(tool), [claimTool, tool]);
   return (
     <div
       ref={stageRef}
       className="canvas-stage"
+      tabIndex={-1}
       data-tool={tool}
       onPointerDownCapture={(event) => {
         const editing = document.activeElement;
@@ -257,9 +338,22 @@ export function CanvasStage({
                 key={entry.id}
                 className={`canvas-frame${active ? " canvas-frame-active" : ""}`}
                 data-frame-id={entry.id}
-                style={{ left: at.x, top: at.y, width: entry.w, height: entry.h }}
-                onPointerDown={(event) => startFrameDrag(event, entry)}
-                onDoubleClick={tool === "select" ? (event) => startTextEditAt(event, entry) : undefined}
+                data-artboard-selected={artboardSelected === entry.id ? "true" : undefined}
+                style={
+                  {
+                    left: at.x,
+                    top: at.y,
+                    width: entry.w,
+                    height: entry.h,
+                    "--canvas-interior-inverse": String(scale > 0 && Number.isFinite(scale) ? 1 / scale : 1),
+                  } as CSSProperties
+                }
+                onPointerDown={(event) => startFrameDrag(event, entry, commentDraftOpen)}
+                onDoubleClick={
+                  !commentDraftOpen && frameDoubleClickStartsTextEditOf(tool, readOnly)
+                    ? (event) => startTextEditAt(event, entry)
+                    : undefined
+                }
                 onPointerMove={onFramePointerMove}
                 onPointerUp={onFramePointerUp}
                 onPointerCancel={onFramePointerCancel}
@@ -269,27 +363,28 @@ export function CanvasStage({
               >
                 {frameCarriesInlineArtboard(entry) ? (
                   <ArtboardHeader
-                    controls={controls}
                     name={entry.name}
                     width={entry.w}
                     scale={scale}
-                    shown={artboardSelected === entry.id || frameIsInteractive(interaction, entry.id)}
                     selected={artboardSelected === entry.id}
                     locked={frameIsLocked(entry)}
                     live={frameIsInteractive(interaction, entry.id)}
-                    ready
-                    writeReason={writeReason ?? null}
-                    pageId={entry.page ?? page?.id ?? ""}
-                    pages={pages}
-                    onFocus={() => onFocus(entry.id)}
-                    onInteract={() => toggleInteraction(entry.id)}
-                    onPresent={() => onPresent(entry.id)}
-                    onToggleLock={() => editScene(setFrameLocked(scene, entry.id, !frameIsLocked(entry)))}
-                    onMoveToPage={(pageId) => editScene(assignFramePage(scene, entry.id, pageId))}
-                    onExport={() => {
-                      showFrame(entry.id);
-                      setArtboardSelected(entry.id);
-                      setInspectorClosedFor(null);
+                    ready={readyFrames[entry.id] === previewKeyOf(entry)}
+                    interact={draftBlocked(topControls.interact)}
+                    play={
+                      frameArtboardModeOf(entry) === null
+                        ? { kind: "blocked", reason: CANVAS_NOTHING_TO_SHOW_REASON }
+                        : draftBlocked(topControls.play)
+                    }
+                    selectBlockedReason={commentDraftOpen ? CANVAS_COMMENT_DRAFT_REASON : undefined}
+                    onSelect={() => {
+                      if (!commentDraftOpen) selectArtboard(entry.id);
+                    }}
+                    onInteract={() => {
+                      if (!commentDraftOpen) toggleInteraction(entry.id);
+                    }}
+                    onPresent={() => {
+                      if (!commentDraftOpen) onPresent(entry.id);
                     }}
                   />
                 ) : frameIsLocked(entry) ? (
@@ -306,11 +401,18 @@ export function CanvasStage({
                     textEditing={interiorText !== null && interiorText.frameId === entry.id}
                     held={held}
                     interiorChannel={entry.id === artboardFrame?.id ? interiorChannel : undefined}
+                    retainedChannel={pendingTextStopFrames.includes(entry.id) ? interiorChannel : undefined}
                     interiorPicking={entry.id === artboardFrame?.id && commentPicking}
                     onInteriorReply={onInteriorReply}
                     suppressed={suppressedReload?.(entry) ?? false}
                     published={publishedArtboards}
                     publishedRevision={publishedRevision}
+                    replaceWhileLoading
+                    verifyPreview={liveShareable}
+                    liveDigest={liveShareable ? (liveFrameDigests?.[entry.id] ?? null) : null}
+                    focusOnLive={interaction !== null && interaction.frameId === entry.id}
+                    onReadyChange={(ready, key) => setFrameReady(entry.id, ready, key)}
+                    onPreviewStatusChange={(status, key, html) => onPreviewStatusChange?.(entry.id, status, key, html)}
                   />
                 )}
                 <FrameScenePins frame={entry} />
@@ -339,7 +441,6 @@ export function CanvasStage({
               snapshot={interior.interiorSnapshotFrame === artboardFrame.id ? interiorSnapshot : null}
               picking={commentPicking}
               request={commentRequest}
-              onRequestSnapshot={interior.requestInteriorSnapshot}
               onDone={endCommentPicking}
               onPickPoint={requestCommentAt}
             />

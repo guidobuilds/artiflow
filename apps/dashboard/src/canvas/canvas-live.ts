@@ -69,16 +69,34 @@ export function nextArrivals(
   return same(waiting, memory.waiting) && same(settled, memory.settled) ? memory : { waiting, settled };
 }
 
+export type ReaderSceneSource = {
+  readonly scene: Scene;
+  readonly liveShareable: boolean;
+  readonly frameDigests: Readonly<Record<string, string | null>>;
+};
+
+export function readerSceneSourceOf(input: {
+  readonly published: Scene;
+  readonly snapshot: GenerationLiveSnapshot | null;
+  readonly publishedIsNewer: boolean;
+}): ReaderSceneSource {
+  const { published, snapshot, publishedIsNewer } = input;
+  const publishedSource: ReaderSceneSource = { scene: published, liveShareable: false, frameDigests: {} };
+  if (snapshot === null || snapshot.shareable.kind !== "canvas") return publishedSource;
+  if (snapshot.generation.status !== "active" && publishedIsNewer) return publishedSource;
+  const checked = validateScene(snapshot.shareable.scene);
+  if (!checked.ok) return publishedSource;
+  const frameDigests: Record<string, string | null> = {};
+  for (const entry of snapshot.shareable.frames) frameDigests[entry.frameId] = entry.htmlDigest ?? null;
+  return { scene: checked.value, liveShareable: true, frameDigests };
+}
+
 export function readerSceneOf(input: {
   readonly published: Scene;
   readonly snapshot: GenerationLiveSnapshot | null;
   readonly publishedIsNewer: boolean;
 }): Scene {
-  const { published, snapshot, publishedIsNewer } = input;
-  if (snapshot === null || snapshot.shareable.kind !== "canvas") return published;
-  if (snapshot.generation.status !== "active" && publishedIsNewer) return published;
-  const checked = validateScene(snapshot.shareable.scene);
-  return checked.ok ? checked.value : published;
+  return readerSceneSourceOf(input).scene;
 }
 
 export const completedReservationIdsOf = (snapshot: GenerationLiveSnapshot | null): ReadonlySet<string> =>

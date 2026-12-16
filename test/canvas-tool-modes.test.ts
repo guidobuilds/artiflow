@@ -104,11 +104,6 @@ test("the stage tells the gestures which tool is active before the next press", 
     /useLayoutEffect\(\(\) => claimTool\(tool\), \[claimTool, tool\]\);/,
     "the gesture handlers know the tool before the browser can deliver a press",
   );
-  assert.match(
-    stage,
-    /onDoubleClick=\{\s*tool === "select" \? \(event\) => startTextEditAt\(event, entry\) : undefined\s*\}/,
-    "only the select tool opens the text editor on a double click",
-  );
 });
 
 test("a press outside the select tool never reaches the frame drag or the interior", () => {

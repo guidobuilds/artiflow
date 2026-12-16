@@ -1,5 +1,4 @@
 import type { InteriorSession } from "./useInteriorSession.ts";
-import type { SurfacePlacement } from "@artiflow/domain/scene";
 import {
   interiorInsertRequestOf,
   interiorOverlayOf,
@@ -9,9 +8,6 @@ import {
   interiorSnapshotNodeAt,
   interiorTextToolbarOf,
 } from "../interior-selection.ts";
-import { artboardExportPngOf } from "../artboard-export-png.ts";
-import { ARTBOARD_EXPORT_FAILED, ARTBOARD_EXPORT_UNAVAILABLE } from "../artboard-export.ts";
-import { fetchArtboardPick } from "../artboard-source.ts";
 import {
   interiorAppearanceOf,
   interiorAppearancePatchOf,
@@ -24,20 +20,15 @@ import {
   type InteriorInsertKind,
   type InteriorStructureOp,
 } from "@artiflow/domain/interior-insert";
-import { interiorPropertiesNodeOf, type InteriorExportRequest } from "../interior-properties.ts";
-import type { SceneDraft } from "../scene-api.ts";
+import { interiorPropertiesNodeOf } from "../interior-properties.ts";
 
 export function useInteriorEdits({
-  initial,
-  documentTitle,
   placementOf,
   scale,
   sceneWrites,
   interior,
 }: {
-  initial: SceneDraft;
-  documentTitle: string;
-  placementOf: (id: string) => SurfacePlacement;
+  placementOf: (id: string) => { readonly x: number; readonly y: number };
   scale: number;
   sceneWrites: boolean;
   interior: InteriorSession;
@@ -50,8 +41,6 @@ export function useInteriorEdits({
     interiorChannel,
     interiorSeq,
     requestInteriorSnapshot,
-    interiorSnapshotRef,
-    setInteriorExport,
     interiorEditing,
     interiorView,
     interiorInsertIdRef,
@@ -87,40 +76,6 @@ export function useInteriorEdits({
     ]);
     channel.patchAppearance(requestId, node.id, patch);
     requestInteriorSnapshot();
-  };
-  const runInteriorExport = async (request: InteriorExportRequest) => {
-    const target = artboardFrame;
-    const snapshot = interiorSnapshotRef.current ?? interiorSnapshot;
-    const selectionId = interiorSelectedBox?.hit.id ?? null;
-    if (target === null || snapshot === null) {
-      setInteriorExport({ pending: false, notice: null, error: ARTBOARD_EXPORT_UNAVAILABLE });
-      return;
-    }
-    setInteriorExport({ pending: true, notice: null, error: null });
-    const pick = await fetchArtboardPick(initial.artifactId, target.id);
-    if (pick === null) {
-      setInteriorExport({ pending: false, notice: null, error: ARTBOARD_EXPORT_FAILED });
-      return;
-    }
-    const selection =
-      selectionId === null
-        ? null
-        : (interiorPropertiesNodeOf(snapshot, selectionId)?.box ?? interiorSelectedBox?.hit.box ?? null);
-    const outcome = await artboardExportPngOf({
-      html: pick.html,
-      snapshot,
-      selection,
-      selectionId,
-      target: request.target,
-      scale: request.scale,
-      title: documentTitle,
-      frameName: target.name,
-    });
-    setInteriorExport(
-      outcome.status === "saved"
-        ? { pending: false, notice: `Saved ${outcome.filename}.`, error: null }
-        : { pending: false, notice: null, error: outcome.message },
-    );
   };
   const interiorGeometry =
     interiorEditing && interiorFocusBox !== null && artboardFrame !== null
@@ -185,7 +140,6 @@ export function useInteriorEdits({
     interiorAppearanceNode,
     interiorAppearance,
     applyInteriorAppearance,
-    runInteriorExport,
     interiorGeometry,
     interiorUnit,
     applyInteriorInsert,

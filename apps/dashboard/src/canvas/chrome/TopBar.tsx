@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
 
 import type { ArtifactStatus, ArtifactStatusAction } from "@/artifact-status.ts";
@@ -21,6 +23,9 @@ export function TopBar({
   onReload,
   onRenamed,
   viewerHref,
+  onOverlayChange,
+  dismissRequest,
+  statusContent,
 }: {
   artifactId: string;
   documentTitle: string;
@@ -37,6 +42,9 @@ export function TopBar({
   onReload: () => void;
   onRenamed: (title: string) => void;
   viewerHref: string;
+  onOverlayChange?: (open: boolean) => void;
+  dismissRequest?: number;
+  statusContent?: ReactNode;
 }) {
   const pins = useScenePins();
   return (
@@ -69,6 +77,9 @@ export function TopBar({
       onPlay={onPlay}
       onReload={onReload}
       onRenamed={onRenamed}
+      onOverlayChange={onOverlayChange}
+      dismissRequest={dismissRequest}
+      statusContent={statusContent}
       extraMenu={
         <DropdownMenuItem icon="ext" onSelect={() => window.location.assign(viewerHref)}>
           Open in viewer

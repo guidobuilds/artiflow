@@ -10,13 +10,18 @@ const OWNER = {
   email: "e2e-owner@example.test",
   password: "E2e-owner-password-1",
 };
+const READER = {
+  name: "e2e reader",
+  email: "e2e-reader@example.test",
+  password: "E2e-reader-password-1",
+};
 const RESOURCE = `${ORIGIN}/mcp`;
 const MCP_ENDPOINT = `${BASE}/mcp`;
 const SCOPES = "artifacts:write artifacts:read";
 const RUNTIME = path.resolve(".runtime");
 const SEED = path.join(RUNTIME, "e2e-seed.json");
 const CANVAS_ARTBOARD_HTML = (heading, body) =>
-  `<!doctype html><html><head><meta charset="utf-8"></head><body style="font:16px/1.5 system-ui"><h1 id="hero">${heading}</h1><p>${body}</p></body></html>`;
+  `<!doctype html><html style="width:1280px;height:800px"><head><meta charset="utf-8"></head><body style="margin:0;width:1280px;height:800px;font:16px/1.5 system-ui"><h1 id="hero">${heading}</h1><p>${body}</p></body></html>`;
 
 const request = (pathname, init = {}) => fetch(`${BASE}${pathname}`, { ...init, signal: AbortSignal.timeout(20_000) });
 
@@ -239,6 +244,7 @@ async function seededTitle(entry) {
 
 async function main() {
   const cookie = await ensureUser(OWNER);
+  await ensureUser(READER);
   const listed = await request("/api/artifacts", { headers: { cookie } });
   const listedBody = listed.ok ? await listed.json() : null;
   const rows = recordOf(listedBody).artifacts ?? [];

@@ -42,8 +42,8 @@ The title menu lists:
 
 - **Rename**, for the owner.
 - **Copy link to this artifact**, which copies the address of the current view.
-- **Export**, blocked as **Not available for this type yet** because a Design exports artboards from
-  the inspector and the artboard header instead.
+- A Design has no whole-artifact **Export** entry: the menu omits it and each artboard is exported
+  from the inspector instead. Other kinds have their own export rules in the menu.
 - **Reload**, which reads the stored version again.
 - **Shortcuts**, also opened with `?`.
 - **Open in viewer**, which opens the artifact's viewer link.
@@ -81,18 +81,21 @@ you confirm.
 Every new Design an agent creates starts this way as soon as its title and type are known, before any
 drafting or research, and the agent fills each planned screen as soon as it is ready. When the screens
 are not known at the start, the agent appends them to the plan as they become known, and each one
-shows as a quiet rectangle with its name before its content arrives. Decks are unchanged: the agent
-writes the whole deck as one scene. The status button opens a window that says what the agent is
-doing: preparing, designing a named screen, working or waiting. When the agent finishes, stops or could
-not finish, the status window says so before returning to the saved state. The **Agent** cursor sits
-on the screen that comes next, and the view moves to keep it in sight. Pan, zoom, drag or edit and your
-view stops following; **Follow** in the status window picks it up again. New screens never do that for
-you.
+shows as a quiet rectangle with its name, unavailable **Interact here** and **Play from here**
+controls, and **The agent is working here** before its content arrives. Decks are unchanged: the
+agent writes the whole deck as one scene. The status button opens a window that says what the agent
+is doing: preparing, designing a named screen, working or waiting. When the agent finishes, stops or
+could not finish, the status window says so before returning to the saved state. The **Agent** cursor
+sits on the screen that comes next, and the view moves to keep it in sight. Pan, zoom, drag or edit
+and your view stops following; **Follow** in the status window picks it up again. New screens never do
+that for you.
 
 A screen replaces its rectangle where it stands, once it is complete, and several can arrive together.
 Your zoom, selection, undo history and unsaved edits stay as they are, and a screen that arrives while
 you are dragging waits until you let go. You can work anywhere outside the rectangles. As the owner you
-can point at one and choose **Remove reserved screen**; the agent can no longer deliver that screen.
+can open the status window and choose **Remove reserved screen** for a reserved screen; the agent can
+no longer deliver it. The same list stays reachable while reservations exist, even when the status
+button shows another message.
 
 When the agent gives no position, its screens line up in plan order, left to right with a gap between
 them, and skip any space that is already taken.
@@ -125,17 +128,22 @@ without animation and nothing pulses.
 
 ## Edit what is inside an artboard
 
-Hover an artboard and the element under the pointer is outlined. Click to select it; corner handles
-appear and a floating bar offers the actions for that element. The layer tree lists the same document
-by nesting, and the two selections follow each other.
+Hover an artboard and the element under the pointer is outlined. Click the artboard name above it, or
+a normal Select press, to select the artboard and open the inspector; a second click inside selects
+the element under the pointer. Corner handles appear and a floating bar offers the actions for that
+element. The layer tree lists the same document by nesting, and the two selections follow each other.
 
 The inspector edits the selection:
 
 - **Text**: the content of a text element, and the typography it inherits from the artboard.
-- **Size**: width and height.
+- **Size**: width and height, and for whole artboards the read-only W and H.
 - **Layout**: direction, alignment, gap and padding, for elements that lay out their children.
 - **Appearance**: fill, opacity, corner radius, borders and a shadow.
-- **Export**: a PNG of the selection or of the whole artboard, at 1× or 2×.
+- **Export**: a PNG of the selection or of the whole artboard, at 1× or 2×. The **Download PNG**
+  action works for readers and on old versions too, using the revision they are viewing.
+
+With the artboard selected, the inspector also shows **Size**, **Arrange** (page, **Lock position**)
+for permitted editors, **Export** for everyone, **Copy link to this artboard** and **Focus**.
 
 Double-click a text element to retype it where it sits. A floating format bar changes weight, colour,
 links, lists and alignment.
@@ -152,18 +160,23 @@ inspector, so they never touch unrelated nodes.
 Drag a layer row to place it before, after or inside another element, or move the selection with
 `Alt` and the up or down arrow. Guardrails stop a move that the document cannot express.
 
-**Interact** hands the pointer and keyboard to the artboard, so its buttons, inputs and scripts behave
-like the published page. **Back to editing** returns the pointer to the canvas without reloading.
+Each artboard header above the frame shows its name, an **Interact here** toggle and **Play from
+here**. **Interact here** hands the pointer and keyboard to that artboard, so its buttons, inputs and
+scripts behave like the published page; the toggle becomes **Stop interacting** (`Esc`) and a notice
+reads **You’re using this screen**. Selecting another artboard, page or comment ends it without
+reloading the artboard.
 
 Choosing **Add comment** (or pressing `C`) ends Interact, returns the pointer to **Select** and closes
 any open panel so a click lands on the artboard. A notice reads **Click where you want to comment**
-while picking, above **Agent is working** when the agent is busy. Choosing another tool ends picking.
+while picking, above **You’re using this screen** while interacting and **Agent is working** when the
+agent is busy. Choosing another tool ends picking.
 
 ## Focus, Play and the design system
 
-- **Focus** fills the view with one artboard at 390 or 1280, without the canvas chrome.
-- **Play** runs one artboard at a time and follows the connections the Design declares, with no
-  editing tools, notes or guides.
+- **Focus**, in the artboard inspector, fills the view with one artboard at 390 or 1280, without the
+  canvas chrome.
+- **Play from here** on an artboard header, or **Play** in the top bar, runs one artboard at a time
+  and follows the connections the Design declares, with no editing tools, notes or guides.
 - Focus and Play open over the canvas, so leaving them keeps the camera, the page and the selection.
 
 **Design system** opens from the **Pages and layers** list: choose **Design system**, the list drills
@@ -177,11 +190,15 @@ The version button in the top bar shows and hides **Revisions**, which lists the
 A pinned version opens read-only with a banner and **Back to current**, and **Revisions** stays
 visible. The owner can choose **Restore** to publish that
 content again as a new version. A Design with two or more publications also offers **Compare**, which
-shows two revisions side by side with **A** and **B** labels and **Back to the app**.
+shows two revisions side by side with **A** and **B** labels and **Back to the app**. Leaving a
+comparison by its exit button, `Esc`, a restore or choosing another revision clears the comparison
+frame as well as the comparison, and closes the inspector; ordinary frame links outside a comparison
+are kept.
 
 Comments appear as numbered pins on an artboard, on an element inside it, or on a point. A pin opens
 its thread; you can reply, resolve and reopen. A reader of a shared Design sees the threads without the
-comment actions.
+comment actions. A new comment box stays inside the stage at its usual size and follows the anchor
+when the canvas pans, zooms or the window resizes.
 
 ## What it does not do yet
 

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 
 import type { ArtifactStatus, ArtifactStatusAction } from "@/artifact-status.ts";
 import { ArtifactPopover, ArtifactWindowActions, ArtifactWindowButton } from "@/components/chrome/artifact-popover.tsx";
@@ -13,6 +13,7 @@ export function ArtifactStatusButton({
   portalContainer,
   openedByUser,
   shouldReturnFocus,
+  statusContent,
 }: {
   status: ArtifactStatus;
   disabledReason?: string;
@@ -22,6 +23,7 @@ export function ArtifactStatusButton({
   portalContainer?: HTMLElement | null;
   openedByUser: boolean;
   shouldReturnFocus?: () => boolean;
+  statusContent?: ReactNode;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const controlledId = "artifact-status-window";
@@ -54,6 +56,7 @@ export function ArtifactStatusButton({
       >
         <p className="m-0">{status.text}</p>
         {status.detail === undefined ? null : <p className="mt-2 mb-0">{status.detail}</p>}
+        {statusContent}
         {status.actions.length === 0 ? null : (
           <ArtifactWindowActions>
             {status.actions.map((action, index) => (
