@@ -61,7 +61,7 @@ export type DeckSearchParams = Partial<DeckSearch>;
 export type DeckSearchInput = { frame?: string | null; revision?: string | null; compare?: string | null };
 export type ViewSearch = { revision?: string; view?: "focus" };
 export type ViewSearchParams = Partial<ViewSearch>;
-export type ViewSearchInput = { revision?: string | null; view?: "focus" | null };
+export type ViewSearchInput = { revision?: string | null };
 
 const FOCUS_FRAME_MAX = 200;
 
@@ -185,10 +185,8 @@ export function parseViewSearch(search: Record<string, unknown>): ViewSearch {
 }
 
 export function viewSearch(input: ViewSearchInput = {}): ViewSearchParams {
-  return parseViewSearch({
-    ...(input.revision === undefined || input.revision === null ? {} : { revision: input.revision }),
-    ...(input.view === undefined || input.view === null ? {} : { view: input.view }),
-  });
+  if (input.revision === undefined || input.revision === null) return {};
+  return parseViewSearch({ revision: input.revision });
 }
 
 export function parseDeckSearch(search: Record<string, unknown>): DeckSearch {

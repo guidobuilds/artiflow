@@ -12,6 +12,8 @@ import { ArtifactLoadingBlocks } from "@/components/chrome/artifact-loading.tsx"
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
 import { PageZoomBar } from "@/components/chrome/page-zoom-bar.tsx";
 import { StagePill } from "@/components/chrome/stage-pill.tsx";
+import { useIdleBars } from "@/components/chrome/use-idle-bars.ts";
+import { usePlayFullscreen } from "@/components/chrome/use-play-fullscreen.ts";
 import { narrowPanelViewport, useArtifactPanel } from "@/components/chrome/use-artifact-panel.ts";
 import { CommentPopover } from "@/components/comments/comment-popover.tsx";
 import { CommentsPanel } from "@/components/comments/comments-panel.tsx";
@@ -41,7 +43,7 @@ import { useHtmlFrameComments } from "@/html-frame-comments.tsx";
 import { getHtmlDocument, htmlFrameProps, type HtmlDocument } from "@/html-document-api.ts";
 import { useOnline } from "@/lib/use-online.ts";
 import { HTML_REFRESH_MS, htmlRefreshDecision, type HtmlRevisionIdentity } from "@/html-refresh.ts";
-import { focusKeyOf, viewHandoffOf, viewsHtmlInApp } from "@/html-surface.ts";
+import { viewHandoffOf, viewsHtmlInApp } from "@/html-surface.ts";
 import { commentPanelStatus } from "@/query/comments.ts";
 import { queryKeys } from "@/query/keys.ts";
 import { useSessionUser } from "@/query/session.ts";
@@ -87,14 +89,17 @@ const sameIdentity = (a: HtmlRevisionIdentity, b: HtmlRevisionIdentity): boolean
 export default function HtmlViewPage({
   artifactId,
   revision,
-  focus,
+  initialPlaying = false,
 }: {
   artifactId: string;
   revision: string | null;
-  focus: boolean;
+  initialPlaying?: boolean;
 }) {
   const navigate = useNavigate();
   const client = useQueryClient();
+  const [playing, setPlaying] = useState(initialPlaying);
+  const { full: playFull, toggle: togglePlayFull } = usePlayFullscreen({ active: playing });
+  const idleBars = useIdleBars({ active: playing });
   const pinned = revision !== null;
   const revisionRef = useRef(revision);
   revisionRef.current = revision;
@@ -223,11 +228,12 @@ export default function HtmlViewPage({
     artifact: "html",
     entry: "app",
     phase,
-    playing: false,
+    playing,
     agentWorking: false,
     step: null,
     fixedWidth: false,
   });
+  const canPlay = roleControls.play.kind === "enabled";
   const baseComment = effectiveCommentControl(roleControls.comment, pageCanComment, phase);
   const blockingConflict = conflict !== null && conflict.stage !== "pick";
   const commentControl: ControlState =
@@ -348,7 +354,7 @@ export default function HtmlViewPage({
       artifact: "html",
       entry: "app",
       phase: "ready",
-      playing: false,
+      playing,
       agentWorking: false,
       step: null,
       fixedWidth: false,
@@ -361,7 +367,7 @@ export default function HtmlViewPage({
       return;
     }
     setConflictPlan({ attempt, revisionId: doc.revisionId });
-  }, [artifactId, client, detail, liveKey, updateConflict]);
+  }, [artifactId, client, detail, liveKey, playing, updateConflict]);
 
   const onDraftConflict = useCallback(() => {
     if (revisionRef.current !== null) {
@@ -561,40 +567,21 @@ export default function HtmlViewPage({
     setDraftHasText(false);
   }, [commenting, commentEnabled, conflict?.stage, empty, frameComments.draft, updateConflict]);
 
-  const setFocus = useCallback(
-    (on: boolean) => {
-      void navigate({
-        to: "/view/$artifactId",
-        params: { artifactId },
-        search: viewSearch({ revision, view: on ? "focus" : null }),
-        replace: true,
-        resetScroll: false,
-      });
-    },
-    [artifactId, navigate, revision],
-  );
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const action = focusKeyOf(event, focus);
-      if (action === "ignore") return;
-      event.preventDefault();
-      setFocus(action === "enter");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [focus, setFocus]);
+  const enterPlay = useCallback(() => setPlaying(true), []);
+  const exitPlay = useCallback(() => setPlaying(false), []);
+  useDismissLayer(playing, exitPlay, DISMISS_LEVEL.play);
 
   const openRevision = useCallback(
     (next: string | null) => {
       void navigate({
         to: "/view/$artifactId",
         params: { artifactId },
-        search: viewSearch({ revision: next, view: focus ? "focus" : null }),
+        search: viewSearch({ revision: next }),
         replace: true,
         resetScroll: false,
       });
     },
-    [artifactId, focus, navigate],
+    [artifactId, navigate],
   );
   useDismissLayer(revision !== null, () => openRevision(null), DISMISS_LEVEL.oldVersion);
 
@@ -665,17 +652,27 @@ export default function HtmlViewPage({
     });
   }, []);
   useEffect(() => {
-    if (!focus) return;
+    if (!playing) return;
     setShortcutsOpen(false);
-  }, [focus]);
+  }, [playing]);
   useEffect(() => {
     if (commentEnabled || !commenting) return;
     setCommenting(false);
   }, [commentEnabled, commenting]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const action = pageKeyAction(event);
+      const action = pageKeyAction(event, { playing, canPlay });
       if (action === "ignore") return;
+      if (action === "play") {
+        event.preventDefault();
+        setPlaying(true);
+        return;
+      }
+      if (action === "full") {
+        event.preventDefault();
+        togglePlayFull();
+        return;
+      }
       if (action === "comment") {
         if (!commentEnabled) return;
         event.preventDefault();
@@ -683,25 +680,35 @@ export default function HtmlViewPage({
         return;
       }
       if (action === "reload") {
-        if (focus || controls.reloadPage.kind !== "enabled") return;
+        if (controls.reloadPage.kind !== "enabled") return;
         event.preventDefault();
         reloadPage();
         return;
       }
       if (action === "shortcuts") {
-        if (focus) return;
         event.preventDefault();
         toggleShortcuts();
         return;
       }
-      if (focus || controls.zoom.kind !== "enabled") return;
+      if (controls.zoom.kind !== "enabled") return;
       event.preventDefault();
       if (action === "zoom-fit") changeZoom(PAGE_ZOOM_DEFAULT);
       else changeZoom(nextPageZoom(pageZoom, action === "zoom-in" ? 1 : -1));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [changeZoom, commentEnabled, controls.reloadPage, controls.zoom, focus, pageZoom, reloadPage, toggleShortcuts]);
+  }, [
+    canPlay,
+    changeZoom,
+    commentEnabled,
+    controls.reloadPage,
+    controls.zoom,
+    pageZoom,
+    playing,
+    reloadPage,
+    togglePlayFull,
+    toggleShortcuts,
+  ]);
 
   if (detailValue === null) {
     if (detail.data !== undefined && !detail.data.ok)
@@ -788,7 +795,7 @@ export default function HtmlViewPage({
         onClose={() => panel.close()}
       />
     ) : null;
-  const bar = focus ? null : (
+  const bar = (
     <ArtifactTopBar
       artifactId={artifactId}
       kind="html"
@@ -811,7 +818,9 @@ export default function HtmlViewPage({
         controls: "document-comments",
         onToggle: toggleComments,
       }}
-      onPlay={() => setFocus(true)}
+      onPlay={enterPlay}
+      playing={playing}
+      onExit={exitPlay}
       onReload={onMenuReload}
       onRenamed={setTitleOverride}
       shortcutsOpen={shortcutsOpen && shortcutsOpener !== "dock"}
@@ -819,7 +828,7 @@ export default function HtmlViewPage({
     />
   );
   const shortcutsDock =
-    focus || phase === "loading" ? null : (
+    playing || phase === "loading" ? null : (
       <ActionBar
         label="Shortcuts"
         placement="dock-left"
@@ -840,7 +849,7 @@ export default function HtmlViewPage({
       />
     );
   const zoomDock =
-    focus || controls.zoom.kind === "absent" ? null : (
+    playing || controls.zoom.kind === "absent" ? null : (
       <PageZoomBar
         zoom={pageZoom}
         control={controls.zoom}
@@ -849,11 +858,13 @@ export default function HtmlViewPage({
         onFit={fitZoom}
       />
     );
-  const tools = focus ? null : (
+  const tools = (
     <PageBar
       controls={controls}
       commenting={commenting || composing}
+      full={playFull}
       onReload={reloadPage}
+      onFullToggle={togglePlayFull}
       onComment={() => {
         if (!commentEnabled) return;
         setCommenting((on) => !on);
@@ -861,7 +872,7 @@ export default function HtmlViewPage({
     />
   );
   const notice =
-    focus || !commentEnabled || !commenting ? null : (
+    !commentEnabled || !commenting ? null : (
       <StagePill label={conflict?.stage === "pick" ? CONFLICT_PICK_PILL : "Click where you want to comment"} />
     );
   const draftGeometry = frameComments.draft === null ? undefined : frameComments.geometry[DRAFT_PIN_ID];
@@ -882,7 +893,8 @@ export default function HtmlViewPage({
           dockRight={zoomDock}
           notice={notice}
           fewTools
-          mode={focus ? "full" : "normal"}
+          mode={playing ? (playFull ? "full" : "play") : "normal"}
+          idle={playing && playFull && idleBars.idle}
           panel={panelNode}
         >
           <div className="flex h-full min-h-0 flex-col">
@@ -944,16 +956,6 @@ export default function HtmlViewPage({
                 </CommentPopover>
               ) : null}
             </div>
-            {focus ? (
-              <button
-                type="button"
-                className="html-view-exit"
-                aria-label="Exit focus mode"
-                onClick={() => setFocus(false)}
-              >
-                Exit focus
-              </button>
-            ) : null}
           </div>
         </ArtifactFrame>
         <ArtifactShortcutsWindow
@@ -961,7 +963,7 @@ export default function HtmlViewPage({
           onClose={() => setShortcutsOpen(false)}
           shortcuts={artifactShortcuts("html", controls)}
           returnFocus={dockRef}
-          shouldReturnFocus={() => shortcutsOpener === "dock" && !focus}
+          shouldReturnFocus={() => shortcutsOpener === "dock" && !playing}
         />
       </TooltipProvider>
     </div>

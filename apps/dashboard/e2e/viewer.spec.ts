@@ -69,12 +69,20 @@ test.describe("document editor and viewer", () => {
     await expect(page.getByRole("button", { name: "Add comment" })).toBeVisible();
   });
 
-  test("the viewer exposes focus mode through its action and the F key", async ({ ownerPage: page }) => {
+  test("the page viewer enters Play with its action and P and exits with X and Esc", async ({ ownerPage: page }) => {
     await page.goto(HTML_PAGE);
     await expect(page.locator(".artifact-topbar-title-text")).toContainText("Pricing page", { timeout: 15_000 });
-    await page.getByRole("button", { name: /Focus mode/ }).click();
-    await expect(page.getByRole("button", { name: "Exit focus mode" })).toBeVisible({ timeout: 7_000 });
-    await page.keyboard.press("f");
-    await expect(page.getByRole("button", { name: "Exit focus mode" })).toBeHidden({ timeout: 7_000 });
+    const exit = page.getByRole("button", { name: "Exit", exact: true });
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await expect(exit).toBeVisible({ timeout: 7_000 });
+    await expect(
+      page.getByRole("toolbar", { name: "Page tools" }).getByRole("button", { name: "Full screen" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(exit).toBeHidden();
+    await page.keyboard.press("p");
+    await expect(exit).toBeVisible({ timeout: 7_000 });
+    await exit.click();
+    await expect(exit).toBeHidden();
   });
 });
