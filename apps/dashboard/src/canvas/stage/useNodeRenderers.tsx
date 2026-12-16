@@ -7,7 +7,7 @@ import type { Scene, SceneNode } from "@artiflow/domain/scene";
 import type { Point } from "../hooks/useViewport.ts";
 import type { SceneAutosave } from "../scene-autosave.ts";
 import { locateNode, updateTextNode } from "../scene-api.ts";
-import type { CanvasControls } from "../canvas-access.ts";
+import { type CanvasControls } from "../canvas-access.ts";
 
 export function useNodeRenderers({
   scene,
@@ -17,6 +17,8 @@ export function useNodeRenderers({
   selectedNode,
   gestures,
   controls,
+  layerDrag = false,
+  sceneWrites = true,
   update,
   session,
   trackTextEdit,
@@ -29,6 +31,8 @@ export function useNodeRenderers({
   selectedNode: SceneNode | null;
   gestures: StageGestures;
   controls: CanvasControls;
+  layerDrag?: boolean;
+  sceneWrites?: boolean;
   update?: (next: Scene) => void;
   session?: { readonly current: SceneAutosave | null };
   trackTextEdit?: () => void;
@@ -58,6 +62,7 @@ export function useNodeRenderers({
   useDismissLayer(gestures.noteEdit !== null, finishNoteText, DISMISS_LEVEL.textEdit);
   const layerRow = (row: { id: string; label: string }) => {
     const type = nodeTypeOf(row.id);
+    const reorder = layerDrag;
     return (
       <div
         key={row.id}
@@ -65,10 +70,10 @@ export function useNodeRenderers({
         tabIndex={0}
         aria-selected={isSelected(row.id)}
         className={`canvas-layer-row${isSelected(row.id) ? " canvas-layer-row-selected" : ""}`}
-        onPointerDown={controls.layerReorder ? (event) => startLayerDrag(event, row.id) : undefined}
-        onPointerMove={controls.layerReorder ? onLayerDragMove : undefined}
-        onPointerUp={controls.layerReorder ? endLayerDrag : undefined}
-        onPointerCancel={controls.layerReorder ? cancelLayerDrag : undefined}
+        onPointerDown={reorder ? (event) => startLayerDrag(event, row.id) : undefined}
+        onPointerMove={reorder ? onLayerDragMove : undefined}
+        onPointerUp={reorder ? endLayerDrag : undefined}
+        onPointerCancel={reorder ? cancelLayerDrag : undefined}
         onClick={(event) => {
           if (layerDragged.current) return;
           if (event.shiftKey) {
@@ -119,7 +124,7 @@ export function useNodeRenderers({
       </>
     ) : null;
   const noteEditing = (node: SceneNode): boolean =>
-    isNoteNode(node) && !controls.editLocked && gestures.noteEdit === node.id;
+    isNoteNode(node) && !controls.editLocked && sceneWrites && gestures.noteEdit === node.id;
   const nodeMarkup = (node: SceneNode, active: boolean, offset: Point = NO_OFFSET) => (
     <div
       key={node.id}
@@ -154,7 +159,7 @@ export function useNodeRenderers({
         setSelected([node.id]);
       }}
       onDoubleClick={
-        isNoteNode(node) && !controls.editLocked
+        isNoteNode(node) && !controls.editLocked && sceneWrites
           ? (event) => {
               event.stopPropagation();
               gestures.beginNoteEdit(node.id);

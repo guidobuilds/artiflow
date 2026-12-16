@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
+
+import { canvasBarItems } from "../apps/dashboard/src/canvas/canvas-tools.ts";
+
 const read = (path: string): string => readFileSync(new URL(`../apps/dashboard/src/${path}`, import.meta.url), "utf8");
 
 const between = (text: string, start: string, end: string): string => {
@@ -12,25 +16,44 @@ const between = (text: string, start: string, end: string): string => {
   return text.slice(from, to + end.length);
 };
 
-test("the edit toolbar carries the comment mode beside the add actions", () => {
-  const pill = read("canvas/chrome/ToolPill.tsx");
-  assert.match(
-    pill,
-    /import \{ toggleSceneCommenting, useScenePins \} from "\.\.\/scene-comments\.tsx";/,
-    "the pill reads the comment mode from the scene provider",
+test("the tools bar carries the one Add comment toggle after the edit tools", () => {
+  const items = canvasBarItems({
+    controls: artifactControlsOf({
+      access: "owner",
+      artifact: "canvas",
+      entry: "app",
+      phase: "ready",
+      playing: false,
+      agentWorking: false,
+      step: null,
+      fixedWidth: false,
+    }),
+    tool: "select",
+    frame: { id: "frame-1", name: "Board", x: 0, y: 0, w: 400, h: 300, nodes: [] },
+    canUndo: true,
+    canRedo: true,
+    picking: false,
+    composing: false,
+    lock: null,
+    stageReady: true,
+  }).flatMap((item) => (item.type === "action" ? [item] : []));
+  const ids = items.map((item) => item.id);
+  assert.equal(ids.at(-1), "comment", "Add comment is the last action");
+  assert.equal(ids.at(-2), "rect", "it sits right after the edit tools");
+  const comment = items.at(-1);
+  assert.equal(comment?.value.label, "Add comment");
+  assert.equal(comment?.value.icon, "chat");
+  assert.equal(comment?.value.shortcut, "C");
+  assert.equal(comment?.value.pressed, false);
+  assert.equal(
+    items.find((item) => item.id === "comment" && item.value.pressed)?.value.pressed,
+    undefined,
+    "no second comment entry exists",
   );
-  const button = between(pill, "function CommentButton()", "\n}\n");
-  assert.match(button, /label=\{pins\.selecting \? "Done" : "Comment"\}/, "the button reads Comment, then Done");
-  assert.match(button, /icon="chat"/, "the chat glyph marks the mode");
-  assert.match(button, /pressed=\{pins\.selecting\}/, "the active mode is the pressed one");
-  assert.match(button, /onClick=\{\(\) => toggleSceneCommenting\(pins\)\}/, "a press toggles the one shared mode");
-  assert.match(button, /if \(pins === null \|\| !pins\.permission\.create\) return null;/, "no permission, no entry");
-  const addRectangle = pill.indexOf('label="Add rectangle"');
-  const comment = pill.indexOf("<CommentButton />");
-  assert.notEqual(addRectangle, -1, "the pill still adds a rectangle");
-  assert.notEqual(comment, -1, "the pill renders the comment button");
-  assert.equal(addRectangle < comment, true, "Comment sits next to Add text and Add rectangle");
-  assert.equal(pill.includes("scene-comment-tools"), false, "the edit bar is the only place the pill needs");
+  const bar = read("canvas/chrome/CanvasBar.tsx");
+  assert.match(bar, /data-scene-comment-toggle/);
+  assert.match(bar, /toggleSceneCommenting\(pins\)/, "the bar toggles the one shared mode");
+  assert.equal(bar.includes("CommentButton"), false, "the bar keeps no separate comment button component");
 });
 
 test("one helper toggles the mode for the toolbar, the reading bar and the deck", () => {
@@ -51,26 +74,46 @@ test("one helper toggles the mode for the toolbar, the reading bar and the deck"
   );
 });
 
-test("a reader who may comment gets one floating bar where the edit toolbar sits", () => {
+test("a reader who may comment gets the same Add comment action and a viewer none of it", () => {
+  const controls = (access: "commenter" | "reader" | "owner") =>
+    artifactControlsOf({
+      access,
+      artifact: "canvas",
+      entry: "app",
+      phase: "ready",
+      playing: false,
+      agentWorking: false,
+      step: null,
+      fixedWidth: false,
+    });
+  const items = (access: "commenter" | "reader" | "owner") =>
+    canvasBarItems({
+      controls: controls(access),
+      tool: "select",
+      frame: { id: "frame-1", name: "Board", x: 0, y: 0, w: 400, h: 300, nodes: [] },
+      canUndo: false,
+      canRedo: false,
+      picking: false,
+      composing: false,
+      lock: null,
+      stageReady: true,
+    }).flatMap((item) => (item.type === "action" ? [item] : []));
+  const commenter = items("commenter");
+  assert.deepEqual(
+    commenter.map((item) => item.id),
+    ["select", "pan", "comment"],
+  );
+  assert.equal(commenter.at(-1)?.control.kind, "enabled");
+  assert.equal(
+    items("reader").some((item) => item.id === "comment"),
+    false,
+    "no permission, no entry",
+  );
+  const workspace = read("canvas/canvas-workspace.tsx");
   const scene = read("canvas/scene-comments.tsx");
-  const bar = between(scene, "export function SceneCommentReadingBar", "\n}\n");
-  assert.match(bar, /if \(pins === null \|\| !pins\.permission\.create\) return null;/, "no permission, no bar");
-  assert.match(
-    bar,
-    /<Toolbar label="Comment" floating className="canvas-pill">/,
-    "the bar takes the toolbar position and the chrome",
-  );
-  assert.equal((bar.match(/<ToolbarButton\b/g) ?? []).length, 1, "Comment is the only action of the reading bar");
-  assert.match(bar, /label=\{pins\.selecting \? "Done" : "Comment"\}/, "the bar offers the same two states");
-  assert.match(bar, /pressed=\{pins\.selecting\}/);
-  assert.match(bar, /onClick=\{\(\) => toggleSceneCommenting\(pins\)\}/);
-
-  const page = read("canvas/canvas-workspace.tsx");
-  assert.match(
-    page,
-    /\{controls\.toolActions \? null : <SceneCommentReadingBar \/>\}/,
-    "only the reading side renders the reading bar",
-  );
+  assert.equal(scene.includes("SceneCommentReadingBar"), false, "the reading bar is gone");
+  assert.equal(workspace.includes("SceneCommentReadingBar"), false, "the workspace renders one bar");
+  assert.match(workspace, /<CanvasBar\b/, "the one tools bar serves both containers");
 });
 
 test("the canvas chrome keeps no floating comment entry of its own", () => {
@@ -171,17 +214,19 @@ test("leaving the comment mode drops the interior draft and ends there", () => {
   );
 });
 
-test("the comment provider wraps the stage and the toolbar together", () => {
+test("the comment provider wraps the frame, the stage and the tools bar together", () => {
   const page = read("canvas/canvas-workspace.tsx");
   const provider = page.indexOf("<SceneComments");
-  const stageWrap = page.indexOf('<div className="canvas-stage-wrap" ref={stage}>');
-  const pill = page.indexOf("<ToolPill");
+  const frame = page.indexOf("<ArtifactFrame");
+  const stage = page.indexOf("<CanvasStage");
+  const bar = page.indexOf("<CanvasBar");
   const closed = page.indexOf("</SceneComments>");
   assert.notEqual(provider, -1, "the workspace owns the scene comment provider");
-  assert.equal(provider < stageWrap, true, "the provider opens before the stage");
-  assert.equal(pill < closed, true, "and closes after the tool pill, so the pill reads its state");
+  assert.equal(provider < frame, true, "the provider opens before the frame");
+  assert.equal(frame < bar && bar < closed, true, "the tools bar sits inside the frame and the provider");
+  assert.equal(frame < stage && stage < closed, true, "the stage sits inside the frame and the provider");
   assert.match(page, /kind: "canvas",/, "the workspace keeps the canvas kind");
-  const stage = read("canvas/stage/CanvasStage.tsx");
-  assert.equal(stage.includes("<SceneComments"), false, "the stage no longer nests a provider of its own");
-  assert.match(stage, /<SceneCommentChrome \/>/, "the stage still draws the pins chrome inside the provider");
+  const stageFile = read("canvas/stage/CanvasStage.tsx");
+  assert.equal(stageFile.includes("<SceneComments"), false, "the stage no longer nests a provider of its own");
+  assert.match(stageFile, /<SceneCommentChrome \/>/, "the stage still draws the pins chrome inside the provider");
 });

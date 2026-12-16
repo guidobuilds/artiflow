@@ -682,11 +682,8 @@ test("the canvas screen paints the canvas-level nodes at the one origin the surf
     /\{hasSurface \? \(\s*<div\s+className="canvas-surface"/,
     "the surface is drawn whenever either level holds anything",
   );
-  assert.match(
-    page,
-    /<p className="canvas-empty" role="status">\s*This canvas has no frames yet\./,
-    "the empty state stays for a canvas with neither level filled",
-  );
+  assert.match(page, /className="canvas-empty"/, "the empty state stays for a canvas with neither level filled");
+  assert.match(page, /Nothing here yet/, "the read-only empty state names what is missing");
 });
 
 test("a single frame keeps the position it stores, so the canvas level lines up with it", () => {
@@ -1263,8 +1260,8 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /removeNode\(/);
   assert.match(page, /updateTextNode\(/);
   assert.match(page, /fitScale\(/);
-  assert.match(page, /label="Design pages"/);
-  assert.match(page, /aria-label="Canvas zoom"/);
+  assert.match(page, /buttonLabel="Pages and layers"/);
+  assert.match(page, /label="Canvas zoom"/);
   assert.match(page, /event\.key === "ArrowRight"/);
   assert.match(page, /event\.key === "ArrowLeft"/);
   assert.match(page, /event\.key === "Delete"/);
@@ -1296,7 +1293,7 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /onWheel/);
   assert.match(page, /event\.ctrlKey \|\| event\.metaKey/);
   assert.match(page, /wheelPan\(/);
-  assert.match(page, /label="Fit surface"/);
+  assert.match(page, /zoomTo\(1\)/, "zoom to 100% fits the surface");
   assert.match(page, /aria-label="Layers"/);
   assert.doesNotMatch(page, /canvasActionsOpen|Canvas actions/, "the canvas actions disclosure is gone");
   assert.match(page, /event\.altKey/);
@@ -1520,184 +1517,11 @@ test("a shift click on the canvas adds to the selection instead of starting a na
     "a drag on the stage must not start a native text selection either",
   );
 
-  const stageWrap = /\.canvas-stage-wrap \{[^}]*\}/.exec(css)?.[0];
-  assert.ok(stageWrap, "the stage wrapper keeps its rule");
-  assert.match(stageWrap, /user-select: none;/, "the page text around the canvas is not selectable");
+  const stageRule = /\.canvas-stage \{[^}]*\}/.exec(css)?.[0];
+  assert.ok(stageRule, "the stage keeps its rule");
+  assert.match(stageRule, /user-select: none;/, "dragging on the stage never selects page text");
   const inspectorPanel = source("../apps/dashboard/src/components/chrome/artifact-panel.tsx");
   assert.equal(inspectorPanel.includes("user-select: none"), false, "the text in the inspector stays selectable");
-});
-
-test("the canvas chrome is one shared bar, a pages panel, an edit pill, the zoom corner and its docks", () => {
-  const page = canvasPage();
-  const css = source("../apps/dashboard/src/styles/globals.css");
-  const switcher = source("../apps/dashboard/src/components/ui/page-switcher.tsx");
-  const rows = source("../apps/dashboard/src/components/chrome/nav-dock.tsx");
-  const pagesPanel = source("../apps/dashboard/src/canvas/chrome/PagesPanel.tsx");
-  const sharedBar = source("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx");
-  const topbar = source("../apps/dashboard/src/canvas/chrome/TopBar.tsx");
-
-  assert.match(topbar, /<ArtifactTopBar\b/, "the canvas draws the shared artifact bar");
-  assert.match(topbar, /titleId="editor-title"/, "the shared title keeps the editor label");
-  assert.match(topbar, /documentTitle/, "the title is the document, not a frame");
-  assert.doesNotMatch(topbar, /frame\?\.name/, "the active frame no longer names the editor");
-  assert.doesNotMatch(topbar, /<header className="canvas-topbar">/, "the canvas no longer draws a header of its own");
-  assert.match(sharedBar, /aria-label="Back to library"/, "the shared bar's back link goes to the library");
-  assert.match(sharedBar, /label=\{`Menu: \$\{title\}`\}/, "the shared title button keeps its menu name");
-  assert.match(sharedBar, /<ArtifactStatusButton\b/, "the save state uses the shared status button");
-  assert.doesNotMatch(topbar, /TopBarStatus|className="editor-notice"/, "the old save strips are gone");
-  assert.doesNotMatch(topbar, /Share…|Rename…|Delete…/, "the shared menu owns those entries");
-  for (const item of ["Open in viewer", "Reload"])
-    assert.equal(topbar.includes(item), true, `the design menu offers ${item}`);
-  assert.doesNotMatch(topbar, /vconfirmed/, "the stale chip no longer glues a version prefix to confirmed");
-  assert.doesNotMatch(topbar, /Add text|Add rectangle|Delete selection|Layers/, "editing actions left the bar");
-  assert.match(
-    page,
-    /const topControls: ArtifactControls = artifactControlsOf\(\{/,
-    "the design derives the shared top bar controls from the role",
-  );
-  assert.match(page, /<CanvasWorkspace[\s\S]*topControls=\{topControls\}/);
-  assert.match(page, /<TopBar[\s\S]*controls=\{topControls\}/);
-  assert.match(sharedBar, /controls\.share\.kind === "absent"/, "Share follows its control");
-  assert.equal(
-    /className="artifact-action-button"[^\n]*\n\s*Share\n/.test(page),
-    false,
-    "the bar offers no loose Share button beside the menu item",
-  );
-  assert.match(sharedBar, /<ShareWindow[\s\S]*?artifactId=\{artifactId\}/, "Share uses the shared share window");
-  assert.match(sharedBar, /<ArtifactDeleteWindow/, "Delete uses the shared confirmation window");
-  assert.match(sharedBar, /data-artifact-bar/, "the bar is addressable for focus mode");
-  assert.equal(css.includes(".artifact-topbar"), false, "the old bar classes and rules are gone");
-  assert.match(
-    css,
-    /\.document-editor \{[^}]*height: 100%;[^}]*overflow-y: auto;/,
-    "the document scrolls inside the stage",
-  );
-  assert.match(css, /\.canvas-workspace \{[^}]*height: 100%;/, "the design stage fills the frame stage");
-
-  assert.doesNotMatch(page, /className="canvas-frames"/, "the frames row under the canvas is gone");
-  assert.doesNotMatch(page, /className="canvas-layers-column"/, "layers no longer have a column of their own");
-  assert.equal((page.match(/<PageSwitcher\b/g) ?? []).length, 1, "the pages panel is the only page list on the canvas");
-  assert.doesNotMatch(page, /className="canvas-pages"/, "the horizontal page bar and its scrollbar are gone");
-  assert.doesNotMatch(page, /aria-label="Frames"/, "no frames list survives beside the pages panel");
-  const panel = between(page, "<PageSwitcher", "</PageSwitcher>");
-  assert.match(pagesPanel, /className="canvas-pages-panel"/, "the canvas keeps its floating corner");
-  assert.match(panel, /label="Design pages"/, "the canvas calls the shared switcher by its own label");
-  assert.match(pagesPanel, /onSelect=\{onShow\}/, "a page row switches the active page");
-  assert.match(page, /onShow=\{showPage\}/);
-  assert.match(rows, /aria-current=\{current \? "page" : undefined\}/, "the active page is marked");
-  assert.match(pagesPanel, /createLabel="New page"/, "the panel creates a page");
-  assert.match(rows, /aria-label=\{`Actions for \$\{item\.name\}`\}/, "every page row carries its own actions menu");
-  for (const item of ["Rename", "Move up", "Move down", "Delete"])
-    assert.match(rows, new RegExp(`>\\s*${item}\\s*<`), `the page menu offers ${item}`);
-  assert.match(rows, /disabled=\{blocked !== null\}/, "removal is disabled with a reason");
-  assert.match(rows, /<p className=\{classes\.note\}>\{blocked\}<\/p>/, "the menu says why it cannot delete");
-  assert.match(switcher, /note: "page-switcher-note"/, "the page rows keep their style names");
-  assert.match(page, /"A design keeps at least one page\."/);
-  assert.match(page, /"Move or delete what is on this page first\."/);
-  assert.match(
-    rows,
-    /onDoubleClick=\{\(\) => \{\s*if \(readOnly \|\| onRename === undefined\) return;\s*setRenaming\(item\.id\);/,
-    "double click renames in place",
-  );
-  const rename = between(rows, "function NavRename(", "\n}\n");
-  assert.match(rename, /useDismissLayer\(true, \(\) => settle\(null\), level\)/, "Esc cancels the rename");
-  assert.match(rename, /if \(event\.key !== "Enter"\) return;[\s\S]*settle\(value\)/, "Enter confirms it");
-  assert.doesNotMatch(panel, /aria-label="Move selection to page"|Lock artboard/, "lock and move live on the artboard");
-  assert.doesNotMatch(panel, /Alignment guides|guideLines/, "guides leave the pages panel for the view controls");
-  const dock = between(page, "export function UtilityDock(", "\n}\n");
-  assert.match(dock, /<Toolbar label="Canvas utilities" floating>/, "guides and design system share one dock");
-  for (const label of ["Alignment guides", "Design system"])
-    assert.match(dock, new RegExp(`label="${label}"`), `the dock offers ${label}`);
-  assert.equal(dock.includes("Keyboard shortcuts"), false, "the shortcuts button left the dock");
-  assert.match(page, /\{ id: "", label: "No guides" \}/);
-  for (const item of ["Columns", "Rows", "Grid"])
-    assert.match(page, new RegExp(`label: "${item}"`), `the guides menu offers ${item}`);
-  assert.match(dock, /checked=\{\(guidesKind \?\? ""\) === kind\.id\}/, "the menu marks the guides a design carries");
-  assert.match(dock, /disabled=\{readOnly\}/, "a read-only canvas cannot change the guides it carries");
-  assert.match(
-    dock,
-    /checked=\{guidesVisible\} disabled=\{guidesKind === null\} onSelect=\{onToggleGuides\}/,
-    "showing the guides is a view toggle of its own, separate from the kind it persists",
-  );
-  assert.match(page, /onToggleGuides=\{\(\) => setGuidesVisible\(\(visible\) => !visible\)\}/);
-  assert.match(page, /onChooseGuides=\{chooseGuides\}/, "choosing guides writes the scene");
-  assert.doesNotMatch(dock, /ShortcutsList|Keyboard shortcuts/, "the shortcuts panel left the dock");
-  assert.match(dock, /open === "system" \? \(\s*<FloatingPanel/, "the design system opens in a floating panel");
-  assert.match(page, /useState<CanvasUtility \| null>\(null\)/, "one state holds the open panel, so only one opens");
-  assert.match(page, /shortcutsOpen=\{utility === "shortcuts"\}/, "the shared bar opens the shortcuts window");
-  assert.doesNotMatch(page, /helpOpen|systemOpen/);
-  assert.doesNotMatch(topbar, /Design system/, "the shared topbar no longer carries the design system");
-  assert.match(
-    panel,
-    /<section className="canvas-layers-section" aria-label="Layers">/,
-    "layers are a section of their own",
-  );
-  assert.match(panel, /aria-expanded=\{layersOpen\}/, "the layers section folds");
-  assert.match(page, /looseRowList\.map\(layerRow\)/, "the canvas-level nodes get their own group");
-  assert.doesNotMatch(panel, /frames\.map\(/, "the panel never lists every frame");
-  const head = between(switcher, '<div className="page-switcher-head">', "</div>");
-  assert.match(
-    head,
-    /label=\{createLabel\}/,
-    "the header keeps only the pages title, the count and the new page action",
-  );
-  assert.equal(head.includes("<select"), false, "the header carries no control of its own");
-  assert.match(
-    css,
-    /\.canvas-pages-panel \{[^}]*top: 12px;[^}]*left: 12px;[^}]*max-height:/,
-    "the panel replaces the frames chip in the same top-left corner",
-  );
-  assert.match(
-    css,
-    /\.page-switcher-panel \{[^}]*flex-direction: column;/,
-    "the shared panel stacks its head, list and footer",
-  );
-  assert.doesNotMatch(
-    between(css, '.page-switcher-option[data-active="true"] {', "}"),
-    /accent/,
-    "the active page is neutral; the accent stays with the canvas selection",
-  );
-  assert.match(
-    css,
-    /\.canvas-dock \{[^}]*bottom: 20px;[^}]*left: 16px;/,
-    "the dock sits bottom left, away from the zoom corner",
-  );
-  assert.doesNotMatch(
-    between(css, ".canvas-zoom {", "}"),
-    /canvas-guides/,
-    "the guides menu leaves the zoom group untouched for the other change landing there",
-  );
-  assert.match(
-    css,
-    /@media \(max-width: 800px\) \{\s*\.canvas-pages-panel \{\s*width: 188px;/,
-    "a narrow screen narrows the panel instead of hiding it",
-  );
-
-  const pill = between(page, '<Toolbar label="Edit" floating className="canvas-pill">', "</Toolbar>");
-  assert.match(pill, /label="Add text"/);
-  assert.match(pill, /label="Add rectangle"/);
-  assert.match(pill, /\{selected\.length > 1 \? \(/, "front, back, delete and the count join the pill for a group");
-  assert.ok(
-    pill.indexOf('label="Delete selection"') > pill.indexOf("{selected.length > 1 ? ("),
-    "delete only appears with a group selection",
-  );
-  assert.match(css, /\.canvas-zoom \{[^}]*right: 16px;[^}]*bottom: 20px;/, "the zoom sits bottom right");
-
-  assert.match(
-    between(page, "const onWheel =", "event.preventDefault();"),
-    /closest\("\.canvas-pages-panel, \.canvas-dock"\)\) return;/,
-    "a wheel over a floating panel scrolls the panel instead of panning the canvas",
-  );
-  const shortcuts = source("../apps/dashboard/src/artifact-shortcuts.ts");
-  assert.match(page, /event\.key === "\?"/, "the ? key toggles the shortcuts");
-  assert.equal(page.includes('title="Keyboard shortcuts"'), false, "the dock no longer repeats the shortcuts window");
-  for (const keys of ["⌘Z", "⇧⌘Z", "Del / ⌫", "Esc", "⌥↑ / ⌥↓", "PgUp / PgDn", "Space + drag"])
-    assert.equal(shortcuts.includes(`"${keys}"`), true, `the shortcuts list ${keys}`);
-  assert.match(
-    page,
-    /fitScale\(\s*\{ w: layout\.width, h: layout\.height \},\s*\{ w: viewport\.w, h: Math\.max\(0, viewport\.h - FLOATING_INSET \* 2\) \},/,
-    "fit leaves room for the floating chip and pill",
-  );
 });
 
 test("the canvas route is gated by the access gate and leaves the markdown route untouched", () => {
@@ -1798,7 +1622,13 @@ test("the canvas editor keeps one history entry per document gesture and one bur
   assert.match(discrete, /update\(next\);/, "an edit still goes through the single update funnel");
 
   const add = between(page, "const add =", "\n  const removeSelected =");
-  assert.match(add, /editScene\(kind === "text"/, "adding a node is one history entry");
+  assert.match(
+    add,
+    /const base = session\.current\?\.state\.scene \?\? scene;/,
+    "adding starts from the current scene",
+  );
+  assert.match(add, /if \(next === base\) return;/, "an unchanged scene adds no entry and selects no phantom id");
+  assert.match(add, /editScene\(next\);/, "adding a node is one history entry");
   assert.match(
     between(page, "const removeSelected =", "\n  const bringSelectedToFront ="),
     /editScene\(withoutNodes\(/,
@@ -1890,7 +1720,13 @@ test("ctrl or cmd with z undoes and with shift redoes, on the one scene writer e
     'window.addEventListener("keydown", keydown);',
   );
   assert.match(keydown, /if \(event\.defaultPrevented \|\| event\.isComposing\) return;/, "an IME keeps its own keys");
-  const modifiers = between(keydown, "if (event.metaKey || event.ctrlKey) {", "const target = event.target;");
+  assert.match(keydown, /if \(shortcutBlocked\(event\.target\)\) return;/, "typing is checked before undo");
+  assert.equal(
+    keydown.indexOf("shortcutBlocked(event.target)") < keydown.indexOf('event.key === "z"'),
+    true,
+    "no keystroke while typing, composing, inside an iframe or over a modal",
+  );
+  const modifiers = between(keydown, "if (event.metaKey || event.ctrlKey) {", "if (event.altKey) {");
   assert.match(modifiers, /event\.key === "z"/, "a lowercase z reaches the history");
   assert.match(modifiers, /event\.key === "Z"/, "the shifted z that carries the redo reaches the history too");
   assert.match(modifiers, /!event\.altKey/, "an alt combination still belongs to the frame shortcuts");
@@ -1898,24 +1734,19 @@ test("ctrl or cmd with z undoes and with shift redoes, on the one scene writer e
   assert.match(modifiers, /event\.preventDefault\(\)/, "the browser's own undo is replaced by the canvas one");
   assert.match(modifiers, /if \(event\.shiftKey\) redo\(\);/, "the shifted form redoes");
   assert.match(modifiers, /undo\(\);/, "the plain form undoes");
-  assert.equal(
-    keydown.indexOf('event.key === "z"') < keydown.indexOf("const target = event.target;"),
-    true,
-    "the shortcut is decided before the form-field guard so it works while a text field has focus",
-  );
 
   const undo = between(page, "const undo = useCallback(", "\n  const redo = useCallback(");
   assert.match(undo, /undoHistory\(undoStack\.current, redoStack\.current,/, "undo asks the pure step for the scene");
   assert.match(undo, /undoStack\.current = step\.undo;/, "undo adopts the stack the step returns");
   assert.match(undo, /redoStack\.current = step\.redo;/, "undo hands the scene it replaces to redo");
   assert.match(undo, /update\(step\.scene\);/, "undo writes through the same funnel as every other edit");
-  assert.match(undo, /if \(readOnly\) return;/, "a read-only canvas never walks its history");
+  assert.match(undo, /if \(!sceneWrites\) return;/, "a canvas without scene writes never walks its history");
   assert.doesNotMatch(undo, /saveScene\(/, "undo never reaches around the funnel to the server");
 
   const redo = between(page, "const redo = useCallback(", "\n  const forgetHistory =");
   assert.match(redo, /redoHistory\(undoStack\.current, redoStack\.current,/, "redo asks the pure step for the scene");
   assert.match(redo, /update\(step\.scene\);/, "redo writes through the same funnel as every other edit");
-  assert.match(redo, /if \(readOnly\) return;/, "a read-only canvas never walks its history");
+  assert.match(redo, /if \(!sceneWrites\) return;/, "a canvas without scene writes never walks its history");
   assert.doesNotMatch(redo, /saveScene\(/, "redo never reaches around the funnel to the server");
 
   assert.equal((page.match(/\.change\(/g) ?? []).length, 1, "one funnel still writes the scene");
@@ -2336,10 +2167,16 @@ test("closing the inspector only lasts while the same thing stays selected", () 
   assert.match(page, /const inspectorShown = inspectorTarget !== null && inspectorTarget !== inspectorClosedFor;/);
 });
 
-test("the bottom pill no longer carries a disabled delete", () => {
-  const page = canvasPage();
-  const pill = between(page, '<Toolbar label="Edit" floating className="canvas-pill">', "</Toolbar>");
-  assert.doesNotMatch(pill, /label="Delete selection"[\s\S]*disabled=\{readOnly \|\| selected\.length === 0\}/);
+test("arranging a selection reorders or deletes it in one scene and never touches unrelated nodes", () => {
+  const base = scene();
+  const ids = (next: Scene) => next.frames[0]?.nodes.map((node) => node.id) ?? [];
+  assert.deepEqual(ids(base), ["rect-1", "text-1"]);
+  assert.deepEqual(ids(bringToFront(base, ["rect-1"])), ["text-1", "rect-1"]);
+  assert.deepEqual(ids(sendToBack(base, ["text-1"])), ["text-1", "rect-1"]);
+  assert.deepEqual(ids(removeNode(base, "text-1")), ["rect-1"]);
+  const inline: Scene = { ...base, frames: [{ ...base.frames[0]!, html: "<div>x</div>" } as never] };
+  assert.equal(addNode(inline, "frame-1", rectNode("rect-9", 0, 0)), inline, "an inline artboard refuses nodes");
+  assert.equal(addNode(base, "missing", rectNode("rect-9", 0, 0)), base);
 });
 
 test("the keyboard deletes and duplicates the selected artboard element", () => {

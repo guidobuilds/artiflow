@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useNavigate } from "@tanstack/react-router";
 
 import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
 
 import type { ArtifactStatus, ArtifactStatusAction } from "../artifact-status.ts";
+import { StagePill } from "@/components/chrome/stage-pill.tsx";
 import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
 import { narrowPanelViewport, type ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
@@ -30,22 +40,29 @@ import { designSystemSignatureOf } from "./artboard-preview.ts";
 import { interiorKeyOf } from "./interior-queue.ts";
 import { layerRows, locateNode } from "./scene-api.ts";
 import { unionArea, type SurfaceArea } from "./canvas-zoom.ts";
-import type { CanvasControls } from "./canvas-access.ts";
+import {
+  CANVAS_LOCKED_REASON,
+  canvasArrangeOf,
+  canvasLayerDragOf,
+  canvasLockedReason,
+  type CanvasControls,
+} from "./canvas-access.ts";
+import { canvasBarFew, canvasBarItems, type CanvasTool } from "./canvas-tools.ts";
 import { DesignSystemPanel } from "./design-system-panel.tsx";
 import { LayersPanel } from "./chrome/LayersPanel.tsx";
 import { PagesPanel } from "./chrome/PagesPanel.tsx";
-import { ToolPill } from "./chrome/ToolPill.tsx";
+import { CanvasBar } from "./chrome/CanvasBar.tsx";
 import { TopBar } from "./chrome/TopBar.tsx";
-import { UtilityDock } from "./chrome/UtilityDock.tsx";
 import { ZoomControl } from "./chrome/ZoomControl.tsx";
 import {
   SceneCommentDock,
-  SceneCommentReadingBar,
   SceneComments,
   SceneCommentsPanel,
+  toggleSceneCommenting,
   useSceneComments,
 } from "./scene-comments.tsx";
 import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
+import { SelectionInspector } from "./inspector/SelectionInspector.tsx";
 import { focusPlanOf } from "./canvas-focus.ts";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
 import type { CanvasAgentView } from "./stage/AgentReservations.tsx";
@@ -85,6 +102,7 @@ export type CanvasWorkspaceProps = {
   readonly revisionNumber: number | null;
   readonly canDelete: boolean;
   readonly topControls: ArtifactControls;
+  readonly sceneWrites: boolean;
   readonly status: ArtifactStatus;
   readonly statusActions: Partial<Record<ArtifactStatusAction, () => void>>;
   readonly artifactId: string;
@@ -129,6 +147,7 @@ export function CanvasWorkspace({
   revisionNumber,
   canDelete,
   topControls,
+  sceneWrites,
   status,
   statusActions,
   artifactId,
@@ -154,16 +173,11 @@ export function CanvasWorkspace({
   editing,
   agent,
 }: CanvasWorkspaceProps) {
+  const [pagesOpen, setPagesOpen] = useState(false);
   const { tool, setTool, claimPage } = gestures;
   const comparing = compareActive(route.revision, route.compare);
   const [titleOverride, setTitleOverride] = useState<string | null>(null);
   const [showResolved, setShowResolved] = useState(false);
-  useCanvasToolShortcuts({
-    enabled: controls.toolActions && !comparing,
-    tool,
-    setTool,
-    textEditing: interior.interiorText !== null,
-  });
   const {
     activePage,
     setActivePage,
@@ -181,8 +195,6 @@ export function CanvasWorkspace({
     setInteraction,
     guidesVisible,
     setGuidesVisible,
-    utility,
-    setUtility,
   } = view;
   const {
     showPage,
@@ -245,6 +257,7 @@ export function CanvasWorkspace({
     setInteraction((current) => interactionHeldOn(current, artboardView));
   }, [artboardView.frameId, artboardView.pageId]);
   const interiorKey = interiorKeyOf(frame);
+  const layerDrag = canvasLayerDragOf(controls) && topControls.edit.kind === "enabled";
   const { layerRow, nodeMarkup } = useNodeRenderers({
     scene,
     isSelected,
@@ -253,6 +266,8 @@ export function CanvasWorkspace({
     selectedNode,
     gestures,
     controls,
+    layerDrag,
+    sceneWrites,
     update,
     session,
     trackTextEdit,
@@ -278,8 +293,11 @@ export function CanvasWorkspace({
     );
     return nodes ?? areaOfFrame(frame);
   }, [artboardSelected, frame, frames, layout.origin.x, layout.origin.y, placementOf, scene, selected]);
-  const layerRowList = frame === null ? [] : layerRows({ nodes: frameNodesOf(frame) });
-  const looseRowList = layerRows({ nodes: visibleNotes });
+  const layerRowList = useMemo(
+    () => (pagesOpen && frame !== null ? layerRows({ nodes: frameNodesOf(frame) }) : []),
+    [pagesOpen, frame],
+  );
+  const looseRowList = useMemo(() => (pagesOpen ? layerRows({ nodes: visibleNotes }) : []), [pagesOpen, visibleNotes]);
   const pageHome = pages[0]?.id;
   const pageItemCount = (id: string): number =>
     scene.frames.filter((entry) => (entry.page ?? pageHome) === id).length +
@@ -424,8 +442,12 @@ export function CanvasWorkspace({
   }, [focus, focusPlan.kind, closeFocus]);
   const { interiorSelectedBox = null, interiorAppearanceNode = null } = edits ?? {};
   const { interiorSelection, clearInteriorSelection } = interior;
-  const inspectorTarget =
-    selectedNode?.type === "text"
+  const multiSelected = selected.length > 1;
+  const frameOwnsSelection = frame !== null && selected.every((id) => locateNode(scene, id)?.frame?.id === frame.id);
+  const selectionTitle = frameOwnsSelection && frame !== null ? frame.name : "Selection";
+  const inspectorTarget = multiSelected
+    ? `selection:${selected.join(",")}`
+    : selectedNode?.type === "text"
       ? `text:${selectedNode.id}`
       : selectedNode?.type === "path"
         ? `path:${selectedNode.id}`
@@ -442,6 +464,7 @@ export function CanvasWorkspace({
   useEffect(() => {
     const previous = previousInspectorTarget.current;
     previousInspectorTarget.current = inspectorTarget;
+    if (!controls.inspector) return;
     if (inspectorTarget === null) {
       if (panel.panel === "inspector") {
         freezeViewRef.current();
@@ -455,7 +478,7 @@ export function CanvasWorkspace({
       setInspectorClosedFor(null);
       panel.open("inspector");
     }
-  }, [inspectorClosedFor, inspectorTarget, panel]);
+  }, [controls.inspector, inspectorClosedFor, inspectorTarget, panel]);
   const closeInspector = () => {
     freezeView();
     setInspectorClosedFor(inspectorTarget);
@@ -502,30 +525,101 @@ export function CanvasWorkspace({
   const play = () => {
     if (playableTarget !== null) openPresent(playableTarget.id);
   };
+  const picking = sceneComments.selecting;
+  const shownTool = picking ? "select" : tool;
+  useEffect(() => {
+    if (!sceneWrites && tool !== "select") setTool("select");
+  }, [sceneWrites, tool, setTool]);
+  const wasPicking = useRef(false);
+  useEffect(() => {
+    const started = picking && !wasPicking.current;
+    wasPicking.current = picking;
+    if (!started) return;
+    if (interaction !== null) setInteraction(null);
+    if (tool !== "select") setTool("select");
+    if (panel.panel !== null) panel.close();
+  }, [picking]);
+  const onTool = useCallback(
+    (next: CanvasTool) => {
+      if (sceneComments.selecting) sceneComments.setSelecting(false);
+      setTool(next);
+    },
+    [sceneComments, setTool],
+  );
+  const lockReason = controls.editLocked ? CANVAS_LOCKED_REASON : null;
+  const barItems = useMemo(
+    () =>
+      canvasBarItems({
+        controls: topControls,
+        tool: shownTool,
+        frame,
+        canUndo,
+        canRedo,
+        picking,
+        composing: sceneComments.draft !== null,
+        lock: lockReason,
+        stageReady: true,
+      }),
+    [canRedo, canUndo, frame, lockReason, picking, sceneComments.draft, shownTool, topControls],
+  );
+  const fewTools = canvasBarFew(barItems);
+  const designKeys = route.view === "canvas" && !comparing && interaction === null;
+  useCanvasToolShortcuts({
+    enabled: designKeys,
+    items: barItems,
+    playEnabled: topControls.play.kind === "enabled",
+    tool: shownTool,
+    onTool,
+    add,
+    toggleComment: () => toggleSceneCommenting(sceneComments),
+    play,
+    textEditing: interior.interiorText !== null,
+  });
   const compareTarget = comparing ? { revisionId: route.revision!, compareId: route.compare! } : null;
+  const designChrome = route.view === "canvas" && compareTarget === null;
+  const sheetCovered = panel.panel !== null && narrowPanelViewport();
+  const cover = (node: ReactNode) => <div inert={sheetCovered ? true : undefined}>{node}</div>;
+  const writeReason = canvasLockedReason(topControls.edit, controls.editLocked);
+  const notice = picking ? (
+    <StagePill label="Click where you want to comment" />
+  ) : interaction === null && status.state === "agent" ? (
+    <StagePill />
+  ) : null;
   const panelNode =
     panel.panel === "comments" ? (
       <SceneCommentsPanel />
     ) : panel.panel === "inspector" && inspectorShown && controls.inspector ? (
-      <CanvasInspector
-        controls={controls}
-        inspectorShown={inspectorShown}
-        selectedNode={selectedNode}
-        readOnly={controls.editLocked}
-        trackTextEdit={trackTextEdit}
-        update={update}
-        session={session}
-        scene={scene}
-        endTextEdit={endTextEdit}
-        removeSelected={removeSelected}
-        closeInspector={closeInspector}
-        page={page}
-        pages={pages}
-        toggleFrameLock={toggleFrameLock}
-        assignSelectionToPage={assignSelectionToPage}
-        interior={interior}
-        edits={edits}
-      />
+      multiSelected ? (
+        <SelectionInspector
+          title={selectionTitle}
+          count={selected.length}
+          control={canvasArrangeOf(topControls.arrange, controls.editLocked)}
+          onBringToFront={bringSelectedToFront}
+          onSendToBack={sendSelectedToBack}
+          onDelete={removeSelected}
+          onClose={closeInspector}
+        />
+      ) : (
+        <CanvasInspector
+          controls={controls}
+          inspectorShown={inspectorShown}
+          selectedNode={selectedNode}
+          readOnly={!sceneWrites}
+          trackTextEdit={trackTextEdit}
+          update={update}
+          session={session}
+          scene={scene}
+          endTextEdit={endTextEdit}
+          removeSelected={removeSelected}
+          closeInspector={closeInspector}
+          page={page}
+          pages={pages}
+          toggleFrameLock={toggleFrameLock}
+          assignSelectionToPage={assignSelectionToPage}
+          interior={interior}
+          edits={edits}
+        />
+      )
     ) : panel.panel === "history" ? (
       <VersionHistoryPanel
         versions={history.versions}
@@ -560,6 +654,24 @@ export function CanvasWorkspace({
         onClose={() => panel.close()}
       />
     ) : null;
+  const layers =
+    layerRowList.length === 0 && looseRowList.length === 0 && interiorLayersShown === false ? null : (
+      <LayersPanel
+        layerDrag={layerDrag}
+        layerRowList={layerRowList}
+        looseRowList={looseRowList}
+        layerRow={layerRow}
+        interiorMoveRefusal={interior.interiorMoveRefusal}
+        interiorLayersShown={interiorLayersShown}
+        interiorKey={interiorKey}
+        interiorSnapshot={interior.interiorSnapshot}
+        interiorSelection={interior.interiorSelection}
+        interiorView={interior.interiorView}
+        requestInteriorMove={interior.requestInteriorMove}
+        setInteriorMoveRefusal={interior.setInteriorMoveRefusal}
+        setInteriorSelection={interior.setInteriorSelection}
+      />
+    );
   return (
     <SceneComments value={sceneComments}>
       <ArtifactFrame
@@ -581,13 +693,82 @@ export function CanvasWorkspace({
             onReload={() => statusActions.reload?.()}
             onRenamed={setTitleOverride}
             viewerHref={viewerHref}
-            shortcutsOpen={utility === "shortcuts"}
-            onShortcutsOpenChange={(open) =>
-              setUtility((current) => (open ? "shortcuts" : current === "shortcuts" ? null : current))
-            }
           />
         }
         panel={panelNode}
+        tools={
+          designChrome
+            ? cover(
+                <CanvasBar
+                  controls={topControls}
+                  tool={shownTool}
+                  onTool={onTool}
+                  canUndo={canUndo}
+                  canRedo={canRedo}
+                  undo={undo}
+                  redo={redo}
+                  add={add}
+                  frame={frame}
+                  lock={lockReason}
+                />,
+              )
+            : undefined
+        }
+        fewTools={fewTools}
+        dockLeft={
+          designChrome
+            ? cover(
+                <PagesPanel
+                  controls={controls}
+                  topControls={topControls}
+                  pages={pages}
+                  currentId={page?.id ?? null}
+                  open={pagesOpen}
+                  onOpenChange={setPagesOpen}
+                  itemCount={pageItemCount}
+                  removeBlocked={pageRemoveBlocked}
+                  onShow={showPage}
+                  onCreate={createPage}
+                  onRename={renamePage}
+                  onMove={movePage}
+                  onRemove={dropPage}
+                  layers={pagesOpen ? layers : null}
+                  guidesKind={scene.guides?.kind ?? null}
+                  guidesVisible={guidesVisible}
+                  onChooseGuides={chooseGuides}
+                  onToggleGuides={() => setGuidesVisible((visible) => !visible)}
+                  system={
+                    <DesignSystemPanel
+                      scene={scene}
+                      frame={frame}
+                      disabled={writeReason !== null || !controls.designSystemEdit}
+                      onChange={commitOverrides}
+                    />
+                  }
+                />,
+              )
+            : undefined
+        }
+        dockRight={
+          designChrome
+            ? cover(
+                <ZoomControl
+                  zoomLevel={zoomLevel}
+                  fitted={fitted}
+                  viewport={viewportBox}
+                  zoomAt={zoomAt}
+                  setFitted={setFitted}
+                  zoomTo={zoomTo}
+                  fitBox={fitBox}
+                  selectionBox={zoomSelectionBox}
+                  control={topControls.zoom}
+                  onlyPercentage={panel.panel !== null}
+                  shortcutsEnabled={route.view === "canvas" && interaction === null}
+                />,
+              )
+            : undefined
+        }
+        notice={notice}
       >
         {compareTarget !== null ? (
           <VersionCompare
@@ -599,148 +780,69 @@ export function CanvasWorkspace({
             onExit={() => openRevision(null)}
           />
         ) : (
-          <div className="flex h-full min-h-0 flex-col">
-            <div className="canvas-workspace">
-              <div className="canvas-stage-wrap" ref={stage}>
-                <CanvasStage
-                  controls={controls}
-                  hasSurface={hasSurface}
-                  tool={tool}
-                  onTool={setTool}
-                  view={stageView}
-                  scale={scale}
-                  guidesVisible={guidesVisible}
-                  scene={scene}
-                  layout={layout}
-                  frames={frames}
-                  placementOf={placementOf}
-                  frame={frame}
-                  artboardSelected={artboardSelected}
-                  interaction={interaction}
-                  readOnly={controls.editLocked}
-                  page={page}
-                  pages={pages}
-                  onFocus={openFocus}
-                  onPresent={openPresent}
-                  toggleInteraction={toggleInteraction}
-                  editScene={editScene}
-                  showFrame={showFrame}
-                  setArtboardSelected={setArtboardSelected}
-                  setInspectorClosedFor={setInspectorClosedFor}
-                  nodeMarkup={nodeMarkup}
-                  artifactId={artifactId}
-                  revisionId={revisionId ?? ""}
-                  visibleNotes={visibleNotes}
-                  interior={interior}
-                  gestures={gestures}
-                  edits={edits}
-                  systemSignature={systemSignature}
-                  suppressedReload={editing?.suppressedReload}
-                  publishedArtboards={publishedArtboards}
-                  publishedRevision={route.revision}
-                  agent={agent ?? null}
-                />
-                {agent === undefined || agent === null || agent.notice === null ? null : (
-                  <div className="canvas-agent-status">
-                    <p className="canvas-agent-notice" role="alert">
-                      {agent.notice}
-                    </p>
-                  </div>
-                )}
-                {marquee === null ? null : (
-                  <div
-                    aria-hidden="true"
-                    className="canvas-marquee"
-                    style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
-                  />
-                )}
-                <PagesPanel
-                  controls={controls}
-                  pages={pages}
-                  currentId={page?.id ?? null}
-                  readOnly={controls.editLocked}
-                  itemCount={pageItemCount}
-                  removeBlocked={pageRemoveBlocked}
-                  onShow={showPage}
-                  onCreate={createPage}
-                  onRename={renamePage}
-                  onMove={movePage}
-                  onRemove={dropPage}
-                  layers={
-                    layerRowList.length === 0 && looseRowList.length === 0 && interiorLayersShown === false ? null : (
-                      <LayersPanel
-                        controls={controls}
-                        layerRowList={layerRowList}
-                        looseRowList={looseRowList}
-                        layerRow={layerRow}
-                        interiorMoveRefusal={interior.interiorMoveRefusal}
-                        interiorLayersShown={interiorLayersShown}
-                        interiorKey={interiorKey}
-                        interiorSnapshot={interior.interiorSnapshot}
-                        interiorSelection={interior.interiorSelection}
-                        interiorView={interior.interiorView}
-                        requestInteriorMove={interior.requestInteriorMove}
-                        setInteriorMoveRefusal={interior.setInteriorMoveRefusal}
-                        setInteriorSelection={interior.setInteriorSelection}
-                      />
-                    )
-                  }
-                />
-                {interactiveArtboard === null ? null : (
-                  <InteractBanner
-                    name={interactiveArtboard.name}
-                    frameId={interactiveArtboard.id}
-                    setInteraction={setInteraction}
-                  />
-                )}
-                <ToolPill
-                  controls={controls}
-                  readOnly={controls.editLocked}
-                  hasFrame={frame !== null}
-                  tool={tool}
-                  onTool={setTool}
-                  canUndo={canUndo}
-                  canRedo={canRedo}
-                  undo={undo}
-                  redo={redo}
-                  selected={selected}
-                  add={add}
-                  bringSelectedToFront={bringSelectedToFront}
-                  sendSelectedToBack={sendSelectedToBack}
-                  removeSelected={removeSelected}
-                />
-                {controls.toolActions ? null : <SceneCommentReadingBar />}
-                <ZoomControl
-                  zoomLevel={zoomLevel}
-                  fitted={fitted}
-                  viewport={viewportBox}
-                  zoomAt={zoomAt}
-                  setFitted={setFitted}
-                  zoomTo={zoomTo}
-                  fitBox={fitBox}
-                  selectionBox={zoomSelectionBox}
-                />
-                <UtilityDock
-                  controls={controls}
-                  open={utility}
-                  onOpen={setUtility}
-                  guidesKind={scene.guides?.kind ?? null}
-                  guidesVisible={guidesVisible}
-                  readOnly={controls.editLocked}
-                  onChooseGuides={chooseGuides}
-                  onToggleGuides={() => setGuidesVisible((visible) => !visible)}
-                  system={
-                    <DesignSystemPanel
-                      scene={scene}
-                      frame={frame}
-                      disabled={controls.editLocked || !controls.designSystemEdit}
-                      onChange={commitOverrides}
-                    />
-                  }
-                />
+          <>
+            <CanvasStage
+              stageRef={stage}
+              controls={controls}
+              hasSurface={hasSurface}
+              tool={shownTool}
+              onTool={onTool}
+              view={stageView}
+              scale={scale}
+              guidesVisible={guidesVisible}
+              scene={scene}
+              layout={layout}
+              frames={frames}
+              placementOf={placementOf}
+              frame={frame}
+              artboardSelected={artboardSelected}
+              interaction={interaction}
+              readOnly={controls.editLocked}
+              writeReason={writeReason}
+              page={page}
+              pages={pages}
+              onFocus={openFocus}
+              onPresent={openPresent}
+              toggleInteraction={toggleInteraction}
+              editScene={editScene}
+              showFrame={showFrame}
+              setArtboardSelected={setArtboardSelected}
+              setInspectorClosedFor={setInspectorClosedFor}
+              nodeMarkup={nodeMarkup}
+              artifactId={artifactId}
+              revisionId={revisionId ?? ""}
+              visibleNotes={visibleNotes}
+              interior={interior}
+              gestures={gestures}
+              edits={edits}
+              systemSignature={systemSignature}
+              suppressedReload={editing?.suppressedReload}
+              publishedArtboards={publishedArtboards}
+              publishedRevision={route.revision}
+              agent={agent ?? null}
+            />
+            {agent === undefined || agent === null || agent.notice === null ? null : (
+              <div className="canvas-agent-status">
+                <p className="canvas-agent-notice" role="alert">
+                  {agent.notice}
+                </p>
               </div>
-            </div>
-          </div>
+            )}
+            {marquee === null ? null : (
+              <div
+                aria-hidden="true"
+                className="canvas-marquee"
+                style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
+              />
+            )}
+            {interactiveArtboard === null ? null : (
+              <InteractBanner
+                name={interactiveArtboard.name}
+                frameId={interactiveArtboard.id}
+                setInteraction={setInteraction}
+              />
+            )}
+          </>
         )}
       </ArtifactFrame>
       {compareTarget === null ? <SceneCommentDock /> : null}

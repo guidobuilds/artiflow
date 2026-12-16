@@ -169,7 +169,6 @@ export function useViewport({
     if (element === null) return;
     const onWheel = (event: WheelEvent) => {
       if (!hasSurface) return;
-      if (event.target instanceof Element && event.target.closest(".canvas-pages-panel, .canvas-dock")) return;
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
         const bounds = element.getBoundingClientRect();

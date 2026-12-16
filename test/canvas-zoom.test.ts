@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { navigationShortcutOf } from "../apps/dashboard/src/canvas/canvas-navigation.ts";
-import { ZOOM_PRESETS, frameBoxView, presetView, unionArea } from "../apps/dashboard/src/canvas/canvas-zoom.ts";
-
-const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+import {
+  ZOOM_PRESETS,
+  frameBoxView,
+  presetView,
+  unionArea,
+  zoomBarItems,
+  zoomMenuItems,
+} from "../apps/dashboard/src/canvas/canvas-zoom.ts";
 
 const close = (actual: number, expected: number, message: string) =>
   assert.ok(Math.abs(actual - expected) < 1e-9, `${message}: expected ${expected}, received ${actual}`);
@@ -90,11 +94,12 @@ test("the zoom shortcuts ride on the key code, not the layout", () => {
 });
 
 test("the zoom shortcuts leave every other combination alone", () => {
-  assert.equal(navigationShortcutOf(press({ key: "1", code: "Digit1" })), null, "a bare digit types");
+  assert.deepEqual(navigationShortcutOf(press({ key: "1", code: "Digit1" })), { kind: "zoom", target: "fit" });
   assert.equal(navigationShortcutOf(press({ key: "1", code: "Digit1", ctrlKey: true, shiftKey: true })), null);
   assert.equal(navigationShortcutOf(press({ key: "0", code: "Digit0", shiftKey: true })), null);
   assert.equal(navigationShortcutOf(press({ key: "1", code: "Digit1", altKey: true, shiftKey: true })), null);
   assert.equal(navigationShortcutOf(press({ key: "0" })), null, "a press without a code is not a zoom");
+  assert.equal(navigationShortcutOf(press({ key: "-" })), null, "a bare minus types");
   assert.equal(
     navigationShortcutOf(press({ key: "1", code: "Digit1", shiftKey: true, defaultPrevented: true })),
     null,
@@ -106,30 +111,40 @@ test("the zoom shortcuts leave every other combination alone", () => {
     "an IME keeps its own keys",
   );
   assert.deepEqual(navigationShortcutOf(press({ key: "ArrowRight" })), { kind: "step", delta: 1 });
-  assert.deepEqual(navigationShortcutOf(press({ key: "?" })), { kind: "help" });
+  assert.equal(navigationShortcutOf(press({ key: "?" })), null);
 });
 
 test("the zoom menu offers the presets, the fit and the selection framing", () => {
-  const zoomControl = source("../apps/dashboard/src/canvas/chrome/ZoomControl.tsx");
-  assert.match(zoomControl, /ZOOM_PRESETS\.map/);
-  assert.match(zoomControl, /aria-label=\{`Zoom level, \$\{zoomLevel\}%`\}/);
-  assert.match(zoomControl, /label="Zoom to fit"/);
-  assert.match(zoomControl, /label="Zoom to selection"/);
-  assert.match(zoomControl, /disabled=\{selectionBox === null\}/);
-  assert.match(zoomControl, /navigationShortcutOf\(event\)/);
-  assert.match(zoomControl, /editableTarget\(event\.target\)/);
-  const dock = source("../apps/dashboard/src/canvas/chrome/UtilityDock.tsx");
-  const shortcuts = source("../apps/dashboard/src/artifact-shortcuts.ts");
-  assert.equal(dock.includes("Zoom to fit"), false, "the shortcuts list left the dock for the shared bar");
-  for (const [label, keys] of [
-    ["Zoom to fit", "⇧ 1"],
-    ["Zoom to selection", "⇧ 2"],
-    ["Zoom to 100%", "⌘ 0"],
-  ])
-    assert.equal(shortcuts.includes(`label: "${label}", keys: "${keys}"`), true, `the shortcuts list ${label}`);
-  assert.match(zoomControl, /shortcut="⇧ 1"/, "the zoom menu still names its shortcuts");
-  const workspace = source("../apps/dashboard/src/canvas/canvas-workspace.tsx");
-  assert.match(workspace, /selectionBox=\{zoomSelectionBox\}/);
-  assert.match(workspace, /if \(artboard !== null\) return artboard;/, "the selected artboard wins");
-  assert.match(workspace, /return nodes \?\? areaOfFrame\(frame\);/, "then the selected nodes, then the frame");
+  const bar = zoomBarItems({
+    zoomLevel: 100,
+    fitted: false,
+    control: { kind: "enabled" },
+    onlyPercentage: false,
+  });
+  assert.deepEqual(
+    bar.map((item) => item.value.label),
+    ["Zoom out", "Zoom level, 100%", "Zoom in", "Fit to screen"],
+  );
+  assert.equal(bar.find((item) => item.id === "zoom-out")?.value.shortcut, "⌘−");
+  assert.equal(bar.find((item) => item.id === "zoom-in")?.value.shortcut, "⌘+");
+  assert.equal(bar.find((item) => item.id === "zoom-fit")?.value.shortcut, "1");
+  assert.deepEqual(
+    zoomBarItems({ zoomLevel: 100, fitted: false, control: { kind: "enabled" }, onlyPercentage: true }).map(
+      (item) => item.value.label,
+    ),
+    ["Zoom level, 100%"],
+    "a narrow panel keeps only the percentage button",
+  );
+  const menu = zoomMenuItems({ selectionBox: null });
+  assert.deepEqual(
+    menu.map((item) => item.label),
+    ["25%", "50%", "100%", "200%", "Fit to screen", "Zoom to selection"],
+  );
+  assert.equal(menu.at(-1)?.disabled, true);
+  assert.equal(
+    zoomMenuItems({ selectionBox: { x: 0, y: 0, w: 10, h: 10 } }).at(-1)?.disabled,
+    false,
+    "a selection enables its framing",
+  );
+  assert.deepEqual([...ZOOM_PRESETS], [0.25, 0.5, 1, 2]);
 });

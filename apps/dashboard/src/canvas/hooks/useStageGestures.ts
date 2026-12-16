@@ -112,6 +112,7 @@ export function useStageGestures({
   frame,
   readOnly,
   allowEdits = true,
+  sceneWrites = true,
   endTextEdit,
   isSelected,
   selected,
@@ -142,6 +143,7 @@ export function useStageGestures({
   frame: SceneFrame | null;
   readOnly: boolean;
   allowEdits?: boolean;
+  sceneWrites?: boolean;
   endTextEdit: () => void;
   isSelected: (id: string) => boolean;
   selected: string[];
@@ -260,6 +262,7 @@ export function useStageGestures({
     }
     const group = mode === "move" && isSelected(node.id) && selected.length > 1;
     if (!group) setSelected([node.id]);
+    if (!sceneWrites) return;
     const ids = group ? selected : [node.id];
     const snapshot = session.current?.state.scene ?? scene;
     drag.current = {
@@ -331,7 +334,7 @@ export function useStageGestures({
   const [strokePreview, setStrokePreview] = useState<StrokePoint[] | null>(null);
   const strokePage = (): string | null => ((scene.pages ?? []).length === 0 ? null : activePage.current);
   const pencilPress = (event: StagePointerEvent) => {
-    if (event.button !== 0 || readOnly || !allowEdits) return;
+    if (event.button !== 0 || readOnly || !allowEdits || !sceneWrites) return;
     event.stopPropagation();
     event.preventDefault();
     endTextEdit();
@@ -360,7 +363,7 @@ export function useStageGestures({
   };
   const pencilRelease = (event: StagePointerEvent) => {
     const points = releaseStroke(event);
-    if (points === null || strokeLength(points) < STROKE_MIN_LENGTH) return;
+    if (points === null || !sceneWrites || strokeLength(points) < STROKE_MIN_LENGTH) return;
     const unit = scale === 0 ? 1 : scale;
     const scenePoints = points.map((point) => screenToScene(point, { view, scale, origin: layout.origin }));
     const simplified = simplifyStroke(scenePoints, STROKE_TOLERANCE / unit);
@@ -387,7 +390,7 @@ export function useStageGestures({
     startPan(event);
   };
   const placeNote = (event: StagePointerEvent): void => {
-    if (readOnly || event.button !== 0) return;
+    if (readOnly || !sceneWrites || event.button !== 0) return;
     event.preventDefault();
     endTextEdit();
     const at = screenToScene(stagePointOf(event.clientX, event.clientY), surfaceFrame());
@@ -447,6 +450,7 @@ export function useStageGestures({
     };
   };
   const createArtboard = (rect: SceneRect): void => {
+    if (!sceneWrites) return;
     const current = session.current?.state.scene ?? scene;
     const id = crypto.randomUUID();
     const next = addArtboardFrame(current, {
@@ -469,7 +473,7 @@ export function useStageGestures({
     ...IDLE_TOOL_HANDLERS,
     onPointerDown: () => {
       event.stopPropagation();
-      if (!allowEdits || readOnly || event.button !== 0) return;
+      if (!allowEdits || readOnly || event.button !== 0 || !sceneWrites) return;
       endTextEdit();
       artboardDrag.current = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY };
       setArtboardBox(null);
@@ -628,6 +632,7 @@ export function useStageGestures({
       event.currentTarget.releasePointerCapture(event.pointerId);
   };
   const startGroupDrag = (event: ReactPointerEvent<HTMLDivElement>, entry: SceneFrame): boolean => {
+    if (!sceneWrites) return false;
     if (entry.id !== frame?.id || selected.length < 2) return false;
     const bounds = selectionBounds(entry, selected);
     const point = framePoint(event.clientX, event.clientY, entry.id);
@@ -666,6 +671,7 @@ export function useStageGestures({
     frameDragged,
     nodeDragged,
     readOnly,
+    sceneWrites,
     scale,
     interior,
   });
@@ -680,6 +686,11 @@ export function useStageGestures({
     if (!allowEdits) return;
     if (readOnly || event.button !== 0 || spaceHeld.current) return;
     event.stopPropagation();
+    if (!sceneWrites) {
+      endTextEdit();
+      setArtboardSelected(entry.id);
+      return;
+    }
     startInteriorPress(event, entry);
     if (startInteriorElementDrag(event, entry)) return;
     if (selectionLeavesInteraction(interaction, entry.id)) setInteraction(null);

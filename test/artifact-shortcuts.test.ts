@@ -58,37 +58,69 @@ test("document shortcuts start with the reference keys that work, then today's k
 
 test("canvas shortcuts keep the reference order and only working keys", () => {
   const editable = labels("canvas", true);
-  assert.deepEqual(editable.slice(0, 3), ["Select V", "Move around H", "Artboard A"]);
-  assert.equal(
-    editable.some((entry) => entry === "Text T"),
-    false,
-    "there is no text tool",
-  );
-  assert.equal(
-    editable.some((entry) => entry === "Play P"),
-    false,
-    "P is the pencil tool",
-  );
+  assert.deepEqual(editable.slice(0, 3), ["Undo ⌘Z", "Redo ⇧⌘Z", "Select V"]);
   for (const expected of [
+    "Move around H",
+    "Artboard A",
     "Note N",
     "Pencil P",
-    "Undo ⌘Z",
-    "Redo ⇧⌘Z",
+    "Text T",
+    "Rectangle R",
     "Delete selection Del / ⌫",
     "Duplicate element ⌘D",
+    "Move layer up / down ⌥↑ / ⌥↓",
+    "Add to selection ⇧ Click",
+    "Add comment C",
     "Deselect Esc",
     "Previous / next frame ← / →",
+    "Zoom out ⌘−",
+    "Zoom in ⌘+",
+    "Fit to screen 1",
+    "Zoom to selection ⇧ 2",
+    "Zoom to 100% ⌘ 0",
     "Show shortcuts ?",
   ])
     assert.ok(editable.includes(expected), `canvas shortcuts list ${expected}`);
-  const readOnly = labels("canvas", false);
   assert.equal(
-    readOnly.some((entry) => entry.startsWith("Select ")),
+    editable.some((entry) => entry === "Play P"),
+    false,
+    "P is the pencil tool for an editor",
+  );
+  assert.equal(
+    editable.some((entry) => entry.startsWith("Full screen")),
+    false,
+    "F appears only inside Play",
+  );
+  const readOnly = labels("canvas", false);
+  assert.deepEqual(readOnly.slice(0, 3), ["Select V", "Move around H", "Play P"]);
+  assert.equal(
+    readOnly.some((entry) => entry.startsWith("Add comment")),
     false,
   );
-  assert.ok(readOnly.includes("Previous / next frame ← / →"));
-  assert.ok(readOnly.includes("Zoom to fit ⇧ 1"));
+  assert.equal(
+    readOnly.some((entry) => entry.startsWith("Undo")),
+    false,
+    "a reader gets no editing commands",
+  );
+  assert.ok(readOnly.includes("Fit to screen 1"));
+  assert.ok(readOnly.includes("Zoom to selection ⇧ 2"));
+  assert.ok(readOnly.includes("Zoom to 100% ⌘ 0"));
   assert.ok(readOnly.includes("Show shortcuts ?"));
+  const commenter = artifactShortcuts(
+    "canvas",
+    artifactControlsOf({
+      access: "commenter",
+      artifact: "canvas",
+      entry: "app",
+      phase: "ready",
+      playing: false,
+      agentWorking: false,
+      step: null,
+      fixedWidth: false,
+    }),
+  ).map((entry) => `${entry.label} ${entry.keys}`);
+  assert.ok(commenter.includes("Add comment C"));
+  assert.deepEqual(commenter.slice(0, 4), ["Select V", "Move around H", "Add comment C", "Play P"]);
 });
 
 test("page shortcuts list reload, comment, zoom, focus and close", () => {

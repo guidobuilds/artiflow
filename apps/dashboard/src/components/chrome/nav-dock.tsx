@@ -68,6 +68,7 @@ export type NavRowsProps = {
   onMove?: (id: string, delta: -1 | 1) => void;
   onDelete?: (id: string, returnFocus: HTMLElement | null) => void;
   removeBlocked?: (id: string) => string | null;
+  blockedReason?: string | null;
   readOnly?: boolean;
   classes: NavRowClasses;
   pendingRenameId?: string | null;
@@ -128,6 +129,7 @@ export function NavRows({
   onMove,
   onDelete,
   removeBlocked,
+  blockedReason = null,
   readOnly = false,
   classes,
   pendingRenameId = null,
@@ -201,6 +203,8 @@ export function NavRows({
       {items.map((item, index) => {
         const current = item.id === activeId;
         const blocked = removeBlocked?.(item.id) ?? null;
+        const locked = blockedReason;
+        const note = locked ?? blocked;
         return (
           <div
             key={item.id}
@@ -213,7 +217,7 @@ export function NavRows({
             data-active={current ? "true" : undefined}
             onClick={() => select(item.id)}
             onDoubleClick={() => {
-              if (readOnly || onRename === undefined) return;
+              if (readOnly || locked !== null || onRename === undefined) return;
               setRenaming(item.id);
             }}
           >
@@ -261,18 +265,28 @@ export function NavRows({
                   }
                 >
                   {onRename === undefined ? null : (
-                    <DropdownMenuItem icon="pencil" onSelect={() => setRenaming(item.id)}>
+                    <DropdownMenuItem
+                      icon="pencil"
+                      disabledReason={locked ?? undefined}
+                      onSelect={() => setRenaming(item.id)}
+                    >
                       Rename
                     </DropdownMenuItem>
                   )}
                   {onMove === undefined ? null : (
                     <>
-                      <DropdownMenuItem icon="chev-up" disabled={index === 0} onSelect={() => onMove(item.id, -1)}>
+                      <DropdownMenuItem
+                        icon="chev-up"
+                        disabled={locked === null && index === 0}
+                        disabledReason={locked ?? undefined}
+                        onSelect={() => onMove(item.id, -1)}
+                      >
                         Move up
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         icon="chev"
-                        disabled={index === items.length - 1}
+                        disabled={locked === null && index === items.length - 1}
+                        disabledReason={locked ?? undefined}
                         onSelect={() => onMove(item.id, 1)}
                       >
                         Move down
@@ -285,14 +299,15 @@ export function NavRows({
                       <DropdownMenuItem
                         icon="trash"
                         danger
-                        disabled={blocked !== null}
+                        disabled={locked === null && blocked !== null}
+                        disabledReason={locked ?? undefined}
                         onSelect={() => onDelete(item.id, moreButtons.current.get(item.id) ?? null)}
                       >
                         Delete
                       </DropdownMenuItem>
-                      {blocked === null ? null : <p className={classes.note}>{blocked}</p>}
                     </>
                   )}
+                  {note === null ? null : <p className={classes.note}>{note}</p>}
                 </DropdownMenu>
               </span>
             )}
@@ -310,7 +325,7 @@ export const DOCK_ROW_CLASSES: NavRowClasses = {
   name: "min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap",
   icon: "size-[18px] shrink-0",
   moreWrap: "inline-flex shrink-0",
-  more: "inline-grid size-[26px] place-items-center rounded-[6px] text-fg-subtle hover:bg-hover hover:text-fg @max-[681px]:size-11",
+  more: "inline-grid size-[26px] place-items-center rounded-[6px] text-fg-subtle hover:bg-hover hover:text-fg aria-disabled:cursor-not-allowed aria-disabled:text-fg-disabled aria-disabled:hover:bg-transparent aria-disabled:hover:text-fg-disabled @max-[681px]:size-11",
   rename:
     "h-[26px] min-w-0 flex-1 rounded-[6px] border border-fg-muted bg-bg px-[6px] text-[13.5px] text-fg outline-none",
   note: "mt-0.5 max-w-[220px] px-[10px] pt-1 pb-1.5 text-[11.5px] leading-[1.35] text-fg-subtle",
@@ -319,7 +334,7 @@ export const DOCK_ROW_CLASSES: NavRowClasses = {
 const PANEL =
   "absolute bottom-[74px] left-4 z-[25] flex max-h-[calc(100dvh-134px)] w-[230px] flex-col rounded-[13px] border border-line-strong bg-bg-raised p-[6px] shadow-bar @max-[681px]:bottom-[82px] @max-[681px]:left-3 @max-[681px]:max-h-[calc(100dvh-142px)]";
 const CREATE_ROW =
-  "flex h-[38px] w-full shrink-0 cursor-pointer items-center gap-[10px] rounded-[8px] px-[10px] text-[13.5px] text-fg-muted hover:bg-hover hover:text-fg @max-[681px]:h-11";
+  "flex h-[38px] w-full shrink-0 cursor-pointer items-center gap-[10px] rounded-[8px] px-[10px] text-[13.5px] text-fg-muted hover:bg-hover hover:text-fg aria-disabled:cursor-not-allowed aria-disabled:text-fg-disabled aria-disabled:hover:bg-transparent aria-disabled:hover:text-fg-disabled @max-[681px]:h-11";
 const CREATE_ICON = "size-[18px] shrink-0";
 
 export type NavDockProps = {
@@ -336,6 +351,7 @@ export type NavDockProps = {
   onMove?: (id: string, delta: -1 | 1) => void;
   onDelete?: (id: string, returnFocus: HTMLElement | null) => void;
   removeBlocked?: (id: string) => string | null;
+  blockedReason?: string | null;
   createLabel?: string;
   onCreate?: () => void;
   readOnly?: boolean;
@@ -359,6 +375,7 @@ export function NavDock({
   onMove,
   onDelete,
   removeBlocked,
+  blockedReason = null,
   createLabel,
   onCreate,
   readOnly = false,
@@ -433,6 +450,7 @@ export function NavDock({
             onMove={onMove}
             onDelete={onDelete}
             removeBlocked={removeBlocked}
+            blockedReason={blockedReason}
             readOnly={readOnly}
             classes={DOCK_ROW_CLASSES}
             pendingRenameId={pendingRenameId}
@@ -448,7 +466,15 @@ export function NavDock({
             renameLevel={DISMISS_LEVEL.dialog}
           />
           {showCreate ? (
-            <button type="button" className={cn(CREATE_ROW)} onClick={onCreate}>
+            <button
+              type="button"
+              className={cn(CREATE_ROW)}
+              aria-disabled={blockedReason !== null ? true : undefined}
+              title={blockedReason ?? undefined}
+              onClick={() => {
+                if (blockedReason === null) onCreate?.();
+              }}
+            >
               <Icon name="plus" className={CREATE_ICON} />
               {createLabel}
             </button>

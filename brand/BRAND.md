@@ -114,6 +114,11 @@ Two families, self-hosted: Geist and Geist Mono.
   Landing buttons are pills.
 - **App shell:** a 248px left sidebar on `--side-bg`, then the content on white.
 - **Viewer:** a single 48px bar, then the artifact edge to edge.
+- **Viewer exception:** the 48px bar with no overlays is the public viewer only. Inside the app the
+  artifact views keep a fixed 52px top bar and float their controls over the stage: tools centred,
+  pages and layers at the left and zoom at the right, 16px from the bottom edge. Bottom bars are
+  48px high with 5px padding, a 1px `--line-strong` border and a 13px radius. The design stage is
+  `--surface` with 1px `--line-strong` dots on a 22px grid.
 - **Landing:** a 1200px column whose side borders are visible hairlines (rails). Each section starts
   with a full-width line and an Ember `+` where it meets each rail.
 - **Shadows:** soft and only for what floats: menus, modals, toasts, and cards placed over an

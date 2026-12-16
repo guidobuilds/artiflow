@@ -45,13 +45,13 @@ const NO_STEPS: HistorySteps = { canUndo: false, canRedo: false };
 export function useSceneHistory({
   session,
   scene,
-  readOnly,
+  sceneWrites,
   selectedNode,
   update,
 }: {
   session: { readonly current: SceneAutosave | null };
   scene: Scene;
-  readOnly: boolean;
+  sceneWrites: boolean;
   selectedNode: SceneNode | null;
   update: (next: Scene) => void;
 }) {
@@ -67,29 +67,31 @@ export function useSceneHistory({
 
   const commitEdit = useCallback(
     (before: Scene) => {
+      if (!sceneWrites) return;
       const next = commitHistory(undoStack.current, redoStack.current, before);
       undoStack.current = next.undo;
       redoStack.current = next.redo;
       syncSteps();
     },
-    [syncSteps],
+    [sceneWrites, syncSteps],
   );
 
   const editScene = useCallback(
     (next: Scene) => {
+      if (!sceneWrites) return;
       const current = session.current?.state.scene ?? scene;
       if (next !== current) commitEdit(current);
       update(next);
     },
-    [commitEdit, scene, update],
+    [commitEdit, scene, sceneWrites, update],
   );
 
   const commitOverrides = useCallback(
     (next: Scene) => {
-      if (!validateScene(next).ok) return;
+      if (!sceneWrites || !validateScene(next).ok) return;
       editScene(next);
     },
-    [editScene],
+    [editScene, sceneWrites],
   );
 
   const endTextEdit = useCallback(() => {
@@ -110,7 +112,7 @@ export function useSceneHistory({
   }, [endTextEdit, scene, selectedNode]);
 
   const undo = useCallback(() => {
-    if (readOnly) return;
+    if (!sceneWrites) return;
     endTextEdit();
     const step = undoHistory(undoStack.current, redoStack.current, session.current?.state.scene ?? scene);
     if (step === null) return;
@@ -118,10 +120,10 @@ export function useSceneHistory({
     redoStack.current = step.redo;
     update(step.scene);
     syncSteps();
-  }, [endTextEdit, readOnly, scene, syncSteps, update]);
+  }, [endTextEdit, scene, sceneWrites, syncSteps, update]);
 
   const redo = useCallback(() => {
-    if (readOnly) return;
+    if (!sceneWrites) return;
     endTextEdit();
     const step = redoHistory(undoStack.current, redoStack.current, session.current?.state.scene ?? scene);
     if (step === null) return;
@@ -129,7 +131,7 @@ export function useSceneHistory({
     redoStack.current = step.redo;
     update(step.scene);
     syncSteps();
-  }, [endTextEdit, readOnly, scene, syncSteps, update]);
+  }, [endTextEdit, scene, sceneWrites, syncSteps, update]);
 
   const rebaseHistory = useCallback((transform: (scene: Scene) => Scene) => {
     undoStack.current = undoStack.current.map(transform);

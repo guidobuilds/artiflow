@@ -51,6 +51,7 @@ const SCENE_WRITERS = [
 
 type Press = {
   key: string;
+  code?: string;
   defaultPrevented?: boolean;
   isComposing?: boolean;
   metaKey?: boolean;
@@ -88,20 +89,23 @@ test("R2 every scene and interior writer stays out of the reader", () => {
 });
 
 test("R3 the reader registers navigation shortcuts and nothing else", () => {
-  assert.match(readingShortcuts, /else stepFrame\(intent\.delta\);/);
+  assert.match(readingShortcuts, /if \(intent === null \|\| intent\.kind !== "step"\) return;/);
+  assert.match(readingShortcuts, /stepFrame\(intent\.delta\);/);
   assert.match(
     readingKeys,
     /event\.key === "ArrowRight" \|\| event\.key === "PageDown"/,
     "the reader keys are arrows and page steps",
   );
-  assert.match(readingShortcuts, /setUtility\(\(open\) => \(open === "shortcuts" \? null : "shortcuts"\)\)/);
+  assert.match(readingShortcuts, /if \(shortcutBlocked\(event\.target\)\) return;/, "typing and modals block the keys");
+  assert.match(readingShortcuts, /if \(chromeTarget\(event\.target\)\) return;/, "toolbar and list arrows stay theirs");
+  assert.doesNotMatch(readingShortcuts, /setUtility|event\.key === "\?"/, "the shared title owns the shortcuts key");
   for (const editing of ["editScene", "endTextEdit", "undo", "redo", "removeNode", "nudgeSelection", "duplicate"]) {
     assert.doesNotMatch(readingShortcuts, new RegExp(`\\b${editing}\\(`), `a reader never calls ${editing}`);
   }
   assert.match(
     reading,
-    /useCanvasNavigationShortcuts\(\{\s*enabled: !compareActive\(route\.revision, route\.compare\),\s*stepFrame: navigation\.stepFrame,\s*setUtility: canvas\.setUtility,\s*\}\)/,
-    "the reading shortcuts turn off while comparing",
+    /useCanvasNavigationShortcuts\(\{\s*enabled: route\.view === "canvas" && !compareActive\(route\.revision, route\.compare\) && canvas\.interaction === null,\s*stepFrame: navigation\.stepFrame,\s*\}\)/,
+    "the reading shortcuts turn off while comparing, over Focus or Play and inside a live artboard",
   );
 });
 
@@ -110,7 +114,11 @@ test("R4 the reader shortcut map answers only navigation keys", () => {
   assert.deepEqual(navigationShortcutOf(key({ key: "ArrowLeft" })), { kind: "step", delta: -1 });
   assert.deepEqual(navigationShortcutOf(key({ key: "PageDown" })), { kind: "step", delta: 1 });
   assert.deepEqual(navigationShortcutOf(key({ key: "PageUp" })), { kind: "step", delta: -1 });
-  assert.deepEqual(navigationShortcutOf(key({ key: "?" })), { kind: "help" });
+  assert.equal(navigationShortcutOf(key({ key: "?" })), null, "the shared title owns the shortcuts key");
+  assert.deepEqual(navigationShortcutOf(key({ key: "1", code: "Digit1" })), { kind: "zoom", target: "fit" });
+  assert.deepEqual(navigationShortcutOf(key({ key: "-", ctrlKey: true })), { kind: "zoom", target: "out" });
+  assert.deepEqual(navigationShortcutOf(key({ key: "=", ctrlKey: true })), { kind: "zoom", target: "in" });
+  assert.deepEqual(navigationShortcutOf(key({ key: "+", metaKey: true })), { kind: "zoom", target: "in" });
   for (const pressed of ["Delete", "Backspace", "d", "z", "Z", "a", "Escape", "ArrowUp", "ArrowDown", "Enter"]) {
     assert.equal(navigationShortcutOf(key({ key: pressed })), null, `${pressed} is not a navigation key`);
   }
@@ -225,7 +233,7 @@ test("R10 the page picks its container from the published answer, and the route 
   assert.match(opening, /return answer\.value\.access === "edit"\s*\? \{ kind: "edit" \}/, "edit opens the draft");
   assert.match(opening, /\{ kind: "read", access: answer\.value\.access, published: answer\.value \}/);
   const chosen = page.slice(page.indexOf("const opening ="), page.indexOf("function DraftCanvas"));
-  assert.match(chosen, /opening\.kind === "edit"\)\s*return <DraftCanvas/, "edit renders the draft container");
+  assert.match(chosen, /opening\.kind === "edit"\)\s*return\s*\(?\s*<DraftCanvas/, "edit renders the draft container");
   assert.match(chosen, /opening\.kind === "read"[\s\S]*<PublishedCanvas/, "read renders the published container");
   const publishedPanel = page.slice(page.indexOf("function PublishedCanvas"), page.indexOf("function CanvasNotice"));
   assert.match(publishedPanel, /<ReadingCanvas/, "read mode renders ReadingCanvas");

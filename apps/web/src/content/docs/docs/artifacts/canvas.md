@@ -104,13 +104,22 @@ without animation and nothing pulses.
 
 ## Move around
 
-- **Move between pages.** The pages panel is the only list of pages. It marks the active page and
-  offers **New page**. Rename, reorder and removal live behind that page's own actions menu. Removal is
-  disabled for the last page (**A design keeps at least one page.**) and for a page that still holds
-  content (**Move or delete what is on this page first.**).
-- **Pan and zoom.** The tool bar holds **Select**, **Hand**, **Artboard**, **Note** and **Pencil**, each
-  with a single-key shortcut. The wheel pans, `Ctrl` or `⌘` with the wheel zooms, and **Alignment
-  guides** draws columns or rows.
+- **Move between pages.** **Pages and layers** at the bottom left opens the pages list. It marks the
+  active page, shows how many items each page holds and offers **Add page**; **Layers**,
+  **Alignment guides** and **Design system** sit in the same list. Rename, reorder and removal live
+  behind that page's own actions menu. Removal is disabled for the last page (**A design keeps at
+  least one page.**) and for a page that still holds content (**Move or delete what is on this page
+  first.**). The list stays open until you close it or press Escape.
+- **Tools.** The bar at the bottom centre holds **Undo**, **Redo**, **Select** (`V`), **Move around**
+  (`H`), **Artboard** (`A`), **Note** (`N`), **Pencil** (`P`), **Text** (`T`), **Rectangle** (`R`)
+  and **Add comment** (`C`). **Text** and **Rectangle** add one element to the active artboard right
+  away; the other tools stay active until you choose another one. **Undo** and **Redo** explain when
+  there is nothing to undo or redo.
+- **Pan and zoom.** The wheel pans, `Ctrl` or `⌘` with the wheel zooms, and **Alignment guides** in
+  the pages list draws columns or rows. The zoom dock at the bottom right holds **Zoom out** (`⌘−`),
+  the current percentage (which opens 25%, 50%, 100%, 200%, **Fit to screen** and **Zoom to
+  selection**), **Zoom in** (`⌘+`) and **Fit to screen** (`1`). `⇧ 2` zoom to the selection and `⌘ 0`
+  returns to 100%. An open panel keeps only the percentage button.
 - **Step between artboards.** The arrow keys and Page Up and Page Down move from one artboard to the
   next. `?` and **Shortcuts** in the title menu open the shortcut window.
 
@@ -135,11 +144,20 @@ The element bar also offers an **Insert** menu: a **Text** element, a **Rectangl
 **Link the selection**, or a **Wrap in stack** or **Wrap in grid** around the selection. A new piece is
 selected as soon as it exists. **Duplicate** copies the selection, and **Delete** removes it.
 
+With more than one item selected, the inspector opens on **Selection** (or the active artboard's
+name) and its **Arrange** section counts the selection and offers **Bring selection to front**,
+**Send selection to back** and **Delete selection**. Frame lock and page moves stay on the artboard
+inspector, so they never touch unrelated nodes.
+
 Drag a layer row to place it before, after or inside another element, or move the selection with
 `Alt` and the up or down arrow. Guardrails stop a move that the document cannot express.
 
 **Interact** hands the pointer and keyboard to the artboard, so its buttons, inputs and scripts behave
 like the published page. **Back to editing** returns the pointer to the canvas without reloading.
+
+Choosing **Add comment** (or pressing `C`) ends Interact, returns the pointer to **Select** and closes
+any open panel so a click lands on the artboard. A notice reads **Click where you want to comment**
+while picking, above **Agent is working** when the agent is busy. Choosing another tool ends picking.
 
 ## Focus, Play and the design system
 
@@ -148,9 +166,10 @@ like the published page. **Back to editing** returns the pointer to the canvas w
   editing tools, notes or guides.
 - Focus and Play open over the canvas, so leaving them keeps the camera, the page and the selection.
 
-**Design system** opens the Design's shared tokens and components. Tokens cover colour, type size and
-spacing; a component saves a set of elements you can apply to other artboards. A new Design offers a
-starter system with one token of each kind and no components.
+**Design system** opens from the **Pages and layers** list: choose **Design system**, the list drills
+in, and **Back to the list** returns. It edits the Design's shared tokens and components. Tokens cover
+colour, type size and spacing; a component saves a set of elements you can apply to other artboards. A
+new Design offers a starter system with one token of each kind and no components.
 
 ## Versions and comments
 

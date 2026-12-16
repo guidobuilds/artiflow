@@ -24,7 +24,7 @@ export function ArtboardHeader({
   locked,
   live,
   ready,
-  readOnly,
+  writeReason,
   pageId,
   pages,
   onFocus,
@@ -43,7 +43,7 @@ export function ArtboardHeader({
   locked: boolean;
   live: boolean;
   ready: boolean;
-  readOnly: boolean;
+  writeReason: string | null;
   pageId: string;
   pages: readonly Pick<ScenePage, "id" | "name">[];
   onFocus: () => void;
@@ -89,7 +89,11 @@ export function ArtboardHeader({
           trigger={<ToolbarButton label="More artboard actions" icon="more" className="h-7 min-w-7" size="sm" />}
         >
           {!controls.artboardLock ? null : (
-            <DropdownMenuCheckboxItem checked={locked} disabled={readOnly} onSelect={onToggleLock}>
+            <DropdownMenuCheckboxItem
+              checked={locked}
+              disabledReason={writeReason ?? undefined}
+              onSelect={onToggleLock}
+            >
               Lock position
             </DropdownMenuCheckboxItem>
           )}
@@ -98,7 +102,11 @@ export function ArtboardHeader({
               <DropdownMenuSeparator />
               <DropdownMenuLabel>Move to page</DropdownMenuLabel>
               {others.map((entry) => (
-                <DropdownMenuItem key={entry.id} disabled={readOnly} onSelect={() => onMoveToPage(entry.id)}>
+                <DropdownMenuItem
+                  key={entry.id}
+                  disabledReason={writeReason ?? undefined}
+                  onSelect={() => onMoveToPage(entry.id)}
+                >
                   {entry.name}
                 </DropdownMenuItem>
               ))}

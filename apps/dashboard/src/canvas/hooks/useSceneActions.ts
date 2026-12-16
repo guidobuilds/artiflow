@@ -32,6 +32,7 @@ export function useSceneActions({
   frame,
   selected,
   readOnly,
+  sceneWrites,
   session,
   endTextEdit,
   frames,
@@ -47,6 +48,7 @@ export function useSceneActions({
   frame: SceneFrame | null;
   selected: string[];
   readOnly: boolean;
+  sceneWrites: boolean;
   session: React.RefObject<SceneAutosave | null>;
   endTextEdit: () => void;
   frames: SceneFrame[];
@@ -99,6 +101,7 @@ export function useSceneActions({
     editScene(setFrameLocked(scene, frame.id, !frameIsLocked(frame)));
   };
   const chooseGuides = (kind: string) => {
+    if (!sceneWrites) return;
     editScene(setSceneGuides(scene, kind === "" ? null : { ...DEFAULT_SCENE_GUIDES, kind: kind as SceneGuideKind }));
   };
   const toggle = (id: string) => {
@@ -106,8 +109,11 @@ export function useSceneActions({
   };
   const add = (kind: "text" | "rect") => {
     if (frame === null || readOnly) return;
+    const base = session.current?.state.scene ?? scene;
     const id = crypto.randomUUID();
-    editScene(kind === "text" ? addTextNode(scene, frame.id, id) : addRectNode(scene, frame.id, id));
+    const next = kind === "text" ? addTextNode(base, frame.id, id) : addRectNode(base, frame.id, id);
+    if (next === base) return;
+    editScene(next);
     setSelected([id]);
   };
   const removeSelected = () => {
