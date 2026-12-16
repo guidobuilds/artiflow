@@ -66,7 +66,7 @@ test.describe("document editor and viewer", () => {
     await expect(inner.getByText("A seeded HTML page the viewer e2e reads.")).toBeVisible();
     await expect(page.locator(".markdown-editor")).toHaveCount(0);
     await expect(page.locator(".artifact-topbar")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Comment on an element (C)" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add comment" })).toBeVisible();
   });
 
   test("the viewer exposes focus mode through its action and the F key", async ({ ownerPage: page }) => {

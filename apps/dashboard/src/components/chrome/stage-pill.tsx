@@ -1,4 +1,4 @@
-export function AgentPill({ label = "Agent is working" }: { label?: string }) {
+export function StagePill({ label = "Agent is working" }: { label?: string }) {
   return (
     <div
       role="status"

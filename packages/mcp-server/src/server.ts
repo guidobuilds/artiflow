@@ -2159,7 +2159,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_add_comment",
       {
         title: "Comment on a document anchor",
-        description: `Add a root comment to an owned document at a discriminated anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point; tabId defaults to main. Body is nonblank and bounded; returns the created root. Requires ${scope}. Rules: howto topic "comments".`,
+        description: `Add a root comment to an owned document by anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point, deck slide-point or artboard-point for an HTML slide; tabId defaults to main. Body is nonblank and bounded; returns the created root. Requires ${scope}. Rules: howto topic "comments".`,
         inputSchema: {
           artifactId: artifactIdSchema,
           anchor: commentAnchorSchema,
@@ -2250,7 +2250,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
               return refusal("concurrent_edit", "revision_changed_while_loading_anchor", { artifactId });
             };
             if (
-              anchor.kind === "text-range" &&
+              (anchor.kind === "text-range" || prepared.kind === "artboard") &&
               onTab === null &&
               (preRevision === null || preRevision.id !== revision.id)
             )

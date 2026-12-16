@@ -13,7 +13,7 @@ import { useNavigate } from "@tanstack/react-router";
 import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
 
 import type { ArtifactStatus, ArtifactStatusAction } from "../artifact-status.ts";
-import { AgentPill } from "@/components/chrome/agent-pill.tsx";
+import { StagePill } from "@/components/chrome/stage-pill.tsx";
 import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
 import { narrowPanelViewport, type ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
@@ -581,9 +581,9 @@ export function CanvasWorkspace({
   const cover = (node: ReactNode) => <div inert={sheetCovered ? true : undefined}>{node}</div>;
   const writeReason = canvasLockedReason(topControls.edit, controls.editLocked);
   const notice = picking ? (
-    <AgentPill label="Click where you want to comment" />
+    <StagePill label="Click where you want to comment" />
   ) : interaction === null && status.state === "agent" ? (
-    <AgentPill />
+    <StagePill />
   ) : null;
   const panelNode =
     panel.panel === "comments" ? (

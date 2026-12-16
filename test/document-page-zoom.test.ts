@@ -8,6 +8,7 @@ import {
   PAGE_ZOOM_MAX,
   PAGE_ZOOM_MIN,
   PAGE_ZOOM_STEP,
+  PAGE_VIEW_ZOOM_KEY,
   canZoomIn,
   canZoomOut,
   clampPageZoom,
@@ -25,7 +26,8 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 const page = read("../apps/dashboard/src/EditorPage.tsx");
 const bar = read("../apps/dashboard/src/components/editor/document-bar.tsx");
 const barItems = read("../apps/dashboard/src/components/editor/document-bar-items.ts");
-const zoomBar = read("../apps/dashboard/src/components/editor/document-zoom-bar.tsx");
+const zoomItems = read("../apps/dashboard/src/components/chrome/page-zoom-bar-items.ts");
+const zoomBar = read("../apps/dashboard/src/components/chrome/page-zoom-bar.tsx");
 const icons = read("../apps/dashboard/src/components/ui/icon.tsx");
 const styles = read("../apps/dashboard/src/styles/globals.css");
 
@@ -197,7 +199,7 @@ test("the bar carries the zoom dock and suggestions at the end", () => {
     barItems.indexOf('action("suggestions"') < barItems.indexOf('action("comment"'),
     "Add comment is the last item of the bar",
   );
-  assert.match(page, /<DocumentZoomBar[\s\S]*?onlyPercentage=\{panel\.panel !== null\}/);
+  assert.match(page, /<PageZoomBar[\s\S]*?onlyPercentage=\{panel\.panel !== null\}/);
   assert.match(page, /dockRight=\{zoomDock\}/);
   assert.match(page, /tools=\{\s*<DocumentBar/);
   assert.match(page, /controls\.zoom\.kind === "absent" \? null/);
@@ -258,15 +260,29 @@ test("the shell keeps the shared panel preference and the earlier anchor depende
 });
 
 test("the zoom dock exposes minus, the reset value, plus and fit", () => {
-  assert.match(barItems, /id: "zoom-out"/);
-  assert.match(barItems, /label: "Zoom out", icon: "minus", shortcut: "⌘−"/);
-  assert.match(barItems, /label: "Back to 100%", text: pageZoomLabel\(input\.zoom\)/);
-  assert.match(barItems, /label: "Zoom in", icon: "plus", shortcut: "⌘\+"/);
-  assert.match(barItems, /label: "Fit to screen", icon: "min", shortcut: "1"/);
+  assert.match(zoomItems, /id: "zoom-out"/);
+  assert.match(zoomItems, /label: "Zoom out", icon: "minus", shortcut: "⌘−"/);
+  assert.match(zoomItems, /label: "Back to 100%", text: pageZoomLabel\(input\.zoom\)/);
+  assert.match(zoomItems, /label: "Zoom in", icon: "plus", shortcut: "⌘\+"/);
+  assert.match(zoomItems, /label: "Fit to screen", icon: "min", shortcut: "1"/);
   assert.match(zoomBar, /min-w-11/);
   assert.match(zoomBar, /w-\[47\.2px\]/);
   assert.match(zoomBar, /min-w-\[47\.2px\]/);
   assert.match(zoomBar, /if \(id === "zoom-fit"\) return onFit;/);
   assert.match(icons, /minus: <path d="M4 12h16" \/>/);
   assert.equal(styles.includes(".editor-zoom"), false, "the old inline zoom styles are gone");
+});
+
+test("the shared zoom keeps the document and the page keys apart", () => {
+  assert.notEqual(PAGE_VIEW_ZOOM_KEY, PAGE_ZOOM_KEY);
+  const storage = store();
+  assert.equal(writePageZoom(storage, 1.3), true);
+  assert.equal(storage.entries.get(PAGE_ZOOM_KEY), "1.3");
+  assert.equal(writePageZoom(storage, 0.9, PAGE_VIEW_ZOOM_KEY), true);
+  assert.equal(storage.entries.get(PAGE_VIEW_ZOOM_KEY), "0.9");
+  assert.equal(readPageZoom(storage), 1.3);
+  assert.equal(readPageZoom(storage, PAGE_VIEW_ZOOM_KEY), 0.9);
+  writePageZoom(storage, 1.5, PAGE_VIEW_ZOOM_KEY);
+  assert.equal(readPageZoom(storage), 1.3, "writing the page zoom leaves the document zoom alone");
+  assert.equal(readPageZoom(storage, PAGE_VIEW_ZOOM_KEY), 1.5);
 });

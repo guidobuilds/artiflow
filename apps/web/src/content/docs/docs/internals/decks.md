@@ -18,7 +18,8 @@ time. The difference is the kind, not a second format.
 
 `KIND_CAPABILITIES.deck` in `packages/domain/src/kinds.ts` sets `viewer: "scene"`, `agentWrite:
 "replace-document"`, `titleSource: "frame-name"` and `appEdit: false`. `presentsSlides(kind)` is true
-only when the kind declares the `slide-point` anchor, which is the deck row.
+only when the kind declares the `slide-point` anchor, which is the deck row, beside `artboard-point`
+for the HTML slides it holds.
 
 A deck is created with `artifact_write` and `kind: "deck"`, or through the HTTP `POST /api/v1/artifacts`
 with the same kind. The bytes are a scene document, so the validation in `writeArtifact` runs
@@ -66,7 +67,8 @@ leaves it. The counter reads `3 / 12` for the current index and the total.
 
 `RevisionChrome` lists published revisions. A pinned revision is loaded with
 `getPublishedScene(artifactId, revision)`, shown read-only, and a restore from the owner appends a new
-revision. `SceneComments` adds slide comments; the anchor kind is `slide-point`.
+revision. `SceneComments` adds slide comments; the anchor kind is `slide-point`, and an HTML slide also accepts
+`artboard-point`.
 
 ## The public link
 

@@ -2,26 +2,43 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
-import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
+import { artifactControlsOf, type ArtifactPhase, type ControlState } from "@artiflow/domain/artifact-controls";
 import { AccessFailureScreen } from "@/access/access-failure-screen.tsx";
+import { ActionBar } from "@/components/chrome/action-bar.tsx";
+import { ArtifactEmpty } from "@/components/chrome/artifact-empty.tsx";
+import { ArtifactShortcutsWindow } from "@/components/chrome/artifact-shortcuts-window.tsx";
 import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
+import { ArtifactLoadingBlocks } from "@/components/chrome/artifact-loading.tsx";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
+import { PageZoomBar } from "@/components/chrome/page-zoom-bar.tsx";
+import { StagePill } from "@/components/chrome/stage-pill.tsx";
 import { narrowPanelViewport, useArtifactPanel } from "@/components/chrome/use-artifact-panel.ts";
-import { CommentField } from "@/components/comments/comment-field.tsx";
 import { CommentPopover } from "@/components/comments/comment-popover.tsx";
 import { CommentsPanel } from "@/components/comments/comments-panel.tsx";
 import type { CommentAnchorPosition } from "@/components/comments/comments-order.ts";
 import { TextLink } from "@/components/ui/text-link.tsx";
-import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import { browserCommentStorage, openThreadCount } from "@/comment-visibility.ts";
-import { listComments } from "@/comments-api.ts";
+import { listComments, type CommentList } from "@/comments-api.ts";
+import type { ManageResult } from "@/auth-client.ts";
+import {
+  PAGE_VIEW_ZOOM_KEY,
+  PAGE_ZOOM_DEFAULT,
+  browserPageZoomStorage,
+  clampPageZoom,
+  nextPageZoom,
+  readPageZoom,
+  writePageZoom,
+} from "@/document-page.ts";
+import { artifactShortcuts } from "@/artifact-shortcuts.ts";
 import { artifactRoleOf, getArtifactDetail } from "@/editor-api.ts";
+import { pageIsEmpty } from "@/html-empty-page.ts";
 import { viewStatus } from "@/artifact-status.ts";
+import { DRAFT_PIN_ID } from "@/html-frame-pins.ts";
 import { useHtmlFrameComments } from "@/html-frame-comments.tsx";
-import { getHtmlDocument, htmlFrameProps } from "@/html-document-api.ts";
+import { getHtmlDocument, htmlFrameProps, type HtmlDocument } from "@/html-document-api.ts";
 import { useOnline } from "@/lib/use-online.ts";
 import { HTML_REFRESH_MS, htmlRefreshDecision, type HtmlRevisionIdentity } from "@/html-refresh.ts";
 import { focusKeyOf, viewHandoffOf, viewsHtmlInApp } from "@/html-surface.ts";
@@ -33,6 +50,29 @@ import { viewSearch } from "@/route-search.ts";
 import { VersionHistoryPanel } from "@/revisions/version-history-panel.tsx";
 import { useVersionHistory } from "@/revisions/use-version-history.ts";
 import { frameThread, htmlViewTransport } from "@/view/html-view-transport.ts";
+import { PageBar } from "@/view/page-bar.tsx";
+import { pageEmptyText, PAGE_EMPTY_TITLE } from "@/view/page-empty.ts";
+import { effectiveCommentControl } from "@/view/page-comment-control.ts";
+import { frameGeometryTop } from "@/view/page-geometry.ts";
+import { pageKeyAction } from "@/view/page-keys.ts";
+import { PageDraftBox } from "@/view/page-draft-box.tsx";
+import {
+  CONFLICT_EMPTY_REASON,
+  CONFLICT_OLD_VERSION_REASON,
+  CONFLICT_PICK_PILL,
+  CONFLICT_READONLY_REASON,
+  conflictBoxMessage,
+  type PageConflict,
+} from "@/view/page-conflict.ts";
+
+const LOADING_DOCUMENT = {
+  revisionId: "",
+  revisionNumber: 0,
+  sha256: "",
+  nonce: "",
+  html: "",
+  canComment: false,
+};
 
 function identityOf(
   revision: { revisionNumber: number; sha256: string } | null | undefined,
@@ -40,6 +80,9 @@ function identityOf(
   if (revision === undefined || revision === null) return null;
   return { revisionNumber: revision.revisionNumber, sha256: revision.sha256 };
 }
+
+const sameIdentity = (a: HtmlRevisionIdentity, b: HtmlRevisionIdentity): boolean =>
+  a.revisionNumber === b.revisionNumber && a.sha256 === b.sha256;
 
 export default function HtmlViewPage({
   artifactId,
@@ -53,8 +96,32 @@ export default function HtmlViewPage({
   const navigate = useNavigate();
   const client = useQueryClient();
   const pinned = revision !== null;
+  const revisionRef = useRef(revision);
+  revisionRef.current = revision;
   const [visible, setVisible] = useState(() => typeof document === "undefined" || !document.hidden);
   const [draftHasText, setDraftHasText] = useState(false);
+  const [draftBody, setDraftBody] = useState("");
+  const [conflict, setConflict] = useState<PageConflict | null>(null);
+  const conflictRef = useRef<PageConflict | null>(null);
+  const conflictAttemptRef = useRef(0);
+  const conflictOldRevisionRef = useRef("");
+  const conflictOldIdentityRef = useRef<HtmlRevisionIdentity | null>(null);
+  const [conflictPlan, setConflictPlan] = useState<{ attempt: number; revisionId: string } | null>(null);
+  const draftBodyRef = useRef(draftBody);
+  draftBodyRef.current = draftBody;
+  const [focusDraftEnd, setFocusDraftEnd] = useState(false);
+  const updateConflict = useCallback((next: PageConflict | null) => {
+    conflictRef.current = next;
+    setConflict(next);
+  }, []);
+  const focusAddComment = useCallback(() => {
+    const move = () => {
+      document.querySelector<HTMLButtonElement>('button[aria-label="Add comment"]')?.focus({ preventScroll: true });
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(move);
+    else move();
+  }, []);
+  const currentDraftText = useCallback(() => draftBodyRef.current, []);
   const [liveKey, setLiveKey] = useState("live");
   const [commenting, setCommenting] = useState(false);
   const [titleOverride, setTitleOverride] = useState<string | null>(null);
@@ -66,6 +133,12 @@ export default function HtmlViewPage({
   const history = useVersionHistory(artifactId);
   const viewerId = useSessionUser()?.id ?? null;
   const wasHidden = useRef(false);
+  const zoomStorage = useRef(browserPageZoomStorage());
+  const [pageZoom, setPageZoom] = useState(() => readPageZoom(zoomStorage.current, PAGE_VIEW_ZOOM_KEY));
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [shortcutsOpener, setShortcutsOpener] = useState<"dock" | "title">("title");
+  const dockRef = useRef<HTMLButtonElement>(null);
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
     const sync = () => setVisible(!document.hidden);
@@ -113,12 +186,24 @@ export default function HtmlViewPage({
   const loaded = documentFailure !== null && documentFailure.code === "revision_not_found" ? null : retainedLoaded;
   const latest = detailValue === null ? null : identityOf(detailValue.revision);
   const seen = loaded === null ? null : identityOf(loaded);
-  const decision = htmlRefreshDecision({ pinned, seen, next: latest, draftHasText });
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
+  const seenRef = useRef(seen);
+  seenRef.current = seen;
+  const latestRef = useRef(latest);
+  latestRef.current = latest;
+  const draftHeld = draftHasText || conflict !== null;
+  const decision = htmlRefreshDecision({ pinned, seen, next: latest, draftHasText: draftHeld });
   const reloadKey =
     decision === "reload" && latest !== null
       ? `${latest.revisionNumber}:${latest.sha256}:${detail.dataUpdatedAt}`
       : liveKey;
   if (decision === "reload" && reloadKey !== liveKey) setLiveKey(reloadKey);
+  const value = loaded ?? LOADING_DOCUMENT;
+  const empty = useMemo(
+    () => (loaded === null ? false : pageIsEmpty(value.html, value.nonce)),
+    [loaded, value.html, value.nonce],
+  );
 
   const comments = useQuery({
     queryKey: queryKeys.artifact.comments(artifactId, loaded?.revisionId),
@@ -128,17 +213,185 @@ export default function HtmlViewPage({
   const commentList = comments.data?.ok ? comments.data.value : null;
   const threads = useMemo(() => (commentList?.comments ?? []).map(frameThread), [commentList]);
 
+  const pageCanComment = loaded?.canComment === true && (commentList === null || commentList.canComment);
+  const phase: ArtifactPhase =
+    detailValue === null || loaded === null ? "loading" : revision !== null ? "old-version" : empty ? "empty" : "ready";
+  const role = detailValue === null ? "reader" : artifactRoleOf(detailValue);
+  const capabilities = detailValue?.capabilities;
+  const roleControls = artifactControlsOf({
+    access: role,
+    artifact: "html",
+    entry: "app",
+    phase,
+    playing: false,
+    agentWorking: false,
+    step: null,
+    fixedWidth: false,
+  });
+  const baseComment = effectiveCommentControl(roleControls.comment, pageCanComment, phase);
+  const blockingConflict = conflict !== null && conflict.stage !== "pick";
+  const commentControl: ControlState =
+    blockingConflict && baseComment.kind === "enabled" ? { kind: "absent" } : baseComment;
+  const controls = { ...roleControls, comment: commentControl };
+  const commentEnabled = phase === "ready" && controls.comment.kind === "enabled";
+
+  const startConflictLoad = useCallback(async () => {
+    const attempt = ++conflictAttemptRef.current;
+    setConflictPlan(null);
+    if (revisionRef.current !== null) {
+      updateConflict({ stage: "blocked", reason: CONFLICT_OLD_VERSION_REASON });
+      return;
+    }
+    updateConflict({ stage: "loading" });
+    const originalId = conflictOldRevisionRef.current;
+    const originalIdentity = conflictOldIdentityRef.current;
+    const chosenLoaded = loadedRef.current;
+    const chosenIdentity = chosenLoaded === null ? null : identityOf(chosenLoaded);
+    const loadedIsPast =
+      chosenLoaded !== null &&
+      chosenLoaded.revisionId !== "" &&
+      chosenLoaded.revisionId !== originalId &&
+      (originalIdentity === null || (chosenIdentity !== null && !sameIdentity(chosenIdentity, originalIdentity)));
+    const cachedTarget = latestRef.current;
+    const loadedMatchesCachedTarget =
+      loadedIsPast && chosenIdentity !== null && cachedTarget !== null && sameIdentity(chosenIdentity, cachedTarget);
+    const detailPromise = detail.refetch().catch(() => null);
+    const prefetchPromise: Promise<ManageResult<HtmlDocument> | null> = loadedMatchesCachedTarget
+      ? Promise.resolve(null)
+      : getHtmlDocument(artifactId, null).catch(() => null);
+    const refreshed = await detailPromise;
+    if (attempt !== conflictAttemptRef.current) return;
+    if (revisionRef.current !== null) {
+      updateConflict({ stage: "blocked", reason: CONFLICT_OLD_VERSION_REASON });
+      return;
+    }
+    if (refreshed === null || refreshed.isError || refreshed.data === undefined || !refreshed.data.ok) {
+      updateConflict({ stage: "failed" });
+      return;
+    }
+    const freshDetail = refreshed.data.value;
+    const targetRevision = freshDetail.revision;
+    const targetIdentity = identityOf(targetRevision);
+    const targetRevisionId = targetRevision?.id ?? "";
+    if (
+      targetIdentity === null ||
+      targetRevisionId === "" ||
+      targetRevisionId === originalId ||
+      (originalIdentity !== null && sameIdentity(targetIdentity, originalIdentity))
+    ) {
+      updateConflict({ stage: "failed" });
+      return;
+    }
+    const prefetched = await prefetchPromise;
+    if (attempt !== conflictAttemptRef.current) return;
+    if (revisionRef.current !== null) {
+      updateConflict({ stage: "blocked", reason: CONFLICT_OLD_VERSION_REASON });
+      return;
+    }
+    const matchesTarget = (doc: HtmlDocument | null): doc is HtmlDocument => {
+      if (doc === null || doc.revisionId !== targetRevisionId) return false;
+      const docIdentity = identityOf(doc);
+      return docIdentity !== null && sameIdentity(docIdentity, targetIdentity);
+    };
+    let doc: HtmlDocument | null = null;
+    if (loadedMatchesCachedTarget && matchesTarget(chosenLoaded)) doc = chosenLoaded;
+    else if (prefetched !== null && prefetched.ok && matchesTarget(prefetched.value)) doc = prefetched.value;
+    if (doc === null) {
+      let targetResult: ManageResult<HtmlDocument> | null = null;
+      try {
+        targetResult = await getHtmlDocument(artifactId, targetRevisionId);
+      } catch {
+        targetResult = null;
+      }
+      if (attempt !== conflictAttemptRef.current) return;
+      if (revisionRef.current !== null) {
+        updateConflict({ stage: "blocked", reason: CONFLICT_OLD_VERSION_REASON });
+        return;
+      }
+      if (targetResult === null || !targetResult.ok || !matchesTarget(targetResult.value)) {
+        updateConflict({ stage: "failed" });
+        return;
+      }
+      doc = targetResult.value;
+    }
+    if (attempt !== conflictAttemptRef.current) return;
+    if (revisionRef.current !== null) {
+      updateConflict({ stage: "blocked", reason: CONFLICT_OLD_VERSION_REASON });
+      return;
+    }
+    const documentKey = queryKeys.artifact.htmlDocument(artifactId, liveKey);
+    if (pageIsEmpty(doc.html, doc.nonce)) {
+      client.setQueryData(documentKey, { ok: true, value: doc });
+      updateConflict({ stage: "blocked", reason: CONFLICT_EMPTY_REASON });
+      return;
+    }
+    let commentsResult: ManageResult<CommentList> | null = null;
+    try {
+      commentsResult = await listComments(artifactId);
+    } catch {
+      commentsResult = null;
+    }
+    if (attempt !== conflictAttemptRef.current) return;
+    if (revisionRef.current !== null) {
+      updateConflict({ stage: "blocked", reason: CONFLICT_OLD_VERSION_REASON });
+      return;
+    }
+    if (commentsResult === null || !commentsResult.ok) {
+      client.setQueryData(documentKey, { ok: true, value: doc });
+      updateConflict({ stage: "failed" });
+      return;
+    }
+    const allowedCanComment = doc.canComment === true && commentsResult.value.canComment;
+    const freshRole = artifactRoleOf(freshDetail);
+    const freshDomainComment = artifactControlsOf({
+      access: freshRole,
+      artifact: "html",
+      entry: "app",
+      phase: "ready",
+      playing: false,
+      agentWorking: false,
+      step: null,
+      fixedWidth: false,
+    }).comment;
+    const effective = effectiveCommentControl(freshDomainComment, allowedCanComment, "ready");
+    client.setQueryData(documentKey, { ok: true, value: doc });
+    client.setQueryData(queryKeys.artifact.comments(artifactId, doc.revisionId), commentsResult);
+    if (effective.kind !== "enabled") {
+      updateConflict({ stage: "blocked", reason: CONFLICT_READONLY_REASON });
+      return;
+    }
+    setConflictPlan({ attempt, revisionId: doc.revisionId });
+  }, [artifactId, client, detail, liveKey, updateConflict]);
+
+  const onDraftConflict = useCallback(() => {
+    if (revisionRef.current !== null) {
+      setFocusDraftEnd(false);
+      setDraftHasText(false);
+      setCommenting(false);
+      updateConflict({ stage: "blocked", reason: CONFLICT_OLD_VERSION_REASON });
+      return;
+    }
+    setFocusDraftEnd(false);
+    conflictOldRevisionRef.current = loadedRef.current?.revisionId ?? "";
+    conflictOldIdentityRef.current = seenRef.current;
+    setDraftHasText(false);
+    void startConflictLoad();
+  }, [startConflictLoad, updateConflict]);
+  const onDraftTyped = useCallback((typed: boolean) => {
+    if (conflictRef.current !== null) return;
+    setDraftHasText(typed);
+  }, []);
+
   const frameTransport = useMemo(
     () => htmlViewTransport(client, artifactId, loaded?.revisionId),
     [artifactId, client, loaded?.revisionId],
   );
-  const pageCanComment = loaded?.canComment === true && (commentList === null || commentList.canComment);
   const frameComments = useHtmlFrameComments({
     frame: frameNode,
     nonce: loaded?.nonce ?? "",
     revisionId: loaded?.revisionId ?? "",
     canComment: pageCanComment,
-    canCreate: pageCanComment && revision === null,
+    canCreate: commentEnabled && revision === null,
     threads,
     transport: frameTransport,
     visible: true,
@@ -147,9 +400,166 @@ export default function HtmlViewPage({
     commenting,
     onCommentingChange: setCommenting,
     republished: decision === "defer",
-    onDraftTyped: setDraftHasText,
+    onDraftTyped,
+    onDraftConflict,
+    onDraftCreated: focusAddComment,
+    currentDraftText,
     onThreadOpened: () => panel.open("comments"),
   });
+
+  const frameCancelDraft = frameComments.onCancelDraft;
+  const restoreDraft = frameComments.restoreDraft;
+  const lastDraftRef = useRef<{ x: number; y: number } | null>(null);
+  const hadDraftRef = useRef(false);
+  const draftSnapshotRef = useRef<{
+    draft: NonNullable<typeof frameComments.draft>;
+    revisionId: string;
+    identity: HtmlRevisionIdentity | null;
+  } | null>(null);
+  const historyHoldRef = useRef<{
+    draft: NonNullable<typeof frameComments.draft>;
+    revisionId: string;
+    identity: HtmlRevisionIdentity | null;
+  } | null>(null);
+  const restoringDraftRef = useRef(false);
+  useEffect(() => {
+    if (frameComments.draft !== null) lastDraftRef.current = { x: frameComments.draft.x, y: frameComments.draft.y };
+  }, [frameComments.draft]);
+  useEffect(() => {
+    const hasDraft = frameComments.draft !== null;
+    if (hasDraft && !hadDraftRef.current) {
+      const draftNow = frameComments.draft;
+      if (restoringDraftRef.current) {
+        restoringDraftRef.current = false;
+        setFocusDraftEnd(false);
+        setDraftHasText(draftBodyRef.current.trim() !== "");
+        if (draftNow !== null)
+          draftSnapshotRef.current = {
+            draft: draftNow,
+            revisionId: loadedRef.current?.revisionId ?? "",
+            identity: seenRef.current,
+          };
+      } else if (conflictRef.current?.stage === "pick") {
+        updateConflict(null);
+        setConflictPlan(null);
+        setFocusDraftEnd(true);
+        setDraftHasText(draftBodyRef.current.trim() !== "");
+        if (draftNow !== null)
+          draftSnapshotRef.current = {
+            draft: draftNow,
+            revisionId: loadedRef.current?.revisionId ?? "",
+            identity: seenRef.current,
+          };
+      } else {
+        setDraftBody("");
+        setFocusDraftEnd(false);
+        if (draftNow !== null)
+          draftSnapshotRef.current = {
+            draft: draftNow,
+            revisionId: loadedRef.current?.revisionId ?? "",
+            identity: seenRef.current,
+          };
+      }
+    } else if (!hasDraft && hadDraftRef.current) {
+      setFocusDraftEnd(false);
+      if (conflictRef.current === null) {
+        setDraftBody("");
+        draftSnapshotRef.current = null;
+      }
+    }
+    hadDraftRef.current = hasDraft;
+  }, [frameComments.draft, updateConflict]);
+  useEffect(() => {
+    if (revision === null) return;
+    const hasDraft = frameComments.draft !== null;
+    if (conflictRef.current === null && !hasDraft) return;
+    if (historyHoldRef.current === null) {
+      const snapshot = draftSnapshotRef.current;
+      const snapshotDraft = frameComments.draft ?? snapshot?.draft ?? null;
+      if (snapshotDraft !== null) {
+        const fromConflict = conflictRef.current !== null;
+        historyHoldRef.current = {
+          draft: snapshotDraft,
+          revisionId: fromConflict
+            ? conflictOldRevisionRef.current || snapshot?.revisionId || loadedRef.current?.revisionId || ""
+            : snapshot?.revisionId || loadedRef.current?.revisionId || "",
+          identity: fromConflict
+            ? (conflictOldIdentityRef.current ?? snapshot?.identity ?? seenRef.current)
+            : (snapshot?.identity ?? seenRef.current),
+        };
+      }
+    }
+    conflictAttemptRef.current += 1;
+    setConflictPlan(null);
+    setCommenting(false);
+    setDraftHasText(false);
+    setFocusDraftEnd(false);
+    if (hasDraft) frameCancelDraft();
+    updateConflict({ stage: "blocked", reason: CONFLICT_OLD_VERSION_REASON });
+  }, [frameCancelDraft, frameComments.draft, revision, updateConflict]);
+  useEffect(() => {
+    if (revision !== null) return;
+    const hold = historyHoldRef.current;
+    if (hold === null) return;
+    historyHoldRef.current = null;
+    if (conflictRef.current?.stage !== "blocked" || conflictRef.current.reason !== CONFLICT_OLD_VERSION_REASON) return;
+    const attempt = ++conflictAttemptRef.current;
+    setConflictPlan(null);
+    updateConflict({ stage: "loading" });
+    const decide = async () => {
+      let refreshed = null;
+      try {
+        refreshed = await detail.refetch();
+      } catch {
+        refreshed = null;
+      }
+      if (attempt !== conflictAttemptRef.current) return;
+      if (revisionRef.current !== null) {
+        updateConflict({ stage: "blocked", reason: CONFLICT_OLD_VERSION_REASON });
+        return;
+      }
+      const freshDetail = refreshed !== null && !refreshed.isError && refreshed.data?.ok ? refreshed.data.value : null;
+      const freshIdentity = freshDetail === null ? null : identityOf(freshDetail.revision);
+      const displayedIdentity = loadedRef.current === null ? null : identityOf(loadedRef.current);
+      const currentIdentity = freshIdentity ?? displayedIdentity;
+      const newer = currentIdentity !== null && hold.identity !== null && !sameIdentity(currentIdentity, hold.identity);
+      if (newer) {
+        conflictOldRevisionRef.current = hold.revisionId;
+        conflictOldIdentityRef.current = hold.identity;
+        setDraftHasText(false);
+        void startConflictLoad();
+        return;
+      }
+      restoringDraftRef.current = true;
+      updateConflict(null);
+      restoreDraft(hold.draft);
+      setDraftHasText(draftBodyRef.current.trim() !== "");
+      setFocusDraftEnd(false);
+    };
+    void decide();
+  }, [detail, restoreDraft, revision, startConflictLoad, updateConflict]);
+  useEffect(() => {
+    if (pinned || conflict?.stage !== "loading" || conflictPlan === null) return;
+    if (conflictPlan.attempt !== conflictAttemptRef.current) return;
+    if (loaded?.revisionId !== conflictPlan.revisionId) return;
+    setConflictPlan(null);
+    updateConflict({ stage: "pick" });
+    setCommenting(true);
+  }, [conflict?.stage, conflictPlan, loaded?.revisionId, pinned, updateConflict]);
+  useEffect(() => {
+    if (conflict?.stage !== "pick") return;
+    if (commenting || frameComments.draft !== null) return;
+    if (!commentEnabled) {
+      setConflictPlan(null);
+      updateConflict({ stage: "blocked", reason: empty ? CONFLICT_EMPTY_REASON : CONFLICT_READONLY_REASON });
+      return;
+    }
+    conflictAttemptRef.current += 1;
+    setConflictPlan(null);
+    updateConflict(null);
+    setDraftBody("");
+    setDraftHasText(false);
+  }, [commenting, commentEnabled, conflict?.stage, empty, frameComments.draft, updateConflict]);
 
   const setFocus = useCallback(
     (on: boolean) => {
@@ -190,45 +600,128 @@ export default function HtmlViewPage({
 
   const retry = useCallback(() => {
     void detail.refetch();
+    if (draftHeld) return;
     void documentQuery.refetch();
-  }, [detail, documentQuery]);
+  }, [detail, documentQuery, draftHeld]);
+
+  const composing = frameComments.draft !== null;
+  const title = phase === "loading" || detailValue === null ? "Page" : pageTitleOf(titleOverride, detailValue);
+  const canEditPage = detailValue?.canEdit === true;
+
+  const frameSubmitDraft = frameComments.onSubmitDraft;
+  const activateThread = frameComments.activate;
+  const changeZoom = useCallback((next: number) => {
+    const clamped = clampPageZoom(next);
+    setPageZoom(clamped);
+    writePageZoom(zoomStorage.current, clamped, PAGE_VIEW_ZOOM_KEY);
+  }, []);
+  const fitZoom = useCallback(() => changeZoom(PAGE_ZOOM_DEFAULT), [changeZoom]);
+  const reloadPage = useCallback(() => {
+    activateThread(null);
+    setReloadCount((count) => count + 1);
+  }, [activateThread]);
+  const onMenuReload = useCallback(() => {
+    if (decision === "defer" || draftHeld) {
+      reloadPage();
+      void detail.refetch();
+      return;
+    }
+    retry();
+  }, [decision, detail, draftHeld, reloadPage, retry]);
+
+  const cancelDraft = useCallback(() => {
+    frameCancelDraft();
+    focusAddComment();
+  }, [focusAddComment, frameCancelDraft]);
+  const submitConflict = useCallback(async (): Promise<string | null> => {
+    if (conflictRef.current?.stage === "failed") await startConflictLoad();
+    return null;
+  }, [startConflictLoad]);
+  const discardConflict = useCallback(() => {
+    conflictAttemptRef.current += 1;
+    setConflictPlan(null);
+    historyHoldRef.current = null;
+    draftSnapshotRef.current = null;
+    updateConflict(null);
+    setDraftBody("");
+    setDraftHasText(false);
+    setFocusDraftEnd(false);
+    focusAddComment();
+  }, [focusAddComment, updateConflict]);
+  const openShortcutsFromDock = useCallback(() => {
+    setShortcutsOpen((open) => {
+      if (!open) setShortcutsOpener("dock");
+      return !open;
+    });
+  }, []);
+  const onShortcutsOpenChange = useCallback((open: boolean) => {
+    if (open) setShortcutsOpener("title");
+    setShortcutsOpen(open);
+  }, []);
+  const toggleShortcuts = useCallback(() => {
+    setShortcutsOpen((open) => {
+      if (!open) setShortcutsOpener("title");
+      return !open;
+    });
+  }, []);
+  useEffect(() => {
+    if (!focus) return;
+    setShortcutsOpen(false);
+  }, [focus]);
+  useEffect(() => {
+    if (commentEnabled || !commenting) return;
+    setCommenting(false);
+  }, [commentEnabled, commenting]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const action = pageKeyAction(event);
+      if (action === "ignore") return;
+      if (action === "comment") {
+        if (!commentEnabled) return;
+        event.preventDefault();
+        setCommenting((on) => !on);
+        return;
+      }
+      if (action === "reload") {
+        if (focus || controls.reloadPage.kind !== "enabled") return;
+        event.preventDefault();
+        reloadPage();
+        return;
+      }
+      if (action === "shortcuts") {
+        if (focus) return;
+        event.preventDefault();
+        toggleShortcuts();
+        return;
+      }
+      if (focus || controls.zoom.kind !== "enabled") return;
+      event.preventDefault();
+      if (action === "zoom-fit") changeZoom(PAGE_ZOOM_DEFAULT);
+      else changeZoom(nextPageZoom(pageZoom, action === "zoom-in" ? 1 : -1));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [changeZoom, commentEnabled, controls.reloadPage, controls.zoom, focus, pageZoom, reloadPage, toggleShortcuts]);
 
   if (detailValue === null) {
     if (detail.data !== undefined && !detail.data.ok)
       return <AccessFailureScreen code={detail.data.code} onRetry={retry} />;
-    return <HtmlNotice text="Loading page…" busy />;
-  }
-  if (kind !== null && handoff !== null) return <HtmlNotice text={openingLabel(handoff.to)} busy />;
-  if (kind === null || kind === "" || !viewsHtmlInApp(kind)) return <HtmlNotice text="This artifact is not a page." />;
-  if (loaded === null) {
-    if (documentQuery.data === undefined) return <HtmlNotice text="Loading page…" busy />;
-    if (!documentQuery.data.ok) {
+  } else {
+    if (handoff !== null) return <HtmlNotice text={openingLabel(handoff.to)} busy />;
+    if (kind === null || kind === "" || !viewsHtmlInApp(kind))
+      return <HtmlNotice text="This artifact is not a page." />;
+    if (loaded === null && documentQuery.data !== undefined && !documentQuery.data.ok) {
       const code = documentQuery.data.code;
       if (code === "not_html" || code === "wrong_kind") return <HtmlNotice text="This artifact is not a page." />;
       return <AccessFailureScreen code={code} version={pinned} onRetry={retry} />;
     }
-    return <HtmlNotice text="Loading page…" busy />;
   }
 
-  const value = loaded;
-  const frameProps = htmlFrameProps(value.html);
-  const title = titleOverride ?? detailValue.title ?? "Untitled page";
-  const capabilities = detailValue.capabilities;
-  const role = artifactRoleOf(detailValue);
-  const controls = artifactControlsOf({
-    access: role,
-    artifact: "html",
-    entry: "app",
-    phase: revision !== null ? "old-version" : "ready",
-    playing: false,
-    agentWorking: false,
-    step: null,
-    fixedWidth: false,
-  });
+  const frameProps = loaded === null ? null : htmlFrameProps(value.html);
   const openThreads = openThreadCount(threads);
   const status = viewStatus({
     role,
-    loading: false,
+    loading: phase === "loading",
     offline: !browserOnline,
     offlineRetry: true,
     liveEditingOff: null,
@@ -242,7 +735,8 @@ export default function HtmlViewPage({
   const placements: Record<string, CommentAnchorPosition> = {};
   frameComments.shown.forEach((thread, index) => {
     const stale = frameComments.staleIds.includes(thread.id);
-    const top = stale ? undefined : frameComments.anchors[thread.id];
+    const geometry = frameComments.geometry[thread.id];
+    const top = stale || geometry === undefined ? undefined : frameGeometryTop(geometry.y, pageZoom);
     placements[thread.id] = { top: top === undefined ? null : top, number: index + 1 };
   });
   const closeComments = () => {
@@ -303,7 +797,7 @@ export default function HtmlViewPage({
       controls={controls}
       canDelete={capabilities?.delete === true}
       status={status}
-      statusActions={{ retry, reload: retry }}
+      statusActions={{ retry, reload: onMenuReload }}
       version={{
         number: value.revisionNumber > 0 ? value.revisionNumber : null,
         old: revision !== null,
@@ -311,21 +805,6 @@ export default function HtmlViewPage({
         onToggle: () => panel.toggle("history"),
         onReturn: () => openRevision(null),
       }}
-      extraActions={
-        pageCanComment ? (
-          <ToolbarButton
-            label="Comment on an element"
-            shortcut="C"
-            icon="target"
-            tooltipAlign="end"
-            pressed={commenting}
-            disabledReason={controls.comment.kind === "blocked" ? controls.comment.reason : undefined}
-            data-control="comment"
-            data-comment-mode="true"
-            onClick={() => setCommenting(!commenting)}
-          />
-        ) : null
-      }
       comments={{
         open: panel.panel === "comments",
         count: openThreads,
@@ -333,45 +812,137 @@ export default function HtmlViewPage({
         onToggle: toggleComments,
       }}
       onPlay={() => setFocus(true)}
-      onReload={retry}
+      onReload={onMenuReload}
       onRenamed={setTitleOverride}
+      shortcutsOpen={shortcutsOpen && shortcutsOpener !== "dock"}
+      onShortcutsOpenChange={onShortcutsOpenChange}
     />
   );
+  const shortcutsDock =
+    focus || phase === "loading" ? null : (
+      <ActionBar
+        label="Shortcuts"
+        placement="dock-left"
+        items={[
+          {
+            type: "action",
+            id: "shortcuts",
+            control: controls.shortcuts,
+            value: {
+              label: "Shortcuts",
+              icon: "keyboard",
+              shortcut: "?",
+              onClick: openShortcutsFromDock,
+              ref: dockRef,
+            },
+          },
+        ]}
+      />
+    );
+  const zoomDock =
+    focus || controls.zoom.kind === "absent" ? null : (
+      <PageZoomBar
+        zoom={pageZoom}
+        control={controls.zoom}
+        onlyPercentage={panel.panel !== null}
+        onChange={changeZoom}
+        onFit={fitZoom}
+      />
+    );
+  const tools = focus ? null : (
+    <PageBar
+      controls={controls}
+      commenting={commenting || composing}
+      onReload={reloadPage}
+      onComment={() => {
+        if (!commentEnabled) return;
+        setCommenting((on) => !on);
+      }}
+    />
+  );
+  const notice =
+    focus || !commentEnabled || !commenting ? null : (
+      <StagePill label={conflict?.stage === "pick" ? CONFLICT_PICK_PILL : "Click where you want to comment"} />
+    );
+  const draftGeometry = frameComments.draft === null ? undefined : frameComments.geometry[DRAFT_PIN_ID];
+  const draftAnchorX =
+    frameComments.draft === null ? (lastDraftRef.current?.x ?? 0) : (draftGeometry?.x ?? frameComments.draft.x);
+  const draftAnchorY =
+    frameComments.draft === null ? (lastDraftRef.current?.y ?? 0) : (draftGeometry?.y ?? frameComments.draft.y);
+  const conflictBox = frameComments.draft === null && conflict !== null && conflict.stage !== "pick" ? conflict : null;
 
   return (
     <div ref={frameComments.rootRef} className="h-dvh w-full min-w-0">
       <TooltipProvider>
-        <ArtifactFrame labelledBy="editor-title" bar={bar} mode={focus ? "full" : "normal"} panel={panelNode}>
+        <ArtifactFrame
+          labelledBy="editor-title"
+          bar={bar}
+          tools={tools}
+          dockLeft={shortcutsDock}
+          dockRight={zoomDock}
+          notice={notice}
+          fewTools
+          mode={focus ? "full" : "normal"}
+          panel={panelNode}
+        >
           <div className="flex h-full min-h-0 flex-col">
-            <div className="html-view-stage" data-view="html">
-              <iframe
-                ref={setFrameNode}
-                className="html-view-frame"
-                title={title}
-                sandbox={frameProps.sandbox}
-                referrerPolicy={frameProps.referrerPolicy}
-                srcDoc={frameProps.srcDoc}
-              />
-              {frameComments.draft === null ? null : (
+            <div className="html-view-stage" data-view="html" data-empty={empty ? "true" : undefined}>
+              {phase === "loading" ? (
+                <section aria-busy="true" className="document-editor">
+                  <p role="status" className="sr-only">
+                    Loading page…
+                  </p>
+                  <div className="editor-workspace">
+                    <div className="editor-canvas">
+                      <ArtifactLoadingBlocks />
+                    </div>
+                  </div>
+                </section>
+              ) : empty ? (
+                <ArtifactEmpty title={PAGE_EMPTY_TITLE} text={pageEmptyText(canEditPage)} />
+              ) : frameProps === null ? null : (
+                <iframe
+                  key={reloadCount}
+                  ref={setFrameNode}
+                  className="html-view-frame"
+                  title={title}
+                  sandbox={frameProps.sandbox}
+                  referrerPolicy={frameProps.referrerPolicy}
+                  srcDoc={frameProps.srcDoc}
+                  style={{
+                    width: `${100 / pageZoom}%`,
+                    height: `${100 / pageZoom}%`,
+                    transform: `scale(${pageZoom})`,
+                    transformOrigin: "top left",
+                  }}
+                />
+              )}
+              {frameComments.draft !== null || conflictBox !== null ? (
                 <CommentPopover
                   frame={frameNode}
+                  zoom={pageZoom}
+                  placement="below"
+                  reserveBottom={80}
                   scrollX={frameComments.scroll.x}
                   scrollY={frameComments.scroll.y}
-                  anchorX={frameComments.draft.x}
-                  anchorY={frameComments.draft.y}
-                  className="comment-new-box"
+                  anchorX={draftAnchorX}
+                  anchorY={draftAnchorY}
+                  className="comment-new-box comment-new-box-page"
                   autoFocus
+                  focusEnd={frameComments.draft !== null && focusDraftEnd}
                 >
-                  <CommentField
-                    mode="new"
-                    bare
-                    autoFocus
-                    republished={frameComments.republished}
-                    onSubmit={frameComments.onSubmitDraft}
-                    onCancel={frameComments.onCancelDraft}
+                  <PageDraftBox
+                    value={draftBody}
+                    onChange={setDraftBody}
+                    onSubmit={frameComments.draft !== null ? frameSubmitDraft : submitConflict}
+                    onCancel={frameComments.draft !== null ? cancelDraft : discardConflict}
+                    republished={frameComments.draft !== null && frameComments.republished}
+                    error={conflictBox === null ? null : conflictBoxMessage(conflictBox)}
+                    readOnly={conflictBox?.stage === "blocked" || conflictBox?.stage === "loading"}
+                    canSend={frameComments.draft !== null || conflictBox?.stage === "failed"}
                   />
                 </CommentPopover>
-              )}
+              ) : null}
             </div>
             {focus ? (
               <button
@@ -385,9 +956,21 @@ export default function HtmlViewPage({
             ) : null}
           </div>
         </ArtifactFrame>
+        <ArtifactShortcutsWindow
+          open={shortcutsOpen && shortcutsOpener === "dock"}
+          onClose={() => setShortcutsOpen(false)}
+          shortcuts={artifactShortcuts("html", controls)}
+          returnFocus={dockRef}
+          shouldReturnFocus={() => shortcutsOpener === "dock" && !focus}
+        />
       </TooltipProvider>
     </div>
   );
+}
+
+function pageTitleOf(titleOverride: string | null, detailValue: { title?: string | null }): string {
+  const title = titleOverride ?? detailValue.title ?? "Untitled page";
+  return title;
 }
 
 function openingLabel(to: ViewTarget): string {
@@ -398,31 +981,15 @@ function openingLabel(to: ViewTarget): string {
 
 type ViewTarget = NonNullable<ReturnType<typeof viewHandoffOf>>["to"];
 
-function HtmlNotice({
-  text,
-  busy = false,
-  retry,
-  href,
-}: {
-  text: string;
-  busy?: boolean;
-  retry?: () => void;
-  href?: string;
-}) {
+function HtmlNotice({ text, busy = false }: { text: string; busy?: boolean }) {
   return (
     <TooltipProvider>
       <div className="min-w-0 flex-1">
         <section className="p-7" aria-busy={busy}>
           <TextLink href="/library">Back to library</TextLink>
-          {href === undefined ? null : <TextLink href={href}>Back to current</TextLink>}
           <p role={busy ? "status" : "alert"} className="mt-6">
             {text}
           </p>
-          {retry === undefined ? null : (
-            <button type="button" className="artifact-action-button" onClick={retry}>
-              Retry
-            </button>
-          )}
         </section>
       </div>
     </TooltipProvider>

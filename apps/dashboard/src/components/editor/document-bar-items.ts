@@ -1,11 +1,9 @@
 import type { ArtifactControls, ControlState } from "@artiflow/domain/artifact-controls";
 
 import { visibleBarItems, type BarItem } from "../chrome/action-bar-items.ts";
-import { pageZoomLabel, zoomStepBlockedReason } from "../../document-page.ts";
 import { editorCommand, type EditorCommandId, type EditorIcon } from "../../editor-markdown.ts";
 
 export type DocumentBarIcon = EditorIcon | "suggest" | "chat";
-type PageZoomBarIcon = "minus" | "plus" | "min";
 
 export type DocumentBarAction = {
   readonly label: string;
@@ -98,59 +96,6 @@ export function documentBarItems(input: DocumentBarInput): readonly DocumentBarI
       icon: "chat",
       shortcut: "C",
     }),
-  ];
-  return visibleBarItems(items);
-}
-
-export type PageZoomBarAction = {
-  readonly label: string;
-  readonly icon?: PageZoomBarIcon;
-  readonly shortcut?: string;
-  readonly text?: string;
-};
-
-export type PageZoomBarItem = BarItem<PageZoomBarAction>;
-
-export type PageZoomBarInput = {
-  readonly zoom: number;
-  readonly control: ControlState;
-  readonly onlyPercentage: boolean;
-};
-
-const zoomStepControl = (zoom: number, control: ControlState, direction: -1 | 1): ControlState => {
-  if (control.kind !== "enabled") return control;
-  const reason = zoomStepBlockedReason(zoom, direction);
-  return reason === null ? control : blocked(reason);
-};
-
-export function pageZoomBarItems(input: PageZoomBarInput): readonly PageZoomBarItem[] {
-  const reset: PageZoomBarItem = {
-    type: "action",
-    id: "zoom-reset",
-    control: input.control,
-    value: { label: "Back to 100%", text: pageZoomLabel(input.zoom) },
-  };
-  if (input.onlyPercentage) return visibleBarItems([reset]);
-  const items: readonly PageZoomBarItem[] = [
-    {
-      type: "action",
-      id: "zoom-out",
-      control: zoomStepControl(input.zoom, input.control, -1),
-      value: { label: "Zoom out", icon: "minus", shortcut: "⌘−" },
-    },
-    reset,
-    {
-      type: "action",
-      id: "zoom-in",
-      control: zoomStepControl(input.zoom, input.control, 1),
-      value: { label: "Zoom in", icon: "plus", shortcut: "⌘+" },
-    },
-    {
-      type: "action",
-      id: "zoom-fit",
-      control: input.control,
-      value: { label: "Fit to screen", icon: "min", shortcut: "1" },
-    },
   ];
   return visibleBarItems(items);
 }
