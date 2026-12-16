@@ -1,23 +1,13 @@
 import type { SuggestionOverlay } from "../../viewer-suggestions.ts";
 import type { SuggestionWidget, SuggestionWidgetRenderer } from "./suggestion-marks.ts";
 
-export const suggestionWidget: SuggestionWidgetRenderer = (
-  overlay: SuggestionOverlay,
-  proposed: string,
-): SuggestionWidget => {
-  const build = () => {
-    const element = document.createElement("div");
+export const suggestionWidget: SuggestionWidgetRenderer =
+  (overlay: SuggestionOverlay, proposed: string): SuggestionWidget =>
+  () => {
+    const element = document.createElement("ins");
     element.className = "af-suggest-ins";
     element.dataset.suggestionId = overlay.suggestionId;
     element.contentEditable = "false";
-    const label = document.createElement("span");
-    label.className = "af-suggest-label";
-    label.textContent = `Suggested · ${overlay.suggestionId}`;
-    const body = document.createElement("span");
-    body.className = "af-suggest-body";
-    body.textContent = proposed;
-    element.append(label, body);
+    element.textContent = proposed;
     return element;
   };
-  return build;
-};

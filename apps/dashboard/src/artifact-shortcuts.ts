@@ -5,7 +5,7 @@ export type ArtifactShortcut = { readonly label: string; readonly keys: string }
 
 const closeOrExit: ArtifactShortcut = { label: "Close or exit", keys: "Esc" };
 
-const documentShortcuts = (canEdit: boolean): readonly ArtifactShortcut[] => [
+const documentShortcuts = (canEdit: boolean, canComment: boolean, canZoom: boolean): readonly ArtifactShortcut[] => [
   ...(canEdit
     ? [
         { label: "Bold", keys: "⌘B" },
@@ -15,11 +15,19 @@ const documentShortcuts = (canEdit: boolean): readonly ArtifactShortcut[] => [
         { label: "Bullet list", keys: "⇧⌘8" },
         { label: "Numbered list", keys: "⇧⌘7" },
         { label: "Task list", keys: "⇧⌘9" },
+        { label: "Link", keys: "⌘K" },
         { label: "Undo", keys: "⌘Z" },
         { label: "Redo", keys: "⇧⌘Z" },
-        { label: "Add comment", keys: "⌘⌥M" },
       ]
     : []),
+  ...(canZoom
+    ? [
+        { label: "Zoom out", keys: "⌘−" },
+        { label: "Zoom in", keys: "⌘+" },
+        { label: "Fit to screen", keys: "1" },
+      ]
+    : []),
+  ...(canComment ? [{ label: "Add comment", keys: "C" }] : []),
   closeOrExit,
 ];
 
@@ -66,7 +74,9 @@ const deckShortcuts = (): readonly ArtifactShortcut[] => [
 
 export function artifactShortcuts(kind: ArtifactKind, controls: ArtifactControls): readonly ArtifactShortcut[] {
   const canEdit = controls.edit.kind === "enabled";
-  if (kind === "markdown") return documentShortcuts(canEdit);
+  const canComment = controls.comment.kind === "enabled";
+  const canZoom = controls.zoom.kind === "enabled";
+  if (kind === "markdown") return documentShortcuts(canEdit, canComment, canZoom);
   if (kind === "canvas") return canvasShortcuts(canEdit);
   if (kind === "html") return pageShortcuts(controls.comment.kind === "enabled");
   if (kind === "deck") return deckShortcuts();

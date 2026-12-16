@@ -25,8 +25,11 @@ live collaboration and what to do when the document moved on without you.
    document, not on a separate viewer.
 2. Type in the page. The status button in the top bar reads **Saving** and then **Saved and
    published**. Autosave appends a revision about a second and a half after you stop typing.
-3. Use the toolbar above the page for bold, italic, strikethrough, inline code, headings, lists,
-   quotes and links. Select text to reveal the same actions in a floating menu.
+3. Use the floating tools bar at the bottom for undo and redo, the text style menu (text, headings,
+   quote, code block and divider), bold, italic, strikethrough, code, lists, links, images and
+   tables. Select text to reveal the same actions in a floating menu over the selection, with
+   **Comment on this** at the end. The zoom at the bottom right steps from 80% to 160%; **1** fits
+   the column to the screen. The **Tabs** button at the bottom left lists the document tabs.
 4. To check the result, open the same Doc in a second tab or browser. Both sessions share one
    document, the status reads **Saved and published**, the other cursor and selection appear in their
    own colour with the session's name, and the people icons in the top bar show who is here.
@@ -34,7 +37,7 @@ live collaboration and what to do when the document moved on without you.
    take a copy, open the title menu and choose **Export**. To answer a colleague, select text and
    choose **Comment** or use the comments button in the top bar.
 
-![The Doc editor with the formatting toolbar, the Document tabs switcher and the comment margin next to the text.](../../../../assets/docs/doc-editor.png)
+![The Doc editor with the floating tools bar, the Tabs button and the comments panel next to the text.](../../../../assets/docs/doc-editor.png)
 
 ## Verify it worked
 

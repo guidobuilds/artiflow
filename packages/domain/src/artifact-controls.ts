@@ -144,7 +144,7 @@ export function artifactControlsOf(input: ArtifactControlsInput): ArtifactContro
     select: when(kind === "canvas" && !playing),
     pan: when(kind === "canvas" && !playing),
     suggestions: when(inApp && kind === "markdown" && !playing),
-    decideSuggestion: when(canEdit && kind === "markdown"),
+    decideSuggestion: editStateOf(canEdit && kind === "markdown", input),
     comment: when(
       canComment,
       noContent ? blocked(TEXT.nothingToComment) : oldOrCompare ? blocked(TEXT.currentToComment) : ENABLED,

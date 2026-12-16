@@ -1,32 +1,144 @@
 import type { ChainedCommands, Editor } from "@tiptap/core";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 
 export { markdown, markdownExtensions } from "@artiflow/domain/markdown-doc";
 
-type Action = {
+export type EditorIcon =
+  | "undo"
+  | "redo"
+  | "bold"
+  | "italic"
+  | "strike"
+  | "code"
+  | "list"
+  | "numbers"
+  | "check"
+  | "link"
+  | "image"
+  | "grid"
+  | "divider"
+  | "doc"
+  | "quote";
+
+export type EditorCommandId =
+  | "undo"
+  | "redo"
+  | "toggleBold"
+  | "toggleItalic"
+  | "toggleStrike"
+  | "toggleCode"
+  | "toggleBulletList"
+  | "toggleOrderedList"
+  | "toggleTaskList"
+  | "setLink"
+  | "setImage"
+  | "insertTable"
+  | "setHorizontalRule";
+
+export type EditorCommand = {
+  id: EditorCommandId;
   label: string;
-  command: string;
-  icon:
-    | "undo"
-    | "redo"
-    | "doc"
-    | "bold"
-    | "italic"
-    | "strike"
-    | "code"
-    | "list"
-    | "sort"
-    | "check"
-    | "link"
-    | "image"
-    | "grid"
-    | "divider"
-    | "quote";
+  icon: EditorIcon;
+  shortcut?: string;
   run: (chain: ChainedCommands, url: string) => ChainedCommands;
   active?: (editor: Editor) => boolean;
 };
-type BlockType = Action & { schema: string; attrs?: { level: number } };
+
+export const editorCommands: readonly EditorCommand[] = [
+  { id: "undo", label: "Undo", icon: "undo", shortcut: "⌘Z", run: (c) => c.undo() },
+  { id: "redo", label: "Redo", icon: "redo", shortcut: "⇧⌘Z", run: (c) => c.redo() },
+  {
+    id: "toggleBold",
+    label: "Bold",
+    icon: "bold",
+    shortcut: "⌘B",
+    run: (c) => c.toggleBold(),
+    active: (e) => e.isActive("bold"),
+  },
+  {
+    id: "toggleItalic",
+    label: "Italic",
+    icon: "italic",
+    shortcut: "⌘I",
+    run: (c) => c.toggleItalic(),
+    active: (e) => e.isActive("italic"),
+  },
+  {
+    id: "toggleStrike",
+    label: "Strikethrough",
+    icon: "strike",
+    run: (c) => c.toggleStrike(),
+    active: (e) => e.isActive("strike"),
+  },
+  {
+    id: "toggleCode",
+    label: "Code",
+    icon: "code",
+    run: (c) => c.toggleCode(),
+    active: (e) => e.isActive("code"),
+  },
+  {
+    id: "toggleBulletList",
+    label: "Bullet list",
+    icon: "list",
+    run: (c) => c.toggleBulletList(),
+    active: (e) => e.isActive("bulletList"),
+  },
+  {
+    id: "toggleOrderedList",
+    label: "Numbered list",
+    icon: "numbers",
+    run: (c) => c.toggleOrderedList(),
+    active: (e) => e.isActive("orderedList"),
+  },
+  {
+    id: "toggleTaskList",
+    label: "Task list",
+    icon: "check",
+    run: (c) => c.toggleTaskList(),
+    active: (e) => e.isActive("taskList"),
+  },
+  {
+    id: "setLink",
+    label: "Link",
+    icon: "link",
+    shortcut: "⌘K",
+    run: (c, href) => c.setLink({ href }),
+    active: (e) => e.isActive("link"),
+  },
+  { id: "setImage", label: "Image", icon: "image", run: (c, src) => c.setImage({ src }) },
+  {
+    id: "insertTable",
+    label: "Table",
+    icon: "grid",
+    run: (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
+    active: (e) => e.isActive("table"),
+  },
+  {
+    id: "setHorizontalRule",
+    label: "Divider",
+    icon: "divider",
+    run: (c) => c.setHorizontalRule(),
+  },
+];
+
+export function editorCommand(id: EditorCommandId): EditorCommand {
+  const command = editorCommands.find((entry) => entry.id === id);
+  if (command === undefined) throw new Error(`Unknown editor command: ${id}`);
+  return command;
+}
+
+type BlockType = {
+  label: string;
+  command: string;
+  schema: string;
+  attrs?: { level: number };
+  icon: EditorIcon;
+  run: (chain: ChainedCommands) => ChainedCommands;
+};
+
 export const blockTypes: BlockType[] = [
-  { label: "Paragraph", command: "setParagraph", schema: "paragraph", icon: "doc", run: (c) => c.setParagraph() },
+  { label: "Text", command: "setParagraph", schema: "paragraph", icon: "doc", run: (c) => c.setParagraph() },
   ...([1, 2, 3] as const).map((level): BlockType => ({
     label: `Heading ${level}`,
     command: "setHeading",
@@ -50,100 +162,35 @@ export const blockTypes: BlockType[] = [
     run: (c) => c.toggleCodeBlock(),
   },
 ];
+
 export function currentBlockType(editor: Editor): string {
   return (
     [...blockTypes.slice(1), blockTypes[0]!].find((entry) => editor.isActive(entry.schema, entry.attrs))?.label ??
-    "Paragraph"
+    "Text"
   );
 }
 
-export const toolbarGroups: { label: string; entries: Action[] }[] = [
-  {
-    label: "History",
-    entries: [
-      { label: "Undo", command: "undo", icon: "undo", run: (c) => c.undo() },
-      { label: "Redo", command: "redo", icon: "redo", run: (c) => c.redo() },
-    ],
-  },
-  { label: "Block type", entries: [{ label: "Block type", command: "blockType", icon: "doc", run: (c) => c }] },
-  {
-    label: "Text formatting",
-    entries: [
-      {
-        label: "Bold",
-        command: "toggleBold",
-        icon: "bold",
-        run: (c) => c.toggleBold(),
-        active: (e) => e.isActive("bold"),
-      },
-      {
-        label: "Italic",
-        command: "toggleItalic",
-        icon: "italic",
-        run: (c) => c.toggleItalic(),
-        active: (e) => e.isActive("italic"),
-      },
-      {
-        label: "Strikethrough",
-        command: "toggleStrike",
-        icon: "strike",
-        run: (c) => c.toggleStrike(),
-        active: (e) => e.isActive("strike"),
-      },
-      {
-        label: "Inline code",
-        command: "toggleCode",
-        icon: "code",
-        run: (c) => c.toggleCode(),
-        active: (e) => e.isActive("code"),
-      },
-    ],
-  },
-  {
-    label: "Lists",
-    entries: [
-      {
-        label: "Bulleted list",
-        command: "toggleBulletList",
-        icon: "list",
-        run: (c) => c.toggleBulletList(),
-        active: (e) => e.isActive("bulletList"),
-      },
-      {
-        label: "Numbered list",
-        command: "toggleOrderedList",
-        icon: "sort",
-        run: (c) => c.toggleOrderedList(),
-        active: (e) => e.isActive("orderedList"),
-      },
-      {
-        label: "Checklist",
-        command: "toggleTaskList",
-        icon: "check",
-        run: (c) => c.toggleTaskList(),
-        active: (e) => e.isActive("taskList"),
-      },
-    ],
-  },
-  {
-    label: "Insert",
-    entries: [
-      {
-        label: "Link",
-        command: "setLink",
-        icon: "link",
-        run: (c, href) => c.setLink({ href }),
-        active: (e) => e.isActive("link"),
-      },
-      { label: "Image", command: "setImage", icon: "image", run: (c, src) => c.setImage({ src }) },
-      {
-        label: "Table",
-        command: "insertTable",
-        icon: "grid",
-        run: (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
-        active: (e) => e.isActive("table"),
-      },
-      { label: "Divider", command: "setHorizontalRule", icon: "divider", run: (c) => c.setHorizontalRule() },
-    ],
-  },
-];
+const STRUCTURAL_NODES = new Set([
+  "doc",
+  "paragraph",
+  "heading",
+  "blockquote",
+  "bulletList",
+  "orderedList",
+  "taskList",
+  "listItem",
+  "taskItem",
+]);
+
+export function documentIsEmpty(doc: ProseMirrorNode): boolean {
+  if (doc.textContent.trim() !== "") return false;
+  let empty = true;
+  doc.descendants((node) => {
+    if (!empty) return false;
+    if (node.isText) return true;
+    if (STRUCTURAL_NODES.has(node.type.name)) return true;
+    empty = false;
+    return false;
+  });
+  return empty;
+}

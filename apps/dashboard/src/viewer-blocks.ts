@@ -13,13 +13,13 @@ export function pendingIntentOf(blockText: string): string | undefined {
 }
 
 const OP_LABELS: Record<string, string> = {
-  replace: "Replace",
-  insert: "Insert",
-  delete: "Delete",
-  move: "Move",
+  replace_block: "Replace",
+  insert_blocks: "Insert",
+  delete_block: "Delete",
+  move_block: "Move",
 };
 
-export const suggestionOpLabel = (op: string): string => OP_LABELS[op] ?? op;
+export const suggestionOpLabel = (op: string): string => OP_LABELS[op] ?? "Change";
 
 const AUTHOR_LABELS: Record<string, string> = { person: "Person", agent: "Agent" };
 
@@ -33,16 +33,12 @@ export function canWithdrawSuggestion(
   return suggestion.status === "open" && suggestion.authorId === userId;
 }
 
-export const suggestionDay = (createdAt: string): string =>
-  /^\d{4}-\d{2}-\d{2}/.test(createdAt) ? createdAt.slice(0, 10) : "date unknown";
-
 export type SuggestionEntry = {
   suggestionId: string;
   asOf: string;
   authorKind: string;
   authorLabel: string;
   createdAt: string;
-  day: string;
   blockId: string;
   op: string;
   opLabel: string;
@@ -60,7 +56,6 @@ export function suggestionRows(suggestions: readonly Suggestion[], view: Documen
       authorKind: suggestion.authorKind,
       authorLabel: suggestionAuthorLabel(suggestion.authorKind),
       createdAt: suggestion.createdAt,
-      day: suggestionDay(suggestion.createdAt),
       blockId: block.blockId,
       op: block.op,
       opLabel: suggestionOpLabel(block.op),

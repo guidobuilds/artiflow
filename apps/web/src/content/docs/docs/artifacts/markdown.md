@@ -24,10 +24,12 @@ Choose a [Page](/docs/artifacts/pages/) instead when the result is one visual sc
 ## Reading and editing
 
 Opening a Doc from the library goes straight to the editor. The editor is a rich-text surface with the
-shared 52 px top bar, a formatting toolbar, a tab switcher, comments and, when a proposal is waiting,
-the suggestions panel. The suggestions button sits at the end of the formatting toolbar. A reader who
-was invited to the artifact opens the same document, the status button says **You can view**, and
-nothing saves.
+shared 52 px top bar, a floating tools bar at the bottom, a **Tabs** button at the bottom left, the
+page zoom at the bottom right, comments and, when a proposal is waiting, the suggestions panel. The
+**Suggestions** button sits at the end of the tools bar and always shows, with the number of open
+suggestions when there is one. A reader who was invited to the artifact opens the same document, the
+status button says **You can view**, and nothing saves. A reader sees only **Suggestions** in the
+tools bar; a commenter sees **Suggestions** and **Add comment**.
 
 The top bar carries the back link, the title menu, the status button, the version button, the people
 who are here, the comments button and, for the owner, **Share**. The title menu offers **Rename** to

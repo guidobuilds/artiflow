@@ -24,7 +24,8 @@ closes it.
 
 1. Start comment mode on the surface:
    - On a Page, choose **Comment on an element (C)** in the top bar, or press `C`.
-   - In a Doc, select the passage and choose **Comment** in the floating selection menu.
+   - In a Doc, select the passage and choose **Comment on this** in the floating selection menu,
+     choose **Add comment** in the tools bar, or press `C` when the cursor is not in the text.
    - In a Design or on a Deck, choose **Comment** on the stage. Choose **Done** when you have placed the
      pin.
 2. Place the anchor:
