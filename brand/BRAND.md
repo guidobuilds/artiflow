@@ -116,9 +116,24 @@ Two families, self-hosted: Geist and Geist Mono.
 - **Viewer:** a single 48px bar, then the artifact edge to edge.
 - **Viewer exception:** the 48px bar with no overlays is the public viewer only. Inside the app the
   artifact views keep a fixed 52px top bar and float their controls over the stage: tools centred,
-  pages and layers at the left and zoom at the right, 16px from the bottom edge. Bottom bars are
-  48px high with 5px padding, a 1px `--line-strong` border and a 13px radius. The design stage is
-  `--surface` with 1px `--line-strong` dots on a 22px grid.
+  pages and layers, tabs or **Slides** at the left and zoom at the right, 16px from the bottom edge.
+  Bottom bars are 48px high with 5px padding, a 1px `--line-strong` border and a 13px radius. The
+  design stage is `--surface` with 1px `--line-strong` dots on a 22px grid. With a desktop panel open
+  the tools centre shifts left by 160px and the right dock sits 336px from the edge; the leftover
+  zoom dock keeps only the percentage.
+- **Decks:** the stage is `--surface`. The slide fits between the 52px bar and a 64px bottom reserve:
+  at fit its scale is `min(min(.84 * W, 980) / slide.w, .84 * (H - 64) / slide.h)`, enlargement
+  allowed, centred in the area above the reserve. A frame 680px wide or narrower uses `.92 * W` as
+  the width cap and keeps the height cap. The slide wrapper has clipped 5px corners and a
+  `0 20px 50px -30px` shadow. Explicit zoom (50–150% in 10-point steps) multiplies the fit, never the
+  frame size or pin positions. Empty is `--line-strong` dots on a 22px grid; loading is one blank
+  16:10 slide in `--surface-2` with no shadow.
+- **Deck measurements:** on desktop **Slides** is a 48 × 48px dock at x16, its list is 230px wide,
+  starts at bottom 74px with 6px padding and 13px radius, and its rows are 38px high with 18px icons
+  and 13.5px names. The tool counter uses tabular figures at 13px, min-width 44px and 6px side
+  padding. At 390px **Slides** is 56 × 56px at x12, the list starts at bottom 82px with 44px rows,
+  the tools bar starts at x76 with 56px height and at least 42 × 44px targets, and the panel is a
+  sheet from 45% down over the covered area.
 - **Design view (1280 × 800):** the stage sits below the 52px top bar. Every artboard header is 32px
   high with 1px gaps and 13px type; its buttons are at least 30 × 30 with 5px horizontal padding and
   16px icons, and the name takes the remaining width with 6px insets, an ellipsis and `--fg-muted`.

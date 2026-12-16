@@ -99,11 +99,30 @@ const pageShortcuts = (canComment: boolean, canZoom: boolean): readonly Artifact
   closeOrExit,
 ];
 
-const deckShortcuts = (): readonly ArtifactShortcut[] => [
-  { label: "Previous slide", keys: "←" },
-  { label: "Next slide", keys: "→" },
-  closeOrExit,
-];
+const deckShortcuts = (controls: ArtifactControls): readonly ArtifactShortcut[] => {
+  const hasSteps = controls.previous.kind !== "absent" || controls.next.kind !== "absent";
+  const canComment = controls.comment.kind === "enabled";
+  const canPlay = controls.play.kind === "enabled";
+  const canZoom = controls.zoom.kind === "enabled";
+  return [
+    ...(hasSteps
+      ? [
+          { label: "Previous slide", keys: "←" },
+          { label: "Next slide", keys: "→" },
+        ]
+      : []),
+    ...(canComment ? [{ label: "Add comment", keys: "C" }] : []),
+    ...(canZoom
+      ? [
+          { label: "Zoom out", keys: "⌘−" },
+          { label: "Zoom in", keys: "⌘+" },
+          { label: "Fit to screen", keys: "1" },
+        ]
+      : []),
+    ...(canPlay ? [{ label: "Play", keys: "P" }] : []),
+    closeOrExit,
+  ];
+};
 
 export function artifactShortcuts(kind: ArtifactKind, controls: ArtifactControls): readonly ArtifactShortcut[] {
   const canEdit = controls.edit.kind === "enabled";
@@ -112,6 +131,6 @@ export function artifactShortcuts(kind: ArtifactKind, controls: ArtifactControls
   if (kind === "markdown") return documentShortcuts(canEdit, canComment, canZoom);
   if (kind === "canvas") return canvasShortcuts(controls);
   if (kind === "html") return pageShortcuts(canComment, canZoom);
-  if (kind === "deck") return deckShortcuts();
+  if (kind === "deck") return deckShortcuts(controls);
   return [];
 }

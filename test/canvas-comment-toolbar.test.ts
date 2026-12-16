@@ -116,19 +116,19 @@ test("a reader who may comment gets the same Add comment action and a viewer non
   assert.match(workspace, /<CanvasBar\b/, "the one tools bar serves both containers");
 });
 
-test("the canvas chrome keeps no floating comment entry of its own", () => {
+test("the shared comment chrome draws no toggle and the deck bar owns the only one", () => {
   const scene = read("canvas/scene-comments.tsx");
   const chrome = between(scene, "export function SceneCommentChrome", "\n}\n");
-  assert.match(
-    chrome,
-    /\{pins\.kind === "deck" && pins\.permission\.create \? \(/,
-    "only the deck, which has no toolbar, keeps the floating toggle",
-  );
-  assert.equal(
-    (chrome.match(/data-scene-comment-toggle/g) ?? []).length,
-    1,
-    "the canvas chrome no longer draws a second toggle",
-  );
+  assert.equal(chrome.includes("data-scene-comment-toggle"), false, "the chrome draws no toggle for any kind");
+  assert.equal(chrome.includes("scene-comment-tools"), false, "the floating deck tools wrapper is gone");
+  assert.equal(chrome.includes('pins.kind === "deck"'), false, "no deck special case survives in the chrome");
+  assert.match(chrome, /DISMISS_LEVEL\.commentPick/, "the chrome still owns leaving picking");
+  const bar = read("deck/deck-bar.tsx");
+  assert.match(bar, /data-scene-comment-toggle/, "the deck bar carries the one toggle attribute");
+  assert.match(bar, /toggleSceneCommenting\(pins\)/, "and uses the shared toggle helper");
+  const css = read("styles/globals.css");
+  assert.equal(css.includes(".scene-comment-tools"), false, "the old floating tools rule is deleted");
+  assert.equal(css.includes(".scene-comment-toggle"), false, "the old floating toggle rule is deleted");
 });
 
 test("leaving the comment mode drops the interior draft and ends there", () => {
