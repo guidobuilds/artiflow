@@ -35,7 +35,7 @@ import {
   type ArtifactPage,
   type WrapperFrames,
 } from "../artifact.ts";
-import { escapeAttribute, escapeJsonText } from "../chrome/theme.ts";
+import { escapeAttribute, escapeJsonText, SCENE_TOKENS } from "../chrome/theme.ts";
 import {
   sceneOrphanLine,
   sceneThreadPlacement,
@@ -59,6 +59,7 @@ import {
 } from "../render-scene.ts";
 import { designSystemStyleTag, overridesBridgeScript } from "../overrides-bridge-script.ts";
 import { deckControllerScript } from "./deck-controller.ts";
+import { sceneNavOf } from "./scene-links.ts";
 
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const FUNCTIONAL_COLOR = /^(?:rgb|rgba|hsl|hsla)\(\s*[0-9.,%\s/+-]*\)$/;
@@ -325,11 +326,18 @@ const initialViewportOf = (
   return ARTBOARD_VIEWPORT_WIDTHS.find((width) => width === frame.w) ?? DEFAULT_VIEWPORT;
 };
 
-const renderViewportControls = (frame: SceneFrame, active: ArtboardViewportWidth, view: SceneRenderView): string =>
-  `<span class="scene-artboard-bar" role="group" aria-label="Viewport width for ${escapeAttribute(frame.name)}">${ARTBOARD_VIEWPORT_WIDTHS.map(
-    (width) =>
-      `<button type="button" class="scene-artboard-width" data-artboard-width="${num(width)}" aria-pressed="${width === active ? "true" : "false"}">${num(width)}</button>`,
-  ).join("")}<span class="scene-artboard-mode">Fluid</span>${renderBarActions(frame, view)}</span>`;
+const renderViewportControls = (
+  frame: SceneFrame,
+  active: ArtboardViewportWidth,
+  view: SceneRenderView,
+  chromeless = false,
+): string =>
+  chromeless
+    ? ""
+    : `<span class="scene-artboard-bar" role="group" aria-label="Viewport width for ${escapeAttribute(frame.name)}">${ARTBOARD_VIEWPORT_WIDTHS.map(
+        (width) =>
+          `<button type="button" class="scene-artboard-width" data-artboard-width="${num(width)}" aria-pressed="${width === active ? "true" : "false"}">${num(width)}</button>`,
+      ).join("")}<span class="scene-artboard-mode">Fluid</span>${renderBarActions(frame, view)}</span>`;
 
 const interactiveMarkOf = (frame: SceneFrame): string =>
   frameIsInteractiveOf(frame)
@@ -364,6 +372,7 @@ const renderArtboard = (
   boxWidth: number,
   bridge?: ArtboardBridge | undefined,
   design: ArtboardDesign = NO_DESIGN,
+  chromeless = false,
 ): string => {
   const width = artboardWidthOf(frame, identity, content, view);
   if (content === undefined || content.kind === "unavailable") {
@@ -371,7 +380,7 @@ const renderArtboard = (
     return `<div class="scene-artboard scene-artboard-unavailable" role="status" style="width:${px(boxWidth)};height:${px(frame.h)}"><p>${ARTBOARD_UNAVAILABLE_TEXT[reason]}</p><span class="scene-artboard-name">${escapeAttribute(frame.name)}</span></div>`;
   }
   const bar =
-    view.kind === "play"
+    view.kind === "play" || chromeless
       ? ""
       : identity.mode === "fluid"
         ? renderViewportControls(frame, initialViewportOf(frame, identity.mode, view), view)
@@ -390,6 +399,7 @@ const renderFrame = (
   active = false,
   bridge?: ArtboardBridge | undefined,
   design: ArtboardDesign = NO_DESIGN,
+  chromeless = false,
 ): string => {
   const identity = artboardIdentityOf(frame);
   const framed = view.kind !== "canvas";
@@ -417,7 +427,7 @@ ${name}
 <div class="scene-frame-body${identity === null ? "" : " scene-artboard-host"}" style="width:${px(boxWidth)};height:${px(frame.h)}">${
     identity === null
       ? `${frame.nodes.map((node) => renderNode(node, images)).join("")}${pinMarks}`
-      : renderArtboard(frame, identity, artboard, view, boxWidth, bridge, design)
+      : renderArtboard(frame, identity, artboard, view, boxWidth, bridge, design, chromeless)
   }</div>
 </section>`;
 };
@@ -433,15 +443,14 @@ const renderIndex = (frames: readonly SceneFrame[], selectedId: string | null): 
     )
     .join("");
 
-const DOCUMENT_CSS = `:root{color-scheme:dark}
-*{box-sizing:border-box}html,body{margin:0;height:100%}
-body{display:flex;flex-direction:column;overflow:hidden;background:#141414;color:#f4f4f2;font:13px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-.scene-stage{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;background-color:#1b1b1b;background-image:radial-gradient(circle at 1px 1px,#2b2b2b 1px,transparent 0);background-size:24px 24px}
+const DOCUMENT_CSS = `*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--fg);font:13px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.scene-stage{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;background-color:var(--surface);background-image:radial-gradient(circle at 1px 1px,var(--line-strong) 1px,transparent 0);background-size:24px 24px}
 .scene-frame{position:absolute;top:0;left:0;transform-origin:0 0;will-change:transform}
 .scene-frame[hidden]{display:none}
-.scene-frame-name{display:flex;gap:8px;align-items:baseline;margin:0 0 6px;color:#a7adb3;font-size:12px;font-weight:500;white-space:nowrap}
-.scene-frame-size{color:#71787e;font:11px ui-monospace,SFMono-Regular,Consolas,monospace}
-.scene-frame-body{position:relative;overflow:hidden;background:#ffffff;border-radius:2px;box-shadow:0 10px 34px rgba(0,0,0,.5)}
+.scene-frame-name{display:flex;gap:8px;align-items:baseline;margin:0 0 6px;color:var(--fg-muted);font-size:12px;font-weight:500;white-space:nowrap}
+.scene-frame-size{color:var(--fg-subtle);font:11px ui-monospace,SFMono-Regular,Consolas,monospace}
+.scene-frame-body{position:relative;overflow:hidden;background:#ffffff;border-radius:2px;box-shadow:var(--shadow-slide)}
 .node{position:absolute}
 .node-text{overflow:hidden;line-height:1.25;white-space:pre-wrap;overflow-wrap:anywhere}
 .node-image{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;overflow:hidden;border:1px dashed #b3b9bf;border-radius:4px;background:repeating-linear-gradient(45deg,#f5f6f7,#f5f6f7 6px,#eceef0 6px,#eceef0 12px);color:#5c636a}
@@ -449,36 +458,36 @@ body{display:flex;flex-direction:column;overflow:hidden;background:#141414;color
 .node-image-id{max-width:100%;overflow:hidden;font:11px ui-monospace,SFMono-Regular,Consolas,monospace;text-overflow:ellipsis;white-space:nowrap}
 .node-image-asset{display:block;border:0;border-radius:0;background:none;object-fit:contain}
 .scene-tools{position:absolute;top:12px;right:12px;z-index:2;display:flex;gap:6px}
-.scene-tools button{height:28px;padding:0 12px;border:1px solid #333333;border-radius:8px;background:#202020;color:#f4f4f2;font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}
-.scene-tools button:hover{background:#2c2c2c}
-.scene-tools button:focus-visible{outline:2px solid #ff6a2b;outline-offset:2px}
-.scene-index{flex:0 0 auto;display:flex;gap:6px;overflow-x:auto;padding:8px 10px;border-top:1px solid #2a2a2a;background:#101010}
+.scene-tools button{height:28px;padding:0 12px;border:1px solid var(--line-strong);border-radius:8px;background:var(--bg-raised);color:var(--fg);font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}
+.scene-tools button:hover{background:var(--surface-3)}
+.scene-tools button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.scene-index{flex:0 0 auto;display:flex;gap:6px;overflow-x:auto;padding:8px 10px;border-top:1px solid var(--line);background:var(--bg)}
 .scene-index[hidden]{display:none}
-.scene-index button{flex:none;max-width:220px;height:28px;padding:0 12px;overflow:hidden;border:1px solid #333333;border-radius:8px;background:#1b1b1b;color:#c3c8cd;font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
-.scene-index button:hover{background:#262626;color:#ffffff}
-.scene-index button[aria-current="true"]{border-color:#ff6a2b;background:#2a1a12;color:#ffffff}
-.scene-index button:focus-visible{outline:2px solid #ff6a2b;outline-offset:2px}
-.scene-empty{position:absolute;inset:0;display:grid;place-content:center;margin:0;color:#9aa0a6;font-size:14px;text-align:center}
-.scene-pin{position:absolute;display:grid;place-content:center;width:20px;height:20px;border-radius:999px;background:#ff6a2b;color:#170b05;font:600 11px/1 ui-monospace,SFMono-Regular,Consolas,monospace;box-shadow:0 2px 8px rgba(0,0,0,.4);transform:translate(-50%,-50%)}
-.scene-pin:focus-visible{outline:2px solid #ffffff;outline-offset:2px}
-.scene-orphans{flex:0 0 auto;max-height:26%;overflow:auto;padding:8px 10px;border-top:1px solid #2a2a2a;background:#101010;color:#c3c8cd;font-size:12px}
-.scene-orphans-title{margin:0 0 4px;color:#ff8a55;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.scene-index button{flex:none;max-width:220px;height:28px;padding:0 12px;overflow:hidden;border:1px solid var(--line-strong);border-radius:8px;background:var(--bg-raised);color:var(--fg-muted);font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.scene-index button:hover{background:var(--surface-3);color:var(--fg)}
+.scene-index button[aria-current="true"]{border-color:var(--accent);background:var(--accent-wash);color:var(--fg)}
+.scene-index button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.scene-empty{position:absolute;inset:0;display:grid;place-content:center;margin:0;color:var(--fg-muted);font-size:14px;text-align:center}
+.scene-pin{position:absolute;display:grid;place-content:center;width:20px;height:20px;border-radius:999px;background:var(--accent);color:var(--accent-fg);font:600 11px/1 ui-monospace,SFMono-Regular,Consolas,monospace;box-shadow:0 2px 8px var(--overlay);transform:translate(-50%,-50%)}
+.scene-pin:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+.scene-orphans{flex:0 0 auto;max-height:26%;overflow:auto;padding:8px 10px;border-top:1px solid var(--line);background:var(--bg);color:var(--fg-muted);font-size:12px}
+.scene-orphans-title{margin:0 0 4px;color:var(--accent-text);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
 .scene-orphans ul{margin:0;padding-left:16px}
 .scene-orphans li{margin:2px 0}
 @media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;animation-duration:.01ms!important}}`;
 
 const ARTBOARD_CSS = `.scene-artboard-host{overflow:hidden}
 .scene-artboard{position:relative;overflow:hidden;background:#ffffff}
-.scene-artboard-frame{display:block;border:0;background:#ffffff;height:100%;pointer-events:none}
-.scene-artboard-bar{position:absolute;top:6px;right:6px;z-index:2;display:inline-flex;gap:4px;align-items:center;padding:3px 4px 3px 8px;border-radius:8px;background:rgba(20,20,20,.82);color:#c3c8cd;font:500 11px/1 ui-monospace,SFMono-Regular,Consolas,monospace}
-.scene-artboard-bar button{height:22px;min-width:34px;padding:0 6px;border:1px solid #3a3a3a;border-radius:5px;background:#1b1b1b;color:#c3c8cd;font:500 11px/1 ui-monospace,SFMono-Regular,Consolas,monospace;cursor:pointer}
-.scene-artboard-bar button:hover{background:#262626;color:#ffffff}
-.scene-artboard-bar button[aria-pressed="true"]{border-color:#ff6a2b;background:#2a1a12;color:#ffffff}
-.scene-artboard-bar button:focus-visible{outline:2px solid #ff6a2b;outline-offset:1px}
-.scene-artboard-mode{color:#8f969d}
-.scene-artboard-unavailable{display:grid;place-content:center;gap:6px;height:100%;padding:16px;text-align:center;color:#6b7178;background:#f4f4f2;font-size:12px}
+.scene-artboard-frame{display:block;border:0;background:var(--bg);height:100%;pointer-events:none}
+.scene-artboard-bar{position:absolute;top:6px;right:6px;z-index:2;display:inline-flex;gap:4px;align-items:center;padding:3px 4px 3px 8px;border-radius:8px;background:var(--bg-raised);color:var(--fg-muted);font:500 11px/1 ui-monospace,SFMono-Regular,Consolas,monospace}
+.scene-artboard-bar button{height:22px;min-width:34px;padding:0 6px;border:1px solid var(--line-strong);border-radius:5px;background:var(--surface);color:var(--fg-muted);font:500 11px/1 ui-monospace,SFMono-Regular,Consolas,monospace;cursor:pointer}
+.scene-artboard-bar button:hover{background:var(--surface-3);color:var(--fg)}
+.scene-artboard-bar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-wash);color:var(--fg)}
+.scene-artboard-bar button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.scene-artboard-mode{color:var(--fg-subtle)}
+.scene-artboard-unavailable{display:grid;place-content:center;gap:6px;height:100%;padding:16px;text-align:center;color:var(--fg-muted);background:var(--surface);font-size:12px}
 .scene-artboard-unavailable p{margin:0}
-.scene-artboard-name{font:500 11px ui-monospace,SFMono-Regular,Consolas,monospace;color:#8a9096}
+.scene-artboard-name{font:500 11px ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--fg-subtle)}
 body[data-scene-view="focus"] .scene-tools,body[data-scene-view="play"] .scene-tools,body[data-scene-view="focus"] .scene-index,body[data-scene-view="play"] .scene-index,body[data-scene-view="focus"] .scene-pin,body[data-scene-view="play"] .scene-pin{display:none}
 body[data-scene-view="focus"] .scene-frame:not([data-scene-active="true"]),body[data-scene-view="play"] .scene-frame:not([data-scene-active="true"]){display:none}
 body[data-scene-view="focus"] .scene-frame-body,body[data-scene-view="play"] .scene-frame-body{box-shadow:none;border-radius:0}
@@ -488,10 +497,10 @@ body[data-scene-view="focus"] .scene-artboard-enter,body[data-scene-view="play"]
 body[data-scene-view="focus"] .scene-artboard-back{display:inline-flex}
 body[data-scene-view="play"] .scene-artboard-bar{display:none}
 #stage[data-request-selecting="true"] .scene-artboard-frame{pointer-events:auto;cursor:crosshair}
-.scene-request-start{position:fixed;left:12px;bottom:12px;z-index:3;height:30px;padding:0 12px;border:1px solid #333333;border-radius:8px;background:#202020;color:#f4f4f2;font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}
-.scene-request-start:hover{background:#2c2c2c}
-.scene-request-start[aria-pressed="true"]{border-color:#ff6a2b;background:#2a1a12;color:#ffffff}
-.scene-request-start:focus-visible{outline:2px solid #ff6a2b;outline-offset:2px}
+.scene-request-start{position:fixed;left:12px;bottom:12px;z-index:3;height:30px;padding:0 12px;border:1px solid var(--line-strong);border-radius:8px;background:var(--bg-raised);color:var(--fg);font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}
+.scene-request-start:hover{background:var(--surface-3)}
+.scene-request-start[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-wash);color:var(--fg)}
+.scene-request-start:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .scene-request-draft:empty{display:none}
 .scene-request-draft{position:fixed;left:12px;bottom:52px;z-index:3;width:min(340px,calc(100vw - 24px));padding:10px;border:1px solid #3a3a3a;border-radius:10px;background:rgba(20,20,20,.96);color:#f4f4f2;font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 .scene-request-draft-title{margin:0 0 2px;font-weight:600}
@@ -521,36 +530,36 @@ body[data-scene-view="play"] .scene-artboard-bar{display:none}
 .scene-request-reference textarea{display:block;width:100%;margin-top:4px;padding:6px;border:1px solid #3a3a3a;border-radius:6px;background:#141414;color:#c3c8cd;font:10px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical}
 .scene-request-show{height:24px;padding:0 8px;border:1px solid #3a3a3a;border-radius:6px;background:#262626;color:#f4f4f2;font:500 11px/1 system-ui;cursor:pointer}
 body[data-scene-view="play"] .scene-request-start,body[data-scene-view="play"] .scene-request-draft,body[data-scene-view="play"] .scene-requests{display:none}
-.scene-play-exit{position:fixed;top:12px;right:12px;z-index:3;height:30px;padding:0 12px;border:1px solid #333333;border-radius:8px;background:#202020;color:#f4f4f2;font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}
+.scene-play-exit{position:fixed;top:12px;right:12px;z-index:3;height:30px;padding:0 12px;border:1px solid var(--line-strong);border-radius:8px;background:var(--bg-raised);color:var(--fg);font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}
 .scene-play-exit:hover{background:#2c2c2c}
-.scene-play-exit:focus-visible{outline:2px solid #ff6a2b;outline-offset:2px}`;
+.scene-play-exit:focus-visible{outline:2px solid var(--accent);outline-offset:2px}`;
 
-const PAGES_CSS = `.scene-frame-lock{margin-left:6px;padding:1px 5px;border:1px solid #3a3a3a;border-radius:999px;color:#c3c8cd;font:500 10px/1 ui-monospace,SFMono-Regular,Consolas,monospace;text-transform:uppercase;letter-spacing:.04em}
-.scene-pages{flex:0 0 auto;display:flex;gap:6px;overflow-x:auto;padding:8px 10px;border-top:1px solid #2a2a2a;background:#141414}
-.scene-page{flex:none;height:26px;padding:0 10px;border:1px solid #333333;border-radius:6px;color:#c3c8cd;font:500 12px/26px system-ui,-apple-system,"Segoe UI",sans-serif;text-decoration:none}
-.scene-page:hover{background:#262626;color:#ffffff}
-.scene-page[aria-current="page"]{border-color:#ff6a2b;background:#2a1a12;color:#ffffff}
-.scene-page:focus-visible{outline:2px solid #ff6a2b;outline-offset:1px}
+const PAGES_CSS = `.scene-frame-lock{margin-left:6px;padding:1px 5px;border:1px solid var(--line-strong);border-radius:999px;color:var(--fg-muted);font:500 10px/1 ui-monospace,SFMono-Regular,Consolas,monospace;text-transform:uppercase;letter-spacing:.04em}
+.scene-pages{flex:0 0 auto;display:flex;gap:6px;overflow-x:auto;padding:8px 10px;border-top:1px solid #2a2a2a;background:var(--bg)}
+.scene-page{flex:none;height:26px;padding:0 10px;border:1px solid var(--line-strong);border-radius:6px;color:var(--fg-muted);font:500 12px/26px system-ui,-apple-system,"Segoe UI",sans-serif;text-decoration:none}
+.scene-page:hover{background:var(--surface-3);color:var(--fg)}
+.scene-page[aria-current="page"]{border-color:var(--accent);background:var(--accent-wash);color:var(--fg)}
+.scene-page:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .scene-guides{position:absolute;inset:0;display:none;pointer-events:none}
 .scene-guides span{position:absolute;background:rgba(255,106,43,.08);box-shadow:inset 0 0 0 1px rgba(255,106,43,.35)}
 .scene-stage[data-guides="on"] .scene-guides{display:block}
 body[data-scene-view="focus"] .scene-guides,body[data-scene-view="play"] .scene-guides{display:none!important}`;
 
 const SLIDES_CSS = `.scene-slides{background-image:none}
-.scene-counter{margin:0;display:grid;place-content:center;height:28px;padding:0 12px;border:1px solid #333333;border-radius:8px;background:#202020;color:#c3c8cd;font:500 12px/1 ui-monospace,SFMono-Regular,Consolas,monospace}`;
+.scene-counter{margin:0;display:grid;place-content:center;height:28px;padding:0 12px;border:1px solid var(--line-strong);border-radius:8px;background:var(--bg-raised);color:var(--fg-muted);font:500 12px/1 ui-monospace,SFMono-Regular,Consolas,monospace}`;
 
 const SURFACE_CSS = `.scene-surface{position:absolute;top:0;left:0;transform-origin:0 0;will-change:transform}
 .scene-frame-body{overflow:visible}`;
 
 const LIVE_CSS = `.scene-surface[data-following="true"]{transition:transform .36s cubic-bezier(.22,.61,.36,1)}
 .scene-reservation{position:absolute;margin-top:24px;border-radius:2px}
-.scene-reservation::before{content:"";position:absolute;inset:0;border-radius:inherit;background:rgba(244,244,242,.07);animation:scene-reservation-breathe 3.6s ease-in-out infinite}
-.scene-reservation[data-agent="active"]::before{background:rgba(244,244,242,.1)}
-.scene-reservation p{position:absolute;top:0;left:0;margin:0;padding:12px 14px 0;width:calc(100% * var(--live-scale,1));overflow:hidden;color:#a7adb3;font-size:12.5px;font-weight:500;text-overflow:ellipsis;white-space:nowrap;transform:scale(var(--live-unit,1));transform-origin:0 0}
+.scene-reservation::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--selected);animation:scene-reservation-breathe 3.6s ease-in-out infinite}
+.scene-reservation[data-agent="active"]::before{background:var(--selected)}
+.scene-reservation p{position:absolute;top:0;left:0;margin:0;padding:12px 14px 0;width:calc(100% * var(--live-scale,1));overflow:hidden;color:var(--fg-muted);font-size:12.5px;font-weight:500;text-overflow:ellipsis;white-space:nowrap;transform:scale(var(--live-unit,1));transform-origin:0 0}
 .scene-live-cursor{position:absolute;z-index:3;width:0;height:0;pointer-events:none}
 .scene-live-cursor>span{position:absolute;top:0;left:0;transform:scale(var(--live-unit,1));transform-origin:0 0}
-.scene-live-cursor svg{display:block;fill:#ff6a2b;stroke:#141414;stroke-width:1.2;stroke-linejoin:round}
-.scene-live-cursor b{position:absolute;top:15px;left:12px;padding:2px 6px;border-radius:4px;background:#ff6a2b;color:#170b05;font-size:11px;font-weight:600;line-height:1.35;white-space:nowrap}
+.scene-live-cursor svg{display:block;fill:var(--accent);stroke:var(--bg);stroke-width:1.2;stroke-linejoin:round}
+.scene-live-cursor b{position:absolute;top:15px;left:12px;padding:2px 6px;border-radius:4px;background:var(--accent);color:var(--accent-fg);font-size:11px;font-weight:600;line-height:1.35;white-space:nowrap}
 .scene-live-arrived{animation:scene-live-arrive .28s ease-out both}
 body[data-scene-view="focus"] .scene-reservation,body[data-scene-view="play"] .scene-reservation,body[data-scene-view="focus"] .scene-live-cursor,body[data-scene-view="play"] .scene-live-cursor{display:none}
 @keyframes scene-reservation-breathe{0%,100%{opacity:1}50%{opacity:.62}}
@@ -610,8 +619,21 @@ export function renderSceneDocument(
   view: SceneRenderView = CANVAS_RENDER_VIEW,
   request?: DesignRequestShellConfig | undefined,
   pageId?: string | null,
+  chromeless = false,
 ): string {
-  return renderSceneDocumentAndFrames(scene, frameId, images, threads, kind, artboards, view, request, pageId).html;
+  return renderSceneDocumentAndFrames(
+    scene,
+    frameId,
+    images,
+    threads,
+    kind,
+    artboards,
+    view,
+    request,
+    pageId,
+    undefined,
+    chromeless,
+  ).html;
 }
 
 export function renderSceneDocumentAndFrames(
@@ -625,6 +647,7 @@ export function renderSceneDocumentAndFrames(
   request?: DesignRequestShellConfig | undefined,
   pageId?: string | null,
   liveInput?: SceneLiveInput | undefined,
+  chromeless = false,
 ): SceneDocumentRender {
   const render = renderSceneOf(scene);
   const slides = presentsSlides(kind);
@@ -733,6 +756,7 @@ export function renderSceneDocumentAndFrames(
           false,
           deckPinBridgeOf(frame, threads),
           design,
+          chromeless,
         )
       : markedLive(
           frame,
@@ -747,6 +771,7 @@ export function renderSceneDocumentAndFrames(
             framed && frame.id === selectedId,
             bridgeOf(frame),
             design,
+            chromeless,
           ),
         ),
   );
@@ -759,7 +784,7 @@ export function renderSceneDocumentAndFrames(
       ? []
       : guideLines(render.guides, { w: surface.width, h: surface.height });
   const pagesOf = (): string => {
-    if (!showPageNav || pages.length === 0) return "";
+    if (chromeless || !showPageNav || pages.length === 0) return "";
     return `<nav class="scene-pages" id="scene-pages" aria-label="Design pages">${pages
       .map(
         (page) =>
@@ -786,7 +811,7 @@ ${surfaceContent()}
 </div>`;
   const singleChrome = (): string =>
     `<div class="scene-stage" id="stage"${guides.length === 0 ? "" : ' data-guides="off"'}>${
-      view.kind === "play"
+      view.kind === "play" && !chromeless
         ? '\n<button type="button" class="scene-play-exit" data-scene-exit="true">Exit Play</button>'
         : ""
     }
@@ -795,22 +820,34 @@ ${surfaceOf()}
   const chrome = framed
     ? singleChrome()
     : empty
-      ? slides
-        ? `<div class="scene-stage scene-slides" id="stage">
+      ? chromeless
+        ? `<div class="scene-stage${slides ? " scene-slides" : ""}" id="stage">
+<p class="scene-empty">${slides ? "This deck has no slides yet." : pageMissing ? "This design page is not available." : "This design has no frames yet."}</p>
+</div>`
+        : slides
+          ? `<div class="scene-stage scene-slides" id="stage">
 <p class="scene-empty">This deck has no slides yet.</p>
 </div>
 <nav class="scene-index" id="frame-index" aria-label="Slides" hidden></nav>`
-        : `<div class="scene-stage" id="stage">
+          : `<div class="scene-stage" id="stage">
 <p class="scene-empty">${pageMissing ? "This design page is not available." : "This design has no frames yet."}</p>
 </div>
 ${pagesOf()}<nav class="scene-index" id="frame-index" aria-label="Frames" hidden></nav>`
-      : slides
-        ? `<div class="scene-stage scene-slides" id="stage">
+      : chromeless
+        ? slides
+          ? `<div class="scene-stage scene-slides" id="stage">
+${slidesOf.join("\n")}
+</div>`
+          : `<div class="scene-stage" id="stage"${guides.length === 0 ? "" : ' data-guides="off"'}>
+${surfaceOf()}
+</div>`
+        : slides
+          ? `<div class="scene-stage scene-slides" id="stage">
 <div class="scene-tools"><button type="button" id="prev" title="Previous slide">Back</button><button type="button" id="next" title="Next slide">Forward</button><button type="button" id="strip" aria-pressed="false" title="Show the slide list">Slides</button>${renderCounter(selectedIndex, render.frames.length)}</div>
 ${slidesOf.join("\n")}
 </div>
 <nav class="scene-index" id="frame-index" aria-label="Slides" hidden>${renderIndex(pageFrames, selectedId)}</nav>`
-        : `<div class="scene-stage" id="stage"${guides.length === 0 ? "" : ' data-guides="off"'}>
+          : `<div class="scene-stage" id="stage"${guides.length === 0 ? "" : ' data-guides="off"'}>
 <div class="scene-tools"><button type="button" id="fit" title="Fit the surface to the screen">Fit</button>${guides.length === 0 ? "" : '<button type="button" id="guides" aria-pressed="false" title="Show alignment guides">Guides</button>'}</div>
 ${surfaceOf()}
 </div>
@@ -895,6 +932,7 @@ ${body}${unavailable}${copy}<button type="button" class="scene-request-show" dat
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="content-security-policy" content="${policy}"><title>${escapeAttribute(title)}</title>
 <style>
+${SCENE_TOKENS}
 ${slides ? `${DOCUMENT_CSS}\n${SLIDES_CSS}` : `${DOCUMENT_CSS}\n${SURFACE_CSS}${extended ? `\n${PAGES_CSS}` : ""}`}${hasArtboards ? `\n${ARTBOARD_CSS}` : ""}${live === undefined ? "" : `\n${LIVE_CSS}`}
 </style></head>
 ${"<body"}${viewAttributes}>
@@ -934,6 +972,9 @@ export type SceneViewInput = {
 };
 
 export const sceneView = (model: ViewerModel, input: SceneViewInput): ArtifactPage => {
+  const chromeless = model.chrome === "anonymous";
+  const view = input.view ?? CANVAS_RENDER_VIEW;
+  const kind = input.kind ?? model.kind;
   const document = renderSceneDocumentAndFrames(
     input.scene,
     input.frameId,
@@ -941,15 +982,28 @@ export const sceneView = (model: ViewerModel, input: SceneViewInput): ArtifactPa
     input.threads,
     input.kind,
     input.artboards ?? {},
-    input.view ?? CANVAS_RENDER_VIEW,
+    view,
     input.request ?? model.designRequest,
     input.pageId ?? null,
     input.live,
+    chromeless,
   );
+  const scene = chromeless
+    ? sceneNavOf({
+        scene: input.scene,
+        kind,
+        frameId: input.frameId ?? null,
+        pageId: input.pageId ?? null,
+        playing: view.kind === "play",
+        width: view.kind === "canvas" ? null : view.width,
+        artboards: input.artboards,
+      })
+    : null;
   return artifactView(model, {
     srcdoc: escapeAttribute(document.html),
     images: input.images?.origin,
     frames: document.frames,
     live: document.live === null ? undefined : input.live?.config,
+    scene,
   });
 };

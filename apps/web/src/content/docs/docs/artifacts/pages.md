@@ -79,13 +79,15 @@ Comment bodies are capped at 4000 characters and a quoted selection at 2000.
 
 ## The public link
 
-A public link renders the same page in the same sandbox, behind a bar that carries the brand and a
-single focus-mode control only: no title, no version and no link back to the app. Visitors cannot
-comment, edit, see the version history or learn who else has access.
+A public link renders the same page in the same sandbox, inside the shared read-only shell: the
+**artiflow** logo, the title menu, **You can view**, the version as a fact, **Sign in** and **Play**,
+with **Reload page** in the bottom bar, **Shortcuts** in the left dock and zoom from 50% to 150% in the
+right dock. There is no link back to the app and no version history. Visitors cannot comment, edit,
+see the version history or learn who else has access.
 
-If the owner turns on **Show comments to visitors**, visitors see the existing threads read-only, with names but
-no email addresses. The option is off by default, and a link that is pinned to one version never shows
-comments.
+If the owner turns on **Show comments to visitors**, visitors see the existing threads read-only in
+the **Comments** panel, with names but no email addresses. The option is off by default, and a link
+that is pinned to one version never shows comments.
 
 ## Updating a page
 

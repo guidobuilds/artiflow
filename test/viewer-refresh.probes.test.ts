@@ -65,7 +65,7 @@ function env(options: {
   hidden?: boolean;
 }) {
   const elements = new Map<string, ProbeNode>();
-  for (const selector of [".vbar-version", "#docshell"]) elements.set(selector, nodeOf());
+  for (const selector of ["[data-version]", "#docshell"]) elements.set(selector, nodeOf());
   const timers = new Map<number, () => void>();
   const documentListeners = new Map<string, Array<() => void>>();
   const windowListeners = new Map<string, Array<() => void>>();

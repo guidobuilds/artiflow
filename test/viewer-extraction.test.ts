@@ -7,6 +7,7 @@ import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
 import * as artifact from "../apps/api/src/viewer/artifact.ts";
 import * as assets from "../apps/api/src/viewer/assets.ts";
 import * as bar from "../apps/api/src/viewer/chrome/bar.ts";
+import type { ShellFacts } from "../apps/api/src/viewer/chrome/shell-cells.ts";
 import * as panel from "../apps/api/src/viewer/chrome/panel.ts";
 import * as theme from "../apps/api/src/viewer/chrome/theme.ts";
 import * as htmlPath from "../apps/api/src/viewer/html.ts";
@@ -118,43 +119,80 @@ const publicModel = () =>
     source: null,
   });
 
-test("the artifact composition reads no audience, action, identity or kind", async () => {
+test("the artifact composition reads the artifact, never the reader's identity or grants", async () => {
   const base = await publicModel();
   const page = artifact.artifactView(base, { srcdoc: "<p>x</p>" });
   const other = artifact.artifactView(
     {
       ...base,
       id: "somebody-elses-artifact",
-      kind: "deck",
       audience: { kind: "bearer", viewerId: "user-other" },
       actions: { comment: true, resolve: true, deleteOwn: false, deleteAny: true },
     },
     { srcdoc: "<p>x</p>" },
   );
-  assert.equal(other.html, page.html, "the same chrome and the same slots render the same document");
+  assert.equal(other.html, page.html, "the same artifact and the same slots render the same document");
   assert.deepEqual(other.headers, page.headers, "and carry the same policy");
   const source = sourceOf("../apps/api/src/viewer/artifact.ts");
   for (const unread of ["audience", "actions", "viewerId", "ownerId", "permission", "kinds"])
     assert.equal(source.includes(unread), false, `the composition never reads ${unread}`);
 });
 
-test("the bar builds the header and mounts no dialog", () => {
-  const header = bar.artifactBar({
-    chrome: "anonymous",
-    control: `<button type="button" title="Focus mode (F)" data-control="focus">Focus</button>`,
-  });
-  assert.equal(header.startsWith('<header class="vbar">'), true, "the bar is the header region");
-  assert.equal(/dialog/i.test(header), false, "no dialog is mounted in the bar");
-  assert.equal(header.includes('role="'), false, "the bar declares no interactive role of its own");
-  assert.equal(bar.artifactBar({ chrome: "none", control: "x" }), "", "a chrome of none draws no bar at all");
-  const source = sourceOf("../apps/api/src/viewer/chrome/bar.ts");
-  assert.equal(/dialog/i.test(source), false, "the bar mounts no dialog");
-  assert.equal(source.includes("kinds.ts"), false, "the bar does not import the kind vocabulary");
-  assert.equal(/canComment|deleteAny|deleteOwn|resolve/.test(source), false, "the bar decides no permission");
-  assert.equal(/kind|embed/.test(source), false, "and nothing in it branches on the artifact kind or an embed flag");
+const FACTS: ShellFacts = {
+  kind: "html",
+  title: "Pricing",
+  revisionNumber: 3,
+  comments: false,
+  openThreads: 0,
+  scene: null,
+  playing: false,
+};
+
+const LIVE_LINK = {
+  snapshotUrl: "/api/share/t/generation/snapshot",
+  eventsUrl: "/api/share/t/generation/events",
+  fragmentUrl: "/api/share/t/generation/fragment",
+  metaUrl: "/api/share/t",
+};
+
+test("the live bar rides inside the shell stage and stays a sibling without a shell", async () => {
+  const base = await publicModel();
+  const shell = artifact.artifactView(base, { srcdoc: "<p>x</p>", live: LIVE_LINK });
+  const stage = shell.html.indexOf('<main class="vstage" id="vstage">');
+  const live = shell.html.indexOf('<div class="share-live" id="share-live" hidden>');
+  const frame = shell.html.indexOf("<iframe");
+  assert.ok(
+    stage >= 0 && live > stage && live < frame,
+    "the public link live bar sits inside the stage, below the top bar",
+  );
+  const bare = artifact.artifactView({ ...base, chrome: "none" }, { srcdoc: "<p>x</p>", live: LIVE_LINK });
+  const bareShell = bare.html.indexOf('<div class="docshell');
+  const bareLive = bare.html.indexOf('<div class="share-live" id="share-live" hidden>');
+  assert.ok(bareLive > bareShell, "without a shell the live bar stays a sibling after the docshell");
+  assert.equal(bare.html.includes('<main class="vstage"'), false, "a chrome of none draws no stage");
 });
 
-test("the theme imports only the pure access definitions, and the panel imports nothing", () => {
+test("the shell draws one header from the cell lists it receives and decides no kind or permission", async () => {
+  const markup = bar.publicShell({ facts: FACTS, content: "<p>x</p>" });
+  assert.ok(markup.startsWith('<div class="docshell"'), "the shell root is the docshell");
+  assert.ok(markup.includes('<header class="vbar">'), "the bar is the header region");
+  assert.ok(markup.includes('data-control="menu"'), "the title menu is a cell by attribute");
+  assert.ok(markup.includes('data-control="signIn"'), "Sign in is a cell by attribute");
+  assert.equal(markup.includes("artifact-title"), false, "no second header builder");
+  const view = artifact.artifactView({ ...(await publicModel()), chrome: "none" }, { srcdoc: "<p>x</p>" });
+  assert.equal(view.html.includes('<header class="vbar">'), false, "a chrome of none draws no shell at all");
+  const source = sourceOf("../apps/api/src/viewer/chrome/bar.ts");
+  assert.equal(/from "@artiflow\/domain\/kinds"/.test(source), false, "the shell never imports the kind vocabulary");
+  assert.equal(/canComment|deleteAny|deleteOwn|resolve/.test(source), false, "the shell decides no permission");
+  assert.equal(/controlsOf\(|artifactControlsOf\(/.test(source), false, "the cells module computes the control states");
+  const cells = sourceOf("../apps/api/src/viewer/chrome/shell-cells.ts");
+  assert.match(cells, /artifactControlsOf\(\{/, "the cells take their states from the one domain model");
+  assert.match(cells, /access: "reader"/, "as the reader of a link");
+  assert.match(cells, /entry: "link"/, "entering from a public link");
+  assert.match(cells, /kind === "markdown" \? "Read full screen" : "Play"/, "the two play flavours");
+});
+
+test("the theme imports only the pure access definitions, and the panel imports only its icons", () => {
   const themeSource = sourceOf("../apps/api/src/viewer/chrome/theme.ts");
   const imports = [...themeSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(
@@ -164,8 +202,8 @@ test("the theme imports only the pure access definitions, and the panel imports 
   );
   assert.equal(/from\s+"\./.test(themeSource), false, "the theme imports no local module");
   const panelSource = sourceOf("../apps/api/src/viewer/chrome/panel.ts");
-  assert.equal(/^\s*import\b/m.test(panelSource), false, "panel imports nothing");
-  assert.equal(/from\s+"/.test(panelSource), false, "panel re-exports nothing either");
+  const panelImports = [...panelSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(panelImports, ["./icons.ts"], "the panel borrows only its icon set, no app or view code");
 });
 
 test("no view imports another view, and none reaches back through an old path", () => {

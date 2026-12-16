@@ -337,13 +337,18 @@ const barOf = (page: string): string | null => /<header class="vbar">([\s\S]*?)<
 const policyOf = (kind: ArtifactKind): string =>
   kind === "markdown" ? DOCUMENT_CSP : rendersScene(kind) ? sceneCsp(ORIGIN) : VIEWER_CSP;
 
-const shipsControls = (kind: ArtifactKind): boolean => kind !== "markdown";
-
-const controlsOf = (kind: ArtifactKind): string[] => (shipsControls(kind) ? ["actions", "focus"] : []);
+const publicBarControls = (seat: Seat, kind: ArtifactKind): string[] => [
+  "menu",
+  "status",
+  ...(showsComments(seat) && !rendersScene(kind) ? ["comments"] : []),
+  "signIn",
+  "play",
+  ...(kind === "markdown" || kind === "html" ? ["exit"] : []),
+];
 
 const barRegionsOf = (bar: string): Record<string, unknown> => ({
-  identity: bar.includes('<div class="vbar-cell vbar-brand"><svg') && bar.includes("<span>artiflow</span>"),
-  controls: [...bar.matchAll(/data-control="([a-z]+)"/g)].map((match) => match[1]),
+  identity: bar.includes('<span class="vlogo">') && bar.includes("<span>artiflow</span>"),
+  controls: [...bar.matchAll(/data-control="([A-Za-z-]+)"/g)].map((match) => match[1]),
 });
 
 const refreshFieldsOf = (page: string): Record<string, string> => {
@@ -519,21 +524,28 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
             `${label} embed renders the document and nothing else`,
           );
       } else {
-        assert.notEqual(bar, null, `${label} renders the bar`);
+        assert.notEqual(bar, null, `${label} renders the shell bar`);
         assert.deepEqual(
           barRegionsOf(bar ?? ""),
-          { identity: true, controls: controlsOf(kind) },
-          `${label} the anonymous bar is its brand, its control and nothing else`,
+          { identity: true, controls: publicBarControls(seat, kind) },
+          `${label} the bar cells follow the kind and the comments option`,
         );
-        assert.equal(
-          ((bar ?? "").match(/<button/g) ?? []).length,
-          shipsControls(kind) ? 1 : 0,
-          `${label} the bar holds only the controls its builder ships`,
-        );
+        assert.ok((bar ?? "").includes(TITLE), `${label} the bar names the artifact`);
+        assert.ok((bar ?? "").includes(`data-version="${REVISION_NUMBER}"`), `${label} the version is a fact`);
+        assert.ok((bar ?? "").includes('data-control="signIn"'), `${label} Sign in is a bar cell`);
         assert.equal(/vbar-focus/.test(page), false, `${label} no control is addressed by a class`);
       }
-      assert.equal(page.match(/<a /g)?.length ?? 0, 0, `${label} the retired viewer links nowhere`);
-      assert.equal(page.includes(TITLE), false, `${label} no artifact title reaches a bar-less page`);
+      if (model.chrome === "none") assert.equal(page.match(/<a /g)?.length ?? 0, 0, `${label} embed links nowhere`);
+      else
+        assert.ok(
+          page.includes('<a class="vb" href="/login" data-control="signIn"'),
+          `${label} Sign in is a plain link`,
+        );
+      assert.equal(
+        page.includes(TITLE),
+        model.chrome === "anonymous",
+        `${label} the artifact title reaches only the public shell`,
+      );
 
       const plan = model.comments;
       assert.equal(plan.kind, planKindOf(seat, kind), `${label} comment plan`);
@@ -542,7 +554,7 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
       assert.equal(islandOf(page) !== null, plan.kind === "page", `${label} island only where the plan mounts it`);
       assert.equal(page.includes('id="viewer-comments"'), plan.kind === "page", `${label} margin host`);
       assert.equal(/<script type="module"/.test(page), plan.kind === "page", `${label} bundle`);
-      if (kind === "html")
+      if (!rendersScene(kind))
         assert.equal(page.includes("comments-available"), plan.kind === "page", `${label} shell class`);
 
       if (plan.kind === "page") {
@@ -613,37 +625,52 @@ const barSource = sourceOf("../apps/api/src/viewer/chrome/bar.ts");
 const artifactSource = sourceOf("../apps/api/src/viewer/artifact.ts");
 const islandSource = sourceOf("../apps/dashboard/src/viewer-comments.tsx");
 
-test("one bar for the four formats: the chrome decides whether it is drawn, and the kind decides nothing", () => {
-  assert.equal(/kind|embed/.test(barSource), false, "the bar reads no kind and no embed flag");
-  assert.match(barSource, /props\.chrome === "none"/, "the model's chrome is the only reason to draw nothing");
-  for (const field of ["chrome", "control"])
-    assert.match(barSource, new RegExp(`readonly ${field}`), `the bar reads ${field}`);
-  for (const retired of ["backHref", "meta", "management", "versions"])
-    assert.equal(barSource.includes(retired), false, `the bar reads no ${retired} any more`);
-  for (const caller of [artifactSource, sourceOf("../apps/api/src/viewer/views/markdown.ts")])
-    assert.match(caller, /artifactBar\(\{/, "every format takes its header from the one bar");
+test("one shell for the four formats: the chrome decides whether it is drawn, the cell lists decide the rest", () => {
+  const barSource = sourceOf("../apps/api/src/viewer/chrome/bar.ts");
+  const cellsSource = sourceOf("../apps/api/src/viewer/chrome/shell-cells.ts");
   assert.equal(
-    [...artifactSource.matchAll(/artifactBar\(\{/g)].length +
-      [...sourceOf("../apps/api/src/viewer/views/markdown.ts").matchAll(/artifactBar\(\{/g)].length,
-    2,
-    "there is no second header builder",
+    /artifactControlsOf|canComment|deleteAny|deleteOwn|resolve/.test(barSource),
+    false,
+    "the shell renderer decides no state",
   );
-  assert.equal(/<header/.test(artifactSource + barSource), true, "the header markup lives in the bar");
+  for (const field of ["facts", "content"])
+    assert.match(barSource, new RegExp(`readonly ${field}`), `the shell reads ${field}`);
+  for (const caller of [artifactSource, sourceOf("../apps/api/src/viewer/views/markdown.ts")])
+    assert.match(caller, /publicShell\(\{/, "every format takes its shell from the one builder");
+  assert.equal(
+    [...artifactSource.matchAll(/publicShell\(\{/g)].length +
+      [...sourceOf("../apps/api/src/viewer/views/markdown.ts").matchAll(/publicShell\(\{/g)].length,
+    2,
+    "there is no second shell builder",
+  );
+  assert.equal(/<header/.test(artifactSource + barSource), true, "the header markup lives in the shell");
   assert.equal(/<header/.test(sourceOf("../apps/api/src/viewer/views/markdown.ts")), false, "not in a view");
+  assert.equal(barSource.includes("kinds.ts"), false, "the shell renderer imports no kind vocabulary");
+  assert.match(
+    cellsSource,
+    /artifactControlsOf\(\{/,
+    "the cell lists take the state of every control from the domain model",
+  );
+  assert.match(cellsSource, /access: "reader"/, "as the reader of a link");
+  assert.match(cellsSource, /entry: "link"/, "entered from the public link");
+  assert.match(cellsSource, /phase: phaseOf\(facts\)/, "the phase follows the content the link has");
 });
 
 test("controls are addressed by data-control, so no lookup depends on a class", () => {
+  const shellScriptSource = sourceOf("../apps/api/src/viewer/shell-script.ts");
   for (const [name, source] of [
-    ["the artifact page", artifactSource],
+    ["the shell script", shellScriptSource],
+    ["the shell renderer", barSource],
     ["the comments island", islandSource],
   ] as const) {
     assert.equal(/vbar-focus/.test(source), false, `${name} never names the focus class`);
     assert.equal(/vbar-actions/.test(source), false, `${name} never names the actions class`);
   }
+  assert.match(shellScriptSource, /\[data-control="/, "the shell script finds its controls by attribute");
   assert.match(
-    artifactSource,
-    /document\.querySelector\('\[data-control="focus"\]'\)/,
-    "the focus script finds its control by attribute",
+    barSource,
+    /data-control="\$\{escapeAttribute\(value\.id\)\}"/,
+    "every cell carries its own data-control",
   );
   assert.equal(
     /querySelector<HTMLElement>\('\[data-control="actions"\]'\)/.test(islandSource),
@@ -656,11 +683,6 @@ test("controls are addressed by data-control, so no lookup depends on a class", 
     "the shared page mounts no control into the bar, because it offers no write action",
   );
   assert.equal(/className = "vbar-/.test(islandSource), false, "the comment controls borrow no control class");
-  assert.match(
-    artifactSource,
-    /<button type="button" title="Focus mode \(F\)" data-control="focus">/,
-    "the focus control carries its own value",
-  );
 });
 
 test("one authorized preparation: both routes call prepareViewer and decide none of it themselves", () => {

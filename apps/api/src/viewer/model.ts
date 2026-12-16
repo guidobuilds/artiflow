@@ -70,6 +70,7 @@ export type DesignRequestShellConfig = {
 export type ViewerModel = {
   readonly id: string;
   readonly kind: string;
+  readonly title: string;
   readonly revision: ViewerRevision;
   readonly audience: ViewerAudience;
   readonly chrome: ViewerChrome;

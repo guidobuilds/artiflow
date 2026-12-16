@@ -65,6 +65,8 @@ your agent ── publishes ──> artifact <── reads ── owner (dashboa
   the current one instead of overwriting newer work.
 - **A public link stays read-only.** A visitor cannot comment, edit, see the version history or learn
   who else has access, even when the owner shows comments on the link.
+- **The public link reads before scripts.** Its content is server-rendered: navigation, Play, widths
+  and **Sign in** are plain links, and zoom, full screen and the popups are added by JavaScript.
 
 ## What it does not do
 
