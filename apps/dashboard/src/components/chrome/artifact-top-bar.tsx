@@ -32,6 +32,14 @@ const KIND_ICON: Record<ArtifactKind, IconName> = {
   unknown: "doc",
 };
 
+const KIND_PLAY: Record<ArtifactKind, { label: string; icon: IconName }> = {
+  markdown: { label: "Read full screen", icon: "max" },
+  canvas: { label: "Play", icon: "play" },
+  html: { label: "Play", icon: "play" },
+  deck: { label: "Play", icon: "play" },
+  unknown: { label: "Play", icon: "play" },
+};
+
 type OpenWindow = "menu" | "status" | "shortcuts" | "delete" | "share" | null;
 
 export type ArtifactTopBarProps = {
@@ -53,6 +61,9 @@ export type ArtifactTopBarProps = {
   people?: readonly ArtifactPerson[];
   comments?: { open: boolean; count: number; controls: string; onToggle: () => void };
   onPlay?: () => void;
+  playing?: boolean;
+  onExit?: () => void;
+  onOverlayChange?: (open: boolean) => void;
   onReload: () => void;
   onRenamed: (title: string) => void;
   exportTab?: string;
@@ -97,6 +108,9 @@ export function ArtifactTopBar({
   people,
   comments,
   onPlay,
+  playing = false,
+  onExit,
+  onOverlayChange,
   onReload,
   onRenamed,
   exportTab,
@@ -110,6 +124,8 @@ export function ArtifactTopBar({
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLButtonElement>(null);
   const shareRef = useRef<HTMLButtonElement>(null);
+  const playRef = useRef<HTMLButtonElement>(null);
+  const wasPlaying = useRef(playing);
   const iframeClosed = useRef(false);
   const [openWindow, setOpenWindow] = useState<OpenWindow>(null);
   const openWindowRef = useRef<OpenWindow>(null);
@@ -122,6 +138,7 @@ export function ArtifactTopBar({
 
   const shortcutsControlled = controlledShortcutsOpen !== undefined;
   const shortcutsOpen = shortcutsControlled ? controlledShortcutsOpen === true : openWindow === "shortcuts";
+  const overlayOpen = openWindow !== null || renameOpen || shortcutsOpen;
   const shortcutsOpenRef = useRef(false);
   shortcutsOpenRef.current = shortcutsOpen;
   const shouldReturnFocus = useCallback(() => {
@@ -202,6 +219,15 @@ export function ArtifactTopBar({
   useEffect(() => {
     if (shortcutsOpen && openWindow === "share") setOpenWindow(null);
   }, [openWindow, shortcutsOpen]);
+
+  useEffect(() => {
+    if (!playing && wasPlaying.current) playRef.current?.focus({ preventScroll: true });
+    wasPlaying.current = playing;
+  }, [playing]);
+
+  useEffect(() => {
+    onOverlayChange?.(overlayOpen);
+  }, [onOverlayChange, overlayOpen]);
 
   const openMenu = () => {
     iframeClosed.current = false;
@@ -405,10 +431,13 @@ export function ArtifactTopBar({
           }}
         />
       )}
-      {onPlay === undefined || controls.play.kind === "absent" ? null : (
+      {playing ? (
+        <ToolbarButton label="Exit" shortcut="Esc" icon="x" tooltipAlign="end" tone="exit" onClick={onExit} />
+      ) : onPlay === undefined || controls.play.kind === "absent" ? null : (
         <ToolbarButton
-          label="Play"
-          icon="play"
+          ref={playRef}
+          label={KIND_PLAY[kind].label}
+          icon={KIND_PLAY[kind].icon}
           tooltipAlign="end"
           disabledReason={blockedReasonOf(controls.play)}
           onClick={onPlay}

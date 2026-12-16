@@ -18,17 +18,27 @@ export type SelectionBridgeOptions = {
   pins: readonly { id: string; number: number; selector: string; textHint: string; x: number; y: number }[];
   nodes: readonly SelectionBridgeNodePin[];
   allowSelect: boolean;
+  marker?: boolean;
+  mode?: "request" | "comment";
 };
 
 const literal = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
 
-export function selectionBridgeScript({ nonce, pins, nodes, allowSelect }: SelectionBridgeOptions): string {
-  return `<script data-artiflow-selection="${BRIDGE_CHANNEL}">
+export function selectionBridgeScript({
+  nonce,
+  pins,
+  nodes,
+  allowSelect,
+  marker = true,
+  mode = "request",
+}: SelectionBridgeOptions): string {
+  return `<script${marker ? ` data-artiflow-selection="${BRIDGE_CHANNEL}"` : ""}>
 (() => {
   const CHANNEL = ${literal(BRIDGE_CHANNEL)};
   const VERSION = ${literal(BRIDGE_VERSION)};
   const NONCE = ${literal(nonce)};
   const ALLOW_SELECT = ${literal(allowSelect)};
+  const COMMENT_ONLY = ${literal(mode === "comment")};
   const SELECTOR_LIMIT = ${literal(MAX_SELECTION_SELECTOR)};
   const HINT_LIMIT = ${literal(MAX_SELECTION_HINT)};
   const HINTS = ["h1","h2","h3","h4","p","li","td","th","figcaption","blockquote","button","a","span","div"];
@@ -66,17 +76,31 @@ export function selectionBridgeScript({ nonce, pins, nodes, allowSelect }: Selec
     const text = (element.textContent || "").replace(/\\s+/g, " ").trim().slice(0, HINT_LIMIT);
     return { selector: "", textHint: skipped ? "" : text };
   };
+  const unescapeId = (value) =>
+    value.replace(/\\\\([0-9a-fA-F]{1,6}\\s?|[\\s\\S])/g, (match, escaped) => {
+      if (!/^[0-9a-fA-F]/.test(escaped)) return escaped;
+      const code = parseInt(escaped, 16);
+      const rest = escaped.replace(/^[0-9a-fA-F]{1,6}\\s?/, "");
+      if (code === 0 || code > 1114111 || (code >= 55296 && code <= 57343)) return String.fromCodePoint(65533) + rest;
+      return String.fromCodePoint(code) + rest;
+    });
+  const resolveSelector = (selector) => {
+    let matches = [];
+    try { matches = Array.from(document.querySelectorAll(selector)); } catch (error) { matches = []; }
+    if (matches.length === 1) return matches[0];
+    if (matches.length > 1) return null;
+    if (selector.charAt(0) === "#" && typeof document.getElementById === "function") {
+      const found = document.getElementById(unescapeId(selector.slice(1)));
+      return found ? found : null;
+    }
+    return null;
+  };
   const resolve = (locator) => {
     try {
       const selector = (locator.selector || "").trim();
-      if (selector.startsWith("#")) {
-        const element = document.getElementById(selector.slice(1));
-        return element ? element : null;
-      }
-      if (selector.startsWith("[")) {
-        let matches = [];
-        try { matches = Array.from(document.querySelectorAll(selector)); } catch (error) { matches = []; }
-        return matches.length === 1 ? matches[0] : null;
+      if (selector !== "") {
+        const bySelector = resolveSelector(selector);
+        if (bySelector) return bySelector;
       }
       const hint = (locator.textHint || "").replace(/\\s+/g, " ").trim();
       if (!hint) return null;
@@ -134,7 +158,7 @@ export function selectionBridgeScript({ nonce, pins, nodes, allowSelect }: Selec
     x: pin.x,
     y: pin.y,
     element: () => resolve(pin),
-    title: "Change request " + pin.number,
+    title: (COMMENT_ONLY ? "Comment " : "Change request ") + pin.number,
   })).concat(
     NODES.map((pin) => ({
       id: pin.id,
@@ -163,18 +187,25 @@ export function selectionBridgeScript({ nonce, pins, nodes, allowSelect }: Selec
   const mountPins = () => {
     marks.clear();
     for (const pin of ENTRIES) {
-      const mark = document.createElement("button");
-      mark.type = "button";
+      const mark = document.createElement(COMMENT_ONLY ? "span" : "button");
+      if (!COMMENT_ONLY) mark.type = "button";
       mark.className = "artiflow-selection-pin";
       mark.textContent = String(pin.number);
       mark.title = pin.title;
+      if (COMMENT_ONLY) mark.setAttribute("aria-label", pin.title);
       mark.style.cssText =
-        "position:absolute;top:0;left:0;display:grid;place-content:center;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:999px;border:1px solid #fff;background:#ff6a2b;color:#170b05;font:600 11px/1 system-ui;pointer-events:auto;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3)";
-      mark.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        post({ type: "pin-click", id: pin.id });
-      });
+        "position:absolute;top:0;left:0;display:grid;place-content:center;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:999px;border:1px solid #fff;background:#ff6a2b;color:#170b05;font:600 11px/1 system-ui;pointer-events:" +
+        (COMMENT_ONLY ? "none" : "auto") +
+        ";cursor:" +
+        (COMMENT_ONLY ? "default" : "pointer") +
+        ";box-shadow:0 2px 8px rgba(0,0,0,.3)";
+      if (!COMMENT_ONLY) {
+        mark.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          post({ type: "pin-click", id: pin.id });
+        });
+      }
       marks.set(pin.id, mark);
       layer.appendChild(mark);
     }

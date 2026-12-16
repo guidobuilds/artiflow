@@ -31,6 +31,12 @@ suggestions when there is one. A reader who was invited to the artifact opens th
 status button says **You can view**, and nothing saves. A reader sees only **Suggestions** in the
 tools bar; a commenter sees **Suggestions** and **Add comment**.
 
+**Read full screen** in the top bar, or **F**, shows the text alone on the whole screen with only
+**Add comment** in the tools bar. The bars hide after a moment without movement and come back on a
+move, a key or a touch; the column keeps the zoom chosen before. **Esc** or **F** leaves it, focus
+returns to **Read full screen**, and the address keeps `?view=read` so reloading keeps the mode and
+going back leaves it.
+
 The top bar carries the back link, the title menu, the status button, the version button, the people
 who are here, the comments button and, for the owner, **Share**. The title menu offers **Rename** to
 the owner, **Copy link to this artifact**, **Export** with the Markdown, Word and PDF formats,

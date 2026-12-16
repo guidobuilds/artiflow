@@ -33,16 +33,27 @@ test("document shortcuts start with the reference keys that work, then today's k
     "Zoom in ⌘+",
     "Fit to screen 1",
     "Add comment C",
+    "Read full screen F",
     "Close or exit Esc",
   ])
     assert.ok(editable.includes(expected), `document shortcuts list ${expected}`);
+  assert.ok(
+    editable.indexOf("Read full screen F") < editable.indexOf("Close or exit Esc"),
+    "Read full screen comes before Close or exit",
+  );
   assert.equal(
     editable.filter((entry) => entry.startsWith("Add comment ")).length,
     1,
     "Add comment is listed once, with C",
   );
   const readOnly = labels("markdown", false);
-  assert.deepEqual(readOnly, ["Zoom out ⌘−", "Zoom in ⌘+", "Fit to screen 1", "Close or exit Esc"]);
+  assert.deepEqual(readOnly, [
+    "Zoom out ⌘−",
+    "Zoom in ⌘+",
+    "Fit to screen 1",
+    "Read full screen F",
+    "Close or exit Esc",
+  ]);
 });
 
 test("canvas shortcuts keep the reference order and only working keys", () => {

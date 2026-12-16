@@ -305,6 +305,10 @@ body:has([data-artifact-frame]) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+.document-editor:focus,
+.document-editor:focus-visible {
+  outline: none;
+}
 .artifact-empty {
   display: grid;
   place-content: center;
@@ -691,6 +695,9 @@ body:has([data-artifact-frame]) {
     width: min(calc(660px * var(--doc-page-zoom)), calc(100% - 40px));
     padding-top: 32px;
   }
+}
+[data-artifact-frame][data-mode="full"] .editor-canvas {
+  padding-top: 104px;
 }
 .comment-margin-rail {
   position: relative;

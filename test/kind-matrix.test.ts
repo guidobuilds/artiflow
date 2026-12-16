@@ -98,7 +98,7 @@ const EXPECTED: Record<ArtifactKind, KindCapabilities> = {
     plural: "Decks",
     icon: "slides",
     viewer: "scene",
-    anchors: ["slide-point"],
+    anchors: ["slide-point", "artboard-point"],
     comments: true,
     agentWrite: "replace-document",
     titleSource: "frame-name",
@@ -533,8 +533,12 @@ test("the shipped matrix is green with four kinds and refuses a deck without its
   assert.deepEqual(auditKindMatrix(KIND_CAPABILITIES), [], "the shipped matrix is green");
   assert.equal(ARTIFACT_KINDS.length, 4, "four kinds ship");
   assert.equal(acceptsComments("deck"), true);
-  assert.deepEqual(anchorKindsFor("deck"), ["slide-point"]);
+  assert.deepEqual(anchorKindsFor("deck"), ["slide-point", "artboard-point"]);
   assert.equal(anchorKindsFor("deck").includes("slide-point"), true, "slide-point is reachable now");
+  assert.equal(anchorKindsFor("deck").includes("artboard-point"), true, "artboard-point reaches HTML slides");
+  assert.equal(anchorKindsFor("deck").includes("board-point"), false, "a deck is not a board");
+  assert.equal(anchorKindsFor("deck").includes("interior-point"), false, "a deck keeps slides, not editable artboards");
+  assert.equal(anchorKindsFor("canvas").includes("slide-point"), false, "a canvas is not a deck");
 
   const removed = matrixGaps(withoutRow("deck"));
   assert.notEqual(removed.length, 0, "a deck with no row must be a gap");
@@ -550,7 +554,7 @@ test("the shipped matrix is green with four kinds and refuses a deck without its
   const anchorless = { ...KIND_CAPABILITIES, deck: { ...KIND_CAPABILITIES.deck, anchors: [] as never } };
   assert.ok(
     matrixGaps(anchorless).some((gap) => gap.startsWith("deck:") && gap.includes("anchor")),
-    "a deck that keeps comments but loses slide-point is a gap",
+    "a deck that keeps comments but loses its anchors is a gap",
   );
 });
 

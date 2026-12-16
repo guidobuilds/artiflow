@@ -71,7 +71,7 @@ export const KIND_CAPABILITIES: Record<ArtifactKind, KindCapabilities> = {
     plural: "Decks",
     icon: "slides",
     viewer: "scene",
-    anchors: ["slide-point"],
+    anchors: ["slide-point", "artboard-point"],
     comments: true,
     agentWrite: "replace-document",
     titleSource: "frame-name",

@@ -327,7 +327,7 @@ test("the selection menu hides through its own plugin key and closes on the dism
   assert.equal(menu.includes("showLabel"), false, "the bubble is icons only");
   assert.match(
     page,
-    /if \(editor === null \|\| editor\.isEditable \|\| !canCreateComment \|\| editRefused\) return;/,
+    /if \(editor === null \|\| editing \|\| !canCreateComment \|\| editRefused\) return;/,
     "a non-editable commenter gets the Mod-Alt-m shortcut from a window listener",
   );
   const start = page.slice(page.indexOf("const startComment"), page.indexOf("commentShortcut.current = startComment"));
@@ -375,11 +375,10 @@ const flush = async () => {
 function editorWiring(session: Autosave | null, text: string, collab: object | null = null) {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   const update = page.match(/onUpdate:\s*(\([^\n]+\) => \{[^]*?\}),/)!;
-  const editable = page.match(
-    /useEffect\(\(\) => \{\s*(editor\?\.setEditable\([^;]+\));\s*\}, \[editor, readOnly\]\)/,
-  )!;
+  const editable = page.match(/useEffect\(\(\) => \{\s*(editor\?\.setEditable\([^;]+\));\s*\}, \[editor, editing\]\)/)!;
   assert.ok(update, "page update callback exists");
   assert.ok(editable, "page editable-state effect exists");
+  assert.equal((page.match(/\.setEditable\(/g) ?? []).length, 1, "one effect sets the effective editing state");
   const onUpdate = compileFunction(`return ${update[1]}`, ["session", "collab", "setState"])(
     { current: session },
     collab,
@@ -388,7 +387,7 @@ function editorWiring(session: Autosave | null, text: string, collab: object | n
   const editor = new Editor({ element: null, extensions: markdownExtensions, content: markdown.parse(text), onUpdate });
   return {
     editor,
-    setReadOnly: (readOnly: boolean) => compileFunction(editable[1]!, ["editor", "readOnly"])(editor, readOnly),
+    setEditing: (editing: boolean) => compileFunction(editable[1]!, ["editor", "editing"])(editor, editing),
   };
 }
 
@@ -494,16 +493,16 @@ for (const transition of ["mount", "restore", "reload"] as const) {
         committed++;
       },
     );
-    const { editor, setReadOnly } = editorWiring(session, text);
+    const { editor, setEditing } = editorWiring(session, text);
     try {
-      setReadOnly(false);
+      setEditing(true);
       if (transition !== "mount") {
         session.change("pending local edit");
         assert.equal(transition === "restore" ? session.beginRestore() : session.beginReload(), true);
-        setReadOnly(true);
+        setEditing(false);
         editor.commands.setContent(markdown.parse(text), { emitUpdate: false });
         session.replace({ ...initial, revisionId: "r2", revisionNumber: 2 });
-        setReadOnly(false);
+        setEditing(true);
       }
       t.mock.timers.tick(AUTOSAVE_MS + 500);
       await flush();
@@ -828,7 +827,7 @@ test("editor wiring keeps explicit discard confirmations, history and reader con
   assert.match(page, /window\.confirm\(\s*`Restore version/);
   assert.match(page, /restoreRevision\(\{/);
   assert.match(page, /<VersionHistoryPanel/);
-  assert.match(page, /editor\?\.setEditable\(!readOnly, false\)/);
+  assert.match(page, /editor\?\.setEditable\(editing, false\)/);
   assert.match(page, /emitUpdate: false/);
   assert.match(page, /beforeunload/);
   assert.match(page, /restoringId=\{restoringId\}/);
