@@ -64,6 +64,8 @@ export type ArtifactTopBarProps = {
   playing?: boolean;
   onExit?: () => void;
   onOverlayChange?: (open: boolean) => void;
+  dismissRequest?: number;
+  statusContent?: ReactNode;
   onReload: () => void;
   onRenamed: (title: string) => void;
   exportTab?: string;
@@ -111,6 +113,8 @@ export function ArtifactTopBar({
   playing = false,
   onExit,
   onOverlayChange,
+  dismissRequest,
+  statusContent,
   onReload,
   onRenamed,
   exportTab,
@@ -130,6 +134,12 @@ export function ArtifactTopBar({
   const [openWindow, setOpenWindow] = useState<OpenWindow>(null);
   const openWindowRef = useRef<OpenWindow>(null);
   openWindowRef.current = openWindow;
+  const pointerDismiss = useRef(false);
+  const dismissSeen = useRef(dismissRequest ?? 0);
+  if ((dismissRequest ?? 0) !== dismissSeen.current) {
+    dismissSeen.current = dismissRequest ?? 0;
+    pointerDismiss.current = true;
+  }
   const [statusByUser, setStatusByUser] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const renameOpenRef = useRef(false);
@@ -142,6 +152,10 @@ export function ArtifactTopBar({
   const shortcutsOpenRef = useRef(false);
   shortcutsOpenRef.current = shortcutsOpen;
   const shouldReturnFocus = useCallback(() => {
+    if (pointerDismiss.current) {
+      pointerDismiss.current = false;
+      return false;
+    }
     if (iframeClosed.current) return false;
     if (openWindowRef.current !== null) return false;
     if (shortcutsOpenRef.current) return false;
@@ -169,6 +183,7 @@ export function ArtifactTopBar({
   useEffect(() => {
     if (openWindow === null && !shortcutsOpen) return;
     iframeClosed.current = false;
+    pointerDismiss.current = false;
     const onBlur = () => {
       if (document.visibilityState === "hidden") return;
       if (!(document.activeElement instanceof HTMLIFrameElement)) return;
@@ -197,6 +212,7 @@ export function ArtifactTopBar({
         return;
       event.preventDefault();
       iframeClosed.current = false;
+      pointerDismiss.current = false;
       setOpenWindow((current) => (current === "shortcuts" ? null : "shortcuts"));
     };
     window.addEventListener("keydown", onKey);
@@ -229,13 +245,21 @@ export function ArtifactTopBar({
     onOverlayChange?.(overlayOpen);
   }, [onOverlayChange, overlayOpen]);
 
+  useEffect(() => {
+    if (dismissRequest === undefined || dismissRequest <= 0) return;
+    if (openWindowRef.current !== null) setOpenWindow(null);
+    if (shortcutsOpenRef.current) onShortcutsOpenChange?.(false);
+  }, [dismissRequest, onShortcutsOpenChange]);
+
   const openMenu = () => {
     iframeClosed.current = false;
+    pointerDismiss.current = false;
     if (shortcutsOpen) setShortcuts(false);
     setOpenWindow("menu");
   };
   const openFromMenu = (next: "shortcuts" | "delete") => {
     iframeClosed.current = false;
+    pointerDismiss.current = false;
     if (next === "shortcuts") {
       if (shortcutsControlled) setOpenWindow(null);
       setShortcuts(true);
@@ -348,6 +372,7 @@ export function ArtifactTopBar({
           onOpenChange={(next) => {
             if (next) {
               iframeClosed.current = false;
+              pointerDismiss.current = false;
               setStatusByUser(true);
               if (shortcutsOpen) setShortcuts(false);
               setOpenWindow("status");
@@ -362,6 +387,7 @@ export function ArtifactTopBar({
           portalContainer={root}
           openedByUser={statusByUser}
           shouldReturnFocus={shouldReturnFocus}
+          statusContent={statusContent}
         />
       )}
       {controls.history.kind === "absent" ? null : (
@@ -422,6 +448,7 @@ export function ArtifactTopBar({
           disabledReason={blockedReasonOf(controls.share)}
           onClick={() => {
             iframeClosed.current = false;
+            pointerDismiss.current = false;
             if (openWindow === "share" && !shortcutsOpen) {
               closeWindow("share");
               return;

@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 
 import type { GenerationPhase } from "../../generation-presence.ts";
 import type { CanvasReservation } from "../canvas-live.ts";
+import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
+import { CANVAS_NOT_READY_REASON } from "../canvas-access.ts";
 
 export type CanvasAgentView = {
   readonly reservations: readonly CanvasReservation[];
@@ -17,7 +19,6 @@ export type CanvasAgentView = {
 type StageOrigin = { readonly x: number; readonly y: number };
 
 const GLIDE_MS = 420;
-const NOTE_MIN_WIDTH = 200;
 
 export function AgentReservations({
   agent,
@@ -31,7 +32,6 @@ export function AgentReservations({
   creating: boolean;
 }) {
   const unit = scale > 0 ? 1 / scale : 1;
-  const { withdraw } = agent;
   return (
     <>
       {agent.reservations.map((reservation) => {
@@ -45,44 +45,52 @@ export function AgentReservations({
             data-active={active ? "true" : "false"}
             role="group"
             aria-label={`Reserved screen: ${reservation.label}`}
-            style={{
-              left: reservation.x - origin.x,
-              top: reservation.y - origin.y,
-              width: reservation.w,
-              height: reservation.h,
-              borderWidth: unit,
-            }}
+            style={
+              {
+                left: reservation.x - origin.x,
+                top: reservation.y - origin.y,
+                width: reservation.w,
+                height: reservation.h,
+                borderWidth: unit,
+                "--canvas-interior-inverse": String(unit),
+              } as CSSProperties
+            }
             onPointerDown={(event) => {
               if (creating && event.button === 0) event.stopPropagation();
             }}
             onDoubleClick={(event) => event.stopPropagation()}
           >
-            <div className="canvas-reservation-copy" style={{ transform: `scale(${unit})`, width: shownWidth }}>
-              <span className="canvas-reservation-name">{reservation.label}</span>
-              {shownWidth < NOTE_MIN_WIDTH ? null : (
-                <span className="canvas-reservation-note">
-                  {active ? "Being designed now" : "Reserved for the Agent"}
+            <div
+              className="canvas-artboard-header canvas-reservation-header"
+              style={{ width: shownWidth }}
+              onPointerDown={(event) => event.stopPropagation()}
+              onDoubleClick={(event) => event.stopPropagation()}
+            >
+              <Toolbar label={`Reserved screen actions for ${reservation.label}`} className="canvas-artboard-actions">
+                <span className="canvas-artboard-name canvas-reservation-name-text">
+                  <span className="canvas-artboard-name-text">{reservation.label}</span>
                 </span>
-              )}
+                <ToolbarButton
+                  label="Interact here"
+                  icon="interact"
+                  iconClassName="size-4"
+                  className="canvas-artboard-action"
+                  size="sm"
+                  disabledReason={CANVAS_NOT_READY_REASON}
+                />
+                <ToolbarButton
+                  label="Play from here"
+                  icon="play"
+                  iconClassName="size-4"
+                  className="canvas-artboard-action"
+                  size="sm"
+                  disabledReason={CANVAS_NOT_READY_REASON}
+                />
+              </Toolbar>
             </div>
-            {withdraw === null ? null : (
-              <button
-                type="button"
-                className="canvas-reservation-remove"
-                aria-label={`Remove reserved screen ${reservation.label}`}
-                title="Remove reserved screen"
-                style={{ transform: `scale(${unit})` }}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  withdraw(reservation.id);
-                }}
-              >
-                <svg viewBox="0 0 13 13" width="13" height="13" aria-hidden="true">
-                  <path d="M3 3l7 7M10 3l-7 7" />
-                </svg>
-              </button>
-            )}
+            <div className="canvas-reservation-wait">
+              <span>The agent is working here</span>
+            </div>
           </div>
         );
       })}

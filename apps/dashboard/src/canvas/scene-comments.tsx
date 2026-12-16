@@ -48,7 +48,13 @@ import { useSessionUser } from "@/query/session.ts";
 
 import { createComment, deleteComment, resolveComment, type CommentThread } from "../comments-api.ts";
 import { invalidateComments } from "../query/comments.ts";
-import { INTERIOR_COMMENT_CHANGED, interiorCommentResolveOf, interiorCommentThreadsOf } from "./interior-comments.ts";
+import {
+  canvasCommentBoxPlacement,
+  canvasCommentPickAllowedOf,
+  INTERIOR_COMMENT_CHANGED,
+  interiorCommentResolveOf,
+  interiorCommentThreadsOf,
+} from "./interior-comments.ts";
 import type { InteriorSession } from "./hooks/useInteriorSession.ts";
 import type { ScenePinFrameEvent } from "./scene-pin-bridge.ts";
 
@@ -82,6 +88,8 @@ export type ScenePinContextValue = {
   readonly permission: SceneCommentPermission;
   readonly selecting: boolean;
   readonly setSelecting: (on: boolean) => void;
+  readonly pickEpoch: number;
+  readonly expirePicks: () => void;
   readonly threads: readonly CommentThread[];
   readonly panelThreads: readonly PanelCommentThread[];
   readonly placements: Readonly<Record<string, CommentAnchorPosition>>;
@@ -97,6 +105,8 @@ export type ScenePinContextValue = {
   readonly openThread: (id: string) => void;
   readonly closeThread: () => void;
   readonly draft: ScenePinDraft | null;
+  readonly interiorComposing: boolean;
+  readonly setInteriorComposing: (on: boolean) => void;
   readonly beginDraft: (draft: ScenePinDraft) => void;
   readonly cancelDraft: () => void;
   readonly submitDraft: (body: string) => Promise<string | null>;
@@ -231,9 +241,30 @@ export function useSceneComments({
   const threads = comments.list.comments;
   const placement = useMemo(() => sceneThreadPlacement(scene, threads), [scene, threads]);
   const [selecting, setSelecting] = useState(false);
+  const [pickEpoch, setPickEpoch] = useState(0);
+  const selectingRef = useRef(selecting);
+  selectingRef.current = selecting;
+  const setSelectingSafe = useCallback((on: boolean) => {
+    if (selectingRef.current !== on) {
+      selectingRef.current = on;
+      setPickEpoch((value) => value + 1);
+    }
+    setSelecting(on);
+  }, []);
+  const expirePicks = useCallback(() => setPickEpoch((value) => value + 1), []);
   const [artboardPins, setArtboardPins] = useState<Readonly<Record<string, readonly ArtboardOverlayPin[]>>>({});
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState<ScenePinDraft | null>(null);
+  const [interiorComposing, setInteriorComposing] = useState(false);
+  const sceneDraftRef = useRef<ScenePinDraft | null>(null);
+  sceneDraftRef.current = draft;
+  const setInteriorComposingSafe = useCallback(
+    (on: boolean) => {
+      if (on && kind === "canvas" && sceneDraftRef.current !== null) return;
+      setInteriorComposing(on);
+    },
+    [kind],
+  );
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const panelRef = useRef(panel);
@@ -244,10 +275,15 @@ export function useSceneComments({
   if (permitted !== permission.create) {
     setPermitted(permission.create);
     setSelecting(false);
+    selectingRef.current = false;
     setDraft(null);
+    setInteriorComposing(false);
   }
 
   const interiorFrameId = interior?.artboardFrame?.id ?? null;
+  useEffect(() => {
+    setInteriorComposing(false);
+  }, [interiorFrameId]);
   const interiorSnapshot =
     interior !== undefined && interiorFrameId !== null && interior.interiorSnapshotFrame === interiorFrameId
       ? interior.interiorSnapshot
@@ -410,22 +446,28 @@ export function useSceneComments({
     resolveThread,
   ]);
 
-  const openThread = useCallback((id: string) => {
-    setNotice(null);
-    setDraft(null);
-    setSelecting(false);
-    setOpenId(id);
-    panelRef.current.open("comments");
-  }, []);
+  const openThread = useCallback(
+    (id: string) => {
+      setNotice(null);
+      if (!(kind === "canvas" && (draft !== null || interiorComposing))) {
+        setDraft(null);
+        setSelecting(false);
+      }
+      setOpenId(id);
+      panelRef.current.open("comments");
+    },
+    [draft, interiorComposing, kind],
+  );
   const closeThread = useCallback(() => setOpenId(null), []);
   const beginDraft = useCallback(
     (next: ScenePinDraft) => {
       if (!permission.create) return;
+      if (kind === "canvas" && (!showSelecting || draft !== null || interiorComposing)) return;
       setNotice(null);
       setOpenId(null);
       setDraft(next);
     },
-    [permission.create],
+    [draft, interiorComposing, kind, permission.create, showSelecting],
   );
   const cancelDraft = useCallback(() => {
     setNotice(null);
@@ -514,7 +556,9 @@ export function useSceneComments({
       kind,
       permission,
       selecting: showSelecting,
-      setSelecting,
+      setSelecting: setSelectingSafe,
+      pickEpoch,
+      expirePicks,
       threads,
       panelThreads,
       placements,
@@ -530,6 +574,8 @@ export function useSceneComments({
       openThread,
       closeThread,
       draft: openDraft,
+      interiorComposing,
+      setInteriorComposing: setInteriorComposingSafe,
       beginDraft,
       cancelDraft,
       submitDraft,
@@ -562,6 +608,7 @@ export function useSceneComments({
       createThread,
       draft,
       interiorChanged,
+      interiorComposing,
       interiorFrameId,
       interiorPins,
       kind,
@@ -574,6 +621,8 @@ export function useSceneComments({
       openThread,
       panel.panel,
       panelThreads,
+      pickEpoch,
+      expirePicks,
       placements,
       permission,
       placement.orphans,
@@ -630,15 +679,43 @@ export function SceneCommentDock() {
   const [style, setStyle] = useState<CSSProperties | null>(null);
   const draft = pins?.draft ?? null;
   const stage = pins?.stageRef?.current ?? null;
-  const hadDraft = useRef(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const composing = draft !== null || pins?.interiorComposing === true;
+  const hadComposing = useRef(false);
+  const pendingTriggerReturn = useRef(false);
   useEffect(() => {
-    const had = hadDraft.current;
-    hadDraft.current = draft !== null;
-    if (!had || draft !== null || typeof document === "undefined") return;
+    const had = hadComposing.current;
+    hadComposing.current = composing;
+    if (!had || composing || typeof document === "undefined") return;
     const active = document.activeElement;
     if (active !== null && active !== document.body) return;
-    document.querySelector<HTMLElement>("[data-scene-comment-toggle]")?.focus({ preventScroll: true });
-  }, [draft]);
+    const trigger = document.querySelector<HTMLElement>("[data-scene-comment-toggle]");
+    if (trigger !== null && trigger.closest("[inert]") === null) {
+      trigger.focus({ preventScroll: true });
+      return;
+    }
+    const panel = document.querySelector<HTMLElement>("#document-comments");
+    if (panel === null) return;
+    if (!panel.hasAttribute("tabindex")) {
+      panel.setAttribute("tabindex", "-1");
+      panel.setAttribute("data-design-panel-focus", "");
+    }
+    panel.focus({ preventScroll: true });
+    pendingTriggerReturn.current = true;
+  }, [composing]);
+  const commentsOpen = pins?.commentsOpen === true;
+  useEffect(() => {
+    if (!pendingTriggerReturn.current || commentsOpen) return;
+    pendingTriggerReturn.current = false;
+    if (typeof document === "undefined") return;
+    const panel = document.querySelector<HTMLElement>("#document-comments[data-design-panel-focus]");
+    if (panel !== null) {
+      panel.removeAttribute("data-design-panel-focus");
+      panel.removeAttribute("tabindex");
+    }
+    const trigger = document.querySelector<HTMLElement>("[data-scene-comment-toggle]");
+    if (trigger !== null && trigger.closest("[inert]") === null) trigger.focus({ preventScroll: true });
+  }, [commentsOpen]);
   useLayoutEffect(() => {
     if (pins === null || draft === null) {
       setStyle(null);
@@ -650,32 +727,61 @@ export function SceneCommentDock() {
         setStyle(null);
         return;
       }
-      const rect = node.getBoundingClientRect();
-      const bounds = stage?.getBoundingClientRect();
-      const left = bounds?.left ?? 0;
-      const top = bounds?.top ?? 0;
-      const right = bounds?.right ?? window.innerWidth;
-      const bottom = bounds?.bottom ?? window.innerHeight;
-      const width = Math.min(270, Math.max(180, right - left - 16));
-      const maxLeft = Math.max(left + 8, right - width - 8);
-      const maxTop = Math.max(top + 8, bottom - 120);
+      const marker = node.getBoundingClientRect();
+      if (pins.kind !== "canvas" || stage === null) {
+        const rect = marker;
+        const bounds = stage?.getBoundingClientRect();
+        const left = bounds?.left ?? 0;
+        const top = bounds?.top ?? 0;
+        const right = bounds?.right ?? window.innerWidth;
+        const bottom = bounds?.bottom ?? window.innerHeight;
+        const width = Math.min(270, Math.max(180, right - left - 16));
+        const maxLeft = Math.max(left + 8, right - width - 8);
+        const maxTop = Math.max(top + 8, bottom - 120);
+        setStyle({
+          position: "fixed",
+          left: Math.max(left + 8, Math.min(rect.right + 8, maxLeft)),
+          top: Math.max(top + 8, Math.min(rect.top, maxTop)),
+          width,
+          zIndex: 40,
+        });
+        return;
+      }
+      const bounds = stage.getBoundingClientRect();
+      const box = boxRef.current;
+      const width = 270;
+      const height = box?.offsetHeight ?? 0;
+      const placed = canvasCommentBoxPlacement({
+        anchorX: marker.right - bounds.left,
+        anchorY: marker.top - bounds.top,
+        stageWidth: bounds.width,
+        stageHeight: bounds.height,
+        width,
+        height,
+      });
       setStyle({
         position: "fixed",
-        left: Math.max(left + 8, Math.min(rect.right + 8, maxLeft)),
-        top: Math.max(top + 8, Math.min(rect.top, maxTop)),
+        left: bounds.left + placed.left,
+        top: bounds.top + placed.top,
         width,
         zIndex: 40,
       });
     };
     place();
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+    if (boxRef.current !== null) observer?.observe(boxRef.current);
+    if (stage !== null) observer?.observe(stage);
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", place);
+    };
   }, [draft, pins, pins?.layoutKey, stage]);
   if (pins === null || draft === null || !pins.permission.create) return null;
   return (
-    <div data-scene-comment-dock="" className="comment-new-box" style={style ?? undefined}>
+    <div ref={boxRef} data-scene-comment-dock="" className="comment-new-box" style={style ?? undefined}>
       <CommentField
-        key={`${draft.anchor.kind}:${draft.left}:${draft.top}`}
+        key={`${draft.anchor.kind}:${draft.frameId}:${draft.left}:${draft.top}`}
         mode="new"
         bare
         autoFocus
@@ -686,6 +792,42 @@ export function SceneCommentDock() {
   );
 }
 
+export function sceneFrameDraftAt({
+  pins,
+  frame,
+  point,
+}: {
+  pins: Pick<ScenePinContextValue, "kind" | "permission" | "selecting" | "draft" | "interiorComposing">;
+  frame: SceneFrame;
+  point: { readonly x: number; readonly y: number };
+}): ScenePinDraft | null {
+  if (frameHtmlOf(frame) !== null) return null;
+  if (pins.kind === "canvas") {
+    const allowed = canvasCommentPickAllowedOf({
+      selecting: pins.selecting,
+      canComment: pins.permission.create,
+      sceneDraft: pins.draft !== null,
+      interiorComposing: pins.interiorComposing,
+    });
+    if (!allowed) return null;
+  } else if (!pins.selecting || !pins.permission.create) return null;
+  const anchor = sceneNodeAnchorAt(
+    pins.kind === "deck" ? "slide-point" : "board-point",
+    frame.id,
+    frameNodesOf(frame),
+    point,
+  );
+  if (anchor === null) return null;
+  const placed = sceneThreadPlacement({ frames: [frame] }, [{ id: "draft", anchor }]).pins[0];
+  return {
+    frameId: frame.id,
+    left: placed?.left ?? point.x,
+    top: placed?.top ?? point.y,
+    label: pins.kind === "deck" ? "Slide" : "Canvas",
+    anchor,
+  };
+}
+
 export function FrameScenePins({ frame }: { frame: SceneFrame }) {
   const pins = useScenePins();
   if (pins === null) return null;
@@ -694,28 +836,15 @@ export function FrameScenePins({ frame }: { frame: SceneFrame }) {
   const artboardPins = pins.artboardPins[frame.id] ?? [];
   const draftHere = pins.draft?.frameId === frame.id ? pins.draft : null;
   const pick = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (!pins.selecting || !pins.permission.create || artboard) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (!(rect.width > 0) || !(rect.height > 0)) return;
     const point = {
       x: (event.clientX - rect.left) * (frame.w / rect.width),
       y: (event.clientY - rect.top) * (frame.h / rect.height),
     };
-    const anchor = sceneNodeAnchorAt(
-      pins.kind === "deck" ? "slide-point" : "board-point",
-      frame.id,
-      frameNodesOf(frame),
-      point,
-    );
-    if (anchor === null) return;
-    const placed = sceneThreadPlacement({ frames: [frame] }, [{ id: "draft", anchor }]).pins[0];
-    pins.beginDraft({
-      frameId: frame.id,
-      left: placed?.left ?? point.x,
-      top: placed?.top ?? point.y,
-      label: pins.kind === "deck" ? "Slide" : "Canvas",
-      anchor,
-    });
+    const draft = sceneFrameDraftAt({ pins, frame, point });
+    if (draft === null) return;
+    pins.beginDraft(draft);
   };
   return (
     <>
@@ -811,7 +940,7 @@ export function SceneCommentChrome() {
   if (pins === null) return null;
   return (
     <>
-      {pins.notice !== null && pins.draft === null && pins.openId === null ? (
+      {pins.notice !== null && pins.draft === null && pins.openId === null && !pins.interiorComposing ? (
         <p className="scene-comment-notice" role="status">
           {pins.notice}
         </p>

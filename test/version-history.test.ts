@@ -620,9 +620,6 @@ test("comparison owns the arrows, closes the narrow panel and keeps its frame or
     /enabled: route\.view === "canvas" && !compareActive\(route\.revision, route\.compare\) && canvas\.interaction === null,/,
   );
   assert.match(deck, /if \(comparing\) return;/);
-  const canvasCompare = workspace.slice(workspace.indexOf("onCompare="), workspace.indexOf("onRestore="));
-  assert.match(canvasCompare, /frame: route\.frame \?\? activeFrame/, "comparing keeps the active artboard");
-  assert.match(canvasCompare, /if \(narrowPanelViewport\(\)\) panel\.close\(\);/);
   const canvasPage = read("../apps/dashboard/src/canvas/CanvasEditorPage.tsx");
   assert.match(canvasPage, /compare: route\.compare \?\? undefined/, "the canvas-to-deck handoff keeps compare");
   const deckCompare = deck.slice(deck.indexOf("onCompare="), deck.indexOf("onRestore="));

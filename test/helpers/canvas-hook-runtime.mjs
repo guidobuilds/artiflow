@@ -116,4 +116,6 @@ export function useEffect(effect, deps) {
   });
 }
 
-export default { useState, useRef, useCallback, useMemo, useEffect };
+export const createElement = () => null;
+
+export default { useState, useRef, useCallback, useMemo, useEffect, createElement };

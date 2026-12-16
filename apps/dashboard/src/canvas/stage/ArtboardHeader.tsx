@@ -1,122 +1,86 @@
 import type { CSSProperties } from "react";
 
-import type { ScenePage } from "@artiflow/domain/scene";
+import type { ControlState } from "@artiflow/domain/artifact-controls";
 
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu.tsx";
-import { Icon } from "@/components/ui/icon.tsx";
 import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 
-import type { CanvasControls } from "../canvas-access.ts";
+import { CANVAS_NOT_READY_REASON } from "../canvas-access.ts";
+
+const blockedReason = (control: ControlState, ready: boolean): string | undefined => {
+  if (!ready) return CANVAS_NOT_READY_REASON;
+  return control.kind === "blocked" ? control.reason : undefined;
+};
 
 export function ArtboardHeader({
-  controls,
   name,
   width,
   scale,
-  shown,
   selected,
   locked,
   live,
   ready,
-  writeReason,
-  pageId,
-  pages,
-  onFocus,
+  interact,
+  play,
+  selectBlockedReason,
+  onSelect,
   onInteract,
   onPresent,
-  onToggleLock,
-  onMoveToPage,
-  onExport,
 }: {
-  controls: CanvasControls;
   name: string;
   width: number;
   scale: number;
-  shown: boolean;
   selected: boolean;
   locked: boolean;
   live: boolean;
   ready: boolean;
-  writeReason: string | null;
-  pageId: string;
-  pages: readonly Pick<ScenePage, "id" | "name">[];
-  onFocus: () => void;
+  interact: ControlState;
+  play: ControlState;
+  selectBlockedReason?: string;
+  onSelect: () => void;
   onInteract: () => void;
   onPresent: () => void;
-  onToggleLock: () => void;
-  onMoveToPage: (pageId: string) => void;
-  onExport: () => void;
 }) {
   const unit = scale > 0 && Number.isFinite(scale) ? scale : 1;
-  const others = pages.filter((entry) => entry.id !== pageId);
   return (
     <div
       className="canvas-artboard-header"
-      data-shown={shown ? "true" : "false"}
       data-selected={selected ? "true" : "false"}
+      data-live={live ? "true" : "false"}
       style={{ width: width * unit, "--canvas-interior-inverse": String(1 / unit) } as CSSProperties}
+      onPointerDown={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
     >
-      <span className="canvas-artboard-name" title={name}>
-        {locked ? <Icon name="lock" className="size-3 shrink-0" aria-label="Locked" /> : null}
-        <span className="truncate">{name}</span>
-      </span>
-      <Toolbar
-        label={`Artboard actions for ${name}`}
-        className="canvas-artboard-actions"
-        onPointerDown={(event) => event.stopPropagation()}
-      >
+      <Toolbar label={`Artboard actions for ${name}`} className="canvas-artboard-actions">
         <ToolbarButton
-          label={live ? "Back to editing" : "Interact"}
-          icon="interact"
+          label={`Select ${name}`}
+          icon={locked ? "lock" : undefined}
+          iconClassName="size-4"
+          trailing={<span className="canvas-artboard-name-text">{name}</span>}
+          className="canvas-artboard-name"
+          size="sm"
+          disabledReason={selectBlockedReason}
+          onClick={onSelect}
+        />
+        <ToolbarButton
+          label={live ? "Stop interacting" : "Interact here"}
+          icon={live ? "x" : "interact"}
           shortcut={live ? "Esc" : undefined}
           pressed={live}
-          className="size-7 min-w-7"
-          disabledReason={ready ? undefined : "The artboard is still rendering"}
-          onClick={onInteract}
+          iconClassName="size-4"
+          className="canvas-artboard-action"
           size="sm"
+          disabledReason={live ? undefined : blockedReason(interact, ready)}
+          onClick={onInteract}
         />
-        <ToolbarButton label="Focus" icon="max" className="size-7 min-w-7" onClick={onFocus} size="sm" />
-        <ToolbarButton label="Play" icon="play" className="size-7 min-w-7" onClick={onPresent} size="sm" />
-        <DropdownMenu
-          label={`More for ${name}`}
-          align="end"
-          trigger={<ToolbarButton label="More artboard actions" icon="more" className="h-7 min-w-7" size="sm" />}
-        >
-          {!controls.artboardLock ? null : (
-            <DropdownMenuCheckboxItem
-              checked={locked}
-              disabledReason={writeReason ?? undefined}
-              onSelect={onToggleLock}
-            >
-              Lock position
-            </DropdownMenuCheckboxItem>
-          )}
-          {others.length === 0 || !controls.artboardMoveToPage ? null : (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>Move to page</DropdownMenuLabel>
-              {others.map((entry) => (
-                <DropdownMenuItem
-                  key={entry.id}
-                  disabledReason={writeReason ?? undefined}
-                  onSelect={() => onMoveToPage(entry.id)}
-                >
-                  {entry.name}
-                </DropdownMenuItem>
-              ))}
-            </>
-          )}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem icon="down" onSelect={onExport}>
-            Export PNG…
-          </DropdownMenuItem>
-        </DropdownMenu>
+        <ToolbarButton
+          label="Play from here"
+          icon="play"
+          iconClassName="size-4"
+          className="canvas-artboard-action"
+          size="sm"
+          disabledReason={blockedReason(play, ready)}
+          onClick={onPresent}
+        />
       </Toolbar>
     </div>
   );

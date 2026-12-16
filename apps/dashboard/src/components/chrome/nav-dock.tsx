@@ -69,6 +69,7 @@ export type NavRowsProps = {
   onDelete?: (id: string, returnFocus: HTMLElement | null) => void;
   removeBlocked?: (id: string) => string | null;
   blockedReason?: string | null;
+  selectBlockedReason?: string | null;
   readOnly?: boolean;
   classes: NavRowClasses;
   pendingRenameId?: string | null;
@@ -130,6 +131,7 @@ export function NavRows({
   onDelete,
   removeBlocked,
   blockedReason = null,
+  selectBlockedReason = null,
   readOnly = false,
   classes,
   pendingRenameId = null,
@@ -160,7 +162,9 @@ export function NavRows({
     next?.focus({ preventScroll: true });
   };
 
+  const selectBlocked = selectBlockedReason !== null && selectBlockedReason !== "";
   const select = (id: string) => {
+    if (selectBlocked) return;
     onSelect(id);
     onAfterSelect?.();
   };
@@ -211,13 +215,16 @@ export function NavRows({
             role="option"
             aria-selected={current}
             aria-current={current ? "page" : undefined}
+            aria-disabled={selectBlocked ? true : undefined}
+            aria-describedby={selectBlocked ? "canvas-select-blocked-reason" : undefined}
+            title={selectBlocked ? selectBlockedReason : undefined}
             data-page-id={item.id}
-            tabIndex={-1}
+            tabIndex={selectBlocked ? 0 : -1}
             className={classes.option}
             data-active={current ? "true" : undefined}
             onClick={() => select(item.id)}
             onDoubleClick={() => {
-              if (readOnly || locked !== null || onRename === undefined) return;
+              if (readOnly || locked !== null || selectBlocked || onRename === undefined) return;
               setRenaming(item.id);
             }}
           >
@@ -352,6 +359,7 @@ export type NavDockProps = {
   onDelete?: (id: string, returnFocus: HTMLElement | null) => void;
   removeBlocked?: (id: string) => string | null;
   blockedReason?: string | null;
+  selectBlockedReason?: string | null;
   createLabel?: string;
   onCreate?: () => void;
   readOnly?: boolean;
@@ -376,6 +384,7 @@ export function NavDock({
   onDelete,
   removeBlocked,
   blockedReason = null,
+  selectBlockedReason = null,
   createLabel,
   onCreate,
   readOnly = false,
@@ -451,6 +460,7 @@ export function NavDock({
             onDelete={onDelete}
             removeBlocked={removeBlocked}
             blockedReason={blockedReason}
+            selectBlockedReason={selectBlockedReason}
             readOnly={readOnly}
             classes={DOCK_ROW_CLASSES}
             pendingRenameId={pendingRenameId}

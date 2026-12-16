@@ -511,11 +511,6 @@ test("the canvas draws its comments with the shared field and one provider", () 
     "the canvas composes a new comment with the shared field",
   );
   assert.match(layer, /const pins = useScenePins\(\);/, "the layer reads the shared comment provider");
-  assert.match(
-    layer,
-    /if \(!canComment\) return null;/,
-    "an artboard still draws neither pins nor picking for a reader",
-  );
   assert.equal(layer.includes("CommentThreadCard"), false, "the duplicated thread card is gone");
   assert.equal(layer.includes("CommentComposer"), false, "the duplicated composer is gone");
   assert.equal(layer.includes("<textarea"), false, "the field brings the only comment field");

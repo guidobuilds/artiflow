@@ -19,6 +19,7 @@ const canvasModule = async <T>(file: string): Promise<T> => (await import(new UR
 
 type Runtime = {
   readonly mount: (component: (props: never) => unknown, props: unknown) => unknown;
+  readonly render: () => void;
   readonly value: unknown;
 };
 
@@ -40,6 +41,8 @@ type Session = {
   readonly beginTextEdit: (hit: unknown) => void;
   readonly onInteriorReply: (reply: unknown) => void;
   readonly stopInteriorText: () => void;
+  readonly pendingTextStopFrames: readonly string[];
+  readonly clearInteriorSelection: () => void;
   readonly requestInteriorPatch: (nodeId: string, ops: readonly unknown[]) => void;
 };
 
@@ -279,6 +282,209 @@ test("a change the bridge reported before the close still writes", async () => {
 
   assert.equal(run.puts.length, 1, "the state the session already knew is still written");
   assert.equal(run.stored.html, COLOURED_DOCUMENT);
+});
+
+const twoBoards = () => {
+  const frames: Record<string, SceneFrame> = {
+    "board-a": { ...board(DOCUMENT), id: "board-a", name: "Board A" } as SceneFrame,
+    "board-b": { ...board(DOCUMENT), id: "board-b", name: "Board B" } as SceneFrame,
+  };
+  const stored: Record<string, { html: string; seq: number }> = {
+    "board-a": { html: DOCUMENT, seq: 0 },
+    "board-b": { html: DOCUMENT, seq: 0 },
+  };
+  const puts: Put[] = [];
+  const posts: BridgePost[] = [];
+  globalThis.fetch = async (url, init) => {
+    const frameId = /\/frames\/([^/]+)\/html/.exec(String(url))?.[1] ?? "";
+    const state = stored[frameId];
+    if (state === undefined) return json({ error: "not_found" }, 404);
+    if ((init?.method ?? "GET") === "GET")
+      return json({ seq: state.seq, htmlDigest: sceneArtboardDigest(state.html), opApplied: false });
+    const body = JSON.parse(String(init?.body)) as Put["body"];
+    const applied = editArtboardHtml({
+      html: state.html,
+      expectedHtmlDigest: body.htmlDigest,
+      ops: body.ops,
+      maxBytes: 1_048_576,
+    });
+    if (!applied.ok) {
+      puts.push({ url: String(url), body, response: applied.refusal });
+      return json(applied.refusal, 409);
+    }
+    if (!applied.changed) {
+      const unchanged = { seq: state.seq, htmlDigest: applied.htmlDigest, applied: 0 };
+      puts.push({ url: String(url), body, response: unchanged });
+      return json(unchanged);
+    }
+    state.html = applied.html;
+    state.seq += 1;
+    const written = { seq: state.seq, htmlDigest: applied.htmlDigest, applied: applied.applied };
+    puts.push({ url: String(url), body, response: written });
+    return json(written);
+  };
+  const active = { frame: frames["board-a"] as SceneFrame };
+  const ref = (value: unknown) => ({ current: value });
+  const props = {
+    artifactId: ARTIFACT,
+    frames,
+    active,
+    session: sessionOf(),
+    drag: ref(null),
+    frameDrag: ref(null),
+    panDrag: ref(null),
+    spaceHeld: ref(false),
+    frameDragged: ref(false),
+    nodeDragged: ref(false),
+  };
+  const Harness = (given: typeof props) => {
+    const frame = given.active.frame;
+    const writes = useInteriorWrites({
+      artifactId: given.artifactId,
+      frame,
+      session: given.session,
+      frameOf: (id: string) => given.frames[id] ?? null,
+    });
+    const interior = useInteriorSession({
+      interiorKey: `${frame.id}:${String(frame.html).length}`,
+      frame,
+      artboardView: { frameId: frame.id, pageId: "page-1" },
+      interaction: null,
+      writesSettled: true,
+      onInteriorOp: writes.enqueue,
+    });
+    return { writes, interior };
+  };
+  const mount = () => {
+    canvasHookRuntime.mount(Harness, props);
+    const view = () => canvasHookRuntime.value as { writes: WrittenFrame; interior: Session };
+    view().interior.interiorChannel.current = bridgeChannelOf(posts);
+    view().writes.bindPick("board-a", sceneArtboardDigest(DOCUMENT));
+    view().writes.bindPick("board-b", sceneArtboardDigest(DOCUMENT));
+    return {
+      stored,
+      puts,
+      posts,
+      view,
+      switchTo: (id: string) => {
+        active.frame = frames[id] as SceneFrame;
+        canvasHookRuntime.render();
+        view().interior.interiorChannel.current = bridgeChannelOf(posts);
+      },
+      hitOf: (id: string) => ({ id, tag: TAG, box: { x: 0, y: 0, w: 100, h: 20 }, role: "text" }),
+    };
+  };
+  return { mount, frames };
+};
+
+test("a delayed text stop still saves to the artboard it started on after selecting another", async () => {
+  const run = twoBoards().mount();
+  run.view().interior.beginTextEdit(run.hitOf(PARAGRAPH));
+  const requestId = run.view().interior.interiorTextRef.current?.requestId ?? "";
+  assert.notEqual(requestId, "");
+  run.view().interior.onInteriorReply({
+    kind: "text-state",
+    requestId,
+    state: textStateOf(PLAIN_TEXT, true),
+  });
+  run.view().interior.onInteriorReply({
+    kind: "text-state",
+    requestId,
+    state: textStateOf(COLOURED_TEXT, true),
+  });
+  run.view().interior.stopInteriorText();
+  assert.deepEqual(
+    run.view().interior.pendingTextStopFrames ?? [],
+    ["board-a"],
+    "the pending stop keeps its origin bound for the stage channel",
+  );
+  run.switchTo("board-b");
+  assert.deepEqual(run.view().interior.pendingTextStopFrames ?? [], ["board-a"]);
+  run.view().interior.onInteriorReply({
+    kind: "text-state",
+    requestId,
+    state: textStateOf(COLOURED_TEXT, false),
+  });
+  await settle();
+
+  assert.equal(run.puts.length, 1, "the delayed close writes once");
+  assert.match(run.puts[0]?.url ?? "", /\/frames\/board-a\/html$/);
+  assert.equal(
+    run.puts.some((entry) => entry.url.includes("/frames/board-b/")),
+    false,
+    "the switched artboard receives no write",
+  );
+  assert.equal(run.stored["board-a"]?.html, COLOURED_DOCUMENT, "reopening board A would show the saved text");
+  assert.equal(run.stored["board-b"]?.html, DOCUMENT, "board B keeps its own content");
+  assert.deepEqual(run.view().interior.pendingTextStopFrames ?? [], []);
+});
+
+test("entering Interact on another artboard still saves the delayed text stop to the first", async () => {
+  const run = twoBoards().mount();
+  run.view().interior.beginTextEdit(run.hitOf(PARAGRAPH));
+  const requestId = run.view().interior.interiorTextRef.current?.requestId ?? "";
+  assert.notEqual(requestId, "");
+  run.view().interior.onInteriorReply({
+    kind: "text-state",
+    requestId,
+    state: textStateOf(PLAIN_TEXT, true),
+  });
+  run.view().interior.clearInteriorSelection();
+  run.view().interior.stopInteriorText();
+  run.switchTo("board-b");
+  run.view().interior.onInteriorReply({
+    kind: "text-state",
+    requestId,
+    state: textStateOf(COLOURED_TEXT, false),
+  });
+  await settle();
+
+  assert.equal(run.puts.length, 1, "the Interact transition writes the stopped edit once");
+  assert.match(run.puts[0]?.url ?? "", /\/frames\/board-a\/html$/);
+  assert.equal(
+    run.puts.some((entry) => entry.url.includes("/frames/board-b/")),
+    false,
+  );
+  assert.equal(run.stored["board-a"]?.html, COLOURED_DOCUMENT);
+  assert.equal(run.stored["board-b"]?.html, DOCUMENT);
+});
+
+test("a delayed text stop from the first artboard saves while a second artboard starts its own edit", async () => {
+  const run = twoBoards().mount();
+  run.view().interior.beginTextEdit(run.hitOf(PARAGRAPH));
+  const requestIdA = run.view().interior.interiorTextRef.current?.requestId ?? "";
+  run.view().interior.onInteriorReply({
+    kind: "text-state",
+    requestId: requestIdA,
+    state: textStateOf(PLAIN_TEXT, true),
+  });
+  run.view().interior.stopInteriorText();
+  run.switchTo("board-b");
+  run.view().interior.beginTextEdit(run.hitOf(PARAGRAPH));
+  const requestIdB = run.view().interior.interiorTextRef.current?.requestId ?? "";
+  assert.notEqual(requestIdB, "");
+  assert.notEqual(requestIdB, requestIdA);
+  run.view().interior.onInteriorReply({
+    kind: "text-state",
+    requestId: requestIdB,
+    state: textStateOf(PLAIN_TEXT, true),
+  });
+  run.view().interior.onInteriorReply({
+    kind: "text-state",
+    requestId: requestIdA,
+    state: textStateOf(COLOURED_TEXT, false),
+  });
+  await settle();
+
+  assert.equal(run.puts.length, 1, "only board A is written by its delayed close");
+  assert.match(run.puts[0]?.url ?? "", /\/frames\/board-a\/html$/);
+  assert.equal(run.stored["board-a"]?.html, COLOURED_DOCUMENT);
+  assert.equal(run.stored["board-b"]?.html, DOCUMENT, "board B keeps its own content");
+  assert.equal(
+    run.view().interior.interiorTextRef.current?.requestId,
+    requestIdB,
+    "the second artboard's edit is not closed or cleared by the first artboard's reply",
+  );
 });
 
 test("an interior element patch still queues and writes", async () => {

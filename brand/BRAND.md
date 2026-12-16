@@ -134,6 +134,18 @@ Two families, self-hosted: Geist and Geist Mono.
   padding. At 390px **Slides** is 56 × 56px at x12, the list starts at bottom 82px with 44px rows,
   the tools bar starts at x76 with 56px height and at least 42 × 44px targets, and the panel is a
   sheet from 45% down over the covered area.
+- **Design view (1280 × 800):** the stage sits below the 52px top bar. Every artboard header is 32px
+  high with 1px gaps and 13px type; its buttons are at least 30 × 30 with 5px horizontal padding and
+  16px icons, and the name takes the remaining width with 6px insets, an ellipsis and `--fg-muted`.
+  The selected or live artboard draws a 2px `--accent` outline with a 3px offset and 4px radius.
+  The single right panel is 320px wide with 8px × 14px padding, a left hairline, an inner scroll, a
+  44px heading and a 15px/600 title. Section titles are 13px/600 with 18px above and 8px below. W/H
+  fields are equal columns with an 8px gap, 34px high, 8px radius, 10px horizontal padding and 13px
+  type; the page field is 40px high with a 9px radius. Action rows use an 8px gap and 32px square
+  buttons. Comment pins are 28px squares with a 50% 50% 50% 4px radius and 12px/600 numbers; new
+  comment boxes are 270px wide, 4px padded and 12px radius, 8px below the anchor, kept within 8px of
+  the sides and 80px clear of the bottom bars. Comparison uses equal columns with a 24px gap, 26px
+  28px 90px padding, 14px/600 headings and 16:11 previews with a 4px radius.
 - **Landing:** a 1200px column whose side borders are visible hairlines (rails). Each section starts
   with a full-width line and an Ember `+` where it meets each rail.
 - **Shadows:** soft and only for what floats: menus, modals, toasts, and cards placed over an

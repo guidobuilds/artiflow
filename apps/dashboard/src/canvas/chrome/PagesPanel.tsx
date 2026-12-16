@@ -43,6 +43,7 @@ export function PagesPanel({
   onRename,
   onMove,
   onRemove,
+  selectBlockedReason = null,
   layers,
   guidesKind,
   guidesVisible,
@@ -63,6 +64,7 @@ export function PagesPanel({
   onRename: (id: string, name: string) => void;
   onMove: (id: string, delta: number) => void;
   onRemove: (id: string) => void;
+  selectBlockedReason?: string | null;
   layers: ReactNode | null;
   guidesKind: string | null;
   guidesVisible: boolean;
@@ -76,6 +78,7 @@ export function PagesPanel({
   const backButton = useRef<HTMLButtonElement | null>(null);
   const pageActions = canvasPageActionsOf(topControls, controls.editLocked);
   const locked = canvasLockedReason(topControls.edit, controls.editLocked);
+  const selectBlocked = selectBlockedReason !== null && selectBlockedReason !== "";
   useDismissLayer(open && view === "system", () => setView("list"), DISMISS_LEVEL.panel);
   useEffect(() => {
     if (!open) setView("list");
@@ -110,6 +113,11 @@ export function PagesPanel({
       </div>
     ) : (
       <>
+        {selectBlocked ? (
+          <p id="canvas-select-blocked-reason" role="status" className={NOTE}>
+            {selectBlockedReason}
+          </p>
+        ) : null}
         {layers === null ? null : (
           <section className="canvas-layers-section" aria-label="Layers">
             <button
@@ -197,6 +205,7 @@ export function PagesPanel({
       open={open}
       onOpenChange={onOpenChange}
       onSelect={onShow}
+      selectBlockedReason={selectBlocked ? selectBlockedReason : null}
       onCreate={pageActions.visible && view !== "system" ? onCreate : undefined}
       createLabel="Add page"
       onRename={pageActions.visible && view !== "system" ? onRename : undefined}

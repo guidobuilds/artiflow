@@ -19,6 +19,8 @@
   --accent-fg: #170b05;
   --accent-text: #ff8a55;
   --accent-wash: rgba(255, 106, 43, 0.14);
+  --scene-pin-bg: #ff6a2b;
+  --scene-pin-fg: #170b05;
 
   --ins-text: #4cd08b;
 
@@ -75,6 +77,8 @@
     --accent-fg: #ffffff;
     --accent-text: #c2410c;
     --accent-wash: rgba(250, 90, 30, 0.09);
+    --scene-pin-bg: #ff6a2b;
+    --scene-pin-fg: #170b05;
 
     --ins-text: #1f7a4d;
 
@@ -127,6 +131,8 @@
   --accent-fg: #ffffff;
   --accent-text: #c2410c;
   --accent-wash: rgba(250, 90, 30, 0.09);
+  --scene-pin-bg: #ff6a2b;
+  --scene-pin-fg: #170b05;
 
   --ins-text: #1f7a4d;
 

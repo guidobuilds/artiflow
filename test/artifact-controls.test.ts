@@ -117,9 +117,13 @@ test("play is blocked without content and enabled otherwise", () => {
   }
 });
 
-test("export is blocked for html, deck and canvas and enabled for markdown", () => {
+test("export is absent for an in-app canvas and blocked for the other unsupported kinds", () => {
   assertEveryCombo("export", (input) =>
-    input.artifact === "markdown" ? ENABLED : blocked("Not available for this type yet"),
+    input.artifact === "markdown"
+      ? ENABLED
+      : input.artifact === "canvas" && input.entry === "app" && !input.playing
+        ? ABSENT
+        : blocked("Not available for this type yet"),
   );
 });
 
