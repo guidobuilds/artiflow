@@ -20,6 +20,7 @@ import {
 } from "@artiflow/mcp-apps/viewer";
 import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/views/markdown.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
+import { plainScriptBodies, scriptTags } from "./helpers/html-scan.ts";
 
 const noopDb = {} as never;
 const noopDatabase = { db: noopDb } as unknown as Database;
@@ -182,7 +183,7 @@ type Viewer = {
 };
 
 const openViewer = (html: string, options: { windowOpenResult?: unknown } = {}): Viewer => {
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const script = plainScriptBodies(html)[0];
   assert.ok(script, "the viewer ships its logic in one inline script");
   const status: ViewerElement = { textContent: "", className: "", hidden: false };
   const statusIcon: ViewerElement = { textContent: "", className: "", hidden: true };
@@ -510,7 +511,7 @@ test("the fallback button opens the browser directly, and asks the host when pop
 });
 
 test("the viewer script never touches shared or global storage", async () => {
-  const script = (await viewerHtml()).match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const script = plainScriptBodies(await viewerHtml())[0];
   assert.ok(script, "the viewer ships its logic in one inline script");
   for (const forbidden of [
     "localStorage",
@@ -953,8 +954,8 @@ test("a hostile capability map cannot break out of the inline script", () => {
     "</script><script>alert(1)</script>": { viewer: "sandboxed-html" },
     "line\u2028separator\u2029and<b>&amp;": { viewer: "inline-markdown" },
   });
-  assert.equal([...html.matchAll(/<script\b/g)].length, 1, "a hostile key never adds a script tag");
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
+  assert.equal(scriptTags(html).length, 1, "a hostile key never adds a script tag");
+  const script = plainScriptBodies(html)[0] ?? "";
   assert.ok(script.length > 0, "the inline script is still extractable");
   assert.equal(script.includes("</script"), false, "no closing tag ever lands inside the script");
   assert.doesNotThrow(() => new Script(script), "the escaped map keeps the script parseable");

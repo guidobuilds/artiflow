@@ -14,6 +14,7 @@ import { renderSceneDocument } from "../apps/api/src/viewer/scene.ts";
 import { SCENE_TOKENS, SHELL_CSS, VIEWER_CHROME_CSS } from "../apps/api/src/viewer/chrome/theme.ts";
 import { PANEL_CSS } from "../apps/api/src/viewer/chrome/panel.ts";
 import type { Scene } from "@artiflow/domain/scene";
+import { plainScriptBodies } from "./helpers/html-scan.ts";
 
 const tokensCss = readFileSync(new URL("../apps/dashboard/src/styles/tokens.css", import.meta.url), "utf8");
 
@@ -84,9 +85,7 @@ test("bootstrap reads the stored side, matching index.html precedence", () => {
   assert.doesNotMatch(VIEWER_TOKENS, /data-palette/);
   assert.match(THEME_BOOTSTRAP, /catch\(error\)\{document\.documentElement\.dataset\.theme="dark"\}/);
 
-  const appBody = readFileSync(new URL("../apps/dashboard/index.html", import.meta.url), "utf8").match(
-    /<script>([\s\S]*?)<\/script>/,
-  )?.[1];
+  const appBody = plainScriptBodies(readFileSync(new URL("../apps/dashboard/index.html", import.meta.url), "utf8"))[0];
   assert.ok(appBody, "index.html bootstrap not found");
   assert.match(appBody, /stored === "light" \|\| stored === "dark"\s*\n\s*\? stored/);
   assert.match(appBody, /matchMedia\("\(prefers-color-scheme: light\)"\)\.matches\s*\n\s*\? "light"\s*\n\s*: "dark"/);

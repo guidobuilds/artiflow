@@ -23,18 +23,16 @@ test.describe("document editor and viewer", () => {
   });
 
   test("the comment thread opens with the seeded body and quoted text", async ({ ownerPage: page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem("artiflow:comments-visible", "shown");
-    });
     await page.goto(DOC);
     await expect(page.locator(".markdown-editor")).toContainText("The first paragraph seeds an e2e comment.", {
       timeout: 15_000,
     });
-    const rail = page.getByRole("button", { name: /Open thread by e2e owner/ });
-    await expect(rail).toBeVisible({ timeout: 15_000 });
-    await rail.click();
-    const thread = page.getByRole("region", { name: /Comment thread/ });
+    await page.locator("[data-artifact-bar]").getByRole("button", { name: "Comments", exact: true }).click();
+    const panel = page.getByRole("complementary", { name: "Comments" });
+    await expect(panel).toBeVisible({ timeout: 10_000 });
+    const thread = panel.locator("article").filter({ hasText: "Seed thread from the e2e pass" });
     await expect(thread).toBeVisible({ timeout: 10_000 });
+    await thread.getByRole("button", { name: "You" }).click();
     await expect(thread).toContainText("Seed thread from the e2e pass");
     await expect(thread).toContainText("The first paragraph seeds an e2e comment.");
   });

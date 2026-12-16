@@ -335,8 +335,8 @@ export function CanvasWorkspace({
         return [{ x: at.x + located.node.x, y: at.y + located.node.y, w: located.node.w, h: located.node.h }];
       }),
     );
-    return nodes ?? areaOfFrame(frame);
-  }, [artboardSelected, frame, frames, layout.origin.x, layout.origin.y, placementOf, scene, selected]);
+    return nodes;
+  }, [artboardSelected, frames, layout.origin.x, layout.origin.y, placementOf, scene, selected]);
   const layerRowList = useMemo(
     () => (pagesOpen && frame !== null ? layerRows({ nodes: frameNodesOf(frame) }) : []),
     [pagesOpen, frame],
@@ -545,11 +545,13 @@ export function CanvasWorkspace({
       ? `text:${selectedNode.id}`
       : selectedNode?.type === "path"
         ? `path:${selectedNode.id}`
-        : interiorSelectedBox !== null && interiorAppearanceNode !== null
-          ? `element:${interiorSelectedBox.frameId}:${interiorSelectedBox.hit.id}`
-          : interior.artboardFrame !== null && artboardSelected === interior.artboardFrame.id
-            ? `artboard:${interior.artboardFrame.id}`
-            : null;
+        : selectedNode !== null
+          ? `selection:${selectedNode.id}`
+          : interiorSelectedBox !== null && interiorAppearanceNode !== null
+            ? `element:${interiorSelectedBox.frameId}:${interiorSelectedBox.hit.id}`
+            : interior.artboardFrame !== null && artboardSelected === interior.artboardFrame.id
+              ? `artboard:${interior.artboardFrame.id}`
+              : null;
   if (inspectorClosedFor !== null && inspectorTarget !== inspectorClosedFor) setInspectorClosedFor(null);
   const inspectorShown = inspectorTarget !== null && inspectorTarget !== inspectorClosedFor;
   const previousInspectorTarget = useRef<string | null>(null);
@@ -570,7 +572,7 @@ export function CanvasWorkspace({
     inspectorWasOpen.current = inspectorOpen;
   }, [inspectorOpen]);
   useEffect(() => {
-    if (comparing || focus !== null || route.view === "play" || interaction !== null) return;
+    if (comparing || route.view === "play" || interaction !== null) return;
     const previous = previousInspectorTarget.current;
     previousInspectorTarget.current = inspectorTarget;
     if (inspectorTarget === null) {
@@ -586,7 +588,7 @@ export function CanvasWorkspace({
       setInspectorClosedFor(null);
       panel.open("inspector");
     }
-  }, [comparing, focus, inspectorClosedFor, inspectorTarget, interaction, panel, route.view]);
+  }, [comparing, inspectorClosedFor, inspectorTarget, interaction, panel, route.view]);
   const closeInspector = () => {
     const active = typeof document === "undefined" ? null : document.activeElement;
     const inspectorPanel =
@@ -890,7 +892,7 @@ export function CanvasWorkspace({
     panel.panel === "comments" ? (
       <SceneCommentsPanel />
     ) : panel.panel === "inspector" && inspectorShown ? (
-      multiSelected ? (
+      inspectorTarget.startsWith("selection:") ? (
         <SelectionInspector
           title={selectionTitle}
           count={selected.length}

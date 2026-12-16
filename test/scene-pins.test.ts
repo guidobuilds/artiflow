@@ -19,6 +19,7 @@ import {
 
 import { renderSceneDocument, type SceneArtboards } from "../apps/api/src/viewer/scene.ts";
 import { sceneThreadPlacement as viewerPlacement } from "../apps/api/src/viewer/comments-data.ts";
+import { scriptTags } from "./helpers/html-scan.ts";
 import { selectionBridgeScript } from "../apps/api/src/viewer/selection-bridge-script.ts";
 import {
   SCENE_PIN_CHANNEL,
@@ -89,16 +90,76 @@ const bridgeElements = (root: BridgeElement): BridgeElement[] => {
   return found;
 };
 
+const isTagNameStart = (ch: string | undefined): boolean => {
+  if (ch === undefined) return false;
+  const code = ch.charCodeAt(0);
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+};
+
+const isTagNameChar = (ch: string | undefined): boolean => {
+  if (ch === undefined) return false;
+  const code = ch.charCodeAt(0);
+  return isTagNameStart(ch) || (code >= 48 && code <= 57) || ch === "-";
+};
+
+const tagNameOf = (value: string): string | null => {
+  if (!isTagNameStart(value[0])) return null;
+  for (let index = 1; index < value.length; index += 1) {
+    if (!isTagNameChar(value[index])) return null;
+  }
+  return value.toLowerCase();
+};
+
+type AttributeSelector = { tag: string | null; name: string; value: string };
+
+const attributeSelectorOf = (part: string): AttributeSelector | null => {
+  let index = 0;
+  let tag: string | null = null;
+  if (isTagNameStart(part[0])) {
+    const start = index;
+    while (index < part.length && isTagNameChar(part[index])) index += 1;
+    tag = part.slice(start, index).toLowerCase();
+  }
+  if (part[index] !== "[") return null;
+  index += 1;
+  const nameStart = index;
+  while (index < part.length && part[index] !== "=" && part[index] !== "]") index += 1;
+  if (index === nameStart || part[index] !== "=") return null;
+  const name = part.slice(nameStart, index);
+  index += 1;
+  if (part[index] !== '"') return null;
+  index += 1;
+  let value = "";
+  let closed = false;
+  while (index < part.length) {
+    const ch = part[index]!;
+    if (ch === "\\" && index + 1 < part.length) {
+      value += part[index + 1]!;
+      index += 2;
+      continue;
+    }
+    if (ch === '"') {
+      closed = true;
+      index += 1;
+      break;
+    }
+    value += ch;
+    index += 1;
+  }
+  if (!closed || part[index] !== "]" || index + 1 !== part.length) return null;
+  return { tag, name, value };
+};
+
 const bridgeMatch = (element: BridgeElement, part: string): boolean => {
-  const attribute = /^([a-zA-Z][a-zA-Z0-9-]*)?\[([^=\]]+)="((?:\\.|[^"])*)"\]$/.exec(part);
+  const attribute = attributeSelectorOf(part);
   if (attribute !== null) {
-    const tag = attribute[1];
-    if (tag !== undefined && element.tagName.toLowerCase() !== tag.toLowerCase()) return false;
-    return element.getAttribute(attribute[2]!) === attribute[3]!.replace(/\\(.)/g, "$1");
+    if (attribute.tag !== null && element.tagName.toLowerCase() !== attribute.tag) return false;
+    return element.getAttribute(attribute.name) === attribute.value;
   }
   if (part.startsWith("[")) throw new Error("invalid selector");
   if (part.startsWith("#")) return element.id === part.slice(1);
-  if (/^[a-zA-Z][a-zA-Z0-9-]*$/.test(part)) return element.tagName.toLowerCase() === part.toLowerCase();
+  const tag = tagNameOf(part);
+  if (tag !== null) return element.tagName.toLowerCase() === tag;
   throw new Error("invalid selector");
 };
 
@@ -172,9 +233,9 @@ const bridgeDom = () => {
 };
 
 const bridgeScriptOf = (html: string): string => {
-  const match = /<script[^>]*>([\s\S]*?)<\/script>/.exec(html);
-  if (match === null) assert.fail("the bridge script is missing");
-  return match[1] ?? "";
+  const script = scriptTags(html)[0];
+  if (script === undefined) assert.fail("the bridge script is missing");
+  return script.body;
 };
 
 const nestedButtonDom = () => {

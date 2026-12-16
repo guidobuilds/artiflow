@@ -12,7 +12,7 @@ import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 
 import { ArtboardCard } from "../artboard-frame.tsx";
 import { PRESENT_PADDING, presentScaleOf, type PresentBox } from "../canvas-present.ts";
-import { FrameScenePins, useScenePins } from "../scene-comments.tsx";
+import { FrameScenePins, SceneCommentChrome, useScenePins } from "../scene-comments.tsx";
 
 const NO_BOX: PresentBox = { w: 0, h: 0 };
 const TOOLS_RESERVE = 64;
@@ -153,6 +153,7 @@ export function PlayMode({
           scene
         )}
       </div>
+      <SceneCommentChrome />
     </div>
   );
 }

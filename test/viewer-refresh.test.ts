@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { seededStore } from "./helpers/storage-fakes.ts";
+import { plainScriptBodies } from "./helpers/html-scan.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 
 import {
@@ -48,8 +49,7 @@ const srcdocOf = (page: string): string => {
   return unescapeAttribute(attribute);
 };
 
-const scriptBodies = (page: string): string[] =>
-  [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1] ?? "");
+const scriptBodies = (page: string): string[] => plainScriptBodies(page);
 
 const refreshScriptOf = (page: string): string => {
   const body = scriptBodies(page).at(-1);

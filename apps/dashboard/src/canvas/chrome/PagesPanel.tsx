@@ -214,6 +214,7 @@ export function PagesPanel({
       removeBlocked={removeBlocked}
       blockedReason={pageActions.blocked}
       readOnly={!pageActions.visible}
+      showList={view !== "system"}
     >
       {children}
     </NavDock>

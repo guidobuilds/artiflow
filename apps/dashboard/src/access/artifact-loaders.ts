@@ -113,7 +113,7 @@ export async function prefetchScene({
       retry: false,
     });
     if (canvasOpeningOf(published).kind !== "edit") return;
-    await context.queryClient.prefetchQuery({
+    void context.queryClient.prefetchQuery({
       queryKey: queryKeys.artifact.scene(params.artifactId),
       queryFn: () => getScene(params.artifactId),
       networkMode: "always",

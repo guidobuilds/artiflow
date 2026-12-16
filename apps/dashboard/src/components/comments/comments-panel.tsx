@@ -208,7 +208,7 @@ export function CommentsPanel({
       thread={thread}
       active={effectiveActive === thread.id}
       viewerId={viewerId}
-      showQuote={thread.stale === true || unplaced}
+      showQuote={thread.stale === true || unplaced || effectiveActive === thread.id}
       canReply={canComment}
       onActivate={() => onActivate(thread.id)}
       onResolve={

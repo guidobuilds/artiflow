@@ -25,7 +25,7 @@ import { createMcpApp, createMcpBearerVerifier } from "../apps/api/src/mcp/mount
 import { publicIssuer, publicResource } from "../apps/api/src/oauth.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
-import { FAVICON_LINK, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
+import { VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { startOAuthHarness, type OAuthHarness } from "./helpers/oauth.ts";
 
 const QUICKSTART = fileURLToPath(new URL("../apps/web/src/content/docs/docs/start/quickstart.md", import.meta.url));
@@ -353,38 +353,17 @@ integration("the documented artifact_write call returns revision 1 for the exact
   );
 });
 
-integration("the signed-in artifact page opens in the app, and embed keeps the sandboxed frame", async () => {
+integration("the signed-in artifact page and embed both open in the app", async () => {
   const artifactId = createdArtifact().artifactId;
   const sent = await read(`/artifact/${artifactId}`, { headers: { cookie }, redirect: "manual" });
   assert.equal(sent.status, 302);
   assert.equal(sent.headers.get("location"), `/view/${artifactId}`);
-  const page = await read(`/artifact/${artifactId}?embed=1`, { headers: { cookie } });
-  assert.equal(page.status, 200);
-  assert.equal(page.headers.get("content-type"), "text/html; charset=UTF-8");
-  assert.equal(page.headers.get("content-security-policy"), VIEWER_CSP);
-  assert.equal(page.headers.get("x-content-type-options"), "nosniff");
-  assert.equal(page.headers.get("cache-control"), "no-store");
-  const ownedFrame = srcdocOf(page.text);
-  assert.equal(ownedFrame.startsWith(sample.text), true, "the stored page leads the frame");
-  assert.equal(ownedFrame.includes("data-artiflow-bridge"), false, "embed ships no comment bridge");
-  assert.equal(page.text.includes('sandbox="allow-scripts"'), true);
-  assert.equal(page.text.includes("allow-same-origin"), false);
-  assert.equal(page.text.match(/<iframe /g)?.length, 1);
-  assert.equal(page.text.includes(FAVICON_LINK), true, "the page links the same-origin icon");
-  assert.equal(
-    /<link\b|<img\b/.test(page.text.replace(FAVICON_LINK, "")),
-    false,
-    "no external image, font or stylesheet is loaded",
-  );
-  assert.equal(page.text.includes("<b>Pricing comparison</b>"), false, "embed keeps the server viewer without its bar");
-  assert.equal(page.text.includes('event.key === "Escape"'), true);
-  for (const term of ["connect-src *", " ws:", " data:", "'unsafe-eval'", "frame-ancestors"])
-    assert.equal(page.headers.get("content-security-policy")?.includes(term), false, term);
-  assert.equal(
-    page.text.includes(`"/api/artifacts/${artifactId}"`),
-    true,
-    "the poller reads the widened owner-or-current-grant metadata route",
-  );
+  const embedded = await read(`/artifact/${artifactId}?embed=1`, {
+    headers: { cookie },
+    redirect: "manual",
+  });
+  assert.equal(embedded.status, 302);
+  assert.equal(embedded.headers.get("location"), `/view/${artifactId}?embed=1`);
 
   const anonymous = await read(`/artifact/${artifactId}`);
   assert.deepEqual([anonymous.status, anonymous.json], [401, { error: "unauthorized" }]);

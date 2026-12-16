@@ -19,7 +19,9 @@ import { loadConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
-import { accessPage, NOT_FOUND_PAGE, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
+import { accessPage, NOT_FOUND_PAGE, THEME_BOOTSTRAP, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
+import { shellScript } from "../apps/api/src/viewer/shell-script.ts";
+import { scriptTags } from "./helpers/html-scan.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
@@ -279,10 +281,21 @@ test(
       "the public page may poll its own origin and nothing else",
     );
     assert.ok(reply.text.includes("/share/" + linkA.token + "?meta=1"), "the poller reads the approved projection");
+    const scripts = scriptTags(reply.text);
     assert.deepEqual(
-      [reply.text.match(/<script>/g)?.length, reply.text.includes("&lt;script")],
-      [2, true],
-      "the wrapper ships its own inline scripts (theme bootstrap, focus toggle); the artifact's script reaches the page only escaped",
+      [scripts.length, scripts.every((script) => script.attributes === ""), reply.text.includes("&lt;script")],
+      [3, true, true],
+      "the public shell ships the theme bootstrap, the shell script and the refresh poller inline; the artifact's script reaches the page only escaped",
+    );
+    assert.ok(reply.text.includes(THEME_BOOTSTRAP), "the theme bootstrap is one of the inline scripts");
+    assert.ok(
+      scripts.some((script) => script.body === `\n${shellScript()}\n`),
+      "the public shell script is one of the inline scripts",
+    );
+    assert.equal(
+      scripts.some((script) => script.body.includes('document.title = "pwn"')),
+      false,
+      "the artifact's own script never becomes an inline script of the page",
     );
     assert.ok(
       srcdocOf(reply.text).startsWith(HTML_A),
@@ -332,15 +345,17 @@ test(
     await enableComments(a, artA.id, withComments.id);
     const shared = await read(`/share/${withComments.token}`);
     const sent = await read(`/artifact/${artA.id}`, { redirect: "manual" }, a);
-    const embedded = await read(`/artifact/${artA.id}?embed=1`, {}, a);
+    const embedded = await read(`/artifact/${artA.id}?embed=1`, { redirect: "manual" }, a);
     assert.equal(sent.status, 302);
     assert.equal(sent.headers.get("location"), `/view/${artA.id}`);
-    assert.equal(embedded.status, 200);
+    assert.equal(embedded.status, 302);
+    assert.equal(embedded.headers.get("location"), `/view/${artA.id}?embed=1`);
     assert.equal(shared.status, 200);
-    assert.equal(shared.text.includes('class="vbar-cell vbar-back"'), false, "the public page carries no back link");
+    assert.equal(shared.text.includes("Back to library"), false, "the public page carries no back link");
+    assert.equal(shared.text.includes('aria-label="Back to library"'), false, "the public page names no back control");
+    assert.equal(shared.text.includes('href="/library"'), false, "the public page links no library route");
     assert.match(shared.text, /const refresh = \{metaUrl:"\/share\//);
     assert.equal(shared.headers.get("cache-control"), "no-store");
-    assert.equal(embedded.headers.get("cache-control"), "no-store");
   },
 );
 

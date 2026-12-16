@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { FAVICON_LINK, NOT_FOUND_PAGE, SANDBOX, WRAPPER_CSP, wrapperPage } from "../apps/api/src/viewer/html.ts";
 import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/markdown.ts";
 import type { ViewerChrome } from "../apps/api/src/viewer/model.ts";
+import { hasHtmlTag, scriptTags } from "./helpers/html-scan.ts";
 
 const REFRESH = { plan: { kind: "reload" as const, metaUrl: "/api/artifacts/1111" }, revisionNumber: 4, sha256: "bbb" };
 const page = (fragment = "<p>x</p>", chrome: ViewerChrome = "none"): string =>
@@ -19,8 +20,8 @@ test("renderMarkdownFragment renders headings, emphasis and GFM tables", () => {
 
 test("raw HTML is escaped, never rendered, and script or event content cannot survive", () => {
   const fragment = renderMarkdownFragment("<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n");
-  assert.equal(/<script[ >]/i.test(fragment), false);
-  assert.equal(/<img/i.test(fragment), false);
+  assert.equal(hasHtmlTag(fragment, "script"), false);
+  assert.equal(hasHtmlTag(fragment, "img"), false);
   assert.ok(fragment.includes("&lt;script&gt;"), fragment);
   assert.ok(fragment.includes("&lt;img"), fragment);
 });
@@ -135,9 +136,13 @@ test("the markdown page ships one policy: today's meta and header intersect to t
 test("raw HTML in the markdown stays escaped in the rendered page", () => {
   const fragment = renderMarkdownFragment("<script>alert(1)</script>\n\n<b onclick=x>bold</b>\n");
   const html = page(fragment);
-  assert.equal(/<script[ >]alert/i.test(html), false, "an injected script never reaches the page");
+  assert.equal(
+    scriptTags(html).some((tag) => tag.body.includes("alert(1)")),
+    false,
+    "an injected script never reaches the page",
+  );
   assert.ok(html.includes("&lt;script&gt;"), "it is rendered as text");
-  assert.equal(/<b onclick/i.test(html), false);
+  assert.equal(html.toLowerCase().includes("<b onclick"), false);
 });
 
 test("the document page never links back to a library it does not offer", () => {

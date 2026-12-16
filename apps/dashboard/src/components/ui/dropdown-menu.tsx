@@ -169,7 +169,7 @@ export function DropdownMenuItem({
   const item = (
     <MenuPrimitive.Item
       className={itemClass(danger, size)}
-      aria-disabled={disabledReason === undefined ? undefined : true}
+      {...(disabledReason === undefined ? {} : { "aria-disabled": true })}
       disabled={disabled === true}
       onSelect={(event) => {
         if (blocked) {
@@ -232,7 +232,7 @@ export function DropdownMenuCheckboxItem({
       className={itemClass(false, size)}
       checked={checked}
       aria-checked={checked}
-      aria-disabled={disabledReason === undefined ? undefined : true}
+      {...(disabledReason === undefined ? {} : { "aria-disabled": true })}
       disabled={disabled === true}
       onSelect={(event) => {
         if (blocked) {
@@ -298,7 +298,7 @@ export function DropdownMenuSubTrigger({
         submenuTriggerRef.current = node;
       }}
       className={itemClass(false, size)}
-      aria-disabled={disabledReason === undefined ? undefined : true}
+      {...(disabledReason === undefined ? {} : { "aria-disabled": true })}
       disabled={disabled === true}
     >
       {icon === undefined ? null : (

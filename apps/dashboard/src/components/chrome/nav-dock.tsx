@@ -366,6 +366,7 @@ export type NavDockProps = {
   pendingRenameId?: string | null;
   onPendingRenameDone?: () => void;
   focusRequest?: NavFocusRequest | null;
+  showList?: boolean;
   children?: ReactNode;
 };
 
@@ -391,6 +392,7 @@ export function NavDock({
   pendingRenameId = null,
   onPendingRenameDone,
   focusRequest = null,
+  showList = true,
   children,
 }: NavDockProps) {
   const listId = useId();
@@ -449,32 +451,34 @@ export function NavDock({
       />
       {open ? (
         <div id={listId} className={PANEL}>
-          <NavRows
-            label={label}
-            items={items}
-            activeId={activeId}
-            onSelect={onSelect}
-            onAfterSelect={onAfterSelect}
-            onRename={onRename}
-            onMove={onMove}
-            onDelete={onDelete}
-            removeBlocked={removeBlocked}
-            blockedReason={blockedReason}
-            selectBlockedReason={selectBlockedReason}
-            readOnly={readOnly}
-            classes={DOCK_ROW_CLASSES}
-            pendingRenameId={pendingRenameId}
-            onPendingRenameDone={onPendingRenameDone}
-            focusActive={navRowsFocusActive({
-              open,
-              openedByButton,
-              pendingRenameId,
-              focusRequest,
-              appliedFocusSerial,
-            })}
-            showCheck={false}
-            renameLevel={DISMISS_LEVEL.dialog}
-          />
+          {showList ? (
+            <NavRows
+              label={label}
+              items={items}
+              activeId={activeId}
+              onSelect={onSelect}
+              onAfterSelect={onAfterSelect}
+              onRename={onRename}
+              onMove={onMove}
+              onDelete={onDelete}
+              removeBlocked={removeBlocked}
+              blockedReason={blockedReason}
+              selectBlockedReason={selectBlockedReason}
+              readOnly={readOnly}
+              classes={DOCK_ROW_CLASSES}
+              pendingRenameId={pendingRenameId}
+              onPendingRenameDone={onPendingRenameDone}
+              focusActive={navRowsFocusActive({
+                open,
+                openedByButton,
+                pendingRenameId,
+                focusRequest,
+                appliedFocusSerial,
+              })}
+              showCheck={false}
+              renameLevel={DISMISS_LEVEL.dialog}
+            />
+          ) : null}
           {showCreate ? (
             <button
               type="button"

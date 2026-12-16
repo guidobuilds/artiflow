@@ -21,6 +21,7 @@ import { canvasControllerScript } from "../apps/api/src/viewer/views/canvas-cont
 import { deckControllerScript } from "../apps/api/src/viewer/views/deck-controller.ts";
 import { renderSceneDocument } from "../apps/api/src/viewer/scene.ts";
 import { attributeSelectorsOf, matchesSelector } from "./helpers/frame-selector.ts";
+import { plainScriptBodies, scriptTags } from "./helpers/html-scan.ts";
 
 const rect = (overrides: Partial<RectNode> = {}): RectNode => ({
   id: "rect-1",
@@ -86,7 +87,7 @@ const scene = (...frames: SceneFrame[]): Scene => ({ formatVersion: SCENE_FORMAT
 
 const twoFrames = scene(frame(), frame({ id: "checkout", name: "Checkout" }));
 
-const inlineScript = (html: string): string => html.match(/<script>([^]*?)<\/script>/)?.[1] ?? "";
+const inlineScript = (html: string): string => plainScriptBodies(html)[0] ?? "";
 
 const frameTag = (html: string, id: string): string =>
   html.match(new RegExp(`<section[^>]*id="frame-${id}"[^>]*>`))?.[0] ?? "";
@@ -308,7 +309,8 @@ test("the scene doubles answer only the selector they are given", () => {
 
 test("the scene script queries the attributes the markup emits", () => {
   const html = renderSceneDocument(twoFrames);
-  const markup = html.replace(/<script>[^]*?<\/script>/i, "");
+  const script = scriptTags(html)[0];
+  const markup = script === undefined ? html : html.slice(0, script.start) + html.slice(script.end);
   const queried = attributeSelectorsOf(inlineScript(html));
   assert.ok(queried.length > 0, "the script queries at least one attribute selector");
   for (const name of queried)

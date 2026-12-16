@@ -131,7 +131,12 @@ export function EditingCanvas({
     () => (agent.areas.length === 0 ? visibleNotes : [...visibleNotes, ...agent.areas]),
     [agent.areas, visibleNotes],
   );
-  const viewport = useViewport({ stage, frames, visibleNotes: layoutNotes });
+  const viewport = useViewport({
+    stage,
+    frames,
+    visibleNotes: layoutNotes,
+    stageActive: route.view !== "play" && !compareActive(route.revision, route.compare),
+  });
   beforeArrival.current = () => {
     if (viewport.fitted && viewport.hasSurface && viewport.viewport.w > 0) viewport.freezeView();
   };

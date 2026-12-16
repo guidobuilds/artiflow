@@ -8,6 +8,7 @@ import { ANCHOR_KINDS_BY_DOCUMENT } from "@artiflow/domain/comment-anchors";
 import { mcpAppsViewerHtml } from "@artiflow/mcp-apps/viewer";
 import { displayName } from "@artiflow/plugin-core/associations";
 import { fileKind } from "@artiflow/plugin-core/write-kind";
+import { scriptTags } from "./helpers/html-scan.ts";
 import {
   ARTIFACT_KINDS,
   KIND_CAPABILITIES,
@@ -446,8 +447,9 @@ test("the registry survives a row that lost a capability without throwing", () =
 test("the viewer generator emits one parseable script holding today's registry map", () => {
   const html = mcpAppsViewerHtml();
   assert.match(html, /^<!DOCTYPE html>/, "the viewer stays a complete HTML5 document");
-  assert.equal([...html.matchAll(/<script\b/g)].length, 1, "the viewer ships exactly one inline script");
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
+  const scripts = scriptTags(html);
+  assert.equal(scripts.length, 1, "the viewer ships exactly one inline script");
+  const script = scripts[0]?.body ?? "";
   assert.ok(script.length > 0, "the inline script is extractable");
   assert.doesNotThrow(() => new Script(script), "the script stays syntactically parseable");
   const map = JSON.stringify(Object.fromEntries(ARTIFACT_KINDS.map((kind) => [kind, viewerFor(kind)])));

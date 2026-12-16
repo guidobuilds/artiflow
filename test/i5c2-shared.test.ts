@@ -18,7 +18,6 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { fetchSharedArtifacts, parseSharedArtifactList } from "../apps/dashboard/src/auth-client.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
@@ -260,44 +259,34 @@ test(
 );
 
 test(
-  "(g) the recipient opens the shared viewer byte-identically; a stranger gets the denied screen",
+  "(g) the owner and the recipient reach the same app viewer; a stranger gets the denied screen",
   { skip: SKIP, timeout: 60_000 },
   async () => {
-    const own = await read(`/artifact/${shared.id}?embed=1`, {}, a);
-    const recipient = await read(`/artifact/${shared.id}?embed=1`, {}, b);
-    const island = /<script type="application\/json" id="viewer-comments-data">([^<]*)<\/script>/;
-    const menuTrigger =
-      /<span data-island="actions"><button type="button" data-control="menu"[^>]*>Actions<\/button><\/span>/;
-    const menuConfigLine = /\n<script type="application\/json" id="viewer-management-data">[^<]*<\/script>/;
-    const menuBundleLine = /\n<script type="module" src="[^"]*viewer-actions[^"]*"><\/script>/;
-    const withoutData = (html: string) =>
-      html.replace(island, "DATA").replace(menuTrigger, "").replace(menuConfigLine, "").replace(menuBundleLine, "");
-    assert.deepEqual(
-      [own.status, recipient.status, withoutData(recipient.text) === withoutData(own.text)],
-      [200, 200, true],
-      "the granted recipient receives the owner's exact wrapper page, minus the per-view comment data",
-    );
-    assert.equal(own.text.includes("viewer-comments-data"), false, "embed keeps the server viewer without its margin");
-    assert.equal(recipient.text.includes("viewer-comments-data"), false);
+    const own = await read(`/artifact/${shared.id}?embed=1`, { redirect: "manual" }, a);
+    const recipient = await read(`/artifact/${shared.id}?embed=1`, { redirect: "manual" }, b);
     assert.deepEqual(
       [
-        recipient.headers.get("content-type"),
-        recipient.headers.get("content-security-policy"),
-        recipient.headers.get("x-content-type-options"),
-        recipient.headers.get("cache-control"),
+        own.status,
+        recipient.status,
+        own.headers.get("location"),
+        recipient.headers.get("location"),
+        own.text === recipient.text,
       ],
-      ["text/html; charset=UTF-8", VIEWER_CSP, "nosniff", "no-store"],
+      [302, 302, `/view/${shared.id}?embed=1`, `/view/${shared.id}?embed=1`, true],
+      "the granted recipient receives the owner's exact app redirect",
     );
-    assert.equal(
-      recipient.headers.get("content-security-policy")?.endsWith("connect-src 'self'"),
-      true,
-      "the recipient's page carries the same same-origin-only policy as the owner's",
-    );
-    assert.ok(recipient.text.includes(`/api/artifacts/${shared.id}`), "the poller targets this artifact's metadata");
+    const ownPlain = await read(`/artifact/${shared.id}`, { redirect: "manual" }, a);
+    const recipientPlain = await read(`/artifact/${shared.id}`, { redirect: "manual" }, b);
     assert.deepEqual(
-      [recipient.text.includes(`sandbox="allow-scripts"`), recipient.text.includes("allow-same-origin")],
-      [true, false],
-      "same opaque-origin sandbox as the owner viewer",
+      [
+        ownPlain.status,
+        recipientPlain.status,
+        ownPlain.headers.get("location"),
+        recipientPlain.headers.get("location"),
+        ownPlain.text === recipientPlain.text,
+      ],
+      [302, 302, `/view/${shared.id}`, `/view/${shared.id}`, true],
+      "the signed-in viewer sends owner and recipient to the same app surface",
     );
     const stranger = await read(`/artifact/${shared.id}`, {}, c);
     const missing = await read(`/artifact/${randomUUID()}`, {}, c);
