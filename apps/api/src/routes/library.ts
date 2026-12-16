@@ -26,8 +26,15 @@ import {
   type ArtifactSummary,
   type SharedArtifactListResponse,
 } from "@artiflow/contracts/artifacts";
+import { acceptsHtml } from "@artiflow/domain/artifact-access";
 import { originOf } from "../viewer/artifact.ts";
-import { missingTargetPage, NOT_FOUND_HEADERS, NOT_FOUND_PAGE } from "../viewer/chrome/theme.ts";
+import {
+  accessPage,
+  ARTIFACT_PAGE_HEADERS,
+  missingTargetPage,
+  NOT_FOUND_PAGE,
+  type AccessPageInput,
+} from "../viewer/chrome/theme.ts";
 import { commentConfig, commentThreads } from "../viewer/model.ts";
 import { prepareViewer } from "../viewer/prepare.ts";
 import { htmlView } from "../viewer/views/html.ts";
@@ -134,6 +141,37 @@ export function commentsListGate<A extends ReadableArtifactRow>(input: {
 
 const methodNotAllowed = (c: Context) => jsonError(c, "method_not_allowed", 405);
 
+type BrowserIdentity = { userId: string; email: string | null };
+type PageStatus = 401 | 403 | 404 | 409 | 500;
+
+const browserIdentity = async (auth: LibraryAuth, headers: Headers): Promise<BrowserIdentity | null> => {
+  const session = (await auth.api.getSession({ headers })) as {
+    user?: { id?: unknown; email?: unknown };
+  } | null;
+  const id = session?.user?.id;
+  if (typeof id !== "string" || id.length === 0) return null;
+  const email = typeof session?.user?.email === "string" ? session.user.email : null;
+  return { userId: id, email };
+};
+
+const requestAddress = (c: Context): string => {
+  const url = new URL(c.req.url);
+  return `${url.pathname}${url.search}`;
+};
+
+const accessResponse = (c: Context, status: PageStatus, input: AccessPageInput): Response =>
+  c.html(accessPage(input), status, ARTIFACT_PAGE_HEADERS);
+
+async function artifactExists(db: AppDb, artifactId: string): Promise<boolean> {
+  if (!isUuid(artifactId)) return false;
+  const rows = await db
+    .select({ id: artifacts.id })
+    .from(artifacts)
+    .where(and(eq(artifacts.id, artifactId), isNull(artifacts.deletedAt)))
+    .limit(1);
+  return rows.length > 0;
+}
+
 async function readableArtifact(db: AppDb, artifactId: string, userId: string) {
   return (
     await db
@@ -214,6 +252,19 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     } satisfies ArtifactDetail);
   });
 
+  app.get("/api/artifacts/:id/access", async (c) => {
+    c.header("cache-control", "no-store");
+    if (c.req.raw.headers.has("authorization")) return c.json({ error: "unauthorized" }, 401);
+    const identity = await browserIdentity(auth, c.req.raw.headers);
+    if (!identity) return c.json({ error: "unauthorized" }, 401);
+    const artifactId = c.req.param("id");
+    if (!isUuid(artifactId)) return c.json({ access: "missing" });
+    const row = await readableArtifact(db, artifactId, identity.userId);
+    if (row) return c.json({ access: "allowed" });
+    const exists = await artifactExists(db, artifactId);
+    return c.json({ access: exists ? "denied" : "missing" });
+  });
+
   const publishedSceneOf = (storageKey: string, sha256: string) => async (): Promise<Scene | SceneV2 | null> => {
     const read = await store.getRevision(storageKey, sha256, maxBytes);
     if (!read.ok) return null;
@@ -228,18 +279,34 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     embed: boolean,
     transport: "session" | "bearer",
     requestedRevisionId?: string,
+    email: string | null = null,
   ) => {
+    const failure = (status: 409 | 500, error: string): Response =>
+      transport === "session" && acceptsHtml(c.req.header("accept"))
+        ? accessResponse(c, status, { reason: "server", returnTo: requestAddress(c) })
+        : c.json({ error }, status);
     const row = await readableArtifact(db, artifactId, viewerId);
-    if (!row) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
-    if (!row.storageKey || !row.sha256 || row.revisionNumber === null || row.revisionId === null)
-      return c.json({ error: "no_current_revision" }, 409);
-    const appHref = appSurfaceHref(c, row, transport);
-    if (appHref !== null) return c.redirect(appHref, 302);
     const artifactHref = `/artifact/${encodeURIComponent(artifactId)}`;
+    if (!row) {
+      if (transport === "session") {
+        const exists = await artifactExists(db, artifactId);
+        return exists
+          ? accessResponse(c, 403, { reason: "denied", email, returnTo: requestAddress(c) })
+          : accessResponse(c, 404, { reason: "missing", returnTo: requestAddress(c) });
+      }
+      return c.html(NOT_FOUND_PAGE, 404, ARTIFACT_PAGE_HEADERS);
+    }
+    if (!row.storageKey || !row.sha256 || row.revisionNumber === null || row.revisionId === null)
+      return failure(409, "no_current_revision");
     const pinnedRow =
       requestedRevisionId === undefined ? undefined : await revisionRow(db, artifactId, requestedRevisionId);
-    if (requestedRevisionId !== undefined && pinnedRow === undefined)
-      return c.html(missingTargetPage("revision", artifactHref), 404, NOT_FOUND_HEADERS);
+    if (requestedRevisionId !== undefined && pinnedRow === undefined) {
+      return transport === "session"
+        ? accessResponse(c, 404, { reason: "version", returnTo: requestAddress(c) })
+        : c.html(missingTargetPage("revision", artifactHref), 404, ARTIFACT_PAGE_HEADERS);
+    }
+    const appHref = appSurfaceHref(c, row, transport);
+    if (appHref !== null) return c.redirect(appHref, 302);
     const shown =
       pinnedRow === undefined
         ? {
@@ -260,22 +327,22 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     const request =
       transport === "bearer" ? ({ kind: "bearer", viewerId } as const) : ({ kind: "session", viewerId } as const);
     const read = await store.getRevision(shown.storageKey, shown.sha256, maxBytes);
-    if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
+    if (!read.ok) return failure(500, "artifact_unavailable");
     const search = new URL(c.req.url).searchParams;
     const shared = { db, artifact, request, embed };
     if (rendersInlineMarkdown(row.kind)) {
       const decoded = decodeMarkdownText(read.value.bytes);
-      if (!decoded.ok) return c.json({ error: "artifact_unavailable" }, 500);
+      if (!decoded.ok) return failure(500, "artifact_unavailable");
       const model = await prepareViewer({ ...shared, source: decoded.text });
       const page = markdownView(model, renderMarkdownFragment(decoded.text));
-      return c.html(page.html, 200, page.headers);
+      return c.html(page.html, 200, { ...page.headers, vary: "accept" });
     }
     if (viewerFor(row.kind) === "scene") {
       const scene = readScene(new TextDecoder().decode(read.value.bytes));
-      if (!scene.ok) return c.json({ error: "artifact_unavailable" }, 500);
+      if (!scene.ok) return failure(500, "artifact_unavailable");
       const link = parseSceneLink(search);
       const gap = sceneLinkGap(scene.value, link);
-      if (gap !== null) return c.html(missingTargetPage(gap, artifactHref), 404, NOT_FOUND_HEADERS);
+      if (gap !== null) return c.html(missingTargetPage(gap, artifactHref), 404, ARTIFACT_PAGE_HEADERS);
       const plan = planSceneView(scene.value, link);
       const origin = originOf(c.req.url);
       const images: SceneImages | undefined =
@@ -301,11 +368,11 @@ export function createLibraryApp(options: LibraryOptions): Hono {
           artboardDepsOf({ db, artifactStore: store, viewerId, origin, maxBytes }),
         ),
       });
-      return c.html(page.html, 200, page.headers);
+      return c.html(page.html, 200, { ...page.headers, vary: "accept" });
     }
     const model = await prepareViewer({ ...shared, source: null });
     const page = htmlView(model, new TextDecoder().decode(read.value.bytes));
-    return c.html(page.html, 200, page.headers);
+    return c.html(page.html, 200, { ...page.headers, vary: "accept" });
   };
 
   const requestedRevision = (c: Context): { invalid: true } | { invalid: false; id: string | undefined } => {
@@ -352,13 +419,13 @@ export function createLibraryApp(options: LibraryOptions): Hono {
 
   app.get("/artifact/:id", async (c) => {
     const revision = requestedRevision(c);
-    if (revision.invalid)
-      return c.html(
-        missingTargetPage("revision", `/artifact/${encodeURIComponent(c.req.param("id"))}`),
-        404,
-        NOT_FOUND_HEADERS,
-      );
     if (c.req.raw.headers.has("authorization")) {
+      if (revision.invalid)
+        return c.html(
+          missingTargetPage("revision", `/artifact/${encodeURIComponent(c.req.param("id"))}`),
+          404,
+          ARTIFACT_PAGE_HEADERS,
+        );
       if (!options.bearerVerifier) return c.json({ error: "unauthorized" }, 401);
       return options.bearerVerifier(c.req.raw, (_request, claims) => {
         if (!claims.userId) {
@@ -372,17 +439,39 @@ export function createLibraryApp(options: LibraryOptions): Hono {
         return viewerPage(c, c.req.param("id"), claims.userId, true, "bearer", revision.id);
       });
     }
-    const viewerId = await sessionUserId(auth, c.req.raw.headers);
-    if (!viewerId) return c.json({ error: "unauthorized" }, 401);
-    return viewerPage(c, c.req.param("id"), viewerId, c.req.query("embed") === "1", "session", revision.id);
+    const browser = await browserIdentity(auth, c.req.raw.headers);
+    if (!browser) {
+      if (acceptsHtml(c.req.header("accept")))
+        return accessResponse(c, 401, { reason: "login", returnTo: requestAddress(c) });
+      return c.json({ error: "unauthorized" }, 401);
+    }
+    if (revision.invalid) return accessResponse(c, 404, { reason: "version", returnTo: requestAddress(c) });
+    return viewerPage(
+      c,
+      c.req.param("id"),
+      browser.userId,
+      c.req.query("embed") === "1",
+      "session",
+      revision.id,
+      browser.email,
+    );
   });
 
   app.get("/artifact/:id/compare", async (c) => {
-    const viewerId = await sessionUserId(auth, c.req.raw.headers);
-    if (!viewerId) return c.json({ error: "unauthorized" }, 401);
+    const browser = await browserIdentity(auth, c.req.raw.headers);
+    if (!browser) {
+      if (!c.req.raw.headers.has("authorization") && acceptsHtml(c.req.header("accept")))
+        return accessResponse(c, 401, { reason: "login", returnTo: requestAddress(c) });
+      return c.json({ error: "unauthorized" }, 401);
+    }
     const artifactId = c.req.param("id");
-    const row = await readableArtifact(db, artifactId, viewerId);
-    if (!row) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+    const row = await readableArtifact(db, artifactId, browser.userId);
+    if (!row) {
+      const exists = await artifactExists(db, artifactId);
+      return exists
+        ? accessResponse(c, 403, { reason: "denied", email: browser.email, returnTo: requestAddress(c) })
+        : accessResponse(c, 404, { reason: "missing", returnTo: requestAddress(c) });
+    }
     if (!rendersScene(row.kind)) {
       const id = encodeURIComponent(artifactId);
       const normal = editsDocumentInApp(row.kind)
@@ -394,9 +483,10 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     }
     const from = c.req.query("from") ?? "";
     const to = c.req.query("to") ?? "";
-    if (!isUuid(from) || !isUuid(to)) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+    if (!isUuid(from) || !isUuid(to)) return accessResponse(c, 404, { reason: "version", returnTo: requestAddress(c) });
     const [before, after] = await Promise.all([revisionRow(db, artifactId, from), revisionRow(db, artifactId, to)]);
-    if (before === undefined || after === undefined) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+    if (before === undefined || after === undefined)
+      return accessResponse(c, 404, { reason: "version", returnTo: requestAddress(c) });
     const sceneOf = async (revision: RevisionRow): Promise<Scene | SceneV2 | null> => {
       const read = await store.getRevision(revision.storageKey, revision.sha256, maxBytes);
       if (!read.ok) return null;
@@ -404,15 +494,23 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       return parsed.ok ? parsed.value : null;
     };
     const [beforeScene, afterScene] = await Promise.all([sceneOf(before), sceneOf(after)]);
-    if (beforeScene === null || afterScene === null) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+    if (beforeScene === null || afterScene === null) {
+      if (acceptsHtml(c.req.header("accept")))
+        return accessResponse(c, 500, { reason: "server", returnTo: requestAddress(c) });
+      return c.json({ error: "artifact_unavailable" }, 500);
+    }
     const asked = c.req.query("frame");
     const requested = asked === undefined || asked === "" ? null : asked;
     const hasFrame = (scene: Scene | SceneV2): boolean =>
       requested !== null && scene.frames.some((entry) => entry.id === requested);
     if (requested !== null && !(hasFrame(beforeScene) && hasFrame(afterScene)))
-      return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+      return c.html(
+        missingTargetPage("artboard", `/artifact/${encodeURIComponent(artifactId)}`),
+        404,
+        ARTIFACT_PAGE_HEADERS,
+      );
     const surface = editsSceneInApp(row.kind) ? "canvas" : presentsSlides(row.kind) ? "deck" : null;
-    if (surface === null) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+    if (surface === null) return accessResponse(c, 404, { reason: "missing", returnTo: requestAddress(c) });
     const query = new URLSearchParams({ revision: from, compare: to });
     if (requested !== null) query.set("frame", requested);
     return c.redirect(`/${surface}/${encodeURIComponent(artifactId)}?${query.toString()}`, 302);

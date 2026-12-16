@@ -18,7 +18,7 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
-import { NOT_FOUND_PAGE, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
+import { VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { fetchSharedArtifacts, parseSharedArtifactList } from "../apps/dashboard/src/auth-client.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
@@ -260,7 +260,7 @@ test(
 );
 
 test(
-  "(g) the recipient opens the shared viewer byte-identically; a stranger gets the identical 404",
+  "(g) the recipient opens the shared viewer byte-identically; a stranger gets the denied screen",
   { skip: SKIP, timeout: 60_000 },
   async () => {
     const own = await read(`/artifact/${shared.id}?embed=1`, {}, a);
@@ -302,10 +302,14 @@ test(
     const stranger = await read(`/artifact/${shared.id}`, {}, c);
     const missing = await read(`/artifact/${randomUUID()}`, {}, c);
     assert.deepEqual(
-      [stranger.status, missing.status, stranger.text === missing.text, stranger.text],
-      [404, 404, true, NOT_FOUND_PAGE],
-      "the canRead gate keeps foreign and missing indistinguishable, now as the branded 404 page",
+      [stranger.status, missing.status, stranger.text === missing.text],
+      [403, 404, false],
+      "the signed-in viewer tells no access apart from missing",
     );
+    assert.match(stranger.text, /You don’t have access/);
+    assert.match(missing.text, /This artifact doesn’t exist/);
+    assert.equal(stranger.text.includes("Shared artifact"), false);
+    assert.equal(missing.text.includes("Shared artifact"), false);
   },
 );
 

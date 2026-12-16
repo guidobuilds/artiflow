@@ -51,8 +51,11 @@ link, decides which version it shows, and turns it off again.
 - A pinned link shows the pinned version, with a banner that says so. It does not follow newer
   publications and never shows comments.
 
-A public link does not expire on its own. It stops when the owner revokes or rotates it, or when the
-artifact is deleted. Copies that someone already opened elsewhere are not recalled.
+A public link does not expire on its own. It stops when the owner turns it off or renews it, or when
+the artifact is deleted. A turned-off or renewed link answers the screen **This link was turned off**,
+with a **Sign in** action. An unknown token, a deleted artifact or a pinned version that no longer exists
+answers the shared **This artifact doesn’t exist** screen. Copies that someone already opened
+elsewhere are not recalled.
 
 ## Embedding
 
@@ -65,16 +68,17 @@ the public page.
 - [ ] The row reads **Anyone with the link can view** and the toast said **Link copied**.
 - [ ] Opening the URL in a private window shows the artifact without signing in.
 - [ ] The visitor has no **Share…**, **Delete…**, edit or comment control.
-- [ ] After **Turn off this link**, the same URL shows **This page isn't here.**
+- [ ] After **Turn off this link**, the same URL shows **This link was turned off**.
 
 ## Troubleshooting
 
-| Symptom                                     | Likely cause                                                                                    | Fix                                                                             |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| The old URL shows **This page isn't here.** | The link was turned off or renewed, or the artifact was deleted                                 | Create or renew a link, and send the new URL                                    |
-| The URL was lost                            | The server stores only the hash, so the address is shown only when created                      | Choose **Renew link** in **Link options** to get a new one                      |
-| The link shows an older version             | The link is pinned to one version                                                               | Create a link that follows the latest publication                               |
-| Comments are missing from the link          | **Show comments to visitors** is off, the link is pinned, or the artifact is a Design or a Deck | Turn the option on, unpin the link, or accept that scene links have no comments |
+| Symptom                                        | Likely cause                                                                                    | Fix                                                                             |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| The old URL shows **This link was turned off** | The link was turned off or renewed                                                              | Create or renew a link, and send the new URL                                    |
+| The URL shows **This artifact doesn’t exist**  | The token is unknown, the artifact was deleted, or its pinned version is gone                   | Create a new link, or ask the owner to restore or share it                      |
+| The URL was lost                               | The server stores only the hash, so the address is shown only when created                      | Choose **Renew link** in **Link options** to get a new one                      |
+| The link shows an older version                | The link is pinned to one version                                                               | Create a link that follows the latest publication                               |
+| Comments are missing from the link             | **Show comments to visitors** is off, the link is pinned, or the artifact is a Design or a Deck | Turn the option on, unpin the link, or accept that scene links have no comments |
 
 ## Related
 

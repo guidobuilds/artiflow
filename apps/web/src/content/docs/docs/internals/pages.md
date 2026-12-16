@@ -52,10 +52,13 @@ and does not depend on the dashboard build.
 
 ## The viewer
 
-The signed-in entry point is `GET /artifact/:id` in `apps/api/src/routes/library.ts`. With a session it
-redirects an HTML Page to `/view/<id>`, which is the React surface in
-`apps/dashboard/src/view/HtmlViewPage.tsx`. With a bearer token, or with `?embed=1`, it serves the
-server-rendered page instead.
+The signed-in entry point is `GET /artifact/:id` in `apps/api/src/routes/library.ts`. Without a
+session, a browser request that accepts `text/html` receives the **Sign in to open this** screen with
+status `401`; other clients keep the JSON `401`. With a session it redirects an HTML Page to
+`/view/<id>`, which is the React surface in `apps/dashboard/src/view/HtmlViewPage.tsx`, once the
+artifact and any pinned revision exist. A missing artifact, denied access, a missing version and a
+server failure answer the shared error screens with their statuses. With a bearer token, or with
+`?embed=1`, it serves the server-rendered page instead.
 
 The server path uses `htmlView` in `apps/api/src/viewer/views/html.ts`:
 

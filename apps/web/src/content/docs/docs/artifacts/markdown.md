@@ -72,8 +72,8 @@ You can keep writing above, between and below the placeholders while the agent w
 including anyone with a public link, see only the sections the agent has delivered, each one
 appearing in turn. A delivered batch lands whole, so a section appears when the agent's batch arrives
 rather than character by character; the status window is what reports presence and progress while the
-agent works. A link pinned to a version stays on that version, and a revoked link stops
-showing anything. With reduced motion turned on, nothing blinks, pulses or animates.
+agent works. A link pinned to a version stays on that version, and a revoked link shows that
+it was turned off. With reduced motion turned on, nothing blinks, pulses or animates.
 
 ## What renders
 

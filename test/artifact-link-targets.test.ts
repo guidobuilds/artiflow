@@ -153,7 +153,7 @@ test("the answer for a missing target names what is gone and points at the artif
   const artboard = missingTargetPage("artboard", `/artifact/${ARTIFACT}`);
   assert.match(artboard, /This artboard isn&#39;t here\./);
   assert.match(artboard, /<\/main>/);
-  assert.match(artboard, new RegExp(`<a href="/artifact/${ARTIFACT}">Back to the Design</a>`));
+  assert.match(artboard, new RegExp(`<a class="cta p" href="/artifact/${ARTIFACT}">Back to the Design</a>`));
   assert.doesNotMatch(artboard, /<iframe/);
   const revision = missingTargetPage("revision", `/artifact/${ARTIFACT}`);
   assert.match(revision, /404 · Version not found/);
@@ -178,6 +178,6 @@ test("both viewer routes ask which target is missing before they plan a view", (
   }
   assert.match(
     source("../apps/api/src/routes/library.ts"),
-    /if \(requestedRevisionId !== undefined && pinnedRow === undefined\)[\s\S]{0,80}?missingTargetPage\("revision", artifactHref\)/,
+    /if \(requestedRevisionId !== undefined && pinnedRow === undefined\)[\s\S]{0,260}?missingTargetPage\("revision", artifactHref\)/,
   );
 });
