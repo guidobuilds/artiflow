@@ -29,6 +29,7 @@ export const COLLAB_CLOSE_FORBIDDEN = 4403;
 export const COLLAB_CLOSE_NOT_FOUND = 4404;
 export const COLLAB_CLOSE_PROTOCOL = 1002;
 export const COLLAB_CLOSE_GOING_AWAY = 1001;
+export const COLLAB_CLOSE_TRY_AGAIN = 1013;
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
@@ -185,9 +186,11 @@ async function serveSocket(input: {
   let ready = false;
   let closed = false;
   let cleanup: (() => void) | null = null;
+  let terminateTimer: ReturnType<typeof setTimeout> | null = null;
   let dispatch: (bytes: Uint8Array) => void = (): void => undefined;
 
   ws.on("message", (data: RawData, isBinary: boolean) => {
+    if (closed) return;
     if (!isBinary) return;
     const bytes = bytesOf(data);
     if (bytes === null) return;
@@ -199,6 +202,10 @@ async function serveSocket(input: {
   });
   ws.on("close", () => {
     closed = true;
+    if (terminateTimer !== null) {
+      clearTimeout(terminateTimer);
+      terminateTimer = null;
+    }
     const pending = cleanup;
     cleanup = null;
     pending?.();
@@ -229,14 +236,46 @@ async function serveSocket(input: {
   };
   room.awareness.on("update", onAwareness);
 
+  let reauthorize: ReturnType<typeof setInterval> | null = null;
+  let session: OpenSession | null = null;
+  let released = false;
+
+  const release = (): void => {
+    if (released) return;
+    released = true;
+    if (reauthorize !== null) clearInterval(reauthorize);
+    if (terminateTimer !== null) {
+      clearTimeout(terminateTimer);
+      terminateTimer = null;
+    }
+    if (session !== null) input.sessions.delete(session);
+    room.awareness.off("update", onAwareness);
+    removeAwarenessStates(room.awareness, [...controlled], null);
+    void rooms.leave({ room, connection });
+  };
+
+  const refuse = (code: number, reason: string): void => {
+    if (closed) return;
+    closed = true;
+    ready = false;
+    queued.length = 0;
+    cleanup = null;
+    release();
+    ws.close(code, reason);
+    terminateTimer = setTimeout(() => {
+      ws.terminate();
+    }, CLOSE_TIMEOUT_MS);
+    terminateTimer.unref?.();
+  };
+
   const applyAuthorization = (current: CollabAuthorization): boolean => {
     if (closed) return false;
     if (!current.ok) {
-      ws.close(current.code, current.reason);
+      refuse(current.code, current.reason);
       return false;
     }
     if (current.userId !== authorization.userId) {
-      ws.close(COLLAB_CLOSE_UNAUTHORIZED, "unauthorized");
+      refuse(COLLAB_CLOSE_UNAUTHORIZED, "unauthorized");
       return false;
     }
     return true;
@@ -249,18 +288,11 @@ async function serveSocket(input: {
       () => undefined,
     );
   };
-  const reauthorize = setInterval(checkAuthorization, input.reauthorizeMs);
+  reauthorize = setInterval(checkAuthorization, input.reauthorizeMs);
   reauthorize.unref?.();
-  const session: OpenSession = { artifactId, userId: authorization.userId, reauthorize: checkAuthorization };
-  input.sessions.add(session);
-
-  const release = (): void => {
-    clearInterval(reauthorize);
-    input.sessions.delete(session);
-    room.awareness.off("update", onAwareness);
-    removeAwarenessStates(room.awareness, [...controlled], null);
-    void rooms.leave({ room, connection });
-  };
+  const openSession: OpenSession = { artifactId, userId: authorization.userId, reauthorize: checkAuthorization };
+  session = openSession;
+  input.sessions.add(openSession);
   cleanup = release;
   if (closed) {
     cleanup = null;
@@ -270,12 +302,11 @@ async function serveSocket(input: {
 
   const current = await authorize({ headers: input.headers, artifactId }).catch(() => null);
   if (closed) return;
-  if (current !== null && !applyAuthorization(current)) {
-    const pending = cleanup;
-    cleanup = null;
-    pending?.();
+  if (current === null) {
+    refuse(COLLAB_CLOSE_TRY_AGAIN, "try_again_later");
     return;
   }
+  if (!applyAuthorization(current)) return;
 
   dispatch = (bytes: Uint8Array): void => {
     const decoder = decoding.createDecoder(bytes);
@@ -291,7 +322,7 @@ async function serveSocket(input: {
       if (messageType === MESSAGE_AWARENESS)
         applyAwarenessUpdate(room.awareness, decoding.readVarUint8Array(decoder), connection);
     } catch {
-      ws.close(COLLAB_CLOSE_PROTOCOL, "protocol_error");
+      refuse(COLLAB_CLOSE_PROTOCOL, "protocol_error");
     }
   };
 
