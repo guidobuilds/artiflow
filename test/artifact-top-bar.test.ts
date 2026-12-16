@@ -179,7 +179,17 @@ test("every role and kind follows the control table for the buttons it shows", (
       assert.match(html, /aria-label="Version history\. Current: v2"/, `${role}/${kind} keeps the version`);
       assert.equal(html.includes('aria-label="Share"'), controls.share.kind !== "absent", `${role}/${kind} Share`);
       assert.equal(html.includes('aria-label="Comments"'), true, `${role}/${kind} Comments`);
-      assert.equal(html.includes('aria-label="Play"'), controls.play.kind !== "absent", `${role}/${kind} Play`);
+      const playLabel = kind === "markdown" ? "Read full screen" : "Play";
+      assert.equal(
+        html.includes(`aria-label="${playLabel}"`),
+        controls.play.kind !== "absent",
+        `${role}/${kind} ${playLabel}`,
+      );
+      if (kind === "markdown") {
+        assert.equal(html.includes('aria-label="Play"'), false, `${role}/${kind} no Play on a document`);
+      } else {
+        assert.equal(html.includes('aria-label="Read full screen"'), false, `${role}/${kind} no reading on ${kind}`);
+      }
       assert.equal(html.includes('aria-label="Ada is here"'), kind === "markdown", `${role}/${kind} people`);
       assert.equal(html.includes(">1<"), false, "a zero comment count renders no text");
     }
@@ -188,6 +198,7 @@ test("every role and kind follows the control table for the buttons it shows", (
 
 test("absent controls and missing slots are not rendered, and blocked Play carries its reason", () => {
   const html = renderBar({
+    kind: "deck",
     controls: artifactControlsOf({
       access: "reader",
       artifact: "deck",
@@ -214,6 +225,59 @@ test("absent controls and missing slots are not rendered, and blocked Play carri
   assert.match(comments, /aria-label="Comments"/);
   assert.match(comments, />4</);
   assert.match(comments, /aria-pressed="true"/);
+});
+
+test("the play action picks its label and icon by kind and turns into Exit while playing", () => {
+  const markdown = renderBar({ onPlay: () => {} });
+  const markdownButton = /<button[^>]*aria-label="Read full screen"[^>]*>/.exec(markdown)?.[0] ?? "";
+  assert.ok(markdownButton, "a document offers Read full screen");
+  assert.match(markdownButton, /aria-label="Read full screen"/);
+  assert.match(markdown, /d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/, "Read full screen uses the max icon");
+  assert.equal(markdownButton.includes("aria-disabled"), false);
+  for (const kind of ["canvas", "html", "deck"] as const) {
+    const html = renderBar({ kind, controls: controlsFor("owner", kind), onPlay: () => {} });
+    assert.match(html, /aria-label="Play"/, `${kind} keeps Play`);
+    assert.equal(html.includes('aria-label="Read full screen"'), false, `${kind} has no reading label`);
+    assert.match(html, /d="M7 4\.5v15L19 12z"/, `${kind} keeps the play icon`);
+  }
+  const blocked = renderBar({
+    controls: artifactControlsOf({
+      access: "owner",
+      artifact: "markdown",
+      entry: "app",
+      phase: "loading",
+      playing: false,
+      agentWorking: false,
+      step: null,
+      fixedWidth: false,
+    }),
+    onPlay: () => {},
+  });
+  assert.match(blocked, /aria-label="Read full screen"[^>]*aria-disabled="true"/);
+  const playing = renderBar({
+    playing: true,
+    onExit: () => {},
+    controls: artifactControlsOf({
+      access: "owner",
+      artifact: "markdown",
+      entry: "app",
+      phase: "ready",
+      playing: true,
+      agentWorking: false,
+      step: null,
+      fixedWidth: false,
+    }),
+  });
+  const exitButton = /<button[^>]*aria-label="Exit"[^>]*>/.exec(playing)?.[0] ?? "";
+  assert.ok(exitButton, "playing shows Exit");
+  assert.match(exitButton, /aria-label="Exit"/);
+  assert.match(exitButton, /bg-fg/);
+  assert.match(exitButton, /text-bg/);
+  assert.match(exitButton, /hover:opacity-\[0\.85\]/);
+  assert.match(exitButton, /hover:bg-fg/);
+  assert.equal(exitButton.includes("aria-disabled"), false);
+  assert.equal(playing.includes('aria-label="Read full screen"'), false);
+  assert.match(playing, /d="M6 6l12 12M18 6 6 18"/, "Exit uses the x icon");
 });
 
 test("comments and play follow their own presence, not the kind", () => {

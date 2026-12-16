@@ -26,6 +26,33 @@ test("the old-version escape sits under every other layer", () => {
   assert.ok(DISMISS_LEVEL.oldVersion < DISMISS_LEVEL.commentField);
 });
 
+test("escape closes a comment, window, panel, reading, old version and tab list in that order", () => {
+  assert.ok(DISMISS_LEVEL.commentField > DISMISS_LEVEL.popover);
+  assert.ok(DISMISS_LEVEL.popover > DISMISS_LEVEL.panel);
+  assert.ok(DISMISS_LEVEL.panel > DISMISS_LEVEL.play);
+  assert.ok(DISMISS_LEVEL.play > DISMISS_LEVEL.oldVersion);
+  assert.ok(DISMISS_LEVEL.oldVersion > DISMISS_LEVEL.tabList);
+  const stack = createDismissStack();
+  const closed: string[] = [];
+  for (const [name, level] of [
+    ["tabs", DISMISS_LEVEL.tabList],
+    ["old", DISMISS_LEVEL.oldVersion],
+    ["reading", DISMISS_LEVEL.play],
+    ["panel", DISMISS_LEVEL.panel],
+    ["window", DISMISS_LEVEL.popover],
+    ["comment", DISMISS_LEVEL.commentField],
+  ] as const) {
+    let release: () => void = () => {};
+    const unregister = stack.register(level, () => {
+      closed.push(name);
+      release();
+    });
+    release = unregister;
+  }
+  for (let index = 0; index < 6; index += 1) assert.equal(stack.handleKey(keyEvent("Escape").event), true);
+  assert.deepEqual(closed, ["comment", "window", "panel", "reading", "old", "tabs"]);
+});
+
 test("the confirmation sits above the dialog and below the comment layers", () => {
   assert.ok(DISMISS_LEVEL.confirmation > DISMISS_LEVEL.dialog);
   assert.ok(DISMISS_LEVEL.confirmation < DISMISS_LEVEL.commentPick);
