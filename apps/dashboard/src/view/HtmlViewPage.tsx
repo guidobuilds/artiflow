@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 
 import { artifactControlsOf, type ArtifactPhase, type ControlState } from "@artiflow/domain/artifact-controls";
 import { AccessFailureScreen } from "@/access/access-failure-screen.tsx";
@@ -96,6 +96,7 @@ export default function HtmlViewPage({
   initialPlaying?: boolean;
 }) {
   const navigate = useNavigate();
+  const embed = useSearch({ from: "/view/$artifactId", select: (search) => search.embed === "1" });
   const client = useQueryClient();
   const [playing, setPlaying] = useState(initialPlaying);
   const { full: playFull, toggle: togglePlayFull } = usePlayFullscreen({ active: playing });
@@ -174,11 +175,11 @@ export default function HtmlViewPage({
     void navigate({
       to: handoff.to,
       params: { artifactId },
-      search: handoff.search,
+      search: embed ? { ...handoff.search, embed: "1" as const } : handoff.search,
       replace: true,
       resetScroll: false,
     });
-  }, [artifactId, handoff, navigate]);
+  }, [artifactId, embed, handoff, navigate]);
 
   const documentQuery = useQuery({
     queryKey: queryKeys.artifact.htmlDocument(artifactId, pinned ? revision : liveKey),
@@ -219,9 +220,10 @@ export default function HtmlViewPage({
   const threads = useMemo(() => (commentList?.comments ?? []).map(frameThread), [commentList]);
 
   const pageCanComment = loaded?.canComment === true && (commentList === null || commentList.canComment);
+  const canComment = embed ? false : pageCanComment;
   const phase: ArtifactPhase =
     detailValue === null || loaded === null ? "loading" : revision !== null ? "old-version" : empty ? "empty" : "ready";
-  const role = detailValue === null ? "reader" : artifactRoleOf(detailValue);
+  const role = embed || detailValue === null ? "reader" : artifactRoleOf(detailValue);
   const capabilities = detailValue?.capabilities;
   const roleControls = artifactControlsOf({
     access: role,
@@ -234,7 +236,7 @@ export default function HtmlViewPage({
     fixedWidth: false,
   });
   const canPlay = roleControls.play.kind === "enabled";
-  const baseComment = effectiveCommentControl(roleControls.comment, pageCanComment, phase);
+  const baseComment = effectiveCommentControl(roleControls.comment, canComment, phase);
   const blockingConflict = conflict !== null && conflict.stage !== "pick";
   const commentControl: ControlState =
     blockingConflict && baseComment.kind === "enabled" ? { kind: "absent" } : baseComment;
@@ -396,7 +398,7 @@ export default function HtmlViewPage({
     frame: frameNode,
     nonce: loaded?.nonce ?? "",
     revisionId: loaded?.revisionId ?? "",
-    canComment: pageCanComment,
+    canComment,
     canCreate: commentEnabled && revision === null,
     threads,
     transport: frameTransport,
@@ -576,12 +578,12 @@ export default function HtmlViewPage({
       void navigate({
         to: "/view/$artifactId",
         params: { artifactId },
-        search: viewSearch({ revision: next }),
+        search: viewSearch({ revision: next, embed: embed ? "1" : null }),
         replace: true,
         resetScroll: false,
       });
     },
-    [artifactId, navigate],
+    [artifactId, embed, navigate],
   );
   useDismissLayer(revision !== null, () => openRevision(null), DISMISS_LEVEL.oldVersion);
 
@@ -593,7 +595,7 @@ export default function HtmlViewPage({
 
   const composing = frameComments.draft !== null;
   const title = phase === "loading" || detailValue === null ? "Page" : pageTitleOf(titleOverride, detailValue);
-  const canEditPage = detailValue?.canEdit === true;
+  const canEditPage = embed ? false : detailValue?.canEdit === true;
 
   const frameSubmitDraft = frameComments.onSubmitDraft;
   const activateThread = frameComments.activate;
@@ -765,13 +767,13 @@ export default function HtmlViewPage({
         status={commentPanelStatus(comments)}
         activeId={frameComments.activeId}
         onActivate={frameComments.activate}
-        onResolve={pageCanComment ? frameComments.resolveThread : undefined}
-        onReply={pageCanComment ? frameComments.replyToThread : undefined}
-        onDelete={pageCanComment ? frameComments.deleteThread : undefined}
+        onResolve={canComment ? frameComments.resolveThread : undefined}
+        onReply={canComment ? frameComments.replyToThread : undefined}
+        onDelete={canComment ? frameComments.deleteThread : undefined}
         onRetry={() => {
           void comments.refetch();
         }}
-        canComment={pageCanComment && frameComments.writer !== null}
+        canComment={canComment && frameComments.writer !== null}
         showResolved={showResolved}
         onShowResolvedChange={setShowResolved}
         onClose={closeComments}
@@ -802,7 +804,7 @@ export default function HtmlViewPage({
       title={title}
       titleId="editor-title"
       controls={controls}
-      canDelete={capabilities?.delete === true}
+      canDelete={embed ? false : capabilities?.delete === true}
       status={status}
       statusActions={{ retry, reload: onMenuReload }}
       version={{
@@ -825,6 +827,7 @@ export default function HtmlViewPage({
       onRenamed={setTitleOverride}
       shortcutsOpen={shortcutsOpen && shortcutsOpener !== "dock"}
       onShortcutsOpenChange={onShortcutsOpenChange}
+      embed={embed}
     />
   );
   const shortcutsDock =

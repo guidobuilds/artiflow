@@ -6,6 +6,7 @@ import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { ARTBOARD_MAX_INLINE_BYTES, resolveSceneArtboards } from "../viewer/artboards.ts";
 import { renderSceneDocument, type SceneImages } from "../viewer/views/scene.ts";
+import { markdownViewerPage, renderMarkdownFragment } from "../viewer/views/markdown.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 
 export { ARTIFACT_VIEWER_RESOURCE_URI } from "@artiflow/mcp-server/constants";
@@ -59,5 +60,7 @@ export function createArtifactTools(options: {
         kind,
         await artboardsOf(userId, scene),
       ),
+    markdownDocument: ({ text, revisionNumber, sha256 }) =>
+      markdownViewerPage(renderMarkdownFragment(text), "none", { plan: { kind: "none" }, revisionNumber, sha256 }).html,
   });
 }

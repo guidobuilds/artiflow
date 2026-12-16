@@ -9,9 +9,14 @@ export type LibraryKindFilter = "all" | ArtifactKind;
 export type LibrarySearch = { filter: LibraryFilter; kind: LibraryKindFilter };
 export type LibrarySearchParams = Partial<LibrarySearch>;
 export type AdminUsersSearchParams = Partial<AdminUserFilter>;
-export type EditorSearch = { tab?: string; revision?: string; view?: "read" };
+export type EditorSearch = { tab?: string; revision?: string; view?: "read"; embed?: "1" };
 export type EditorSearchParams = EditorSearch;
-export type EditorSearchInput = { tab?: string | null; revision?: string | null; view?: "read" | null };
+export type EditorSearchInput = {
+  tab?: string | null;
+  revision?: string | null;
+  view?: "read" | null;
+  embed?: "1" | 1 | null;
+};
 
 export const LIBRARY_FILTERS = ["all", "mine", "shared"] as const satisfies readonly LibraryFilter[];
 export const LIBRARY_KINDS = ["all", ...ARTIFACT_KINDS] as const satisfies readonly LibraryKindFilter[];
@@ -38,6 +43,7 @@ export type CanvasSearch = {
   page?: string;
   revision?: string;
   compare?: string;
+  embed?: "1";
 };
 export type CanvasSearchParams = Partial<CanvasSearch>;
 export type CanvasSearchInput = {
@@ -47,6 +53,7 @@ export type CanvasSearchInput = {
   width?: ArtboardViewportWidth | number | string | null;
   revision?: string | null;
   compare?: string | null;
+  embed?: "1" | 1 | null;
 };
 export type CanvasRoute = {
   view: "canvas" | "play";
@@ -55,13 +62,19 @@ export type CanvasRoute = {
   width: ArtboardViewportWidth;
   revision: string | null;
   compare: string | null;
+  embed?: "1" | null;
 };
-export type DeckSearch = { frame?: string; revision?: string; compare?: string };
+export type DeckSearch = { frame?: string; revision?: string; compare?: string; embed?: "1" };
 export type DeckSearchParams = Partial<DeckSearch>;
-export type DeckSearchInput = { frame?: string | null; revision?: string | null; compare?: string | null };
-export type ViewSearch = { revision?: string; view?: "focus" };
+export type DeckSearchInput = {
+  frame?: string | null;
+  revision?: string | null;
+  compare?: string | null;
+  embed?: "1" | 1 | null;
+};
+export type ViewSearch = { revision?: string; view?: "focus"; embed?: "1" };
 export type ViewSearchParams = Partial<ViewSearch>;
-export type ViewSearchInput = { revision?: string | null };
+export type ViewSearchInput = { revision?: string | null; embed?: "1" | 1 | null };
 
 const FOCUS_FRAME_MAX = 200;
 
@@ -84,6 +97,10 @@ export function parseLibrarySearch(search: Record<string, unknown>): LibrarySear
 function searchValue(value: unknown): string | null {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   return typeof value === "string" ? value : null;
+}
+
+function embedOf(value: unknown): "1" | null {
+  return value === "1" || value === 1 ? "1" : null;
 }
 
 function searchGetter(search: Record<string, unknown>): { get(name: string): string | null } {
@@ -139,6 +156,8 @@ export function parseCanvasSearch(search: Record<string, unknown>): CanvasSearch
   const view = rawView === "focus" ? "play" : rawView;
   const frameId = inheritedPlay ? present : link.frameId;
   const parsed: CanvasSearch = {};
+  const embed = embedOf(search.embed);
+  if (embed !== null) parsed.embed = embed;
   const revision = revisionOf(search.revision);
   if (revision !== null) parsed.revision = revision;
   const compare = revision === null ? null : revisionOf(search.compare);
@@ -173,6 +192,7 @@ export function canvasRouteOf(search: CanvasSearch): CanvasRoute {
     width: search.width ?? DEFAULT_ARTBOARD_VIEWPORT,
     revision: search.revision ?? null,
     compare: search.compare ?? null,
+    embed: search.embed ?? null,
   };
 }
 
@@ -181,12 +201,16 @@ export function parseViewSearch(search: Record<string, unknown>): ViewSearch {
   const parsed: ViewSearch = {};
   if (revision !== null) parsed.revision = revision;
   if (search.view === "focus") parsed.view = "focus";
+  const embed = embedOf(search.embed);
+  if (embed !== null) parsed.embed = embed;
   return parsed;
 }
 
 export function viewSearch(input: ViewSearchInput = {}): ViewSearchParams {
-  if (input.revision === undefined || input.revision === null) return {};
-  return parseViewSearch({ revision: input.revision });
+  return parseViewSearch({
+    ...(input.revision === undefined || input.revision === null ? {} : { revision: input.revision }),
+    ...(input.embed === undefined || input.embed === null ? {} : { embed: input.embed }),
+  });
 }
 
 export function parseDeckSearch(search: Record<string, unknown>): DeckSearch {
@@ -197,6 +221,8 @@ export function parseDeckSearch(search: Record<string, unknown>): DeckSearch {
   if (revision !== null) parsed.revision = revision;
   const compare = revision === null ? null : revisionOf(search.compare);
   if (compare !== null) parsed.compare = compare;
+  const embed = embedOf(search.embed);
+  if (embed !== null) parsed.embed = embed;
   return parsed;
 }
 
@@ -216,6 +242,8 @@ export function parseEditorSearch(search: Record<string, unknown>): EditorSearch
   const revision = revisionOf(search.revision);
   if (revision !== null) parsed.revision = revision;
   if (search.view === "read") parsed.view = "read";
+  const embed = embedOf(search.embed);
+  if (embed !== null) parsed.embed = embed;
   return parsed;
 }
 
@@ -228,11 +256,13 @@ export function editorSearch(input: EditorSearchInput = {}): EditorSearchParams 
     ...(input.tab === undefined || input.tab === null ? {} : { tab: input.tab }),
     ...(input.revision === undefined || input.revision === null ? {} : { revision: input.revision }),
     ...(input.view === undefined || input.view === null ? {} : { view: input.view }),
+    ...(input.embed === undefined || input.embed === null ? {} : { embed: input.embed }),
   });
   const written: EditorSearchParams = {};
   if (parsed.tab !== undefined && parsed.tab !== DEFAULT_TAB_ID) written.tab = parsed.tab;
   if (parsed.revision !== undefined) written.revision = parsed.revision;
   if (parsed.view !== undefined) written.view = parsed.view;
+  if (parsed.embed !== undefined) written.embed = parsed.embed;
   return written;
 }
 
@@ -251,6 +281,7 @@ export function canvasSearch(input: CanvasSearchInput = {}): CanvasSearchParams 
     ...(input.width === undefined || input.width === null ? {} : { width: input.width }),
     ...(input.revision === undefined || input.revision === null ? {} : { revision: input.revision }),
     ...(input.compare === undefined || input.compare === null ? {} : { compare: input.compare }),
+    ...(input.embed === undefined || input.embed === null ? {} : { embed: input.embed }),
   });
   const href = sceneViewHref("/surface", {
     view: search.view ?? "canvas",
@@ -273,6 +304,7 @@ export function canvasSearch(input: CanvasSearchInput = {}): CanvasSearchParams 
   if (page !== null) written.page = page;
   if (search.revision !== undefined) written.revision = search.revision;
   if (search.compare !== undefined) written.compare = search.compare;
+  if (search.embed !== undefined) written.embed = search.embed;
   return written;
 }
 
@@ -284,6 +316,7 @@ export function deckSearch(input: string | null | DeckSearchInput): DeckSearchPa
     ...(input.frame === undefined || input.frame === null ? {} : { frame: input.frame }),
     ...(input.revision === undefined || input.revision === null ? {} : { revision: input.revision }),
     ...(input.compare === undefined || input.compare === null ? {} : { compare: input.compare }),
+    ...(input.embed === undefined || input.embed === null ? {} : { embed: input.embed }),
   });
 }
 

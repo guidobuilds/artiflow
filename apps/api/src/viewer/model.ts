@@ -25,7 +25,7 @@ export type ViewerAudience =
   | { readonly kind: "bearer"; readonly viewerId: string }
   | { readonly kind: "public"; readonly showComments: boolean };
 
-export type ViewerChrome = "anonymous" | "none";
+export type ViewerChrome = "anonymous" | "none" | "embed";
 
 export type ViewerActions = {
   readonly comment: boolean;
@@ -70,6 +70,7 @@ export type DesignRequestShellConfig = {
 export type ViewerModel = {
   readonly id: string;
   readonly kind: string;
+  readonly title: string;
   readonly revision: ViewerRevision;
   readonly audience: ViewerAudience;
   readonly chrome: ViewerChrome;

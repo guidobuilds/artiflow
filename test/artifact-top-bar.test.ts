@@ -315,6 +315,31 @@ test("people names are joined for the accessible label and capped at three circl
   assert.equal((four.match(/border-bg/g) ?? []).length, 4, "three initials and one +N circle");
 });
 
+test("embed renders the wordmark, the open-in link and the viewer status instead of owner chrome", () => {
+  for (const kind of KINDS) {
+    const html = renderBar({
+      embed: true,
+      kind,
+      controls: controlsFor("reader", kind),
+      canDelete: false,
+      comments: { open: false, count: 2, controls: "document-comments", onToggle: () => {} },
+      people: [{ id: "u1", name: "Ada" }],
+      onPlay: () => {},
+    });
+    assert.match(html, />artiflow</, `${kind} draws the wordmark`);
+    assert.match(
+      html,
+      /href="\/artifact\/artifact-1"[^>]*aria-label="Open in Artiflow"|aria-label="Open in Artiflow"[^>]*href="\/artifact\/artifact-1"/,
+      `${kind} links Open in Artiflow`,
+    );
+    assert.match(html, />You can view</, `${kind} shows the viewer status`);
+    assert.equal(html.includes('aria-label="Back to library"'), false, `${kind} drops Back to library`);
+    assert.equal(html.includes('aria-label="Share"'), false, `${kind} drops Share`);
+    assert.equal(html.includes('aria-label="Ada is here"'), false, `${kind} drops the people avatars`);
+    assert.equal(html.includes("Saved and published"), false, `${kind} drops the owner status`);
+  }
+});
+
 test("the menu blocks Export for every kind that cannot export and opens a submenu for documents", () => {
   const menuSource = readFileSync(
     new URL("../apps/dashboard/src/components/chrome/artifact-menu.tsx", import.meta.url),

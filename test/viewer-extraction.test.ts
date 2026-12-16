@@ -151,7 +151,26 @@ test("the bar builds the header and mounts no dialog", () => {
   assert.equal(/dialog/i.test(source), false, "the bar mounts no dialog");
   assert.equal(source.includes("kinds.ts"), false, "the bar does not import the kind vocabulary");
   assert.equal(/canComment|deleteAny|deleteOwn|resolve/.test(source), false, "the bar decides no permission");
-  assert.equal(/kind|embed/.test(source), false, "and nothing in it branches on the artifact kind or an embed flag");
+  assert.equal(/audience|permission|ownerId|viewerId/.test(source), false, "and nothing in it reads an audience");
+  const embed = bar.artifactBar({
+    chrome: "embed",
+    artifactId: "a1",
+    kind: "canvas",
+    title: "Café <b>",
+    revisionNumber: 2,
+  });
+  assert.equal(embed.startsWith('<header class="vembed-bar">'), true, "the embed chrome draws the design bar");
+  assert.ok(embed.includes('<span class="vembed-logo">artiflow</span>'), "the wordmark is plain text");
+  assert.ok(embed.includes(">You can view<"), "the bar carries the viewer status");
+  assert.ok(embed.includes('class="vembed-version">v2<'), "the version is plain text");
+  assert.ok(embed.includes('href="/artifact/a1"'), "Open in Artiflow points at the artifact");
+  assert.ok(embed.includes('title="Open in Artiflow"'), "the link carries its tooltip");
+  assert.ok(embed.includes("Café &lt;b&gt;"), "the title is escaped");
+  assert.equal(embed.includes("vbar-"), false, "the embed bar reuses no anonymous bar class");
+  assert.equal(/<button/.test(embed), false, "nothing in the embed bar is a fake button");
+  assert.equal(embed.includes("Share"), false, "no Share control rides the embed bar");
+  assert.equal(embed.includes("Back to library"), false, "and no Back to library");
+  assert.ok(embed.includes('class="vembed-status-text">You can view<'), "the status carries its own text span");
 });
 
 test("the theme imports only the pure access definitions, and the panel imports nothing", () => {

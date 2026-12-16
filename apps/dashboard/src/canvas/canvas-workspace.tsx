@@ -374,9 +374,10 @@ export function CanvasWorkspace({
         width: route.width,
         revision: route.revision,
         compare: route.compare,
+        embed: route.embed ?? null,
         ...patch,
       }),
-    [route.compare, route.frame, route.page, route.revision, route.view, route.width],
+    [route.compare, route.embed, route.frame, route.page, route.revision, route.view, route.width],
   );
   const openPresent = useCallback(
     (frameId: string) => {
@@ -1005,6 +1006,7 @@ export function CanvasWorkspace({
             onOverlayChange={setBarOverlayOpen}
             dismissRequest={dismissRequest}
             statusContent={statusContent}
+            embed={route.embed === "1"}
           />
         }
         panel={panelNode}

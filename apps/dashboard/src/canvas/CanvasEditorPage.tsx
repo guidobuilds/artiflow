@@ -39,6 +39,7 @@ const EMPTY_ROUTE: CanvasRoute = {
   width: DEFAULT_ARTBOARD_VIEWPORT,
   revision: null,
   compare: null,
+  embed: null,
 };
 
 export default function CanvasEditorPage({
@@ -63,6 +64,14 @@ export default function CanvasEditorPage({
 const decidedOpening = (opening: CanvasOpening | null): boolean =>
   opening !== null && (opening.kind === "edit" || opening.kind === "read");
 
+const embeddedOpening = (opening: CanvasOpening | null, answer: PublishedAnswer | undefined): CanvasOpening | null => {
+  if (opening === null) return null;
+  if (opening.kind === "read") return { kind: "read", access: "view", published: opening.published };
+  if (opening.kind !== "edit") return opening;
+  if (answer !== undefined && answer.ok) return { kind: "read", access: "view", published: answer.value };
+  return { kind: "failed", code: "no_current_revision" };
+};
+
 function OpenedCanvas({
   artifactId,
   route,
@@ -73,6 +82,7 @@ function OpenedCanvas({
   panel: ArtifactPanelController;
 }) {
   const navigate = useNavigate();
+  const embed = route.embed === "1";
   const detail = useQuery({
     queryKey: queryKeys.artifact.detail(artifactId),
     queryFn: () => getArtifactDetail(artifactId),
@@ -89,11 +99,12 @@ function OpenedCanvas({
         frame: route.frame ?? undefined,
         revision: route.revision ?? undefined,
         compare: route.compare ?? undefined,
+        ...(embed ? { embed: "1" as const } : {}),
       },
       replace: true,
       resetScroll: false,
     });
-  }, [artifactId, handoff, navigate, route.compare, route.frame, route.revision]);
+  }, [artifactId, embed, handoff, navigate, route.compare, route.frame, route.revision]);
   const decided = useRef<CanvasOpening | null>(null);
   const editorDecided = decided.current?.kind === "edit";
   const pinned = route.revision !== null;
@@ -115,10 +126,11 @@ function OpenedCanvas({
         : published.data;
   const opening = published.data === undefined ? decided.current : nextCanvasOpening(decided.current, published.data);
   if (decidedOpening(opening)) decided.current = opening;
+  const shownOpening = embed ? embeddedOpening(opening, published.data) : opening;
   const detailTitle = detailValue?.title ?? "Design";
-  const detailRole: ArtifactAccess = detailValue === null ? "reader" : artifactRoleOf(detailValue);
-  if (detailValue === null || (!pinned && opening === null) || pinnedAnswer === undefined)
-    return <CanvasLoading artifactId={artifactId} title={detailTitle} role={detailRole} />;
+  const detailRole: ArtifactAccess = embed || detailValue === null ? "reader" : artifactRoleOf(detailValue);
+  if (detailValue === null || (!pinned && shownOpening === null) || pinnedAnswer === undefined)
+    return <CanvasLoading artifactId={artifactId} title={detailTitle} role={detailRole} embed={embed} />;
   if (handoff !== null) return <CanvasNotice text="Opening deck…" busy />;
   if (pinned) {
     if (!pinnedAnswer.ok) {
@@ -139,8 +151,9 @@ function OpenedCanvas({
       />
     );
   }
-  if (opening === null) return <CanvasLoading artifactId={artifactId} title={detailTitle} role={detailRole} />;
-  if (opening.kind === "edit")
+  if (shownOpening === null)
+    return <CanvasLoading artifactId={artifactId} title={detailTitle} role={detailRole} embed={embed} />;
+  if (shownOpening.kind === "edit")
     return (
       <DraftCanvas
         key={artifactId}
@@ -151,23 +164,24 @@ function OpenedCanvas({
         panel={panel}
       />
     );
-  if (opening.kind === "read")
+  if (shownOpening.kind === "read")
     return (
       <PublishedCanvas
         key={artifactId}
         artifactId={artifactId}
-        published={opening.published}
+        published={shownOpening.published}
         publishedAt={published.dataUpdatedAt}
         refreshPublished={retryPublished}
-        access={opening.access}
+        access={shownOpening.access}
         route={route}
         panel={panel}
+        embed={embed}
       />
     );
-  if (opening.kind === "missing") return <AccessFailureScreen code="not_found" onRetry={retryPublished} />;
-  if (opening.kind === "wrong_kind")
+  if (shownOpening.kind === "missing") return <AccessFailureScreen code="not_found" onRetry={retryPublished} />;
+  if (shownOpening.kind === "wrong_kind")
     return <CanvasNotice text="This artifact is not a canvas, so it has no canvas editor." />;
-  if (opening.kind === "failed") return <AccessFailureScreen code={opening.code} onRetry={retryPublished} />;
+  if (shownOpening.kind === "failed") return <AccessFailureScreen code={shownOpening.code} onRetry={retryPublished} />;
   return <AccessFailureScreen code="http_500" onRetry={retryPublished} />;
 }
 
@@ -234,6 +248,7 @@ function PublishedCanvas({
   access,
   route,
   panel,
+  embed = false,
 }: {
   artifactId: string;
   published: PublishedScene;
@@ -242,6 +257,7 @@ function PublishedCanvas({
   access: "comment" | "view";
   route: CanvasRoute;
   panel: ArtifactPanelController;
+  embed?: boolean;
 }) {
   const detail = useQuery({
     queryKey: queryKeys.artifact.detail(artifactId),
@@ -249,7 +265,7 @@ function PublishedCanvas({
   });
   const detailValue = useLastGood(detail.data?.ok ? detail.data.value : null);
   const documentTitle = detailValue?.title ?? "Untitled design";
-  const capabilities = detailValue?.capabilities ?? null;
+  const capabilities = embed ? { share: false, delete: false } : (detailValue?.capabilities ?? null);
   return (
     <ReadingCanvas
       artifactId={artifactId}
@@ -260,7 +276,7 @@ function PublishedCanvas({
       revisionNumber={published.revisionNumber}
       revisionId={published.revisionId}
       capabilities={capabilities}
-      access={access}
+      access={embed ? "view" : access}
       route={route}
       panel={panel}
     />
@@ -271,13 +287,15 @@ export function CanvasLoading({
   artifactId,
   title,
   role,
+  embed = false,
 }: {
   artifactId: string;
   title: string;
   role: ArtifactAccess;
+  embed?: boolean;
 }) {
   const base = artifactControlsOf({
-    access: role,
+    access: embed ? "reader" : role,
     artifact: "canvas",
     entry: "app",
     phase: "loading",
@@ -341,6 +359,7 @@ export function CanvasLoading({
               onPlay={() => {}}
               onReload={() => {}}
               onRenamed={() => {}}
+              embed={embed}
             />
           }
           tools={

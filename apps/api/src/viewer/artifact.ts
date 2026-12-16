@@ -1,5 +1,5 @@
 import { assetsHead, assetsScripts, type Assets } from "./assets.ts";
-import { artifactBar } from "./chrome/bar.ts";
+import { artifactBar, type ArtifactBarIdentity } from "./chrome/bar.ts";
 import { commentsHost, PANEL_CSS, shellCommentsClass } from "./chrome/panel.ts";
 import { escapeAttribute, escapeJsonText, FAVICON_LINK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "./chrome/theme.ts";
 import {
@@ -307,6 +307,7 @@ type ArtifactSlots = {
   readonly frames?: WrapperFrames | undefined;
   readonly live?: ShareCanvasLiveConfig | undefined;
   readonly chrome: ViewerChrome;
+  readonly bar?: ArtifactBarIdentity | undefined;
   readonly refresh: ViewerRefresh;
   readonly comments?: WrapperComments | undefined;
   readonly designRequest?: DesignRequestShellConfig | undefined;
@@ -333,8 +334,8 @@ function artifactPage(slots: ArtifactSlots): ArtifactPage {
   const comments = slots.comments;
   const assets = [comments?.assets].filter((set): set is Assets => set !== undefined);
   const bridge = comments === undefined ? "" : escapeAttribute(comments.bridge);
-  const bar = artifactBar({ chrome: slots.chrome, control: FOCUS_CONTROL });
-  const chrome = bar === "" ? "" : `${bar}\n${FOCUS_EXIT}`;
+  const bar = artifactBar({ chrome: slots.chrome, control: FOCUS_CONTROL, ...slots.bar });
+  const chrome = bar === "" ? "" : slots.chrome === "embed" ? bar : `${bar}\n${FOCUS_EXIT}`;
   const commentsData =
     comments === undefined
       ? ""
@@ -381,6 +382,12 @@ export const artifactView = (model: ViewerModel, frame: ArtifactFrame): Artifact
     frames: frame.frames,
     live: frame.live,
     chrome: model.chrome,
+    bar: {
+      artifactId: model.id,
+      kind: model.kind,
+      title: model.title,
+      revisionNumber: model.revision.number,
+    },
     refresh: model.refresh,
     comments: bridgeComments(model.comments),
     designRequest: model.designRequest,

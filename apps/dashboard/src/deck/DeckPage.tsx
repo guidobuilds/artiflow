@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 
 import { accessFailureKeepsOpenView } from "@artiflow/domain/artifact-access";
 import { artifactControlsOf, type ArtifactPhase } from "@artiflow/domain/artifact-controls";
@@ -111,6 +111,7 @@ export default function DeckPage({
   compare?: string | null;
 }) {
   const navigate = useNavigate();
+  const embed = useSearch({ from: "/deck/$artifactId", select: (search) => search.embed === "1" });
   const commentStorage = useRef(browserCommentStorage());
   const panel = useArtifactPanel({ commentStorage: commentStorage.current });
   const detail = useQuery({
@@ -137,11 +138,16 @@ export default function DeckPage({
     void navigate({
       to: "/canvas/$artifactId",
       params: { artifactId },
-      search: { frame: frame ?? undefined, revision: revision ?? undefined, compare: compare ?? undefined },
+      search: deckSearch({
+        frame,
+        revision,
+        compare,
+        embed: embed ? "1" : null,
+      }),
       replace: true,
       resetScroll: false,
     });
-  }, [artifactId, compare, frame, handoff, navigate, revision]);
+  }, [artifactId, compare, embed, frame, handoff, navigate, revision]);
   const answer: PublishedAnswer | undefined =
     published.data === undefined
       ? undefined
@@ -159,7 +165,7 @@ export default function DeckPage({
     return <AccessFailureScreen code={detail.data.code} version={revision !== null} onRetry={retryAll} />;
   }
   if (answer === undefined || detailValue === null) {
-    return <DeckLoadingView artifactId={artifactId} detailValue={detailValue} revision={revision} />;
+    return <DeckLoadingView artifactId={artifactId} detailValue={detailValue} revision={revision} embed={embed} />;
   }
   return (
     <DeckPresentation
@@ -170,6 +176,7 @@ export default function DeckPage({
       published={answer.value}
       detailValue={detailValue}
       panel={panel}
+      embed={embed}
     />
   );
 }
@@ -178,14 +185,16 @@ export function DeckLoadingView({
   artifactId,
   detailValue,
   revision,
+  embed = false,
 }: {
   artifactId: string;
   detailValue: DetailWire | null;
   revision: string | null;
+  embed?: boolean;
 }) {
   const browserOnline = useOnline();
   const { setStage, bounds } = useDeckStageBounds();
-  const role = detailValue === null ? "reader" : artifactRoleOf(detailValue);
+  const role = embed || detailValue === null ? "reader" : artifactRoleOf(detailValue);
   const capabilities = detailValue?.capabilities ?? null;
   const controls = artifactControlsOf({
     access: role,
@@ -225,7 +234,7 @@ export function DeckLoadingView({
             title="Deck"
             titleId="deck-title"
             controls={controls}
-            canDelete={capabilities?.delete === true}
+            canDelete={embed ? false : capabilities?.delete === true}
             status={status}
             statusActions={{ reload: () => window.location.reload() }}
             version={{
@@ -239,6 +248,7 @@ export function DeckLoadingView({
             onPlay={() => {}}
             onReload={() => window.location.reload()}
             onRenamed={() => {}}
+            embed={embed}
           />
         }
         tools={<DeckBar controls={controls} index={-1} total={0} onStep={() => {}} />}
@@ -280,6 +290,7 @@ function DeckPresentation({
   published,
   detailValue,
   panel,
+  embed = false,
 }: {
   artifactId: string;
   frame: string | null;
@@ -288,6 +299,7 @@ function DeckPresentation({
   published: PublishedScene;
   detailValue: DetailWire;
   panel: ArtifactPanelController;
+  embed?: boolean;
 }) {
   const navigate = useNavigate();
   const browserOnline = useOnline();
@@ -307,10 +319,10 @@ function DeckPresentation({
   const comparing = compareActive(revision, compare);
   const empty = total === 0;
   const phase: ArtifactPhase = comparing ? "compare" : revision !== null ? "old-version" : empty ? "empty" : "ready";
-  const canDelete = detailValue.capabilities?.delete === true;
+  const canDelete = embed ? false : detailValue.capabilities?.delete === true;
   const title = titleOverride ?? detailValue.title ?? "Untitled deck";
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
-  const role = artifactRoleOf(detailValue);
+  const role = embed ? "reader" : artifactRoleOf(detailValue);
   const show = useCallback(
     (next: string | null, nextRevision: string | null = revision, nextCompare: string | null = compare) => {
       void navigate({
@@ -320,12 +332,13 @@ function DeckPresentation({
           frame: next,
           revision: nextRevision,
           compare: nextRevision === null ? null : nextCompare,
+          embed: embed ? "1" : null,
         }),
         replace: true,
         resetScroll: false,
       });
     },
-    [artifactId, compare, navigate, revision],
+    [artifactId, compare, embed, navigate, revision],
   );
   const history = useVersionHistory(artifactId);
   const currentVersionId = history.versions[0]?.id ?? null;
@@ -513,7 +526,7 @@ function DeckPresentation({
           void navigate({
             to: "/deck/$artifactId",
             params: { artifactId },
-            search: deckSearch({ frame, revision: id, compare: currentVersionId }),
+            search: deckSearch({ frame, revision: id, compare: currentVersionId, embed: embed ? "1" : null }),
             resetScroll: false,
           });
           if (narrowPanelViewport()) panel.close();
@@ -615,6 +628,7 @@ function DeckPresentation({
               onExit={exitPlay}
               onReload={() => window.location.reload()}
               onRenamed={setTitleOverride}
+              embed={embed}
             />
           }
           tools={tools}

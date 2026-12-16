@@ -154,10 +154,15 @@ export type SceneDocumentInput = { artifactId: string; kind: string; scene: Scen
 
 export type SceneDocumentRender = (input: SceneDocumentInput) => Promise<string>;
 
+export type MarkdownDocumentInput = { text: string; revisionNumber: number; sha256: string };
+
+export type MarkdownDocumentRender = (input: MarkdownDocumentInput) => string;
+
 export type ArtifactToolOptions = {
   backend: McpBackend;
   viewerHtml: () => string;
   sceneDocument?: SceneDocumentRender;
+  markdownDocument?: MarkdownDocumentRender;
   viewerUrl?: (artifactId: string) => string;
   requireScope?: string;
   readScope?: string;
@@ -572,6 +577,27 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         };
         if (!drafted) return { content: [{ type: "text", text: JSON.stringify(envelope) }] };
         const version = await versionStateFor(access.userId, input.artifactId, "published");
+        if (acceptsTextOperations(row.kind)) {
+          const decoded = decodeMarkdownText(read.value.bytes);
+          if (!decoded.ok)
+            return refusal("not_valid_utf8_markdown", "stored markdown bytes are not valid UTF-8", {
+              artifactId: input.artifactId,
+            });
+          const render = options.markdownDocument;
+          const documentHtml =
+            render === undefined
+              ? undefined
+              : render({ text: decoded.text, revisionNumber: row.revisionNumber, sha256: row.sha256 });
+          return replyWith(
+            {
+              ...envelope,
+              title: row.title,
+              revisionNumber: row.revisionNumber,
+              ...(documentHtml === undefined ? {} : { documentHtml }),
+            },
+            { external: ["contentBase64", "documentHtml"], ...(version === undefined ? {} : { version }) },
+          );
+        }
         return replyWith(envelope, { external: ["contentBase64"], ...(version === undefined ? {} : { version }) });
       },
     );

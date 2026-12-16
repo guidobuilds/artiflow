@@ -300,6 +300,7 @@ const viewerApp = (world: World, userId: string | null = OWNER) => {
       database: dbOf(world),
       auth: sessionFor(userId),
       store: world.store,
+      bearerVerifier: async (request, handler) => handler(request, { userId: OWNER, scopes: ["artifacts:read"] }),
     } satisfies LibraryOptions),
   );
   return app;
@@ -307,6 +308,9 @@ const viewerApp = (world: World, userId: string | null = OWNER) => {
 
 const view = async (world: World, path: string, userId: string | null = OWNER): Promise<Reply> =>
   replyOf(await viewerApp(world, userId).request(path, { headers: { cookie: "session=one" } }));
+
+const bearerView = async (world: World, path: string): Promise<Reply> =>
+  replyOf(await viewerApp(world).request(path, { headers: { authorization: "Bearer one" } }));
 
 const shareView = async (world: World, path: string): Promise<Reply> =>
   replyOf(
@@ -408,7 +412,10 @@ test("the design lists its versions so an older one can be reopened", async () =
   const world = worldOf({ kind: "html", bytes: new TextEncoder().encode("<p>Notes</p>") });
   const page = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
   assert.equal(page.location, `/view/${ARTIFACT}?view=canvas`, "a signed-in page opens in the app");
-  const embedded = await view(world, `/artifact/${ARTIFACT}?embed=1`);
+  const embeddedSession = await view(world, `/artifact/${ARTIFACT}?embed=1`);
+  assert.equal(embeddedSession.status, 302, "a signed-in embed read reaches the app");
+  assert.equal(embeddedSession.location, `/view/${ARTIFACT}?embed=1`, "and keeps embed=1");
+  const embedded = await bearerView(world, `/artifact/${ARTIFACT}?embed=1`);
   assert.equal(embedded.status, 200);
   assert.equal(
     embedded.body.includes("data-versions-open"),
@@ -669,7 +676,10 @@ test("an artifact without history or a link keeps exactly the behaviour it had",
   const signedIn = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
   assert.equal(signedIn.status, 302, "the signed-in document page opens its editor instead");
 
-  const page = await view(world, `/artifact/${ARTIFACT}?embed=1`);
+  const session = await view(world, `/artifact/${ARTIFACT}?embed=1`);
+  assert.equal(session.status, 302, "the signed-in document embed reopens the reading view");
+  assert.equal(session.location, `/edit/${ARTIFACT}?view=read&embed=1`);
+  const page = await bearerView(world, `/artifact/${ARTIFACT}?embed=1`);
   assert.equal(page.status, 200);
   assert.ok(page.body.includes("One paragraph."), "the document still renders where it is still served");
   assert.equal(page.body.includes("vnotice"), false, "no revision notice is invented");
