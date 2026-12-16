@@ -851,3 +851,47 @@ test("overlapping local and remote edits are reported as a conflict and neither 
     await rooms.closeAll();
   }
 });
+
+test("an update from a connection that is not in the room is attributed to that connection instead of the previous author", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const { store: artifactStore } = memoryStore();
+  await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
+  const rooms = createRooms({ store: seeded.store, artifactStore, debounceMs: 20, log: (): void => undefined });
+  try {
+    const first = await joined(seeded, rooms, "person-1");
+    const second = await joined(seeded, rooms, "person-2");
+    const left = await joined(seeded, rooms, "person-3");
+    await rooms.leave({ room: first.room, connection: left.socket });
+    first.room.doc.transact(
+      () => replaceMarkdownInFragment(first.room.doc.getXmlFragment(COLLAB_MARKDOWN_FIELD), EDITED),
+      first.socket,
+    );
+    await waitFor(() => seeded.operations.length === 1, "the member edit to save");
+    assert.equal(seeded.operations[0]?.authorId, "person-1");
+    const firstUpdates = first.socket.updates.length;
+    const secondUpdates = second.socket.updates.length;
+    first.room.doc.transact(
+      () => replaceMarkdownInFragment(first.room.doc.getXmlFragment(COLLAB_MARKDOWN_FIELD), NOTES),
+      left.socket,
+    );
+    await waitFor(() => seeded.operations.length === 2, "the left connection's edit to save");
+    assert.equal(
+      seeded.operations[1]?.authorId,
+      "person-3",
+      "the left connection's edit is attributed to its own user, not the previous author",
+    );
+    assert.notEqual(seeded.operations[1]?.authorId, "person-1");
+    assert.ok(first.socket.updates.length > firstUpdates, "the remaining first client receives the update");
+    assert.ok(second.socket.updates.length > secondUpdates, "the remaining second client receives the update");
+    const stranger = client("person-4");
+    first.room.doc.transact(
+      () =>
+        replaceMarkdownInFragment(first.room.doc.getXmlFragment(COLLAB_MARKDOWN_FIELD), `${NOTES}\n\nstranger edit`),
+      stranger,
+    );
+    await waitFor(() => seeded.operations.length === 3, "the stranger connection's edit to save");
+    assert.equal(seeded.operations[2]?.authorId, "person-4");
+  } finally {
+    await rooms.closeAll();
+  }
+});

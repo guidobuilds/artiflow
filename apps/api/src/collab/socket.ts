@@ -309,6 +309,7 @@ async function serveSocket(input: {
   if (!applyAuthorization(current)) return;
 
   dispatch = (bytes: Uint8Array): void => {
+    if (closed) return;
     const decoder = decoding.createDecoder(bytes);
     const encoder = encoding.createEncoder();
     try {
@@ -329,7 +330,10 @@ async function serveSocket(input: {
   sendSyncStepOne(ws, room.doc);
   sendAwarenessStates(ws, room.awareness);
   ready = true;
-  for (const message of queued.splice(0)) dispatch(message);
+  for (const message of queued.splice(0)) {
+    if (closed) break;
+    dispatch(message);
+  }
 }
 
 export function attachCollabToShareChanges(collab: CollabServer): () => void {
