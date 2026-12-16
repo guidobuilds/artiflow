@@ -153,10 +153,7 @@ export const createGenerationWorld = (seed: {
     readSuggestions: async () => [],
     readSnapshotAtOrBefore: async (id: string, seq: number, tabId = MAIN) => {
       const row = revisions
-        .filter(
-          (revision) =>
-            revision.artifactId === id && (revision.tabId ?? MAIN) === tabId && revision.seqTo <= seq,
-        )
+        .filter((revision) => revision.artifactId === id && (revision.tabId ?? MAIN) === tabId && revision.seqTo <= seq)
         .sort((left, right) => right.seqTo - left.seqTo)[0];
       return row
         ? { seqTo: row.seqTo, storageKey: row.storageKey, sha256: row.sha256, formatVersion: row.formatVersion }
@@ -164,10 +161,7 @@ export const createGenerationWorld = (seed: {
     },
     readAppliedOperations: async (id: string, afterSeq: number, toSeq: number, tabId = MAIN) =>
       operations
-        .filter(
-          (row) =>
-            row.artifactId === id && (row.tabId ?? MAIN) === tabId && row.result === "applied",
-        )
+        .filter((row) => row.artifactId === id && (row.tabId ?? MAIN) === tabId && row.result === "applied")
         .filter((row) => row.seq > afterSeq && row.seq <= toSeq)
         .sort((left, right) => left.seq - right.seq),
     commitOperation: (input) =>
@@ -185,10 +179,7 @@ export const createGenerationWorld = (seed: {
         const draft = drafts.get(keyOf(input.revision.artifactId, input.revision.tabId ?? MAIN));
         if ((draft?.seq ?? world.artifact.publishedSeq) !== input.expectedDraftSeq)
           return { committed: false, revisionId: null, revisionNumber: null };
-        if (
-          input.operation &&
-          operations.some((row) => row.idempotencyKey === input.operation?.idempotencyKey)
-        )
+        if (input.operation && operations.some((row) => row.idempotencyKey === input.operation?.idempotencyKey))
           return { committed: false, revisionId: null, revisionNumber: null };
         const revisionNumber = revisions.filter((row) => row.artifactId === input.revision.artifactId).length + 1;
         const id = randomUUID();

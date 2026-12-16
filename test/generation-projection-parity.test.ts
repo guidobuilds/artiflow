@@ -79,8 +79,7 @@ const fakeWorld = (seed: { text: string; publishedSeq: number }): World => {
     readSnapshotAtOrBefore: async () => null,
     readAppliedOperations: async () => [],
     commitOperation: async (input) => {
-      if (operations.some((row) => row.idempotencyKey === input.operation.idempotencyKey))
-        return { committed: false };
+      if (operations.some((row) => row.idempotencyKey === input.operation.idempotencyKey)) return { committed: false };
       operations.push(input.operation);
       if (input.draft) drafts.set(input.draft.artifactId, input.draft);
       for (const row of input.blocks ?? []) blockRows.set(row.blockId, row);
@@ -188,7 +187,12 @@ test("paridad con el servicio: reemplazo del último bloque con salto de línea 
   const target = before.rows[1];
   assert.ok(target);
   const ops: DocumentOperation[] = [
-    { op: "replace_block", blockId: target.blockId, markdown: "Último reemplazado por el agente.", ifHash: target.hash },
+    {
+      op: "replace_block",
+      blockId: target.blockId,
+      markdown: "Último reemplazado por el agente.",
+      ifHash: target.hash,
+    },
   ];
   const service = await world.apply(ops);
   assert.equal(service.ok, true, service.ok ? "" : service.reason);
@@ -205,7 +209,12 @@ test("paridad con el servicio: reemplazo del último bloque sin salto final", as
   const target = before.rows[1];
   assert.ok(target);
   const ops: DocumentOperation[] = [
-    { op: "replace_block", blockId: target.blockId, markdown: "Último reemplazado por el agente.", ifHash: target.hash },
+    {
+      op: "replace_block",
+      blockId: target.blockId,
+      markdown: "Último reemplazado por el agente.",
+      ifHash: target.hash,
+    },
   ];
   const service = await world.apply(ops);
   assert.equal(service.ok, true, service.ok ? "" : service.reason);
@@ -340,7 +349,9 @@ test("paridad de guardas con el servicio: ifRev vigente pasa, vencida se rechaza
     base: shareableOf(staleBefore.text, staleBefore.rows),
     work: null,
     draft: draftSideOf(staleBefore.rows),
-    batch: [{ op: "replace_block", blockId: staleRow.blockId, markdown: "Uno nuevo.", ifHash: staleRow.hash, ifRev: 4 }],
+    batch: [
+      { op: "replace_block", blockId: staleRow.blockId, markdown: "Uno nuevo.", ifHash: staleRow.hash, ifRev: 4 },
+    ],
   });
   assert.equal(staleOutcome.ok, false);
   if (staleOutcome.ok) return;

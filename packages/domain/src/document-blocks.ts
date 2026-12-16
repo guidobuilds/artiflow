@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 
+import { blockMarkdown } from "./document-block-resolve.ts";
 import {
   contentHash,
   documentBlocks,
@@ -150,7 +151,7 @@ export function resolveReservations(input: {
       continue;
     }
     if (request.markdown.trim().length === 0) return refused("empty_content", reservationId, unavailable);
-    const delivered = documentBlocks(request.markdown.replace(/^\n+/, "").replace(/\n+$/, ""));
+    const delivered = documentBlocks(blockMarkdown(request.markdown));
     if (delivered.some((block) => pendingIntent(block.content) !== undefined))
       return refused("reusable_content", reservationId, unavailable);
     operations.push({ op: "replace_block", blockId: reservationId, markdown: request.markdown, ifHash: row.hash });

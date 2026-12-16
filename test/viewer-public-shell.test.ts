@@ -7,11 +7,9 @@ import type { Scene } from "@artiflow/domain/scene";
 import { publicShell } from "../apps/api/src/viewer/chrome/bar.ts";
 import { PANEL_CSS } from "../apps/api/src/viewer/chrome/panel.ts";
 import type { ShellFacts } from "../apps/api/src/viewer/chrome/shell-cells.ts";
-import { SHELL_CSS, VIEWER_TOKENS } from "../apps/api/src/viewer/chrome/theme.ts";
+import { SCENE_TOKENS, SHELL_CSS, VIEWER_TOKENS } from "../apps/api/src/viewer/chrome/theme.ts";
 import { escapeAttribute, wrapperPage } from "../apps/api/src/viewer/html.ts";
-import { markdownViewerPage } from "../apps/api/src/viewer/markdown.ts";
-import { renderMarkdownFragment } from "../apps/api/src/viewer/markdown.ts";
-import { SCENE_TOKENS } from "../apps/api/src/viewer/chrome/theme.ts";
+import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/markdown.ts";
 import { renderSceneDocument } from "../apps/api/src/viewer/scene.ts";
 import { shellScript } from "../apps/api/src/viewer/shell-script.ts";
 import { sceneNavOf, type SceneNav } from "../apps/api/src/viewer/views/scene-links.ts";
@@ -543,7 +541,7 @@ const parseAttributes = (text: string): Array<[string, string]> =>
 const matchesSimple = (element: FakeElement, selector: string): boolean => {
   const value = selector.trim();
   if (value === "") return false;
-  const parts = value.match(/^[a-zA-Z][\w-]*|\.[^.#\[]+|\[[^\]]+\]/g);
+  const parts = value.match(/^[a-zA-Z][\w-]*|\.[^.#[]+|\[[^\]]+\]/g);
   if (parts === null || parts.join("") !== value) return false;
   for (const part of parts) {
     if (part.startsWith(".")) {
@@ -657,12 +655,8 @@ class FakeElement {
   }
 
   closest(selector: string): FakeElement | null {
-    let current: FakeElement | null = this;
-    while (current !== null) {
-      if (current.matches(selector)) return current;
-      current = current.parent;
-    }
-    return null;
+    if (this.matches(selector)) return this;
+    return this.parent?.closest(selector) ?? null;
   }
 
   querySelectorAll(selector: string): FakeElement[] {
@@ -1002,12 +996,16 @@ test("the shell script activates Play, Reload and the tool keys by shortcut", ()
   canvas.key("v");
   assert.equal(
     canvas.posts[canvas.posts.length - 1]?.payload &&
-      (canvas.posts[canvas.posts.length - 1]?.payload as { mode?: string }).mode,
+      (canvas.posts[canvas.posts.length - 1]?.payload as { mode?: string } | undefined)?.mode,
     "select",
     "V selects",
   );
   canvas.key("h");
-  assert.equal((canvas.posts[canvas.posts.length - 1]?.payload as { mode?: string }).mode, "pan", "H moves around");
+  assert.equal(
+    (canvas.posts[canvas.posts.length - 1]?.payload as { mode?: string } | undefined)?.mode,
+    "pan",
+    "H moves around",
+  );
 
   const scenePlay = runShell(
     shellFor(factsOf({ kind: "canvas", scene: canvasNav(true), playing: true }), '<iframe srcdoc="x"></iframe>'),

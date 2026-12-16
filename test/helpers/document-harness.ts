@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { compileFunction } from "node:vm";
 import { JsxEmit, ModuleKind, ScriptTarget, transpileModule } from "typescript";
 import { Editor } from "@tiptap/core";
 import { history } from "@tiptap/pm/history";
@@ -588,11 +589,9 @@ export function createDocumentShellHarness(options: {
     },
   }).outputText;
   const module = { exports: {} as Record<string, unknown> };
-  const factory = new Function(
-    "require",
-    "module",
-    "exports",
+  const factory = compileFunction(
     `${compiled}\nexports.DocumentShell = DocumentShell;\nexports.DocumentEditor = DocumentEditor;`,
+    ["require", "module", "exports"],
   );
   factory(require, module, module.exports);
   const DocumentShell = module.exports.DocumentShell;

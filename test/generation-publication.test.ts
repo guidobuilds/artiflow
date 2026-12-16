@@ -128,7 +128,11 @@ test("crossing the operation threshold publishes the pending human draft with th
   }
   assert.equal(seq, FREEZE_OPERATION_THRESHOLD - 1, "the fillers left the crossing to the agent batch");
   assert.equal(world.artifact.publishedSeq, 0, "threshold minus one batches still publish nothing");
-  assert.equal(decodeUtf8(world.publishedBytes()), SEED_TEXT, "the reader keeps the seeded revision before the crossing");
+  assert.equal(
+    decodeUtf8(world.publishedBytes()),
+    SEED_TEXT,
+    "the reader keeps the seeded revision before the crossing",
+  );
   const agent = await agentBatch(world, {
     baseSeq: seq,
     idempotencyKey: "agent-batch-b",
@@ -358,7 +362,10 @@ test("a canvas generation publishes the combined scene: the human's pending drag
   assert.equal(canonicalScene(frozen), canonicalScene(expected.value.scene), "the frozen scene is the applied result");
   const moved = frozen.frames[0]?.nodes.find((node) => node.id === "n1");
   assert.deepEqual([moved?.x, moved?.y], [77, 88], "the frozen scene carries the human's pending drag");
-  assert.ok(frozen.frames[0]?.nodes.some((node) => node.id === "n3"), "the frozen scene carries the agent's node");
+  assert.ok(
+    frozen.frames[0]?.nodes.some((node) => node.id === "n3"),
+    "the frozen scene carries the agent's node",
+  );
   assert.equal(world.artifact.publishedSeq, 2);
   assert.equal(decodeUtf8(world.publishedBytes()), canonicalScene(expected.value.scene));
 });

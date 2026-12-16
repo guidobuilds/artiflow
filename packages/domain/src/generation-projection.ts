@@ -7,6 +7,7 @@ import {
 import { blockHash, reconcileBlocks, type IndexedBlockKind, type StableBlock } from "./document-blocks.ts";
 import {
   blockAnchorsOf,
+  blockMarkdown,
   insertBlocksEdit,
   lineOfOffset,
   removeBlockEdit,
@@ -268,9 +269,8 @@ export function projectDocumentGeneration(input: DocumentProjectionInput): Docum
       if (row === undefined) return refusalOf("work_mismatch", index, { blockId: neighborId });
       const human = humanSideRefusal(neighborId, row.origin, tables, index);
       if (human !== null) return human;
-      if (typeof guarded.markdown !== "string" || blockMarkdownOf(guarded.markdown).length === 0)
-        return invalidAt(index);
-      const edit = insertBlocksEdit(current, anchor, hasBefore ? "before" : "after", blockMarkdownOf(guarded.markdown));
+      if (typeof guarded.markdown !== "string" || blockMarkdown(guarded.markdown).length === 0) return invalidAt(index);
+      const edit = insertBlocksEdit(current, anchor, hasBefore ? "before" : "after", blockMarkdown(guarded.markdown));
       shiftAnchors(anchors, edit);
       current = splice(current, edit);
       resolvedOps.push({ ...operation, resolved: [edit] } as DocumentOperation);
@@ -285,9 +285,8 @@ export function projectDocumentGeneration(input: DocumentProjectionInput): Docum
     const guard = guardRefusalOf(guarded.blockId, anchor, guarded.ifHash, guarded.ifRev, index);
     if (guard !== null) return guard;
     if (guarded.op === "replace_block") {
-      if (typeof guarded.markdown !== "string" || blockMarkdownOf(guarded.markdown).length === 0)
-        return invalidAt(index);
-      const edit = replaceBlockEdit(current, anchor, blockMarkdownOf(guarded.markdown));
+      if (typeof guarded.markdown !== "string" || blockMarkdown(guarded.markdown).length === 0) return invalidAt(index);
+      const edit = replaceBlockEdit(current, anchor, blockMarkdown(guarded.markdown));
       shiftAnchors(anchors, edit);
       current = splice(current, edit);
       anchor.start = edit.at;
@@ -344,8 +343,6 @@ export function projectDocumentGeneration(input: DocumentProjectionInput): Docum
     deleted: reconciled.deleted,
   };
 }
-
-const blockMarkdownOf = (markdown: string): string => markdown.replace(/^\n+/, "").replace(/\n+$/, "");
 
 export function projectSceneGeneration(input: SceneProjectionInput): SceneProjectionResult {
   const batch = input.batch;
