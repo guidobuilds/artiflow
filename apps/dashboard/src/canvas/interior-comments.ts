@@ -6,15 +6,29 @@ import {
   interiorThreadsToResolve,
 } from "@artiflow/domain/interior-anchors";
 import type { InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
+import { NEW_COMMENT_BOTTOM, placeNewCommentBox } from "../view/page-geometry.ts";
 
 export const INTERIOR_COMMENT_CHANGED = "Element changed";
 export const INTERIOR_COMMENT_UNAVAILABLE = "This element is no longer on the artboard.";
 
-export const COMMENT_DOCK_WIDTH = 270;
-export const COMMENT_DOCK_HEIGHT = 220;
-export const COMMENT_DOCK_MARGIN = 8;
-
-export type InteriorCommentPlacement = { readonly x: number; readonly y: number };
+export const canvasCommentBoxPlacement = ({
+  anchorX,
+  anchorY,
+  stageWidth,
+  stageHeight,
+  width,
+  height,
+  reserveBottom = NEW_COMMENT_BOTTOM,
+}: {
+  anchorX: number;
+  anchorY: number;
+  stageWidth: number;
+  stageHeight: number;
+  width: number;
+  height: number;
+  reserveBottom?: number;
+}): { left: number; top: number } =>
+  placeNewCommentBox({ pinLeft: anchorX, pinTop: anchorY, stageWidth, stageHeight, width, height, reserveBottom });
 
 export const interiorCommentPickingOf = ({
   selecting,
@@ -23,6 +37,46 @@ export const interiorCommentPickingOf = ({
   selecting: boolean;
   canComment: boolean;
 }): boolean => selecting && canComment;
+
+export const canvasCommentPickAllowedOf = ({
+  selecting,
+  canComment,
+  sceneDraft,
+  interiorComposing,
+}: {
+  selecting: boolean;
+  canComment: boolean;
+  sceneDraft: boolean;
+  interiorComposing: boolean;
+}): boolean => selecting && canComment && !sceneDraft && !interiorComposing;
+
+export const interiorSnapshotMissingOf = ({
+  frameId,
+  snapshotFrame,
+  snapshot,
+  sourceKey,
+  snapshotSource,
+}: {
+  frameId: string | null;
+  snapshotFrame: string | null;
+  snapshot: unknown;
+  sourceKey?: string | null;
+  snapshotSource?: string | null;
+}): boolean =>
+  frameId !== null &&
+  (snapshotFrame !== frameId ||
+    snapshot === null ||
+    (sourceKey !== undefined && sourceKey !== null && snapshotSource !== undefined && snapshotSource !== sourceKey));
+
+export const canvasPickNoticeShownOf = ({
+  selecting,
+  sceneDraft,
+  interiorComposing,
+}: {
+  selecting: boolean;
+  sceneDraft: boolean;
+  interiorComposing: boolean;
+}): boolean => selecting && !sceneDraft && !interiorComposing;
 
 export type InteriorCommentPin = {
   readonly id: string;
@@ -60,26 +114,6 @@ export const interiorCommentAnchorAtOf = ({
   if (snapshot === null) return null;
   const node = anchorableElementOf(snapshot, point);
   return node === null ? null : interiorAnchorAtPointOf({ frameId, node, point });
-};
-
-export const commentDockAtOf = ({
-  at,
-  frameW,
-  frameH,
-  inverse,
-}: {
-  at: { x: number; y: number };
-  frameW: number;
-  frameH: number;
-  inverse: number;
-}): { x: number; y: number } => {
-  const margin = COMMENT_DOCK_MARGIN * inverse;
-  const right = Math.max(margin, frameW - COMMENT_DOCK_WIDTH * inverse - margin);
-  const bottom = Math.max(margin, frameH - COMMENT_DOCK_HEIGHT * inverse - margin);
-  return {
-    x: Math.min(Math.max(at.x, margin), right),
-    y: Math.min(Math.max(at.y, margin), bottom),
-  };
 };
 
 export const interiorCommentPinAtOf = (

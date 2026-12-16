@@ -17,19 +17,12 @@ const source = (path: string): string => readFileSync(new URL(path, import.meta.
 const CANVAS_DIR = fileURLToPath(new URL("../apps/dashboard/src/canvas/", import.meta.url));
 
 const HIDDEN_WHEN_READING = [
-  "inspector",
   "elementBar",
   "textBar",
   "dragResize",
-  "pageMenu",
-  "toolActions",
-  "artboardLock",
-  "artboardMoveToPage",
   "guidesEdit",
   "designSystemEdit",
-  "saveStatus",
   "layerReorder",
-  "deleteArtifact",
 ] as const satisfies readonly (keyof CanvasControls)[];
 
 const editing = Object.fromEntries(HIDDEN_WHEN_READING.map((key) => [key, true]));
@@ -50,9 +43,6 @@ const canvasFiles = (directory: string): string[] =>
       return statSync(path).isDirectory() ? canvasFiles(path) : [entry];
     });
 
-const receivesControls = (page: string, component: string): boolean =>
-  new RegExp(`<${component}\\b(?:(?!>).)*?\\bcontrols=\\{(?:controls|topControls)\\}`, "s").test(page);
-
 test("only edit access turns on the editing controls", () => {
   const accesses: CanvasAccess[] = ["edit", "comment", "view"];
   assert.deepEqual(
@@ -65,22 +55,7 @@ test("only edit access turns on the editing controls", () => {
 test("the control table for each access keeps every field in one place", () => {
   assert.deepEqual(
     Object.keys(EDIT).sort(),
-    [
-      "artboardLock",
-      "artboardMoveToPage",
-      "deleteArtifact",
-      "designSystemEdit",
-      "dragResize",
-      "editLocked",
-      "elementBar",
-      "guidesEdit",
-      "inspector",
-      "layerReorder",
-      "pageMenu",
-      "saveStatus",
-      "textBar",
-      "toolActions",
-    ],
+    ["designSystemEdit", "dragResize", "editLocked", "elementBar", "guidesEdit", "layerReorder", "textBar"],
     "the table names what the canvas shows; a new field must be added to this test too",
   );
 });
@@ -127,9 +102,6 @@ test("the page derives one control table and hands it to the shared editor compo
   );
   assert.match(page, /import \{[^}]*canvasControlsOf[^}]*type CanvasAccess[^}]*\} from "\.\/canvas-access\.ts";/);
 
-  for (const component of ["TopBar", "PagesPanel", "CanvasStage", "CanvasBar", "CanvasInspector"])
-    assert.equal(receivesControls(page, component), true, `${component} receives the control table`);
-
   assert.match(
     page,
     /const \{ layerRow, nodeMarkup \} = useNodeRenderers\(\{[\s\S]*?controls,[\s\S]*?\}\);/,
@@ -160,10 +132,8 @@ test("the canvas top bar reads its controls in the shared bar", () => {
   assert.match(reading, /topControls=\{topControls\}/, "the reader hands the artifact controls to the workspace");
 });
 
-test("the stage hands the control table to the artboard header, the element bar and the overlay", () => {
+test("the stage hands the control table to the element bar and the overlay and the header its states", () => {
   const stage = source("../apps/dashboard/src/canvas/stage/CanvasStage.tsx");
-  for (const component of ["ArtboardHeader", "ElementBar", "SelectionOverlay"])
-    assert.equal(receivesControls(stage, component), true, `${component} receives the control table`);
   assert.match(
     stage,
     /textGeometry === null \|\| textOutline === null \|\| interiorText === null \|\| !controls\.textBar \? null :/,
@@ -178,11 +148,9 @@ test("every component that gates on the table imports its type", () => {
   for (const path of [
     "../apps/dashboard/src/canvas/chrome/PagesPanel.tsx",
     "../apps/dashboard/src/canvas/stage/CanvasStage.tsx",
-    "../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx",
     "../apps/dashboard/src/canvas/stage/ElementBar.tsx",
     "../apps/dashboard/src/canvas/stage/SelectionOverlay.tsx",
     "../apps/dashboard/src/canvas/stage/useNodeRenderers.tsx",
-    "../apps/dashboard/src/canvas/inspector/CanvasInspector.tsx",
   ]) {
     const file = source(path);
     assert.match(

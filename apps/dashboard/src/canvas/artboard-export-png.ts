@@ -14,7 +14,9 @@ const DOWNLOAD_REVOKE_MS = 4_000;
 const RASTER_MIME = "image/svg+xml;charset=utf-8";
 
 export type ArtboardExportOutcome =
-  { readonly status: "saved"; readonly filename: string } | { readonly status: "blocked"; readonly message: string };
+  | { readonly status: "saved"; readonly filename: string }
+  | { readonly status: "blocked"; readonly message: string }
+  | { readonly status: "cancelled" };
 
 export type ArtboardExportFragment = {
   readonly css: string;
@@ -79,6 +81,7 @@ export const artboardExportPngOf = async (input: {
   readonly scale: ArtboardExportScale;
   readonly title: string;
   readonly frameName: string;
+  readonly stillCurrent?: () => boolean;
 }): Promise<ArtboardExportOutcome> => {
   const refusal = artboardExportRefusalOf({
     snapshot: input.snapshot,
@@ -91,6 +94,7 @@ export const artboardExportPngOf = async (input: {
   if (input.snapshot === null) return { status: "blocked", message: ARTBOARD_EXPORT_FAILED };
   const fragment = artboardExportFragmentOf(input.html);
   if (fragment === null) return { status: "blocked", message: ARTBOARD_EXPORT_FAILED };
+  if (input.stillCurrent !== undefined && !input.stillCurrent()) return { status: "cancelled" };
   const svg = artboardExportSvgOf({
     region: refusal.region,
     css: fragment.css,
@@ -98,6 +102,7 @@ export const artboardExportPngOf = async (input: {
     body: fragment.body,
   });
   const blob = await rasterizeOf(svg, refusal.region.pixelWidth, refusal.region.pixelHeight);
+  if (input.stillCurrent !== undefined && !input.stillCurrent()) return { status: "cancelled" };
   if (blob === null) return { status: "blocked", message: ARTBOARD_EXPORT_FAILED };
   const filename = artboardExportFilenameOf({
     title: input.title,

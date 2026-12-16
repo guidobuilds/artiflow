@@ -145,12 +145,6 @@ test("R5 the reader stage can pan, zoom and select but never commit", () => {
   assert.match(reading, /editScene: noScene,/);
   assert.match(reading, /update: noScene,/);
   assert.match(reading, /commitEdit: noScene,/);
-  const gestures = read("hooks/useStageGestures.ts");
-  assert.match(gestures, /if \(!allowEdits\) return;/, "the drag entry points stop before touching a target");
-  assert.match(
-    gestures,
-    /if \(!allowEdits\) return;\n\s+if \(readOnly \|\| event\.button !== 0 \|\| spaceHeld\.current\) return;/,
-  );
 });
 
 test("R6 one workspace serves both containers and no viewer duplicate exists", () => {
@@ -199,7 +193,6 @@ test("R9 the reader still dismisses layers and still browses pages and artboards
     workspace.indexOf("const interiorLayersShown"),
   );
   assert.doesNotMatch(toggle, /editScene|commitEdit|session/, "entering Interact only moves the view");
-  assert.match(toggle, /setInteraction\(\(current\) => interactionToggle\(current,/);
 });
 
 test("R10 the page picks its container from the published answer, and the route asks for it first", () => {

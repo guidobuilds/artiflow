@@ -13,7 +13,6 @@ const source = (path: string) => readFileSync(new URL(path, import.meta.url), "u
 
 const PRESENT = source("../apps/dashboard/src/canvas/stage/PresentMode.tsx");
 const WORKSPACE = source("../apps/dashboard/src/canvas/canvas-workspace.tsx");
-const HEADER = source("../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx");
 const READER = source("../apps/dashboard/src/canvas/canvas-reading.tsx");
 const ROUTER = source("../apps/dashboard/src/router.tsx");
 const LOADERS = source("../apps/dashboard/src/access/artifact-loaders.ts");
@@ -96,10 +95,6 @@ test("Play presents in the editor and never leaves for the old viewer", () => {
   assert.match(page, /view: "play"/, "Play is the same view name the old viewer uses");
   assert.match(page, /view: "focus"/, "Focus stays a canvas search value");
   assert.equal(page.includes("focusHref"), false, "Focus is no longer a link out of the app");
-  assert.match(
-    HEADER,
-    /<ToolbarButton label="Play" icon="play" className="size-7 min-w-7" onClick=\{onPresent\} size="sm" \/>/,
-  );
   assert.match(page, /onPresent=\{openPresent\}/);
   assert.match(
     WORKSPACE,

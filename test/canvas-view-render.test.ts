@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createServer } from "vite";
+import { createRequire } from "node:module";
+import { createServer, type Plugin } from "vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { artifactControlsOf, type ArtifactControls, type ControlState } from "@artiflow/domain/artifact-controls";
@@ -18,9 +20,11 @@ import {
   CANVAS_NOTHING_TO_REDO_REASON,
   CANVAS_NOTHING_TO_SHOW_REASON,
   CANVAS_NOTHING_TO_UNDO_REASON,
+  CANVAS_PREVIEW_FAILED_REASON,
   CANVAS_STILL_LOADING_REASON,
   canvasArrangeOf,
   canvasControlsOf,
+  canvasDownloadOf,
   canvasLockedReason,
   canvasPageActionsOf,
   canvasPhaseOf,
@@ -39,6 +43,7 @@ import { addTextNode, bringToFront, removeNode, sendToBack } from "../apps/dashb
 import { radixSsrPlugin } from "./helpers/radix-ssr-plugin.ts";
 
 const configFile = fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url));
+const HARNESS_CACHE_DIR = fileURLToPath(new URL(`../node_modules/.vite-harness-${process.pid}`, import.meta.url));
 const server = await createServer({
   configFile,
   appType: "custom",
@@ -61,7 +66,11 @@ let barModule: Record<string, unknown>;
 let zoomModule: Record<string, unknown>;
 let pagesModule: Record<string, unknown>;
 let inspectorModule: Record<string, unknown>;
+let artboardInspectorModule: Record<string, unknown>;
+let interiorModule: Record<string, unknown>;
+let stagePillModule: Record<string, unknown>;
 let stageModule: Record<string, unknown>;
+let overlayModule: Record<string, unknown>;
 let headerModule: Record<string, unknown>;
 let elementModule: Record<string, unknown>;
 let shimPagesModule: Record<string, unknown>;
@@ -76,12 +85,16 @@ try {
   pagesModule = await server.ssrLoadModule("/src/canvas/chrome/PagesPanel.tsx");
   inspectorModule = await server.ssrLoadModule("/src/canvas/inspector/SelectionInspector.tsx");
   stageModule = await server.ssrLoadModule("/src/canvas/stage/CanvasStage.tsx");
+  overlayModule = await server.ssrLoadModule("/src/canvas/stage/SelectionOverlay.tsx");
   pageModule = await server.ssrLoadModule("/src/canvas/CanvasEditorPage.tsx");
   commentsModule = await server.ssrLoadModule("/src/canvas/scene-comments.tsx");
+  interiorModule = await server.ssrLoadModule("/src/canvas/interior-comments.tsx");
+  stagePillModule = await server.ssrLoadModule("/src/components/chrome/stage-pill.tsx");
   toastModule = await server.ssrLoadModule("/src/components/ui/toast.tsx");
   tooltipModule = await server.ssrLoadModule("/src/components/ui/tooltip.tsx");
   headerModule = await shimServer.ssrLoadModule("/src/canvas/stage/ArtboardHeader.tsx");
   elementModule = await shimServer.ssrLoadModule("/src/canvas/stage/ElementBar.tsx");
+  artboardInspectorModule = await shimServer.ssrLoadModule("/src/canvas/inspector/ArtboardInspector.tsx");
   shimPagesModule = await shimServer.ssrLoadModule("/src/canvas/chrome/PagesPanel.tsx");
   shimTooltipModule = await shimServer.ssrLoadModule("/src/components/ui/tooltip.tsx");
 } catch (error) {
@@ -91,6 +104,12 @@ try {
 }
 
 after(async () => {
+  if (sharedHarness !== null) {
+    const shared = await sharedHarness;
+    await shared.browser.close();
+    await shared.server.close();
+    rmSync(HARNESS_CACHE_DIR, { recursive: true, force: true });
+  }
   await server.close();
   await shimServer.close();
 });
@@ -100,12 +119,22 @@ const ZoomControl = zoomModule.ZoomControl as ComponentType<Record<string, unkno
 const PagesPanel = pagesModule.PagesPanel as ComponentType<Record<string, unknown>>;
 const SelectionInspector = inspectorModule.SelectionInspector as ComponentType<Record<string, unknown>>;
 const CanvasEmptyState = stageModule.CanvasEmptyState as ComponentType<Record<string, unknown>>;
+const SelectionOverlay = overlayModule.SelectionOverlay as ComponentType<Record<string, unknown>>;
 const ArtboardHeader = headerModule.ArtboardHeader as ComponentType<Record<string, unknown>>;
 const ElementBar = elementModule.ElementBar as ComponentType<Record<string, unknown>>;
+const ArtboardInspector = artboardInspectorModule.ArtboardInspector as ComponentType<Record<string, unknown>>;
+const InteriorCommentLayer = interiorModule.InteriorCommentLayer as ComponentType<Record<string, unknown>>;
+const StagePill = stagePillModule.StagePill as ComponentType<Record<string, unknown>>;
 const ShimPagesPanel = shimPagesModule.PagesPanel as ComponentType<Record<string, unknown>>;
 const ShimTooltipProvider = shimTooltipModule.TooltipProvider as ComponentType<{ children?: ReactNode }>;
 const CanvasLoading = pageModule.CanvasLoading as ComponentType<Record<string, unknown>>;
 const SceneComments = commentsModule.SceneComments as ComponentType<{ value: unknown; children?: ReactNode }>;
+const FrameScenePins = commentsModule.FrameScenePins as ComponentType<Record<string, unknown>>;
+const sceneFrameDraftAt = commentsModule.sceneFrameDraftAt as (input: {
+  pins: Record<string, unknown>;
+  frame: SceneFrame;
+  point: { readonly x: number; readonly y: number };
+}) => unknown;
 const toggleSceneCommenting = commentsModule.toggleSceneCommenting as (pins: unknown) => void;
 const ToastProvider = toastModule.ToastProvider as ComponentType<{ children?: ReactNode }>;
 const TooltipProvider = tooltipModule.TooltipProvider as ComponentType<{ children?: ReactNode }>;
@@ -176,6 +205,8 @@ const pinsValue = (patch: Record<string, unknown> = {}) => ({
   openThread: () => {},
   closeThread: () => {},
   draft: null,
+  interiorComposing: false,
+  setInteriorComposing: () => {},
   beginDraft: () => {},
   cancelDraft: () => {},
   submitDraft: async () => null,
@@ -933,32 +964,53 @@ const OLD_VERSION_REASON = "You’re viewing an old version";
 
 const withShim = (node: ReactNode) => renderToStaticMarkup(createElement(ShimTooltipProvider, null, node));
 
-const oldVersionHeader = (editEnabled: boolean, writeReason: string | null = OLD_VERSION_REASON) =>
+const headerOf = (interact: ControlState, play: ControlState, ready: boolean, live = false) =>
   withShim(
     createElement(ArtboardHeader, {
-      controls: canvasControlsOf({ access: "edit", readOnly: false }),
       name: "Board",
       width: 400,
       scale: 1,
-      shown: true,
       selected: true,
       locked: false,
-      live: false,
-      ready: true,
-      writeReason: editEnabled ? null : writeReason,
+      live,
+      ready,
+      interact,
+      play,
+      onSelect: () => {},
+      onInteract: () => {},
+      onPresent: () => {},
+    }),
+  );
+
+const inspectorOf = (arrange: ControlState, download: ControlState, pending = false) =>
+  withShim(
+    createElement(ArtboardInspector, {
+      frameId: "frame-1",
+      name: "Board",
+      width: 1280,
+      height: 800,
+      locked: false,
       pageId: "page-1",
       pages: [
         { id: "page-1", name: "Web" },
         { id: "page-2", name: "Mobile" },
       ],
+      arrange,
+      download,
+      exportPending: pending,
+      exportNotice: null,
+      exportError: null,
+      revisionId: null,
       onFocus: () => {},
-      onInteract: () => {},
-      onPresent: () => {},
       onToggleLock: () => {},
       onMoveToPage: () => {},
       onExport: () => {},
+      onClose: () => {},
     }),
   );
+
+const ENABLED: ControlState = { kind: "enabled" };
+const BLOCKED_OLD: ControlState = { kind: "blocked", reason: OLD_VERSION_REASON };
 
 const elementBarMarkup = (writeReason: string | null, busy = false) =>
   withShim(
@@ -1019,19 +1071,38 @@ const tagBefore = (html: string, marker: string, tagName: string): string => {
 
 const hasNativeDisabled = (tag: string): boolean => /\sdisabled(?:\s|=|>)/.test(tag);
 
-test("an old version keeps the header and element bar blocked with the version sentence", () => {
-  const header = oldVersionHeader(false);
-  const lock = tagBefore(header, "Lock position", "div");
-  assert.match(lock, /aria-disabled="true"/);
+test("the header keeps Play and Interact enabled when ready and blocks them while not ready", () => {
+  const ready = headerOf(ENABLED, ENABLED, true);
+  for (const label of ["Select Board", "Interact here", "Play from here"]) {
+    const tag = tagBefore(ready, label, "button");
+    assert.equal(tag.includes("aria-disabled"), false, `${label} is enabled when ready`);
+  }
+  const waiting = headerOf(ENABLED, ENABLED, false);
+  for (const label of ["Interact here", "Play from here"]) {
+    const tag = tagBefore(waiting, label, "button");
+    assert.match(tag, /aria-disabled="true"/, `${label} is blocked while not ready`);
+    assert.equal(hasNativeDisabled(tag), false, `${label} is not natively disabled`);
+  }
+  assert.equal(waiting.includes("Not ready yet"), true);
+
+  const old = inspectorOf(BLOCKED_OLD, ENABLED);
+  const page = tagBefore(old, ">Page<", "label");
+  assert.equal(page.includes("for="), true);
+  const pageSelect = tagBefore(old, 'aria-label="Page"', "select");
+  assert.match(pageSelect, /\sdisabled(?:\s|=|>)/, "the page field is disabled for an old version");
+  const lock = tagBefore(old, "Lock position", "button");
+  assert.match(lock, /aria-disabled="true"/, "Lock position is announced blocked");
   assert.equal(hasNativeDisabled(lock), false, "Lock position is not natively disabled");
-  const move = tagBefore(header, "Mobile", "div");
-  assert.match(move, /aria-disabled="true"/);
-  assert.equal(hasNativeDisabled(move), false, "Move to page is not natively disabled");
-  assert.equal(header.includes(OLD_VERSION_REASON), true);
-  const editable = oldVersionHeader(true);
-  const freeLock = tagBefore(editable, "Lock position", "div");
-  assert.equal(freeLock.includes("aria-disabled"), false, "an enabled version leaves Lock free");
-  assert.equal(editable.includes(OLD_VERSION_REASON), false);
+  assert.equal(old.includes(OLD_VERSION_REASON), true);
+  const download = tagBefore(old, "Download PNG", "button");
+  assert.equal(download.includes("aria-disabled"), false, "Export stays available on an old version");
+  const focus = tagBefore(old, "Focus", "button");
+  assert.equal(focus.includes("aria-disabled"), false, "Focus stays available on an old version");
+  const editable = inspectorOf(ENABLED, ENABLED);
+  const freeLock = tagBefore(editable, "Lock position", "button");
+  assert.equal(freeLock.includes("aria-disabled"), false, "an editable version leaves Lock free");
+  const freePage = tagBefore(editable, 'aria-label="Page"', "select");
+  assert.equal(/\sdisabled(?:\s|=|>)/.test(freePage), false);
 
   const bar = elementBarMarkup(OLD_VERSION_REASON);
   for (const label of ["Edit text", "Insert", "Duplicate", "Delete"]) {
@@ -1062,6 +1133,1907 @@ test("the page menu announces the version lock while the page row stays selectab
   const rename = tagBefore(html, ">Rename<", "div");
   assert.match(rename, /aria-disabled="true"/);
   assert.equal(hasNativeDisabled(rename), false);
+});
+
+test("the element bar renders no second comment action", () => {
+  const marks = buttonLabels(elementBarMarkup(null));
+  assert.equal(marks.includes("Comment"), false);
+  assert.equal(marks.includes("Add comment"), false);
+});
+
+test("the rendered header and inspector expose their control states and reasons", () => {
+  const live = headerOf(ENABLED, ENABLED, true, true);
+  const stop = tagBefore(live, "Stop interacting", "button");
+  assert.match(stop, /aria-pressed="true"/);
+  assert.match(stop, /aria-label="Stop interacting"/);
+  assert.equal(live.includes("Esc"), true, "the live toggle names its escape shortcut");
+  const ready = headerOf(ENABLED, ENABLED, true);
+  assert.match(ready, /canvas-artboard-name-text[^>]*>Board</);
+  assert.equal(ready.includes('aria-label="Play from here"'), true);
+  assert.equal(ready.includes("<svg"), true);
+  assert.equal(ready.includes('aria-label="Focus"'), false, "Focus lives in the artboard panel");
+  const blocked = headerOf({ kind: "blocked", reason: "Wait for the agent to finish" }, ENABLED, true);
+  assert.match(tagBefore(blocked, "Interact here", "button"), /aria-disabled="true"/);
+  assert.equal(blocked.includes("Wait for the agent to finish"), true);
+
+  const waiting = inspectorOf(ENABLED, { kind: "blocked", reason: CANVAS_STILL_LOADING_REASON });
+  assert.match(tagBefore(waiting, "Download PNG", "button"), /aria-disabled="true"/);
+  assert.equal(waiting.includes(CANVAS_STILL_LOADING_REASON), true);
+  const failed = inspectorOf(ENABLED, { kind: "blocked", reason: CANVAS_PREVIEW_FAILED_REASON });
+  assert.match(tagBefore(failed, "Download PNG", "button"), /aria-disabled="true"/);
+  assert.equal(failed.includes(CANVAS_PREVIEW_FAILED_REASON), true);
+  assert.notEqual(CANVAS_STILL_LOADING_REASON, CANVAS_PREVIEW_FAILED_REASON);
+  const locked = inspectorOf({ kind: "blocked", reason: CANVAS_LOCKED_REASON }, ENABLED);
+  const pageSelect = tagBefore(locked, 'aria-label="Page"', "select");
+  assert.match(pageSelect, /\sdisabled(?:\s|=|>)/);
+  assert.equal(locked.includes(`Page: ${CANVAS_LOCKED_REASON}`), true);
+  assert.equal(locked.includes(CANVAS_LOCKED_REASON), true);
+  assert.match(tagBefore(locked, "Lock position", "button"), /aria-disabled="true"/);
+  assert.match(tagBefore(locked, "Download PNG", "button"), /@max-\[681px\]:h-11/);
+  assert.match(tagBefore(locked, 'aria-label="Focus"', "button"), /@max-\[681px\]:min-w-11/);
+});
+
+test("the rendered pill and comment catchers follow permission, picking and composing states", () => {
+  const pill = renderToStaticMarkup(createElement(StagePill, { label: "You’re using this screen" }));
+  assert.match(pill, /role="status"/);
+  assert.match(pill, /You’re using this screen/);
+  const nodeFrame = {
+    id: "node-frame",
+    name: "Node frame",
+    x: 0,
+    y: 0,
+    w: 300,
+    h: 200,
+    nodes: [{ id: "node-1", type: "text", x: 20, y: 20, w: 120, h: 40, text: "Hello" }],
+  } as unknown as SceneFrame;
+  const sceneCatcher = (patch: Record<string, unknown>) =>
+    renderToStaticMarkup(
+      createElement(
+        SceneComments,
+        { value: pinsValue({ selecting: true, permission: { create: true, reply: true, resolve: true }, ...patch }) },
+        createElement(FrameScenePins, { frame: nodeFrame }),
+      ),
+    );
+  assert.equal(sceneCatcher({}).includes("scene-comment-catcher"), true);
+  assert.equal(
+    sceneCatcher({ permission: { create: false, reply: true, resolve: true }, selecting: false }).includes(
+      "scene-comment-catcher",
+    ),
+    false,
+    "a reader or viewer without create permission gets no catcher",
+  );
+  assert.equal(sceneCatcher({ interiorComposing: true }).includes("scene-comment-catcher"), true);
+  const layerMarkup = (patch: Record<string, unknown>, picking = true) =>
+    renderToStaticMarkup(
+      createElement(
+        SceneComments,
+        { value: pinsValue(patch) },
+        createElement(InteriorCommentLayer, {
+          frameId: "board",
+          frameW: 400,
+          frameH: 300,
+          placement: { x: 0, y: 0 },
+          scale: 1,
+          snapshot: null,
+          picking,
+          request: null,
+          onDone: () => {},
+          onPickPoint: () => {},
+        }),
+      ),
+    );
+  assert.equal(layerMarkup({}).includes("canvas-comments-catcher"), true);
+  assert.equal(layerMarkup({}, false).includes("canvas-comments-catcher"), false);
+  assert.equal(
+    layerMarkup({ permission: { create: false, reply: true, resolve: true } }).includes("canvas-comments-catcher"),
+    false,
+  );
+  assert.equal(layerMarkup({ interiorComposing: true }).includes("canvas-comments-catcher"), true);
+});
+
+test("the rendered editor components narrow editing controls by access", () => {
+  const edit = canvasControlsOf({ access: "edit", readOnly: false });
+  const view = canvasControlsOf({ access: "view", readOnly: false });
+  const ownerBar = barMarkup({ controls: controlsFor("owner", "ready") });
+  const readerBar = barMarkup({ controls: controlsFor("reader", "ready") });
+  assert.equal(ownerBar.includes('aria-label="Rectangle"'), true);
+  assert.equal(readerBar.includes('aria-label="Rectangle"'), false, "a reader bar keeps no editing tool");
+  assert.equal(readerBar.includes('aria-label="Add comment"'), false, "a viewer bar keeps no comment tool");
+  const pages = withProvider(
+    createElement(PagesPanel, {
+      controls: view,
+      topControls: controlsFor("reader", "ready"),
+      pages: [{ id: "page-1", name: "Web" }],
+      currentId: "page-1",
+      open: true,
+      onOpenChange: () => {},
+      itemCount: () => 1,
+      removeBlocked: () => null,
+      onShow: () => {},
+      onCreate: () => {},
+      onRename: () => {},
+      onMove: () => {},
+      onRemove: () => {},
+      layers: null,
+      guidesKind: null,
+      guidesVisible: false,
+      onChooseGuides: () => {},
+      onToggleGuides: () => {},
+      system: null,
+    }),
+  );
+  assert.equal(pages.includes("Actions for"), false, "a viewer pages dock keeps no editing actions");
+  const elementBarBase = {
+    tag: "div",
+    left: 10,
+    top: 20,
+    anchor: "above" as const,
+    inverse: 1,
+    busy: false,
+    writeReason: null,
+    canSelectParent: false,
+    canEditText: true,
+    onSelectParent: () => {},
+    onEditText: () => {},
+    onInsert: () => {},
+    onStructure: () => {},
+  };
+  assert.equal(withShim(createElement(ElementBar, { ...elementBarBase, controls: view })), "");
+  assert.match(
+    withShim(createElement(ElementBar, { ...elementBarBase, controls: edit })),
+    /aria-label="Element actions for div"/,
+  );
+  const box = { x: 0, y: 0, width: 100, height: 60 };
+  const hit = { id: "node-1", tag: "div", role: "box", box, styles: {}, inline: "", children: [] };
+  const overlayProps = {
+    frameId: "frame-1",
+    geometry: {
+      outline: box,
+      handles: [{ corner: "nw", rect: { x: 0, y: 0, width: 8, height: 8 } }],
+      quickBar: { left: 0, top: 0, anchor: "above" },
+    },
+    inverse: 1,
+    selectedBox: { frameId: "frame-1", pageId: "page-1", hit },
+    focusBox: { frameId: "frame-1", pageId: "page-1", hit },
+    moveOffset: null,
+    showHandles: true,
+  };
+  const readerOverlay = withShim(
+    createElement(SelectionOverlay, { ...overlayProps, controls: view }, createElement("button", null, "Edit")),
+  );
+  assert.equal(readerOverlay.includes("canvas-interior-handle"), false, "a viewer gets no resize handles");
+  assert.equal(readerOverlay.includes("Edit"), false, "a viewer gets no element child actions");
+  const editorOverlay = withShim(
+    createElement(SelectionOverlay, { ...overlayProps, controls: edit }, createElement("button", null, "Edit")),
+  );
+  assert.equal(editorOverlay.includes("canvas-interior-handle"), true);
+  assert.equal(editorOverlay.includes("Edit"), true);
+});
+
+test("the download control narrows by preview and snapshot readiness with distinct reasons", () => {
+  const enabled: ControlState = { kind: "enabled" };
+  assert.deepEqual(canvasDownloadOf(enabled, { preview: "ready", snapshotReady: true }), enabled);
+  assert.deepEqual(canvasDownloadOf(enabled, { preview: "loading", snapshotReady: false }), {
+    kind: "blocked",
+    reason: CANVAS_STILL_LOADING_REASON,
+  });
+  assert.deepEqual(canvasDownloadOf(enabled, { preview: "ready", snapshotReady: false }), {
+    kind: "blocked",
+    reason: CANVAS_STILL_LOADING_REASON,
+  });
+  assert.deepEqual(canvasDownloadOf(enabled, { preview: "unavailable", snapshotReady: false }), {
+    kind: "blocked",
+    reason: CANVAS_PREVIEW_FAILED_REASON,
+  });
+  assert.deepEqual(canvasDownloadOf({ kind: "absent" }, { preview: "loading", snapshotReady: false }), {
+    kind: "absent",
+  });
+});
+
+test("the new scene draft protection is limited to canvas while Deck keeps replacing its pick", () => {
+  const nodeFrame = {
+    id: "node-frame",
+    name: "Node frame",
+    x: 0,
+    y: 0,
+    w: 400,
+    h: 300,
+    nodes: [{ id: "node-1", type: "text", x: 20, y: 20, w: 160, h: 40, text: "Hello" }],
+  } as unknown as SceneFrame;
+  const draft = {
+    frameId: "node-frame",
+    left: 10,
+    top: 10,
+    label: "Canvas",
+    anchor: { kind: "board-point", boardId: "node-frame", nodeId: "node-1", x: 10, y: 10 },
+  };
+  const canvasDraft = sceneFrameDraftAt({
+    pins: pinsValue({ kind: "canvas", selecting: true, draft }),
+    frame: nodeFrame,
+    point: { x: 60, y: 35 },
+  });
+  assert.equal(canvasDraft, null, "canvas refuses a second draft while a draft is open");
+  const deckDraft = sceneFrameDraftAt({
+    pins: pinsValue({ kind: "deck", selecting: true, draft }),
+    frame: nodeFrame,
+    point: { x: 60, y: 35 },
+  });
+  assert.notEqual(deckDraft, null, "Deck keeps its second-pick replacement behavior");
+});
+
+const HARNESS_SOURCE = String.raw`
+import { act, createElement, useEffect, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { interiorNodesOf } from "@artiflow/domain/interior-anchors";
+import { SceneComments, SceneCommentChrome, SceneCommentDock, FrameScenePins, useSceneComments } from "/src/canvas/scene-comments.tsx";
+import { InteriorCommentLayer } from "/src/canvas/interior-comments.tsx";
+import { canvasPickNoticeShownOf } from "/src/canvas/interior-comments.ts";
+import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
+import { commentsQuery } from "/src/query/comments.ts";
+const calls = { beginDraft: 0, setInteriorComposing: 0, selectArtboard: 0, pickPoint: null };
+globalThis.__canvasHarnessCalls = calls;
+const pinMode = new URL(location.href).searchParams.get("pin") === "1";
+const existingThread = {
+  id: "comment-1",
+  authorId: "user-1",
+  author: { id: "user-1", name: "Ada", image: null },
+  anchor: { kind: "board-point", boardId: "node-frame", nodeId: "node-1", x: 0.5, y: 0.5 },
+  quotedText: "",
+  body: "Existing thread",
+  resolvedAt: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  canDelete: false,
+  replies: [],
+  tabId: null,
+};
+const initialComments = pinMode ? [existingThread] : [];
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+queryClient.setQueryData(commentsQuery("artifact-1", "rev-1").queryKey, { ok: true, value: { canComment: true, comments: initialComments } });
+const nativeFetch = globalThis.fetch.bind(globalThis);
+globalThis.fetch = async (input, init) => {
+  const url = String(input);
+  const method = init && init.method ? init.method : "GET";
+  if (url.includes("/api/artifacts/artifact-1/comments")) {
+    if (method === "POST") {
+      return new Response(JSON.stringify({ id: "comment-1" }), { status: 201, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({ canComment: true, comments: initialComments }), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  return nativeFetch(input, init);
+};
+const heading = { id: "0/1", tag: "h1", role: "text", text: "Hi", box: { x: 40, y: 24, width: 200, height: 40 }, styles: {}, inline: "", children: [] };
+const rootNode = { id: "0", tag: "body", role: "column", box: { x: 0, y: 0, width: 400, height: 300 }, text: "", styles: {}, inline: "", children: [heading] };
+const digest = "aaaaaaaaaaaaaaaa";
+const snapshot = { root: rootNode, digest, nodes: interiorNodesOf({ root: rootNode, digest, nodes: 0, depth: 0, bytes: 0, truncated: false, truncation: [] }).length, depth: 2, bytes: 1, truncated: false, truncation: [] };
+const innerNode = { id: "node-1", type: "rect", x: 20, y: 20, w: 120, h: 60, fill: "#000000" };
+const nodeFrame = { id: "node-frame", name: "Node frame", x: 0, y: 0, w: 300, h: 200, page: "page-1", nodes: [innerNode] };
+const boardFrame = { id: "board", name: "Board", x: 10, y: 20, w: 400, h: 300, page: "page-1", html: "<!doctype html><html><body><h1>Hi</h1></body></html>", mode: "fixed" };
+const scene = { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [nodeFrame], nodes: [] };
+const interiorOption = { artboardFrame: boardFrame, interiorSnapshotFrame: null, interiorSnapshot: null, interiorSavedDigest: null };
+const draftA = { frameId: "node-frame", left: 50, top: 40, label: "Canvas", anchor: { kind: "board-point", boardId: "node-frame", nodeId: "node-1", x: 50, y: 40 } };
+const draftB = { frameId: "node-frame", left: 90, top: 70, label: "Canvas", anchor: { kind: "board-point", boardId: "node-frame", nodeId: "node-1", x: 90, y: 70 } };
+const runAct = async (fn) => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    await act(async () => { fn(); });
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+  }
+};
+function App() {
+  const [view, setView] = useState({ tx: 30, ty: 20, scale: 1.5 });
+  const [request, setRequest] = useState(null);
+  const [panel, setPanel] = useState(null);
+  const [narrow, setNarrow] = useState(false);
+  const [snapshotEnabled, setSnapshotEnabled] = useState(true);
+  const [boardId, setBoardId] = useState("board");
+  const snapshotReady = snapshotEnabled;
+  const serialRef = useRef(0);
+  const stageRef = useRef(null);
+  const panelController = useMemo(() => ({
+    panel,
+    open: (name) => setPanel(name),
+    toggle: (name) => setPanel((cur) => (cur === name ? null : name)),
+    close: () => setPanel(null),
+  }), [panel]);
+  const sceneComments = useSceneComments({
+    artifactId: "artifact-1",
+    revisionId: "rev-1",
+    scene,
+    kind: "canvas",
+    layoutKey: String(view.tx) + ":" + String(view.ty) + ":" + String(view.scale),
+    panel: panelController,
+    showResolved: false,
+    onShowResolvedChange: () => {},
+    canCreate: true,
+    autoResolve: false,
+    interior: interiorOption,
+    stageRef,
+  });
+  const setSelecting = sceneComments.setSelecting;
+  useEffect(() => { setSelecting(true); }, [setSelecting]);
+  const value = useMemo(() => ({
+    ...sceneComments,
+    beginDraft: (next) => { calls.beginDraft += 1; sceneComments.beginDraft(next); },
+    setInteriorComposing: (on) => { calls.setInteriorComposing += 1; sceneComments.setInteriorComposing(on); },
+  }), [sceneComments]);
+  const showInterior = (point, mode = "shortcut") => {
+    serialRef.current += 1;
+    setRequest({ serial: serialRef.current, point, frameId: boardId, pickEpoch: sceneComments.pickEpoch, mode });
+  };
+  const selectArtboard = () => { calls.selectArtboard += 1; };
+  const sheetCovered = narrow && panel !== null;
+  const showPickNotice = canvasPickNoticeShownOf({ selecting: value.selecting, sceneDraft: value.draft !== null, interiorComposing: value.interiorComposing });
+  globalThis.__canvasHarness = {
+    openInterior: () => runAct(() => showInterior({ x: 100, y: 40 }, "shortcut")),
+    setSnapshotEnabled: (on) => runAct(() => setSnapshotEnabled(on)),
+    setSelecting: (on) => runAct(() => value.setSelecting(on)),
+    setBoardId: (id) => runAct(() => setBoardId(id)),
+    pickInterior: () => runAct(() => showInterior({ x: 100, y: 40 }, "pick")),
+    openSceneDraft: () => runAct(() => value.beginDraft(draftA)),
+    lateDraft: () => runAct(() => value.beginDraft(draftB)),
+    tryInteriorComposing: () => runAct(() => value.setInteriorComposing(true)),
+    setView: (next) => runAct(() => setView(next)),
+    setPanel: (name) => runAct(() => setPanel(name)),
+    setNarrow: (next) => runAct(() => setNarrow(next)),
+    state: () => ({ draft: value.draft !== null, interiorComposing: value.interiorComposing, selecting: value.selecting }),
+  };
+  const transform = "translate(" + view.tx + "px, " + view.ty + "px) scale(" + view.scale + ")";
+  return createElement(
+    SceneComments,
+    { value },
+    createElement("div", { inert: sheetCovered ? true : undefined },
+      createElement("button", { type: "button", "data-scene-comment-toggle": "", style: { width: "40px", height: "32px" } }, "Add comment"),
+    ),
+    panel === "comments" ? createElement("aside", { id: "document-comments", "aria-label": "Comments", style: { position: "absolute", right: "0px", top: "0px", width: "320px", height: "600px", background: "#eeeeee" } }, "Comments") : null,
+    createElement(SceneCommentDock),
+    createElement("div", { ref: stageRef, id: "stage", className: "canvas-stage", style: { position: "absolute", left: "0px", top: "0px", width: "800px", height: "600px", overflow: "hidden" } },
+      createElement("div", { className: "canvas-surface", style: { position: "absolute", left: "0px", top: "0px", transformOrigin: "0 0", transform } },
+        createElement("div", { "data-frame-id": boardId, style: { position: "absolute", left: "10px", top: "20px", width: "400px", height: "300px" } }),
+        createElement("div", { className: "node-frame", onPointerDown: selectArtboard, style: { position: "absolute", left: "450px", top: "20px", width: "300px", height: "200px" } },
+          createElement(FrameScenePins, { frame: nodeFrame }),
+        ),
+        createElement(InteriorCommentLayer, {
+          frameId: boardId, frameW: 400, frameH: 300, placement: { x: 10, y: 20 }, scale: view.scale,
+          snapshot: snapshotReady ? snapshot : null,
+          picking: value.selecting, request,
+          onDone: () => {},
+          onPickPoint: (point) => { calls.pickPoint = point; showInterior(point, "pick"); },
+        }),
+      ),
+    ),
+    createElement(SceneCommentChrome),
+    showPickNotice ? createElement("div", { className: "pick-notice" }, "Click where you want to comment") : null,
+  );
+}
+const container = document.getElementById("root");
+const root = createRoot(container);
+await runAct(() => root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(TooltipProvider, null, createElement(App)))));
+`;
+
+const CARD_HARNESS_SOURCE = String.raw`
+import { act, createElement, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ArtboardCard } from "/src/canvas/artboard-frame.tsx";
+import { ArtboardHeader } from "/src/canvas/stage/ArtboardHeader.tsx";
+import { DeckSlide } from "/src/deck/DeckStage.tsx";
+import { ArtboardInspector } from "/src/canvas/inspector/ArtboardInspector.tsx";
+import { SceneComments } from "/src/canvas/scene-comments.tsx";
+import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
+import { artboardPreviewKeyOf } from "/src/canvas/artboard-preview.ts";
+import { canvasDownloadOf } from "/src/canvas/canvas-access.ts";
+const heldListeners = [];
+let holdSceneSelect = false;
+const wrappedBy = new WeakMap();
+const originalAdd = window.addEventListener.bind(window);
+const originalRemove = window.removeEventListener.bind(window);
+window.addEventListener = (type, listener, options) => {
+  if (type !== "message" || typeof listener !== "function") return originalAdd(type, listener, options);
+  let wrapped = wrappedBy.get(listener);
+  if (wrapped === undefined) {
+    wrapped = (event) => {
+      const data = event.data;
+      if (holdSceneSelect && data && data.channel === "artiflow-scene-pins" && data.type === "select") {
+        heldListeners.push({ listener, event });
+        return;
+      }
+      listener(event);
+    };
+    wrappedBy.set(listener, wrapped);
+  }
+  return originalAdd(type, wrapped, options);
+};
+window.removeEventListener = (type, listener, options) => {
+  const target = type === "message" && typeof listener === "function" ? (wrappedBy.get(listener) ?? listener) : listener;
+  return originalRemove(type, target, options);
+};
+const calls = { fetch: [], beginDraft: 0, present: 0, interact: 0, select: 0, export: 0, ready: [], status: [] };
+globalThis.__cardCalls = calls;
+globalThis.__cardHoldMessages = (hold) => { holdSceneSelect = hold; };
+globalThis.__cardHeldMessages = () => heldListeners.length;
+globalThis.__cardReleaseMessages = () => {
+  holdSceneSelect = false;
+  const items = heldListeners.splice(0);
+  for (const item of items) item.listener(item.event);
+};
+const control = { hold: false, fail: false, nextHtml: "", waiters: [] };
+globalThis.__cardControl = control;
+if (new URL(location.href).searchParams.get("hold") === "1") control.hold = true;
+const htmlOne = "<!doctype html><html><body><h1 id=\"hero\">One</h1><p>Same copy</p></body></html>";
+const htmlTwo = "<!doctype html><html><body><h1 id=\"hero\">Two</h1><p>Same copy</p></body></html>";
+control.nextHtml = htmlOne;
+const frames = {
+  one: { id: "frame-1", name: "Board one", x: 0, y: 0, w: 400, h: 300, page: "page-1", html: htmlOne, mode: "fixed" },
+  two: { id: "frame-1", name: "Board two", x: 0, y: 0, w: 400, h: 300, page: "page-1", html: htmlTwo, mode: "fixed" },
+  fail: { id: "frame-fail", name: "Board fail", x: 0, y: 0, w: 400, h: 300, page: "page-1", html: htmlOne, mode: "fixed" },
+};
+const pickResponse = (html) => new Response(
+  JSON.stringify({ frameId: "frame-1", revisionId: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70", htmlSha256: "a".repeat(64), nonce: "nonce-1", html }),
+  { status: 200, headers: { "content-type": "application/json" } },
+);
+const realFetch = globalThis.fetch.bind(globalThis);
+globalThis.fetch = async (input, init) => {
+  const url = String(input);
+  if (url.includes("/frames/") && url.includes("/pick")) {
+    calls.fetch.push(url);
+    if (control.fail || url.includes("/frames/frame-fail/")) {
+      return new Response(JSON.stringify({ error: "artboard_unavailable" }), {
+        status: 409,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (control.hold) {
+      return new Promise((resolve) => control.waiters.push(() => resolve(pickResponse(control.nextHtml))));
+    }
+    return pickResponse(control.nextHtml);
+  }
+  return realFetch(input, init);
+};
+const runAct = async (fn) => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    await act(async () => { fn(); });
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+  }
+};
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+function App() {
+  const [state, setState] = useState({
+    variant: "one",
+    published: false,
+    publishedRevision: null,
+    interactive: false,
+    focusOnLive: false,
+    selecting: true,
+    pickEpoch: 0,
+    replaceWhileLoading: true,
+  });
+  const [ready, setReady] = useState({ ready: false, key: null });
+  const [status, setStatus] = useState({ status: "loading", key: null });
+  const channelRef = useRef({ current: null });
+  const frame = frames[state.variant];
+  const currentKey = artboardPreviewKeyOf("design-1", frame, "sys-a", state.published ? state.publishedRevision : null);
+  const readyNow = ready.ready && ready.key === currentKey;
+  const previewStatus = status.key === currentKey ? status.status : "loading";
+  const download = canvasDownloadOf({ kind: "enabled" }, { preview: previewStatus, snapshotReady: readyNow });
+  const setSelecting = (on) => setState((s) => (s.selecting === on ? s : { ...s, selecting: on, pickEpoch: s.pickEpoch + 1 }));
+  const pins = useMemo(() => ({
+    kind: "canvas",
+    permission: { create: true, reply: true, resolve: true },
+    selecting: state.selecting,
+    setSelecting,
+    pickEpoch: state.pickEpoch,
+    expirePicks: () => setState((s) => ({ ...s, pickEpoch: s.pickEpoch + 1 })),
+    threads: [], panelThreads: [], placements: {}, status: "ready",
+    pins: [], orphans: [], artboardPins: {}, reportArtboardPins: () => {},
+    interiorPins: [], interiorChanged: new Set(), interiorFrameId: null,
+    openId: null, openThread: () => {}, closeThread: () => {},
+    draft: null, beginDraft: () => { calls.beginDraft += 1; },
+    cancelDraft: () => {}, submitDraft: async () => null, createThread: async () => null,
+    reply: async () => null, resolveThread: async () => null, removeThread: async () => null,
+    refresh: async () => {}, busy: false, notice: null,
+    layoutKey: "0:0:1", revisionId: "rev-1", showResolved: false,
+    setShowResolved: () => {}, commentCount: 0, commentsOpen: false,
+    openComments: () => {}, toggleComments: () => {}, closeComments: () => {},
+    interiorComposing: false, setInteriorComposing: () => {},
+  }), [state.selecting, state.pickEpoch]);
+  globalThis.__cardApi = {
+    set: (patch) => runAct(() => setState((s) => ({ ...s, ...patch }))),
+    setSelecting: (on) => runAct(() => setSelecting(on)),
+    expirePicks: () => runAct(() => setState((s) => ({ ...s, pickEpoch: s.pickEpoch + 1 }))),
+    snapshot: () => ({ ready: readyNow, key: currentKey, status: previewStatus, download, channel: channelRef.current !== null, state }),
+  };
+  const enabled = { kind: "enabled" };
+  const blocked = { kind: "blocked", reason: "Not ready yet" };
+  if (new URL(location.href).searchParams.get("deck") === "1") {
+    const deckFrame = { ...frames.one, nodes: [] };
+    const deckScene = { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [deckFrame], nodes: [] };
+    return createElement(
+      SceneComments,
+      { value: pins },
+      createElement("button", { type: "button", id: "outside", style: { position: "absolute", right: "0px", top: "0px", width: "120px", height: "40px" } }, "Outside"),
+      createElement("div", { id: "card-frame", style: { position: "absolute", left: "0px", top: "0px", width: "400px", height: "300px" } },
+        createElement(DeckSlide, { scene: deckScene, frame: deckFrame, designId: "design-1", systemSignature: "sys-a" }),
+      ),
+    );
+  }
+  return createElement(
+    SceneComments,
+    { value: pins },
+    createElement(
+      TooltipProvider,
+      null,
+      createElement("button", { type: "button", id: "outside", style: { position: "absolute", right: "0px", top: "0px", width: "120px", height: "40px" } }, "Outside"),
+      createElement("div", { id: "card-frame", style: { position: "absolute", left: "0px", top: "0px", width: "400px", height: "300px" } },
+        createElement(ArtboardCard, {
+          designId: "design-1", frame, systemSignature: "sys-a",
+          interactive: state.interactive, focusOnLive: state.focusOnLive, textEditing: false,
+          interiorChannel: channelRef, interiorPicking: false,
+          published: state.published, publishedRevision: state.publishedRevision,
+          replaceWhileLoading: state.replaceWhileLoading,
+          onReadyChange: (value, key) => { calls.ready.push([value, key]); setReady({ ready: value, key }); },
+          onPreviewStatusChange: (value, key) => { calls.status.push([value, key]); setStatus({ status: value, key }); },
+        }),
+      ),
+      createElement("div", { id: "card-header" },
+        createElement(ArtboardHeader, {
+          name: frame.name, width: frame.w, scale: 1, selected: true, locked: false, live: state.interactive,
+          ready: readyNow, interact: readyNow ? enabled : blocked, play: readyNow ? enabled : blocked,
+          onSelect: () => { calls.select += 1; }, onInteract: () => { calls.interact += 1; }, onPresent: () => { calls.present += 1; },
+        }),
+      ),
+      createElement("div", { id: "card-inspector" },
+        createElement(ArtboardInspector, {
+          frameId: frame.id, name: frame.name, width: frame.w, height: frame.h, locked: false,
+          pageId: "page-1", pages: [{ id: "page-1", name: "Page 1" }], arrange: enabled, download,
+          exportPending: false, exportNotice: null, exportError: null, revisionId: null,
+          onFocus: () => {}, onToggleLock: () => {}, onMoveToPage: () => {},
+          onExport: () => { calls.export += 1; }, onClose: () => {},
+        }),
+      ),
+    ),
+  );
+}
+const root = createRoot(document.getElementById("root"));
+await runAct(() => root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(App))));
+`;
+
+const READING_HARNESS_SOURCE = String.raw`
+import { act, createElement, useMemo, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ReadingCanvas } from "/src/canvas/canvas-reading.tsx";
+import { ToastProvider } from "/src/components/ui/toast.tsx";
+const calls = { picks: [], writes: [], draft: [], events: [] };
+globalThis.__readingCalls = calls;
+const heldPicks = [];
+let holdNext = false;
+const params = new URL(location.href).searchParams;
+const slow = params.get("slow") === "1";
+const liveMode = params.get("live") === "1";
+const mixedMode = params.get("mixed") === "1";
+const commenterMode = params.get("commenter") === "1";
+if (params.get("css") === "1") await import("/src/styles/globals.css");
+const oldServedStyle = "h1 { color: rgb(1, 1, 1); }";
+let servedStyle = params.get("style") === "old" ? oldServedStyle : "";
+const styledHtml = (raw) =>
+  servedStyle === "" || typeof raw !== "string"
+    ? raw
+    : raw.includes("</body>")
+      ? raw.replace("</body>", "<style>" + servedStyle + "</style></body>")
+      : raw + "<style>" + servedStyle + "</style>";
+const revisionId = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
+const nextRevisionId = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
+const html = '<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Hi</h1></body></html>';
+const slowHtml = '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><h1 id="hero" style="margin:20px">Slow board</h1><img src="/__slow_image__" width="1" height="1" alt=""><script>window.addEventListener("load", function () { window.parent.postMessage({ __frameLoaded: true }, "*"); }); window.addEventListener("message", function (event) { var data = event.data; if (data && data.channel === "artiflow-comments" && data.type === "artboard:snapshot") window.parent.postMessage({ __snapshotRequest: true, readyState: document.readyState }, "*"); });</script></body></html>';
+const liveHtml = '<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Live board</h1></body></html>';
+const probeScript = (id) =>
+  '<script>window.addEventListener("load", function () { window.parent.postMessage({ __frameLoaded: "' + id + '" }, "*"); }); window.addEventListener("message", function (event) { var data = event.data; if (data && data.channel === "artiflow-comments" && data.type === "artboard:snapshot") window.parent.postMessage({ __snapshotRequest: true, readyState: document.readyState }, "*"); });</script>';
+const mixedHtml = '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><h1 id="hero" style="margin:20px">Mixed board</h1>' + probeScript("frame-2") + '</body></html>';
+const unrelatedHtml = '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><h1>Unrelated board</h1><img src="/__gate_image__" width="1" height="1" alt="">' + probeScript("frame-3") + '</body></html>';
+const digestOf = async (text) => {
+  const bytes = new TextEncoder().encode(text);
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+};
+const digestA = await digestOf(html);
+const digestSlow = await digestOf(slowHtml);
+const digestLive = await digestOf(liveHtml);
+const liveSources = [];
+globalThis.EventSource = class {
+  onmessage = null;
+  onerror = null;
+  close() {}
+  constructor() { liveSources.push(this); }
+};
+window.addEventListener("message", (event) => {
+  const data = event.data;
+  if (data && data.channel === "artiflow-comments" && data.type === "artboard:ready") calls.events.push("ready");
+  if (data && data.__frameLoaded) calls.events.push(data.__frameLoaded === true ? "loaded" : "loaded:" + data.__frameLoaded);
+  if (data && data.__snapshotRequest === true) calls.events.push("snapshot:" + data.readyState);
+});
+const initialHtml = slow ? slowHtml : html;
+const mixedFrames = [
+  {
+    id: "frame-node",
+    name: "Node board",
+    x: 0,
+    y: 0,
+    w: 300,
+    h: 200,
+    page: "page-1",
+    nodes: [{ id: "node-1", type: "rect", x: 10, y: 10, w: 60, h: 40, fill: "#000000" }],
+  },
+  { id: "frame-2", name: "Mixed board", x: 340, y: 0, w: 400, h: 300, page: "page-1", html: mixedHtml, mode: "fixed" },
+  { id: "frame-3", name: "Unrelated board", x: 780, y: 0, w: 400, h: 300, page: "page-1", html: unrelatedHtml, mode: "fixed" },
+];
+const commenterFrames = [
+  {
+    id: "frame-node",
+    name: "Node board",
+    x: 0,
+    y: 0,
+    w: 300,
+    h: 200,
+    page: "page-1",
+    nodes: [{ id: "node-1", type: "text", x: 20, y: 20, w: 140, h: 40, text: "Hello" }],
+  },
+  { id: "frame-1", name: "Board", x: 340, y: 0, w: 400, h: 300, page: "page-1", html, mode: "fixed" },
+  { id: "frame-9", name: "Second board", x: 0, y: 0, w: 400, h: 300, page: "page-2", html, mode: "fixed" },
+];
+const initialScene = {
+  formatVersion: 2,
+  pages: commenterMode
+    ? [{ id: "page-1", name: "Page 1" }, { id: "page-2", name: "Page 2" }]
+    : [{ id: "page-1", name: "Page 1" }],
+  frames: mixedMode
+    ? mixedFrames
+    : commenterMode
+      ? commenterFrames
+      : [{ id: "frame-1", name: "Board", x: 0, y: 0, w: 400, h: 300, page: "page-1", html: initialHtml, mode: "fixed" }],
+  nodes: [],
+};
+let publishedScene = initialScene;
+let liveState = liveMode ? {
+  progressSeq: 1,
+  shareableSeq: 1,
+  generation: {
+    sessionId: "session-1",
+    artifactId: "design-1",
+    tabId: "main",
+    kind: "canvas",
+    title: "Doc",
+    status: "active",
+    activity: "working",
+    currentIntent: null,
+    progressSeq: 1,
+    shareableSeq: 1,
+    reservations: [],
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    lastActivityAt: "2026-01-01T00:00:00.000Z",
+    closedAt: null,
+  },
+  shareable: {
+    kind: "canvas",
+    scene: {
+      formatVersion: 2,
+      pages: [{ id: "page-1", name: "Page 1" }],
+      frames: [
+        { id: "frame-1", name: "Board", x: 0, y: 0, w: 400, h: 300, page: "page-1", html, mode: "fixed" },
+        { id: "frame-2", name: "Live board", x: 480, y: 0, w: 400, h: 300, page: "page-1", html: liveHtml, mode: "fixed" },
+      ],
+      nodes: [],
+    },
+    frames: [
+      { frameId: "frame-1", htmlDigest: digestA, origin: "shared" },
+      { frameId: "frame-2", htmlDigest: digestLive, origin: "generation" },
+    ],
+  },
+} : null;
+const nativeFetch = globalThis.fetch.bind(globalThis);
+globalThis.__nativeFetch = nativeFetch;
+const frameHtmlOf = (frameId) => {
+  if (liveState !== null && liveState.shareable.kind === "canvas") {
+    const frame = liveState.shareable.scene.frames.find((entry) => entry.id === frameId);
+    if (frame !== undefined) return frame.html;
+  }
+  const frame = publishedScene.frames.find((entry) => entry.id === frameId);
+  return frame === undefined ? null : frame.html;
+};
+globalThis.fetch = async (input, init) => {
+  const url = String(input);
+  const method = init && init.method ? init.method : "GET";
+  const path = url.split("?")[0];
+  if (method !== "GET" && url.includes("/api/artifacts/design-1")) calls.writes.push(method + " " + url);
+  const parsed = new URL(url, location.href);
+  const revision = parsed.searchParams.get("revision");
+  if (path.includes("/generation/live")) {
+    if (liveState === null)
+      return new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify(liveState), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  if (path.includes("/generation/events"))
+    return new Response("", { status: 200, headers: { "content-type": "text/event-stream" } });
+  if (path === "/api/artifacts/design-1")
+    return new Response(JSON.stringify({ id: "design-1", title: "Doc", kind: "canvas", revision: null, canEdit: false, access: commenterMode ? "commenter" : "view", capabilities: null }), { status: 200, headers: { "content-type": "application/json" } });
+  const pickMatch = /\/api\/artifacts\/design-1\/(published\/)?frames\/([^/]+)\/pick$/.exec(path);
+  if (pickMatch !== null) {
+    const published = pickMatch[1] !== undefined;
+    const frameId = decodeURIComponent(pickMatch[2]);
+    if (!published) {
+      calls.draft.push(url);
+      return new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: { "content-type": "application/json" } });
+    }
+    calls.picks.push(url);
+    const liveHas = liveState !== null && liveState.shareable.kind === "canvas" && liveState.shareable.scene.frames.some((entry) => entry.id === frameId);
+    let frameHtml = null;
+    if (revision !== null) {
+      const frame = publishedScene.frames.find((entry) => entry.id === frameId);
+      if (frame !== undefined) frameHtml = frame.html;
+    } else if (liveHas) {
+      frameHtml = frameHtmlOf(frameId);
+    } else {
+      const frame = publishedScene.frames.find((entry) => entry.id === frameId);
+      if (frame !== undefined) frameHtml = frame.html;
+    }
+    if (frameHtml === null || frameHtml === undefined)
+      return new Response(JSON.stringify({ error: "unknown_frame" }), { status: 404, headers: { "content-type": "application/json" } });
+    const htmlSha256 = frameHtml === slowHtml ? digestSlow : frameHtml === liveHtml ? digestLive : await digestOf(frameHtml);
+    const respond = () =>
+      new Response(JSON.stringify({ frameId, revisionId: null, htmlSha256, nonce: "nonce-1", html: styledHtml(frameHtml) }), { status: 200, headers: { "content-type": "application/json" } });
+    if (published && holdNext) {
+      holdNext = false;
+      return new Promise((resolve) => heldPicks.push(() => resolve(respond())));
+    }
+    return respond();
+  }
+  if (path.endsWith("/api/artifacts/design-1/comments"))
+    return new Response(JSON.stringify({ canComment: commenterMode, comments: [] }), { status: 200, headers: { "content-type": "application/json" } });
+  if (path.endsWith("/api/artifacts/design-1/revisions"))
+    return new Response(JSON.stringify({ revisions: [] }), { status: 200, headers: { "content-type": "application/json" } });
+  return new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: { "content-type": "application/json" } });
+};
+const runAct = async (fn) => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    await act(async () => { fn(); });
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+  }
+};
+let applyPublished = () => {};
+globalThis.__readingApi = {
+  setLive: (snapshot) => { liveState = snapshot; },
+  setServedStyle: (css) => { servedStyle = css; },
+  holdNextPick: () => { holdNext = true; },
+  heldPicks: () => heldPicks.length,
+  releaseHeldPicks: () => {
+    for (const release of heldPicks.splice(0)) release();
+  },
+  dropStream: () => {
+    for (const source of liveSources.splice(0)) if (typeof source.onerror === "function") source.onerror();
+  },
+  setPublished: (next) => { publishedScene = next.scene; applyPublished(next); },
+  calls: () => calls,
+};
+const route = { view: "canvas", frame: null, page: null, width: 1280, revision: null, compare: null };
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+function App() {
+  const [published, setPublished] = useState({
+    scene: initialScene,
+    revisionId,
+    revisionNumber: 2,
+    publishedAt: 1,
+  });
+  applyPublished = (next) => setPublished(next);
+  const [panel, setPanel] = useState(null);
+  const controller = useMemo(
+    () => ({
+      panel,
+      open: (name) => setPanel(name),
+      toggle: (name) => setPanel((current) => (current === name ? null : name)),
+      close: () => setPanel(null),
+    }),
+    [panel],
+  );
+  return createElement(
+    ToastProvider,
+    null,
+    createElement(ReadingCanvas, {
+      artifactId: "design-1",
+      scene: published.scene,
+      publishedAt: published.publishedAt,
+      refreshPublished: () => {},
+      documentTitle: "Doc",
+      revisionNumber: published.revisionNumber,
+      revisionId: published.revisionId,
+      capabilities: null,
+      access: commenterMode ? "comment" : "view",
+      route,
+      panel: controller,
+    }),
+  );
+}
+const root = createRoot(document.getElementById("root"));
+root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(App)));
+`;
+
+type HarnessLocator = {
+  readonly waitFor: (options?: { state?: string; timeout?: number }) => Promise<void>;
+  readonly fill: (value: string) => Promise<void>;
+  readonly click: () => Promise<void>;
+  readonly inputValue: () => Promise<string>;
+  readonly getAttribute: (name: string) => Promise<string | null>;
+  readonly focus: () => Promise<void>;
+  readonly first: () => HarnessLocator;
+};
+type HarnessPage = {
+  readonly frames: () => {
+    readonly url: () => string;
+    readonly evaluate: <T>(fn: () => T | Promise<T>) => Promise<T>;
+  }[];
+  readonly close: () => Promise<void>;
+  readonly goto: (url: string, options?: { waitUntil?: string }) => Promise<unknown>;
+  readonly locator: (selector: string) => HarnessLocator;
+  readonly getByRole: (role: string, options?: { name?: string | RegExp; exact?: boolean }) => HarnessLocator;
+  readonly getByText: (text: string) => HarnessLocator;
+  readonly evaluate: <T, A = undefined>(fn: (arg: A) => T | Promise<T>, arg?: A) => Promise<T>;
+  readonly mouse: { readonly click: (x: number, y: number) => Promise<void> };
+  readonly keyboard: { readonly press: (key: string) => Promise<void> };
+};
+type HarnessBrowser = { readonly newPage: () => Promise<HarnessPage>; readonly close: () => Promise<void> };
+
+let sharedHarness: Promise<{
+  readonly browser: HarnessBrowser;
+  readonly server: Awaited<ReturnType<typeof createServer>>;
+}> | null = null;
+
+const STYLE_HARNESS_SOURCE = String.raw`
+import { createElement, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "/src/styles/tokens.css";
+import "/src/styles/globals.css";
+import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
+import { ArtboardHeader } from "/src/canvas/stage/ArtboardHeader.tsx";
+const enabled = { kind: "enabled" };
+const params = new URL(location.href).searchParams;
+function App() {
+  const [theme, setTheme] = useState(params.get("theme") ?? "dark");
+  globalThis.__styleApi = { setTheme: (next) => setTheme(next) };
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+  return createElement(
+    TooltipProvider,
+    null,
+    createElement("div", { id: "stage-box", className: "canvas-stage", style: { position: "absolute", left: "0px", top: "0px", width: "1280px", height: "800px" } },
+      createElement("div", { className: "canvas-surface", style: { position: "absolute", left: "0px", top: "0px", transformOrigin: "0 0", transform: "scale(2)" } },
+        createElement("div", { id: "zoomed-frame", className: "canvas-frame", style: { left: "20px", top: "80px", width: "400px", height: "300px", "--canvas-interior-inverse": "0.5" } },
+          createElement(ArtboardHeader, { name: "Board", width: 400, scale: 2, selected: false, locked: false, live: false, ready: true, interact: enabled, play: enabled, onSelect: () => {}, onInteract: () => {}, onPresent: () => {} }),
+        ),
+      ),
+    ),
+    createElement("div", { id: "design-pin-host", className: "canvas-frame", style: { position: "absolute", left: "100px", top: "500px", width: "100px", height: "100px", "--canvas-interior-inverse": "1" } },
+      createElement("button", { type: "button", className: "scene-comment-pin", "aria-label": "Design pin", style: { left: "20px", top: "20px" } }, "1"),
+    ),
+    createElement("div", { id: "deck-pin-host", className: "deck-slide", style: { position: "absolute", left: "300px", top: "500px", width: "100px", height: "100px" } },
+      createElement("button", { type: "button", className: "scene-comment-pin", "aria-label": "Deck pin", style: { left: "20px", top: "20px" } }, "1"),
+    ),
+  );
+}
+const root = createRoot(document.getElementById("root"));
+root.render(createElement(App));
+`;
+
+const STAGE_HARNESS_SOURCE = String.raw`
+import { act, createElement, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { surfaceLayout } from "@artiflow/domain/scene";
+import { SceneComments, useSceneComments } from "/src/canvas/scene-comments.tsx";
+import { canvasControlsOf, canvasTopControlsOf } from "/src/canvas/canvas-access.ts";
+import { artboardPreviewKeyOf } from "/src/canvas/artboard-preview.ts";
+import { useInteriorSession } from "/src/canvas/hooks/useInteriorSession.ts";
+import { useStageGestures } from "/src/canvas/hooks/useStageGestures.ts";
+import { CanvasStage } from "/src/canvas/stage/CanvasStage.tsx";
+import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
+import { commentsQuery } from "/src/query/comments.ts";
+const calls = { picks: [], present: [], interact: [], selects: [] };
+globalThis.__stageCalls = calls;
+const htmlFor = (id) =>
+  id === "board-1"
+    ? '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><h1 id="hero" style="margin:20px">Board one</h1></body></html>'
+    : '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><h1 id="hero" style="margin:20px">Board two</h1></body></html>';
+const frames = [
+  { id: "board-1", name: "Board 1", x: 0, y: 0, w: 400, h: 300, page: "page-1", html: htmlFor("board-1"), mode: "fixed" },
+  { id: "board-2", name: "Board 2", x: 480, y: 0, w: 400, h: 300, page: "page-1", html: htmlFor("board-2"), mode: "fixed" },
+];
+const scene = { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames, nodes: [] };
+const layout = surfaceLayout(frames, []);
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+queryClient.setQueryData(commentsQuery("artifact-1", "rev-1").queryKey, { ok: true, value: { canComment: true, comments: [] } });
+globalThis.fetch = async (input, init) => {
+  const url = String(input);
+  const path = url.split("?")[0];
+  const method = init && init.method ? init.method : "GET";
+  if (path.includes("/api/artifacts/artifact-1/comments")) {
+    if (method === "POST")
+      return new Response(JSON.stringify({ id: "comment-1" }), { status: 201, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify({ canComment: true, comments: [] }), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  const pickMatch = /\/api\/artifacts\/artifact-1\/frames\/([^/]+)\/pick$/.exec(path);
+  if (pickMatch !== null) {
+    calls.picks.push(url);
+    const frameId = decodeURIComponent(pickMatch[1]);
+    return new Response(JSON.stringify({ frameId, revisionId: null, htmlSha256: "a".repeat(64), nonce: "nonce-1", html: htmlFor(frameId) }), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  return new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: { "content-type": "application/json" } });
+};
+const runAct = async (fn) => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    await act(async () => { fn(); });
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+  }
+};
+function App() {
+  const stage = useRef(null);
+  const [activeFrame, setActiveFrame] = useState("board-1");
+  const [artboardSelected, setArtboardSelected] = useState("board-1");
+  const [selected, setSelected] = useState([]);
+  const [tool, setTool] = useState("select");
+  const [interaction, setInteraction] = useState(null);
+  const [marquee, setMarquee] = useState(null);
+  const [panel, setPanel] = useState(null);
+  const frame = frames.find((entry) => entry.id === activeFrame) ?? null;
+  const interiorKey = frame === null ? null : artboardPreviewKeyOf("artifact-1", frame, "", null);
+  const interior = useInteriorSession({
+    interiorKey,
+    frame,
+    artboardView: { frameId: frame === null ? null : frame.id, pageId: "page-1" },
+    interaction,
+    writesSettled: true,
+  });
+  const panelController = useMemo(
+    () => ({
+      panel,
+      open: (name) => setPanel(name),
+      toggle: (name) => setPanel((current) => (current === name ? null : name)),
+      close: () => setPanel(null),
+    }),
+    [panel],
+  );
+  const sceneComments = useSceneComments({
+    artifactId: "artifact-1",
+    revisionId: "rev-1",
+    scene,
+    kind: "canvas",
+    layoutKey: "0:0:1",
+    panel: panelController,
+    showResolved: false,
+    onShowResolvedChange: () => {},
+    canCreate: true,
+    autoResolve: false,
+    interior,
+    stageRef: stage,
+  });
+  const controls = canvasControlsOf({ access: "edit", readOnly: false });
+  const topControls = canvasTopControlsOf({
+    role: "owner",
+    agentWorking: false,
+    comparing: false,
+    oldVersion: false,
+    frames: frames.length,
+    looseNodes: 0,
+    playable: true,
+    anchorable: true,
+  });
+  const placementOf = (id) => {
+    const placement = layout.placements.find((entry) => entry.frameId === id);
+    return placement === undefined ? { x: 0, y: 0 } : { x: placement.x, y: placement.y };
+  };
+  const selectArtboard = (id) => {
+    calls.selects.push(id);
+    setActiveFrame(id);
+    setArtboardSelected(id);
+  };
+  const showFrame = (id) => setActiveFrame(id);
+  const gestures = useStageGestures({
+    stage,
+    scale: 1,
+    placementOf,
+    view: { x: 0, y: 0 },
+    layout,
+    visibleNotes: [],
+    frame,
+    readOnly: false,
+    allowEdits: true,
+    sceneWrites: true,
+    endTextEdit: () => {},
+    isSelected: (id) => selected.includes(id),
+    selected,
+    setSelected,
+    session: { current: null },
+    scene,
+    update: () => {},
+    commitEdit: () => {},
+    spaceHeld: { current: false },
+    startPan: () => {},
+    panDrag: { current: null },
+    onPanMove: () => {},
+    endPan: () => {},
+    setMarquee,
+    setArtboardSelected,
+    artboardSelected,
+    selectArtboard,
+    interaction,
+    setInteraction,
+    showFrame,
+    freezeView: () => {},
+    interior,
+  });
+  const toggleInteraction = (frameId) => {
+    calls.interact.push(frameId);
+    if (interaction !== null && interaction.frameId === frameId) {
+      setInteraction(null);
+      return;
+    }
+    setActiveFrame(frameId);
+    setArtboardSelected(null);
+    setInteraction({ frameId, pageId: "page-1" });
+  };
+  const edits = useMemo(
+    () => ({
+      interiorSelectedBox: {
+        frameId: "board-1",
+        pageId: "page-1",
+        hit: { id: "0/1", tag: "h1", role: "text", text: "Board one", box: { x: 30, y: 25, width: 100, height: 20 }, styles: {}, inline: "", children: [] },
+      },
+      interiorUnit: 1,
+    }),
+    [],
+  );
+  globalThis.__stageApi = {
+    state: () => ({
+      activeFrame,
+      artboardSelected,
+      interaction,
+      selecting: sceneComments.selecting,
+      draft: sceneComments.draft !== null,
+      interiorComposing: sceneComments.interiorComposing,
+      snapshot: interior.interiorSnapshot !== null,
+      snapshotFrame: interior.interiorSnapshotFrame,
+    }),
+    calls: () => calls,
+  };
+  return createElement(
+    SceneComments,
+    { value: sceneComments },
+    createElement(
+      TooltipProvider,
+      null,
+      createElement(CanvasStage, {
+        stageRef: stage,
+        controls,
+        topControls,
+        hasSurface: true,
+        tool,
+        onTool: setTool,
+        view: { x: 0, y: 0 },
+        scale: 1,
+        guidesVisible: false,
+        scene,
+        layout,
+        frames,
+        placementOf,
+        frame,
+        artboardSelected,
+        interaction,
+        readOnly: false,
+        writeReason: null,
+        onPresent: (id) => calls.present.push(id),
+        toggleInteraction,
+        selectArtboard,
+        nodeMarkup: () => null,
+        artifactId: "artifact-1",
+        visibleNotes: [],
+        interior,
+        gestures,
+        edits,
+        systemSignature: "",
+        publishedArtboards: false,
+        publishedRevision: null,
+        agent: null,
+      }),
+    ),
+  );
+}
+const root = createRoot(document.getElementById("root"));
+root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(App)));
+`;
+
+const harnessOf = () => {
+  if (sharedHarness !== null) return sharedHarness;
+  sharedHarness = (async () => {
+    const harnessPlugin: Plugin = {
+      name: "canvas-comment-harness",
+      resolveId(id) {
+        if (id === "/__canvas_harness__.ts") return "\0canvas-harness.ts";
+        if (id === "/__canvas_card_harness__.ts") return "\0card-harness.ts";
+        if (id === "/__canvas_reading_harness__.ts") return "\0reading-harness.ts";
+        if (id === "/__canvas_stage_harness__.ts") return "\0stage-harness.ts";
+        if (id === "/__canvas_style_harness__.ts") return "\0style-harness.ts";
+        if (id === "@tanstack/react-router") return "\0react-router-stub.ts";
+        return null;
+      },
+      load(id) {
+        if (id === "\0canvas-harness.ts") return HARNESS_SOURCE;
+        if (id === "\0card-harness.ts") return CARD_HARNESS_SOURCE;
+        if (id === "\0reading-harness.ts") return READING_HARNESS_SOURCE;
+        if (id === "\0stage-harness.ts") return STAGE_HARNESS_SOURCE;
+        if (id === "\0style-harness.ts") return STYLE_HARNESS_SOURCE;
+        if (id === "\0react-router-stub.ts") return "export const useNavigate = () => () => Promise.resolve();";
+        return null;
+      },
+      configureServer(server) {
+        const gatedImages: import("node:http").ServerResponse[] = [];
+        server.middlewares.use((req, res, next) => {
+          const requestUrl = req.url ?? "";
+          const pathname = requestUrl.split("?")[0] ?? "";
+          if (pathname === "/__slow_image__") {
+            setTimeout(() => {
+              res.setHeader("content-type", "image/gif");
+              res.end(Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64"));
+            }, 1500);
+            return;
+          }
+          if (pathname === "/__gate_image__") {
+            gatedImages.push(res);
+            return;
+          }
+          if (pathname === "/__release_gate__") {
+            for (const pending of gatedImages.splice(0)) {
+              pending.setHeader("content-type", "image/gif");
+              pending.end(Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64"));
+            }
+            res.setHeader("content-type", "text/plain");
+            res.end("ok");
+            return;
+          }
+          if (
+            pathname !== "/__canvas_comment_harness__" &&
+            pathname !== "/__canvas_card_harness__" &&
+            pathname !== "/__canvas_reading_harness__" &&
+            pathname !== "/__canvas_stage_harness__" &&
+            pathname !== "/__canvas_style_harness__"
+          )
+            return next();
+          res.setHeader("content-type", "text/html");
+          const card = pathname === "/__canvas_card_harness__";
+          const reading = pathname === "/__canvas_reading_harness__";
+          const stageHarness = pathname === "/__canvas_stage_harness__";
+          const styleHarness = pathname === "/__canvas_style_harness__";
+          const style = reading
+            ? "html,body,#root{height:100%;margin:0;padding:0}.canvas-stage{position:absolute;inset:0}.canvas-frame{position:absolute}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-artboard{position:relative;display:block;width:100%;height:100%}.canvas-artboard-header{position:absolute;bottom:100%;left:0;display:flex}.canvas-artboard-actions{display:flex}.canvas-artboard-preview{display:block;border:0}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}"
+            : stageHarness
+              ? "html,body,#root{height:100%;margin:0;padding:0}.canvas-stage{position:absolute;left:20px;top:60px;width:1400px;height:800px}.canvas-frame{position:absolute}.canvas-surface{position:absolute;top:0;left:0;transform-origin:0 0}.canvas-artboard{position:relative;display:block;width:100%;height:100%;pointer-events:none}.canvas-artboard-preview{display:block;border:0;pointer-events:none}.canvas-artboard-header{position:absolute;bottom:100%;left:0;display:flex;pointer-events:auto}.canvas-artboard-actions{display:flex}.canvas-comment-dock{position:absolute;z-index:11;width:270px}.canvas-comments{position:absolute;pointer-events:none}.canvas-comment-dock textarea{width:100%;height:60px;box-sizing:border-box}"
+              : styleHarness
+                ? "html,body{margin:0;padding:0}"
+                : "html,body{margin:0;padding:0}.canvas-surface{position:absolute}.canvas-comments{position:absolute}.scene-comment-catcher,.canvas-comments-catcher{position:absolute;inset:0;display:block}.scene-comment-marker{position:absolute}.canvas-artboard{position:relative;width:400px;height:300px}.canvas-artboard-preview{display:block;width:400px;height:300px;border:0}";
+          const script = card
+            ? "/__canvas_card_harness__.ts"
+            : reading
+              ? "/__canvas_reading_harness__.ts"
+              : stageHarness
+                ? "/__canvas_stage_harness__.ts"
+                : styleHarness
+                  ? "/__canvas_style_harness__.ts"
+                  : "/__canvas_harness__.ts";
+          const html =
+            "<!doctype html><html><head><style>" +
+            style +
+            '</style></head><body><div id="root"></div><script type="module" src="' +
+            script +
+            '"></script></body></html>';
+          void server.transformIndexHtml(requestUrl, html).then((transformed) => res.end(transformed));
+        });
+      },
+    };
+    const require = createRequire(new URL("../apps/dashboard/package.json", import.meta.url));
+    const { chromium } = require("@playwright/test") as {
+      chromium: { launch: () => Promise<HarnessBrowser> };
+    };
+    const server = await createServer({
+      configFile,
+      plugins: [harnessPlugin],
+      cacheDir: HARNESS_CACHE_DIR,
+      server: { host: "127.0.0.1", port: 0, strictPort: false },
+      logLevel: "silent",
+    });
+    await server.listen();
+    const browser = await chromium.launch();
+    return { browser, server };
+  })();
+  return sharedHarness;
+};
+
+const openHarness = async (run: (page: HarnessPage) => Promise<void>, query = "") => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage();
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__canvas_comment_harness__${query}`);
+    await page.locator(".node-frame .scene-comment-catcher").waitFor({ timeout: 90_000 });
+    await run(page);
+  } finally {
+    await page.close();
+  }
+};
+
+const openCardHarness = async (run: (page: HarnessPage) => Promise<void>) => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage();
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__canvas_card_harness__`);
+    await page.locator("#outside").waitFor({ timeout: 90_000 });
+    await until(
+      () => page.evaluate(() => typeof (globalThis as unknown as { __cardApi?: unknown }).__cardApi === "object"),
+      (ready) => ready,
+      "the card harness mounts",
+    );
+    await run(page);
+  } finally {
+    await page.close();
+  }
+};
+
+const openDeckHarness = async (run: (page: HarnessPage) => Promise<void>) => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage();
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__canvas_card_harness__?deck=1&hold=1`);
+    await page.locator("#outside").waitFor({ timeout: 90_000 });
+    await until(
+      () => page.evaluate(() => typeof (globalThis as unknown as { __cardApi?: unknown }).__cardApi === "object"),
+      (ready) => ready,
+      "the deck harness mounts",
+    );
+    await run(page);
+  } finally {
+    await page.close();
+  }
+};
+
+const installExportProbe = (page: HarnessPage) =>
+  page.evaluate(() => {
+    const host = globalThis as unknown as {
+      __exportProbe?: boolean;
+      __exportSvgs?: string[];
+      __exportSaves?: string[];
+      HTMLImageElement: { prototype: Record<string, unknown> };
+      HTMLAnchorElement: { prototype: { click: () => void } };
+    };
+    if (host.__exportProbe === true) return;
+    host.__exportProbe = true;
+    host.__exportSvgs = [];
+    host.__exportSaves = [];
+    const descriptor = Object.getOwnPropertyDescriptor(host.HTMLImageElement.prototype, "src");
+    if (descriptor !== undefined && descriptor.set !== undefined && descriptor.get !== undefined) {
+      const set = descriptor.set;
+      const get = descriptor.get;
+      Object.defineProperty(host.HTMLImageElement.prototype, "src", {
+        configurable: true,
+        get,
+        set(this: unknown, value: string) {
+          if (typeof value === "string" && value.startsWith("data:image/svg+xml") && value.includes("foreignObject")) {
+            host.__exportSvgs?.push(decodeURIComponent(value.slice(value.indexOf(",") + 1)));
+          }
+          set.call(this, value);
+        },
+      });
+    }
+    const originalClick = host.HTMLAnchorElement.prototype.click;
+    host.HTMLAnchorElement.prototype.click = function (this: { download?: string }) {
+      if (typeof this.download === "string" && this.download !== "") host.__exportSaves?.push(this.download);
+      originalClick.call(this);
+    };
+  });
+
+const exportProbeState = (page: HarnessPage) =>
+  page.evaluate(() => {
+    const host = globalThis as unknown as { __exportSvgs?: string[]; __exportSaves?: string[] };
+    return { svgs: host.__exportSvgs ?? [], saves: host.__exportSaves ?? [] };
+  });
+
+const openReadingHarness = async (run: (page: HarnessPage) => Promise<void>, query = "") => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage();
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__canvas_reading_harness__${query}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await page.locator(".canvas-frame [aria-label^='Select ']").first().waitFor({ timeout: 90_000 });
+    await run(page);
+  } finally {
+    await page.close();
+  }
+};
+
+const openStageHarness = async (run: (page: HarnessPage) => Promise<void>) => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage();
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__canvas_stage_harness__`);
+    await page.locator(".canvas-frame[data-frame-id='board-1']").waitFor({ timeout: 90_000 });
+    await until(
+      () => page.evaluate(() => typeof (globalThis as unknown as { __stageApi?: unknown }).__stageApi === "object"),
+      (ready) => ready,
+      "the stage harness mounts",
+    );
+    await run(page);
+  } finally {
+    await page.close();
+  }
+};
+
+const openStyleHarness = async (run: (page: HarnessPage) => Promise<void>) => {
+  const shared = await harnessOf();
+  const address = shared.server.httpServer?.address();
+  if (address === null || address === undefined || typeof address === "string")
+    throw new Error("the harness server has no port");
+  const page = await shared.browser.newPage();
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/__canvas_style_harness__`);
+    await page.locator("#zoomed-frame .canvas-artboard-header").waitFor({ timeout: 90_000 });
+    await run(page);
+  } finally {
+    await page.close();
+  }
+};
+
+const dockField = '.canvas-comment-dock textarea[aria-label="Comment"]';
+
+const catcherBox = (page: HarnessPage, selector: string) =>
+  page.evaluate((query: string) => {
+    const element = (
+      globalThis as unknown as {
+        document: {
+          querySelector: (
+            query: string,
+          ) => { getBoundingClientRect: () => { left: number; top: number; width: number; height: number } } | null;
+        };
+      }
+    ).document.querySelector(query);
+    if (element === null) throw new Error("missing catcher");
+    return element.getBoundingClientRect();
+  }, selector);
+
+const dockBox = (page: HarnessPage) =>
+  page.evaluate(() => {
+    const element = (
+      globalThis as unknown as {
+        document: {
+          querySelector: (
+            query: string,
+          ) => { getBoundingClientRect: () => { left: number; top: number; width: number; height: number } } | null;
+        };
+      }
+    ).document.querySelector(".canvas-comment-dock");
+    if (element === null) throw new Error("missing dock");
+    return element.getBoundingClientRect();
+  });
+
+const until = async <T>(read: () => Promise<T>, done: (value: T) => boolean, message: string): Promise<T> => {
+  const started = Date.now();
+  let last = await read();
+  while (!done(last)) {
+    if (Date.now() - started > 10_000) throw new Error(message);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    last = await read();
+  }
+  return last;
+};
+
+test("an interior composer stays in the sibling layout and keeps its draft on another frame press", async () => {
+  await openHarness(async (page) => {
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { openInterior: () => Promise<void> } }
+      ).__canvasHarness.openInterior(),
+    );
+    await page.locator(dockField).waitFor();
+    const layout = await page.evaluate(() => {
+      const document = (
+        globalThis as unknown as {
+          document: {
+            querySelector: (query: string) => {
+              parentElement: {
+                className: string;
+                children: { length: number; [index: number]: { hasAttribute: (name: string) => boolean } };
+              } | null;
+              closest: (query: string) => unknown;
+              getBoundingClientRect: () => { left: number; top: number; width: number; height: number };
+            } | null;
+          };
+        }
+      ).document.querySelector(".canvas-comments");
+      if (document === null) throw new Error("missing interior layer");
+      const frame =
+        document.parentElement !== null &&
+        Array.prototype.some.call(
+          document.parentElement.children,
+          (child: { hasAttribute: (name: string) => boolean }) => child.hasAttribute("data-frame-id"),
+        );
+      const rect = document.getBoundingClientRect();
+      return {
+        parentClass: document.parentElement?.className ?? "",
+        hasFrameSibling: frame,
+        frameAncestor: document.closest("[data-frame-id]") !== null,
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      };
+    });
+    assert.deepEqual(layout, {
+      parentClass: "canvas-surface",
+      hasFrameSibling: true,
+      frameAncestor: false,
+      left: 45,
+      top: 50,
+      width: 600,
+      height: 450,
+    });
+    const field = page.locator(dockField);
+    await field.fill("Keep this");
+    const catcher = await catcherBox(page, ".node-frame .scene-comment-catcher");
+    await page.mouse.click(catcher.left + 60, catcher.top + 40);
+    const afterClick = await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        document: {
+          querySelector: (query: string) => { value?: unknown } | null;
+          querySelectorAll: (query: string) => { length: number };
+        };
+        __canvasHarnessCalls: { beginDraft: number; selectArtboard: number };
+        __canvasHarness: { state: () => { draft: boolean } };
+      };
+      const textarea = view.document.querySelector('.canvas-comment-dock textarea[aria-label="Comment"]');
+      return {
+        beginDraft: view.__canvasHarnessCalls.beginDraft,
+        selectArtboard: view.__canvasHarnessCalls.selectArtboard,
+        sceneDraft: view.__canvasHarness.state().draft,
+        value: textarea === null ? null : textarea.value,
+        docks: view.document.querySelectorAll(".canvas-comment-dock").length,
+        catcher: view.document.querySelectorAll(".node-frame .scene-comment-catcher").length,
+        notice: view.document.querySelectorAll(".scene-comment-notice").length,
+        pickNotice: view.document.querySelectorAll(".pick-notice").length,
+      };
+    });
+    assert.deepEqual(afterClick, {
+      beginDraft: 0,
+      selectArtboard: 0,
+      sceneDraft: false,
+      value: "Keep this",
+      docks: 1,
+      catcher: 1,
+      notice: 0,
+      pickNotice: 0,
+    });
+    const initial = await dockBox(page);
+    assert.equal(Math.round(initial.left), 195);
+    assert.equal(Math.round(initial.top), 118);
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __canvasHarness: { setView: (view: { tx: number; ty: number; scale: number }) => Promise<void> };
+        }
+      ).__canvasHarness.setView({ tx: -200, ty: -100, scale: 1.2 }),
+    );
+    const clamped = await until(
+      () => dockBox(page),
+      (box) => Math.round(box.left) === 8 && Math.round(box.top) === 8,
+      "the composer clamps to the stage after pan and zoom",
+    );
+    assert.equal(Math.round(clamped.left), 8);
+    assert.equal(Math.round(clamped.top), 8);
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __canvasHarness: { setView: (view: { tx: number; ty: number; scale: number }) => Promise<void> };
+        }
+      ).__canvasHarness.setView({ tx: 600, ty: 400, scale: 1 }),
+    );
+    await page.evaluate(() => {
+      const stage = (
+        globalThis as unknown as {
+          document: { querySelector: (query: string) => { style: Record<string, string> } | null };
+        }
+      ).document.querySelector("#stage");
+      if (stage === null) throw new Error("missing stage");
+      stage.style.width = "500px";
+      stage.style.height = "400px";
+    });
+    const rightBottom = await until(
+      () => dockBox(page),
+      (box) => box.left + box.width <= 492 && box.top + box.height <= 320,
+      "the composer clamps inside the right and bottom stage edges",
+    );
+    assert.equal(Math.round(rightBottom.left), 222);
+    assert.ok(Math.round(rightBottom.top) >= 8);
+    await page.evaluate(() => {
+      const stage = (
+        globalThis as unknown as {
+          document: { querySelector: (query: string) => { style: Record<string, string> } | null };
+        }
+      ).document.querySelector("#stage");
+      if (stage === null) throw new Error("missing stage");
+      stage.style.width = "700px";
+      stage.style.height = "500px";
+    });
+    const resized = await until(
+      () => dockBox(page),
+      (box) => Math.round(box.left) === 422,
+      "the composer follows a stage resize",
+    );
+    assert.equal(Math.round(resized.left), 422);
+    assert.equal(await page.locator(dockField).inputValue(), "Keep this");
+  });
+});
+
+test("surface send, discard and the mobile Comments sheet restore the comment trigger", async () => {
+  await openHarness(async (page) => {
+    const openInterior = () =>
+      page.evaluate(() =>
+        (
+          globalThis as unknown as { __canvasHarness: { openInterior: () => Promise<void> } }
+        ).__canvasHarness.openInterior(),
+      );
+    await openInterior();
+    await page.locator(dockField).waitFor();
+    await page.locator(dockField).fill("Keep this");
+    await page.locator('.canvas-comment-dock button[aria-label="Discard"]').click();
+    await until(
+      () =>
+        page.evaluate(
+          () =>
+            (
+              globalThis as unknown as {
+                document: { querySelectorAll: (q: string) => { length: number } };
+              }
+            ).document.querySelectorAll(".canvas-comment-dock").length,
+        ),
+      (count) => count === 0,
+      "the discarded composer closes",
+    );
+    const focusedAfterDiscard = await page.evaluate(() => {
+      const active = (
+        globalThis as unknown as {
+          document: { activeElement: { getAttribute?: (name: string) => string | null } | null };
+        }
+      ).document.activeElement;
+      return active?.getAttribute?.("data-scene-comment-toggle") !== null;
+    });
+    assert.equal(focusedAfterDiscard, true, "discard returns focus to the comment trigger");
+    const catcher = await catcherBox(page, ".node-frame .scene-comment-catcher");
+    await page.mouse.click(catcher.left + 60, catcher.top + 40);
+    await page.locator("[data-scene-comment-dock]").waitFor();
+    const sceneDraft = await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        __canvasHarnessCalls: { beginDraft: number };
+        __canvasHarness: { state: () => { draft: boolean } };
+      };
+      return { beginDraft: view.__canvasHarnessCalls.beginDraft, draft: view.__canvasHarness.state().draft };
+    });
+    assert.deepEqual(
+      sceneDraft,
+      { beginDraft: 1, draft: true },
+      "the same click starts a scene draft without a composer",
+    );
+    await page.keyboard.press("Escape");
+    await until(
+      () =>
+        page.evaluate(
+          () =>
+            (
+              globalThis as unknown as { document: { querySelectorAll: (q: string) => { length: number } } }
+            ).document.querySelectorAll("[data-scene-comment-dock]").length,
+        ),
+      (count) => count === 0,
+      "Escape closes the scene draft",
+    );
+    await openInterior();
+    await page.locator(dockField).waitFor();
+    await page.locator(dockField).fill("Keep this");
+    await page.locator('.canvas-comment-dock button[aria-label="Send"]').click();
+    await until(
+      () =>
+        page.evaluate(
+          () =>
+            (
+              globalThis as unknown as {
+                document: { querySelectorAll: (q: string) => { length: number } };
+              }
+            ).document.querySelectorAll(".canvas-comment-dock").length,
+        ),
+      (count) => count === 0,
+      "the sent composer closes",
+    );
+    const focusedAfterSend = await page.evaluate(() => {
+      const active = (
+        globalThis as unknown as {
+          document: { activeElement: { getAttribute?: (name: string) => string | null } | null };
+        }
+      ).document.activeElement;
+      return active?.getAttribute?.("data-scene-comment-toggle") !== null;
+    });
+    assert.equal(focusedAfterSend, true, "a successful send returns focus to the comment trigger");
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __canvasHarness: { setNarrow: (v: boolean) => Promise<void>; setPanel: (v: string | null) => Promise<void> };
+        }
+      ).__canvasHarness.setNarrow(true),
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __canvasHarness: { setPanel: (v: string | null) => Promise<void> };
+        }
+      ).__canvasHarness.setPanel(null),
+    );
+    await openInterior();
+    await page.locator(dockField).waitFor();
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __canvasHarness: { setPanel: (v: string | null) => Promise<void> };
+        }
+      ).__canvasHarness.setPanel("comments"),
+    );
+    await page.locator(dockField).fill("Keep this");
+    await page.locator('.canvas-comment-dock button[aria-label="Discard"]').click();
+    await until(
+      () =>
+        page.evaluate(
+          () =>
+            (
+              globalThis as unknown as {
+                document: {
+                  querySelectorAll: (q: string) => { length: number };
+                  activeElement: { id?: string } | null;
+                };
+              }
+            ).document.querySelectorAll(".canvas-comment-dock").length,
+        ),
+      (count) => count === 0,
+      "the sheet composer closes",
+    );
+    assert.equal(
+      await page.evaluate(
+        () =>
+          (globalThis as unknown as { document: { activeElement: { id?: string } | null } }).document.activeElement?.id,
+      ),
+      "document-comments",
+      "an inert trigger focuses the Comments sheet",
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __canvasHarness: { setPanel: (v: string | null) => Promise<void> };
+        }
+      ).__canvasHarness.setPanel(null),
+    );
+    assert.equal(
+      await until(
+        () =>
+          page.evaluate(
+            () =>
+              (
+                globalThis as unknown as {
+                  document: { activeElement: { getAttribute?: (n: string) => string | null } | null };
+                }
+              ).document.activeElement?.getAttribute?.("data-scene-comment-toggle") !== null,
+          ),
+        (focused) => focused,
+        "closing the sheet returns focus to the trigger",
+      ),
+      true,
+    );
+    await openInterior();
+    await page.locator(dockField).waitFor();
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __canvasHarness: { setPanel: (v: string | null) => Promise<void> };
+        }
+      ).__canvasHarness.setPanel("comments"),
+    );
+    await page.locator(dockField).fill("Sheet send");
+    await page.locator('.canvas-comment-dock button[aria-label="Send"]').click();
+    await until(
+      () =>
+        page.evaluate(
+          () =>
+            (
+              globalThis as unknown as {
+                document: { querySelectorAll: (q: string) => { length: number } };
+              }
+            ).document.querySelectorAll(".canvas-comment-dock").length,
+        ),
+      (count) => count === 0,
+      "the sheet send closes the composer",
+    );
+    assert.equal(
+      await page.evaluate(
+        () =>
+          (globalThis as unknown as { document: { activeElement: { id?: string } | null } }).document.activeElement?.id,
+      ),
+      "document-comments",
+      "a sheet send focuses the Comments sheet",
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __canvasHarness: { setPanel: (v: string | null) => Promise<void> };
+        }
+      ).__canvasHarness.setPanel(null),
+    );
+    assert.equal(
+      await until(
+        () =>
+          page.evaluate(
+            () =>
+              (
+                globalThis as unknown as {
+                  document: { activeElement: { getAttribute?: (n: string) => string | null } | null };
+                }
+              ).document.activeElement?.getAttribute?.("data-scene-comment-toggle") !== null,
+          ),
+        (focused) => focused,
+        "closing the sheet after a send returns focus to the trigger",
+      ),
+      true,
+    );
+  });
+});
+
+test("scene and interior composers guard each other in both directions and against a late reply", async () => {
+  await openHarness(async (page) => {
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { openInterior: () => Promise<void> } }
+      ).__canvasHarness.openInterior(),
+    );
+    await page.locator(dockField).waitFor();
+    await page.locator(dockField).fill("Keep this");
+    await page.evaluate(() =>
+      (globalThis as unknown as { __canvasHarness: { lateDraft: () => Promise<void> } }).__canvasHarness.lateDraft(),
+    );
+    const withInterior = await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        __canvasHarnessCalls: { beginDraft: number; setInteriorComposing: number };
+        __canvasHarness: { state: () => { draft: boolean; interiorComposing: boolean } };
+        document: {
+          querySelector: (q: string) => { value?: unknown } | null;
+          querySelectorAll: (q: string) => { length: number };
+        };
+      };
+      return {
+        sceneDraft: view.__canvasHarness.state().draft,
+        value: view.document.querySelector('.canvas-comment-dock textarea[aria-label="Comment"]')?.value ?? null,
+        docks: view.document.querySelectorAll(".canvas-comment-dock").length,
+        sceneDocks: view.document.querySelectorAll("[data-scene-comment-dock]").length,
+      };
+    });
+    assert.deepEqual(withInterior, { sceneDraft: false, value: "Keep this", docks: 1, sceneDocks: 0 });
+    await page.locator('.canvas-comment-dock button[aria-label="Discard"]').click();
+    await until(
+      () =>
+        page.evaluate(
+          () =>
+            (
+              globalThis as unknown as { document: { querySelectorAll: (q: string) => { length: number } } }
+            ).document.querySelectorAll(".canvas-comment-dock").length,
+        ),
+      (count) => count === 0,
+      "the interior composer closes",
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { openSceneDraft: () => Promise<void> } }
+      ).__canvasHarness.openSceneDraft(),
+    );
+    await page.locator("[data-scene-comment-dock] textarea").waitFor();
+    await page.locator("[data-scene-comment-dock] textarea").fill("Scene keep");
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { openInterior: () => Promise<void> } }
+      ).__canvasHarness.openInterior(),
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { tryInteriorComposing: () => Promise<void> } }
+      ).__canvasHarness.tryInteriorComposing(),
+    );
+    const withScene = await until(
+      () =>
+        page.evaluate(() => {
+          const view = globalThis as unknown as {
+            __canvasHarness: { state: () => { draft: boolean; interiorComposing: boolean } };
+            __canvasHarnessCalls: { pickPoint: unknown };
+            document: {
+              querySelector: (q: string) => { value?: unknown } | null;
+              querySelectorAll: (q: string) => { length: number };
+            };
+          };
+          return {
+            state: view.__canvasHarness.state(),
+            pickPoint: view.__canvasHarnessCalls.pickPoint,
+            value: view.document.querySelector("[data-scene-comment-dock] textarea")?.value ?? null,
+            docks: view.document.querySelectorAll(".canvas-comment-dock").length,
+            sceneDocks: view.document.querySelectorAll("[data-scene-comment-dock]").length,
+          };
+        }),
+      (value) => value.sceneDocks === 1,
+      "the scene draft stays mounted",
+    );
+    assert.deepEqual(withScene.state, { draft: true, interiorComposing: false, selecting: true });
+    assert.equal(withScene.pickPoint, null);
+    assert.equal(withScene.value, "Scene keep");
+    assert.equal(withScene.docks, 0);
+    const interiorCatcher = await catcherBox(page, ".canvas-comments-catcher");
+    assert.ok(interiorCatcher.width > 0);
+    await page.mouse.click(interiorCatcher.left + 30, interiorCatcher.top + interiorCatcher.height - 30);
+    const nodeCatcher = await catcherBox(page, ".node-frame .scene-comment-catcher");
+    await page.mouse.click(nodeCatcher.left + 60, nodeCatcher.top + 40);
+    const afterGuards = await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        __canvasHarnessCalls: { beginDraft: number; pickPoint: unknown; selectArtboard: number };
+        __canvasHarness: { state: () => { draft: boolean; interiorComposing: boolean } };
+        document: {
+          querySelector: (q: string) => { value?: unknown } | null;
+          querySelectorAll: (q: string) => { length: number };
+        };
+      };
+      return {
+        calls: {
+          beginDraft: view.__canvasHarnessCalls.beginDraft,
+          pickPoint: view.__canvasHarnessCalls.pickPoint,
+          selectArtboard: view.__canvasHarnessCalls.selectArtboard,
+        },
+        state: view.__canvasHarness.state(),
+        value: view.document.querySelector("[data-scene-comment-dock] textarea")?.value ?? null,
+        docks: view.document.querySelectorAll(".canvas-comment-dock").length,
+        sceneDocks: view.document.querySelectorAll("[data-scene-comment-dock]").length,
+      };
+    });
+    assert.deepEqual(afterGuards, {
+      calls: { beginDraft: 2, pickPoint: null, selectArtboard: 0 },
+      state: { draft: true, interiorComposing: false, selecting: true },
+      value: "Scene keep",
+      docks: 0,
+      sceneDocks: 1,
+    });
+  });
 });
 
 test("the loading frame uses the same bar and frame with a title, role and three skeletons", () => {
@@ -1115,4 +3087,1545 @@ test("the loading frame uses the same bar and frame with a title, role and three
     ["Menu: Design", "Loading", "Version history", "Comments", "Play", "Select", "Move around"],
   );
   assert.equal(/\sdisabled(?:\s|=|>)/.test(owner), false);
+});
+
+const cardSnapshot = (page: HarnessPage) =>
+  page.evaluate(() =>
+    (
+      globalThis as unknown as {
+        __cardApi: {
+          snapshot: () => {
+            ready: boolean;
+            key: string | null;
+            status: string;
+            download: { kind: string };
+            channel: boolean;
+          };
+        };
+      }
+    ).__cardApi.snapshot(),
+  );
+
+test("a slow replacement disables Play, Interact and Download and uses the published preview identity", async () => {
+  await openCardHarness(async (page) => {
+    await until(
+      async () => (await cardSnapshot(page)).ready,
+      (ready) => ready,
+      "the first preview becomes ready",
+    );
+    const first = await cardSnapshot(page);
+    assert.equal(first.channel, true);
+    await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        __cardControl: { hold: boolean; nextHtml: string };
+        __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> };
+      };
+      view.__cardControl.hold = true;
+      view.__cardControl.nextHtml = '<!doctype html><html><body><h1 id="hero">Two</h1><p>Same copy</p></body></html>';
+    });
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> } }
+      ).__cardApi.set({ variant: "two" }),
+    );
+    const pending = await until(
+      () => cardSnapshot(page),
+      (snapshot) => !snapshot.ready && snapshot.status === "loading",
+      "the replacement preview loads",
+    );
+    assert.equal(pending.channel, false, "the superseded channel is cleared while the replacement loads");
+    const callsWhileWaiting = await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        __cardCalls: {
+          fetch: string[];
+          beginDraft: number;
+          present: number;
+          interact: number;
+          select: number;
+          export: number;
+        };
+        document: { querySelector: (selector: string) => { click: () => void } | null };
+      };
+      view.document.querySelector('#card-header button[aria-label="Interact here"]')?.click();
+      view.document.querySelector('#card-header button[aria-label="Play from here"]')?.click();
+      view.document.querySelector('#card-inspector button[aria-label="Download PNG"]')?.click();
+      return { ...view.__cardCalls };
+    });
+    assert.equal(callsWhileWaiting.fetch.length, 2);
+    assert.equal(callsWhileWaiting.interact, 0);
+    assert.equal(callsWhileWaiting.present, 0);
+    assert.equal(callsWhileWaiting.export, 0);
+    await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        __cardControl: { hold: boolean; waiters: (() => void)[] };
+      };
+      view.__cardControl.hold = false;
+      for (const release of view.__cardControl.waiters.splice(0)) release();
+    });
+    const replaced = await until(
+      () => cardSnapshot(page),
+      (snapshot) => snapshot.ready && snapshot.key !== first.key,
+      "the equal-length replacement becomes ready under a new identity",
+    );
+    assert.notEqual(replaced.key, first.key);
+    assert.equal(replaced.channel, true);
+    await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        document: { querySelector: (selector: string) => { click: () => void } | null };
+      };
+      view.document.querySelector('#card-header button[aria-label="Interact here"]')?.click();
+      view.document.querySelector('#card-header button[aria-label="Play from here"]')?.click();
+      view.document.querySelector('#card-inspector button[aria-label="Download PNG"]')?.click();
+    });
+    const afterReady = await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        __cardCalls: { interact: number; present: number; export: number };
+      };
+      return {
+        interact: view.__cardCalls.interact,
+        present: view.__cardCalls.present,
+        export: view.__cardCalls.export,
+      };
+    });
+    assert.deepEqual(afterReady, { interact: 1, present: 1, export: 1 });
+
+    await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        __cardControl: { nextHtml: string };
+        __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> };
+      };
+      view.__cardControl.nextHtml = '<!doctype html><html><body><h1 id="hero">One</h1><p>Same copy</p></body></html>';
+    });
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> };
+        }
+      ).__cardApi.set({
+        variant: "one",
+        published: true,
+        publishedRevision: "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70",
+      }),
+    );
+    await until(
+      () => cardSnapshot(page),
+      (snapshot) => snapshot.ready,
+      "the first published revision loads",
+    );
+    const firstPublished = await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __cardCalls: { fetch: string[] };
+        }
+      ).__cardCalls.fetch.filter((url) => url.includes("/published/frames/")),
+    );
+    assert.equal(
+      firstPublished.some((url) => url.includes("revision=8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70")),
+      true,
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> } }
+      ).__cardApi.set({ publishedRevision: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11" }),
+    );
+    await until(
+      () => cardSnapshot(page),
+      (snapshot) => snapshot.ready,
+      "the second published revision loads",
+    );
+    const publishedUrls = await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __cardCalls: { fetch: string[] };
+        }
+      ).__cardCalls.fetch.filter((url) => url.includes("/published/frames/")),
+    );
+    assert.equal(
+      publishedUrls.some((url) => url.includes("revision=0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11")),
+      true,
+    );
+    assert.equal(
+      publishedUrls.every((url) => url.includes("revision=")),
+      true,
+      "published previews never request the unpinned latest revision",
+    );
+  });
+});
+
+test("live focus is opt-in for Design Interact and delayed loads never steal outside focus", async () => {
+  await openCardHarness(async (page) => {
+    await until(
+      async () => (await cardSnapshot(page)).ready,
+      (ready) => ready,
+      "the first preview becomes ready",
+    );
+    await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        document: { getElementById: (id: string) => { focus: () => void } | null };
+      };
+      view.document.getElementById("outside")?.focus();
+    });
+    await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        __cardControl: { hold: boolean; nextHtml: string };
+        __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> };
+      };
+      view.__cardControl.hold = true;
+      view.__cardControl.nextHtml = '<!doctype html><html><body><h1 id="hero">Two</h1><p>Same copy</p></body></html>';
+    });
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> } }
+      ).__cardApi.set({ variant: "two", interactive: true, focusOnLive: false }),
+    );
+    await until(
+      () => cardSnapshot(page),
+      (snapshot) => !snapshot.ready,
+      "the replacement preview loads",
+    );
+    await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        document: { getElementById: (id: string) => { focus: () => void } | null };
+      };
+      view.document.getElementById("outside")?.focus();
+    });
+    await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        __cardControl: { hold: boolean; waiters: (() => void)[] };
+      };
+      view.__cardControl.hold = false;
+      for (const release of view.__cardControl.waiters.splice(0)) release();
+    });
+    await until(
+      () => cardSnapshot(page),
+      (snapshot) => snapshot.ready,
+      "the non-Design card loads",
+    );
+    const nonDesignFocus = await page.evaluate(
+      () =>
+        (globalThis as unknown as { document: { activeElement: { id?: string; tagName?: string } | null } }).document
+          .activeElement?.id,
+    );
+    assert.equal(nonDesignFocus, "outside", "a non-Design card never steals focus when its HTML loads");
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> } }
+      ).__cardApi.set({ focusOnLive: true }),
+    );
+    const focusedFrame = await until(
+      () =>
+        page.evaluate(
+          () =>
+            (globalThis as unknown as { document: { activeElement: { tagName?: string } | null } }).document
+              .activeElement?.tagName ?? "",
+        ),
+      (tag) => tag === "IFRAME",
+      "Design Interact focuses the live iframe",
+    );
+    assert.equal(focusedFrame, "IFRAME");
+  });
+});
+
+test("real HTML catcher replies expire after Escape and a frame switch", async () => {
+  await openCardHarness(async (page) => {
+    await until(
+      async () => (await cardSnapshot(page)).ready,
+      (ready) => ready,
+      "the card preview becomes ready",
+    );
+    const catcher = await catcherBox(page, ".scene-comment-catcher");
+    await page.evaluate(() =>
+      (globalThis as unknown as { __cardHoldMessages: (hold: boolean) => void }).__cardHoldMessages(true),
+    );
+    await page.mouse.click(catcher.left + 100, catcher.top + 50);
+    await until(
+      () => page.evaluate(() => (globalThis as unknown as { __cardHeldMessages: () => number }).__cardHeldMessages()),
+      (count) => count > 0,
+      "the iframe bridge reply is queued",
+    );
+    await page.evaluate(() =>
+      (globalThis as unknown as { __cardApi: { setSelecting: (on: boolean) => Promise<void> } }).__cardApi.setSelecting(
+        false,
+      ),
+    );
+    await page.evaluate(() => (globalThis as unknown as { __cardReleaseMessages: () => void }).__cardReleaseMessages());
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(
+      await page.evaluate(
+        () => (globalThis as unknown as { __cardCalls: { beginDraft: number } }).__cardCalls.beginDraft,
+      ),
+      0,
+      "a reply after Escape never opens a draft",
+    );
+    await page.evaluate(() =>
+      (globalThis as unknown as { __cardApi: { setSelecting: (on: boolean) => Promise<void> } }).__cardApi.setSelecting(
+        true,
+      ),
+    );
+    await page.evaluate(() =>
+      (globalThis as unknown as { __cardHoldMessages: (hold: boolean) => void }).__cardHoldMessages(true),
+    );
+    await page.mouse.click(catcher.left + 100, catcher.top + 50);
+    await until(
+      () => page.evaluate(() => (globalThis as unknown as { __cardHeldMessages: () => number }).__cardHeldMessages()),
+      (count) => count > 0,
+      "the second bridge reply is queued",
+    );
+    await page.evaluate(() =>
+      (globalThis as unknown as { __cardApi: { expirePicks: () => Promise<void> } }).__cardApi.expirePicks(),
+    );
+    await page.evaluate(() => (globalThis as unknown as { __cardReleaseMessages: () => void }).__cardReleaseMessages());
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(
+      await page.evaluate(
+        () => (globalThis as unknown as { __cardCalls: { beginDraft: number } }).__cardCalls.beginDraft,
+      ),
+      0,
+      "a reply for a superseded pick session never opens a draft",
+    );
+    await page.evaluate(() =>
+      (globalThis as unknown as { __cardHoldMessages: (hold: boolean) => void }).__cardHoldMessages(false),
+    );
+    await page.mouse.click(catcher.left + 100, catcher.top + 50);
+    await until(
+      () =>
+        page.evaluate(() => (globalThis as unknown as { __cardCalls: { beginDraft: number } }).__cardCalls.beginDraft),
+      (count) => count === 1,
+      "a current HTML catcher reply opens the draft",
+    );
+  });
+});
+
+test("a queued interior pick expires when picking ends or the board changes", async () => {
+  await openHarness(async (page) => {
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { setSnapshotEnabled: (on: boolean) => Promise<void> } }
+      ).__canvasHarness.setSnapshotEnabled(false),
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { pickInterior: () => Promise<void> } }
+      ).__canvasHarness.pickInterior(),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(
+      await page.evaluate(
+        () =>
+          (
+            globalThis as unknown as { document: { querySelectorAll: (q: string) => { length: number } } }
+          ).document.querySelectorAll(".canvas-comment-dock").length,
+      ),
+      0,
+      "a pick waits for the snapshot",
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { setSelecting: (on: boolean) => Promise<void> } }
+      ).__canvasHarness.setSelecting(false),
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { setSnapshotEnabled: (on: boolean) => Promise<void> } }
+      ).__canvasHarness.setSnapshotEnabled(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(
+      await page.evaluate(
+        () =>
+          (
+            globalThis as unknown as { document: { querySelectorAll: (q: string) => { length: number } } }
+          ).document.querySelectorAll(".canvas-comment-dock").length,
+      ),
+      0,
+      "a cancelled pick never opens when its snapshot arrives",
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { setSelecting: (on: boolean) => Promise<void> } }
+      ).__canvasHarness.setSelecting(true),
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { setBoardId: (id: string) => Promise<void> } }
+      ).__canvasHarness.setBoardId("board-2"),
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { setSnapshotEnabled: (on: boolean) => Promise<void> } }
+      ).__canvasHarness.setSnapshotEnabled(false),
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { pickInterior: () => Promise<void> } }
+      ).__canvasHarness.pickInterior(),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { setBoardId: (id: string) => Promise<void> } }
+      ).__canvasHarness.setBoardId("board-3"),
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { setSnapshotEnabled: (on: boolean) => Promise<void> } }
+      ).__canvasHarness.setSnapshotEnabled(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(
+      await page.evaluate(
+        () =>
+          (
+            globalThis as unknown as { document: { querySelectorAll: (q: string) => { length: number } } }
+          ).document.querySelectorAll(".canvas-comment-dock").length,
+      ),
+      0,
+      "a pick bound to another board never opens after the board changes",
+    );
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { pickInterior: () => Promise<void> } }
+      ).__canvasHarness.pickInterior(),
+    );
+    await page.locator(dockField).waitFor();
+    assert.equal(
+      await page.evaluate(
+        () =>
+          (
+            globalThis as unknown as { document: { querySelectorAll: (q: string) => { length: number } } }
+          ).document.querySelectorAll(".canvas-comment-dock").length,
+      ),
+      1,
+    );
+  });
+});
+
+test("a non-Design deck card never steals focus when its preview loads", async () => {
+  await openDeckHarness(async (page) => {
+    await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        document: {
+          getElementById: (id: string) => { focus: () => void } | null;
+          querySelector: (selector: string) => unknown;
+        };
+      };
+      view.document.getElementById("outside")?.focus();
+      if (view.document.querySelector("#card-frame iframe") !== null)
+        throw new Error("the deck preview loaded too early");
+    });
+    await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        __cardControl: { hold: boolean; waiters: (() => void)[] };
+      };
+      view.__cardControl.hold = false;
+      for (const release of view.__cardControl.waiters.splice(0)) release();
+    });
+    await until(
+      () =>
+        page.evaluate(
+          () =>
+            (
+              globalThis as unknown as {
+                document: { querySelector: (selector: string) => unknown };
+              }
+            ).document.querySelector("#card-frame iframe") !== null,
+        ),
+      (mounted) => mounted,
+      "the deck preview mounts",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const active = await page.evaluate(
+      () =>
+        (
+          globalThis as unknown as {
+            document: { activeElement: { id?: string; tagName?: string } | null };
+          }
+        ).document.activeElement?.id ?? "",
+    );
+    assert.equal(active, "outside", "a non-Design card leaves the person's focus alone when its HTML loads");
+  });
+});
+
+test("the reading workspace pins preview and export to the displayed revision of an unpinned viewer", async () => {
+  await openReadingHarness(async (page) => {
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          document: { querySelector: (selector: string) => { click: () => void } | null };
+        }
+      ).document
+        .querySelector(".canvas-frame [aria-label^='Select ']")
+        ?.click(),
+    );
+    const ready = await until(
+      () =>
+        page.evaluate(() => {
+          const button = (
+            globalThis as unknown as {
+              document: {
+                querySelector: (selector: string) => { getAttribute: (name: string) => string | null } | null;
+              };
+            }
+          ).document.querySelector('button[aria-label="Download PNG"]');
+          return button !== null && button.getAttribute("aria-disabled") !== "true";
+        }),
+      (state) => state,
+      "the reader download becomes ready",
+    );
+    assert.equal(ready, true);
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          document: { querySelector: (selector: string) => { click: () => void } | null };
+        }
+      ).document
+        .querySelector('button[aria-label="Download PNG"]')
+        ?.click(),
+    );
+    const revisionId = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
+    const calls = await until(
+      () =>
+        page.evaluate(
+          () =>
+            (
+              globalThis as unknown as {
+                __readingCalls: { readonly picks: string[]; readonly writes: string[] };
+              }
+            ).__readingCalls,
+        ),
+      (value) => value.picks.length >= 2,
+      "the preview and export requests are sent",
+    );
+    assert.equal(calls.picks.length >= 2, true);
+    assert.equal(
+      calls.picks.every((url) => url.includes(`/published/frames/frame-1/pick?revision=${revisionId}`)),
+      true,
+      "both the preview and the export request the displayed published revision",
+    );
+    assert.equal(
+      calls.picks.some((url) => url.includes("/frames/") && !url.includes("/published/frames/")),
+      false,
+      "the unpinned reader never requests the draft preview",
+    );
+    assert.deepEqual(calls.writes, [], "reading never writes");
+  });
+});
+
+test("a live reader exports the loaded preview and never the newer unpinned styles before publication", async () => {
+  await openReadingHarness(async (page) => {
+    await page.locator(".canvas-frame [aria-label='Select Live board']").waitFor({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Select Live board" }).click();
+    const download = page.locator('button[aria-label="Download PNG"]');
+    await until(
+      () =>
+        page.evaluate(() => {
+          const doc = (
+            globalThis as unknown as {
+              document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+            }
+          ).document;
+          return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+        }),
+      (ready) => ready,
+      "the live-only frame preview and snapshot become ready",
+    );
+    await installExportProbe(page);
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __readingApi: { setServedStyle: (css: string) => void };
+        }
+      ).__readingApi.setServedStyle("h1 { color: rgb(255, 0, 0); }"),
+    );
+    await download.click();
+    const firstExport = await until(
+      () => exportProbeState(page),
+      (state) => state.saves.length >= 1,
+      "the live download saves the loaded preview",
+    );
+    assert.equal(firstExport.svgs.length >= 1, true);
+    assert.equal(
+      firstExport.svgs[0]?.includes("rgb(1, 1, 1)"),
+      true,
+      "the live export keeps the styles of the loaded preview",
+    );
+    assert.equal(
+      firstExport.svgs[0]?.includes("rgb(255, 0, 0)"),
+      false,
+      "a newer unpinned style never reaches the export with the old snapshot",
+    );
+    const revisionId = "8f0d9c2e-51a4-4cbb-9a0e-2f3c4d5e6f70";
+    const nextRevisionId = "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11";
+    const liveCalls = await until(
+      () =>
+        page.evaluate(
+          () =>
+            (globalThis as unknown as { __readingCalls: { picks: string[]; writes: string[]; draft: string[] } })
+              .__readingCalls,
+        ),
+      (value) => value.picks.filter((url) => url.includes("/published/frames/frame-2/pick")).length >= 1,
+      "the live-only frame asks for its preview",
+    );
+    assert.equal(
+      liveCalls.picks.every((url) => url.includes("/published/frames/")),
+      true,
+    );
+    const liveOnlyPicks = liveCalls.picks.filter((url) => url.includes("/published/frames/frame-2/pick"));
+    assert.equal(liveOnlyPicks.length, 1, "the live export uses the loaded preview without refetching the pick");
+    assert.equal(
+      liveOnlyPicks.some((url) => url.includes("revision=")),
+      false,
+      "a live shareable frame uses the published live path",
+    );
+    assert.equal(
+      liveOnlyPicks.some((url) => url.includes(revisionId)),
+      false,
+    );
+    assert.deepEqual(liveCalls.draft, [], "a reader never asks for a draft pick");
+    assert.deepEqual(liveCalls.writes, [], "a reader never writes");
+
+    await page.evaluate(() => {
+      const api = globalThis as unknown as {
+        __readingApi: {
+          setLive: (snapshot: unknown) => void;
+          dropStream: () => void;
+          setPublished: (next: {
+            scene: unknown;
+            revisionId: string;
+            revisionNumber: number;
+            publishedAt: number;
+          }) => void;
+        };
+        __readingCalls: { picks: string[] };
+      };
+      const live = {
+        progressSeq: 2,
+        shareableSeq: 1,
+        generation: {
+          sessionId: "session-1",
+          artifactId: "design-1",
+          tabId: "main",
+          kind: "canvas",
+          title: "Doc",
+          status: "completed",
+          activity: "idle",
+          currentIntent: null,
+          progressSeq: 2,
+          shareableSeq: 1,
+          reservations: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          lastActivityAt: "2026-01-01T00:00:00.000Z",
+          closedAt: "2026-01-01T00:01:00.000Z",
+        },
+        shareable: {
+          kind: "canvas",
+          scene: { formatVersion: 2, pages: [{ id: "page-1", name: "Page 1" }], frames: [], nodes: [] },
+          frames: [],
+        },
+      };
+      api.__readingApi.setLive(live);
+      api.__readingApi.dropStream();
+      api.__readingApi.setPublished({
+        scene: {
+          formatVersion: 2,
+          pages: [{ id: "page-1", name: "Page 1" }],
+          frames: [
+            {
+              id: "frame-1",
+              name: "Board",
+              x: 0,
+              y: 0,
+              w: 400,
+              h: 300,
+              page: "page-1",
+              html: "<!doctype html><html><body><h1>Hi</h1></body></html>",
+              mode: "fixed",
+            },
+            {
+              id: "frame-2",
+              name: "Live board",
+              x: 480,
+              y: 0,
+              w: 400,
+              h: 300,
+              page: "page-1",
+              html: '<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Live board</h1></body></html>',
+              mode: "fixed",
+            },
+          ],
+          nodes: [],
+        },
+        revisionId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
+        revisionNumber: 3,
+        publishedAt: Date.now() + 60_000,
+      });
+    });
+    const pinned = await until(
+      () =>
+        page.evaluate(() => (globalThis as unknown as { __readingCalls: { picks: string[] } }).__readingCalls.picks),
+      (picks) => picks.some((url) => url.includes(`/published/frames/frame-2/pick?revision=${nextRevisionId}`)),
+      "the published frame pins to the new revision",
+    );
+    const liveCount = liveCalls.picks.filter((url) => url.includes("/published/frames/frame-2/pick")).length;
+    const afterPublication = pinned.filter((url) => url.includes("/published/frames/frame-2/pick")).slice(liveCount);
+    assert.equal(afterPublication.length > 0, true);
+    assert.equal(
+      afterPublication.every((url) => url.includes(`/published/frames/frame-2/pick?revision=${nextRevisionId}`)),
+      true,
+      "after publication every pick is pinned to the displayed revision",
+    );
+    await until(
+      () =>
+        page.evaluate(() => {
+          const doc = (
+            globalThis as unknown as {
+              document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+            }
+          ).document;
+          return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+        }),
+      (ready) => ready,
+      "the published preview and snapshot become ready again",
+    );
+    await download.click();
+    const secondExport = await until(
+      () => exportProbeState(page),
+      (state) => state.saves.length >= 2,
+      "the download after publication saves the published preview",
+    );
+    assert.equal(
+      secondExport.svgs[1]?.includes("rgb(255, 0, 0)"),
+      true,
+      "the published export uses the newly published styles",
+    );
+    const finalCalls = await page.evaluate(
+      () => (globalThis as unknown as { __readingCalls: { draft: string[]; writes: string[] } }).__readingCalls,
+    );
+    assert.deepEqual(finalCalls.draft, []);
+    assert.deepEqual(finalCalls.writes, []);
+  }, "?live=1&style=old");
+});
+
+test("early bridge ready and delayed load keep Play, Interact and Download waiting for the post-load snapshot", async () => {
+  await openReadingHarness(async (page) => {
+    await page.getByRole("button", { name: "Select Board" }).click();
+    await page.locator('button[aria-label="Download PNG"]').waitFor({ timeout: 10_000 });
+    const eventsWhileLoading = await until(
+      () =>
+        page.evaluate(() => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events),
+      (events) => events.includes("ready"),
+      "the inline bridge announces ready before the deferred load",
+    );
+    assert.equal(eventsWhileLoading.includes("loaded"), false, "the iframe load is still deferred");
+    assert.equal(
+      eventsWhileLoading.some((entry) => entry.startsWith("snapshot:")),
+      false,
+      "no snapshot is requested before load",
+    );
+    const blocked = await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as {
+          document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+        }
+      ).document;
+      const attributes = (label: string) =>
+        doc.querySelector('button[aria-label="' + label + '"]')?.getAttribute("aria-disabled") ?? null;
+      return {
+        interact: attributes("Interact here"),
+        play: attributes("Play from here"),
+        download: attributes("Download PNG"),
+      };
+    });
+    assert.deepEqual(blocked, { interact: "true", play: "true", download: "true" });
+    const events = await until(
+      () =>
+        page.evaluate(() => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events),
+      (all) => all.includes("loaded") && all.some((entry) => entry.startsWith("snapshot:")),
+      "the iframe loads and the snapshot is requested afterwards",
+    );
+    assert.ok(events.indexOf("ready") < events.indexOf("loaded"), "the bridge ready reply preceded the load");
+    assert.equal(
+      events.filter((entry) => entry.startsWith("snapshot:")).every((entry) => entry === "snapshot:complete"),
+      true,
+      "every snapshot request happens after the document completed loading",
+    );
+    await until(
+      () =>
+        page.evaluate(() => {
+          const doc = (
+            globalThis as unknown as {
+              document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+            }
+          ).document;
+          const attributes = (label: string) =>
+            doc.querySelector('button[aria-label="' + label + '"]')?.getAttribute("aria-disabled") ?? null;
+          return {
+            interact: attributes("Interact here"),
+            play: attributes("Play from here"),
+            download: attributes("Download PNG"),
+          };
+        }),
+      (state) => state.interact !== "true" && state.play !== "true" && state.download !== "true",
+      "all three actions enable after the loaded preview and snapshot are ready",
+    );
+  }, "?slow=1");
+});
+
+test("a reader selects an already loaded HTML card after a node-only first frame and Download enables", async () => {
+  await openReadingHarness(async (page) => {
+    const eventsOf = () =>
+      page.evaluate(() => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events);
+    await until(
+      eventsOf,
+      (events) => events.includes("loaded:frame-2"),
+      "the mixed HTML card loads while it is not the active artboard",
+    );
+    const before = await eventsOf();
+    assert.equal(
+      before.some((entry) => entry.startsWith("snapshot:")),
+      false,
+      "an inactive loaded card requests no snapshot",
+    );
+    await page.getByRole("button", { name: "Select Mixed board" }).click();
+    await until(
+      eventsOf,
+      (events) => events.includes("snapshot:complete"),
+      "the already loaded card acquires its snapshot after selection",
+    );
+    await until(
+      () =>
+        page.evaluate(() => {
+          const doc = (
+            globalThis as unknown as {
+              document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+            }
+          ).document;
+          return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+        }),
+      (ready) => ready,
+      "Download enables for the already loaded mixed card",
+    );
+  }, "?mixed=1");
+});
+
+test("an unrelated card load during an export keeps Download ready and does not cancel the save", async () => {
+  await openReadingHarness(async (page) => {
+    const eventsOf = () =>
+      page.evaluate(() => (globalThis as unknown as { __readingCalls: { events: string[] } }).__readingCalls.events);
+    await until(eventsOf, (events) => events.includes("loaded:frame-2"), "the mixed HTML card loads");
+    await page.getByRole("button", { name: "Select Mixed board" }).click();
+    await until(
+      () =>
+        page.evaluate(() => {
+          const doc = (
+            globalThis as unknown as {
+              document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+            }
+          ).document;
+          return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+        }),
+      (ready) => ready,
+      "Download becomes ready",
+    );
+    await installExportProbe(page);
+    const snapshotsBefore = (await eventsOf()).filter((entry) => entry.startsWith("snapshot:")).length;
+    assert.equal((await eventsOf()).includes("loaded:frame-3"), false, "the unrelated card is still loading");
+    await page.evaluate(() =>
+      (globalThis as unknown as { __readingApi: { holdNextPick: () => void } }).__readingApi.holdNextPick(),
+    );
+    await page.locator('button[aria-label="Download PNG"]').click();
+    await until(
+      () =>
+        page.evaluate(() =>
+          (globalThis as unknown as { __readingApi: { heldPicks: () => number } }).__readingApi.heldPicks(),
+        ),
+      (count) => count >= 1,
+      "the export pick is in flight",
+    );
+    await page.evaluate(() =>
+      (globalThis as unknown as { __nativeFetch: (url: string) => Promise<unknown> }).__nativeFetch(
+        "/__release_gate__",
+      ),
+    );
+    await until(
+      eventsOf,
+      (events) => events.includes("loaded:frame-3"),
+      "the unrelated card finishes loading during the export",
+    );
+    const snapshotsDuring = (await eventsOf()).filter((entry) => entry.startsWith("snapshot:")).length;
+    assert.equal(
+      snapshotsDuring,
+      snapshotsBefore,
+      "the unrelated card load requests no fresh snapshot for the active card",
+    );
+    await page.evaluate(() =>
+      (globalThis as unknown as { __readingApi: { releaseHeldPicks: () => void } }).__readingApi.releaseHeldPicks(),
+    );
+    const saved = await until(
+      () => exportProbeState(page),
+      (state) => state.saves.length >= 1,
+      "the export still saves after the unrelated load",
+    );
+    assert.equal(saved.saves.length, 1);
+    const ready = await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as {
+          document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+        }
+      ).document;
+      return doc.querySelector('button[aria-label="Download PNG"]')?.getAttribute("aria-disabled") !== "true";
+    });
+    assert.equal(ready, true, "Download stays enabled after the unrelated load");
+  }, "?mixed=1");
+});
+
+test("copy link confirmation stays with the artboard it copied", async () => {
+  await openReadingHarness(async (page) => {
+    await page.evaluate(() => {
+      const host = globalThis as unknown as {
+        __copies: { text: string; resolve: () => void; reject: () => void }[];
+        navigator: { clipboard?: unknown };
+      };
+      host.__copies = [];
+      Object.defineProperty(host.navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: (text: string) =>
+            new Promise<void>((resolve, reject) => {
+              host.__copies.push({ text, resolve, reject });
+            }),
+        },
+      });
+    });
+    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    const titleOf = () =>
+      page.evaluate(() => {
+        const doc = (
+          globalThis as unknown as {
+            document: { querySelector: (q: string) => { textContent?: string | null } | null };
+          }
+        ).document;
+        return doc.querySelector("aside[aria-label='Artboard inspector'] h2")?.textContent ?? "";
+      });
+    const statuses = () =>
+      page.evaluate(() => {
+        const doc = (
+          globalThis as unknown as {
+            document: { querySelectorAll: (q: string) => Array<{ textContent?: string | null }> };
+          }
+        ).document;
+        return Array.from(doc.querySelectorAll('[role="status"]')).map((node) => node.textContent ?? "");
+      });
+    const copies = () =>
+      page.evaluate(() => (globalThis as unknown as { __copies: { text: string }[] }).__copies.length);
+    const resolveCopy = (index: number) =>
+      page.evaluate(
+        (at: number) => (globalThis as unknown as { __copies: { resolve: () => void }[] }).__copies[at]?.resolve(),
+        index,
+      );
+    const rejectCopy = (index: number) =>
+      page.evaluate(
+        (at: number) => (globalThis as unknown as { __copies: { reject: () => void }[] }).__copies[at]?.reject(),
+        index,
+      );
+
+    await page.getByRole("button", { name: "Select Mixed board" }).click();
+    await inspector.waitFor({ timeout: 10_000 });
+    await until(titleOf, (title) => title === "Mixed board", "the first artboard inspector opens");
+    await page
+      .locator('aside[aria-label="Artboard inspector"] button[aria-label="Copy link to this artboard"]')
+      .click();
+    await until(copies, (count) => count === 1, "the first link copy is requested");
+    await resolveCopy(0);
+    await until(
+      statuses,
+      (list) => list.some((text) => text.includes("Link copied")),
+      "the first artboard shows its confirmation",
+    );
+    await page.getByRole("button", { name: "Select Unrelated board" }).click();
+    await until(titleOf, (title) => title === "Unrelated board", "the second artboard replaces the inspector");
+    assert.equal(
+      (await statuses()).some((text) => text.includes("Link copied")),
+      false,
+      "switching artboards clears the previous confirmation",
+    );
+    await page
+      .locator('aside[aria-label="Artboard inspector"] button[aria-label="Copy link to this artboard"]')
+      .click();
+    await until(copies, (count) => count === 2, "the second link copy starts");
+    await page.getByRole("button", { name: "Select Mixed board" }).click();
+    await until(titleOf, (title) => title === "Mixed board", "the inspector returns to the first artboard");
+    await resolveCopy(1);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(
+      (await statuses()).some((text) => text.includes("Link copied")),
+      false,
+      "a late clipboard completion from the other artboard shows nothing",
+    );
+    await page
+      .locator('aside[aria-label="Artboard inspector"] button[aria-label="Copy link to this artboard"]')
+      .click();
+    await until(copies, (count) => count === 3, "a new copy starts after the outdated one");
+    await page.getByRole("button", { name: "Select Unrelated board" }).click();
+    await until(titleOf, (title) => title === "Unrelated board", "the inspector moves away again");
+    await rejectCopy(2);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(
+      (await statuses()).some((text) => text.includes("Couldn’t copy the link")),
+      false,
+      "a late clipboard failure from the other artboard shows nothing",
+    );
+  }, "?mixed=1");
+});
+
+test("a typed Design draft survives a real pin click", async () => {
+  await openHarness(async (page) => {
+    await page.locator(".scene-comment-pin").first().waitFor({ timeout: 10_000 });
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { openSceneDraft: () => Promise<void> } }
+      ).__canvasHarness.openSceneDraft(),
+    );
+    const field = page.locator("[data-scene-comment-dock] textarea");
+    await field.waitFor({ timeout: 10_000 });
+    await field.fill("Keep scene draft");
+    await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as { document: { querySelector: (q: string) => { click: () => void } | null } }
+      ).document;
+      doc.querySelector(".scene-comment-pin")?.click();
+    });
+    const state = await page.evaluate(() => {
+      const host = globalThis as unknown as {
+        document: {
+          querySelector: (q: string) => { value?: string } | null;
+          querySelectorAll: (q: string) => { length: number };
+        };
+        __canvasHarness: { state: () => Record<string, unknown> };
+      };
+      return {
+        state: host.__canvasHarness.state(),
+        value: host.document.querySelector("[data-scene-comment-dock] textarea")?.value ?? null,
+        docks: host.document.querySelectorAll("[data-scene-comment-dock]").length,
+      };
+    });
+    assert.equal(state.state.draft, true, "the scene draft stays open");
+    assert.equal(state.value, "Keep scene draft", "the typed text and original anchor survive the pin");
+    assert.equal(state.docks, 1, "only one composer remains");
+  }, "?pin=1");
+});
+
+test("a typed shortcut draft survives a real pin click", async () => {
+  await openHarness(async (page) => {
+    await page.locator(".scene-comment-pin").first().waitFor({ timeout: 10_000 });
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __canvasHarness: { openInterior: () => Promise<void> } }
+      ).__canvasHarness.openInterior(),
+    );
+    const field = page.locator('.canvas-comment-dock textarea[aria-label="Comment"]');
+    await field.waitFor({ timeout: 10_000 });
+    await field.fill("Keep interior draft");
+    await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as { document: { querySelector: (q: string) => { click: () => void } | null } }
+      ).document;
+      doc.querySelector(".scene-comment-pin")?.click();
+    });
+    const state = await page.evaluate(() => {
+      const host = globalThis as unknown as {
+        document: { querySelector: (q: string) => { value?: string } | null };
+        __canvasHarness: { state: () => Record<string, unknown> };
+      };
+      return {
+        state: host.__canvasHarness.state(),
+        value: host.document.querySelector('.canvas-comment-dock textarea[aria-label="Comment"]')?.value ?? null,
+      };
+    });
+    assert.equal(state.state.interiorComposing, true, "the interior draft stays open");
+    assert.equal(state.value, "Keep interior draft", "the shortcut draft keeps its text and anchor");
+  }, "?pin=1");
+});
+
+test("a typed Design draft blocks page navigation with a visible reason", async () => {
+  await openReadingHarness(async (page) => {
+    await until(
+      () =>
+        page.evaluate(() => {
+          const doc = (
+            globalThis as unknown as {
+              document: {
+                querySelectorAll: (q: string) => Array<{ getAttribute: (n: string) => string | null }>;
+              };
+            }
+          ).document;
+          const button = Array.from(doc.querySelectorAll("button")).find(
+            (node) => node.getAttribute("aria-label") === "Add comment",
+          );
+          if (button === undefined) return "missing";
+          return button.getAttribute("aria-disabled") ?? "enabled";
+        }),
+      (state) => state !== "true" && state !== "missing",
+      "the commenter Add comment tool becomes available",
+    );
+    await page.getByRole("button", { name: "Add comment" }).click();
+    const catcher = page.locator(".canvas-frame[data-frame-id='frame-node'] .scene-comment-catcher");
+    await catcher.waitFor({ timeout: 10_000 });
+    const picked = await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as {
+          document: {
+            querySelector: (q: string) => {
+              getBoundingClientRect: () => { left: number; top: number };
+              dispatchEvent: (event: unknown) => boolean;
+            } | null;
+            defaultView: { MouseEvent: new (type: string, init: Record<string, unknown>) => unknown } | null;
+          };
+        }
+      ).document;
+      const element = doc.querySelector(".canvas-frame[data-frame-id='frame-node'] .scene-comment-catcher");
+      if (element === null) return false;
+      const rect = element.getBoundingClientRect();
+      element.dispatchEvent(
+        new (
+          doc.defaultView as { MouseEvent: new (type: string, init: Record<string, unknown>) => unknown }
+        ).MouseEvent("click", { bubbles: true, clientX: rect.left + 30, clientY: rect.top + 30 }),
+      );
+      return true;
+    });
+    assert.equal(picked, true, "the node frame catcher receives the pick");
+    const field = page.locator("[data-scene-comment-dock] textarea");
+    await field.waitFor({ timeout: 10_000 });
+    await field.fill("Keep this draft");
+    await page.getByRole("button", { name: "Pages and layers" }).click();
+    const pageTwo = page.locator('[role="option"][data-page-id="page-2"]');
+    await pageTwo.waitFor({ timeout: 10_000 });
+    const blocked = await pageTwo.getAttribute("aria-disabled");
+    assert.equal(blocked, "true");
+    await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as { document: { querySelector: (q: string) => { click: () => void } | null } }
+      ).document;
+      doc.querySelector('[role="option"][data-page-id="page-2"]')?.click();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const after = await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as {
+          document: {
+            querySelector: (q: string) => { value?: string; getAttribute: (n: string) => string | null } | null;
+            body: { textContent?: string | null };
+          };
+        }
+      ).document;
+      return {
+        value: doc.querySelector("[data-scene-comment-dock] textarea")?.value ?? null,
+        pageOneSelected: doc.querySelector('[role="option"][data-page-id="page-1"]')?.getAttribute("aria-selected"),
+        pageTwoSelected: doc.querySelector('[role="option"][data-page-id="page-2"]')?.getAttribute("aria-selected"),
+        reason: doc.body.textContent?.includes("Finish the comment first") ?? false,
+      };
+    });
+    assert.equal(after.value, "Keep this draft", "the typed draft and anchor survive the blocked page change");
+    assert.equal(after.pageOneSelected, "true", "the original page stays active");
+    assert.equal(after.pageTwoSelected, "false");
+    assert.equal(after.reason, true, "the blocked page option explains its reason");
+    const focusable = await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as {
+          document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+        }
+      ).document;
+      return doc.querySelector('[role="option"][data-page-id="page-2"]')?.getAttribute("tabindex");
+    });
+    assert.equal(focusable, "0", "the blocked page option stays focusable for its reason");
+  }, "?commenter=1");
+});
+
+test("the reading viewport stays still while the inspector opens and closes", async () => {
+  await openReadingHarness(async (page) => {
+    const readTransform = () =>
+      page.evaluate(() => {
+        const doc = (
+          globalThis as unknown as {
+            document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+          }
+        ).document;
+        return doc.querySelector(".canvas-surface")?.getAttribute("style") ?? "";
+      });
+    const readStageBox = () =>
+      page.evaluate(() => {
+        const doc = (
+          globalThis as unknown as {
+            document: { querySelector: (q: string) => { clientWidth: number; clientHeight: number } | null };
+          }
+        ).document;
+        const node = doc.querySelector(".canvas-stage");
+        if (node === null) return null;
+        return { width: node.clientWidth, height: node.clientHeight };
+      });
+    const before = await readTransform();
+    const stageBefore = await readStageBox();
+    assert.notEqual(stageBefore, null);
+    await page.getByRole("button", { name: "Select Board" }).click();
+    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    await inspector.waitFor({ timeout: 10_000 });
+    await until(
+      () => readStageBox(),
+      (box) => box !== null && stageBefore !== null && box.width <= stageBefore.width - 300,
+      "the inspector panel shrinks the production stage",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.equal(await readTransform(), before, "opening the inspector keeps the frozen viewport transform");
+    assert.notDeepEqual(await readStageBox(), stageBefore, "the stage bounds actually change while opening");
+    await page.locator("aside[aria-label='Artboard inspector'] button[aria-label='Close']").click();
+    await inspector.waitFor({ state: "detached", timeout: 10_000 });
+    await until(
+      () => readStageBox(),
+      (box) => box !== null && stageBefore !== null && Math.abs(box.width - stageBefore.width) <= 1,
+      "closing the panel restores the production stage width",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.equal(await readTransform(), before, "closing the inspector keeps the frozen viewport transform");
+    assert.deepEqual(await readStageBox(), stageBefore, "closing the inspector changes the stage bounds back");
+  }, "?css=1");
+});
+
+test("the reader enters Interact from the header and Escape returns focus to that button", async () => {
+  await openReadingHarness(async (page) => {
+    const interact = page.getByRole("button", { name: "Interact here" });
+    await until(
+      () => interact.getAttribute("aria-disabled"),
+      (state) => state !== "true",
+      "the reader stage renders its artboard",
+    );
+    await interact.click();
+    await page.getByText("You’re using this screen").waitFor({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Stop interacting" }).waitFor({ timeout: 10_000 });
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Interact here" }).waitFor({ timeout: 10_000 });
+    const state = await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as {
+          document: {
+            querySelectorAll: (q: string) => Array<{ textContent?: string | null }>;
+            activeElement: { getAttribute?: (n: string) => string | null } | null;
+          };
+        }
+      ).document;
+      return {
+        status: Array.from(doc.querySelectorAll('[role="status"]')).some((node) =>
+          node.textContent?.includes("You’re using this screen"),
+        ),
+        focused: doc.activeElement?.getAttribute?.("aria-label") === "Interact here",
+      };
+    });
+    assert.deepEqual(state, { status: false, focused: true });
+    const calls = await page.evaluate(
+      () => (globalThis as unknown as { __readingCalls: { writes: string[]; draft: string[] } }).__readingCalls,
+    );
+    assert.deepEqual(calls.writes, []);
+    assert.deepEqual(calls.draft, []);
+  });
+});
+
+test("the interior shortcut draft survives a body press on another board without a catcher", async () => {
+  await openStageHarness(async (page) => {
+    await until(
+      () =>
+        page.evaluate(() =>
+          (
+            globalThis as unknown as {
+              __stageApi: { state: () => { snapshot: boolean; snapshotFrame: string | null } };
+            }
+          ).__stageApi.state(),
+        ),
+      (state) => state.snapshot && state.snapshotFrame === "board-1",
+      "the first board snapshot loads",
+    );
+    const before = await page.evaluate(() => ({
+      state: (globalThis as unknown as { __stageApi: { state: () => { selecting: boolean } } }).__stageApi.state(),
+      calls: (globalThis as unknown as { __stageApi: { calls: () => { selects: string[] } } }).__stageApi.calls(),
+    }));
+    assert.equal(before.state.selecting, false, "the shortcut starts without entering pick mode");
+    await page.keyboard.press("Control+Alt+M");
+    await page.locator(dockField).waitFor({ timeout: 10_000 });
+    await page.locator(dockField).fill("Keep this");
+    const blocked = await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as {
+          document: {
+            querySelector: (
+              q: string,
+            ) => { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null } | null;
+            querySelectorAll: (q: string) => { length: number };
+          };
+        }
+      ).document;
+      const frame = doc.querySelector('.canvas-frame[data-frame-id="board-2"]');
+      const attribute = (label: string) =>
+        frame?.querySelector('button[aria-label="' + label + '"]')?.getAttribute("aria-disabled") ?? null;
+      return {
+        select: attribute("Select Board 2"),
+        interact: attribute("Interact here"),
+        play: attribute("Play from here"),
+        catchers: doc.querySelectorAll(".scene-comment-catcher,.canvas-comments-catcher").length,
+      };
+    });
+    assert.deepEqual(blocked, { select: "true", interact: "true", play: "true", catchers: 0 });
+    const box = await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as {
+          document: {
+            querySelector: (
+              q: string,
+            ) => { getBoundingClientRect: () => { left: number; top: number; width: number; height: number } } | null;
+          };
+        }
+      ).document;
+      const frame = doc.querySelector('.canvas-frame[data-frame-id="board-2"]');
+      if (frame === null) throw new Error("the second board is missing");
+      const rect = frame.getBoundingClientRect();
+      return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+    });
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const after = await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as {
+          document: {
+            querySelector: (q: string) => { value?: string } | null;
+            querySelectorAll: (q: string) => { length: number };
+          };
+        }
+      ).document;
+      return {
+        state: (globalThis as unknown as { __stageApi: { state: () => Record<string, unknown> } }).__stageApi.state(),
+        calls: (globalThis as unknown as { __stageApi: { calls: () => { selects: string[] } } }).__stageApi.calls(),
+        value: doc.querySelector('.canvas-comment-dock textarea[aria-label="Comment"]')?.value ?? null,
+        docks: doc.querySelectorAll(".canvas-comment-dock").length,
+      };
+    });
+    assert.equal(after.state.activeFrame, "board-1", "the body press never changes the selected board while composing");
+    assert.equal(after.state.artboardSelected, "board-1");
+    assert.equal(after.value, "Keep this", "the typed comment text survives the press");
+    assert.equal(after.docks, 1, "only one composer remains");
+    assert.deepEqual(after.calls.selects, before.calls.selects, "the blocked press never reaches artboard selection");
+    await page.locator('.canvas-frame[data-frame-id="board-2"] button[aria-label="Interact here"]').focus();
+    await until(
+      () =>
+        page.evaluate(() => {
+          const doc = (globalThis as unknown as { document: { body: { textContent?: string | null } } }).document;
+          return doc.body.textContent?.includes("Finish the comment first") ?? false;
+        }),
+      (shown) => shown,
+      "the blocked header action explains its reason",
+    );
+    await page.locator('.canvas-comment-dock button[aria-label="Discard"]').click();
+    await until(
+      () =>
+        page.evaluate(() => {
+          const doc = (globalThis as unknown as { document: { querySelectorAll: (q: string) => { length: number } } })
+            .document;
+          return doc.querySelectorAll(".canvas-comment-dock").length;
+        }),
+      (count) => count === 0,
+      "the discarded composer closes",
+    );
+    const enabled = await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as {
+          document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+        }
+      ).document;
+      return (
+        doc
+          .querySelector('.canvas-frame[data-frame-id="board-2"] button[aria-label="Interact here"]')
+          ?.getAttribute("aria-disabled") ?? null
+      );
+    });
+    assert.notEqual(enabled, "true", "the header action becomes available once the draft closes");
+    await page.locator('.canvas-frame[data-frame-id="board-2"] button[aria-label="Interact here"]').click();
+    const entered = await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __stageApi: { state: () => { activeFrame: string; interaction: { frameId: string } | null } };
+        }
+      ).__stageApi.state(),
+    );
+    assert.equal(entered.activeFrame, "board-2", "Interact selects the board it enters");
+    assert.equal(entered.interaction?.frameId, "board-2");
+    await page.locator('.canvas-frame[data-frame-id="board-1"] button[aria-label="Play from here"]').click();
+    const playedState = await page.evaluate(() => {
+      const api = globalThis as unknown as {
+        __stageApi: { state: () => { activeFrame: string }; calls: () => { present: string[] } };
+      };
+      return { state: api.__stageApi.state(), calls: api.__stageApi.calls() };
+    });
+    assert.equal(playedState.state.activeFrame, "board-2", "Play from another board never selects it");
+    assert.deepEqual(playedState.calls.present, ["board-1"]);
+  });
+});
+
+test("the zoomed artboard header keeps its screen size inside the scaled surface", async () => {
+  await openStyleHarness(async (page) => {
+    const boxes = await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as {
+          document: {
+            getElementById: (id: string) => { getBoundingClientRect: () => { width: number; height: number } } | null;
+            querySelector: (q: string) => { getBoundingClientRect: () => { width: number; height: number } } | null;
+          };
+        }
+      ).document;
+      const frame = doc.getElementById("zoomed-frame")?.getBoundingClientRect();
+      const header = doc.querySelector("#zoomed-frame .canvas-artboard-header")?.getBoundingClientRect();
+      if (frame === undefined || header === undefined) throw new Error("the zoomed header is missing");
+      return { frame: { width: frame.width }, header: { width: header.width, height: header.height } };
+    });
+    assert.ok(Math.abs(boxes.header.height - 32) < 1, "the header stays 32 screen pixels high at 200% zoom");
+    assert.ok(Math.abs(boxes.header.width - boxes.frame.width) < 2, "the header aligns with the displayed frame width");
+  });
+});
+
+test("Design pins follow the theme while Deck keeps its original pin colors and size", async () => {
+  await openStyleHarness(async (page) => {
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate((next: string) => {
+        (globalThis as unknown as { __styleApi: { setTheme: (value: string) => void } }).__styleApi.setTheme(next);
+      }, theme);
+      await until(
+        () =>
+          page.evaluate(() => {
+            const doc = (globalThis as unknown as { document: { documentElement: { dataset: { theme?: string } } } })
+              .document;
+            return doc.documentElement.dataset.theme ?? "";
+          }),
+        (value) => value === theme,
+        "the theme applies",
+      );
+      const pins = await page.evaluate(() => {
+        const doc = (
+          globalThis as unknown as {
+            document: {
+              querySelector: (q: string) => { getBoundingClientRect: () => { width: number; height: number } } | null;
+            };
+          }
+        ).document;
+        const styleOf = (
+          globalThis as unknown as {
+            getComputedStyle: (node: unknown) => { backgroundColor: string; color: string };
+          }
+        ).getComputedStyle;
+        const read = (host: string) => {
+          const node = doc.querySelector(`#${host} .scene-comment-pin`);
+          if (node === null) throw new Error(`missing pin in ${host}`);
+          const style = styleOf(node);
+          const rect = node.getBoundingClientRect();
+          return { background: style.backgroundColor, color: style.color, width: rect.width, height: rect.height };
+        };
+        return { design: read("design-pin-host"), deck: read("deck-pin-host") };
+      });
+      assert.equal(pins.deck.background, "rgb(255, 106, 43)", `Deck pin background stays orange in ${theme}`);
+      assert.equal(pins.deck.color, "rgb(23, 11, 5)", `Deck pin foreground stays dark in ${theme}`);
+      assert.equal(Math.round(pins.deck.width), 20);
+      assert.equal(Math.round(pins.deck.height), 20);
+      assert.equal(Math.round(pins.design.width), 28);
+      assert.equal(Math.round(pins.design.height), 28);
+      if (theme === "dark") {
+        assert.equal(pins.design.background, "rgb(255, 106, 43)");
+        assert.equal(pins.design.color, "rgb(23, 11, 5)");
+      } else {
+        assert.equal(pins.design.background, "rgb(250, 90, 30)");
+        assert.equal(pins.design.color, "rgb(255, 255, 255)");
+      }
+    }
+  });
+});
+
+test("a non-Design card keeps its previous iframe while uncached replacement content loads", async () => {
+  await openCardHarness(async (page) => {
+    await until(
+      async () => (await cardSnapshot(page)).ready,
+      (ready) => ready,
+      "the first preview becomes ready",
+    );
+    await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        __cardControl: { hold: boolean; nextHtml: string };
+        __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> };
+      };
+      view.__cardControl.hold = true;
+      view.__cardControl.nextHtml = '<!doctype html><html><body><h1 id="hero">Two</h1><p>Same copy</p></body></html>';
+      view.__cardApi.set({ replaceWhileLoading: false });
+    });
+    await page.evaluate(() => {
+      const doc = (globalThis as unknown as { document: { querySelector: (q: string) => unknown } }).document;
+      const frame = doc.querySelector("#card-frame iframe");
+      if (frame === null) throw new Error("the first iframe is missing");
+      (globalThis as unknown as { __firstIframe?: unknown }).__firstIframe = frame;
+    });
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as { __cardApi: { set: (patch: Record<string, unknown>) => Promise<void> } }
+      ).__cardApi.set({ variant: "two" }),
+    );
+    await until(
+      () =>
+        page.evaluate(
+          () =>
+            (globalThis as unknown as { __cardCalls: { fetch: string[] } }).__cardCalls.fetch.filter((url) =>
+              url.includes("frame-1"),
+            ).length,
+        ),
+      (count) => count >= 2,
+      "the replacement pick is requested and held",
+    );
+    const during = await page.evaluate(() => {
+      const doc = (
+        globalThis as unknown as {
+          document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+        }
+      ).document;
+      const frame = doc.querySelector("#card-frame iframe");
+      return {
+        mounted: frame !== null,
+        same: frame === (globalThis as unknown as { __firstIframe?: unknown }).__firstIframe,
+        keepsOldContent: frame?.getAttribute("srcdoc")?.includes("One") ?? false,
+      };
+    });
+    assert.deepEqual(during, { mounted: true, same: true, keepsOldContent: true });
+    await page.evaluate(() => {
+      const view = globalThis as unknown as {
+        __cardControl: { hold: boolean; waiters: (() => void)[] };
+      };
+      view.__cardControl.hold = false;
+      for (const release of view.__cardControl.waiters.splice(0)) release();
+    });
+    await until(
+      () =>
+        page.evaluate(() => {
+          const doc = (
+            globalThis as unknown as {
+              document: { querySelector: (q: string) => { getAttribute: (n: string) => string | null } | null };
+            }
+          ).document;
+          return doc.querySelector("#card-frame iframe")?.getAttribute("srcdoc")?.includes("Two") ?? false;
+        }),
+      (loaded) => loaded,
+      "the replacement content loads into the kept iframe",
+    );
+    const after = await page.evaluate(() => {
+      const doc = (globalThis as unknown as { document: { querySelector: (q: string) => unknown } }).document;
+      const frame = doc.querySelector("#card-frame iframe");
+      return {
+        mounted: frame !== null,
+        same: frame === (globalThis as unknown as { __firstIframe?: unknown }).__firstIframe,
+      };
+    });
+    assert.deepEqual(
+      after,
+      { mounted: true, same: true },
+      "the shared card never tears down its iframe for uncached content",
+    );
+  });
 });

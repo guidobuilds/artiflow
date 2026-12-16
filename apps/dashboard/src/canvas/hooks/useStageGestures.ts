@@ -128,6 +128,8 @@ export function useStageGestures({
   endPan,
   setMarquee,
   setArtboardSelected,
+  artboardSelected = null,
+  selectArtboard,
   interaction,
   setInteraction,
   showFrame,
@@ -159,6 +161,8 @@ export function useStageGestures({
   endPan: (event: ReactPointerEvent<HTMLDivElement>) => void;
   setMarquee: React.Dispatch<React.SetStateAction<SelectionBox | null>>;
   setArtboardSelected: React.Dispatch<React.SetStateAction<string | null>>;
+  artboardSelected?: string | null;
+  selectArtboard: (id: string) => void;
   interaction: ArtboardInteraction | null;
   setInteraction: React.Dispatch<React.SetStateAction<ArtboardInteraction | null>>;
   showFrame: (id: string) => void;
@@ -675,7 +679,7 @@ export function useStageGestures({
     scale,
     interior,
   });
-  const startFrameDrag = (event: StagePointerEvent, entry: SceneFrame) => {
+  const startFrameDrag = (event: StagePointerEvent, entry: SceneFrame, blockSelection = false) => {
     if (event.button === 1 || (event.button === 0 && spaceHeld.current)) {
       event.stopPropagation();
       event.preventDefault();
@@ -683,24 +687,35 @@ export function useStageGestures({
       return;
     }
     if (delegateTool("onPointerDown", event)) return;
-    if (!allowEdits) return;
-    if (readOnly || event.button !== 0 || spaceHeld.current) return;
+    if (event.button !== 0) return;
+    if (blockSelection) {
+      event.stopPropagation();
+      return;
+    }
+    if (!allowEdits || readOnly) {
+      event.stopPropagation();
+      selectArtboard(entry.id);
+      return;
+    }
     event.stopPropagation();
     if (!sceneWrites) {
       endTextEdit();
-      setArtboardSelected(entry.id);
+      selectArtboard(entry.id);
       return;
     }
-    startInteriorPress(event, entry);
-    if (startInteriorElementDrag(event, entry)) return;
-    if (selectionLeavesInteraction(interaction, entry.id)) setInteraction(null);
-    frameDragged.current = false;
+    const interiorHere = entry.id === frame?.id && entry.id === artboardSelected;
+    if (interiorHere) startInteriorPress(event, entry);
     if (startGroupDrag(event, entry)) {
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
-    showFrame(entry.id);
-    setArtboardSelected(entry.id);
+    if (interiorHere) {
+      if (startInteriorElementDrag(event, entry)) return;
+    } else {
+      selectArtboard(entry.id);
+    }
+    if (selectionLeavesInteraction(interaction, entry.id)) setInteraction(null);
+    frameDragged.current = false;
     const snapshot = session.current?.state.scene ?? scene;
     frameDrag.current = {
       frameId: entry.id,

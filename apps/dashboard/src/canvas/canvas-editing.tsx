@@ -8,6 +8,7 @@ import { useAgentStatusPhase } from "../components/editor/agent-presence.tsx";
 import { artifactRoleOf, getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { fetchArtboardPick } from "./artboard-source.ts";
+import { artboardPreviewKeyOf, designSystemSignatureOf } from "./artboard-preview.ts";
 import { canvasActionsOf } from "./canvas-actions.ts";
 import { canvasControlsOf, canvasTopControlsOf, type CanvasAccess } from "./canvas-access.ts";
 import { CanvasWorkspace } from "./canvas-workspace.tsx";
@@ -20,11 +21,11 @@ import { useSceneActions } from "./hooks/useSceneActions.ts";
 import { useSceneHistory } from "./hooks/useSceneHistory.ts";
 import { useSceneSession } from "./hooks/useSceneSession.ts";
 import { useStageGestures } from "./hooks/useStageGestures.ts";
+import { useArtboardSelection } from "./hooks/useArtboardSelection.ts";
 import { useViewport } from "./hooks/useViewport.ts";
 import { useAgentFollow, useCanvasAgent, useCanvasLive, useStageBusy } from "./hooks/useCanvasAgent.ts";
 import { agentAbsorptionOf, withAddedFrames } from "./canvas-live.ts";
 import { withdrawReservation } from "./canvas-agent-api.ts";
-import { interiorKeyOf } from "./interior-queue.ts";
 import { interiorWriteNoticeOf } from "./interior-write.ts";
 import { isPhaseLive } from "../generation-presence.ts";
 import { compareActive } from "../revisions/version-compare-model.ts";
@@ -80,8 +81,14 @@ export function EditingCanvas({
   const scene = state.scene;
   const { pages, page, frames, frame, visibleNotes } = canvasSceneViewOf(scene, canvas.activePage, canvas.activeFrame);
   const artboardView = { frameId: frame?.id ?? null, pageId: page?.id ?? null };
-  const interiorKey = interiorKeyOf(frame);
-  const writes = useInteriorWrites({ artifactId: initial.artifactId, frame, session });
+  const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
+  const interiorKey = frame === null ? null : artboardPreviewKeyOf(initial.artifactId, frame, systemSignature, null);
+  const writes = useInteriorWrites({
+    artifactId: initial.artifactId,
+    frame,
+    session,
+    frameOf: (frameId) => scene.frames.find((entry) => entry.id === frameId) ?? null,
+  });
   const bindPick = writes.bindPick;
   const pickFrameId = frame !== null && frameHtmlOf(frame) !== null ? frame.id : null;
   const pick = useQuery({
@@ -212,6 +219,17 @@ export function EditingCanvas({
     setInteriorMoveRefusal: interior.setInteriorMoveRefusal,
     setSelected,
   });
+  const selectArtboard = useArtboardSelection({
+    scene,
+    showFrame: navigation.showFrame,
+    clearInteriorSelection: interior.clearInteriorSelection,
+    stopInteriorText: interior.stopInteriorText,
+    setArtboardSelected: canvas.setArtboardSelected,
+    setInspectorClosedFor: canvas.setInspectorClosedFor,
+    setInteraction: canvas.setInteraction,
+    freezeView: viewport.freezeView,
+    openInspector: () => panel.open("inspector"),
+  });
   const gestures = useStageGestures({
     stage,
     scale,
@@ -237,6 +255,8 @@ export function EditingCanvas({
     endPan: viewport.endPan,
     setMarquee: canvas.setMarquee,
     setArtboardSelected: canvas.setArtboardSelected,
+    artboardSelected: canvas.artboardSelected,
+    selectArtboard,
     interaction: canvas.interaction,
     setInteraction: canvas.setInteraction,
     showFrame: navigation.showFrame,
@@ -418,14 +438,7 @@ export function EditingCanvas({
     },
     [initial.artifactId],
   );
-  const edits = useInteriorEdits({
-    initial,
-    documentTitle,
-    placementOf,
-    scale,
-    sceneWrites,
-    interior,
-  });
+  const edits = useInteriorEdits({ placementOf, scale, sceneWrites, interior });
   const interiorError =
     writes.status === "error" || (writes.holdsEdits && writes.status !== "conflict" && writes.status !== "saving");
   const status = designStatus({
@@ -496,7 +509,7 @@ export function EditingCanvas({
       interior={interior}
       edits={edits}
       gestures={gestures}
-      editScene={editScene}
+      selectArtboard={selectArtboard}
       session={session}
       update={update}
       trackTextEdit={trackTextEdit}

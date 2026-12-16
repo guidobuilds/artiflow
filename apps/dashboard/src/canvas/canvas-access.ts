@@ -10,19 +10,12 @@ export type CanvasAccess = "edit" | "comment" | "view";
 
 export type CanvasControls = {
   readonly editLocked: boolean;
-  readonly inspector: boolean;
   readonly elementBar: boolean;
   readonly textBar: boolean;
   readonly dragResize: boolean;
-  readonly pageMenu: boolean;
-  readonly toolActions: boolean;
-  readonly artboardLock: boolean;
-  readonly artboardMoveToPage: boolean;
   readonly guidesEdit: boolean;
   readonly designSystemEdit: boolean;
-  readonly saveStatus: boolean;
   readonly layerReorder: boolean;
-  readonly deleteArtifact: boolean;
 };
 
 export type CanvasAccessInput = { access: CanvasAccess; readOnly: boolean };
@@ -35,6 +28,36 @@ export const CANVAS_ADD_FRAME_REASON = "Add a frame first";
 export const CANVAS_INLINE_FRAME_REASON = "Select a frame with layers";
 export const CANVAS_NOTHING_TO_UNDO_REASON = "Nothing to undo";
 export const CANVAS_NOTHING_TO_REDO_REASON = "Nothing to redo";
+export const CANVAS_NOT_READY_REASON = "Not ready yet";
+export const CANVAS_COMPARE_PLAY_REASON = "Exit comparison first";
+export const CANVAS_COMMENT_DRAFT_REASON = "Finish the comment first";
+export const CANVAS_PREVIEW_FAILED_REASON = "This artboard could not be rendered here; open it with Focus or Play.";
+
+export type CanvasPreviewStatus = "loading" | "ready" | "unavailable";
+
+export const frameDoubleClickStartsTextEditOf = (tool: string, readOnly: boolean): boolean =>
+  tool === "select" && !readOnly;
+
+export const publishedExportRevisionOf = ({
+  publishedArtboards,
+  displayedRevisionId,
+  liveShareable = false,
+}: {
+  readonly publishedArtboards: boolean;
+  readonly displayedRevisionId: string | null;
+  readonly liveShareable?: boolean;
+}): string | null => (publishedArtboards && !liveShareable ? displayedRevisionId : null);
+
+export const canvasDownloadOf = (
+  control: ControlState,
+  facts: { readonly preview: CanvasPreviewStatus; readonly snapshotReady: boolean },
+): ControlState => {
+  if (control.kind !== "enabled") return control;
+  if (facts.preview === "unavailable") return { kind: "blocked", reason: CANVAS_PREVIEW_FAILED_REASON };
+  if (facts.preview === "loading" || !facts.snapshotReady)
+    return { kind: "blocked", reason: CANVAS_STILL_LOADING_REASON };
+  return control;
+};
 
 export const canvasEdits = (access: CanvasAccess): boolean => access === "edit";
 
@@ -42,19 +65,12 @@ export const canvasControlsOf = ({ access, readOnly }: CanvasAccessInput): Canva
   const edits = canvasEdits(access);
   return {
     editLocked: !edits || readOnly,
-    inspector: edits,
     elementBar: edits,
     textBar: edits,
     dragResize: edits,
-    pageMenu: edits,
-    toolActions: edits,
-    artboardLock: edits,
-    artboardMoveToPage: edits,
     guidesEdit: edits,
     designSystemEdit: edits,
-    saveStatus: edits,
     layerReorder: edits,
-    deleteArtifact: edits,
   };
 };
 
@@ -93,7 +109,11 @@ export const canvasTopControlsOf = ({
   });
   return {
     ...base,
-    play: narrowEnabled(base.play, !facts.playable, CANVAS_NOTHING_TO_SHOW_REASON),
+    play: narrowEnabled(
+      narrowEnabled(base.play, facts.comparing, CANVAS_COMPARE_PLAY_REASON),
+      !facts.playable,
+      CANVAS_NOTHING_TO_SHOW_REASON,
+    ),
     comment: narrowEnabled(base.comment, !facts.anchorable, CANVAS_NOTHING_TO_COMMENT_REASON),
   };
 };

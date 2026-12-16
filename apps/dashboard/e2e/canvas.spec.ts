@@ -1,14 +1,16 @@
-import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { Download, Page } from "@playwright/test";
 
 import { artifactOf, expect, readSession, signIn, test, writeSession } from "./helpers";
 
 const CANVAS = `/canvas/${artifactOf("Canvas boards")}`;
 
 const ORIGIN = process.env.ARTIFLOW_PUBLIC_ORIGIN ?? "http://127.0.0.1:4173";
+const API_ORIGIN = process.env.ARTIFLOW_API_ORIGIN ?? "http://127.0.0.1:8787";
+const READER = { email: "e2e-reader@example.test", password: "E2e-reader-password-1" };
 
 const ARTBOARD_HTML = (heading: string, body: string) =>
-  `<!doctype html><html><head><meta charset="utf-8"></head><body style="font:16px/1.5 system-ui"><h1 id="hero">${heading}</h1><p>${body}</p></body></html>`;
+  `<!doctype html><html style="width:1280px;height:800px"><head><meta charset="utf-8"></head><body style="margin:0;width:1280px;height:800px;font:16px/1.5 system-ui"><h1 id="hero">${heading}</h1><p>${body}</p></body></html>`;
 
 type SceneShape = {
   formatVersion: number;
@@ -85,6 +87,147 @@ async function sceneOf(
   return (await response.json()) as { scene: SceneShape; revisionId: string; seq: number };
 }
 
+const sceneAccessTokenOf = async (page: Page): Promise<string> => {
+  const session = await readSession(page);
+  if (session === null) throw new Error("the owner has no session");
+  const cookie = `artiflow.session_token=${session}`;
+  const resource = `${ORIGIN}/api/v1`;
+  const redirectUri = `${ORIGIN}/oauth/callback`;
+  const registration = await fetch(`${API_ORIGIN}/api/auth/oauth2/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: "E2E canvas revisions",
+      redirect_uris: [redirectUri],
+      application_type: "native",
+      token_endpoint_auth_method: "none",
+      resources: [resource],
+    }),
+  });
+  if (registration.status !== 201) throw new Error(`registration answered ${registration.status}`);
+  const { client_id: clientId } = (await registration.json()) as { client_id: string };
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const params = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    scope: "artifacts:write artifacts:read",
+    resource,
+    state: randomUUID(),
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+  });
+  const authorized = await fetch(`${API_ORIGIN}/api/auth/oauth2/authorize?${params}`, {
+    headers: { cookie },
+    redirect: "manual",
+  });
+  if (authorized.status !== 200) throw new Error(`authorize answered ${authorized.status}`);
+  let target = ((await authorized.json()) as { url?: string }).url ?? "";
+  if (target.startsWith("/consent?")) {
+    const consent = await fetch(`${API_ORIGIN}/api/auth/oauth2/consent`, {
+      method: "POST",
+      headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
+      body: JSON.stringify({ accept: true, oauth_query: target.slice("/consent?".length) }),
+    });
+    if (!consent.ok) throw new Error(`consent answered ${consent.status}`);
+    target = ((await consent.json()) as { url?: string }).url ?? "";
+  }
+  const code = new URL(target, ORIGIN).searchParams.get("code") ?? "";
+  if (code === "") throw new Error("authorization returned no code");
+  const tokenResponse = await fetch(`${API_ORIGIN}/api/auth/oauth2/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code,
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+      resource,
+    }).toString(),
+  });
+  if (!tokenResponse.ok) throw new Error(`token answered ${tokenResponse.status}`);
+  const issued = ((await tokenResponse.json()) as { access_token?: unknown }).access_token;
+  if (typeof issued !== "string" || issued === "") throw new Error("token response carried no access token");
+  return issued;
+};
+
+let sceneToken: Promise<string> | null = null;
+const sceneTokenOf = (page: Page): Promise<string> => {
+  if (sceneToken === null)
+    sceneToken = sceneAccessTokenOf(page).catch((error: unknown) => {
+      sceneToken = null;
+      throw error;
+    });
+  return sceneToken;
+};
+
+async function saveSceneRevision(
+  page: Page,
+  artifactId: string,
+  scene: SceneShape,
+): Promise<{ revisionId: string; seq: number }> {
+  const draft = await sceneOf(page, artifactId);
+  const token = await sceneTokenOf(page);
+  const response = await fetch(`${API_ORIGIN}/api/v1/artifacts/${artifactId}/scene/apply`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", origin: ORIGIN },
+    body: JSON.stringify({
+      baseSeq: draft.seq,
+      idempotencyKey: randomUUID(),
+      ops: [{ op: "replace_scene", scene }],
+    }),
+  });
+  expect(response.ok).toBe(true);
+  const saved = (await response.json()) as {
+    readonly seq: number;
+    readonly revisionId: unknown;
+    readonly published: unknown;
+    readonly publish: unknown;
+  };
+  expect(saved.published).toBe(true);
+  expect(saved.publish).toBe("published");
+  expect(typeof saved.revisionId).toBe("string");
+  if (typeof saved.revisionId !== "string" || saved.revisionId === "")
+    throw new Error("the applied scene returned no publication revision");
+  const published = await page.request.get(`/api/artifacts/${artifactId}/published`);
+  expect(published.ok()).toBe(true);
+  const publication = (await published.json()) as { readonly revisionId?: unknown };
+  expect(publication.revisionId).toBe(saved.revisionId);
+  return { revisionId: saved.revisionId, seq: saved.seq };
+}
+
+async function addReader(page: Page, artifactId: string): Promise<string> {
+  const signed = await fetch(`${API_ORIGIN}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: ORIGIN },
+    body: JSON.stringify(READER),
+  });
+  expect(signed.ok).toBe(true);
+  const header = signed.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .find((value) => value.includes("session_token"));
+  if (header === undefined) throw new Error("the viewer cannot sign in");
+  const cookie = header.slice("artiflow.session_token=".length);
+  const share = await page.request.post(`/api/artifacts/${artifactId}/shares`, {
+    headers: { origin: ORIGIN },
+    data: { email: READER.email, role: "reader" },
+  });
+  expect(share.ok()).toBe(true);
+  return cookie;
+}
+
+const pngSizeOf = async (download: Download): Promise<{ width: number; height: number }> => {
+  const stream = await download.createReadStream();
+  if (stream === null) throw new Error("the PNG was not written to disk");
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk as Uint8Array));
+  const bytes = Buffer.concat(chunks);
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+};
+
 async function revisionsOf(page: Page, artifactId: string): Promise<{ id: string; revisionNumber: number }[]> {
   const response = await page.request.get(`/api/artifacts/${artifactId}/revisions`);
   expect(response.ok()).toBe(true);
@@ -92,6 +235,8 @@ async function revisionsOf(page: Page, artifactId: string): Promise<{ id: string
 }
 
 const buttonByName = (page: Page, name: string) => page.getByRole("button", { name });
+const toolByName = (page: Page, name: string) =>
+  page.getByRole("toolbar", { name: "Tools" }).getByRole("button", { name, exact: true });
 
 test.describe("canvas editor", () => {
   test.beforeEach(async ({ page }) => {
@@ -109,6 +254,10 @@ test.describe("canvas editor", () => {
     await expect(page.getByRole("toolbar", { name: "Canvas zoom" }).getByRole("button")).toHaveCount(4);
     await expect(page.locator("[data-artifact-frame]")).toHaveAttribute("data-few", "false");
     await expect(page.getByRole("button", { name: "Add comment" })).toHaveAttribute("data-scene-comment-toggle", "");
+    const header = page.locator(".canvas-artboard-header").first();
+    await expect(header.getByRole("button", { name: /^Select / })).toBeVisible();
+    await expect(header.getByRole("button", { name: "Interact here" })).toBeVisible();
+    await expect(header.getByRole("button", { name: "Play from here" })).toBeVisible();
   });
 
   test("drag moves an artboard and the status reports saved afterwards", async ({ page }) => {
@@ -464,29 +613,68 @@ test.describe("canvas editor", () => {
     scene.frames.push(frameOf(scene, "frame-1", "Artboard 1"));
     scene.frames.push(frameOf(scene, "frame-2", "Artboard 2", { x: 1380 }));
     const id = await newCanvas(page, "Versioned canvas", scene);
+    const firstSave = await saveSceneRevision(page, id, {
+      ...scene,
+      frames: scene.frames.map((frame) => (frame.id === "frame-1" ? { ...frame, x: 12 } : frame)),
+    });
+    const secondSave = await saveSceneRevision(page, id, {
+      ...scene,
+      frames: scene.frames.map((frame) => (frame.id === "frame-1" ? { ...frame, x: 24 } : frame)),
+    });
     const revisions = await revisionsOf(page, id);
-    expect(revisions.length).toBeGreaterThanOrEqual(2);
-    const older = revisions[revisions.length - 1];
-    const current = revisions[0];
-    if (older === undefined || current === undefined) throw new Error("the canvas has two revisions");
+    const olderNumber = revisions.find((revision) => revision.id === firstSave.revisionId)?.revisionNumber;
+    const currentNumber = revisions.find((revision) => revision.id === secondSave.revisionId)?.revisionNumber;
+    if (olderNumber === undefined || currentNumber === undefined) throw new Error("the saved revisions are listed");
+    const older = { id: firstSave.revisionId, revisionNumber: olderNumber };
     await page.goto(`/canvas/${id}?revision=${older.id}`);
     await expect(buttonByName(page, "Back to the current version")).toBeVisible();
-    await expect(buttonByName(page, "Artboard")).toHaveAttribute("aria-disabled", "true");
+    await expect(toolByName(page, "Artboard")).toHaveAttribute("aria-disabled", "true");
     await expect(buttonByName(page, "Undo")).toHaveAttribute("aria-disabled", "true");
     await expect(page.getByRole("button", { name: "Add comment" })).toHaveAttribute("aria-disabled", "true");
-    await page.goto(`/canvas/${id}?revision=${older.id}&compare=${current.id}`);
+    await page
+      .locator(".canvas-frame[data-frame-id]")
+      .first()
+      .getByRole("button", { name: /^Select / })
+      .click();
+    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    await expect(inspector).toBeVisible();
+    await expect(inspector.getByRole("button", { name: "Download PNG" })).not.toHaveAttribute("aria-disabled", "true");
+    await expect(inspector.getByRole("button", { name: "Lock position" })).toHaveAttribute("aria-disabled", "true");
+    await expect(inspector.getByRole("combobox", { name: "Page" })).toBeDisabled();
+    await page.getByRole("button", { name: /Viewing version .* Open the history/ }).click();
+    const historyPanel = page.locator("aside[aria-label='Version history']");
+    await expect(historyPanel).toBeVisible();
+    await historyPanel
+      .getByRole("button", { name: `Compare version ${older.revisionNumber} with the current one` })
+      .click();
+    await expect(historyPanel).toHaveCount(0);
     await expect(page.getByRole("toolbar", { name: "Tools" })).toHaveCount(0);
     await expect(page.getByRole("toolbar", { name: "Canvas zoom" })).toHaveCount(0);
     const navigator = page.getByRole("toolbar", { name: "Compare versions" });
     await expect(navigator).toBeVisible();
     await expect(navigator).toContainText("1 of 2");
+    await page.getByRole("button", { name: /Viewing version .* Open the history/ }).click();
+    await expect(historyPanel).toBeVisible();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(null))));
+    await expect(historyPanel).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(historyPanel).toHaveCount(0);
+    await expect(navigator).toBeVisible();
     await page.keyboard.press("ArrowRight");
     await expect(navigator).toContainText("2 of 2");
+    const compareUrl = new URL(page.url());
+    expect(compareUrl.searchParams.get("frame")).not.toBeNull();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("toolbar", { name: "Compare versions" })).toHaveCount(0);
+    const exited = new URL(page.url());
+    expect(exited.searchParams.get("compare")).toBeNull();
+    expect(exited.searchParams.get("frame")).toBeNull();
+    await expect(page.locator("aside[aria-label='Artboard inspector']")).toHaveCount(0);
   });
 
   test("an agent working never locks the canvas tools and shows its notice", async ({ page }) => {
     const scene = emptyScene();
-    scene.frames.push(frameOf(scene, "frame-1", "Artboard 1"));
+    scene.frames.push(frameOf(scene, "frame-1", "Artboard 1", { html: undefined, mode: undefined, nodes: [] }));
     const id = await newCanvas(page, "Agent canvas", scene);
     await page.route(`**/api/artifacts/${id}/generation/live**`, async (route) => {
       await route.fulfill({
@@ -520,8 +708,8 @@ test.describe("canvas editor", () => {
       await route.fulfill({ status: 200, contentType: "text/event-stream", body: "" });
     });
     await page.goto(`/canvas/${id}`);
-    await expect(page.getByRole("status").filter({ hasText: "Agent is working" })).toBeVisible();
-    await expect(buttonByName(page, "Artboard")).not.toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByRole("status").filter({ hasText: "Agent is working" }).last()).toBeVisible();
+    await expect(toolByName(page, "Artboard")).not.toHaveAttribute("aria-disabled", "true");
     await expect(buttonByName(page, "Rectangle")).not.toHaveAttribute("aria-disabled", "true");
     await expect(buttonByName(page, "Add comment")).not.toHaveAttribute("aria-disabled", "true");
   });
@@ -533,7 +721,12 @@ test.describe("canvas editor", () => {
     await expect(page.getByRole("button", { name: "Add comment" })).toHaveAttribute("aria-pressed", "true");
     const catcher = page.locator(".scene-comment-catcher").first();
     await expect(catcher).toBeVisible({ timeout: 10_000 });
-    await catcher.click();
+    const catcherBox = await catcher.boundingBox();
+    if (catcherBox === null) throw new Error("the catcher has no box");
+    await page.mouse.click(
+      catcherBox.x + (100 / 1280) * catcherBox.width,
+      catcherBox.y + (45 / 800) * catcherBox.height,
+    );
     const dock = page.locator("[data-scene-comment-dock]");
     await expect(dock).toBeVisible();
     await page.keyboard.press("Escape");
@@ -546,29 +739,718 @@ test.describe("canvas editor", () => {
     await expect(page.locator("aside").filter({ has: page.getByRole("heading", { name: "Comments" }) })).toBeVisible();
   });
 
-  test("Play and Focus open over the canvas and keep the camera", async ({ page }) => {
+  test("Play from an inactive frame and Focus from the inspector open over the canvas and keep the camera", async ({
+    page,
+  }) => {
     await page.goto(CANVAS);
-    const frame = page.locator("[data-frame-id]").first();
-    await frame.click({ position: { x: 40, y: 6 } });
-    const present = frame.getByRole("button", { name: "Play" });
-    await present.click();
+    const frames = page.locator(".canvas-frame[data-frame-id]");
+    const second = frames.nth(1);
+    await expect(second).toBeVisible();
+    const secondId = await second.getAttribute("data-frame-id");
+    if (secondId === null) throw new Error("the second frame has no id");
+    const playHere = second.getByRole("button", { name: "Play from here" });
+    await expect(playHere).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
+    await playHere.click();
     const dialog = page.getByRole("dialog", { name: /Presenting/ });
     await expect(dialog).toBeVisible();
+    const playUrl = new URL(page.url());
+    expect(playUrl.searchParams.get("view")).toBe("play");
+    expect(playUrl.searchParams.get("frame")).toBe(secondId);
+    const inspector = page.locator("aside[aria-label='Artboard inspector']");
     await expect(page.getByRole("toolbar", { name: "Tools" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Pages and layers" })).toHaveCount(0);
     await expect(page.getByRole("toolbar", { name: "Canvas zoom" })).toHaveCount(0);
     await page.keyboard.press("a");
-    await expect(page.getByRole("button", { name: "Artboard" })).toHaveCount(0);
+    await expect(toolByName(page, "Artboard")).toHaveCount(0);
     await dialog.getByRole("button", { name: "Exit presentation" }).click();
     await expect(dialog).toHaveCount(0);
-    await frame.click({ position: { x: 40, y: 6 } });
-    await frame.getByRole("button", { name: "Focus" }).click();
+    await second.getByRole("button", { name: /^Select / }).click();
+    await expect(inspector).toBeVisible();
+    await inspector.getByRole("button", { name: "Focus" }).click();
     const focus = page.getByRole("dialog", { name: /Focus/ });
     await expect(focus).toBeVisible();
     await expect(page.getByRole("toolbar", { name: "Tools" })).toHaveCount(0);
     await focus.getByRole("button", { name: "Back to canvas" }).click();
     await expect(focus).toHaveCount(0);
+    await expect(second).toBeVisible();
+  });
+
+  test("the name button selects one artboard, reopens the same inspector and replaces other panels", async ({
+    page,
+  }) => {
+    await page.goto(CANVAS);
+    const frame = page.locator(".canvas-frame[data-frame-id]").first();
+    const name = frame.getByRole("button", { name: /^Select / });
+    await name.focus();
+    await page.keyboard.press("Enter");
+    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    await expect(inspector).toBeVisible();
+    await expect(page.locator("aside")).toHaveCount(1);
+    await inspector.getByRole("button", { name: "Close" }).click();
+    await expect(inspector).toHaveCount(0);
+    await name.click();
+    await expect(inspector).toBeVisible();
+    await page.getByRole("button", { name: "Comments" }).click();
+    await expect(page.locator("aside")).toHaveCount(1);
+    await expect(inspector).toHaveCount(0);
+    await name.click();
+    await expect(inspector).toBeVisible();
+    await page.getByRole("button", { name: "Comments" }).click();
+    await expect(inspector).toHaveCount(0);
+  });
+
+  test("a first click selects the artboard and a second click on the rendered heading selects the element", async ({
+    page,
+  }) => {
+    await page.goto(CANVAS);
+    const frame = page.locator(".canvas-frame[data-frame-id]").first();
+    await expect(frame.locator("iframe")).toBeVisible({ timeout: 10_000 });
+    const box = await frame.boundingBox();
+    if (box === null) throw new Error("the artboard has no bounding box");
+    const headingX = box.x + (90 / 1280) * box.width;
+    const headingY = box.y + (40 / 800) * box.height;
+    await page.mouse.click(headingX, headingY);
+    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    await expect(inspector).toBeVisible();
+    await page.mouse.click(headingX, headingY);
+    await expect(page.locator("aside[aria-label='Element inspector']")).toBeVisible({ timeout: 5_000 });
+  });
+
+  test("entering Interact clears selection and inspector, and one iframe Escape returns focus", async ({ page }) => {
+    await page.goto(CANVAS);
+    const frames = page.locator(".canvas-frame[data-frame-id]");
+    const first = frames.first();
+    const second = frames.nth(1);
+    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    await page.getByRole("button", { name: "Add comment" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Click where you want to comment" })).toBeVisible();
+    const firstInteract = first.getByRole("button", { name: "Interact here" });
+    await expect(firstInteract).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
+    await firstInteract.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("status").filter({ hasText: "Click where you want to comment" })).toHaveCount(0);
+    await expect(page.locator(".scene-comment-catcher, .canvas-comments-catcher")).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "You’re using this screen" })).toBeVisible();
+    await expect(inspector).toHaveCount(0);
+    await expect(first.locator("iframe")).toBeVisible({ timeout: 10_000 });
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName ?? "")).toBe("IFRAME");
+    await page.keyboard.press("Escape");
+    await expect(first.getByRole("button", { name: "Interact here" })).toBeVisible();
+    await expect(inspector).toHaveCount(0);
+    await expect(first.getByRole("button", { name: "Interact here" })).toBeFocused();
+
+    await second.getByRole("button", { name: /^Select / }).click();
+    await expect(inspector).toBeVisible();
+    const secondInteract = second.getByRole("button", { name: "Interact here" });
+    await expect(secondInteract).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
+    await secondInteract.click();
+    await expect(inspector).toHaveCount(0);
+    await expect(second.getByRole("button", { name: "Stop interacting" })).toHaveAttribute("aria-pressed", "true");
+    await expect(second.locator("iframe")).toBeVisible({ timeout: 10_000 });
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName ?? "")).toBe("IFRAME");
+    await page.keyboard.press("Escape");
+    await expect(second.getByRole("button", { name: "Interact here" })).toBeVisible();
+    await expect(inspector).toHaveCount(0);
+    await expect(second.getByRole("button", { name: "Interact here" })).toBeFocused();
+  });
+
+  test("opening the menu while interacting dismisses the menu first and keeps the live frame", async ({ page }) => {
+    await page.goto(CANVAS);
+    const frame = page.locator(".canvas-frame[data-frame-id]").first();
+    const interact = frame.getByRole("button", { name: "Interact here" });
+    await expect(interact).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
+    await interact.click();
+    await expect(page.getByRole("status").filter({ hasText: "You’re using this screen" })).toBeVisible();
+    await expect(frame.getByRole("button", { name: "Stop interacting" })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: /^Menu:/ }).click();
+    const menu = page.getByRole("menu", { name: /^Menu:/ });
+    await expect(menu).toBeVisible();
+    const shield = page.locator("[data-canvas-dismiss]");
+    await expect(shield).toBeVisible();
+    const shieldBox = await shield.boundingBox();
+    if (shieldBox === null) throw new Error("the dismiss shield has no box");
+    await page.mouse.click(shieldBox.x + shieldBox.width / 2, shieldBox.y + shieldBox.height / 2);
+    await expect(menu).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "You’re using this screen" })).toBeVisible();
+    await expect(page.locator("[data-canvas-dismiss]")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(frame.getByRole("button", { name: "Interact here" })).toBeVisible();
+  });
+
+  test("outside presses on the shield dismiss the status and Share windows without hitting the stage", async ({
+    page,
+  }) => {
+    await page.goto(CANVAS);
+    const statusButton = page.locator('[data-artifact-bar] button[aria-haspopup="dialog"]').first();
+    await statusButton.click();
+    const statusWindow = page.locator("#artifact-status-window");
+    await expect(statusWindow).toBeVisible();
+    let shield = page.locator("[data-canvas-dismiss]");
+    await expect(shield).toBeVisible();
+    let shieldBox = await shield.boundingBox();
+    if (shieldBox === null) throw new Error("the dismiss shield has no box");
+    await page.mouse.click(shieldBox.x + shieldBox.width / 2, shieldBox.y + shieldBox.height / 2);
+    await expect(statusWindow).toHaveCount(0);
+    await expect(page.locator("[data-canvas-dismiss]")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Share" }).click();
+    const share = page.getByRole("dialog", { name: "Share" });
+    await expect(share).toBeVisible();
+    shield = page.locator("[data-canvas-dismiss]");
+    await expect(shield).toBeVisible();
+    shieldBox = await shield.boundingBox();
+    if (shieldBox === null) throw new Error("the dismiss shield has no box");
+    await page.mouse.click(shieldBox.x + shieldBox.width / 2, shieldBox.y + shieldBox.height / 2);
+    await expect(share).toHaveCount(0);
+    await expect(page.locator("[data-canvas-dismiss]")).toHaveCount(0);
+  });
+
+  test("comment placement stays inside the stage after a zoom and resize", async ({ page }) => {
+    await page.goto(CANVAS);
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await page.getByRole("button", { name: "Add comment" }).click();
+    const catcher = page.locator(".scene-comment-catcher").first();
+    await expect(catcher).toBeVisible({ timeout: 10_000 });
+    const catcherBox = await catcher.boundingBox();
+    if (catcherBox === null) throw new Error("the catcher has no box");
+    await page.mouse.click(catcherBox.x + 30, catcherBox.y + 30);
+    const dock = page.locator("[data-scene-comment-dock]");
+    await expect(dock).toBeVisible();
+    const stageBox = await page.locator(".canvas-stage").boundingBox();
+    const dockBox = await dock.boundingBox();
+    if (stageBox === null || dockBox === null) throw new Error("the dock or stage has no box");
+    expect(dockBox.x).toBeGreaterThanOrEqual(stageBox.x + 7);
+    expect(dockBox.x + dockBox.width).toBeLessThanOrEqual(stageBox.x + stageBox.width - 7);
+    await page.setViewportSize({ width: 1100, height: 760 });
+    await expect(dock).toBeVisible();
+    const resized = await page.locator(".canvas-stage").boundingBox();
+    const dockResized = await dock.boundingBox();
+    if (resized === null || dockResized === null) throw new Error("the resized dock has no box");
+    expect(dockResized.x).toBeGreaterThanOrEqual(resized.x + 7);
+    expect(dockResized.x + dockResized.width).toBeLessThanOrEqual(resized.x + resized.width - 7);
+    await page.keyboard.press("Escape");
+    await expect(dock).toHaveCount(0);
+  });
+
+  test("copy link from the title and from the artboard inspector reopen the intended view", async ({ page }) => {
+    const scene = emptyScene();
+    scene.frames.push(frameOf(scene, "frame-1", "Artboard 1"));
+    scene.frames.push(frameOf(scene, "frame-2", "Artboard 2", { x: 1380 }));
+    const id = await newCanvas(page, "Copy link canvas", scene);
+    const saved = await saveSceneRevision(page, id, {
+      ...scene,
+      frames: scene.frames.map((frame) => (frame.id === "frame-1" ? { ...frame, x: 16 } : frame)),
+    });
+    await page.addInitScript(() => {
+      const store = window as unknown as { __copied?: string };
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            store.__copied = text;
+          },
+        },
+      });
+    });
+    await page.goto(`/canvas/${id}?frame=frame-1&page=page-1`);
+    await page.getByRole("button", { name: /^Menu:/ }).click();
+    await page.getByRole("menuitem", { name: /Copy link to this artifact/ }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Link copied" })).toBeVisible();
+    const artifactLink = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? "");
+    const artifactUrl = new URL(artifactLink);
+    expect(artifactUrl.pathname).toBe(`/canvas/${id}`);
+    expect(artifactUrl.search).toBe("");
+    expect(artifactUrl.hash).toBe("");
+
+    await page.goto(`/canvas/${id}?revision=${saved.revisionId}&page=page-1`);
+    const frame = page.locator(".canvas-frame[data-frame-id='frame-1']");
     await expect(frame).toBeVisible();
+    await frame.getByRole("button", { name: /^Select / }).click();
+    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    await expect(inspector).toBeVisible();
+    await inspector.getByRole("button", { name: "Copy link to this artboard" }).click();
+    await expect(inspector.getByRole("status").filter({ hasText: "Link copied" })).toBeVisible();
+    const artboardLink = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? "");
+    const artboardUrl = new URL(artboardLink);
+    expect(artboardUrl.pathname).toBe(`/canvas/${id}`);
+    expect(artboardUrl.searchParams.get("frame")).toBe("frame-1");
+    expect(artboardUrl.searchParams.get("page")).toBe("page-1");
+    expect(artboardUrl.searchParams.get("revision")).toBe(saved.revisionId);
+    expect([...artboardUrl.searchParams.keys()].sort()).toEqual(["frame", "page", "revision"]);
+    expect(artboardUrl.hash).toBe("");
+    await page.goto(artboardLink);
+    await expect(page.locator(".canvas-frame[data-frame-id='frame-1']")).toHaveAttribute(
+      "data-artboard-selected",
+      "true",
+    );
+    await expect(inspector).toBeVisible();
+    const reopened = new URL(page.url());
+    expect(reopened.searchParams.get("frame")).toBe("frame-1");
+    expect(reopened.searchParams.get("page")).toBe("page-1");
+    expect(reopened.searchParams.get("revision")).toBe(saved.revisionId);
+    expect([...reopened.searchParams.keys()].sort()).toEqual(["frame", "page", "revision"]);
+  });
+
+  test("comparison exit clears the frame and inspector for return, revision choice, restore and error", async ({
+    page,
+  }) => {
+    const scene = emptyScene();
+    scene.frames.push(frameOf(scene, "frame-1", "Artboard 1"));
+    scene.frames.push(frameOf(scene, "frame-2", "Artboard 2", { x: 1380 }));
+    const id = await newCanvas(page, "Compare exit canvas", scene);
+    const firstSave = await saveSceneRevision(page, id, {
+      ...scene,
+      frames: scene.frames.map((frame) => (frame.id === "frame-1" ? { ...frame, x: 12 } : frame)),
+    });
+    const secondSave = await saveSceneRevision(page, id, {
+      ...scene,
+      frames: scene.frames.map((frame) => (frame.id === "frame-1" ? { ...frame, x: 24 } : frame)),
+    });
+    const revisions = await revisionsOf(page, id);
+    const olderNumber = revisions.find((revision) => revision.id === firstSave.revisionId)?.revisionNumber;
+    const currentNumber = revisions.find((revision) => revision.id === secondSave.revisionId)?.revisionNumber;
+    if (olderNumber === undefined || currentNumber === undefined) throw new Error("the saved revisions are listed");
+    const older = { id: firstSave.revisionId, revisionNumber: olderNumber };
+    const current = { id: secondSave.revisionId, revisionNumber: currentNumber };
+    const compareUrl = `/canvas/${id}?revision=${older.id}&compare=${current.id}&frame=frame-1`;
+    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    const expectCleared = async (revision: string | null) => {
+      await expect.poll(() => new URL(page.url()).searchParams.get("compare")).toBeNull();
+      await expect.poll(() => new URL(page.url()).searchParams.get("frame")).toBeNull();
+      await expect.poll(() => new URL(page.url()).searchParams.get("revision")).toBe(revision);
+      await expect(page.getByRole("toolbar", { name: "Compare versions" })).toHaveCount(0);
+      await expect(inspector).toHaveCount(0);
+      await expect(page.locator("aside[aria-label='Version history']")).toHaveCount(0);
+    };
+
+    await page.goto(compareUrl);
+    await expect(page.getByRole("toolbar", { name: "Compare versions" })).toBeVisible();
+    await page.getByRole("button", { name: "Back to the current version" }).click();
+    await expectCleared(null);
+
+    await page.goto(compareUrl);
+    await page.getByRole("button", { name: /Viewing version .* Open the history/ }).click();
+    await page.getByRole("button", { name: `View version ${older.revisionNumber}` }).click();
+    await expectCleared(older.id);
+
+    await page.goto(compareUrl);
+    await page.route(`**/api/artifacts/${id}/revisions/${older.id}/restore`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ revisionId: current.id, revisionNumber: current.revisionNumber + 1 }),
+      });
+    });
+    await page.getByRole("button", { name: /Viewing version .* Open the history/ }).click();
+    await page.getByRole("button", { name: `Restore version ${older.revisionNumber}` }).click();
+    await expectCleared(null);
+    await page.unroute(`**/api/artifacts/${id}/revisions/${older.id}/restore`);
+
+    await page.route(`**/api/artifacts/${id}/published**`, async (route) => {
+      const requested = new URL(route.request().url()).searchParams.get("revision");
+      if (requested === current.id) {
+        await route.fulfill({
+          status: 404,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "not_found" }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await page.goto(compareUrl);
+    await page.getByText("Back to current").click();
+    await expectCleared(null);
+    await page.unroute(`**/api/artifacts/${id}/published**`);
+  });
+
+  test("a reader downloads real PNGs at both scales from the displayed revision without draft requests", async ({
+    page,
+    browser,
+  }) => {
+    const scene = emptyScene();
+    scene.frames.push(frameOf(scene, "frame-1", "Artboard 1"));
+    const id = await newCanvas(page, "Export canvas", scene);
+    const saved = await saveSceneRevision(page, id, {
+      ...scene,
+      frames: scene.frames.map((frame) => ({ ...frame, x: 16 })),
+    });
+    const cookie = await addReader(page, id);
+    const context = await browser.newContext();
+    await context.addCookies([
+      {
+        name: "artiflow.session_token",
+        value: cookie,
+        domain: "127.0.0.1",
+        path: "/",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    const viewer = await context.newPage();
+    try {
+      const picks: string[] = [];
+      const writes: string[] = [];
+      viewer.on("request", (request) => {
+        const url = request.url();
+        if (!url.includes(`/api/artifacts/${id}`)) return;
+        if (url.includes("/pick")) picks.push(url);
+        if (request.method() !== "GET") writes.push(`${request.method()} ${url}`);
+      });
+      await viewer.goto(`${ORIGIN}/canvas/${id}`);
+      await expect(viewer.locator(".canvas-frame[data-frame-id='frame-1']")).toBeVisible({ timeout: 10_000 });
+      await expect(viewer.getByRole("button", { name: "Share" })).toHaveCount(0);
+      await expect(viewer.getByRole("button", { name: "Add comment" })).toHaveCount(0);
+      const frame = viewer.locator(".canvas-frame[data-frame-id='frame-1']");
+      await frame.getByRole("button", { name: /^Select / }).click();
+      const inspector = viewer.locator("aside[aria-label='Artboard inspector']");
+      const download = inspector.getByRole("button", { name: "Download PNG" });
+      await expect(download).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
+      const scale = inspector.getByRole("combobox", { name: "Export scale" });
+      for (const value of ["1", "2"]) {
+        await scale.selectOption(value);
+        const [savedFile] = await Promise.all([viewer.waitForEvent("download"), download.click()]);
+        expect(savedFile.suggestedFilename()).toMatch(/\.png$/);
+        if (value === "2") expect(savedFile.suggestedFilename()).toContain("-2x.png");
+        expect(await pngSizeOf(savedFile)).toEqual({
+          width: 1280 * Number(value),
+          height: 800 * Number(value),
+        });
+      }
+      expect(picks.length).toBeGreaterThan(0);
+      expect(picks.every((url) => url.includes(`/published/frames/frame-1/pick?revision=${saved.revisionId}`))).toBe(
+        true,
+      );
+      expect(picks.some((url) => !url.includes("/published/frames/"))).toBe(false);
+      expect(writes).toEqual([]);
+
+      await viewer.route(`**/api/artifacts/${id}/published/frames/frame-1/pick**`, async (route) => {
+        await route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "artboard_unavailable" }),
+        });
+      });
+      await scale.selectOption("1");
+      await download.click();
+      await expect(inspector.getByRole("alert")).toContainText("The PNG could not be captured from this artboard.");
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("menu, status and Share dismiss on card presses in design and live modes and the next press reaches the card", async ({
+    page,
+  }) => {
+    await page.goto(CANVAS);
+    const frame = page.locator(".canvas-frame[data-frame-id]").first();
+    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    const statusButton = page.locator('[data-artifact-bar] button[aria-haspopup="dialog"]').first();
+    const windows = [
+      async () => {
+        await page.getByRole("button", { name: /^Menu:/ }).click();
+        return page.getByRole("menu", { name: /^Menu:/ });
+      },
+      async () => {
+        await statusButton.click();
+        return page.locator("#artifact-status-window");
+      },
+      async () => {
+        await page.getByRole("button", { name: "Share" }).click();
+        return page.getByRole("dialog", { name: "Share" });
+      },
+    ];
+    for (const live of [false, true]) {
+      if (live) {
+        const interact = frame.getByRole("button", { name: "Interact here" });
+        await expect(interact).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
+        await interact.click();
+        await expect(page.getByRole("status").filter({ hasText: "You’re using this screen" })).toBeVisible();
+      }
+      for (const open of windows) {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const windowLocator = await open();
+          await expect(windowLocator).toBeVisible();
+          const shield = page.locator("[data-canvas-dismiss]");
+          await expect(shield).toBeVisible();
+          const box = await frame.boundingBox();
+          if (box === null) throw new Error("the card has no box");
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          await page.mouse.click(x, y);
+          await expect(windowLocator).toHaveCount(0);
+          await expect(page.locator("[data-canvas-dismiss]")).toHaveCount(0);
+          if (live) {
+            await expect(frame.getByRole("button", { name: "Stop interacting" })).toHaveAttribute(
+              "aria-pressed",
+              "true",
+            );
+            await expect
+              .poll(() =>
+                page.evaluate(({ px, py }) => document.elementFromPoint(px, py)?.tagName ?? "", { px: x, py: y }),
+              )
+              .toBe("IFRAME");
+            await page.mouse.click(x, y);
+            await expect(frame.getByRole("button", { name: "Stop interacting" })).toHaveAttribute(
+              "aria-pressed",
+              "true",
+            );
+          } else {
+            await expect(inspector).toHaveCount(0);
+            await page.mouse.click(x, y);
+            await expect(inspector).toBeVisible();
+            await inspector.getByRole("button", { name: "Close" }).click();
+            await expect(inspector).toHaveCount(0);
+            await page.keyboard.press("Escape");
+          }
+        }
+      }
+      if (live) {
+        await frame.getByRole("button", { name: "Stop interacting" }).click();
+        await expect(frame.getByRole("button", { name: "Interact here" })).toBeVisible();
+      }
+    }
+  });
+
+  test("agent reservations withdraw by id with failure notice and Follow resumes", async ({ page }) => {
+    const scene = emptyScene();
+    scene.frames.push(frameOf(scene, "frame-1", "Artboard 1"));
+    const id = await newCanvas(page, "Reserved canvas", scene);
+    const liveSnapshot = () => ({
+      progressSeq: 1,
+      shareableSeq: 0,
+      generation: {
+        sessionId: "session-1",
+        artifactId: id,
+        tabId: "main",
+        kind: "canvas",
+        title: "Reserved canvas",
+        status: "active",
+        activity: "working",
+        currentIntent: { label: "Booking", reservationId: "res-1" },
+        progressSeq: 1,
+        shareableSeq: 0,
+        reservations: [
+          {
+            id: "res-1",
+            label: "Booking",
+            state: "pending",
+            placement: { pageId: "page-1", x: 1400, y: 0, w: 390, h: 844 },
+          },
+        ],
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        lastActivityAt: "2026-01-01T00:00:00.000Z",
+        closedAt: null,
+      },
+      shareable: { kind: "canvas", scene: { formatVersion: 2, frames: [], pages: scene.pages }, frames: [] },
+    });
+    await page.route(`**/api/artifacts/${id}/generation/live**`, async (route) => {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(liveSnapshot()) });
+    });
+    await page.route(`**/api/artifacts/${id}/generation/events**`, async (route) => {
+      await route.fulfill({ status: 200, contentType: "text/event-stream", body: "" });
+    });
+    const withdrawBodies: { reservationId?: string }[] = [];
+    let refuse = true;
+    await page.route(`**/api/artifacts/${id}/generation/withdraw`, async (route) => {
+      withdrawBodies.push(route.request().postDataJSON() as { reservationId?: string });
+      if (refuse) {
+        await route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "operation_rejected" }),
+        });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(liveSnapshot()) });
+    });
+    await page.goto(`/canvas/${id}`);
+    const reservation = page.locator("[data-reservation-id='res-1']");
+    await expect(reservation).toBeVisible();
+    const stage = page.locator(".canvas-stage");
+    const stageBox = await stage.boundingBox();
+    if (stageBox === null) throw new Error("the stage has no box");
+    const inView = (box: { x: number; y: number; width: number; height: number }) =>
+      box.x + box.width > stageBox.x &&
+      box.x < stageBox.x + stageBox.width &&
+      box.y + box.height > stageBox.y &&
+      box.y < stageBox.y + stageBox.height;
+    await page.mouse.click(stageBox.x + stageBox.width - 40, stageBox.y + 80);
+    await page.mouse.move(stageBox.x + stageBox.width / 2, stageBox.y + stageBox.height / 2);
+    await page.mouse.wheel(1600, 1200);
+    await page.waitForTimeout(300);
+    const panned = await reservation.boundingBox();
+    if (panned === null) throw new Error("the reservation has no box");
+    expect(inView(panned)).toBe(false);
+    const statusButton = page.locator('[data-artifact-bar] button[aria-haspopup="dialog"]').first();
+    await statusButton.click();
+    const statusWindow = page.locator("#artifact-status-window");
+    await expect(statusWindow).toBeVisible();
+    const follow = statusWindow.getByRole("button", { name: "Follow" });
+    await expect(follow).toBeVisible();
+    const surface = page.locator(".canvas-surface");
+    const beforeFollow = await surface.getAttribute("style");
+    await follow.click();
+    await expect(statusWindow).toHaveCount(0);
+    await expect.poll(() => surface.getAttribute("style")).not.toBe(beforeFollow);
+    await expect
+      .poll(async () => {
+        const box = await reservation.boundingBox();
+        return box !== null && inView(box);
+      })
+      .toBe(true);
+    await statusButton.click();
+    await expect(statusWindow).toBeVisible();
+    const remove = statusWindow.getByRole("button", { name: "Remove reserved screen Booking" });
+    await expect(remove).toBeVisible();
+    await remove.click();
+    await expect(statusWindow.getByRole("alert")).toContainText(
+      "The Agent is already delivering this screen, so it stays.",
+    );
+    await expect(page.locator("[data-reservation-id='res-1']")).toBeVisible();
+    refuse = false;
+    await remove.click();
+    await expect(page.locator("[data-reservation-id='res-1']")).toHaveCount(0);
+    expect(withdrawBodies.map((body) => body.reservationId)).toEqual(["res-1", "res-1"]);
+  });
+
+  test("keyboard close restores the artboard name, replacement keeps focus, and a removed opener falls back to the stage", async ({
+    page,
+  }) => {
+    await page.goto(CANVAS);
+    const frame = page.locator(".canvas-frame[data-frame-id]").first();
+    const opener = frame.getByRole("button", { name: /^Select / });
+    const inspector = page.locator("aside[aria-label='Artboard inspector']");
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    await expect(inspector).toBeVisible();
+    await inspector.getByRole("button", { name: "Close" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(inspector).toHaveCount(0);
+    await expect(opener).toBeFocused();
+
+    const secondOpener = page
+      .locator(".canvas-frame[data-frame-id]")
+      .nth(1)
+      .getByRole("button", { name: /^Select / });
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    await expect(inspector).toBeVisible();
+    await secondOpener.focus();
+    await page.keyboard.press("Enter");
+    await expect(inspector).toBeVisible();
+    await expect(inspector.getByRole("heading", { name: /Artboard 2/ })).toBeVisible();
+    await inspector.getByRole("button", { name: "Close" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(inspector).toHaveCount(0);
+    await expect(secondOpener).toBeFocused();
+
+    await opener.click();
+    await expect(inspector).toBeVisible();
+    await page.getByRole("button", { name: "Comments" }).click();
+    await expect(inspector).toHaveCount(0);
+    await expect(opener).not.toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("aside[aria-label='Comments']")).toHaveCount(0);
+
+    await opener.click();
+    await expect(inspector).toBeVisible();
+    await opener.evaluate((node) => node.remove());
+    await inspector.getByRole("button", { name: "Close" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(inspector).toHaveCount(0);
+    expect(await page.locator(".canvas-stage").evaluate((node) => node === document.activeElement)).toBe(true);
+  });
+
+  test("a failed comment send keeps the typed text and its inline error", async ({ page }) => {
+    await page.route("**/api/artifacts/**/comments", async (route) => {
+      if (route.request().method() === "POST") {
+        await route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "server_error" }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await page.goto(CANVAS);
+    await page.getByRole("button", { name: "Add comment" }).click();
+    const catcher = page.locator(".scene-comment-catcher").first();
+    await expect(catcher).toBeVisible({ timeout: 10_000 });
+    const catcherBox = await catcher.boundingBox();
+    if (catcherBox === null) throw new Error("the catcher has no box");
+    await page.mouse.click(
+      catcherBox.x + (100 / 1280) * catcherBox.width,
+      catcherBox.y + (45 / 800) * catcherBox.height,
+    );
+    const dock = page.locator("[data-scene-comment-dock]");
+    await expect(dock).toBeVisible();
+    const field = dock.locator('textarea[aria-label="Comment"]');
+    await field.fill("Keep this");
+    await dock.getByRole("button", { name: "Send" }).click();
+    await expect(dock.getByRole("alert")).toBeVisible();
+    await expect(field).toHaveValue("Keep this");
+    await page.keyboard.press("Escape");
+    await expect(dock).toHaveCount(0);
+  });
+
+  test("header actions leave an unsent comment draft untouched", async ({ page }) => {
+    await page.goto(CANVAS);
+    await page.getByRole("button", { name: "Add comment" }).click();
+    const catcher = page.locator(".scene-comment-catcher").first();
+    await expect(catcher).toBeVisible({ timeout: 10_000 });
+    const catcherBox = await catcher.boundingBox();
+    if (catcherBox === null) throw new Error("the catcher has no box");
+    await page.mouse.click(
+      catcherBox.x + (100 / 1280) * catcherBox.width,
+      catcherBox.y + (45 / 800) * catcherBox.height,
+    );
+    const dock = page.locator("[data-scene-comment-dock]");
+    await expect(dock).toBeVisible();
+    const field = dock.locator('textarea[aria-label="Comment"]');
+    await field.fill("Keep this");
+    const other = page.locator(".canvas-frame[data-frame-id]").nth(1);
+    const otherPlay = other.getByRole("button", { name: "Play from here" });
+    const otherInteract = other.getByRole("button", { name: "Interact here" });
+    await expect(otherPlay).toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
+    await expect(otherInteract).toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
+    await expect(other.getByRole("button", { name: /^Select / })).toHaveAttribute("aria-disabled", "true");
+    await other.getByRole("button", { name: /^Select / }).click({ force: true });
+    await otherPlay.click({ force: true });
+    await otherInteract.click({ force: true });
+    await expect(dock).toBeVisible();
+    await expect(field).toHaveValue("Keep this");
+    await expect(page.locator("aside[aria-label='Artboard inspector']")).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: /Presenting/ })).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "You’re using this screen" })).toHaveCount(0);
+  });
+
+  test("the mobile Comments sheet takes and returns focus when the comment trigger is inert", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(CANVAS);
+    const trigger = page.getByRole("button", { name: "Add comment" });
+    await trigger.click();
+    const catcher = page.locator(".scene-comment-catcher").first();
+    await expect(catcher).toBeVisible({ timeout: 10_000 });
+    const catcherBox = await catcher.boundingBox();
+    if (catcherBox === null) throw new Error("the catcher has no box");
+    await page.mouse.click(
+      catcherBox.x + (100 / 1280) * catcherBox.width,
+      catcherBox.y + (45 / 800) * catcherBox.height,
+    );
+    const dock = page.locator("[data-scene-comment-dock]");
+    await expect(dock).toBeVisible();
+    await dock.locator('textarea[aria-label="Comment"]').fill("Keep this");
+    await page.getByRole("button", { name: "Comments" }).click();
+    await expect(page.locator("aside[aria-label='Comments']")).toBeVisible();
+    await dock.locator('button[aria-label="Discard"]').click();
+    await expect(dock).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id ?? "")).toBe("document-comments");
+    await page.locator("aside[aria-label='Comments']").getByRole("button", { name: "Close" }).click();
+    await expect(page.locator("aside[aria-label='Comments']")).toHaveCount(0);
+    await expect(trigger).toBeFocused();
   });
 
   test("desktop panel offsets keep the tools centred and the zoom at 336 with only the percentage", async ({
@@ -600,6 +1482,54 @@ test.describe("canvas editor", () => {
     expect(Math.abs(stageBox.x + stageBox.width - panelBox.x)).toBeLessThan(2);
   });
 
+  test("canvas pins render 28px and preserve Deck's 20px base at non-unit zoom", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(CANVAS);
+    await page.getByRole("button", { name: /Zoom level, \d+%/ }).click();
+    await page.getByRole("menuitem", { name: /^200%/ }).click();
+    for (const scheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme ?? "")).toBe(scheme);
+      const pins = await page.evaluate(() => {
+        const frame = document.querySelector(".canvas-frame");
+        if (frame === null) throw new Error("missing frame");
+        const pin = document.createElement("button");
+        pin.type = "button";
+        pin.className = "scene-comment-pin";
+        pin.textContent = "1";
+        frame.appendChild(pin);
+        const rect = pin.getBoundingClientRect();
+        const pinStyle = getComputedStyle(pin);
+        const deck = document.createElement("div");
+        deck.className = "deck-slide";
+        const deckPin = document.createElement("button");
+        deckPin.type = "button";
+        deckPin.className = "scene-comment-pin";
+        deckPin.textContent = "1";
+        deck.appendChild(deckPin);
+        document.body.appendChild(deck);
+        const deckRect = deckPin.getBoundingClientRect();
+        const deckStyle = getComputedStyle(deckPin);
+        const result = {
+          canvas: [rect.width, rect.height],
+          deck: [deckRect.width, deckRect.height],
+          canvasColors: [pinStyle.backgroundColor, pinStyle.color],
+          deckColors: [deckStyle.backgroundColor, deckStyle.color],
+        };
+        pin.remove();
+        deck.remove();
+        return result;
+      });
+      expect(Math.round(pins.canvas[0] ?? 0)).toBe(28);
+      expect(Math.round(pins.canvas[1] ?? 0)).toBe(28);
+      expect(Math.round(pins.deck[0] ?? 0)).toBe(20);
+      expect(Math.round(pins.deck[1] ?? 0)).toBe(20);
+      expect(pins.deckColors).toEqual(["rgb(255, 106, 43)", "rgb(23, 11, 5)"]);
+      expect(pins.canvasColors).toEqual(
+        scheme === "dark" ? ["rgb(255, 106, 43)", "rgb(23, 11, 5)"] : ["rgb(250, 90, 30)", "rgb(255, 255, 255)"],
+      );
+    }
+  });
   test("the dark theme uses the design tokens", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto(CANVAS);
@@ -607,6 +1537,7 @@ test.describe("canvas editor", () => {
     const stageColor = await page.locator(".canvas-stage").evaluate((node) => getComputedStyle(node).backgroundColor);
     expect(stageColor).toBe("rgb(22, 28, 24)");
     await page.emulateMedia({ colorScheme: "light" });
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme ?? "")).toBe("light");
     const lightColor = await page.locator(".canvas-stage").evaluate((node) => getComputedStyle(node).backgroundColor);
     expect(lightColor).toBe("rgb(244, 244, 243)");
   });
@@ -640,10 +1571,21 @@ test.describe("canvas editor", () => {
     expect(Math.abs(dockBox.width - 56)).toBeLessThan(2);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+    const headerButton = page.locator(".canvas-artboard-header button").nth(1);
+    const headerBox = await headerButton.boundingBox();
+    if (headerBox === null) throw new Error("the header button has no box");
+    expect(headerBox.height).toBeGreaterThanOrEqual(32);
+    expect(headerBox.width).toBeGreaterThanOrEqual(40);
     const frame = page.locator("[data-frame-id]").first();
     await frame.click({ position: { x: 40, y: 6 } });
     const inspector = page.locator("aside").first();
     await expect(inspector).toBeVisible();
+    for (const name of ["Lock position", "Download PNG", "Copy link to this artboard", "Focus"]) {
+      const actionBox = await inspector.getByRole("button", { name }).boundingBox();
+      if (actionBox === null) throw new Error(`the ${name} action has no box`);
+      expect(actionBox.height).toBeGreaterThanOrEqual(44);
+      expect(actionBox.width).toBeGreaterThanOrEqual(44);
+    }
     const panelBox = await inspector.boundingBox();
     if (panelBox === null) throw new Error("the sheet has no box");
     expect(panelBox.y).toBeGreaterThanOrEqual(844 * 0.45 - 2);

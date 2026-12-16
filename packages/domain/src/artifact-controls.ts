@@ -134,7 +134,8 @@ export function artifactControlsOf(input: ArtifactControlsInput): ArtifactContro
     play: noContent ? blocked(TEXT.nothingToShow) : ENABLED,
     rename: when(canManage),
     copyLink: ENABLED,
-    export: kind === "markdown" ? ENABLED : blocked(TEXT.notAvailable),
+    export:
+      kind === "markdown" ? ENABLED : inApp && kind === "canvas" && !playing ? ABSENT : blocked(TEXT.notAvailable),
     reload: ENABLED,
     shortcuts: ENABLED,
     delete: when(canManage),
