@@ -1,3 +1,5 @@
+import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
+import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { isArtifactKind, type ArtifactKind } from "@artiflow/domain/kinds";
 
 export type RevisionDocument = {
@@ -53,6 +55,38 @@ export function editorRevisionMode(input: {
     collab: writable,
   };
 }
+
+export type EditorWriteState = { readonly status: string; readonly code?: string };
+
+export const permissionRefusedOf = (state: EditorWriteState, notice: { readonly reason: string } | null): boolean =>
+  state.status === "readonly" || notice?.reason === "refused";
+
+export const editorRoleOffersEditing = (role: ArtifactAccess): boolean =>
+  artifactControlsOf({
+    access: role,
+    artifact: "markdown",
+    entry: "app",
+    phase: "ready",
+    playing: false,
+    agentWorking: false,
+    step: null,
+    fixedWidth: false,
+  }).edit.kind !== "absent";
+
+export const editRefusedOf = (state: EditorWriteState, role: ArtifactAccess): boolean =>
+  state.status === "conflict" ||
+  state.status === "restoring" ||
+  state.code === "reload_required" ||
+  (state.status === "readonly" && editorRoleOffersEditing(role));
+
+export const permissionRereadOnce = (read: () => void): (() => void) => {
+  let requested = false;
+  return () => {
+    if (requested) return;
+    requested = true;
+    read();
+  };
+};
 
 export function restoreExpectedRevisionOf(input: {
   pinned: boolean;

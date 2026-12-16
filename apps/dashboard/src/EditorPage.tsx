@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch, useNavigate } from "@tanstack/react-router";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
@@ -40,7 +40,10 @@ import {
   activeDocumentCollab,
   documentRestoreBlockedReason,
   documentRevisionNumberOf,
+  editRefusedOf,
   editorRevisionMode,
+  permissionRefusedOf,
+  permissionRereadOnce,
   REVISION_NOT_FOUND_CODE,
   restoreExpectedRevisionOf,
   restoredDocumentState,
@@ -755,6 +758,21 @@ function DocumentEditor({
   });
   const [notice, setNotice] = useState<CollabFallback | null>(fallback);
   const client = useQueryClient();
+  const permissionRefused = permissionRefusedOf(state, notice);
+  const permissionLost = state.status === "readonly" || (notice?.reason === "refused" && !canEdit);
+  const permissionLostRef = useRef(permissionLost);
+  permissionLostRef.current = permissionLost;
+  const requestPermissionReread = useMemo(
+    () =>
+      permissionRereadOnce(() => {
+        void client.refetchQueries({ queryKey: queryKeys.artifact.detail(initial.artifactId), exact: true });
+      }),
+    [client, initial.artifactId],
+  );
+  useEffect(() => {
+    if (!permissionRefused) return;
+    requestPermissionReread();
+  }, [permissionRefused, requestPermissionReread]);
   const knownRevisionId = state.revisionId ?? tabRevisionId;
   const awaitingRevision = collab !== null && state.text !== initial.text && knownRevisionId === null;
   useEffect(() => {
@@ -805,11 +823,7 @@ function DocumentEditor({
   const toast = useToast();
   const [pendingVersion, setPendingVersion] = useState<number | null>(null);
   const freshness = useRef<EditorFreshness | null>(null);
-  const editRefused =
-    state.status === "readonly" ||
-    state.status === "conflict" ||
-    state.status === "restoring" ||
-    state.code === "reload_required";
+  const editRefused = editRefusedOf(state, role);
   const readOnly = !canEdit || editRefused;
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
@@ -1027,7 +1041,7 @@ function DocumentEditor({
     },
     [],
   );
-  const readerApplies = readOnly && collab === null && pinnedRevision === null;
+  const readerApplies = readOnly && !permissionLost && collab === null && pinnedRevision === null;
   const liveShareableSeq = liveSnapshot?.shareableSeq ?? null;
   const liveStatus = liveSnapshot?.generation.status ?? null;
   useEffect(() => {
@@ -1194,6 +1208,7 @@ function DocumentEditor({
   }, [canEdit, collab, editor, initialRef, tabId, refreshDocument]);
   useEffect(() => {
     if (collab !== null || !editor || pinnedRevision !== null || initial.revisionId === null) return;
+    if (permissionLost) return;
     const revisionId = initial.revisionId;
     let cancelled = false;
     let handle: EditorFreshness | null = null;
@@ -1205,6 +1220,7 @@ function DocumentEditor({
       readDocument: documentReader(initial.artifactId, initial.kind, tabId),
       isDirty: () => session.current?.state.dirty === true,
       writeRemote: (remote) => {
+        if (permissionLostRef.current) return;
         if (liveOwnsContent.current) {
           heldRemote.current = remote.text;
           void client.invalidateQueries({ queryKey: queryKeys.artifact.revisions(initial.artifactId) });
@@ -1246,7 +1262,7 @@ function DocumentEditor({
       handle?.stop();
       freshness.current = null;
     };
-  }, [collab, editor, initial, tabId, pinnedRevision, refreshDocument, client]);
+  }, [collab, editor, initial, tabId, pinnedRevision, refreshDocument, client, permissionLost]);
   useEffect(() => {
     if (collab === null) return;
     return collab.subscribe((refused) => {
