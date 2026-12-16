@@ -1,17 +1,25 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { defaultParseSearch, defaultStringifySearch } from "@tanstack/router-core";
 
 import { queryKeys, type UserDirectoryFilter } from "../apps/dashboard/src/query/keys.ts";
 import {
   FIRST_ADMIN_USERS_FILTER,
   adminUsersSearch,
+  canvasRouteOf,
+  canvasSearch,
+  deckSearch,
   editorSearch,
   editorTabSearch,
   librarySearch,
   parseAdminUsersSearch,
+  parseCanvasSearch,
+  parseDeckSearch,
   parseEditorSearch,
   parseLibrarySearch,
+  parseViewSearch,
+  viewSearch,
 } from "../apps/dashboard/src/route-search.ts";
 
 const SRC = "../apps/dashboard/src";
@@ -195,9 +203,127 @@ test("the editor revision is route search, so a pinned version survives a reload
   assert.match(page, /const editable = !mode\.readOnly;/, "a pinned revision is never editable");
   assert.match(
     page,
-    /search: editorSearch\(\{ tab: tabId, revision: next, view: reading \? "read" : null \}\),\n\s+replace: true,/,
+    /search: editorSearch\(\{ tab: tabId, revision: next, view: reading \? "read" : null, embed: embed \? "1" : null \}\),\n\s+replace: true,/,
     "opening and closing a revision rewrites the URL instead of the history and keeps the mode",
   );
+});
+
+test("the embed param parses into all four surface searches and rides their navigations", () => {
+  const id = "0f6a3c1e-2f6a-4a3f-9f3e-8f1c2b4d5e6a";
+  for (const bogus of ["true", "0", 2, -1, true, null, "", ["1"]]) {
+    assert.deepEqual(parseEditorSearch({ embed: bogus }), {}, JSON.stringify(bogus));
+    assert.deepEqual(parseCanvasSearch({ embed: bogus }), {}, JSON.stringify(bogus));
+    assert.deepEqual(parseDeckSearch({ embed: bogus }), {}, JSON.stringify(bogus));
+    assert.deepEqual(parseViewSearch({ embed: bogus }), {}, JSON.stringify(bogus));
+  }
+  const parsedUrl = defaultParseSearch("?embed=1") as Record<string, unknown>;
+  assert.equal(parsedUrl.embed, 1, "the router default parser hands validateSearch the number 1");
+  assert.deepEqual(parseEditorSearch(parsedUrl), { embed: "1" });
+  assert.deepEqual(parseCanvasSearch(parsedUrl), { embed: "1" });
+  assert.deepEqual(parseDeckSearch(parsedUrl), { embed: "1" });
+  assert.deepEqual(parseViewSearch(parsedUrl), { embed: "1" });
+  assert.deepEqual(parseEditorSearch({ embed: 1 }), { embed: "1" });
+  assert.deepEqual(parseCanvasSearch({ embed: 1 }), { embed: "1" });
+  assert.deepEqual(parseDeckSearch({ embed: 1 }), { embed: "1" });
+  assert.deepEqual(parseViewSearch({ embed: 1 }), { embed: "1" });
+  const editorUrl = "?embed=1&view=read&revision=0f6a3c1e-2f6a-4a3f-9f3e-8f1c2b4d5e6a";
+  assert.deepEqual(parseEditorSearch(defaultParseSearch(editorUrl)), {
+    embed: "1",
+    view: "read",
+    revision: "0f6a3c1e-2f6a-4a3f-9f3e-8f1c2b4d5e6a",
+  });
+  assert.deepEqual(parseCanvasSearch(defaultParseSearch("?embed=1&view=play&frame=home&width=390")), {
+    embed: "1",
+    view: "play",
+    frame: "home",
+    width: 390,
+  });
+  assert.deepEqual(parseDeckSearch(defaultParseSearch(`?embed=1&frame=slide-2&revision=${id}`)), {
+    embed: "1",
+    frame: "slide-2",
+    revision: id,
+  });
+  assert.deepEqual(parseViewSearch(defaultParseSearch(`?embed=1&revision=${id}&view=focus`)), {
+    embed: "1",
+    revision: id,
+    view: "focus",
+  });
+  for (const roundTrip of [
+    [parseEditorSearch, editorSearch({ embed: "1", view: "read" })],
+    [parseCanvasSearch, canvasSearch({ embed: "1", frame: "home" })],
+    [parseDeckSearch, deckSearch({ frame: "f", embed: "1" })],
+    [parseViewSearch, viewSearch({ revision: id, embed: "1" })],
+  ] as const) {
+    const [parse, search] = roundTrip;
+    assert.deepEqual(
+      parse(defaultParseSearch(defaultStringifySearch(search))),
+      search,
+      "a navigation keeps embed across the router serializer",
+    );
+  }
+  assert.deepEqual(parseEditorSearch({ embed: "1" }), { embed: "1" });
+  assert.deepEqual(parseEditorSearch({ embed: "1", view: "read", tab: "notes", revision: id }), {
+    embed: "1",
+    view: "read",
+    tab: "notes",
+    revision: id,
+  });
+  assert.deepEqual(editorSearch({ embed: "1", view: "read" }), { embed: "1", view: "read" });
+  assert.deepEqual(editorSearch({ embed: null, view: "read" }), { view: "read" });
+
+  assert.deepEqual(parseCanvasSearch({ embed: "1" }), { embed: "1" });
+  const play = parseCanvasSearch({ embed: "1", view: "play", frame: "home" });
+  assert.equal(play.embed, "1");
+  assert.equal(play.view, "play");
+  assert.equal(play.frame, "home");
+  assert.deepEqual(parseCanvasSearch({ embed: "1", frame: "home" }), { embed: "1", frame: "home" });
+  assert.equal(canvasRouteOf(parseCanvasSearch({ embed: "1" })).embed, "1");
+  assert.equal(canvasRouteOf(parseCanvasSearch({})).embed, null, "an absent embed stays off the route");
+  assert.deepEqual(parseCanvasSearch(canvasSearch({ embed: "1", frame: "home" })), { embed: "1", frame: "home" });
+
+  assert.deepEqual(parseDeckSearch({ embed: "1" }), { embed: "1" });
+  assert.deepEqual(parseDeckSearch({ frame: "f", revision: id, compare: id, embed: "1" }), {
+    frame: "f",
+    revision: id,
+    compare: id,
+    embed: "1",
+  });
+  assert.deepEqual(parseDeckSearch(deckSearch({ frame: "f", embed: "1" })), { frame: "f", embed: "1" });
+  assert.deepEqual(parseDeckSearch(deckSearch({ frame: "f", embed: null })), { frame: "f" });
+
+  assert.deepEqual(parseViewSearch({ embed: "1" }), { embed: "1" });
+  assert.deepEqual(viewSearch({ embed: "1" }), { embed: "1" });
+  assert.deepEqual(viewSearch({ revision: id, embed: "1" }), { revision: id, embed: "1" });
+  assert.deepEqual(viewSearch({ embed: null }), {}, "an absent embed writes nothing");
+
+  const editor = read(`${SRC}/EditorPage.tsx`);
+  assert.match(
+    editor,
+    /const embed = useSearch\(\{ from: "\/edit\/\$artifactId", select: \(search\) => search\.embed === "1" \}\);/,
+  );
+  assert.match(
+    editor,
+    /search: embed \? \{ \.\.\.nextRoute\.search, embed: "1" as const \} : nextRoute\.search/,
+    "the reading toggle keeps the embed param",
+  );
+  const deck = read(`${SRC}/deck/DeckPage.tsx`);
+  assert.match(
+    deck,
+    /const embed = useSearch\(\{ from: "\/deck\/\$artifactId", select: \(search\) => search\.embed === "1" \}\);/,
+  );
+  assert.match(deck, /embed: embed \? "1" : null,/);
+  const html = read(`${SRC}/view/HtmlViewPage.tsx`);
+  assert.match(
+    html,
+    /const embed = useSearch\(\{ from: "\/view\/\$artifactId", select: \(search\) => search\.embed === "1" \}\);/,
+  );
+  assert.match(html, /viewSearch\(\{ revision: next, embed: embed \? "1" : null \}\)/);
+  const canvas = read(`${SRC}/canvas/CanvasEditorPage.tsx`);
+  assert.match(canvas, /const embed = route\.embed === "1";/);
+  assert.match(canvas, /\.\.\.\(embed \? \{ embed: "1" as const \} : \{\}\)/);
+  const workspace = read(`${SRC}/canvas/canvas-workspace.tsx`);
+  assert.match(workspace, /embed: route\.embed \?\? null,/);
+  assert.match(workspace, /embed=\{route\.embed === "1"\}/);
 });
 
 test("the reading view lives in the editor address beside tab and revision", () => {

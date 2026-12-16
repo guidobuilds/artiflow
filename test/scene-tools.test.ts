@@ -22,6 +22,7 @@ import type {
 } from "@artiflow/mcp-server/ports";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
+import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/views/markdown.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
@@ -1927,4 +1928,49 @@ test("MCP refuses a replace_scene that touches a locked artboard and accepts an 
     }),
   );
   assert.equal(identical.applied, 1, "an identical copy leaves the locked artboard untouched");
+});
+
+test("artifact_get for markdown answers title, revisionNumber and documentHtml from the same bytes", async () => {
+  const text = "# Plan\n\n- one\n- two\n";
+  const bytes = new TextEncoder().encode(text);
+  const sha256 = digestOf(bytes);
+  const backend = {
+    ...createMcpBackend(noopDatabase, {} as never, CAPS),
+    selectReadRevision: async () => ({
+      id: "revision-1",
+      revisionNumber: 3,
+      storageKey: "artifacts/artifact-1",
+      sha256,
+      sizeBytes: bytes.length,
+      deletedAt: null,
+      kind: "markdown",
+      title: "Plan doc",
+    }),
+    getRevisionBytes: async () => ({ ok: true, value: { bytes, sizeBytes: bytes.length } }),
+    documentVersion: async () => ({ ok: true, value: { draftSeq: 4, publishedSeq: 3, revisionId: "revision-1" } }),
+  } as unknown as McpBackend;
+  const { callTool } = await connect(backend);
+  const payload = ok(await callTool("artifact_get", { artifactId: ARTIFACT }));
+  assert.equal(payload.title, "Plan doc", "the reply names the artifact title");
+  assert.equal(payload.revisionNumber, 3, "the reply names the published revision it read");
+  assert.equal(payload.contentBase64, Buffer.from(bytes).toString("base64"), "the envelope keeps the stored bytes");
+  assert.equal(
+    payload.documentHtml,
+    markdownViewerPage(renderMarkdownFragment(text), "none", {
+      plan: { kind: "none" },
+      revisionNumber: 3,
+      sha256,
+    }).html,
+    "documentHtml renders the same bytes the envelope carries",
+  );
+  assert.deepEqual(
+    payload.provenance,
+    { external: ["contentBase64", "documentHtml"] },
+    "documentHtml is declared as external content beside contentBase64",
+  );
+  const document = String(payload.documentHtml);
+  assert.ok(document.includes("<h1>Plan</h1>"), "the document renders the markdown heading");
+  assert.equal(document.includes("<header"), false, "the formatted document carries no bar");
+  assert.equal(document.includes('id="viewer-comments"'), false, "and no comments host");
+  assert.equal(document.includes("const refresh = {"), false, "and no refresh script");
 });

@@ -28,6 +28,7 @@ export function TopBar({
   onOverlayChange,
   dismissRequest,
   statusContent,
+  embed = false,
 }: {
   artifactId: string;
   documentTitle: string;
@@ -49,6 +50,7 @@ export function TopBar({
   onOverlayChange?: (open: boolean) => void;
   dismissRequest?: number;
   statusContent?: ReactNode;
+  embed?: boolean;
 }) {
   const pins = useScenePins();
   return (
@@ -91,6 +93,7 @@ export function TopBar({
           Open in viewer
         </DropdownMenuItem>
       }
+      embed={embed}
     />
   );
 }

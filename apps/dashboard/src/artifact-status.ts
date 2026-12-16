@@ -57,7 +57,7 @@ const oldStatus = (version: number): ArtifactStatus => ({
   opensItself: false,
 });
 
-const readerStatus = (): ArtifactStatus => ({
+export const readerStatus = (): ArtifactStatus => ({
   state: "readonly",
   icon: "eye",
   hot: false,

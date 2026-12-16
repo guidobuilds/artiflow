@@ -357,7 +357,11 @@ consequences worth planning around:
   result carries `url`, the viewer asks the host to open that canonical Artiflow link through
   `ui/open-link` and keeps an **Open in Artiflow** fallback while the agent continues working; that
   is the viewer's own behavior, not an instruction to the agent. Hosts that refuse the automatic open
-  still show the preview and the fallback. `artifact_generation_start` carries no MCP Apps metadata:
+  still show the preview and the fallback. The inline viewer is read-only and keeps the 52px app top
+  bar with the `artiflow` wordmark, the artifact title, **You can view**, the version and
+  **Open in Artiflow** on the right; documents render formatted from the published bytes, designs
+  and presentations show their artboards, and pages render as stored. `artifact_generation_start`
+  carries no MCP Apps metadata:
   it returns its canonical `url` as plain JSON. For a successful new progressive start the agent
   opens that canonical url once immediately unless the client is known to have already opened it
   automatically; a client supporting links does not mean it opens them automatically. If the agent

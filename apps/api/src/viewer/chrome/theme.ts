@@ -87,6 +87,22 @@ body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);fon
 .vbar-actions{flex:none;margin-left:auto;padding:0 10px;border-right:0}
 a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media(max-width:760px){.vbar-actions{padding:0 6px}.vbar-cell{padding-inline:12px}.vbar-back{padding:0}}
+.vembed-bar{display:flex;align-items:center;gap:2px;flex:0 0 52px;height:52px;padding:0 8px;border-bottom:1px solid var(--line);background:var(--bg)}
+.vembed-grp{display:flex;align-items:center;gap:2px;min-width:0}
+.vembed-left{flex:1 1 auto}
+.vembed-right{flex:none}
+.vembed-logo{padding:0 8px;font-size:16px;font-weight:600;letter-spacing:-.03em;white-space:nowrap}
+.vembed-logo::after{content:"";display:inline-block;width:6px;height:6px;margin-left:2px;border-radius:50%;background:var(--accent)}
+.vembed-title{display:inline-flex;align-items:center;gap:6px;flex:0 1 auto;max-width:320px;height:36px;padding:0 8px;border-radius:8px;font-size:14px;font-weight:600;white-space:nowrap}
+.vembed-title-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vembed-status{display:inline-flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0;height:36px;padding:0 8px;font-size:13px;white-space:nowrap}
+.vembed-status-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vembed-version{display:inline-flex;align-items:center;flex:none;height:36px;padding:0 8px;font-size:13px;font-variant-numeric:tabular-nums}
+.vembed-title svg,.vembed-status svg,.vembed-open svg{width:18px;height:18px;flex:none;display:block;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:square}
+.vembed-open{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-width:36px;height:36px;padding:0 8px;border-radius:8px;font-size:13px;white-space:nowrap;color:inherit;text-decoration:none;transition:background-color .12s}
+.vembed-open:hover{background:var(--surface-3)}
+.vembed-open:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media(max-width:680px){.vembed-bar{padding:0 4px;gap:0}.vembed-grp{gap:0}.vembed-open{min-width:40px;height:44px;padding:0 6px}.vembed-title{flex:1 1 0;justify-content:flex-start}.vembed-title svg{display:none}.vembed-logo{padding:0 6px}}
 @media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}`;
 
 export const WRAPPER_CSP =

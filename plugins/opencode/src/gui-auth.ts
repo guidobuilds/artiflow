@@ -134,6 +134,16 @@ export class ViewerAuth {
     const artifact = new URL(this.artifactUrl);
     return `${this.base}/login?return=${encodeURIComponent(artifact.pathname + artifact.search)}`;
   }
+  private isArtifactPath(current: URL): boolean {
+    const artifact = new URL(this.artifactUrl).pathname.split("/");
+    if (current.pathname === artifact.join("/")) return true;
+    const parts = current.pathname.split("/");
+    if (parts.length !== 3 || artifact.length !== 3) return false;
+    const surface = parts[1] ?? "";
+    if (surface !== "edit" && surface !== "canvas" && surface !== "deck" && surface !== "view") return false;
+    const id = parts[2] ?? "";
+    return id !== "" && id === artifact[2];
+  }
   navigate(url: string, status: number): string | undefined {
     const current = new URL(url);
     const success = status >= 200 && status < 400;
@@ -151,12 +161,12 @@ export class ViewerAuth {
       this.viewing = false;
       return;
     }
+    const artifact = this.isArtifactPath(current);
     if (this.signingIn && !login && success && !current.pathname.startsWith("/api/")) {
       this.signingIn = false;
       this.authRequired = false;
-      if (url !== this.artifactUrl) return this.artifactUrl;
+      if (!artifact && url !== this.artifactUrl) return this.artifactUrl;
     }
-    const artifact = current.pathname === new URL(this.artifactUrl).pathname;
     if (artifact && success) {
       this.authRequired = false;
       this.tokenUnavailable = false;

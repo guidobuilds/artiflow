@@ -272,7 +272,7 @@ const ownerPageFor = async (kind: string): Promise<{ status: number; page: strin
       bearerVerifier: async (request, handler) => handler(request, { userId: VIEWER, scopes: ["artifacts:read"] }),
     }),
   );
-  const bearer = kind === "html";
+  const bearer = kind !== "markdown";
   const query = kind === "markdown" ? "?view=canvas" : kind === "html" ? "" : "?embed=1";
   const response = await app.request(`/artifact/${ARTIFACT}${query}`, {
     headers: bearer ? { authorization: "Bearer one" } : { cookie: "s=1" },

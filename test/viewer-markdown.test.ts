@@ -258,10 +258,25 @@ test("one bar serves both pages, and the chrome alone decides whether it is draw
   const framed: Record<ViewerChrome, string> = {
     none: wrapperPage("x", "none", REFRESH),
     anonymous: wrapperPage("x", "anonymous", REFRESH),
+    embed: wrapperPage("x", "embed", REFRESH),
   };
   assert.equal(/<header/.test(framed.none), false, "chrome none draws no bar on the framed page");
   assert.equal(barOf(page("<p>x</p>", "anonymous")), barOf(framed.anonymous).replace(CONTROL_CELL, ""));
   assert.equal(CONTROL_CELL.test(barOf(framed.anonymous)), true, "the framed bar holds the control slot by attribute");
+  assert.equal(framed.embed.startsWith("<!doctype html>"), true);
+  assert.match(framed.embed, /<header class="vembed-bar">/, "chrome embed draws the design bar on the framed page");
+  assert.equal(framed.embed.includes('class="vbar"'), false, "and never the anonymous bar");
+  const embeddedDocument = markdownViewerPage("<p>x</p>", "embed", REFRESH, undefined, undefined, {
+    artifactId: "a1",
+    kind: "markdown",
+    title: "Notes",
+    revisionNumber: 2,
+  }).html;
+  assert.match(embeddedDocument, /<header class="vembed-bar">/, "the embedded document carries the bar");
+  assert.ok(embeddedDocument.includes('class="vembed-title-text">Notes<'), "the bar names the document");
+  assert.ok(embeddedDocument.includes('vembed-version">v2<'), "and its version");
+  assert.ok(embeddedDocument.includes('href="/artifact/a1"'), "and links Open in Artiflow");
+  assert.equal(embeddedDocument.includes('id="viewer-comments"'), false, "and mounts no comments");
 });
 
 test("neither page carries a sandbox note or a document label", () => {

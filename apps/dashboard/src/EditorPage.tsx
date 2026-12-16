@@ -214,6 +214,7 @@ const readRemoteText = (artifactId: string, kind: Document["kind"], tabId: strin
 export default function EditorPage({ artifactId }: { artifactId: string }) {
   const { tab, revision } = useSearch({ from: "/edit/$artifactId" });
   const reading = useSearch({ from: "/edit/$artifactId", select: (search) => search.view === "read" });
+  const embed = useSearch({ from: "/edit/$artifactId", select: (search) => search.embed === "1" });
   const tabId = tab ?? DEFAULT_TAB_ID;
   const pinnedRevision = revision ?? null;
   const navigate = useNavigate();
@@ -235,7 +236,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     queryFn: () => getArtifactDetail(artifactId),
   });
   const detail = useLastGood(detailQuery.data?.ok ? detailQuery.data.value : null);
-  const canEdit = detail?.canEdit === true;
+  const canEdit = embed ? false : detail?.canEdit === true;
   const result = documentQuery.data;
   const retainedDocument = useLastGood(result?.ok ? result.value : null);
   const keepRetained =
@@ -304,7 +305,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     void navigate({
       to: "/edit/$artifactId",
       params: { artifactId },
-      search: editorSearch({ tab: tabId, revision: next, view: reading ? "read" : null }),
+      search: editorSearch({ tab: tabId, revision: next, view: reading ? "read" : null, embed: embed ? "1" : null }),
       replace: true,
       resetScroll: false,
     });
@@ -315,16 +316,16 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
       void navigate({
         to: "/edit/$artifactId",
         params: { artifactId },
-        search: nextRoute.search,
+        search: embed ? { ...nextRoute.search, embed: "1" as const } : nextRoute.search,
         replace: nextRoute.replace,
         resetScroll: nextRoute.resetScroll,
       });
     },
-    [artifactId, navigate, pinnedRevision, tabId],
+    [artifactId, embed, navigate, pinnedRevision, tabId],
   );
   useDismissLayer(reading, () => changeReading(false), DISMISS_LEVEL.play);
   useDismissLayer(pinnedRevision !== null, () => openRevision(null), DISMISS_LEVEL.oldVersion);
-  const role: ArtifactAccess = detail === null ? "reader" : artifactRoleOf(detail);
+  const role: ArtifactAccess = embed || detail === null ? "reader" : artifactRoleOf(detail);
   const loadingControls = artifactControlsOf({
     access: role,
     artifact: "markdown",
@@ -355,6 +356,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
             }}
             reading={reading}
             onReadingChange={changeReading}
+            embed={embed}
           />
         ) : (
           <DocumentShell
@@ -364,7 +366,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
             tabs={tabs}
             canEdit={editable}
             role={role}
-            canDelete={detail.capabilities?.delete === true}
+            canDelete={embed ? false : detail.capabilities?.delete === true}
             currentRevisionId={currentRevisionId}
             currentRevisionNumber={currentRevisionNumber}
             pinnedRevision={pinnedRevision}
@@ -374,6 +376,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
             ready={ready}
             reading={reading}
             onReadingChange={changeReading}
+            embed={embed}
           />
         )}
       </div>
@@ -412,6 +415,7 @@ export function EditorFallback({
   onRetry,
   reading = false,
   onReadingChange,
+  embed = false,
 }: {
   artifactId: string;
   tabId: string;
@@ -426,6 +430,7 @@ export function EditorFallback({
   onRetry: () => void;
   reading?: boolean;
   onReadingChange?: (next: boolean) => void;
+  embed?: boolean;
 }) {
   if (failure !== null && !particular)
     return <AccessFailureScreen code={failure.code} version={pinnedRevision !== null} onRetry={onRetry} />;
@@ -457,6 +462,7 @@ export function EditorFallback({
       onRenamed={() => {}}
       reading={reading}
       onReadingChange={onReadingChange}
+      embed={embed}
     />
   );
 }
@@ -471,6 +477,7 @@ function DocumentLoadingFrame({
   onRenamed,
   reading = false,
   onReadingChange,
+  embed = false,
 }: {
   artifactId: string;
   title: string;
@@ -482,6 +489,7 @@ function DocumentLoadingFrame({
   onRenamed: (title: string) => void;
   reading?: boolean;
   onReadingChange?: (next: boolean) => void;
+  embed?: boolean;
 }) {
   const status = documentStatus({
     role,
@@ -525,6 +533,7 @@ function DocumentLoadingFrame({
           onReload={onReload}
           onRenamed={onRenamed}
           exportTab={tabId}
+          embed={embed}
         />
       }
       tools={
@@ -563,6 +572,7 @@ function DocumentShell({
   ready,
   reading,
   onReadingChange,
+  embed = false,
 }: {
   initial: Document;
   tabId: string;
@@ -579,6 +589,7 @@ function DocumentShell({
   ready: boolean;
   reading: boolean;
   onReadingChange: (next: boolean) => void;
+  embed?: boolean;
 }) {
   const commentStorage = useRef(browserCommentStorage());
   const pageZoomStorage = useRef(browserPageZoomStorage());
@@ -711,6 +722,7 @@ function DocumentShell({
       onReload={() => statusActions.current.reload()}
       onRenamed={setTitle}
       exportTab={tabId}
+      embed={embed}
     />
   );
   return ready ? (
@@ -755,6 +767,7 @@ function DocumentShell({
       onRenamed={setTitle}
       reading={reading}
       onReadingChange={onReadingChange}
+      embed={embed}
     />
   );
 }

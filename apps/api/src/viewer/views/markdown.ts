@@ -2,7 +2,7 @@ import MarkdownIt from "markdown-it";
 
 import { assetsHead, assetsScripts } from "../assets.ts";
 import { DOCUMENT_HEADERS, viewerRefreshScript, type ArtifactPage } from "../artifact.ts";
-import { artifactBar } from "../chrome/bar.ts";
+import { artifactBar, type ArtifactBarIdentity } from "../chrome/bar.ts";
 import { commentsHost, DOCUMENT_PANEL_CSS } from "../chrome/panel.ts";
 import { escapeJsonText, FAVICON_LINK, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
 import { SHARE_LIVE_SCRIPT, type ShareLiveConfig } from "../share-live-script.ts";
@@ -139,6 +139,7 @@ export function markdownViewerPage(
   refresh: ViewerRefresh,
   comments?: ViewerMarginalComments,
   live?: ShareLiveConfig,
+  bar?: ArtifactBarIdentity,
 ): ArtifactPage {
   const shareCss = live !== undefined || fragment.includes('class="share-pending"') ? `\n${SHARE_PENDING_CSS}` : "";
   const liveBar =
@@ -166,7 +167,7 @@ ${DOCUMENT_CSS}
 ${DOCUMENT_SHELL_CSS}
 ${DOCUMENT_PANEL_CSS}${shareCss}
 </style></head>
-<body>${artifactBar({ chrome })}
+<body>${artifactBar(bar === undefined ? { chrome } : { chrome, ...bar })}
 <div class="docshell" id="docshell">${liveBar}<main class="mdpage" id="document">${fragment}</main>${
     comments === undefined ? "" : commentsHost(true)
   }</div>
@@ -179,4 +180,9 @@ ${tail}${liveTail}
 }
 
 export const markdownView = (model: ViewerModel, fragment: string, live?: ShareLiveConfig): ArtifactPage =>
-  markdownViewerPage(fragment, model.chrome, model.refresh, marginalComments(model.comments), live);
+  markdownViewerPage(fragment, model.chrome, model.refresh, marginalComments(model.comments), live, {
+    artifactId: model.id,
+    kind: model.kind,
+    title: model.title,
+    revisionNumber: model.revision.number,
+  });
