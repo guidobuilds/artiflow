@@ -229,12 +229,22 @@ async function serveSocket(input: {
   };
   room.awareness.on("update", onAwareness);
 
+  const applyAuthorization = (current: CollabAuthorization): boolean => {
+    if (closed) return false;
+    if (!current.ok) {
+      ws.close(current.code, current.reason);
+      return false;
+    }
+    if (current.userId !== authorization.userId) {
+      ws.close(COLLAB_CLOSE_UNAUTHORIZED, "unauthorized");
+      return false;
+    }
+    return true;
+  };
   const checkAuthorization = (): void => {
     authorize({ headers: input.headers, artifactId }).then(
       (current) => {
-        if (closed) return;
-        if (!current.ok) ws.close(current.code, current.reason);
-        else if (current.userId !== authorization.userId) ws.close(COLLAB_CLOSE_UNAUTHORIZED, "unauthorized");
+        applyAuthorization(current);
       },
       () => undefined,
     );
@@ -255,6 +265,15 @@ async function serveSocket(input: {
   if (closed) {
     cleanup = null;
     release();
+    return;
+  }
+
+  const current = await authorize({ headers: input.headers, artifactId }).catch(() => null);
+  if (closed) return;
+  if (current !== null && !applyAuthorization(current)) {
+    const pending = cleanup;
+    cleanup = null;
+    pending?.();
     return;
   }
 
