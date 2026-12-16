@@ -59,8 +59,8 @@ your agent ── publishes ──> artifact <── reads ── owner (dashboa
 
 - **One answer for a missing artifact.** An artifact that is deleted, not yours or no longer shared
   answers the same not-found page, so the viewer never confirms that it exists.
-- **Access is checked on every open.** Removing an invitation or revoking a public link stops the next
-  request, not only the next click in your browser.
+- **Access is checked on every open.** Removing an invitation or turning off a public link stops the
+  next request, not only the next click in your browser.
 - **History stays linear.** A save or a publish that started from an older revision is refused with
   the current one instead of overwriting newer work.
 - **A public link stays read-only.** A visitor cannot comment, edit, see the version history or learn
@@ -72,7 +72,7 @@ your agent ── publishes ──> artifact <── reads ── owner (dashboa
 
 - **No folders or workspaces.** The library is one flat list, filtered by ownership and type.
 - **No partial sharing.** A person either has read access to the whole artifact or none.
-- **No recall.** Deleting an artifact or revoking a link stops new opens; a copy someone already
+- **No recall.** Deleting an artifact or turning off a link stops new opens; a copy someone already
   opened elsewhere is not taken back.
 
 ## Related

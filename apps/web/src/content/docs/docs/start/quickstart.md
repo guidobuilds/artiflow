@@ -93,16 +93,19 @@ Open `<origin>/artifact/<artifactId>` while signed in, or choose **Open** in the
 sends you to the viewer at `/view/<artifactId>`. When you are signed out, that address shows the
 **Sign in to open this** screen and returns you there after you sign in.
 
-The bar above the page shows **Pricing comparison**, `v1`, **Focus** and **Comment**, with **Revisions** below it. Click the title to open the
-page title menu with **Version 1**, **Share…**, **Rename** and **Delete…**. **Focus** (or `F`) hides
-the bar, and `Esc` brings it back. The logo on the left returns to the library; its label is **Back
-to library**.
+The bar above the page shows the back link, **Pricing comparison**, the status button and `v1` on the
+left, with **Comments**, **Share** and **Play** on the right. Click the title to open the page title
+menu with **Rename**, **Copy link to this artifact**, **Export**, **Reload**, **Shortcuts** and
+**Delete**; **Export** is greyed as **Not available for this type yet** for a Page. **Play** (or `P`)
+gives the page the whole window, `F` toggles full screen inside it, and `Esc` leaves full screen first
+and then Play; the X **Exit** in the bar leaves Play at once. The arrow on the left returns to the
+library; its label is **Back to library**.
 
 The library is at `<origin>/library`. Its heading is **Library**, the sidebar lists **Library**,
 **Owned by me** and **Shared with me**, and your page appears as **Pricing comparison** with kind
 Page. The row menu (**⋯**) offers **Open**, **Share…** and **Delete…**.
 
-![The Pricing comparison page in the viewer, with the title menu, v1, Focus and Comment in the bar and the Revisions selector below it.](../../../../assets/docs/page-viewer.png)
+![The Pricing comparison page in the viewer, with the title menu, v1 and the status button on the left, and Comments, Share and Play on the right.](../../../../assets/docs/page-viewer.png)
 
 ## 4. Share it with a person
 
@@ -123,7 +126,7 @@ it opens without an account. The row reads **Anyone with the link can view**. **
 makes it stop resolving for everyone. The full URL is known only while the window stays open;
 **Renew link** in **Link options** replaces it with a new one.
 
-![The share window after inviting tomas@example.com, who is listed with a role select.](../../../../assets/docs/share-dialog.png)
+![The Share window for Untitled document with e2e owner as Owner, the invited accounts editor, commenter and reader with their role selects, and the public link row reading Anyone with the link can view.](../../../../assets/docs/share-dialog.png)
 
 ## Check your work
 

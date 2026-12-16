@@ -198,14 +198,15 @@ new Design offers a starter system with one token of each kind and no components
 
 ## Versions and comments
 
-The version button in the top bar shows and hides **Revisions**, which lists the published versions.
-A pinned version opens read-only with a banner and **Back to current**, and **Revisions** stays
-visible. The owner can choose **Restore** to publish that
-content again as a new version. A Design with two or more publications also offers **Compare**, which
-shows two revisions side by side with **A** and **B** labels and **Back to the app**. Leaving a
-comparison by its exit button, `Esc`, a restore or choosing another revision clears the comparison
-frame as well as the comparison, and closes the inspector; ordinary frame links outside a comparison
-are kept.
+The version button in the top bar shows and hides **Version history**, which lists the published
+versions. Choosing an older one opens it read-only; the version button reads **Viewing version N. Open
+the history** with **Back to the current version** beside it, and **Version history** stays visible.
+The owner can choose **Restore version N** to publish that content again as a new version. A Design
+with two or more publications also offers **Compare version N with the current one** in the version
+list, which shows two revisions side by side, titled with the version number and date and with
+`vN, current` on the current one. Leaving a comparison by **Back to the current version**, `Esc`, a
+restore or choosing another revision clears the comparison frame as well as the comparison, and
+closes the inspector; ordinary frame links outside a comparison are kept.
 
 Comments appear as numbered pins on an artboard, on an element inside it, or on a point. A pin opens
 its thread; you can reply, resolve and reopen. A reader of a shared Design sees the threads without the

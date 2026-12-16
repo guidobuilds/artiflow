@@ -122,8 +122,8 @@ closed event set and what the lines never contain.
 
 ## Known limits
 
-- There is no rate limiting on `/share`, and public links never expire. Rotate or revoke a link from the
-  dashboard when it should stop working.
+- There is no rate limiting on `/share`, and public links never expire. Renew or turn off a link from
+  the Share window when it should stop working.
 - Access tokens are 900-second JWTs. One cannot be revoked in isolation, but deactivating an account
   revokes every token issued to it and both bearer surfaces refuse it from the next request.
 - There is no built-in monitoring, alerting or metrics endpoint. The administration lines are the audit

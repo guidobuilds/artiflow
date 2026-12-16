@@ -56,15 +56,16 @@ refits into the space above it.
   comment draft is waiting to be sent or cancelled. Changing slide is blocked until you send or
   cancel the draft, with **Send or cancel your comment first** on the arrows.
 
-![A deck on its deck screen, showing one slide with Previous, the slide counter 1 / 4 and Next.](../../../../assets/docs/deck.png)
+![A deck on its deck screen, showing one slide with Previous slide, the slide counter 1 / 4 and Next slide.](../../../../assets/docs/deck.png)
 
 ## Versions
 
-The version button in the top bar shows and hides **Revisions**, which starts hidden and always shows
-in an older version. **Revisions** switches to an earlier published version. A pinned version opens
-read-only with a banner and **Back to current**, and the owner can choose **Restore** to publish it
-again as a new version. A Deck with two or more publications also offers **Compare**, which shows two
-revisions side by side with **A** and **B** labels.
+The version button in the top bar shows and hides **Version history**, which starts hidden and always
+shows in an older version. Choosing an older one opens it read-only; the version button reads
+**Viewing version N. Open the history** with **Back to the current version** beside it, and the owner
+can choose **Restore version N** in the panel to publish it again as a new version. A Deck with two or
+more publications also offers **Compare version N with the current one** in the version list, which
+shows two revisions side by side, titled with the version number and date and `vN, current`.
 
 ## Comments
 
@@ -81,10 +82,10 @@ an old version it reads **Go back to the current version to comment**. A reader 
 ## The public link
 
 A public link does not open the deck screen. It renders the deck in the shared read-only shell, one
-slide at a time: **Play** opens Play full screen, the bottom bar carries **Previous slide**, the
-counter and **Next slide** as plain links, the left dock lists the **Slides** and the right dock zooms
-from 50% to 150%. It stays read-only and never shows comments, whatever the **Show comments to
-visitors** option says.
+slide at a time: **Play** opens Play, the bottom bar carries **Previous slide**, the counter and
+**Next slide** as plain links, the left dock lists the **Slides** and the right dock zooms from 50% to
+150%. It stays read-only and never shows comments, whatever the **Show comments to visitors** option
+says.
 
 ## What it does not do yet
 
@@ -98,4 +99,4 @@ visitors** option says.
 
 - [Designs](/docs/artifacts/canvas/) are the canvas form of the same scene.
 - [Create an artifact with your agent](/docs/guides/create-with-agent/) shows how to ask for a Deck.
-- [Publish a public link](/docs/guides/public-link/) covers visitors and revocation.
+- [Publish a public link](/docs/guides/public-link/) covers visitors and turning a link off.

@@ -275,7 +275,8 @@ test.describe("canvas editor", () => {
     if (moved === null) throw new Error("the moved artboard has no bounding box");
     expect(moved.x).toBeGreaterThan(box.x + 20);
     expect(moved.y).toBeGreaterThan(box.y + 20);
-    await expect(page.locator(".artifact-status")).toHaveAttribute("data-state", /saved|saving|unsaved/, {
+    const statusButton = page.locator('[data-artifact-bar] button[aria-haspopup="dialog"]').first();
+    await expect(statusButton).toHaveAttribute("aria-label", /Saved and published|Saving|Unpublished changes/, {
       timeout: 10_000,
     });
   });
