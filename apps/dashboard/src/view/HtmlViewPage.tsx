@@ -3,29 +3,33 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useNavigate } from "@tanstack/react-router";
 
 import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
+import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
-import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu.tsx";
+import { narrowPanelViewport, useArtifactPanel } from "@/components/chrome/use-artifact-panel.ts";
+import { CommentField } from "@/components/comments/comment-field.tsx";
+import { CommentPopover } from "@/components/comments/comment-popover.tsx";
+import { CommentsPanel } from "@/components/comments/comments-panel.tsx";
+import type { CommentAnchorPosition } from "@/components/comments/comments-order.ts";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
-import {
-  browserCommentStorage,
-  openThreadCount,
-  readCommentsVisible,
-  writeCommentsVisible,
-} from "@/comment-visibility.ts";
-import { revealCommentsForHash } from "@/comment-thread-navigation.ts";
+import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
+import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
+import { browserCommentStorage, openThreadCount } from "@/comment-visibility.ts";
 import { listComments } from "@/comments-api.ts";
 import { artifactRoleOf, getArtifactDetail } from "@/editor-api.ts";
 import { viewStatus } from "@/artifact-status.ts";
-import { HtmlFrameComments } from "@/html-frame-comments.tsx";
+import { useHtmlFrameComments } from "@/html-frame-comments.tsx";
 import { getHtmlDocument, htmlFrameProps } from "@/html-document-api.ts";
 import { useOnline } from "@/lib/use-online.ts";
 import { HTML_REFRESH_MS, htmlRefreshDecision, type HtmlRevisionIdentity } from "@/html-refresh.ts";
 import { focusKeyOf, viewHandoffOf, viewsHtmlInApp } from "@/html-surface.ts";
+import { commentPanelStatus } from "@/query/comments.ts";
 import { queryKeys } from "@/query/keys.ts";
+import { useSessionUser } from "@/query/session.ts";
 import { viewSearch } from "@/route-search.ts";
-import { RevisionChrome } from "@/revisions/RevisionChrome.tsx";
+import { VersionHistoryPanel } from "@/revisions/version-history-panel.tsx";
+import { useVersionHistory } from "@/revisions/use-version-history.ts";
 import { frameThread, htmlViewTransport } from "@/view/html-view-transport.ts";
 import { UNKNOWN_REVISION_NOTICE } from "@/revisions/revision-access.ts";
 
@@ -55,20 +59,14 @@ export default function HtmlViewPage({
   const [liveKey, setLiveKey] = useState("live");
   const [commenting, setCommenting] = useState(false);
   const [titleOverride, setTitleOverride] = useState<string | null>(null);
-  const [revisionsOpen, setRevisionsOpen] = useState(false);
+  const [showResolved, setShowResolved] = useState(false);
   const browserOnline = useOnline();
   const [frameNode, setFrameNode] = useState<HTMLIFrameElement | null>(null);
   const commentStorage = useRef(browserCommentStorage());
-  const [commentsVisible, setCommentsVisible] = useState(() =>
-    revealCommentsForHash(readCommentsVisible(commentStorage.current, false), window.location.hash),
-  );
-  const [showResolved, setShowResolved] = useState(false);
+  const panel = useArtifactPanel({ commentStorage: commentStorage.current });
+  const history = useVersionHistory(artifactId);
+  const viewerId = useSessionUser()?.id ?? null;
   const wasHidden = useRef(false);
-
-  const revealComments = useCallback((next: boolean) => {
-    setCommentsVisible(next);
-    writeCommentsVisible(commentStorage.current, next);
-  }, []);
 
   useEffect(() => {
     const sync = () => setVisible(!document.hidden);
@@ -126,12 +124,30 @@ export default function HtmlViewPage({
     enabled: loaded !== null,
   });
   const commentList = comments.data?.ok ? comments.data.value : null;
-  const threads = (commentList?.comments ?? []).map(frameThread);
+  const threads = useMemo(() => (commentList?.comments ?? []).map(frameThread), [commentList]);
 
   const frameTransport = useMemo(
     () => htmlViewTransport(client, artifactId, loaded?.revisionId),
     [artifactId, client, loaded?.revisionId],
   );
+  const pageCanComment = loaded?.canComment === true && (commentList === null || commentList.canComment);
+  const frameComments = useHtmlFrameComments({
+    frame: frameNode,
+    nonce: loaded?.nonce ?? "",
+    revisionId: loaded?.revisionId ?? "",
+    canComment: pageCanComment,
+    canCreate: pageCanComment && revision === null,
+    threads,
+    transport: frameTransport,
+    visible: true,
+    showResolved,
+    onShowResolvedChange: setShowResolved,
+    commenting,
+    onCommentingChange: setCommenting,
+    republished: decision === "defer",
+    onDraftTyped: setDraftHasText,
+    onThreadOpened: () => panel.open("comments"),
+  });
 
   const setFocus = useCallback(
     (on: boolean) => {
@@ -168,6 +184,7 @@ export default function HtmlViewPage({
     },
     [artifactId, focus, navigate],
   );
+  useDismissLayer(revision !== null, () => openRevision(null), DISMISS_LEVEL.oldVersion);
 
   const retry = useCallback(() => {
     void detail.refetch();
@@ -195,7 +212,6 @@ export default function HtmlViewPage({
   const frameProps = htmlFrameProps(value.html);
   const title = titleOverride ?? detail.data.value.title ?? "Untitled page";
   const capabilities = detail.data.value.capabilities;
-  const canComment = loaded?.canComment === true && (commentList === null || commentList.canComment);
   const role = artifactRoleOf(detail.data.value);
   const controls = artifactControlsOf({
     access: role,
@@ -221,110 +237,154 @@ export default function HtmlViewPage({
     oldVersion: revision !== null ? value.revisionNumber : null,
     agent: null,
   });
-  const showRevisions = revision !== null || revisionsOpen;
+  const placements: Record<string, CommentAnchorPosition> = {};
+  frameComments.shown.forEach((thread, index) => {
+    const stale = frameComments.staleIds.includes(thread.id);
+    const top = stale ? undefined : frameComments.anchors[thread.id];
+    placements[thread.id] = { top: top === undefined ? null : top, number: index + 1 };
+  });
+  const closeComments = () => {
+    panel.close();
+    frameComments.activate(null);
+  };
+  const toggleComments = () => {
+    if (panel.panel === "comments") {
+      closeComments();
+      return;
+    }
+    panel.open("comments");
+  };
+  const panelNode =
+    panel.panel === "comments" ? (
+      <CommentsPanel
+        threads={frameComments.shown}
+        placements={placements}
+        status={commentPanelStatus(comments)}
+        activeId={frameComments.activeId}
+        onActivate={frameComments.activate}
+        onResolve={pageCanComment ? frameComments.resolveThread : undefined}
+        onReply={pageCanComment ? frameComments.replyToThread : undefined}
+        onDelete={pageCanComment ? frameComments.deleteThread : undefined}
+        onRetry={() => {
+          void comments.refetch();
+        }}
+        canComment={pageCanComment && frameComments.writer !== null}
+        showResolved={showResolved}
+        onShowResolvedChange={setShowResolved}
+        onClose={closeComments}
+        viewerId={viewerId}
+      />
+    ) : panel.panel === "history" ? (
+      <VersionHistoryPanel
+        versions={history.versions}
+        status={history.status}
+        currentId={history.versions[0]?.id ?? null}
+        viewingId={revision}
+        controls={controls}
+        onView={(id) => {
+          openRevision(id);
+          if (narrowPanelViewport()) panel.close();
+        }}
+        onCompare={() => {}}
+        onRestore={() => {}}
+        restoringId={null}
+        onRetry={history.refresh}
+        onClose={() => panel.close()}
+      />
+    ) : null;
+  const bar = focus ? null : (
+    <ArtifactTopBar
+      artifactId={artifactId}
+      kind="html"
+      title={title}
+      titleId="editor-title"
+      controls={controls}
+      canDelete={capabilities?.delete === true}
+      status={status}
+      statusActions={{ retry, reload: retry }}
+      version={{
+        number: value.revisionNumber > 0 ? value.revisionNumber : null,
+        old: revision !== null,
+        open: panel.panel === "history",
+        onToggle: () => panel.toggle("history"),
+        onReturn: () => openRevision(null),
+      }}
+      extraActions={
+        pageCanComment ? (
+          <ToolbarButton
+            label="Comment on an element"
+            shortcut="C"
+            icon="target"
+            tooltipAlign="end"
+            pressed={commenting}
+            disabledReason={controls.comment.kind === "blocked" ? controls.comment.reason : undefined}
+            data-control="comment"
+            data-comment-mode="true"
+            onClick={() => setCommenting(!commenting)}
+          />
+        ) : null
+      }
+      comments={{
+        open: panel.panel === "comments",
+        count: openThreads,
+        controls: "document-comments",
+        onToggle: toggleComments,
+      }}
+      onPlay={() => setFocus(true)}
+      onReload={retry}
+      onRenamed={setTitleOverride}
+    />
+  );
 
   return (
-    <TooltipProvider>
-      <section
-        className={focus ? "canvas-editor html-view html-view-focus" : "canvas-editor html-view"}
-        aria-labelledby="editor-title"
-      >
-        <ArtifactTopBar
-          artifactId={artifactId}
-          kind="html"
-          title={title}
-          titleId="editor-title"
-          controls={controls}
-          canDelete={capabilities?.delete === true}
-          status={status}
-          statusActions={{ retry, reload: retry }}
-          version={{
-            number: value.revisionNumber > 0 ? value.revisionNumber : null,
-            old: revision !== null,
-            open: revisionsOpen || revision !== null,
-            onToggle: () => {
-              if (revision !== null) return;
-              setRevisionsOpen(!revisionsOpen);
-            },
-            onReturn: () => openRevision(null),
-          }}
-          extraActions={
-            canComment ? (
-              <ToolbarButton
-                label="Comment on an element"
-                shortcut="C"
-                icon="target"
-                tooltipAlign="end"
-                pressed={commenting}
-                data-control="comment"
-                data-comment-mode="true"
-                onClick={() => {
-                  if (!commenting && !commentsVisible) revealComments(true);
-                  setCommenting(!commenting);
-                }}
+    <div ref={frameComments.rootRef} className="h-dvh w-full min-w-0">
+      <TooltipProvider>
+        <ArtifactFrame labelledBy="editor-title" bar={bar} mode={focus ? "full" : "normal"} panel={panelNode}>
+          <div className="flex h-full min-h-0 flex-col">
+            <div className="html-view-stage" data-view="html">
+              <iframe
+                ref={setFrameNode}
+                className="html-view-frame"
+                title={title}
+                sandbox={frameProps.sandbox}
+                referrerPolicy={frameProps.referrerPolicy}
+                srcDoc={frameProps.srcDoc}
               />
-            ) : null
-          }
-          comments={{
-            open: commentsVisible,
-            count: openThreads,
-            controls: "document-comments",
-            onToggle: () => revealComments(!commentsVisible),
-          }}
-          onPlay={() => setFocus(true)}
-          onReload={retry}
-          onRenamed={setTitleOverride}
-          extraMenu={
-            <DropdownMenuCheckboxItem
-              checked={showResolved}
-              disabledReason={commentsVisible ? undefined : "Show comments first"}
-              onSelect={() => setShowResolved(!showResolved)}
-            >
-              Show resolved comments
-            </DropdownMenuCheckboxItem>
-          }
-        />
-        {showRevisions ? (
-          <RevisionChrome
-            artifactId={artifactId}
-            pinnedId={revision}
-            currentHref={`/view/${encodeURIComponent(artifactId)}`}
-            onOpen={openRevision}
-          />
-        ) : null}
-        <div className="html-view-stage">
-          <iframe
-            ref={setFrameNode}
-            className="html-view-frame"
-            title={title}
-            sandbox={frameProps.sandbox}
-            referrerPolicy={frameProps.referrerPolicy}
-            srcDoc={frameProps.srcDoc}
-          />
-          <HtmlFrameComments
-            frame={frameNode}
-            nonce={value.nonce}
-            revisionId={value.revisionId}
-            canComment={canComment}
-            threads={threads}
-            transport={frameTransport}
-            visible={commentsVisible}
-            onVisibleChange={revealComments}
-            showResolved={showResolved}
-            onShowResolvedChange={setShowResolved}
-            commenting={commenting}
-            onCommentingChange={setCommenting}
-            republished={decision === "defer"}
-            onDraftTyped={setDraftHasText}
-          />
-        </div>
-        {focus ? (
-          <button type="button" className="html-view-exit" aria-label="Exit focus mode" onClick={() => setFocus(false)}>
-            Exit focus
-          </button>
-        ) : null}
-      </section>
-    </TooltipProvider>
+              {frameComments.draft === null ? null : (
+                <CommentPopover
+                  frame={frameNode}
+                  scrollX={frameComments.scroll.x}
+                  scrollY={frameComments.scroll.y}
+                  anchorX={frameComments.draft.x}
+                  anchorY={frameComments.draft.y}
+                  className="comment-new-box"
+                  autoFocus
+                >
+                  <CommentField
+                    mode="new"
+                    bare
+                    autoFocus
+                    republished={frameComments.republished}
+                    onSubmit={frameComments.onSubmitDraft}
+                    onCancel={frameComments.onCancelDraft}
+                  />
+                </CommentPopover>
+              )}
+            </div>
+            {focus ? (
+              <button
+                type="button"
+                className="html-view-exit"
+                aria-label="Exit focus mode"
+                onClick={() => setFocus(false)}
+              >
+                Exit focus
+              </button>
+            ) : null}
+          </div>
+        </ArtifactFrame>
+      </TooltipProvider>
+    </div>
   );
 }
 

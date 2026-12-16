@@ -20,6 +20,12 @@ const keyEvent = (key: string, isComposing = false) => {
   };
 };
 
+test("the old-version escape sits under every other layer", () => {
+  assert.ok(DISMISS_LEVEL.oldVersion < DISMISS_LEVEL.selection);
+  assert.ok(DISMISS_LEVEL.oldVersion < DISMISS_LEVEL.panel);
+  assert.ok(DISMISS_LEVEL.oldVersion < DISMISS_LEVEL.commentField);
+});
+
 test("escape closes only the highest layer and leaves the rest open", () => {
   const stack = createDismissStack();
   const closed: string[] = [];

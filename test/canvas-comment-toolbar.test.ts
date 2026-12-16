@@ -153,21 +153,21 @@ test("leaving the comment mode drops the interior draft and ends there", () => {
   assert.match(layer, /const ended = pickingBefore\.current && !picking;/, "ending the mode drops its draft");
   assert.match(
     layer,
-    /if \(await create\(draft, text\)\) \{\s*setDraft\(null\);\s*onDone\(\);\s*\}/,
+    /const failure = await pins\.createThread\(draft, text\);\s*if \(failure === null\) \{\s*setDraft\(null\);\s*onDone\(\);\s*\}/,
     "one created comment ends the mode, as the toolbar always did",
   );
   const scene = read("canvas/scene-comments.tsx");
   const chrome = between(scene, "export function SceneCommentChrome", "\n}\n");
   assert.match(
     chrome,
-    /useDismissLayer\(\s*pins\?\.selecting === true && pins\.openId === null && pins\.draft === null,\s*\(\) => pins\?\.setSelecting\(false\),\s*DISMISS_LEVEL\.interaction,\s*\);/,
+    /useDismissLayer\(\s*pins\?\.selecting === true && pins\.openId === null && pins\.draft === null,\s*\(\) => pins\?\.setSelecting\(false\),\s*DISMISS_LEVEL\.commentPick,\s*\);/,
     "Escape leaves the one comment mode from the chrome that owns it",
   );
-  const composer = read("components/comments/comment-composer.tsx");
+  const field = read("components/comments/comment-field.tsx");
   assert.match(
-    composer,
-    /useDismissLayer\(onCancel !== undefined, cancel, DISMISS_LEVEL\.panel\);/,
-    "the composer closes above the mode, so Escape never strands it",
+    field,
+    /useDismissLayer\(mode === "new" \|\| !empty, cancel, DISMISS_LEVEL\.commentField\);/,
+    "the field closes above the mode, so Escape never strands it",
   );
 });
 
@@ -180,7 +180,7 @@ test("the comment provider wraps the stage and the toolbar together", () => {
   assert.notEqual(provider, -1, "the workspace owns the scene comment provider");
   assert.equal(provider < stageWrap, true, "the provider opens before the stage");
   assert.equal(pill < closed, true, "and closes after the tool pill, so the pill reads its state");
-  assert.match(page, /kind="canvas"/, "the workspace keeps the canvas kind");
+  assert.match(page, /kind: "canvas",/, "the workspace keeps the canvas kind");
   const stage = read("canvas/stage/CanvasStage.tsx");
   assert.equal(stage.includes("<SceneComments"), false, "the stage no longer nests a provider of its own");
   assert.match(stage, /<SceneCommentChrome \/>/, "the stage still draws the pins chrome inside the provider");

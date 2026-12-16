@@ -32,6 +32,7 @@ import { resolveReconnect } from "./scene-reconnect-coordinator.ts";
 import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
 import { frameArtboardModeOf, frameHtmlOf, type Scene, type SceneNode } from "@artiflow/domain/scene";
 import type { CanvasRoute } from "../route-search.ts";
+import type { ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 
 const AGENT_ABSORB_RETRY_MS = 300;
 const AGENT_ABSORB_TRIES = 200;
@@ -48,12 +49,14 @@ export function EditingCanvas({
   answer,
   retryRemote,
   route,
+  panel,
 }: {
   access: CanvasAccess;
   initial: SceneDraft;
   answer: SceneRefetchAnswer;
   retryRemote: () => void;
   route: CanvasRoute;
+  panel: ArtifactPanelController;
 }) {
   const { session, state } = useSceneSession({ initial });
   const canvas = useCanvasView({ firstFrame: initial.scene.frames[0]?.id ?? null });
@@ -469,6 +472,7 @@ export function EditingCanvas({
   return (
     <CanvasWorkspace
       route={route}
+      panel={panel}
       controls={controls}
       topControls={topControls}
       status={status}

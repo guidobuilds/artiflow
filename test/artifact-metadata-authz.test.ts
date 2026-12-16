@@ -8,7 +8,6 @@ import { artifacts, artifactRevisions } from "../apps/api/src/adapters/postgres/
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
-import { compareView } from "../apps/api/src/viewer/views/compare.ts";
 import { escapeJsonText } from "../apps/api/src/viewer/chrome/theme.ts";
 
 const OWNER = "user-owner";
@@ -400,19 +399,14 @@ test("P10 without a configured origin the mutation is not mounted at all", async
   assert.deepEqual([reply.status, reply.json], [405, { error: "method_not_allowed" }]);
 });
 
-test("P11 a hostile stored title leaves the bar and the island payload escaped", () => {
+test("P11 a hostile stored title leaves the comparison redirect and the island payload escaped", async () => {
   const hostile = "</script><script>alert(1)</script>";
-  const compare = compareView({
-    artifactId: ID,
-    title: hostile,
-    kind: "canvas",
-    frameName: null,
-    sides: [{ label: "B", revisionId: ID, number: 3, publishedAt: "2024-05-06T00:00:00.000Z", srcdoc: "" }],
-  });
-  assert.equal(compare.html.includes("<script>alert(1)</script>"), false, "the bar never emits the raw title");
-  assert.match(compare.html, /&lt;\/script&gt;/);
+  const { at } = harness({ held: store({ title: hostile }) });
+  const reply = await at(ID, { title: hostile });
+  assert.equal(reply.status, 200, "the stored title is accepted");
   const embedded = escapeJsonText(JSON.stringify({ id: ID, title: hostile, kind: "html" }));
   assert.equal(embedded.includes("</script"), false, "the island's JSON data block cannot be closed by a title");
+  assert.equal(embedded.includes("\\u003c/script"), true);
 });
 
 test("P12 the same rename twice stays a title write, and a rename never allocates a revision", async () => {

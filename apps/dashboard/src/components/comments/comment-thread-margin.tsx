@@ -3,7 +3,6 @@ import {
   useEffect,
   useEffectEvent,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -30,9 +29,8 @@ import {
   visibleThreads,
   writeCommentsVisible,
 } from "@/comment-visibility.ts";
-import { CommentComposer } from "./comment-composer.tsx";
 import { CommentThreadCard, authorName } from "./comment-thread-card.tsx";
-import type { CommentDraft, CommentThread, CommentThreadsStatus, ThreadReply } from "./comment-types.ts";
+import type { CommentThread, CommentThreadsStatus, ThreadReply } from "./comment-types.ts";
 
 export type { CommentAuthor, CommentDraft, CommentThread, CommentThreadsStatus, ThreadReply } from "./comment-types.ts";
 
@@ -47,10 +45,6 @@ export type CommentThreadMarginProps = {
   onRetry?: () => void;
   status: CommentThreadsStatus;
   canComment: boolean;
-  draft?: CommentDraft | null;
-  republished?: boolean;
-  onSubmitDraft?: (body: string) => void;
-  onCancelDraft?: () => void;
   publishError?: string | null;
   storage?: CommentStorage | null;
   visible?: boolean;
@@ -59,11 +53,8 @@ export type CommentThreadMarginProps = {
   showResolved?: boolean;
   topControls?: ReactNode;
   collapsedActiveId?: string | null;
-  draftAnchorTop?: number;
-  autoFocusDraft?: boolean;
   minTop?: number;
   layerOffset?: number;
-  heights?: Record<string, number>;
   measuredHeight?: { collapsed: number; active: number };
   className?: string;
 };
@@ -216,45 +207,6 @@ function useCompactViewport(): boolean {
   return compact;
 }
 
-function DockSlot({ top, children }: { top: number; children: ReactNode }) {
-  const slot = useRef<HTMLDivElement>(null);
-  const [placed, setPlaced] = useState(top);
-  useLayoutEffect(() => {
-    const element = slot.current;
-    const rail = element?.parentElement;
-    if (!element || !rail) return;
-    const place = () => setPlaced(Math.max(0, Math.min(top, rail.clientHeight - element.offsetHeight)));
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(rail);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [top]);
-  return (
-    <div ref={slot} className="comment-thread-dock-slot" style={{ top: placed }}>
-      {children}
-    </div>
-  );
-}
-
-function draftPlacement(
-  placements: ThreadPlacement[],
-  anchorTop: number,
-  height: number,
-  minTop: number,
-): ThreadPlacement {
-  const [placed] = layoutCommentThreads({
-    threads: [
-      ...placements.map(({ id, anchorTop: top, height: size }) => ({ id, anchorTop: top, height: size })),
-      { id: "__draft__", anchorTop, height },
-    ],
-    activeId: "__draft__",
-    gap: PILL_GAP,
-    minTop,
-  }).filter((placement) => placement.id === "__draft__");
-  return placed ?? { id: "__draft__", anchorTop, height, top: marginHeight(placements, PILL_GAP) };
-}
-
 function Skeleton() {
   return (
     <div className="comment-thread-skeletons" aria-hidden="true">
@@ -275,10 +227,6 @@ export default function CommentThreadMargin({
   onRetry,
   status,
   canComment,
-  draft = null,
-  republished = false,
-  onSubmitDraft,
-  onCancelDraft,
   publishError = null,
   storage,
   visible: visibleProp,
@@ -287,11 +235,8 @@ export default function CommentThreadMargin({
   showResolved: showResolvedProp,
   topControls,
   collapsedActiveId = null,
-  draftAnchorTop = 0,
-  autoFocusDraft = false,
   minTop = 0,
   layerOffset = 0,
-  heights = {},
   measuredHeight,
   className,
 }: CommentThreadMarginProps) {
@@ -342,17 +287,16 @@ export default function CommentThreadMargin({
         threads: placed.map((thread) => ({
           id: thread.id,
           anchorTop: anchors[thread.id] ?? 0,
-          height: heights[thread.id] ?? measured[thread.id] ?? collapsed,
+          height: measured[thread.id] ?? collapsed,
         })),
         activeId,
         gap: PILL_GAP,
         minTop,
       }),
-    [placed, anchors, heights, measured, activeId, collapsed, minTop],
+    [placed, anchors, measured, activeId, collapsed, minTop],
   );
   const order = useMemo(() => threadOrder(shown, anchors), [shown, anchors]);
   const activeThread = activeId === null ? null : (threads.find((thread) => thread.id === activeId) ?? null);
-  const draftTop = draft === null ? 0 : draftPlacement(placements, draftAnchorTop, collapsed, minTop).top;
   const columnTop = marginHeight(placements, PILL_GAP);
   const compact = useCompactViewport();
   const pendingLink = useRef(typeof window !== "undefined" && parseThreadHash(window.location.hash) !== null);
@@ -384,10 +328,7 @@ export default function CommentThreadMargin({
     if (next !== href) window.history.replaceState(window.history.state, "", next);
   }, [activeId]);
   const sheetOpen =
-    compact &&
-    visible &&
-    status !== "error" &&
-    (draft !== null || (activeThread !== null && activeThread.id !== collapsedActiveId));
+    compact && visible && status !== "error" && activeThread !== null && activeThread.id !== collapsedActiveId;
   const firstThread = order[0] ?? null;
   const showBar = compact || topControls !== undefined || (toggleHost !== null && chrome.togglePlacement === "inside");
   return (
@@ -477,26 +418,6 @@ export default function CommentThreadMargin({
                     />
                   );
                 })}
-                {draft !== null ? (
-                  <span
-                    aria-hidden="true"
-                    className="comment-thread-pill comment-thread-pill-solo comment-thread-pill-draft"
-                    style={{ top: draftTop + layerOffset }}
-                  >
-                    <UserAvatar aria-hidden="true" image={draft.authorImage} />
-                  </span>
-                ) : null}
-                {draft !== null && !compact ? (
-                  <DockSlot top={draftTop + layerOffset}>
-                    <CommentComposer
-                      draft={draft}
-                      republished={republished}
-                      autoFocus={autoFocusDraft}
-                      onSubmit={onSubmitDraft}
-                      onCancel={onCancelDraft}
-                    />
-                  </DockSlot>
-                ) : null}
                 {unplaced.length > 0 && !compact ? (
                   <div
                     role="group"
@@ -522,29 +443,18 @@ export default function CommentThreadMargin({
         ) : null}
       </div>
       {chrome.togglePlacement === "floating" && toggleHost !== null ? createPortal(toggleControl, toggleHost) : null}
-      {sheetOpen ? (
-        <MobileSheet onBackdrop={() => (draft !== null ? onCancelDraft?.() : onActivate(null))}>
-          {draft !== null ? (
-            <CommentComposer
-              sheet
-              republished={republished}
-              draft={draft}
-              autoFocus={autoFocusDraft}
-              onSubmit={onSubmitDraft}
-              onCancel={onCancelDraft}
-            />
-          ) : activeThread !== null ? (
-            <CommentThreadCard
-              sheet
-              key={activeThread.id}
-              thread={activeThread}
-              canComment={canComment}
-              onClose={() => onActivate(null)}
-              onResolve={onResolve}
-              onReply={onReply}
-              onDelete={onDelete}
-            />
-          ) : null}
+      {sheetOpen && activeThread !== null ? (
+        <MobileSheet onBackdrop={() => onActivate(null)}>
+          <CommentThreadCard
+            sheet
+            key={activeThread.id}
+            thread={activeThread}
+            canComment={canComment}
+            onClose={() => onActivate(null)}
+            onResolve={onResolve}
+            onReply={onReply}
+            onDelete={onDelete}
+          />
         </MobileSheet>
       ) : null}
     </section>

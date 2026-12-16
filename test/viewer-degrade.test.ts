@@ -96,7 +96,7 @@ test("the framed viewer refuses to report success on a rejected response and kee
   const frame = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
   const island = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
   assert.match(frame, /setBusy\(false\);/);
-  assert.match(frame, /setRetry\(\(\) => \(\) => mutate\(run, after\)\);/);
+  assert.match(frame, /setRetry\(\(\) => \(\) => \{\s*void mutate\(run, after\);\s*\}\);/);
   assert.equal(
     /onSubmitDraft=\{\(body\) => \{[^}]*setDraft\(null\)/.test(frame),
     false,

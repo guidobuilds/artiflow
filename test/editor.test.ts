@@ -86,7 +86,7 @@ test("fixed toolbar exposes the exact ordered groups and labeled commands", () =
     new URL("../apps/dashboard/src/components/editor/formatting-toolbar.tsx", import.meta.url),
     "utf8",
   );
-  assert.ok(page.indexOf("<DocumentFormattingToolbar") < page.indexOf("className={`editor-workspace"));
+  assert.ok(page.indexOf("<DocumentFormattingToolbar") < page.indexOf('className="editor-workspace"'));
   assert.match(toolbar, /<div role="toolbar" aria-label="Document formatting" className="editor-formatting">/);
   assert.match(toolbar, /toolbarGroups\.map/);
   assert.match(toolbar, /aria-pressed=\{entry\.active \? !!active\?\.\[entry\.command\] : undefined\}/);
@@ -94,32 +94,29 @@ test("fixed toolbar exposes the exact ordered groups and labeled commands", () =
   assert.doesNotMatch(page, /insertOpen|pointerBlock|setGutter|insertMenuPosition|editor-insert/);
 });
 
-test("the formatting toolbar and the tab list outlive a tab switch because the shell owns them", () => {
+test("the formatting toolbar and the tab list sit inside the stage above the text", () => {
   const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
   const page = read("apps/dashboard/src/EditorPage.tsx");
   const toolbar = read("apps/dashboard/src/components/editor/formatting-toolbar.tsx");
   const shell = page.slice(page.indexOf("function DocumentShell"), page.indexOf("function DocumentEditor"));
+  const editor = page.slice(page.indexOf("function DocumentEditor"));
   assert.ok(
-    shell.indexOf("<DocumentFormattingToolbar") < shell.indexOf("{ready ? ("),
-    "the toolbar renders above the per-tab branch, so loading never replaces it",
+    editor.indexOf("<DocumentFormattingToolbar") < editor.indexOf('className="editor-workspace"'),
+    "the toolbar renders inside the stage above the text",
+  );
+  assert.ok(
+    editor.indexOf("<DocumentTabSwitcher") < editor.indexOf('className="editor-workspace"'),
+    "the tab list renders inside the stage above the text",
   );
   assert.match(
-    shell,
-    /<DocumentFormattingToolbar\s+editor=\{live\.editor\}\s+readOnly=\{!ready \|\| !canEdit \|\| live\.readOnly\}\s+pageZoom=\{pageZoom\}\s+onPageZoomChange=\{changePageZoom\}\s+artifactId=\{initial\.artifactId\}\s+tabId=\{tabId\}/,
+    editor,
+    /<DocumentFormattingToolbar\s+editor=\{editor\}\s+readOnly=\{readOnly\}\s+pageZoom=\{pageZoom\}\s+onPageZoomChange=\{onPageZoomChange\}\s+artifactId=\{initial\.artifactId\}\s+tabId=\{tabId\}/,
   );
   assert.match(
     toolbar,
     /<SuggestionToggle\s+artifactId=\{artifactId\}\s+tabId=\{tabId\}/,
     "the suggestions button moved to the end of the formatting toolbar",
   );
-  const keyed = page.slice(page.indexOf("function DocumentEditor"));
-  assert.doesNotMatch(keyed, /role="toolbar"/, "the keyed editor no longer redraws the toolbar");
-  assert.match(
-    keyed,
-    /useEffect\(\(\) => \(\) => onLive\(NO_EDITOR\), \[onLive\]\)/,
-    "an unmounting editor reports no editor",
-  );
-  assert.match(keyed, /onLive\(\{ editor, readOnly \}\)/);
   assert.match(toolbar, /artifactId\?: string;\s*tabId\?: string;/);
   assert.match(
     toolbar,
@@ -128,11 +125,11 @@ test("the formatting toolbar and the tab list outlive a tab switch because the s
   );
   assert.match(
     shell,
-    /\{ready \? \(\s*<DocumentEditor\s+key=\{`\$\{initial\.artifactId\}:\$\{tabId\}:\$\{pinnedRevision \?\? "live"\}`\}/,
+    /return ready \? \(\s*<DocumentEditor\s+key=\{`\$\{initial\.artifactId\}:\$\{tabId\}:\$\{pinnedRevision \?\? "live"\}`\}/,
   );
   assert.match(shell, /<p role="status">Loading document…<\/p>/);
   assert.ok(
-    shell.indexOf('<p role="status">Loading document…</p>') > shell.indexOf("{ready ? ("),
+    shell.indexOf('<p role="status">Loading document…</p>') > shell.indexOf("return ready ? ("),
     "only the canvas area falls back to the loading status",
   );
 });
@@ -192,13 +189,8 @@ test("toolbar active predicates follow marks, lists, link and table selections",
 import { Autosave, AUTOSAVE_MS } from "../apps/dashboard/src/editor-autosave.ts";
 import * as insertMenu from "../apps/dashboard/src/editor-markdown.ts";
 import { markdown, markdownExtensions } from "../apps/dashboard/src/editor-markdown.ts";
-import {
-  getDocument,
-  listRevisions,
-  saveDocument,
-  restoreRevision,
-  openArtifact,
-} from "../apps/dashboard/src/editor-api.ts";
+import { getDocument, saveDocument, openArtifact } from "../apps/dashboard/src/editor-api.ts";
+import { listRevisions, restoreRevision } from "../apps/dashboard/src/revisions/revisions-api.ts";
 import { SELECTION_MENU_KEY } from "../apps/dashboard/src/components/editor/selection-menu-key.ts";
 import { EditorState, Plugin } from "@tiptap/pm/state";
 import { Schema } from "@tiptap/pm/model";
@@ -297,7 +289,8 @@ test("toolbar wraps in flow on theme tokens; selection bubble remains independen
   assert.match(css, /\.editor-icon\[aria-pressed="true"\][^}]*background: var\(--selected\)/);
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(page, /<BubbleMenu\s+editor=\{editor\}/);
-  assert.match(page, /<SelectionMenu[^]*?canComment=\{comments\.canComment\}/);
+  assert.match(page, /<SelectionMenu[^]*?canComment=\{menuCanComment\}/);
+  assert.match(page, /<SelectionMenu[^]*?canFormat=\{menuCanFormat\}/);
   const menu = readFileSync(
     new URL("../apps/dashboard/src/components/editor/selection-menu.tsx", import.meta.url),
     "utf8",
@@ -317,15 +310,16 @@ test("the selection menu hides through its own plugin key and closes on the dism
   assert.match(page, /onHide: \(\) => setMenuOpen\(false\)/);
   assert.match(page, /selectionCommentShortcut\(\(\) => commentShortcut\.current\(\)\)/);
   assert.match(menu, /<CommentActionButton showLabel onComment=\{onComment\}/);
-  const start = page.slice(page.indexOf("const startComment"), page.indexOf("commentShortcut.current = startComment"));
-  assert.match(start, /if \(!editor \|\| readOnly \|\| !comments\.canComment\) return false/);
-  assert.match(start, /revealComments\(true\)/, "commenting reveals the shelf through the persisted preference");
-  const shell = page.slice(page.indexOf("function DocumentShell"), page.indexOf("function DocumentEditor"));
   assert.match(
-    shell,
-    /setCommentsVisible\(next\);\s*writeCommentsVisible\(commentStorage\.current, next\);/,
-    "revealing the shelf still records the preference",
+    page,
+    /if \(editor === null \|\| editor\.isEditable \|\| !canCreateComment \|\| editRefused\) return;/,
+    "a non-editable commenter gets the Mod-Alt-m shortcut from a window listener",
   );
+  const start = page.slice(page.indexOf("const startComment"), page.indexOf("commentShortcut.current = startComment"));
+  assert.match(start, /if \(!editor \|\| !canCreateComment \|\| !comments\.canComment\) return false/);
+  assert.match(start, /panel\.open\("comments"\)/, "commenting opens the comments panel");
+  const shell = page.slice(page.indexOf("function DocumentShell"), page.indexOf("function DocumentEditor"));
+  assert.match(shell, /useArtifactPanel\(\{ commentStorage: commentStorage\.current \}\)/, "the shell owns one panel");
   assert.match(start, /hideSelectionMenu\(\)/);
   assert.doesNotMatch(start, /commentsVisible|onData/, "commenting never waits for the panel to exist");
   assert.match(menu, /export const SELECTION_COMMENT_SHORTCUT = "Mod-Alt-m"/);
@@ -817,13 +811,12 @@ test("editor wiring keeps explicit discard confirmations, history and reader con
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(page, /window\.confirm\("Reload from server and discard your unsaved local edits\?"\)/);
   assert.match(page, /window\.confirm\(\s*`Restore version/);
-  assert.match(page, /restoreRevision\(\s*initial\.artifactId,\s*revision\.id,\s*knownRevisionId,\s*tabId\)/);
+  assert.match(page, /restoreRevision\(\{/);
+  assert.match(page, /<VersionHistoryPanel/);
   assert.match(page, /editor\?\.setEditable\(!readOnly, false\)/);
   assert.match(page, /emitUpdate: false/);
   assert.match(page, /beforeunload/);
-  assert.match(page, /Version \{revision\.revisionNumber\}/);
-  assert.match(page, /dateTime=\{revision\.createdAt\}/);
-  assert.match(page, /disabled=\{\s*busy \|\| readOnly/);
+  assert.match(page, /restoringId=\{restoringId\}/);
   const router = readFileSync(new URL("../apps/dashboard/src/router.tsx", import.meta.url), "utf8");
   assert.match(router, /<EditorPage artifactId=/);
   for (const file of ["LibraryPage.tsx", "CommandPalette.tsx"]) {
@@ -848,7 +841,7 @@ test("a caller who may only read keeps the document and the comments, and loses 
   assert.match(page, /documentStatus\(\{/, "the status comes from the shared table");
   assert.match(
     page,
-    /if \(!editor \|\| collab !== null \|\| !canEdit\) return;\n\s*const controller = new Autosave\(/,
+    /if \(!editor \|\| collab !== null \|\| !canEdit\) return;\n\s*const opening = initialRef\.current;\n\s*const controller = new Autosave\(\s*opening,/,
     "no autosave runs for a reader",
   );
   assert.match(
@@ -863,14 +856,15 @@ test("a caller who may only read keeps the document and the comments, and loses 
   );
   assert.match(
     page,
-    /readOnlyViewer \|\| \(collab !== null && collab\.tabId === tabId\)/,
-    "a reader renders without a session",
+    /readOnlyViewer \|\| liveCollab !== null/,
+    "a reader renders without a session and a live view only sees the matching session",
   );
   assert.match(
     page,
-    /\{readOnly \? null : \(\s*<IconAction\s+icon="history"\s+label=\{`Restore version/,
-    "restoring a version is not offered",
+    /<VersionHistoryPanel[\s\S]*?controls=\{controls\}/,
+    "restoring a version follows the shared control table",
   );
+  assert.doesNotMatch(page, /Restore version \$\{revision\./, "the old history list with its own restore rule is gone");
   assert.match(page, /const comments = useArtifactComments\(\{/, "the comment panel still mounts for a reader");
 });
 
@@ -904,7 +898,7 @@ test("the document chrome renders the shared artifact top bar with its version a
   );
   assert.equal(page.includes("editor-topbar"), false, "the handwritten topbar class is gone from the page");
   assert.equal((page.match(/<header\b/g) ?? []).length, 0, "the page never draws its own header");
-  assert.match(page, /aria-labelledby="editor-title"/);
+  assert.match(page, /labelledBy="editor-title"/);
   assert.match(page, /style=\{\{ "--doc-page-zoom": String\(pageZoom\) \} as CSSProperties\}/);
   assert.match(
     page,
@@ -962,7 +956,7 @@ test("editing requests reuse same-origin JSON/Origin conventions and retain type
     assert.equal((await listRevisions("a")).ok, true);
     assert.equal((await saveDocument("a", "next", "r1", 4)).ok, true);
     assert.equal((await saveDocument("a", "whole", "r1")).ok, true);
-    assert.equal((await restoreRevision("a", "r1", "r2")).ok, true);
+    assert.equal((await restoreRevision({ artifactId: "a", revisionId: "r1", expectedRevisionId: "r2" })).ok, true);
     assert.deepEqual(
       calls.map((c) => [c.url, c.init.method]),
       [
@@ -1194,7 +1188,10 @@ test("a tab-scoped read, save and restore name the tab while the main tab keeps 
   try {
     assert.equal((await getDocument("a", "notes")).ok, true);
     assert.equal((await saveDocument("a", "next", "r1", 4, "notes")).ok, true);
-    assert.equal((await restoreRevision("a", "r1", "r2", "notes")).ok, true);
+    assert.equal(
+      (await restoreRevision({ artifactId: "a", revisionId: "r1", expectedRevisionId: "r2", tabId: "notes" })).ok,
+      true,
+    );
     assert.equal((await getDocument("a")).ok, true);
     assert.equal((await saveDocument("a", "whole", "r1")).ok, true);
     assert.deepEqual(
@@ -1243,7 +1240,7 @@ test("an unpublished tab reads, saves and restores without a revision guard", as
       "a tab that was never published reads as an empty editable document",
     );
     assert.equal((await saveDocument("a", "first", null)).ok, true, "the first save publishes revision 1");
-    assert.equal((await restoreRevision("a", "r1", null)).ok, true);
+    assert.equal((await restoreRevision({ artifactId: "a", revisionId: "r1", expectedRevisionId: null })).ok, true);
     assert.deepEqual(
       JSON.parse(calls[1]!.init.body as string),
       { text: "first" },

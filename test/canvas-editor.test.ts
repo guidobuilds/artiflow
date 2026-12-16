@@ -1304,11 +1304,9 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /event\.key === "ArrowDown"/);
   const css = source("../apps/dashboard/src/styles/globals.css");
   assert.match(css, /\.canvas-layer-row\b/);
-  assert.match(
-    css,
-    /\.canvas-inspector \{\s*position: absolute;/,
-    "the inspector floats over the canvas instead of taking a column from it",
-  );
+  assert.doesNotMatch(css, /\.canvas-inspector\s*\{/, "the floating inspector rule is gone");
+  const inspector = source("../apps/dashboard/src/canvas/inspector/InspectorPanel.tsx");
+  assert.match(inspector, /<ArtifactPanel\b/, "the inspector is drawn by the shared panel");
   assert.doesNotMatch(css, /canvas-inspector-open/, "opening the inspector never reflows the canvas");
   assert.match(css, /\.canvas-marquee\b/);
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
@@ -1525,9 +1523,8 @@ test("a shift click on the canvas adds to the selection instead of starting a na
   const stageWrap = /\.canvas-stage-wrap \{[^}]*\}/.exec(css)?.[0];
   assert.ok(stageWrap, "the stage wrapper keeps its rule");
   assert.match(stageWrap, /user-select: none;/, "the page text around the canvas is not selectable");
-  const inspector = /\.canvas-inspector \{[^}]*\}/.exec(css)?.[0];
-  assert.ok(inspector, "the inspector keeps its rule");
-  assert.doesNotMatch(inspector, /user-select: none/, "the text in the inspector stays selectable");
+  const inspectorPanel = source("../apps/dashboard/src/components/chrome/artifact-panel.tsx");
+  assert.equal(inspectorPanel.includes("user-select: none"), false, "the text in the inspector stays selectable");
 });
 
 test("the canvas chrome is one shared bar, a pages panel, an edit pill, the zoom corner and its docks", () => {
@@ -1571,9 +1568,10 @@ test("the canvas chrome is one shared bar, a pages panel, an edit pill, the zoom
   assert.equal(css.includes(".artifact-topbar"), false, "the old bar classes and rules are gone");
   assert.match(
     css,
-    /\.editor-workspace \{[^}]*min-height: calc\(100dvh - 100px\);/,
-    "the workspace follows the 52px bar",
+    /\.document-editor \{[^}]*height: 100%;[^}]*overflow-y: auto;/,
+    "the document scrolls inside the stage",
   );
+  assert.match(css, /\.canvas-workspace \{[^}]*height: 100%;/, "the design stage fills the frame stage");
 
   assert.doesNotMatch(page, /className="canvas-frames"/, "the frames row under the canvas is gone");
   assert.doesNotMatch(page, /className="canvas-layers-column"/, "layers no longer have a column of their own");
@@ -2565,4 +2563,11 @@ test("the element bar leaves commenting to the toolbar and the shortcut", () => 
     /at === null \? null : commentDockAtOf\(\{ at, frameW, frameH, inverse \}\)/,
     "the dock is clamped against the artboard size and the zoom",
   );
+});
+
+test("opening and closing the inspector freezes the design viewport", () => {
+  const page = source("../apps/dashboard/src/canvas/canvas-workspace.tsx");
+  assert.match(page, /freezeViewRef\.current\(\);\s*setInspectorClosedFor\(null\);\s*panel\.open\("inspector"\);/);
+  assert.match(page, /freezeViewRef\.current\(\);\s*panel\.close\(\);/);
+  assert.match(page, /const closeInspector = \(\) => \{\s*freezeView\(\);/);
 });

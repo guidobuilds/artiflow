@@ -14,6 +14,10 @@ export function useToast(): ToastContextValue {
   return value;
 }
 
+export function useOptionalToast(): ToastContextValue["toast"] | null {
+  return useContext(ToastContext)?.toast ?? null;
+}
+
 const TOAST_MS = 4000;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -34,8 +38,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       <div
+        data-toast-region=""
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-[var(--toast-bottom)] z-60 flex justify-center px-4"
+        className="pointer-events-none fixed inset-x-0 bottom-[var(--toast-bottom)] z-60 flex justify-center px-4 transition-transform duration-160"
       >
         {toast ? (
           <div

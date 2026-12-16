@@ -16,9 +16,6 @@ const encodeHashId = (id: string): string =>
 
 export const formatThreadHash = (id: string): string => `#c-${encodeHashId(id)}`;
 
-export const revealCommentsForHash = (storedVisible: boolean, hash: string): boolean =>
-  storedVisible || parseThreadHash(hash) !== null;
-
 export function threadHashUrl(href: string, id: string | null): string {
   const hashAt = href.indexOf("#");
   const base = hashAt < 0 ? href : href.slice(0, hashAt);

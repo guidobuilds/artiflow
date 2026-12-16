@@ -154,7 +154,7 @@ test("the shell reads the stored zoom, owns the write and scales the page throug
   assert.match(page, /<DocumentEditor[\s\S]*?pageZoom=\{pageZoom\}/);
   assert.match(
     page,
-    /\[measureAnchors, comments\.list, state\.text, commentsVisible, showResolved, pageZoom\]/,
+    /\[measureAnchors, comments\.list, state\.text, showResolved, pageZoom\]/,
     "the anchors re-measure when the page scales",
   );
   assert.equal(page.includes("localStorage"), false, "the shell only reaches storage through the module");
@@ -188,17 +188,16 @@ test("the shared toolbar keeps every existing control and its grouped layout", (
   );
 });
 
-test("the shell keeps one comment writer and the earlier anchor dependencies", () => {
-  assert.equal((page.match(/writeCommentsVisible\(commentStorage\.current, next\)/g) ?? []).length, 1);
-  assert.match(
-    page,
-    /revealCommentsForHash\(readCommentsVisible\(commentStorage\.current, false\), window\.location\.hash\)/,
+test("the shell keeps the shared panel preference and the earlier anchor dependencies", () => {
+  const hook = readFileSync(
+    new URL("../apps/dashboard/src/components/chrome/use-artifact-panel.ts", import.meta.url),
+    "utf8",
   );
-  assert.match(
-    page,
-    /<CommentMarginRail\s+visible=\{commentsVisible\}\s+onVisibleChange=\{revealComments\}/,
-    "the margin rail still takes its visibility from the shell",
-  );
+  assert.match(hook, /writeCommentsVisible\(storageRef\.current, next === "comments"\)/);
+  assert.match(hook, /initialArtifactPanel\(/);
+  assert.match(page, /useArtifactPanel\(\{ commentStorage: commentStorage\.current \}\)/);
+  assert.match(page, /<ArtifactFrame\b/, "the document is drawn by the shared frame");
+  assert.match(page, /panel=\{panelNode\}/, "the shell hands the frame its one panel");
   assert.match(page, /const measureAnchors = useCallback\(\(\) => \{/);
   assert.match(page, /const next: Record<string, number> = \{\};/);
 });

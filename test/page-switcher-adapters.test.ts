@@ -27,19 +27,15 @@ test("the document tabs are the shared switcher, pinned the same way inside the 
   assert.match(page, /const PINNED_KEY = "artiflow:doc-tabs-pinned";/, "the pinned choice survives the session");
   assert.match(page, /window\.localStorage\.setItem\(PINNED_KEY, String\(pinned\)\)/);
   assert.equal((editor.match(/<DocumentTabSwitcher\b/g) ?? []).length, 1, "one switcher serves the document");
-  const shell = between(editor, "function DocumentShell", "function DocumentEditor");
+  const body = editor.slice(editor.indexOf("function DocumentEditor"));
   assert.ok(
-    shell.indexOf("<DocumentTabSwitcher") < shell.indexOf("{ready ? ("),
-    "the tab list renders above the per-tab branch, so loading never removes it",
+    body.indexOf("<DocumentTabSwitcher") < body.indexOf('className="editor-workspace"'),
+    "the tab list renders inside the stage above the text",
   );
+  assert.match(body, /<DocumentTabSwitcher\s+artifactId=\{initial\.artifactId\}/, "tabs sit on the page, not in a bar");
   assert.match(
-    shell,
-    /<DocumentTabSwitcher\s+artifactId=\{initial\.artifactId\}/,
-    "tabs sit on the page, not in a bar",
-  );
-  assert.match(
-    shell,
-    /readOnly=\{!canEdit \|\| live\.readOnly\}/,
+    body,
+    /readOnly=\{!canEdit \|\| readOnly\}/,
     "a read-only document keeps the switcher but loses its actions",
   );
   const canvas = between(editor, '<div className="editor-canvas" ref={canvasRef}>', "{editor ? (");
@@ -89,19 +85,11 @@ test("the stylesheet drops the old tab bar and canvas page rows for the shared s
   );
   assert.match(
     styles,
-    /\.editor-chrome-page \{[^}]*position: relative;[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\) 28px;[^}]*padding: clamp\(44px, 7vh, 88px\) var\(--doc-page-gutter\) 0;/,
-    "the shell row reuses the canvas columns and keeps the original top gap",
+    /\.editor-chrome-page \{[^}]*position: relative;[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\);[^}]*padding: clamp\(44px, 7vh, 88px\) var\(--doc-page-gutter\) 0;/,
+    "the shell row keeps the original top gap over the text column",
   );
-  assert.match(
-    styles,
-    /\.editor-chrome\.editor-margin-open \.editor-chrome-page \{[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\) 300px;\s*column-gap: 24px;/,
-    "the shell row follows the open comment rail",
-  );
-  assert.match(
-    styles,
-    /\.document-editor:has\(\.editor-panel-open\) \{[^}]*--doc-page-panel: 320px;/,
-    "and the open side panel narrows the page measure instead of the columns",
-  );
+  assert.equal(styles.includes(".editor-margin-open"), false, "the comment rail column is gone");
+  assert.equal(styles.includes(".editor-panel-open"), false, "the side panel column is gone");
   assert.match(
     styles,
     /\.editor-canvas \{[^}]*padding: 0 var\(--doc-page-gutter\) 120px;/,

@@ -47,8 +47,7 @@ const frameMarkup = (patch: Record<string, unknown> = {}) =>
     withProvider(
       createElement(ArtifactFrame, {
         labelledBy: "artifact-title",
-        topLeft: node("top-left"),
-        topRight: node("top-right"),
+        bar: node("bar-content"),
         children: node("stage-content"),
         ...patch,
       }),
@@ -64,7 +63,7 @@ test("ArtifactFrame renders on the server without a window", () => {
   assert.match(html, /class="[^"]*@container/);
 });
 
-test("ArtifactFrame places top left, top right, stage, left dock, tools, right dock and panel in order", () => {
+test("ArtifactFrame places bar, stage, docks, tools, notice and panel in order", () => {
   const html = frameMarkup({
     dockLeft: node("dock-left-content"),
     dockRight: node("dock-right-content"),
@@ -74,8 +73,7 @@ test("ArtifactFrame places top left, top right, stage, left dock, tools, right d
     mode: "normal",
   });
   const order = [
-    "top-left",
-    "top-right",
+    "bar-content",
     "stage-content",
     "dock-left-content",
     "tools-content",
@@ -90,7 +88,7 @@ test("ArtifactFrame places top left, top right, stage, left dock, tools, right d
     assert.ok(at > previous, `${marker} comes after the previous cell`);
     previous = at;
   }
-  assert.match(html, /<aside[^>]*>[\s\S]*panel-content[\s\S]*<\/aside>/);
+  assert.equal(html.includes("panel-content</aside>"), false, "the panel draws its own container");
 });
 
 test("ArtifactFrame does not render docks in play or full", () => {

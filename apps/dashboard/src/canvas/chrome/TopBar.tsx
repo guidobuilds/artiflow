@@ -3,6 +3,7 @@ import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
 import type { ArtifactStatus, ArtifactStatusAction } from "@/artifact-status.ts";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu.tsx";
+import { useScenePins } from "../scene-comments.tsx";
 
 export function TopBar({
   artifactId,
@@ -41,6 +42,7 @@ export function TopBar({
   shortcutsOpen: boolean;
   onShortcutsOpenChange: (open: boolean) => void;
 }) {
+  const pins = useScenePins();
   return (
     <ArtifactTopBar
       artifactId={artifactId}
@@ -54,10 +56,20 @@ export function TopBar({
       version={{
         number: revisionNumber,
         old: oldVersion,
-        open: revisionsOpen || oldVersion,
+        open: revisionsOpen,
         onToggle: onToggleRevisions,
         onReturn: onReturnRevisions,
       }}
+      comments={
+        pins === null
+          ? undefined
+          : {
+              open: pins.commentsOpen,
+              count: pins.commentCount,
+              controls: "document-comments",
+              onToggle: pins.toggleComments,
+            }
+      }
       onPlay={onPlay}
       onReload={onReload}
       onRenamed={onRenamed}

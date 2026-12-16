@@ -17,7 +17,6 @@ import { wrapperHeaders } from "../apps/api/src/viewer/artifact.ts";
 import { BRAND_MARK, BRAND_MARK_ETAG, BRAND_MARK_PATH } from "../apps/api/src/viewer/chrome/brand-mark.ts";
 import { missingTargetPage } from "../apps/api/src/viewer/chrome/theme.ts";
 import { markdownViewerPage } from "../apps/api/src/viewer/markdown.ts";
-import { comparisonUnavailablePage } from "../apps/api/src/viewer/views/compare.ts";
 import { createBrandApp } from "../apps/api/src/routes/brand.ts";
 
 const repo = new URL("../", import.meta.url);
@@ -30,7 +29,6 @@ const PAGES: ReadonlyArray<readonly [string, string]> = [
   ["the markdown viewer", markdownViewerPage("<p>x</p>", "anonymous", REFRESH).html],
   ["the not-found page", NOT_FOUND_PAGE],
   ["the missing-target page", missingTargetPage("artboard", "/artifact/1111")],
-  ["the comparison notice", comparisonUnavailablePage()],
 ];
 
 const imageSources = (policy: string): string[] => {

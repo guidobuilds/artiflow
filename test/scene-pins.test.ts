@@ -274,11 +274,12 @@ test("a reader cannot create, reply or resolve a scene thread", () => {
   assert.deepEqual(sceneCommentPermission(false), { create: false, reply: false, resolve: false });
   assert.deepEqual(sceneCommentPermission(true), { create: true, reply: true, resolve: true });
   const layer = readFileSync(new URL("../apps/dashboard/src/canvas/scene-comments.tsx", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../apps/dashboard/src/canvas/scene-comments.tsx", import.meta.url), "utf8");
   assert.ok(layer.includes("sceneCommentPermission(comments.canComment)"));
   assert.ok(layer.includes("pins.permission.create"));
-  assert.ok(layer.includes("pins.permission.reply ? (thread, text) => pins.reply(thread.id, text) : undefined"));
+  assert.ok(panel.includes("pins.permission.reply ? (thread, body) => pins.reply(thread.id, body) : undefined"));
   assert.ok(
-    layer.includes(
+    panel.includes(
       "pins.permission.resolve ? (thread, resolved) => pins.resolveThread(thread.id, resolved) : undefined",
     ),
   );

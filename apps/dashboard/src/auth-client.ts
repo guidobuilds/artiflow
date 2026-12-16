@@ -602,51 +602,6 @@ export function tokenNotice(state: TokenReveal): { url: string; warning: string 
     : null;
 }
 
-export type RevisionOption = { id: string; number: number; createdLabel: string };
-
-const toRevisionOption = (value: unknown): RevisionOption | null =>
-  isRecord(value) && typeof value.id === "string" && value.id !== "" && typeof value.revisionNumber === "number"
-    ? { id: value.id, number: value.revisionNumber, createdLabel: dayLabel(value.createdAt) }
-    : null;
-
-export function parseRevisionList(body: unknown): RevisionOption[] | null {
-  if (!isRecord(body) || !Array.isArray(body.revisions)) return null;
-  const rows = body.revisions.map(toRevisionOption);
-  return rows.every((row) => row !== null) ? rows : null;
-}
-
-export const listRevisions = (artifactId: string) =>
-  manageRequest(pathOf(artifactId, "/revisions"), "GET", parseRevisionList);
-
-export type RestoredRevision = { revisionId: string; revisionNumber: number };
-
-export const RESTORE_CONFLICT =
-  "Someone published while you were deciding, so this restore was refused. You are being taken to the version that is current now.";
-export const RESTORE_PENDING =
-  "This design has unpublished draft changes, so a restore would discard them. Publish or reset the draft first.";
-
-export async function restoreRevision(
-  artifactId: string,
-  revisionId: string,
-  expectedRevisionId: string,
-): Promise<ManageResult<RestoredRevision>> {
-  const result = await manageRequest(
-    `${pathOf(artifactId, "/revisions")}/${encodeURIComponent(revisionId)}/restore`,
-    "POST",
-    (body) =>
-      isRecord(body) && typeof body.revisionId === "string" && typeof body.revisionNumber === "number"
-        ? { revisionId: body.revisionId, revisionNumber: body.revisionNumber }
-        : null,
-    { expectedRevisionId },
-  );
-  if (result.ok) return result;
-  if (result.code === "restore_pending_changes") return { ...result, error: RESTORE_PENDING };
-  if (result.code === "concurrent_edit") return { ...result, error: RESTORE_CONFLICT };
-  if (result.code === "revision_not_found")
-    return { ...result, error: "That version is not in this artifact's history." };
-  return result;
-}
-
 export type InvitationPreview = { email: string };
 export type InvitationCompletion = { created: true };
 export type InvitationInput = { token: string; name: string; password: string };

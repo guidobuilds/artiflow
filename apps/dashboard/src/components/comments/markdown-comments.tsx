@@ -19,8 +19,8 @@ import {
 } from "@/comments-api.ts";
 import { commentThreadIsStale, type CommentBlockSpan } from "@/comment-anchor-ranges.ts";
 import { commentErrorMessage } from "./comment-errors.ts";
-import type { CommentDraft, CommentThread as MarginThread, ThreadReply } from "./comment-types.ts";
-import CommentThreadMargin from "./comment-thread-margin.tsx";
+import { CommentsPanel } from "./comments-panel.tsx";
+import type { CommentThread as PanelThread, ThreadReply } from "./comment-types.ts";
 import { useArtifactComments } from "./use-artifact-comments.ts";
 
 export type CommentSelection = { text: string; span: SourceSpan; serial: number; top: number };
@@ -33,14 +33,15 @@ export type MarkdownCommentsProps = {
   saved: boolean;
   selection: CommentSelection | null;
   readOnly: boolean;
-  visible: boolean;
-  onVisibleChange: (visible: boolean) => void;
+  commentLocked?: boolean;
+  canCreate: boolean;
   showResolved: boolean;
+  onShowResolvedChange: (next: boolean) => void;
   blocks?: readonly CommentBlockSpan[];
   anchorTops: Record<string, number>;
   activeId: string | null;
   onActivate: (id: string | null) => void;
-  onFocusAnchor: (id: string) => void;
+  onClose: () => void;
   onSelectionConsumed?: () => void;
 };
 
@@ -50,7 +51,6 @@ type Draft = {
   anchor: CommentAnchor | null;
   quotedText: string;
   candidates: RenderedCandidate[];
-  body: string;
   anchorTop: number;
 };
 
@@ -64,12 +64,12 @@ const toReply = (entry: CommentEntry): ThreadReply => ({
   canDelete: entry.canDelete,
 });
 
-const toMarginThread = (
+const toPanelThread = (
   thread: CommentThread,
   source: string,
   blocks: readonly CommentBlockSpan[],
   staleLabel: string,
-): MarginThread => ({
+): PanelThread => ({
   id: thread.id,
   author: threadAuthor(thread),
   quotedText: thread.quotedText,
@@ -90,14 +90,15 @@ export default function MarkdownComments({
   saved,
   selection,
   readOnly,
-  visible,
-  onVisibleChange,
+  commentLocked = readOnly,
+  canCreate,
   showResolved,
+  onShowResolvedChange,
   blocks = [],
   anchorTops,
   activeId,
   onActivate,
-  onFocusAnchor,
+  onClose,
   onSelectionConsumed,
 }: MarkdownCommentsProps) {
   const {
@@ -109,22 +110,16 @@ export default function MarkdownComments({
     artifactId,
     revisionId,
     tabId,
-    commentLocked: readOnly,
+    commentLocked,
   });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
-  const authorImage = useSessionUser()?.image ?? null;
+  const viewerId = useSessionUser()?.id ?? null;
   const nextDraft = useRef(0);
   const announcedSelection = useRef<number | null>(null);
   const activateCallback = useRef(onActivate);
   activateCallback.current = onActivate;
   const consumeCallback = useRef(onSelectionConsumed);
   consumeCallback.current = onSelectionConsumed;
-  useEffect(() => {
-    if (status === "loading" || status === "error") return;
-    setError("");
-  }, [status, list]);
   const begin = useCallback(
     (text: string, span: SourceSpan, anchorTop: number) => {
       const mapped = mapRenderedSelection(source, text, span);
@@ -134,113 +129,93 @@ export default function MarkdownComments({
         anchor: mapped.anchor,
         quotedText: mapped.quotedText,
         candidates: mapped.candidates,
-        body: "",
         anchorTop,
       });
-      setError("");
     },
     [source],
   );
   useEffect(() => {
-    if (selection === null || !canComment) return;
+    if (selection === null || !canCreate || !canComment) return;
     begin(selection.text, selection.span, selection.top);
     consumeCallback.current?.();
     if (announcedSelection.current !== selection.serial) {
       announcedSelection.current = selection.serial;
       activateCallback.current(null);
     }
-  }, [selection, canComment, begin]);
+  }, [selection, canCreate, canComment, begin]);
   useEffect(() => {
-    if (readOnly || list.canComment === false) setDraft(null);
-  }, [readOnly, list.canComment]);
+    if (!canCreate || list.canComment === false) setDraft(null);
+  }, [canCreate, list.canComment]);
   const outdatedDraft = draft !== null && draft.source !== source;
   const quote = draft !== null && draft.anchor !== null ? renderedQuote(draft.quotedText) : null;
-  const mutate = async (action: () => Promise<ManageResult<string>>, clearDraft = false) => {
-    if (busy) return;
-    setBusy(true);
+  const mutate = async (action: () => Promise<ManageResult<string>>): Promise<string | null> => {
     const result = await action();
     if (result.ok) {
-      if (clearDraft) setDraft(null);
       await refresh();
-    } else {
-      setError(commentErrorMessage(result.code));
-      await refresh();
+      return null;
     }
-    setBusy(false);
+    const message = commentErrorMessage(result.code);
+    await refresh();
+    return message;
   };
-  const threads = list.comments.map((thread) => toMarginThread(thread, source, blocks, "Text changed"));
+  const threads = list.comments.map((thread) => toPanelThread(thread, source, blocks, "Text changed"));
   const blockedReason = draftBlockedReason(draft);
-  const draftModel: CommentDraft | null =
-    draft === null
-      ? null
-      : {
-          quotedText: draft.quotedText,
-          body: draft.body,
-          busy,
-          authorImage,
-          error: error || (outdatedDraft ? "The document changed; select the text again." : "") || blockedReason || "",
-        };
-  const submitDraft = (body: string) => {
-    if (draft === null || revisionId === null) return;
-    if (blockedReason !== null) {
-      setError(blockedReason);
-      return;
+  const draftError = outdatedDraft
+    ? "The document changed; select the text again."
+    : blockedReason !== null
+      ? blockedReason
+      : null;
+  const submitDraft = async (body: string): Promise<string | null> => {
+    if (draft === null || revisionId === null) return null;
+    if (blockedReason !== null) return blockedReason;
+    if (!saved) return "Wait for the document to save before commenting.";
+    const anchor = draft.anchor;
+    if (anchor === null || quote === null || quote.length > 2000)
+      return "The source changed. Select the text again; your comment is kept here.";
+    const result = await createCommentRequest(artifactId, {
+      anchor: { ...anchor, kind: "text-range", quotedText: quote },
+      body,
+      tabId,
+      expectedRevisionId: revisionId,
+    });
+    if (!result.ok) {
+      const message = commentErrorMessage(result.code);
+      await refresh();
+      return message;
     }
-    if (!saved) {
-      setError("Wait for the document to save before commenting.");
-      return;
-    }
-    if (quote === null || quote.length > 2000) return;
-    void mutate(
-      () =>
-        createCommentRequest(artifactId, {
-          anchor: { ...draft.anchor!, kind: "text-range", quotedText: quote },
-          body,
-          tabId,
-          expectedRevisionId: revisionId,
-        }),
-      true,
-    );
+    await refresh();
+    setDraft(null);
+    onActivate(result.value);
+    return null;
   };
   return (
-    <CommentThreadMargin
+    <CommentsPanel
       threads={threads}
       anchors={anchorTops}
+      status={status}
       activeId={activeId}
-      onActivate={(id) => {
-        onActivate(id);
-        if (id !== null) onFocusAnchor(id);
-      }}
-      onResolve={(thread, resolved) => {
-        void mutate(() => resolveComment(artifactId, thread.id, resolved));
-      }}
+      onActivate={onActivate}
+      onResolve={(thread, resolved) => mutate(() => resolveComment(artifactId, thread.id, resolved))}
       onReply={(thread, body) => {
-        if (!saved) {
-          setError("Wait for the document to save before replying.");
-          return;
-        }
-        void mutate(() => createCommentRequest(artifactId, { body, parentId: thread.id }));
+        if (!saved) return "Wait for the document to save before replying.";
+        return mutate(() => createCommentRequest(artifactId, { body, parentId: thread.id }));
       }}
       onDelete={(thread, reply) => {
         const target = reply ?? thread;
-        if (!window.confirm(reply ? "Delete this reply?" : "Delete this comment and all its replies?")) return;
-        void mutate(() => deleteCommentRequest(artifactId, target.id));
+        return mutate(() => deleteCommentRequest(artifactId, target.id));
       }}
       onRetry={() => {
         void refresh();
       }}
-      status={status}
       canComment={canComment}
-      draft={draftModel}
-      draftAnchorTop={draft?.anchorTop ?? 0}
+      showResolved={showResolved}
+      onShowResolvedChange={onShowResolvedChange}
+      draft={draft === null ? null : { quotedText: draft.quotedText, error: draftError }}
       onSubmitDraft={submitDraft}
       onCancelDraft={() => setDraft(null)}
       autoFocusDraft
-      publishError={error || null}
-      visible={visible}
-      onVisibleChange={onVisibleChange}
-      showResolved={showResolved}
-      heights={{}}
+      onClose={onClose}
+      viewerId={viewerId}
     />
   );
 }

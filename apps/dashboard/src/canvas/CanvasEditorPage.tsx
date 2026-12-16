@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
 import { TextLink } from "@/components/ui/text-link.tsx";
+import { useArtifactPanel, type ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
+import { browserCommentStorage } from "@/comment-visibility.ts";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { getArtifactDetail } from "../editor-api.ts";
 import { sceneHandoffOf } from "./scene-surface.ts";
@@ -25,6 +27,7 @@ const EMPTY_ROUTE: CanvasRoute = {
   page: null,
   width: DEFAULT_ARTBOARD_VIEWPORT,
   revision: null,
+  compare: null,
 };
 
 export default function CanvasEditorPage({
@@ -34,13 +37,30 @@ export default function CanvasEditorPage({
   artifactId: string;
   route?: CanvasRoute;
 }) {
-  return <OpenedCanvas key={`${artifactId}:${route.revision ?? ""}`} artifactId={artifactId} route={route} />;
+  const commentStorage = useRef(browserCommentStorage());
+  const panel = useArtifactPanel({ commentStorage: commentStorage.current });
+  return (
+    <OpenedCanvas
+      key={`${artifactId}:${route.revision ?? ""}:${route.compare ?? ""}`}
+      artifactId={artifactId}
+      route={route}
+      panel={panel}
+    />
+  );
 }
 
 const decidedOpening = (opening: CanvasOpening | null): boolean =>
   opening !== null && (opening.kind === "edit" || opening.kind === "read");
 
-function OpenedCanvas({ artifactId, route }: { artifactId: string; route: CanvasRoute }) {
+function OpenedCanvas({
+  artifactId,
+  route,
+  panel,
+}: {
+  artifactId: string;
+  route: CanvasRoute;
+  panel: ArtifactPanelController;
+}) {
   const navigate = useNavigate();
   const detail = useQuery({
     queryKey: queryKeys.artifact.detail(artifactId),
@@ -53,11 +73,15 @@ function OpenedCanvas({ artifactId, route }: { artifactId: string; route: Canvas
     void navigate({
       to: "/deck/$artifactId",
       params: { artifactId },
-      search: { frame: route.frame ?? undefined, revision: route.revision ?? undefined },
+      search: {
+        frame: route.frame ?? undefined,
+        revision: route.revision ?? undefined,
+        compare: route.compare ?? undefined,
+      },
       replace: true,
       resetScroll: false,
     });
-  }, [artifactId, handoff, navigate, route.frame, route.revision]);
+  }, [artifactId, handoff, navigate, route.compare, route.frame, route.revision]);
   const decided = useRef<CanvasOpening | null>(null);
   const editorDecided = decided.current?.kind === "edit";
   const pinned = route.revision !== null;
@@ -94,11 +118,13 @@ function OpenedCanvas({ artifactId, route }: { artifactId: string; route: Canvas
         refreshPublished={retryPublished}
         access="view"
         route={route}
+        panel={panel}
       />
     );
   }
   if (opening === null) return <CanvasNotice text="Loading canvas…" busy />;
-  if (opening.kind === "edit") return <DraftCanvas key={artifactId} artifactId={artifactId} route={route} />;
+  if (opening.kind === "edit")
+    return <DraftCanvas key={artifactId} artifactId={artifactId} route={route} panel={panel} />;
   if (opening.kind === "read")
     return (
       <PublishedCanvas
@@ -109,6 +135,7 @@ function OpenedCanvas({ artifactId, route }: { artifactId: string; route: Canvas
         refreshPublished={retryPublished}
         access={opening.access}
         route={route}
+        panel={panel}
       />
     );
   if (opening.kind === "missing") return <CanvasNotice text="This canvas does not exist or is not shared with you." />;
@@ -117,7 +144,15 @@ function OpenedCanvas({ artifactId, route }: { artifactId: string; route: Canvas
   return <CanvasNotice text="Could not load this canvas." retry={retryPublished} />;
 }
 
-function DraftCanvas({ artifactId, route }: { artifactId: string; route: CanvasRoute }) {
+function DraftCanvas({
+  artifactId,
+  route,
+  panel,
+}: {
+  artifactId: string;
+  route: CanvasRoute;
+  panel: ArtifactPanelController;
+}) {
   const scene = useQuery({
     queryKey: queryKeys.artifact.scene(artifactId),
     queryFn: () => getScene(artifactId),
@@ -146,6 +181,7 @@ function DraftCanvas({ artifactId, route }: { artifactId: string; route: CanvasR
             answer={answer}
             retryRemote={retryRemote}
             route={route}
+            panel={panel}
           />
         </div>
       </TooltipProvider>
@@ -176,6 +212,7 @@ function PublishedCanvas({
   refreshPublished,
   access,
   route,
+  panel,
 }: {
   artifactId: string;
   published: PublishedScene;
@@ -183,6 +220,7 @@ function PublishedCanvas({
   refreshPublished: () => void;
   access: "comment" | "view";
   route: CanvasRoute;
+  panel: ArtifactPanelController;
 }) {
   const detail = useQuery({
     queryKey: queryKeys.artifact.detail(artifactId),
@@ -202,6 +240,7 @@ function PublishedCanvas({
       capabilities={capabilities}
       access={access}
       route={route}
+      panel={panel}
     />
   );
 }

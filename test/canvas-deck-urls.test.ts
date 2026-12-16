@@ -9,16 +9,11 @@ import { artboardPreviewKeyOf } from "../apps/dashboard/src/canvas/artboard-prev
 import { canvasAddressOf, frameCenterPan } from "../apps/dashboard/src/canvas/canvas-address.ts";
 import {
   canvasSearch,
+  deckSearch,
   parseCanvasSearch,
   parseDeckSearch,
   presentMigrationOf,
 } from "../apps/dashboard/src/route-search.ts";
-import {
-  compareRevisionsAllowed,
-  restoreRevisionAllowed,
-  UNKNOWN_REVISION_NOTICE,
-  viewingRevisionLabel,
-} from "../apps/dashboard/src/revisions/revision-access.ts";
 import type { SceneFrame } from "@artiflow/domain/scene";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -57,6 +52,19 @@ test("canvas and deck search share the viewer names and drop what they cannot us
     width: 390,
     revision: "rev-1",
   });
+  assert.deepEqual(parseCanvasSearch({ revision: "rev-1", compare: "rev-2" }), {
+    revision: "rev-1",
+    compare: "rev-2",
+  });
+  assert.deepEqual(parseCanvasSearch({ compare: "rev-2" }), {}, "compare is ignored without revision");
+  assert.deepEqual(parseCanvasSearch({ revision: "rev-1", compare: "bad\u0001" }), { revision: "rev-1" });
+  assert.deepEqual(canvasSearch({ revision: "rev-1", compare: "rev-2" }), { revision: "rev-1", compare: "rev-2" });
+  assert.deepEqual(parseDeckSearch({ revision: "rev-1", compare: "rev-2" }), {
+    revision: "rev-1",
+    compare: "rev-2",
+  });
+  assert.deepEqual(parseDeckSearch({ compare: "rev-2" }), {});
+  assert.deepEqual(deckSearch({ revision: "rev-1", compare: "rev-2" }), { revision: "rev-1", compare: "rev-2" });
   assert.deepEqual(presentMigrationOf({ present: "board-a", page: "review" }), {
     view: "play",
     frame: "board-a",
@@ -87,24 +95,10 @@ test("an unknown page or frame falls back without inventing a target", () => {
   );
 });
 
-test("restore is offered to an editor looking at another revision, and never to a reader", () => {
-  assert.equal(restoreRevisionAllowed({ canEdit: true, viewingId: "old", currentId: "new" }), true);
-  assert.equal(restoreRevisionAllowed({ canEdit: false, viewingId: "old", currentId: "new" }), false);
-  assert.equal(restoreRevisionAllowed({ canEdit: true, viewingId: "new", currentId: "new" }), false);
-  assert.equal(restoreRevisionAllowed({ canEdit: true, viewingId: null, currentId: "new" }), false);
-  assert.equal(viewingRevisionLabel(4), "Viewing revision 4");
-  assert.equal(compareRevisionsAllowed("canvas"), true);
-  assert.equal(compareRevisionsAllowed("deck"), true);
-  assert.equal(compareRevisionsAllowed("html"), false);
-  assert.equal(compareRevisionsAllowed("markdown"), false);
-  assert.equal(compareRevisionsAllowed(undefined), false);
-  assert.equal(UNKNOWN_REVISION_NOTICE, "This revision does not exist.");
-  const chrome = source("../apps/dashboard/src/revisions/RevisionChrome.tsx");
-  assert.match(chrome, /restoreRevisionAllowed\(/);
-  assert.match(chrome, /restoreRevision\(/);
-  assert.match(chrome, /viewingRevisionLabel\(pinned\.number\)/);
-  assert.match(chrome, /aria-label="Revisions"/);
-  assert.equal(chrome.includes("canEdit === true &&"), false, "the button is not gated by a second inline rule");
+test("the compare route carries both revision ids and is dropped without revision", () => {
+  assert.equal(parseCanvasSearch({ revision: "old", compare: "other" }).compare, "other");
+  assert.equal("compare" in parseCanvasSearch({ compare: "other" }), false);
+  assert.equal("compare" in parseDeckSearch({ compare: "other" }), false);
 });
 
 test("a pinned revision is part of the published pick URL and the preview cache key", () => {

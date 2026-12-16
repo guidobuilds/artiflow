@@ -59,11 +59,7 @@ const assertEveryCombo = (
     for (const kind of KINDS) {
       for (const entry of ENTRIES) {
         const input = base({ access: role, artifact: kind, entry, ...patch });
-        assert.deepEqual(
-          artifactControlsOf(input)[name],
-          expected(input),
-          `${name} for ${role}/${kind}/${entry}`,
-        );
+        assert.deepEqual(artifactControlsOf(input)[name], expected(input), `${name} for ${role}/${kind}/${entry}`);
       }
     }
   }
@@ -74,15 +70,7 @@ test("back is enabled only inside the app for every role, kind and entry", () =>
 });
 
 test("menu, history, comments, copyLink, reload, shortcuts and viewVersion are always enabled", () => {
-  for (const name of [
-    "menu",
-    "history",
-    "comments",
-    "copyLink",
-    "reload",
-    "shortcuts",
-    "viewVersion",
-  ] as const) {
+  for (const name of ["menu", "history", "comments", "copyLink", "reload", "shortcuts", "viewVersion"] as const) {
     assertEveryCombo(name, () => ENABLED);
   }
 });
@@ -93,17 +81,15 @@ test("people is enabled only for markdown inside the app", () => {
 
 test("status is blocked while loading and enabled otherwise", () => {
   for (const phase of PHASES) {
-    assertEveryCombo(
-      "status",
-      () => (phase === "loading" ? blocked("One moment") : ENABLED),
-      { phase },
-    );
+    assertEveryCombo("status", () => (phase === "loading" ? blocked("One moment") : ENABLED), { phase });
   }
 });
 
-test("returnToCurrent is absent unless viewing an old version", () => {
+test("returnToCurrent is absent unless viewing an old version or comparing", () => {
   for (const phase of PHASES) {
-    assertEveryCombo("returnToCurrent", () => (phase === "old-version" ? ENABLED : ABSENT), { phase });
+    assertEveryCombo("returnToCurrent", () => (phase === "old-version" || phase === "compare" ? ENABLED : ABSENT), {
+      phase,
+    });
   }
 });
 
@@ -118,9 +104,7 @@ test("signIn is enabled only for a link", () => {
 });
 
 test("openInApp is enabled only for opencode and mcp", () => {
-  assertEveryCombo("openInApp", (input) =>
-    input.entry === "opencode" || input.entry === "mcp" ? ENABLED : ABSENT,
-  );
+  assertEveryCombo("openInApp", (input) => (input.entry === "opencode" || input.entry === "mcp" ? ENABLED : ABSENT));
 });
 
 test("play is blocked without content and enabled otherwise", () => {
@@ -144,11 +128,11 @@ test("undo, redo and edit follow editable roles, kinds, playing and the edit rea
     for (const playing of [false, true]) {
       for (const agentWorking of [false, true]) {
         for (const name of ["undo", "redo", "edit"] as const) {
-          assertEveryCombo(
-            name,
-            (input) => editExpected(input, editableKind(input.artifact), false),
-            { phase, playing, agentWorking },
-          );
+          assertEveryCombo(name, (input) => editExpected(input, editableKind(input.artifact), false), {
+            phase,
+            playing,
+            agentWorking,
+          });
         }
       }
     }
@@ -159,7 +143,8 @@ test("retryPublish is present only for editable markdown and canvas in ready or 
   for (const phase of PHASES) {
     assertEveryCombo(
       "retryPublish",
-      (input) => (canEdit(input) && editableKind(input.artifact) && (phase === "ready" || phase === "empty") ? ENABLED : ABSENT),
+      (input) =>
+        canEdit(input) && editableKind(input.artifact) && (phase === "ready" || phase === "empty") ? ENABLED : ABSENT,
       { phase },
     );
   }
@@ -184,9 +169,7 @@ test("suggestions exist inside the app for markdown while not playing", () => {
 });
 
 test("decideSuggestion belongs to editable roles for markdown inside the app", () => {
-  assertEveryCombo("decideSuggestion", (input) =>
-    canEdit(input) && input.artifact === "markdown" ? ENABLED : ABSENT,
-  );
+  assertEveryCombo("decideSuggestion", (input) => (canEdit(input) && input.artifact === "markdown" ? ENABLED : ABSENT));
 });
 
 test("comment follows comment roles, entries and the phase reasons", () => {
@@ -196,8 +179,7 @@ test("comment follows comment roles, entries and the phase reasons", () => {
       (input) => {
         if (!canComment(input)) return ABSENT;
         if (phase === "loading" || phase === "empty") return blocked("There’s nothing to comment on yet");
-        if (phase === "old-version" || phase === "compare")
-          return blocked("Go back to the current version to comment");
+        if (phase === "old-version" || phase === "compare") return blocked("Go back to the current version to comment");
         return ENABLED;
       },
       { phase },
@@ -211,8 +193,10 @@ test("reply and resolve belong to owners, editors and commenters inside the app"
   }
 });
 
-test("restoreVersion belongs to editable roles inside the app", () => {
-  assertEveryCombo("restoreVersion", (input) => (canEdit(input) ? ENABLED : ABSENT));
+test("restoreVersion belongs to editable roles inside the app and is absent for a page", () => {
+  assertEveryCombo("restoreVersion", (input) =>
+    input.artifact === "html" ? ABSENT : canEdit(input) ? ENABLED : ABSENT,
+  );
 });
 
 test("compareVersions exists only for canvas and deck", () => {
@@ -226,8 +210,7 @@ test("navigator is absent for html, while playing and while loading", () => {
     for (const playing of [false, true]) {
       assertEveryCombo(
         "navigator",
-        (input) =>
-          input.artifact !== "html" && !playing && phase !== "loading" ? ENABLED : ABSENT,
+        (input) => (input.artifact !== "html" && !playing && phase !== "loading" ? ENABLED : ABSENT),
         { phase, playing },
       );
     }
@@ -235,19 +218,16 @@ test("navigator is absent for html, while playing and while loading", () => {
 });
 
 test("addPage belongs to editable roles for markdown and canvas", () => {
-  assertEveryCombo("addPage", (input) =>
-    canEdit(input) && editableKind(input.artifact) ? ENABLED : ABSENT,
-  );
+  assertEveryCombo("addPage", (input) => (canEdit(input) && editableKind(input.artifact) ? ENABLED : ABSENT));
 });
 
 test("arrange belongs to editable roles for canvas and follows the edit reasons", () => {
   for (const phase of PHASES) {
     for (const agentWorking of [false, true]) {
-      assertEveryCombo(
-        "arrange",
-        (input) => editExpected(input, input.artifact === "canvas", true),
-        { phase, agentWorking },
-      );
+      assertEveryCombo("arrange", (input) => editExpected(input, input.artifact === "canvas", true), {
+        phase,
+        agentWorking,
+      });
     }
   }
 });
@@ -259,11 +239,7 @@ test("download exists only for canvas", () => {
 test("zoom is absent while playing and while loading", () => {
   for (const phase of PHASES) {
     for (const playing of [false, true]) {
-      assertEveryCombo(
-        "zoom",
-        () => (!playing && phase !== "loading" ? ENABLED : ABSENT),
-        { phase, playing },
-      );
+      assertEveryCombo("zoom", () => (!playing && phase !== "loading" ? ENABLED : ABSENT), { phase, playing });
     }
   }
 });
@@ -304,7 +280,10 @@ test("previous and next follow deck and playing canvas, step limits and reasons"
         blocked("This is the last one"),
       );
       assert.deepEqual(controlsAt({ access: role, entry, artifact: "deck", step: null }).previous, ABSENT);
-      assert.deepEqual(controlsAt({ access: role, entry, artifact: "deck", step: { index: 0, total: 0 } }).next, ABSENT);
+      assert.deepEqual(
+        controlsAt({ access: role, entry, artifact: "deck", step: { index: 0, total: 0 } }).next,
+        ABSENT,
+      );
       assert.deepEqual(
         controlsAt({ access: role, entry, artifact: "canvas", playing: false, step: { index: 1, total: 3 } }).next,
         ABSENT,
@@ -368,21 +347,15 @@ test("width exists only for playing canvas and blocks fixed widths", () => {
 
 test("fullScreen exists while playing and never for markdown", () => {
   for (const playing of [false, true]) {
-    assertEveryCombo(
-      "fullScreen",
-      (input) => (playing && input.artifact !== "markdown" ? ENABLED : ABSENT),
-      { playing },
-    );
+    assertEveryCombo("fullScreen", (input) => (playing && input.artifact !== "markdown" ? ENABLED : ABSENT), {
+      playing,
+    });
   }
 });
 
 test("interact exists only for canvas while not playing", () => {
   for (const playing of [false, true]) {
-    assertEveryCombo(
-      "interact",
-      (input) => (input.artifact === "canvas" && !playing ? ENABLED : ABSENT),
-      { playing },
-    );
+    assertEveryCombo("interact", (input) => (input.artifact === "canvas" && !playing ? ENABLED : ABSENT), { playing });
   }
 });
 
@@ -410,11 +383,7 @@ test("outside the app no edit, comment or manage control exists for any role", (
         for (const phase of PHASES) {
           const controls = controlsAt({ access: role, artifact: kind, entry, phase });
           for (const name of forbidden) {
-            assert.deepEqual(
-              controls[name],
-              ABSENT,
-              `${name} must be absent for ${role}/${kind}/${entry}/${phase}`,
-            );
+            assert.deepEqual(controls[name], ABSENT, `${name} must be absent for ${role}/${kind}/${entry}/${phase}`);
           }
         }
       }
@@ -424,49 +393,52 @@ test("outside the app no edit, comment or manage control exists for any role", (
 
 test("the controls record has exactly the approved keys", () => {
   const keys = Object.keys(controlsAt({})).sort();
-  assert.deepEqual(keys, [
-    "addPage",
-    "arrange",
-    "back",
-    "comment",
-    "comments",
-    "compareVersions",
-    "copyLink",
-    "decideSuggestion",
-    "delete",
-    "download",
-    "edit",
-    "export",
-    "fullScreen",
-    "history",
-    "interact",
-    "menu",
-    "navigator",
-    "next",
-    "openInApp",
-    "pan",
-    "people",
-    "play",
-    "previous",
-    "reload",
-    "reloadPage",
-    "rename",
-    "reply",
-    "resolve",
-    "restart",
-    "restoreVersion",
-    "retryPublish",
-    "returnToCurrent",
-    "select",
-    "share",
-    "shortcuts",
-    "signIn",
-    "status",
-    "suggestions",
-    "undo",
-    "viewVersion",
-    "width",
-    "zoom",
-    "redo",
-  ].sort());
+  assert.deepEqual(
+    keys,
+    [
+      "addPage",
+      "arrange",
+      "back",
+      "comment",
+      "comments",
+      "compareVersions",
+      "copyLink",
+      "decideSuggestion",
+      "delete",
+      "download",
+      "edit",
+      "export",
+      "fullScreen",
+      "history",
+      "interact",
+      "menu",
+      "navigator",
+      "next",
+      "openInApp",
+      "pan",
+      "people",
+      "play",
+      "previous",
+      "reload",
+      "reloadPage",
+      "rename",
+      "reply",
+      "resolve",
+      "restart",
+      "restoreVersion",
+      "retryPublish",
+      "returnToCurrent",
+      "select",
+      "share",
+      "shortcuts",
+      "signIn",
+      "status",
+      "suggestions",
+      "undo",
+      "viewVersion",
+      "width",
+      "zoom",
+      "redo",
+    ].sort(),
+  );
 });

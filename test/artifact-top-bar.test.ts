@@ -136,7 +136,24 @@ test("version labels cover current, old and never published", () => {
   assert.match(old, />v1</);
   const oldVersionButton = /<button[^>]*aria-label="Viewing version 1\. Open the history"[^>]*>/.exec(old)?.[0] ?? "";
   assert.match(oldVersionButton, /bg-accent-wash/, "an old version button is hot");
-  assert.doesNotMatch(oldVersionButton, /\saria-pressed=/, "an old version is never shown as pressed");
+  assert.match(oldVersionButton, /aria-pressed="false"/, "the history button is not pressed while its panel is closed");
+  const oldOpen = renderBar({
+    controls: artifactControlsOf({
+      access: "owner",
+      artifact: "markdown",
+      entry: "app",
+      phase: "old-version",
+      playing: false,
+      agentWorking: false,
+      step: null,
+      fixedWidth: false,
+    }),
+    version: { number: 1, old: true, open: true, onToggle: () => {}, onReturn: () => {} },
+  });
+  assert.match(
+    oldOpen,
+    /aria-label="Viewing version 1\. Open the history"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Viewing version 1\. Open the history"/,
+  );
   const unpublished = renderBar({
     version: { number: null, old: false, open: false, onToggle: () => {}, onReturn: () => {} },
   });
