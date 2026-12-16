@@ -195,7 +195,28 @@ test("the editor revision is route search, so a pinned version survives a reload
   assert.match(page, /const editable = !mode\.readOnly;/, "a pinned revision is never editable");
   assert.match(
     page,
-    /search: editorSearch\(\{ tab: tabId, revision: next \}\),\n\s+replace: true,/,
-    "opening and closing a revision rewrites the URL instead of the history",
+    /search: editorSearch\(\{ tab: tabId, revision: next, view: reading \? "read" : null \}\),\n\s+replace: true,/,
+    "opening and closing a revision rewrites the URL instead of the history and keeps the mode",
   );
+});
+
+test("the reading view lives in the editor address beside tab and revision", () => {
+  const id = "0f6a3c1e-2f6a-4a3f-9f3e-8f1c2b4d5e6a";
+  assert.deepEqual(parseEditorSearch({ view: "read" }), { view: "read" });
+  assert.deepEqual(parseEditorSearch({ view: "read", tab: "notes", revision: id }), {
+    view: "read",
+    tab: "notes",
+    revision: id,
+  });
+  for (const bogus of ["play", "READ", "", 1, null, true, ["read"], {}]) {
+    assert.deepEqual(parseEditorSearch({ view: bogus }), {}, JSON.stringify(bogus));
+  }
+  assert.deepEqual(editorSearch({ view: "read" }), { view: "read" });
+  assert.deepEqual(editorSearch({ view: null, tab: "notes", revision: id }), { tab: "notes", revision: id });
+  assert.deepEqual(editorSearch({ tab: "main", view: "read" }), { view: "read" });
+  assert.deepEqual(parseEditorSearch(editorSearch({ view: "read", tab: "notes", revision: id })), {
+    view: "read",
+    tab: "notes",
+    revision: id,
+  });
 });

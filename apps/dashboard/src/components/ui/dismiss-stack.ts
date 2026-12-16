@@ -1,5 +1,7 @@
 export const DISMISS_LEVEL = {
+  tabList: 4,
   oldVersion: 5,
+  play: 8,
   selection: 10,
   interaction: 20,
   panel: 40,

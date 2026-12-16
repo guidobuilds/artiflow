@@ -165,6 +165,33 @@ test("the bar shows the open suggestion count and the Text style button names th
   assert.equal(/>Heading 1</.test(paragraph), false);
 });
 
+test("the reading tools show only Add comment for the roles that can comment and none for a viewer", () => {
+  for (const role of ["owner", "editor", "commenter"] as const) {
+    const html = barMarkup(role, "ready", {
+      controls: controlsFor(role, "ready", { playing: true }),
+    });
+    assert.match(html, /role="toolbar"/);
+    assert.match(html, /aria-label="Tools"/);
+    assert.equal(hasLabel(html, "Add comment"), true, `${role} sees Add comment`);
+    for (const label of ["Suggestions", "Undo", "Redo", "Text style", "Bold", "Table", "Link"])
+      assert.equal(hasLabel(html, label), false, `${role} sees no ${label}`);
+    const button = /<button[^>]*aria-label="Add comment"[^>]*>/.exec(html)?.[0] ?? "";
+    assert.match(button, /h-9/);
+    assert.match(button, /min-w-9/);
+    assert.equal(button.includes("h-12"), false, "the button keeps its 36 px float size");
+    assert.match(html, /p-\[5px\]/, "the float adds 5 px of padding per side");
+    assert.match(html, /border-line-strong/, "the float adds its 1 px border per side");
+  }
+  const viewer = barMarkup("reader", "ready", {
+    controls: controlsFor("reader", "ready", { playing: true }),
+  });
+  assert.equal(viewer, "", "a viewer gets no tools bar while reading");
+  const old = barMarkup("owner", "old-version", {
+    controls: controlsFor("owner", "old-version", { playing: true }),
+  });
+  assert.match(old, /aria-label="Add comment"[^>]*aria-disabled="true"/);
+});
+
 test("the tab dock renders the shared button, the list and its rows with and without changes", () => {
   const items = [
     { id: "main", name: "Main", icon: "doc" },

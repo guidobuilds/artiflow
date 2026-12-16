@@ -9,9 +9,9 @@ export type LibraryKindFilter = "all" | ArtifactKind;
 export type LibrarySearch = { filter: LibraryFilter; kind: LibraryKindFilter };
 export type LibrarySearchParams = Partial<LibrarySearch>;
 export type AdminUsersSearchParams = Partial<AdminUserFilter>;
-export type EditorSearch = { tab?: string; revision?: string };
+export type EditorSearch = { tab?: string; revision?: string; view?: "read" };
 export type EditorSearchParams = EditorSearch;
-export type EditorSearchInput = { tab?: string | null; revision?: string | null };
+export type EditorSearchInput = { tab?: string | null; revision?: string | null; view?: "read" | null };
 
 export const LIBRARY_FILTERS = ["all", "mine", "shared"] as const satisfies readonly LibraryFilter[];
 export const LIBRARY_KINDS = ["all", ...ARTIFACT_KINDS] as const satisfies readonly LibraryKindFilter[];
@@ -216,6 +216,7 @@ export function parseEditorSearch(search: Record<string, unknown>): EditorSearch
   if (typeof search.tab === "string" && isTabId(search.tab)) parsed.tab = search.tab;
   const revision = revisionOf(search.revision);
   if (revision !== null) parsed.revision = revision;
+  if (search.view === "read") parsed.view = "read";
   return parsed;
 }
 
@@ -227,10 +228,12 @@ export function editorSearch(input: EditorSearchInput = {}): EditorSearchParams 
   const parsed = parseEditorSearch({
     ...(input.tab === undefined || input.tab === null ? {} : { tab: input.tab }),
     ...(input.revision === undefined || input.revision === null ? {} : { revision: input.revision }),
+    ...(input.view === undefined || input.view === null ? {} : { view: input.view }),
   });
   const written: EditorSearchParams = {};
   if (parsed.tab !== undefined && parsed.tab !== DEFAULT_TAB_ID) written.tab = parsed.tab;
   if (parsed.revision !== undefined) written.revision = parsed.revision;
+  if (parsed.view !== undefined) written.view = parsed.view;
   return written;
 }
 

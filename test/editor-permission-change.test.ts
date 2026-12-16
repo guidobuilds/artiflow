@@ -304,7 +304,7 @@ test("an editor turned commenter keeps Suggestions and Add comment, no editing t
   assert.equal(controls.status.kind, "enabled", "the status button stays in the top bar");
   const page = read("EditorPage.tsx");
   assert.match(page, /const menuCanComment = canCreateComment && comments\.canComment;/);
-  assert.match(page, /const menuCanFormat = editor\?\.isEditable === true && !readOnly;/);
+  assert.match(page, /const menuCanFormat = editor !== null && !editor\.isDestroyed && editing;/);
   assert.match(page, /if \(!editor \|\| !canCreateComment \|\| !comments\.canComment \|\| editRefused\) return false;/);
   assert.match(page, /commentLocked: editRefused/);
 });

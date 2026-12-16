@@ -121,6 +121,24 @@ test("the bar list per role and phase keeps no loose separators", () => {
   }
 });
 
+test("while playing the bar keeps only Add comment for the roles that can comment and none for a viewer", () => {
+  for (const role of ["owner", "editor", "commenter"] as const) {
+    const items = itemsFor(controlsFor(role, "ready", { playing: true }));
+    assert.deepEqual(ids(items), ["comment"], `${role} sees only Add comment`);
+    const comment = actionOf(items, "comment");
+    assert.deepEqual(comment.type === "action" ? comment.control : null, { kind: "enabled" });
+    assert.equal(comment.type === "action" ? comment.value.label : "", "Add comment");
+    assert.equal(comment.type === "action" ? comment.value.shortcut : "", "C");
+  }
+  assert.deepEqual(itemsFor(controlsFor("reader", "ready", { playing: true })), [], "a viewer gets no bar");
+  const old = itemsFor(controlsFor("owner", "old-version", { playing: true }));
+  assert.deepEqual(ids(old), ["comment"]);
+  assert.deepEqual(actionOf(old, "comment").type === "action" ? actionOf(old, "comment").control : null, {
+    kind: "blocked",
+    reason: "Go back to the current version to comment",
+  });
+});
+
 test("the bar names the shortcuts and the Text style button follows the block", async () => {
   const items = itemsFor(controlsFor("owner", "ready"), { blockLabel: "Heading 1" });
   const labels = Object.fromEntries(

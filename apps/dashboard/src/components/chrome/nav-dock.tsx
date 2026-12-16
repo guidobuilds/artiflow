@@ -372,7 +372,7 @@ export function NavDock({
   const wasOpen = useRef(open);
   const [appliedFocusSerial, setAppliedFocusSerial] = useState<number | null>(null);
   const [openedByButton, setOpenedByButton] = useState(false);
-  useDismissLayer(open, () => onOpenChange(false), DISMISS_LEVEL.rename);
+  useDismissLayer(open, () => onOpenChange(false), DISMISS_LEVEL.tabList);
   useEffect(() => {
     if (wasOpen.current && !open) buttonRef.current?.focus({ preventScroll: true });
     wasOpen.current = open;
