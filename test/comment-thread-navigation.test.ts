@@ -6,7 +6,6 @@ import {
   formatThreadHash,
   parseThreadHash,
   resolveDeepLink,
-  revealCommentsForHash,
   threadHashUrl,
 } from "../apps/dashboard/src/comment-thread-navigation.ts";
 
@@ -31,13 +30,6 @@ test("the hash url keeps the path and query, replaces a thread hash and spares o
   assert.equal(threadHashUrl("https://x.test/p#c-t1", null), "https://x.test/p");
   assert.equal(threadHashUrl("https://x.test/p#intro", null), "https://x.test/p#intro");
   assert.equal(threadHashUrl("https://x.test/p", null), "https://x.test/p");
-});
-
-test("a thread link reveals the comments column even when the reader hid it", () => {
-  assert.equal(revealCommentsForHash(true, ""), true);
-  assert.equal(revealCommentsForHash(false, ""), false);
-  assert.equal(revealCommentsForHash(false, "#c-abc123"), true);
-  assert.equal(revealCommentsForHash(false, "#elsewhere"), false);
 });
 
 test("a thread id round-trips through the hash whatever characters it carries", () => {

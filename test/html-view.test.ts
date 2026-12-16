@@ -215,7 +215,7 @@ test("the viewer renders the shared artifact top bar with the editor title and p
   assert.match(bar, /kind="html"/);
   assert.match(bar, /titleId="editor-title"/, "the page title id comes from the shared bar");
   assert.match(bar, /titleId="editor-title"/, "the page title id comes from the shared bar");
-  assert.match(page, /aria-labelledby="editor-title"/, "the section labels itself with the bar title");
+  assert.match(page, /labelledBy="editor-title"/, "the frame labels itself with the bar title");
   assert.equal(page.includes("editor-topbar"), false, "no hand-written top bar remains");
   assert.equal(page.includes("html-view-doc"), false, "the old title trigger class is gone");
 });
@@ -253,7 +253,7 @@ test("the viewer Play enters focus mode and the comment action sits in extraActi
   assert.match(bar, /onPlay=\{\(\) => setFocus\(true\)\}/, "Play turns on focus mode");
   const comment = bar.indexOf('label="Comment on an element"');
   assert.notEqual(comment, -1, "comment mode stays in the bar");
-  assert.match(bar, /canComment \? \(\s*<ToolbarButton[\s\S]*?data-control="comment"/, "comment is gated");
+  assert.match(bar, /pageCanComment \? \(\s*<ToolbarButton[\s\S]*?data-control="comment"/, "comment is gated");
   assert.match(bar.slice(comment), /shortcut="C"/);
   assert.match(bar.slice(comment), /data-comment-mode="true"/);
   assert.match(bar.slice(comment), /pressed=\{commenting\}/);
@@ -270,24 +270,26 @@ test("the viewer Play enters focus mode and the comment action sits in extraActi
   assert.equal(page.includes("<CommentTopbarControl"), false, "the shared bar draws the comments control");
 });
 
-test("the viewer header keeps comment mode and starts the comments closed", () => {
+test("the viewer header keeps comment mode and reads the shared panel preference", () => {
   const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  const hook = read("../apps/dashboard/src/components/chrome/use-artifact-panel.ts");
   const bar = topBarOf(page);
   assert.match(bar, /data-control="comment"/, "the comment action keeps its control hook");
+  assert.match(page, /useArtifactPanel\(\{ commentStorage: commentStorage\.current \}\)/);
   assert.match(
-    page,
-    /readCommentsVisible\(commentStorage\.current, false\)/,
-    "the viewer reads the shared preference with a closed fallback",
+    hook,
+    /readCommentsVisible\(commentStorage, false\)/,
+    "the viewer reads the preference with a closed fallback",
   );
 });
 
-test("focus mode hides the shared bar and keeps the revision bar rule", () => {
+test("focus mode passes no bar to the frame", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
   const styles = read("../apps/dashboard/src/styles/globals.css");
-  assert.match(
-    styles,
-    /\.html-view-focus \[data-artifact-bar\],\s*\.html-view-focus \.canvas-revision-bar \{\s*display: none;\s*\}/,
-  );
-  assert.equal(styles.includes(".html-view-focus .editor-topbar"), false, "the old bar selector is gone");
+  assert.match(page, /const bar = focus \? null : \(/);
+  assert.match(page, /bar=\{bar\}/);
+  assert.match(page, /mode=\{focus \? "full" : "normal"\}/);
+  assert.equal(styles.includes(".html-view-focus"), false, "the old focus selectors are gone");
 });
 
 test("the html viewer reads and writes threads in a popover over the page stage", () => {
@@ -303,19 +305,28 @@ test("the html viewer reads and writes threads in a popover over the page stage"
   assert.match(topBarOf(page), /data-control="comment"/, "the comment action keeps its control hook");
 });
 
-test("the html viewer gives the comments rail a real column while it is open", () => {
+test("the page draws the shared comments panel and the new comment box beside its pin", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
   const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
   const styles = read("../apps/dashboard/src/styles/globals.css");
-  assert.match(frame, /className="html-frame-comments"/);
-  assert.match(frame, /data-open=\{visible \? "true" : undefined\}/);
-  assert.match(styles, /\.html-view \.html-frame-comments \{[^}]*flex: 0 0 0;[^}]*width: 0;/);
-  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*flex: 0 0 340px;/);
-  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*border-left: 1px solid var\(--line\);/);
-  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*overflow-y: auto;/);
-  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*padding: 20px 16px;/);
+  assert.match(page, /<ArtifactFrame\b/);
+  assert.match(page, /<CommentsPanel\b/);
+  assert.match(page, /<CommentField\b/);
+  assert.match(page, /<CommentPopover\b/);
+  assert.match(page, /className="comment-new-box"/);
+  assert.match(page, /useHtmlFrameComments\(/);
+  assert.equal(page.includes("function PageCommentBox"), false, "the page shares the one placement component");
+  assert.match(frame, /<CommentPopover\b/, "the public viewer uses the same placement component");
+  assert.match(frame, /className="html-comment-popover"/, "the public class is passed as a prop");
+  const popover = read("../apps/dashboard/src/components/comments/comment-popover.tsx");
+  assert.match(popover, /visibility: position\.hidden \? "hidden" : undefined/);
+  assert.match(popover, /querySelector<HTMLElement>\("textarea, input"\)\?\.focus\(\)/);
+  assert.match(styles, /\.comment-new-box \{[^}]*width: 270px;/);
+  assert.equal(styles.includes(".html-view .html-frame-comments"), false, "the old page rail column is gone");
   assert.match(
-    styles,
-    /@media \(max-width: 800px\) \{\s*\.html-view \.html-frame-comments\[data-open\] \{[^}]*flex: 0 0 0;/,
+    frame,
+    /className="html-frame-comments"/,
+    "the public viewer keeps its own drawing over the shared logic",
   );
 });
 

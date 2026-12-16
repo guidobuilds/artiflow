@@ -159,7 +159,7 @@ test("the deck header is the shared artifact top bar with capability-gated actio
   assert.match(page, /<ArtifactTopBar/);
   assert.match(page, /kind="deck"/);
   assert.match(page, /titleId="deck-title"/);
-  assert.match(page, /aria-labelledby="deck-title"/);
+  assert.match(page, /labelledBy="deck-title"/);
   assert.match(page, /artifactControlsOf\(\{/);
   assert.match(page, /access: role,/);
   assert.match(page, /artifact: "deck"/);
@@ -172,10 +172,10 @@ test("the deck header is the shared artifact top bar with capability-gated actio
   assert.match(page, /Exit presentation/, "leaving presentation stays on the stage");
   assert.equal(page.includes("<ShareModal"), false, "the shared bar owns Share");
   assert.equal(page.includes("<DeleteModal"), false, "the shared bar owns Delete");
-  assert.equal(page.includes("panel ==="), false, "the local share and delete panels are gone");
+  assert.equal(page.includes("setPanel"), false, "the local share and delete panels are gone");
   assert.match(
     page,
-    /revision !== null \|\| revisionsOpen \? \(\s*<RevisionChrome/,
+    /revision !== null \|\| panel\.panel === "history" \? \(\s*<RevisionChrome/,
     "the version button toggles the revision chrome",
   );
   assert.equal(page.includes("canvas-topbar"), false, "the deck no longer draws the canvas bar");

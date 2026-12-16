@@ -137,10 +137,12 @@ export function ArtboardCard({
     scenePins === null
       ? ""
       : scenePins.threads.map((thread) => `${thread.id}:${JSON.stringify(thread.anchor)}`).join("\n");
+  const showResolved = scenePins?.showResolved === true;
   const selecting = scenePins?.selecting === true && scenePins.permission.create;
   const wire = useMemo((): ScenePinWire[] => {
     if (scenePins === null || identity === null) return [];
-    return artboardPinsOf(scenePins.threads, frame.id, identity).map(({ id, number, selector, textHint, x, y }) => ({
+    const rows = showResolved ? scenePins.threads : scenePins.threads.filter((thread) => thread.resolvedAt === null);
+    return artboardPinsOf(rows, frame.id, identity).map(({ id, number, selector, textHint, x, y }) => ({
       id,
       number,
       selector,
@@ -148,7 +150,7 @@ export function ArtboardCard({
       x,
       y,
     }));
-  }, [frame.id, identityKey, threadKey]);
+  }, [frame.id, identityKey, showResolved, threadKey]);
   useEffect(() => {
     const channel = interiorChannel;
     if (channel === undefined) return;

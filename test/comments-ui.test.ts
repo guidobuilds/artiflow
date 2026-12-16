@@ -72,10 +72,15 @@ test("every editor chrome, selection and comment action uses the shared noninter
   assert.match(menu, /<Toolbar label="Selection actions"/, "the bubble keeps role=toolbar and its name");
   assert.match(
     menu,
-    /\{canComment \? \(\s*<>\s*<ToolbarSeparator \/>\s*<CommentActionButton/,
-    "the separator only shows when Comment follows it",
+    /\{canFormat && canComment \? <ToolbarSeparator \/> : null\}/,
+    "the separator only shows between formatting and Comment",
   );
-  assert.match(menu, /<CommentActionButton showLabel onComment=\{onComment\} \/>/, "commenting shows its label");
+  assert.match(menu, /\{canFormat \? \(/, "formatting buttons follow the canFormat prop");
+  assert.match(
+    menu,
+    /\{canComment \? <CommentActionButton showLabel onComment=\{onComment\} \/> : null\}/,
+    "commenting shows its label",
+  );
   assert.match(
     sidebar,
     /<button\s+ref=\{pillRef\}\s+type="button"/,
@@ -138,37 +143,37 @@ test("composer quotes the rendered selection and offers rendered occurrences, ne
   assert.match(page, /sourceBlockSpan/);
 });
 
-test("canvas selection opens the margin at the selection; cards mark, scroll when needed and flash", () => {
+test("canvas selection opens the panel at the selection; cards mark, scroll when needed and flash", () => {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  const margin = readFileSync(
-    new URL("../apps/dashboard/src/components/comments/comment-thread-margin.tsx", import.meta.url),
-    "utf8",
-  );
   const markdown = readFileSync(
     new URL("../apps/dashboard/src/components/comments/markdown-comments.tsx", import.meta.url),
     "utf8",
   );
+  const margin = readFileSync(
+    new URL("../apps/dashboard/src/components/comments/comment-thread-margin.tsx", import.meta.url),
+    "utf8",
+  );
   const callback = page.match(/const selectThread = \(id: string\) => \{([^]*?)\n  \};/);
   assert.ok(callback, "canvas navigation has an isolated state-only callback");
-  let active: string | null = null,
-    history = true;
-  const select = compileFunction(`return (id) => {${callback[1]}}`, ["setActiveThread", "setHistoryOpen"])(
+  let active: string | null = null;
+  const opened: string[] = [];
+  const select = compileFunction(`return (id) => {${callback[1]}}`, ["setActiveThread", "panel"])(
     (value: string | null) => {
       active = value;
     },
-    (value: boolean) => {
-      history = value;
-    },
+    { open: (name: string) => opened.push(name) },
   );
   select("thread");
-  assert.deepEqual([active, history], ["thread", false], "a highlight opens its thread and closes history");
+  assert.equal(active, "thread", "a highlight selects its thread");
+  assert.deepEqual(opened, ["comments"], "and opens the comments panel");
   assert.match(page, /handleClick:/);
   assert.match(page, /handleKeyDown:[^]*?event.key !== "Enter"[^]*?selection.empty/);
-  assert.match(page, /onFocusAnchor=\{markAnchor\}/);
+  assert.match(page, /onActivate=\{\(id\) => \{[\s\S]*?markAnchor\(id\)/);
   assert.match(page, /activeId=\{activeThread\}/);
   assert.match(page, /top: Math\.max\(0, position\.top/);
   assert.match(markdown, /begin\(selection\.text, selection\.span, selection\.top\)/);
-  assert.match(markdown, /draftAnchorTop=\{draft\?\.anchorTop \?\? 0\}/);
+  assert.match(markdown, /<CommentsPanel\b/);
+  assert.match(markdown, /draft=\{draft === null \? null : \{ quotedText: draft\.quotedText, error: draftError \}\}/);
   assert.match(page, /box\.top < 0 \|\| box\.bottom > window\.innerHeight/);
   assert.match(page, /block: "center"/);
   assert.match(page, /classList\.add\("comment-marker-flash"\)/);
@@ -178,26 +183,27 @@ test("canvas selection opens the margin at the selection; cards mark, scroll whe
   assert.match(markdown, /activateCallback\.current\(null\)/);
 });
 
-test("the editor highlights follow the thread state and hide with the margin", () => {
+test("the editor markers follow the thread state and stay visible with the panel closed", () => {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
+  const hook = readFileSync(
+    new URL("../apps/dashboard/src/components/chrome/use-artifact-panel.ts", import.meta.url),
+    "utf8",
+  );
   const styles = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
-  assert.match(page, /if \(!live\.current\.visible\) return \[\]/);
+  assert.equal(page.includes("if (!live.current.visible) return []"), false, "markers no longer depend on the panel");
   assert.match(page, /live\.current\.showResolved \|\| thread\.resolvedAt === null/);
   assert.match(page, /"comment-marker-active"/);
   assert.match(page, /"comment-marker-resolved"/);
   assert.match(
-    page,
-    /readCommentsVisible\(commentStorage\.current, false\)/,
-    "the document opens with the margin closed",
+    hook,
+    /readCommentsVisible\(commentStorage, false\)/,
+    "the hook reads the preference with closed fallback",
   );
-  assert.match(page, /writeCommentsVisible\(commentStorage\.current, next\)/);
+  assert.match(hook, /writeCommentsVisible\(storageRef\.current, next === "comments"\)/);
+  assert.match(page, /useArtifactPanel\(/);
   assert.match(styles, /\.comment-marker-active \{/);
   assert.match(styles, /\.comment-marker-stale \{[^}]*border-bottom: 1px dotted var\(--fg-subtle\)/);
-  assert.match(
-    styles,
-    /\.editor-workspace\.editor-margin-open \.editor-canvas \{[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\) 300px;/,
-  );
-  assert.match(styles, /\.editor-workspace\.editor-margin-open \.editor-canvas \{[^}]*column-gap: 24px;/);
+  assert.equal(styles.includes(".editor-margin-open"), false, "the old document margin grid is gone");
   assert.equal(
     readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8").includes("CommentSidebar"),
     false,
@@ -209,9 +215,10 @@ test("anchor positions recompute on resize, scroll, content and font load", () =
   assert.match(page, /coordsAtPos\(range\.from\)\.top \+ window\.scrollY - base/);
   assert.match(page, /new ResizeObserver\(frame\)/);
   assert.match(page, /canvas\.addEventListener\("scroll", frame\)/);
+  assert.match(page, /scroller\?\.addEventListener\("scroll", frame\)/);
   assert.match(page, /window\.addEventListener\("resize", frame\)/);
   assert.match(page, /document\.fonts\?\.ready\.then\(frame\)/);
-  assert.match(page, /\[measureAnchors, comments\.list, state\.text, commentsVisible, showResolved, pageZoom\]/);
+  assert.match(page, /\[measureAnchors, comments\.list, state\.text, showResolved, pageZoom\]/);
 });
 
 test("a typed draft is advertised on the shell the poller reads and the framed viewer watches it", () => {
@@ -239,27 +246,36 @@ test("a typed draft is advertised on the shell the poller reads and the framed v
 });
 
 test("the draft panel says the artifact was republished while the draft was open", () => {
-  const margin = readFileSync(
-    new URL("../apps/dashboard/src/components/comments/comment-thread-margin.tsx", import.meta.url),
+  const field = readFileSync(
+    new URL("../apps/dashboard/src/components/comments/comment-field.tsx", import.meta.url),
     "utf8",
   );
   const composer = readFileSync(
     new URL("../apps/dashboard/src/components/comments/comment-composer.tsx", import.meta.url),
     "utf8",
   );
+  const view = readFileSync(new URL("../apps/dashboard/src/view/HtmlViewPage.tsx", import.meta.url), "utf8");
   const frame = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
   assert.equal(republishedSince({ dataset: {} }), false, "a page that was never republished says nothing");
   assert.equal(republishedSince({ dataset: { revisionStale: "4" } }), true, "the poller's mark is what is read");
-  assert.match(composer, /republished\?: boolean/, "the composer takes it as an optional prop");
+  assert.match(composer, /republished\?: boolean/, "the public composer takes it as an optional prop");
   assert.match(composer, /republished while your draft was open/, "and says what happened");
   assert.match(composer, /role="status"/, "the line is announced, not just painted");
-  assert.equal([...margin.matchAll(/republished=\{republished\}/g)].length, 2, "both draft panels receive it");
+  assert.match(field, /republished\?: boolean/, "the shared field takes it as an optional prop");
+  assert.match(field, /republished while your draft was open/, "and says what happened");
+  assert.match(field, /role="status"/);
+  assert.match(
+    view,
+    /republished=\{frameComments\.republished\}/,
+    "the page field receives the deferred reload notice",
+  );
   assert.match(
     frame,
     /draftFlagOf\(root\) !== null/,
     "the framed viewer refuses the line unless a typed draft is open",
   );
-  assert.match(frame, /republished=\{republished \|\| shellRepublished\}/);
+  assert.match(frame, /republished: republished \|\| shellRepublished/, "the frame combines its own republish mark");
+  assert.match(frame, /republished=\{shownAsRepublished\}/, "the public composer receives the combined notice");
 });
 
 const anchor: TextRangeAnchor = {
@@ -412,7 +428,8 @@ test("comment requests use only comments endpoints and JSON; forbidden remains a
 test("the framed viewer names the revision its page was served and words a conflict the reader can act on", () => {
   const viewer = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
   const frame = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
-  const submit = frame.slice(frame.indexOf("onSubmitDraft"), frame.indexOf("onCancelDraft"));
+  const submitStart = frame.lastIndexOf("const onSubmitDraft");
+  const submit = frame.slice(submitStart, frame.indexOf("const onCancelDraft", submitStart));
   assert.match(submit, /expectedRevisionId: revisionId/, "a root comment names the served revision");
   assert.doesNotMatch(submit, /parentId/, "a reply carries the anchor's thread and no revision");
   assert.match(viewer, /revisionId\?: string/, "the island reads it from the page config");
@@ -436,7 +453,7 @@ test("the editor submits the revision it was saved against and explains a confli
   const submit = editor.slice(editor.indexOf("const submitDraft"), editor.indexOf("return ("));
   assert.match(submit, /expectedRevisionId: revisionId/, "the root comment names the revision the editor holds");
   assert.doesNotMatch(
-    editor.slice(editor.indexOf("onReply:"), editor.indexOf("onDelete:")),
+    editor.slice(editor.indexOf("onReply="), editor.indexOf("onDelete=")),
     /expectedRevisionId/,
     "a reply still names no revision",
   );
@@ -451,7 +468,7 @@ test("the editor submits the revision it was saved against and explains a confli
   );
   assert.match(
     editor,
-    /setError\(commentErrorMessage\(result\.code\)\)/,
+    /const message = commentErrorMessage\(result\.code\);/,
     "the editor words every failure through the one shared mapper",
   );
   assert.equal(
@@ -472,8 +489,8 @@ test("reading comments and the comment permission no longer wait for the panel t
   );
   assert.match(
     page,
-    /useArtifactComments\(\{[\s\S]*?commentLocked: editRefused \|\| pinnedRevision !== null/,
-    "a caller who may only read keeps commenting; a refused edit or a pinned version locks the list",
+    /useArtifactComments\(\{[\s\S]*?commentLocked: editRefused[,\n]/,
+    "a refused edit locks the list while a pinned old version keeps the threads answerable",
   );
   assert.match(
     page,
@@ -483,33 +500,35 @@ test("reading comments and the comment permission no longer wait for the panel t
   assert.doesNotMatch(page, /setComments\b|onData=/, "the editor no longer mirrors the list in its own state");
   assert.match(
     page,
-    /useArtifactComments\(\{[\s\S]*?tabId,[\s\S]*?commentLocked: editRefused \|\| pinnedRevision !== null/,
+    /useArtifactComments\(\{[\s\S]*?tabId,[\s\S]*?commentLocked: editRefused[,\n]/,
     "the column reads the comments of the tab the editor is showing",
   );
   assert.match(page, /<MarkdownComments[\s\S]*?tabId=\{tabId\}/, "and writes every new root on that same tab");
 });
 
-test("the canvas draws its comments with the shared components", () => {
+test("the canvas draws its comments with the shared field and one provider", () => {
   const layer = readFileSync("apps/dashboard/src/canvas/interior-comments.tsx", "utf8");
+  const scene = readFileSync("apps/dashboard/src/canvas/scene-comments.tsx", "utf8");
   const helpers = readFileSync("apps/dashboard/src/canvas/interior-comments.ts", "utf8");
   assert.match(
     layer,
-    /import \{ CommentComposer \} from "@\/components\/comments\/comment-composer\.tsx";/,
-    "the canvas composes its comments with the shared composer",
+    /import \{ CommentField \} from "@\/components\/comments\/comment-field\.tsx";/,
+    "the canvas composes a new comment with the shared field",
   );
+  assert.match(layer, /const pins = useScenePins\(\);/, "the layer reads the shared comment provider");
   assert.match(
     layer,
-    /import \{ CommentThreadCard \} from "@\/components\/comments\/comment-thread-card\.tsx";/,
-    "and with the shared thread card",
+    /if \(!canComment\) return null;/,
+    "an artboard still draws neither pins nor picking for a reader",
   );
-  assert.match(layer, /commentErrorMessage\(code\)/, "the shared message map replaced the local notice text");
-  assert.match(
-    layer,
-    /const \{ list, status, canComment \} = useArtifactComments\(\{/,
-    "the layer reads the shared comment cache entry and its permission",
-  );
-  assert.equal(layer.includes("<textarea"), false, "the composer brings the only comment field");
-  assert.equal(layer.includes("noticeOf"), false, "the local notice translation is gone");
+  assert.equal(layer.includes("CommentThreadCard"), false, "the duplicated thread card is gone");
+  assert.equal(layer.includes("CommentComposer"), false, "the duplicated composer is gone");
+  assert.equal(layer.includes("<textarea"), false, "the field brings the only comment field");
+  assert.equal(layer.includes("createComment"), false, "the layer no longer mutates comments itself");
+  assert.equal(layer.includes("resolveComment"), false);
+  assert.equal(layer.includes("deleteComment"), false);
+  assert.match(scene, /useArtifactComments\(\{ artifactId, revisionId: revision, commentLocked: false \}\)/);
+  assert.match(scene, /interiorCommentResolveOf\(/);
   assert.equal(canvasTreeSource().includes("commentsQuery"), false, "no canvas file queries comments on its own");
   assert.match(helpers, /export const INTERIOR_COMMENT_UNAVAILABLE =/, "the canvas keeps its own anchor messages");
   assert.match(helpers, /export const INTERIOR_COMMENT_CHANGED =/);
@@ -520,24 +539,27 @@ test("the canvas draws its comments with the shared components", () => {
 test("a failed comment mutation keeps the inline message instead of the load-error panel", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
   const editor = read("../apps/dashboard/src/components/comments/markdown-comments.tsx");
+  const panel = read("../apps/dashboard/src/components/comments/comments-panel.tsx");
+  const field = read("../apps/dashboard/src/components/comments/comment-field.tsx");
   const margin = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
   assert.match(
     editor,
     /status=\{status\}/,
-    "the margin answers the comment list status, so an empty list stays empty rather than failed",
+    "the panel answers the comment list status, so an empty list stays empty rather than failed",
   );
   assert.doesNotMatch(editor, /status=\{[^}\n]*error[^}\n]*\}/, "a mutation error never becomes a load failure");
-  assert.match(editor, /publishError=\{error \|\| null\}/, "a mutation error keeps the inline message path");
-  assert.match(margin, /Could not load comments\./, "the load-error panel still exists for a real load failure");
-  assert.match(margin, /publishError/, "and the inline message is still drawn beside it");
+  assert.match(editor, /return message;/, "a mutation error is returned inline");
+  assert.match(field, /role="alert"/, "the field draws the mutation message under itself");
+  assert.match(panel, /Could not load comments\./, "the load-error panel still exists for a real load failure");
+  assert.match(margin, /publishError/, "the public viewer keeps its inline message beside the margin");
 });
 
-test("closing the comment margin forgets the active thread instead of resurrecting it", () => {
+test("closing the comment panel forgets the active thread instead of resurrecting it", () => {
   const page = readFileSync("apps/dashboard/src/EditorPage.tsx", "utf8");
-  assert.match(page, /const activeThread = commentsVisible \? activeThreadState : null;/);
-  assert.match(page, /const \[previousCommentsVisible, setPreviousCommentsVisible\] = useState\(commentsVisible\);/);
+  assert.match(page, /const activeThread = activeThreadState;/);
+  assert.match(page, /const previousPanel = useRef\(panel\.panel\);/);
   assert.match(
     page,
-    /if \(previousCommentsVisible !== commentsVisible\) \{\s*setPreviousCommentsVisible\(commentsVisible\);\s*if \(!commentsVisible\) setActiveThread\(null\);\s*\}/,
+    /if \(previousPanel\.current === "comments" && panel\.panel !== "comments"\) setActiveThread\(null\);/,
   );
 });

@@ -86,7 +86,7 @@ test("fixed toolbar exposes the exact ordered groups and labeled commands", () =
     new URL("../apps/dashboard/src/components/editor/formatting-toolbar.tsx", import.meta.url),
     "utf8",
   );
-  assert.ok(page.indexOf("<DocumentFormattingToolbar") < page.indexOf("className={`editor-workspace"));
+  assert.ok(page.indexOf("<DocumentFormattingToolbar") < page.indexOf('className="editor-workspace"'));
   assert.match(toolbar, /<div role="toolbar" aria-label="Document formatting" className="editor-formatting">/);
   assert.match(toolbar, /toolbarGroups\.map/);
   assert.match(toolbar, /aria-pressed=\{entry\.active \? !!active\?\.\[entry\.command\] : undefined\}/);
@@ -94,32 +94,29 @@ test("fixed toolbar exposes the exact ordered groups and labeled commands", () =
   assert.doesNotMatch(page, /insertOpen|pointerBlock|setGutter|insertMenuPosition|editor-insert/);
 });
 
-test("the formatting toolbar and the tab list outlive a tab switch because the shell owns them", () => {
+test("the formatting toolbar and the tab list sit inside the stage above the text", () => {
   const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
   const page = read("apps/dashboard/src/EditorPage.tsx");
   const toolbar = read("apps/dashboard/src/components/editor/formatting-toolbar.tsx");
   const shell = page.slice(page.indexOf("function DocumentShell"), page.indexOf("function DocumentEditor"));
+  const editor = page.slice(page.indexOf("function DocumentEditor"));
   assert.ok(
-    shell.indexOf("<DocumentFormattingToolbar") < shell.indexOf("{ready ? ("),
-    "the toolbar renders above the per-tab branch, so loading never replaces it",
+    editor.indexOf("<DocumentFormattingToolbar") < editor.indexOf('className="editor-workspace"'),
+    "the toolbar renders inside the stage above the text",
+  );
+  assert.ok(
+    editor.indexOf("<DocumentTabSwitcher") < editor.indexOf('className="editor-workspace"'),
+    "the tab list renders inside the stage above the text",
   );
   assert.match(
-    shell,
-    /<DocumentFormattingToolbar\s+editor=\{live\.editor\}\s+readOnly=\{!ready \|\| !canEdit \|\| live\.readOnly\}\s+pageZoom=\{pageZoom\}\s+onPageZoomChange=\{changePageZoom\}\s+artifactId=\{initial\.artifactId\}\s+tabId=\{tabId\}/,
+    editor,
+    /<DocumentFormattingToolbar\s+editor=\{editor\}\s+readOnly=\{readOnly\}\s+pageZoom=\{pageZoom\}\s+onPageZoomChange=\{onPageZoomChange\}\s+artifactId=\{initial\.artifactId\}\s+tabId=\{tabId\}/,
   );
   assert.match(
     toolbar,
     /<SuggestionToggle\s+artifactId=\{artifactId\}\s+tabId=\{tabId\}/,
     "the suggestions button moved to the end of the formatting toolbar",
   );
-  const keyed = page.slice(page.indexOf("function DocumentEditor"));
-  assert.doesNotMatch(keyed, /role="toolbar"/, "the keyed editor no longer redraws the toolbar");
-  assert.match(
-    keyed,
-    /useEffect\(\(\) => \(\) => onLive\(NO_EDITOR\), \[onLive\]\)/,
-    "an unmounting editor reports no editor",
-  );
-  assert.match(keyed, /onLive\(\{ editor, readOnly \}\)/);
   assert.match(toolbar, /artifactId\?: string;\s*tabId\?: string;/);
   assert.match(
     toolbar,
@@ -128,11 +125,11 @@ test("the formatting toolbar and the tab list outlive a tab switch because the s
   );
   assert.match(
     shell,
-    /\{ready \? \(\s*<DocumentEditor\s+key=\{`\$\{initial\.artifactId\}:\$\{tabId\}:\$\{pinnedRevision \?\? "live"\}`\}/,
+    /return ready \? \(\s*<DocumentEditor\s+key=\{`\$\{initial\.artifactId\}:\$\{tabId\}:\$\{pinnedRevision \?\? "live"\}`\}/,
   );
   assert.match(shell, /<p role="status">Loading document…<\/p>/);
   assert.ok(
-    shell.indexOf('<p role="status">Loading document…</p>') > shell.indexOf("{ready ? ("),
+    shell.indexOf('<p role="status">Loading document…</p>') > shell.indexOf("return ready ? ("),
     "only the canvas area falls back to the loading status",
   );
 });
@@ -297,7 +294,8 @@ test("toolbar wraps in flow on theme tokens; selection bubble remains independen
   assert.match(css, /\.editor-icon\[aria-pressed="true"\][^}]*background: var\(--selected\)/);
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(page, /<BubbleMenu\s+editor=\{editor\}/);
-  assert.match(page, /<SelectionMenu[^]*?canComment=\{comments\.canComment\}/);
+  assert.match(page, /<SelectionMenu[^]*?canComment=\{menuCanComment\}/);
+  assert.match(page, /<SelectionMenu[^]*?canFormat=\{menuCanFormat\}/);
   const menu = readFileSync(
     new URL("../apps/dashboard/src/components/editor/selection-menu.tsx", import.meta.url),
     "utf8",
@@ -317,15 +315,16 @@ test("the selection menu hides through its own plugin key and closes on the dism
   assert.match(page, /onHide: \(\) => setMenuOpen\(false\)/);
   assert.match(page, /selectionCommentShortcut\(\(\) => commentShortcut\.current\(\)\)/);
   assert.match(menu, /<CommentActionButton showLabel onComment=\{onComment\}/);
-  const start = page.slice(page.indexOf("const startComment"), page.indexOf("commentShortcut.current = startComment"));
-  assert.match(start, /if \(!editor \|\| readOnly \|\| !comments\.canComment\) return false/);
-  assert.match(start, /revealComments\(true\)/, "commenting reveals the shelf through the persisted preference");
-  const shell = page.slice(page.indexOf("function DocumentShell"), page.indexOf("function DocumentEditor"));
   assert.match(
-    shell,
-    /setCommentsVisible\(next\);\s*writeCommentsVisible\(commentStorage\.current, next\);/,
-    "revealing the shelf still records the preference",
+    page,
+    /if \(editor === null \|\| editor\.isEditable \|\| !canCreateComment \|\| editRefused\) return;/,
+    "a non-editable commenter gets the Mod-Alt-m shortcut from a window listener",
   );
+  const start = page.slice(page.indexOf("const startComment"), page.indexOf("commentShortcut.current = startComment"));
+  assert.match(start, /if \(!editor \|\| !canCreateComment \|\| !comments\.canComment\) return false/);
+  assert.match(start, /panel\.open\("comments"\)/, "commenting opens the comments panel");
+  const shell = page.slice(page.indexOf("function DocumentShell"), page.indexOf("function DocumentEditor"));
+  assert.match(shell, /useArtifactPanel\(\{ commentStorage: commentStorage\.current \}\)/, "the shell owns one panel");
   assert.match(start, /hideSelectionMenu\(\)/);
   assert.doesNotMatch(start, /commentsVisible|onData/, "commenting never waits for the panel to exist");
   assert.match(menu, /export const SELECTION_COMMENT_SHORTCUT = "Mod-Alt-m"/);
@@ -904,7 +903,7 @@ test("the document chrome renders the shared artifact top bar with its version a
   );
   assert.equal(page.includes("editor-topbar"), false, "the handwritten topbar class is gone from the page");
   assert.equal((page.match(/<header\b/g) ?? []).length, 0, "the page never draws its own header");
-  assert.match(page, /aria-labelledby="editor-title"/);
+  assert.match(page, /labelledBy="editor-title"/);
   assert.match(page, /style=\{\{ "--doc-page-zoom": String\(pageZoom\) \} as CSSProperties\}/);
   assert.match(
     page,

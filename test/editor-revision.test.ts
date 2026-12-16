@@ -186,27 +186,30 @@ test("restoring a pinned version keeps the tab it was pinned over and returns to
   assert.match(page, /code === "restore_pending_changes"/, "unpublished edits keep their own refusal");
 });
 
-test("a pinned version keeps its comments readable but offers no way to write one", () => {
+test("a pinned version keeps its comments answerable but offers no new comment", () => {
   const page = read(`${SRC}/EditorPage.tsx`);
   const comments = read(`${SRC}/components/comments/markdown-comments.tsx`);
   const listed = read(`${SRC}/components/comments/use-artifact-comments.ts`);
-  const card = read(`${SRC}/components/comments/comment-thread-card.tsx`);
+  const panel = read(`${SRC}/components/comments/comments-panel.tsx`);
+  const card = read(`${SRC}/components/comments/comment-card.tsx`);
   assert.match(page, /const readOnly = !canEdit \|\| editRefused;/);
-  assert.match(page, /readOnly=\{readOnly\}/, "the comments take the editor's read-only state");
   assert.match(
     page,
-    /commentLocked: editRefused \|\| pinnedRevision !== null/,
-    "a pinned version locks the editor's own thread list",
+    /canCreateComment=\{controls\.comment\.kind === "enabled"\}/,
+    "new comments follow the control table",
   );
-  assert.match(comments, /commentLocked: readOnly/, "a locked document locks its threads");
+  assert.match(page, /commentLocked: editRefused[,\n]/, "a pinned version keeps the threads readable and answerable");
+  assert.match(page, /commentLocked=\{editRefused\}/);
+  assert.match(page, /canCreate=\{canCreateComment\}/, "the old version blocks starting a new comment");
   assert.match(listed, /canComment: list\.canComment && !commentLocked/, "the lock wins over the server's permission");
   assert.match(
     comments,
-    /if \(readOnly \|\| list\.canComment === false\) setDraft\(null\)/,
-    "no draft survives the lock",
+    /if \(!canCreate \|\| list\.canComment === false\) setDraft\(null\)/,
+    "no draft survives the blocked creation",
   );
-  assert.match(card, /canComment && onResolve \?/, "no resolve without a composer");
-  assert.match(card, /canComment && thread\.canDelete && onDelete \?/, "no thread delete without a composer");
-  assert.match(card, /canComment && entry\.canDelete && onDelete \?/, "no reply delete without a composer");
-  assert.match(card, /\{canComment && onReply && !resolved \?/, "no reply form without a composer");
+  assert.match(panel, /const canDelete = canComment && onDelete !== undefined;/);
+  assert.match(panel, /canReply=\{canComment\}/, "a reader gets no reply field");
+  assert.match(card, /const replyAllowed = active && canReply && !resolved && onSubmitReply !== undefined;/);
+  assert.match(card, /active && thread\.canDelete && onDeleteThread \?/, "delete shows only on the active card");
+  assert.match(card, /active && reply\.canDelete && onDeleteReply \?/, "reply delete shows only on the active card");
 });

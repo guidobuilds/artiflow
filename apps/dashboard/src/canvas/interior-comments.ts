@@ -10,7 +10,7 @@ import type { InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-p
 export const INTERIOR_COMMENT_CHANGED = "Element changed";
 export const INTERIOR_COMMENT_UNAVAILABLE = "This element is no longer on the artboard.";
 
-export const COMMENT_DOCK_WIDTH = 280;
+export const COMMENT_DOCK_WIDTH = 270;
 export const COMMENT_DOCK_HEIGHT = 220;
 export const COMMENT_DOCK_MARGIN = 8;
 
@@ -39,29 +39,6 @@ export const interiorCommentThreadsOf = <T extends { anchor?: unknown }>(
   threads.flatMap((thread) =>
     isInteriorAnchor(thread.anchor) && thread.anchor.frameId === frameId ? [{ ...thread, anchor: thread.anchor }] : [],
   );
-
-export const interiorCommentPinsOf = ({
-  snapshot,
-  frameId,
-  threads,
-}: {
-  snapshot: InteriorSnapshot | null;
-  frameId: string;
-  threads: readonly { id: string; anchor?: unknown }[];
-}): InteriorCommentPin[] =>
-  interiorThreadPlacement(snapshot, frameId, threads).pins.map((pin) => ({
-    id: pin.id,
-    number: pin.number,
-    left: pin.left,
-    top: pin.top,
-    changed: pin.changed,
-  }));
-
-export const interiorCommentChangedOf = (
-  snapshot: InteriorSnapshot | null,
-  frameId: string,
-  threads: readonly { id: string; anchor?: unknown }[],
-): string[] => interiorThreadPlacement(snapshot, frameId, threads).changed.map((entry) => entry.id);
 
 const NON_ELEMENT_TAGS = new Set(["html", "head", "body", "script", "style", "meta", "link", "title"]);
 

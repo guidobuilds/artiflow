@@ -9,6 +9,7 @@ import {
   selectionLeavesInteraction,
   type ArtboardInteraction,
 } from "../apps/dashboard/src/canvas/artboard-interaction.ts";
+import { DISMISS_LEVEL } from "../apps/dashboard/src/components/ui/dismiss-stack.ts";
 import { canvasCommentSource, canvasEditorSource, canvasTreeSource } from "./helpers/canvas-source.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -209,18 +210,26 @@ test("Escape leaves the mode before it clears anything else", () => {
 test("commenting from an element closes in the order the layers stack", () => {
   const layer = canvasCommentSource();
   const card = source("../apps/dashboard/src/components/comments/comment-thread-card.tsx");
-  const composer = source("../apps/dashboard/src/components/comments/comment-composer.tsx");
-  assert.match(card, /useDismissLayer\(true, onClose, DISMISS_LEVEL\.panel\);/, "the open thread closes first");
-  assert.match(
-    composer,
-    /useDismissLayer\(onCancel !== undefined, cancel, DISMISS_LEVEL\.panel\);/,
-    "and the draft above it closes first too",
+  const field = source("../apps/dashboard/src/components/comments/comment-field.tsx");
+  const panel = source("../apps/dashboard/src/components/chrome/artifact-panel.tsx");
+  assert.ok(
+    DISMISS_LEVEL.commentField > DISMISS_LEVEL.commentPick &&
+      DISMISS_LEVEL.commentPick > DISMISS_LEVEL.popover &&
+      DISMISS_LEVEL.popover > DISMISS_LEVEL.panel,
+    "a comment being written closes before picking, a bar window, then the panel",
   );
+  assert.match(
+    card,
+    /useDismissLayer\(true, onClose, DISMISS_LEVEL\.panel\);/,
+    "the public thread card closes at panel level",
+  );
+  assert.match(field, /useDismissLayer\(mode === "new" \|\| !empty, cancel, DISMISS_LEVEL\.commentField\);/);
+  assert.match(panel, /useDismissLayer\(true, onClose, DISMISS_LEVEL\.panel\);/);
   const chrome = between(canvasTreeSource(), "export function SceneCommentChrome", "\n}\n");
   assert.match(
     chrome,
-    /useDismissLayer\(\s*pins\?\.selecting === true && pins\.openId === null && pins\.draft === null,\s*\(\) => pins\?\.setSelecting\(false\),\s*DISMISS_LEVEL\.interaction,\s*\);/,
-    "comment mode sits under both panels and over the selection",
+    /useDismissLayer\(\s*pins\?\.selecting === true && pins\.openId === null && pins\.draft === null,\s*\(\) => pins\?\.setSelecting\(false\),\s*DISMISS_LEVEL\.commentPick,\s*\);/,
+    "picking a point closes after a draft and before a bar window or the panel",
   );
   assert.equal(layer.includes('event.key === "Escape"'), false, "the canvas never reads Escape itself");
   assert.equal(
@@ -230,22 +239,13 @@ test("commenting from an element closes in the order the layers stack", () => {
   );
   assert.match(
     layer,
-    /useEffect\(\(\) => \{\s*setDraft\(null\);\s*setOpenId\(null\);\s*setNotice\(null\);\s*\}, \[frameId\]\);\s*\n/,
-    "another artboard drops the draft and the open thread",
+    /useEffect\(\(\) => \{\s*setDraft\(null\);\s*setNotice\(null\);\s*\}, \[frameId\]\);/,
+    "another artboard drops the draft it was writing",
   );
   assert.match(
     layer,
     /const ended = pickingBefore\.current && !picking;/,
     "and the end of the shared mode drops the draft it left behind",
   );
-  assert.match(
-    layer,
-    /const outside = \(event: PointerEvent\) => \{\s*if \(event.target instanceof Node && dock\.current\?\.contains\(event\.target\) === true\) return;\s*setOpenId\(null\);/,
-    "a press outside the dock closes the thread",
-  );
-  assert.match(
-    layer,
-    /useEffect\(\(\) => \{\s*if \(openId === null\) return;/,
-    "and that press handler only exists while a thread is open",
-  );
+  assert.equal(layer.includes("setOpenId"), false, "the interior layer keeps no open-thread state of its own");
 });

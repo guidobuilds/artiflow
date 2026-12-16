@@ -19,23 +19,20 @@ test("the rail is a controlled container: the caller owns visibility and its per
   assert.match(rail, /onClick=\{\(\) => onVisibleChange\(!visible\)\}/);
   assert.equal(rail.includes("localStorage"), false, "the rail never touches storage itself");
   assert.equal(rail.includes("readCommentsVisible"), false);
-  assert.match(page, /<CommentMarginRail\s+visible=\{commentsVisible\}\s+onVisibleChange=\{revealComments\}/);
+  assert.match(viewer, /<CommentMarginRail\s+visible=\{state\.visible\}/);
+  assert.equal(page.includes("<CommentMarginRail"), false, "the four views no longer mount the old rail");
+  assert.match(page, /<MarkdownComments/, "the document draws the shared comments panel inside the frame");
 });
 
-test("the topbar toggle and the rail chevron share one state and one persistence write", () => {
+test("the panel hook owns the remembered preference and the topbar reads the open panel", () => {
+  const hook = read("../apps/dashboard/src/components/chrome/use-artifact-panel.ts");
+  assert.match(hook, /readCommentsVisible\(commentStorage, false\)/);
+  assert.match(hook, /writeCommentsVisible\(storageRef\.current, next === "comments"\)/);
+  assert.match(hook, /initialArtifactPanel\(/);
   assert.match(
     page,
-    /const revealComments = useCallback\(\(next: boolean\) => \{[\s\S]*writeCommentsVisible\(commentStorage\.current, next\)/,
-  );
-  assert.equal(
-    (page.match(/writeCommentsVisible\(commentStorage\.current, next\)/g) ?? []).length,
-    1,
-    "a single writer keeps both controls in sync",
-  );
-  assert.match(
-    page,
-    /comments=\{\{\s+open: commentsVisible,\s+count: reported\?\.openThreads \?\? 0,\s+controls: "document-comments",\s+onToggle: \(\) => revealComments\(!commentsVisible\),/,
-    "the topbar comments slot routes through it",
+    /comments=\{\{\s+open: panel\.panel === "comments",\s+count: reported\?\.openThreads \?\? 0,\s+controls: "document-comments",/,
+    "the topbar comments slot routes through the shared panel",
   );
   assert.match(
     page,
@@ -132,18 +129,15 @@ test("the gutter to the right of the rail is part of its hover target", () => {
   );
 });
 
-test("the text and the rail form one centred unit of the page measure plus 24px plus 300px", () => {
+test("the document text is centred inside the stage and the old rail column is gone", () => {
   assert.match(
     canvasCss,
-    /\.editor-canvas \{[^}]*display: grid;[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\) 28px;[^}]*justify-content: center;/,
+    /\.editor-canvas \{[^}]*display: grid;[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\);[^}]*justify-content: center;/,
   );
-  assert.match(
-    canvasCss,
-    /\.editor-workspace\.editor-margin-open \.editor-canvas \{[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\) 300px;[^}]*column-gap: 24px;/,
-  );
-  assert.match(styles, /\.document-editor:has\(\.editor-panel-open\) \{[^}]*--doc-page-panel: 320px;/);
-  assert.match(page, /<CommentMarginRail[\s\S]*className="editor-docs-rail"/);
-  assert.match(narrow, /\.editor-docs-rail \{\s*grid-column: 1;/);
+  assert.equal(styles.includes(".editor-margin-open"), false);
+  assert.equal(page.includes("editor-docs-rail"), false);
+  assert.match(styles, /\.document-editor \{[^}]*overflow-y: auto;/, "the stage owns the document scroll");
+  assert.match(page, /<ArtifactFrame\b/, "the document renders the shared frame");
   assert.match(narrow, /\.comment-margin-rail-edge \{[^}]*display: none;/);
 });
 

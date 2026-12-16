@@ -60,7 +60,8 @@ test("the frame transport still serves the in-app viewer, whose writes the page 
   assert.match(comments, /canComment && writer !== null/, "no writer, no resolve, reply or delete control");
   assert.doesNotMatch(comments, /\w+!\s*[,)(]/, "no non-null assertion stands in for the narrowed writer");
   const view = read(`${SRC}/view/HtmlViewPage.tsx`);
-  assert.match(view, /transport=\{frameTransport\}/, "the signed-in viewer still supplies every write");
+  assert.match(view, /useHtmlFrameComments\(\{/, "the signed-in viewer draws over the shared frame logic");
+  assert.match(view, /transport: frameTransport,/, "the signed-in viewer still supplies every write");
 });
 
 test("the server no longer resolves or serves the retired actions bundle", () => {

@@ -3,7 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
 import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
+import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
+import { useArtifactPanel } from "@/components/chrome/use-artifact-panel.ts";
+import { browserCommentStorage } from "@/comment-visibility.ts";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
@@ -20,7 +23,13 @@ import { RevisionChrome } from "../revisions/RevisionChrome.tsx";
 import { UNKNOWN_REVISION_NOTICE } from "../revisions/revision-access.ts";
 import { useOnline } from "../lib/use-online.ts";
 import { sceneHandoffOf } from "../canvas/scene-surface.ts";
-import { SceneCommentChrome, SceneComments } from "../canvas/scene-comments.tsx";
+import {
+  SceneCommentChrome,
+  SceneCommentDock,
+  SceneComments,
+  SceneCommentsPanel,
+  useSceneComments,
+} from "../canvas/scene-comments.tsx";
 import { DeckSlide } from "./DeckStage.tsx";
 import { deckSlideIndex, deckSlideOf, deckStepOf } from "./deck-slides.ts";
 
@@ -110,11 +119,13 @@ function DeckPresentation({
   const capabilities = detail.data?.ok ? detail.data.value.capabilities : null;
   const canDelete = capabilities?.delete === true;
   const [titleOverride, setTitleOverride] = useState<string | null>(null);
-  const [revisionsOpen, setRevisionsOpen] = useState(false);
   const browserOnline = useOnline();
   const title = titleOverride ?? (detail.data?.ok ? detail.data.value.title : null) ?? "Untitled deck";
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const stage = useRef<HTMLDivElement | null>(null);
+  const commentStorage = useRef(browserCommentStorage());
+  const panel = useArtifactPanel({ commentStorage: commentStorage.current });
+  const [showResolved, setShowResolved] = useState(false);
   const [box, setBox] = useState<PresentBox>(NO_BOX);
   const [presented, setPresented] = useState(false);
   const show = useCallback(
@@ -130,15 +141,18 @@ function DeckPresentation({
     [artifactId, navigate, revision],
   );
   useEffect(() => {
-    const measure = () => {
-      const element = stage.current;
-      if (element === null) return;
-      setBox({ w: element.clientWidth, h: element.clientHeight });
-    };
+    const element = stage.current;
+    if (element === null) return;
+    const measure = () => setBox({ w: element.clientWidth, h: element.clientHeight });
     measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
     window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [slide?.id]);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [slide?.id, detail.data === undefined]);
   useEffect(() => {
     const sync = () => setPresented(document.fullscreenElement === stage.current);
     document.addEventListener("fullscreenchange", sync);
@@ -180,9 +194,7 @@ function DeckPresentation({
   };
   const total = slides.length;
   const scale = slide === null ? 1 : presentScaleOf(box, slide);
-  if (detail.data === undefined) return <DeckNotice text="Loading deck…" busy />;
-  if (handoff !== null) return <DeckNotice text="Opening canvas…" busy />;
-  const role = detail.data.ok
+  const role = detail.data?.ok
     ? artifactRoleOf(detail.data.value)
     : artifactRoleOf({ id: artifactId, revision: null, capabilities, canEdit: false });
   const controls = artifactControlsOf({
@@ -195,6 +207,20 @@ function DeckPresentation({
     step: null,
     fixedWidth: false,
   });
+  const sceneComments = useSceneComments({
+    artifactId,
+    revisionId: published.revisionId,
+    scene,
+    kind: "deck",
+    layoutKey: `${scale}:${slide?.id ?? ""}`,
+    panel,
+    showResolved,
+    onShowResolvedChange: setShowResolved,
+    canCreate: controls.comment.kind === "enabled",
+    stageRef: stage,
+  });
+  if (detail.data === undefined) return <DeckNotice text="Loading deck…" busy />;
+  if (handoff !== null) return <DeckNotice text="Opening canvas…" busy />;
   const status = viewStatus({
     role,
     loading: false,
@@ -205,94 +231,108 @@ function DeckPresentation({
     oldVersion: revision !== null ? published.revisionNumber : null,
     agent: null,
   });
+  const panelNode = panel.panel === "comments" ? <SceneCommentsPanel /> : null;
   return (
-    <TooltipProvider>
-      <section className="canvas-editor" aria-labelledby="deck-title">
-        <ArtifactTopBar
-          artifactId={artifactId}
-          kind="deck"
-          title={title}
-          titleId="deck-title"
-          controls={controls}
-          canDelete={canDelete}
-          status={status}
-          statusActions={{ reload: () => window.location.reload() }}
-          version={{
-            number: published.revisionNumber > 0 ? published.revisionNumber : null,
-            old: revision !== null,
-            open: revisionsOpen || revision !== null,
-            onToggle: () => {
-              if (revision !== null) return;
-              setRevisionsOpen(!revisionsOpen);
-            },
-            onReturn: () => show(frame, null),
-          }}
-          onPlay={enterPresent}
-          onReload={() => window.location.reload()}
-          onRenamed={setTitleOverride}
-        />
-        {revision !== null || revisionsOpen ? (
-          <RevisionChrome
-            artifactId={artifactId}
-            pinnedId={revision}
-            currentHref={deckCurrentHref(artifactId, frame)}
-            onOpen={(next) => show(frame, next)}
-          />
-        ) : null}
-        <SceneComments
-          artifactId={artifactId}
-          revisionId={published.revisionId}
-          scene={scene}
-          kind="deck"
-          layoutKey={`${scale}:${slide?.id ?? ""}`}
+    <SceneComments value={sceneComments}>
+      <TooltipProvider>
+        <ArtifactFrame
+          labelledBy="deck-title"
+          panel={panelNode}
+          bar={
+            <ArtifactTopBar
+              artifactId={artifactId}
+              kind="deck"
+              title={title}
+              titleId="deck-title"
+              controls={controls}
+              canDelete={canDelete}
+              status={status}
+              statusActions={{ reload: () => window.location.reload() }}
+              version={{
+                number: published.revisionNumber > 0 ? published.revisionNumber : null,
+                old: revision !== null,
+                open: panel.panel === "history" || revision !== null,
+                onToggle: () => {
+                  if (revision !== null) return;
+                  panel.toggle("history");
+                },
+                onReturn: () => show(frame, null),
+              }}
+              comments={{
+                open: panel.panel === "comments",
+                count: sceneComments.commentCount,
+                controls: "document-comments",
+                onToggle: sceneComments.toggleComments,
+              }}
+              onPlay={enterPresent}
+              onReload={() => window.location.reload()}
+              onRenamed={setTitleOverride}
+            />
+          }
         >
-          <div ref={stage} className={presented ? "deck-stage deck-stage-presented" : "deck-stage"}>
-            {slide === null ? (
-              <p className="deck-empty" role="status">
-                This deck has no slides yet.
-              </p>
-            ) : (
-              <div
-                className="deck-fit"
-                style={{ width: slide.w, height: slide.h, transform: `translate(-50%, -50%) scale(${scale})` }}
-              >
-                <DeckSlide
-                  scene={scene}
-                  frame={slide}
-                  designId={artifactId}
-                  systemSignature={systemSignature}
-                  publishedRevision={revision}
-                />
-              </div>
-            )}
-            {total === 0 ? null : (
-              <div className="canvas-present-actions">
-                <button type="button" className="canvas-present-button" disabled={index <= 0} onClick={() => step(-1)}>
-                  Previous
-                </button>
-                <p className="deck-counter" aria-live="polite">
-                  {index + 1} / {total}
+          <div className="flex h-full min-h-0 flex-col">
+            {revision !== null || panel.panel === "history" ? (
+              <RevisionChrome
+                artifactId={artifactId}
+                pinnedId={revision}
+                currentHref={deckCurrentHref(artifactId, frame)}
+                onOpen={(next) => show(frame, next)}
+              />
+            ) : null}
+            <div ref={stage} className={presented ? "deck-stage deck-stage-presented" : "deck-stage"}>
+              {slide === null ? (
+                <p className="deck-empty" role="status">
+                  This deck has no slides yet.
                 </p>
-                <button
-                  type="button"
-                  className="canvas-present-button"
-                  disabled={index < 0 || index >= total - 1}
-                  onClick={() => step(1)}
+              ) : (
+                <div
+                  className="deck-fit"
+                  style={{ width: slide.w, height: slide.h, transform: `translate(-50%, -50%) scale(${scale})` }}
                 >
-                  Next
-                </button>
-                {presented ? (
-                  <button type="button" className="canvas-present-button canvas-present-exit" onClick={exitPresent}>
-                    Exit presentation
+                  <DeckSlide
+                    scene={scene}
+                    frame={slide}
+                    designId={artifactId}
+                    systemSignature={systemSignature}
+                    publishedRevision={revision}
+                  />
+                </div>
+              )}
+              {total === 0 ? null : (
+                <div className="canvas-present-actions">
+                  <button
+                    type="button"
+                    className="canvas-present-button"
+                    disabled={index <= 0}
+                    onClick={() => step(-1)}
+                  >
+                    Previous
                   </button>
-                ) : null}
-              </div>
-            )}
-            <SceneCommentChrome />
+                  <p className="deck-counter" aria-live="polite">
+                    {index + 1} / {total}
+                  </p>
+                  <button
+                    type="button"
+                    className="canvas-present-button"
+                    disabled={index < 0 || index >= total - 1}
+                    onClick={() => step(1)}
+                  >
+                    Next
+                  </button>
+                  {presented ? (
+                    <button type="button" className="canvas-present-button canvas-present-exit" onClick={exitPresent}>
+                      Exit presentation
+                    </button>
+                  ) : null}
+                </div>
+              )}
+              <SceneCommentChrome />
+            </div>
           </div>
-        </SceneComments>
-      </section>
-    </TooltipProvider>
+        </ArtifactFrame>
+        <SceneCommentDock />
+      </TooltipProvider>
+    </SceneComments>
   );
 }
 

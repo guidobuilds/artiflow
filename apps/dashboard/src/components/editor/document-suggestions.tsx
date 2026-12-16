@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { ArtifactPanel } from "@/components/chrome/artifact-panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { IconAction } from "@/components/ui/icon.tsx";
+import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { useSessionUser } from "@/query/session.ts";
 import { queryKeys } from "../../query/keys.ts";
 import { canWithdrawSuggestion, suggestionRows, type SuggestionEntry } from "../../viewer-blocks.ts";
@@ -119,14 +121,20 @@ export default function DocumentSuggestions({
   const failed = suggestions.data?.ok === false ? suggestions.data : null;
   const blocked = readOnly || busy !== null;
   return (
-    <aside id="document-suggestions" aria-label="Open suggestions" className="editor-side-panel">
-      <div className="editor-panel-head">
-        <h2 className="caps">Open suggestions</h2>
-        <div className="editor-panel-actions">
-          <IconAction icon="refresh" label="Refresh suggestions" onClick={refresh} />
-          <IconAction icon="right" label="Hide suggestions" onClick={onClose} />
-        </div>
-      </div>
+    <ArtifactPanel
+      id="document-suggestions"
+      title="Suggestions"
+      onClose={onClose}
+      actions={
+        <ToolbarButton
+          label="Refresh suggestions"
+          icon="refresh"
+          tooltipAlign="end"
+          onClick={refresh}
+          className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+        />
+      }
+    >
       <p className="mb-4 text-xs text-fg-muted">
         Accepting applies the suggestion to this tab. Rejecting keeps the document as it is. Withdrawing removes a
         proposal you wrote.
@@ -195,6 +203,6 @@ export default function DocumentSuggestions({
           );
         })}
       </ol>
-    </aside>
+    </ArtifactPanel>
   );
 }
