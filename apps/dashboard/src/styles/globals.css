@@ -432,113 +432,6 @@ body:has([data-artifact-frame]) {
 [data-artifact-frame][data-mode="full"] .editor-canvas {
   padding-top: 104px;
 }
-.comment-margin-rail {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.comment-margin-rail::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 100%;
-  right: calc(-1 * clamp(24px, 6vw, 88px));
-}
-.comment-margin-rail-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-.comment-margin-rail-collapsed .comment-margin-rail-body {
-  display: none;
-}
-.comment-margin-rail-edge {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -8px;
-  z-index: 3;
-  display: flex;
-  width: 16px;
-  justify-content: center;
-  pointer-events: none;
-}
-.comment-margin-rail-collapsed .comment-margin-rail-edge {
-  left: 0;
-  width: 28px;
-}
-.comment-margin-rail-line {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 1px;
-  background: var(--line);
-  opacity: 0;
-  transition: opacity 140ms var(--ease);
-}
-.comment-margin-rail-collapsed .comment-margin-rail-line {
-  display: none;
-}
-.comment-margin-rail-toggle {
-  position: sticky;
-  top: calc(50dvh - 14px);
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--bg-raised);
-  color: var(--fg-muted);
-  cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(-4px);
-  transition:
-    opacity 140ms var(--ease),
-    transform 140ms var(--ease);
-}
-.comment-margin-rail-toggle:hover {
-  color: var(--fg);
-  border-color: var(--fg-muted);
-}
-.comment-margin-rail-toggle:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateX(0);
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.comment-margin-rail:hover .comment-margin-rail-line,
-.comment-margin-rail:focus-within .comment-margin-rail-line {
-  opacity: 1;
-}
-.comment-margin-rail:hover .comment-margin-rail-toggle,
-.comment-margin-rail:focus-within .comment-margin-rail-toggle {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateX(0);
-}
-.comment-margin-rail-chevron {
-  transform: rotate(-90deg);
-}
-.comment-margin-rail-collapsed .comment-margin-rail-chevron {
-  transform: rotate(90deg);
-}
-@media (hover: none) {
-  .comment-margin-rail-line,
-  .comment-margin-rail-toggle {
-    opacity: 1;
-    pointer-events: auto;
-    transform: translateX(0);
-  }
-}
 .comment-marker {
   background: var(--accent-wash);
   border-bottom: 2px solid var(--accent);
@@ -2221,12 +2114,6 @@ mark.viewer-comment-mark-flash {
 
 .comment-marker-resolved {
   background: var(--hover);
-}
-
-@media (max-width: 800px) {
-  .comment-margin-rail-edge {
-    display: none;
-  }
 }
 
 mark.viewer-comment-mark {

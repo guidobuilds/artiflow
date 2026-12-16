@@ -272,7 +272,7 @@ const modelOf = (
   return {
     id: artifact.id,
     kind: artifact.kind,
-    title: artifact.title ?? "",
+    title: artifact.title === null || artifact.title === "" ? "Artifact" : artifact.title,
     revision: {
       id: request.kind === "public" ? null : artifact.revisionId,
       number: artifact.revisionNumber,

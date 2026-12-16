@@ -386,12 +386,12 @@ const digest = (text: string): string => createHash("sha256").update(text).diges
 test("PRESERVE: each controller script is pinned to the bytes it ships", () => {
   assert.equal(
     digest(canvasControllerScript()),
-    "932432f10a95b3bcf93c4e928573fc4da918d6555e604c7648141fb8c9280967",
+    "ea7424470cdc8e5563cbd297d64ad8d626838d75cc4ac70a34567fc2384e6236",
     "the canvas controller is byte for byte the script the renderer used to inline",
   );
   assert.equal(
     digest(deckControllerScript()),
-    "3396420c51365406f188e0c3545f2f0f8ee690b499195db36cf6977c5da783f3",
+    "db22e79aa820545cab90cf295808a38df2018cb3b03b3191bb30a3abbe0677b5",
     "the deck controller is byte for byte the script the renderer used to inline",
   );
 });
@@ -1066,4 +1066,204 @@ test("a deck has no surface, so its scene-level nodes stay out of the page", () 
     "a deck document stays what it is",
   );
   assert.ok(renderSceneDocument(withLoose).includes("loose-1"), "the canvas does draw it");
+});
+
+const runDeckScript = (html: string, size: Size = STAGE) => {
+  const host = new FakeElement("document");
+  const stage = new FakeElement("div");
+  stage.clientWidth = size.w;
+  stage.clientHeight = size.h;
+  const index = new FakeElement("nav");
+  const prev = new FakeElement("button");
+  const next = new FakeElement("button");
+  const strip = new FakeElement("button");
+  const counter = new FakeElement("p");
+  const window = new FakeElement("window");
+  const frames = idsIn(html).map((id) => {
+    const tag = frameTag(html, id);
+    const element = new FakeElement("section");
+    for (const name of ["data-frame-id", "data-frame-w", "data-frame-h"]) {
+      const value = attrOf(tag, name);
+      if (value !== null) element.setAttribute(name, value);
+    }
+    return element;
+  });
+  const elements = new Map<string, FakeElement>([
+    ["stage", stage],
+    ["frame-index", index],
+    ["prev", prev],
+    ["next", next],
+    ["strip", strip],
+    ["frame-counter", counter],
+  ]);
+  const location = { hash: "" };
+  const context = {
+    document: {
+      getElementById: (id: string) => elements.get(id) ?? null,
+      querySelectorAll: (selector: string) => frames.filter((frame) => matchesSelector(frame, selector)),
+      addEventListener: (type: string, listener: Listener) => host.addEventListener(type, listener),
+    },
+    location,
+    history: {
+      replaceState: (_state: unknown, _title: unknown, next: string) => {
+        location.hash = next;
+      },
+    },
+    window,
+  };
+  vm.createContext(context);
+  new vm.Script(inlineScript(html), { filename: "deck-viewer.js" }).runInContext(context);
+  return { host, stage, frames, window };
+};
+
+const deckScaleOf = (frame: FakeElement): number =>
+  Number(/scale\((-?[\d.e+-]+)\)/.exec(frame.style.transform ?? "")?.[1] ?? "0");
+
+test("the canvas controller multiplies its fit scale by the viewer zoom and ignores malformed messages", () => {
+  const layout = surfaceLayout(twoFrames.frames);
+  const run = runScript(renderSceneDocument(twoFrames));
+  const fitted = run.surface.view();
+  sameView(fitted, fittedSurface(layout), "the canvas starts fitted to the surface");
+  const send = (data: unknown): void => run.window.emit("message", { data });
+  send({ channel: "artiflow-viewer", version: 1, kind: "zoom", zoom: 1.5 });
+  const zoomed = run.surface.view();
+  close(zoomed.scale, fitted.scale * 1.5, "the fit scale is multiplied by the viewer zoom");
+  for (const bad of [
+    null,
+    "zoom",
+    [],
+    { channel: "other", version: 1, kind: "zoom", zoom: 1.2 },
+    { channel: "artiflow-viewer", version: 2, kind: "zoom", zoom: 1.2 },
+    { channel: "artiflow-viewer", version: 1, kind: "zoom", zoom: 2 },
+    { channel: "artiflow-viewer", version: 1, kind: "zoom", zoom: 0.4 },
+    { channel: "artiflow-viewer", version: 1, kind: "zoom", zoom: "1.2" },
+    { channel: "artiflow-viewer", version: 1, kind: "zoom", zoom: Number.NaN },
+    { channel: "artiflow-viewer", version: 1, kind: "mode", mode: "weird" },
+    { channel: "artiflow-viewer", version: 1, kind: "other" },
+  ])
+    send(bad);
+  sameView(run.surface.view(), zoomed, "malformed messages change nothing");
+  send({ channel: "artiflow-viewer", version: 1, kind: "zoom", zoom: 0.5 });
+  close(run.surface.view().scale, fitted.scale * 0.5, "zoom 0.5 halves the fit scale");
+
+  send({ channel: "artiflow-viewer", version: 1, kind: "mode", mode: "pan" });
+  assert.equal(run.stage.getAttribute("data-tool"), "pan", "the mode message arms the pan tool");
+  const before = run.surface.view();
+  run.stage.emit("pointerdown", { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
+  run.stage.emit("pointermove", { clientX: 130, clientY: 120 });
+  run.stage.emit("pointerup", {});
+  const dragged = run.surface.view();
+  close(dragged.x, before.x + 30, "Move around drags the surface with the primary button");
+  close(dragged.y, before.y + 20, "and follows the pointer vertically");
+  send({ channel: "artiflow-viewer", version: 1, kind: "mode", mode: "select" });
+  assert.equal(run.stage.getAttribute("data-tool"), "select", "Select arms the pointer tool");
+  run.stage.emit("pointerdown", { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
+  run.stage.emit("pointermove", { clientX: 160, clientY: 140 });
+  run.stage.emit("pointerup", {});
+  sameView(run.surface.view(), dragged, "Select does not pan on a plain drag");
+  send({ channel: "artiflow-viewer", version: 1, kind: "mode", mode: "weird" });
+  assert.equal(run.stage.getAttribute("data-tool"), "select", "an unknown mode is ignored");
+});
+
+test("the deck controller multiplies its fit scale by the viewer zoom and ignores malformed messages", () => {
+  const run = runDeckScript(renderSceneDocument(twoFrames, undefined, undefined, [], "deck"));
+  const frame = run.frames[0];
+  assert.ok(frame !== undefined, "the deck renders its first slide");
+  const fitted = deckScaleOf(frame);
+  close(fitted, Math.min(STAGE.w / 390, STAGE.h / 844) * FIT_RATIO, "the slide starts fitted with the deck ratio");
+  const send = (data: unknown): void => run.window.emit("message", { data });
+  send({ channel: "artiflow-viewer", version: 1, kind: "zoom", zoom: 1.5 });
+  close(deckScaleOf(frame), fitted * 1.5, "the deck fit scale takes the viewer zoom");
+  for (const bad of [
+    null,
+    "zoom",
+    [],
+    { channel: "other", version: 1, kind: "zoom", zoom: 1.2 },
+    { channel: "artiflow-viewer", version: 2, kind: "zoom", zoom: 1.2 },
+    { channel: "artiflow-viewer", version: 1, kind: "zoom", zoom: 2 },
+    { channel: "artiflow-viewer", version: 1, kind: "zoom", zoom: 0.4 },
+    { channel: "artiflow-viewer", version: 1, kind: "zoom", zoom: "1.2" },
+    { channel: "artiflow-viewer", version: 1, kind: "zoom", zoom: Number.NaN },
+    { channel: "artiflow-viewer", version: 1, kind: "mode", mode: "pan" },
+  ])
+    send(bad);
+  close(deckScaleOf(frame), fitted * 1.5, "malformed messages change nothing");
+  send({ channel: "artiflow-viewer", version: 1, kind: "zoom", zoom: 0.5 });
+  close(deckScaleOf(frame), fitted * 0.5, "zoom 0.5 halves the deck fit scale");
+
+  const narrow = runDeckScript(renderSceneDocument(twoFrames, undefined, undefined, [], "deck"), { w: 390, h: 844 });
+  const narrowFrame = narrow.frames[0];
+  assert.ok(narrowFrame !== undefined, "the narrow deck renders its first slide");
+  close(deckScaleOf(narrowFrame), 0.92, "a narrow deck slide takes 92% of the width");
+});
+
+test("chromeless strips the in-scene chrome for the public link and leaves every other viewer alone", () => {
+  const artboard = {
+    formatVersion: 2,
+    pages: [FIXTURE_PAGE],
+    frames: [
+      {
+        id: "home",
+        name: "Home",
+        x: 0,
+        y: 0,
+        w: 390,
+        h: 844,
+        html: "<!doctype html><html><body>Artboard</body></html>",
+        mode: "fluid",
+        page: FIXTURE_PAGE.id,
+      },
+    ],
+  } as unknown as Scene;
+  const canvas = renderSceneDocument(artboard, undefined, undefined, [], "canvas", {});
+  assert.ok(canvas.includes('class="scene-tools"'), "the session canvas keeps its tools");
+  assert.ok(canvas.includes('class="scene-artboard-bar"'), "and its artboard width bar");
+  assert.ok(canvas.includes('id="frame-index"'), "and its index");
+  const publicCanvas = renderSceneDocument(
+    artboard,
+    undefined,
+    undefined,
+    [],
+    "canvas",
+    {},
+    { kind: "canvas" },
+    undefined,
+    null,
+    true,
+  );
+  assert.equal(publicCanvas.includes('class="scene-tools"'), false, "the public canvas drops the in-scene tools");
+  assert.equal(publicCanvas.includes('class="scene-artboard-bar"'), false, "and the artboard width bar");
+  assert.equal(publicCanvas.includes('id="frame-index"'), false, "and the index");
+  assert.ok(publicCanvas.includes("scene-artboard-frame"), "while the artboard content still renders");
+
+  const deck = renderSceneDocument(twoFrames, undefined, undefined, [], "deck");
+  assert.ok(deck.includes('id="frame-index"'), "the session deck keeps its index");
+  assert.ok(deck.includes('class="scene-tools"'), "and its tools");
+  const publicDeck = renderSceneDocument(
+    twoFrames,
+    undefined,
+    undefined,
+    [],
+    "deck",
+    {},
+    { kind: "canvas" },
+    undefined,
+    null,
+    true,
+  );
+  assert.equal(publicDeck.includes('id="frame-index"'), false, "the public deck drops its index");
+  assert.equal(publicDeck.includes('class="scene-tools"'), false, "and its tools");
+
+  const play = { kind: "play", width: 390 } as const;
+  assert.ok(
+    renderSceneDocument(twoFrames, undefined, undefined, [], "canvas", {}, play).includes('class="scene-play-exit"'),
+    "the session play view keeps Exit",
+  );
+  assert.equal(
+    renderSceneDocument(twoFrames, undefined, undefined, [], "canvas", {}, play, undefined, null, true).includes(
+      'class="scene-play-exit"',
+    ),
+    false,
+    "the public play view drops the in-scene Exit",
+  );
 });

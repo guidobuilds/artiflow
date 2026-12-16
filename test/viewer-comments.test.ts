@@ -13,6 +13,7 @@ import {
 } from "../apps/api/src/viewer/assets.ts";
 import { viewerCommentsConfig } from "../apps/api/src/viewer/comments-data.ts";
 import { wrapperPage } from "../apps/api/src/viewer/html.ts";
+import { shellScript } from "../apps/api/src/viewer/shell-script.ts";
 import { viewportAnchor } from "../apps/dashboard/src/viewer-thread-sync.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -461,41 +462,36 @@ test("hiding the comments panel never leaves the restoring control inside the ho
     }
 });
 
-test("the shared page keeps its comments host for the rail, and the framed viewer keeps a floating surface", () => {
+test("the island follows the shell's comments class and no longer draws a toggle of its own", () => {
   const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
   const margin = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
-  assert.equal(
-    (viewer.match(/viewerToggleHost\(shell\)/g) ?? []).length,
-    1,
-    "only the framed artifact viewer needs a floating surface",
-  );
-  assert.equal(
-    (viewer.match(/toggleHost=\{viewerToggleHost\(shell\)\}/g) ?? []).length,
-    1,
-    "only the framed artifact viewer hands the surface to the margin",
-  );
-  assert.match(viewer, /<CommentMarginRail/);
   const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
+  assert.match(viewer, /classList\.contains\("comments-visible"\)/, "the shell class is the visibility");
+  assert.equal(viewer.includes("CommentTopbarControl"), false, "the toggle moved into the server bar");
+  assert.equal(viewer.includes("viewerToggleHost"), false, "no floating toggle of our own");
+  assert.match(viewer, /artiflow-comments/, "the island hears the server toggle");
+  assert.match(viewer, /<HtmlFrameComments[\s\S]*visible=\{visible\}[\s\S]*onVisibleChange=\{setVisible\}/);
+  assert.match(viewer, /host\.style\.display = "block";/, "the document host stays mounted");
+  assert.equal(viewer.includes('host.style.display = state.visible ? "block" : "none"'), false);
   assert.equal(
     (frame.match(/host\.style\.display = chrome\.hostDisplay;/g) ?? []).length,
     1,
     "the framed mount still hides the host through the shared policy",
   );
   assert.match(
-    viewer,
-    /host\.style\.display = "block";/,
-    "the document host stays mounted so the rail can collapse on its own",
+    margin,
+    /createPortal\(toggleControl, toggleHost\)/,
+    "the margin keeps its floating surface for the app",
   );
-  assert.equal(viewer.includes('host.style.display = state.visible ? "block" : "none"'), false);
-  assert.match(viewer, /shell\.append\(node\)/, "the surface is a sibling of #viewer-comments, never a child");
-  assert.match(viewer, /node\.dataset\.commentsToggle = "";/);
-  assert.match(margin, /createPortal\(toggleControl, toggleHost\)/);
 });
 
-test("the document viewer reads and writes the shared comment visibility preference", () => {
+test("the shell owns the comment visibility preference the island obeys", () => {
+  const script = shellScript();
+  assert.match(script, /localStorage\.getItem\("artiflow:comments-visible"\)/);
+  assert.match(script, /localStorage\.setItem\("artiflow:comments-visible"/);
+  assert.match(script, /artiflow-comments/);
   const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
-  assert.match(viewer, /visible: readCommentsVisible\(storage\)/);
-  assert.match(viewer, /writeCommentsVisible\(storage, next\)/);
+  assert.equal(viewer.includes("localStorage"), false, "the island reads no storage of its own");
 });
 
 test("viewportAnchor places a pin relative to the visible frame, negative above the viewport", () => {

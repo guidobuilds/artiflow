@@ -43,13 +43,22 @@ link, decides which version it shows, and turns it off again.
 
 ## What a visitor gets
 
-- A Page or a Doc rendered read-only, behind a bar that carries the brand and **Focus** only: no title,
-  no version, no link back to the app.
-- A Design or a Deck in the viewer, one screen or one slide at a time, with no editing tools.
-- With **Show comments to visitors** on, a Page or a Doc also shows its existing threads read-only, with names but
-  no email addresses. Visitors can never post, edit or resolve.
+- A Page, a Doc, a Design or a Deck rendered read-only in the shared shell: the **artiflow** logo, the
+  title menu, the **You can view** status, the version as a plain fact (`v1`, `v2` and so on),
+  **Sign in** and **Play**. There is no way back to the app and no version history.
+- Play and navigation follow the type. A Doc reads full screen; a Page plays with **Reload page**;
+  a Design plays one screen at a time with **Restart from the first screen**, **Phone width** and
+  **Desktop width**; a Deck steps with **Previous slide** and **Next slide**. The bottom left dock
+  opens **Shortcuts** on a Page and **Pages and layers** or **Slides** on a Design or a Deck, and the
+  right dock zooms from 50% to 150%. Everything except zoom and full screen works as plain links, so
+  the content stays readable with JavaScript off.
+- With **Show comments to visitors** on, a Page or a Doc also shows its existing threads read-only in
+  the **Comments** panel, with names but no email addresses. Visitors can never post, edit or
+  resolve.
 - A pinned link shows the pinned version, with a banner that says so. It does not follow newer
   publications and never shows comments.
+- The shell follows the theme stored in the browser. A Design or a Deck stage cannot read that
+  storage inside its sandbox, so it follows the system's light or dark preference instead.
 
 A public link does not expire on its own. It stops when the owner turns it off or renews it, or when
 the artifact is deleted. A turned-off or renewed link answers the screen **This link was turned off**,

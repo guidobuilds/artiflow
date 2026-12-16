@@ -493,7 +493,14 @@ test("public viewers ignore embed: they are browser-facing pages", async () => {
     const normal = await request(`/share/${token}`);
     assert.equal(normal.status, 200);
     const page = await normal.text();
-    assert.doesNotMatch(page, /<a\b|<b>/);
+    const hrefs = [...page.matchAll(/<a\b[^>]*href="([^"]*)"/g)].map((m) => m[1] ?? "");
+    for (const href of hrefs)
+      assert.match(
+        href,
+        /^(\/login|\?)/,
+        "a public link's anchors are the sign-in link and same-document scene links only",
+      );
+    assert.doesNotMatch(page, /<b>/);
     const embedded = await request(`/share/${token}?embed=1`);
     assert.equal(embedded.status, 200);
     assert.equal(await embedded.text(), page);

@@ -2,11 +2,14 @@ import MarkdownIt from "markdown-it";
 
 import { assetsHead, assetsScripts } from "../assets.ts";
 import { DOCUMENT_HEADERS, viewerRefreshScript, type ArtifactPage } from "../artifact.ts";
-import { artifactBar, type ArtifactBarIdentity } from "../chrome/bar.ts";
-import { commentsHost, DOCUMENT_PANEL_CSS } from "../chrome/panel.ts";
-import { escapeJsonText, FAVICON_LINK, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
+import { artifactBar, publicShell, type ArtifactBarIdentity } from "../chrome/bar.ts";
+import { commentsHost } from "../chrome/panel.ts";
+import type { ShellFacts } from "../chrome/shell-cells.ts";
+import { escapeJsonText, FAVICON_LINK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
+import { shellScript } from "../shell-script.ts";
 import { SHARE_LIVE_SCRIPT, type ShareLiveConfig } from "../share-live-script.ts";
 import {
+  commentThreads,
   marginalComments,
   type ViewerChrome,
   type ViewerMarginalComments,
@@ -83,55 +86,61 @@ export function renderShareMarkdown(text: string, blocks: readonly ShareBlockRef
   return html;
 }
 
-export const SHARE_PENDING_CSS = `.mdpage .share-pending{position:relative;margin:.55em 0;color:var(--doc-fg-muted);opacity:.85}
+export const SHARE_PENDING_CSS = `.mdpage .share-pending{position:relative;margin:.55em 0;color:var(--fg-muted);opacity:.85}
 .mdpage .share-pending::before{content:"[";margin-right:.08em;opacity:.7}
 .mdpage .share-pending::after{content:"]";margin-left:.08em;opacity:.7}
 .mdpage .share-pending:not(:has(.share-pending-intent:not(:empty)))::after{content:"Space for the agent]"}
 .mdpage .share-pending[data-agent]{opacity:1}
-.mdpage .share-pending[data-agent]::before,.mdpage .share-pending[data-agent]::after{color:#ff8a55}
-.share-agent-caret{position:relative;display:inline-block;width:0;height:1.1em;margin:0 1px 0 3px;border-left:2px solid #ff6a2b;vertical-align:-.16em;pointer-events:none;animation:share-blink 1.1s steps(1,end) infinite}
-.share-agent-caret>span{position:absolute;bottom:calc(100% + 3px);left:-2px;padding:1px 5px;border-radius:3px;background:#ff6a2b;color:#170b05;font:600 11px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap}
-@keyframes share-blink{0%,55%{border-left-color:#ff6a2b}56%,100%{border-left-color:transparent}}
+.mdpage .share-pending[data-agent]::before,.mdpage .share-pending[data-agent]::after{color:var(--accent-text)}
+.share-agent-caret{position:relative;display:inline-block;width:0;height:1.1em;margin:0 1px 0 3px;border-left:2px solid var(--accent);vertical-align:-.16em;pointer-events:none;animation:share-blink 1.1s steps(1,end) infinite}
+.share-agent-caret>span{position:absolute;bottom:calc(100% + 3px);left:-2px;padding:1px 5px;border-radius:3px;background:var(--accent);color:var(--accent-fg);font:600 11px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap}
+@keyframes share-blink{0%,55%{border-left-color:var(--accent)}56%,100%{border-left-color:transparent}}
 .mdpage .share-reveal{-webkit-mask-image:linear-gradient(to bottom,#000 40%,transparent 60%);mask-image:linear-gradient(to bottom,#000 40%,transparent 60%);-webkit-mask-size:100% 250%;mask-size:100% 250%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;animation:share-reveal var(--share-reveal-ms,600ms) cubic-bezier(.25,.6,.35,1) var(--share-reveal-delay,0ms) both}
 @keyframes share-reveal{from{-webkit-mask-position:0 100%;mask-position:0 100%}to{-webkit-mask-position:0 0;mask-position:0 0}}
 .share-live{position:fixed;top:58px;left:0;right:0;z-index:5;display:flex;justify-content:flex-end;max-width:56rem;height:0;margin:0 auto;padding:0 24px;pointer-events:none}
 .share-live[hidden]{display:none}
-.share-live-pill{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:30px;margin-top:2px;padding:0 12px 0 11px;border:1px solid var(--doc-line);border-radius:999px;background:color-mix(in srgb,var(--doc-bg) 90%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--doc-fg-muted);font:12.5px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;pointer-events:auto}
+.share-live-pill{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:30px;margin-top:2px;padding:0 12px 0 11px;border:1px solid var(--line);border-radius:999px;background:color-mix(in srgb,var(--bg) 90%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--fg-muted);font:12.5px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;pointer-events:auto}
 .share-live-pill:has(button:not([hidden])){padding-right:4px}
-.share-live-mark{flex:none;width:6px;height:6px;border-radius:50%;background:var(--doc-fg-muted)}
-.share-live[data-live="true"] .share-live-mark{background:#ff6a2b;animation:share-breathe 2.4s ease-in-out infinite}
+.share-live-mark{flex:none;width:6px;height:6px;border-radius:50%;background:var(--fg-muted)}
+.share-live[data-live="true"] .share-live-mark{background:var(--accent);animation:share-breathe 2.4s ease-in-out infinite}
 .share-live-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.share-live button{position:relative;flex:none;height:24px;padding:0 9px;border:0;border-radius:999px;background:var(--doc-surface);color:var(--doc-fg);font:inherit;font-weight:500;cursor:pointer}
+.share-live button{position:relative;flex:none;height:24px;padding:0 9px;border:0;border-radius:999px;background:var(--surface);color:var(--fg);font:inherit;font-weight:500;cursor:pointer}
 .share-live button::before{content:"";position:absolute;inset:-10px -4px}
-.share-live button:focus-visible{outline:2px solid var(--doc-fg);outline-offset:2px}
+.share-live button:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
 @keyframes share-breathe{0%,100%{opacity:1}50%{opacity:.35}}
-.share-gone{margin:2em 0;color:var(--doc-fg-muted)}
+.share-gone{margin:2em 0;color:var(--fg-muted)}
 @media(max-width:640px){.share-live{padding:0 16px}}
 @media(prefers-reduced-motion:reduce){.share-agent-caret,.share-live[data-live="true"] .share-live-mark{animation:none}.mdpage .share-reveal{-webkit-mask-image:none;mask-image:none;animation:none}}`;
 
-const DOCUMENT_CSS = `:root{color-scheme:dark light;--doc-bg:#1c1c1c;--doc-fg:#f5f5f5;--doc-fg-muted:#b3b3b3;--doc-surface:#262626;--doc-line:#3d3d3d;--doc-line-strong:#565656;--doc-link:#8ab4f8}
-@media(prefers-color-scheme:light){:root{--doc-bg:#ffffff;--doc-fg:#111111;--doc-fg-muted:#555555;--doc-surface:#f2f2f2;--doc-line:#d9d9d9;--doc-line-strong:#bfbfbf;--doc-link:#0a529c}}
-*{box-sizing:border-box}html{background:var(--doc-bg)}body{margin:0}
-.mdpage{max-width:56rem;margin:0 auto;padding:32px 24px 64px;font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--doc-fg)}
+const DOCUMENT_CSS = `*{box-sizing:border-box}
+.mdpage{width:660px;max-width:calc(100% - 48px);margin:0 auto;font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);zoom:var(--vzoom,1)}
 .mdpage h1,.mdpage h2,.mdpage h3,.mdpage h4{font-weight:600;line-height:1.2;letter-spacing:-0.02em;margin:1.4em 0 .5em}
-.mdpage h1{font-size:1.7em;margin-top:0}
-.mdpage a{color:var(--doc-link)}
-.mdpage code{background:var(--doc-surface);border:1px solid var(--doc-line);border-radius:4px;padding:.1em .35em;font:0.92em ui-monospace,SFMono-Regular,Consolas,monospace}
-.mdpage pre{background:var(--doc-surface);border:1px solid var(--doc-line);border-radius:8px;padding:12px 14px;overflow:auto}
+.mdpage h1{font-size:36px;line-height:1.15;letter-spacing:-.02em;margin:0 0 14px}
+.mdpage h2{font-size:21px;line-height:1.3;margin:28px 0 8px}
+.mdpage a{color:var(--accent-text)}
+.mdpage code{background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:.1em .35em;font:0.92em ui-monospace,SFMono-Regular,Consolas,monospace}
+.mdpage pre{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto}
 .mdpage pre code{border:0;background:none;padding:0}
 .mdpage table{border-collapse:collapse;margin:1em 0;width:100%}
-.mdpage th,.mdpage td{border:1px solid var(--doc-line-strong);padding:6px 10px;text-align:left}
+.mdpage th,.mdpage td{border:1px solid var(--line-strong);padding:6px 10px;text-align:left}
 .mdpage ul,.mdpage ol{margin:1em 0;padding-left:1.4em}
 .mdpage ul{list-style:disc}
 .mdpage ol{list-style:decimal}
 .mdpage li{margin:.25em 0}
 .mdpage li>ul,.mdpage li>ol{margin:.25em 0}
-.mdpage th{background:var(--doc-surface)}
-.mdpage blockquote{margin:1em 0;padding:.1em 1em;border-left:3px solid var(--doc-line-strong);color:var(--doc-fg-muted)}
+.mdpage th{background:var(--surface)}
+.mdpage blockquote{margin:1em 0;padding:.1em 1em;border-left:3px solid var(--line-strong);color:var(--fg-muted)}
 .mdpage img{max-width:100%}
-.mdpage hr{border:0;border-top:1px solid var(--doc-line);margin:2em 0}`;
+.mdpage hr{border:0;border-top:1px solid var(--line);margin:2em 0}
+.doc-stage{position:absolute;inset:0;overflow:auto;padding:52px 0 120px}
+.docshell.full .doc-stage{padding-top:104px}
+@container (max-width:680px){
+.mdpage{max-width:calc(100% - 40px)}
+.doc-stage{padding-top:32px}
+.docshell.full .doc-stage{padding-top:104px}
+}`;
 
-const DOCUMENT_SHELL_CSS = `.docshell{display:grid;grid-template-columns:minmax(0,1fr);min-height:0;flex:1;overflow:auto}`;
+const DOCUMENT_SHELL_CSS = `.docshell.solo .doc-stage{position:absolute;inset:0;padding-top:32px}`;
 
 export function markdownViewerPage(
   fragment: string,
@@ -139,7 +148,7 @@ export function markdownViewerPage(
   refresh: ViewerRefresh,
   comments?: ViewerMarginalComments,
   live?: ShareLiveConfig,
-  bar?: ArtifactBarIdentity,
+  shellInput?: ShellFacts | ArtifactBarIdentity,
 ): ArtifactPage {
   const shareCss = live !== undefined || fragment.includes('class="share-pending"') ? `\n${SHARE_PENDING_CSS}` : "";
   const liveBar =
@@ -156,33 +165,69 @@ export function markdownViewerPage(
       : `<script type="application/json" id="viewer-comments-data">${escapeJsonText(JSON.stringify(comments.config))}</script>`;
   const assets = comments === undefined || comments.assets.script === "" ? [] : [comments.assets];
   const tail = commentsData === "" ? "" : `${commentsData}\n${assetsScripts(...assets)}`;
+  const document = `${liveBar}<main class="mdpage" id="document">${fragment}</main>`;
+  const providedFacts = shellInput !== undefined && !("artifactId" in shellInput) ? shellInput : undefined;
+  const barIdentity = shellInput !== undefined && "artifactId" in shellInput ? shellInput : undefined;
+  const shellFacts: ShellFacts | undefined =
+    chrome !== "anonymous"
+      ? undefined
+      : (providedFacts ?? {
+          kind: "markdown",
+          title: "Document",
+          revisionNumber: refresh.revisionNumber,
+          comments: comments !== undefined,
+          openThreads:
+            comments === undefined ? 0 : comments.config.threads.filter((thread) => thread.resolvedAt === null).length,
+          scene: null,
+          playing: false,
+        });
+  const poller = viewerRefreshScript(refresh);
+  const pollerTag = poller === "" ? "" : `<script>\n${poller}\n</script>`;
+  const bar =
+    chrome === "embed" ? artifactBar(barIdentity === undefined ? { chrome } : { chrome, ...barIdentity }) : "";
+  const body =
+    shellFacts === undefined
+      ? `<div class="docshell solo" id="docshell"><div class="doc-stage">${document}</div>${comments === undefined ? "" : commentsHost(true)}</div>`
+      : publicShell({ facts: shellFacts, content: `<div class="vstage doc-stage">${document}</div>` });
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Document</title>
 ${FAVICON_LINK}
+${THEME_BOOTSTRAP}
 ${assets.length === 0 ? "" : assetsHead(...assets)}
 <style>
 ${VIEWER_CHROME_CSS}
 </style><style id="doc-styles">
 ${DOCUMENT_CSS}
-${DOCUMENT_SHELL_CSS}
-${DOCUMENT_PANEL_CSS}${shareCss}
+${DOCUMENT_SHELL_CSS}${shareCss}
 </style></head>
-<body>${artifactBar(bar === undefined ? { chrome } : { chrome, ...bar })}
-<div class="docshell" id="docshell">${liveBar}<main class="mdpage" id="document">${fragment}</main>${
-    comments === undefined ? "" : commentsHost(true)
-  }</div>
-<script>
-${viewerRefreshScript(refresh)}
-</script>
+<body>${bar}${body}
+${shellFacts === undefined ? "" : `<script>\n${shellScript()}\n</script>\n`}${pollerTag}
 ${tail}${liveTail}
 </body></html>`;
   return { html, headers: { ...DOCUMENT_HEADERS } };
 }
 
 export const markdownView = (model: ViewerModel, fragment: string, live?: ShareLiveConfig): ArtifactPage =>
-  markdownViewerPage(fragment, model.chrome, model.refresh, marginalComments(model.comments), live, {
-    artifactId: model.id,
-    kind: model.kind,
-    title: model.title,
-    revisionNumber: model.revision.number,
-  });
+  markdownViewerPage(
+    fragment,
+    model.chrome,
+    model.refresh,
+    marginalComments(model.comments),
+    live,
+    model.chrome === "anonymous"
+      ? {
+          kind: "markdown",
+          title: model.title,
+          revisionNumber: model.refresh.revisionNumber,
+          comments: model.comments.kind === "page",
+          openThreads: commentThreads(model.comments).filter((thread) => thread.resolvedAt === null).length,
+          scene: null,
+          playing: false,
+        }
+      : {
+          artifactId: model.id,
+          kind: model.kind,
+          title: model.title,
+          revisionNumber: model.revision.number,
+        },
+  );

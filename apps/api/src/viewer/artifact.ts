@@ -1,7 +1,9 @@
 import { assetsHead, assetsScripts, type Assets } from "./assets.ts";
-import { artifactBar, type ArtifactBarIdentity } from "./chrome/bar.ts";
+import { artifactBar, publicShell, type ArtifactBarIdentity } from "./chrome/bar.ts";
 import { commentsHost, PANEL_CSS, shellCommentsClass } from "./chrome/panel.ts";
 import { escapeAttribute, escapeJsonText, FAVICON_LINK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "./chrome/theme.ts";
+import type { ShellFacts } from "./chrome/shell-cells.ts";
+import { shellScript } from "./shell-script.ts";
 import {
   SHARE_CANVAS_LIVE_BAR,
   SHARE_CANVAS_LIVE_CSS,
@@ -11,6 +13,7 @@ import {
 import { DESIGN_REQUEST_STORAGE_KEY, designRequestShellScript } from "./design-request-shell.ts";
 import {
   bridgeComments,
+  commentThreads,
   type ViewerChrome,
   type ViewerModel,
   type DesignRequestShellConfig,
@@ -18,6 +21,7 @@ import {
   type ViewerBanner,
   type WrapperComments,
 } from "./model.ts";
+import type { SceneNav } from "./views/scene-links.ts";
 
 const CSP_DIRECTIVES = [
   ["default-src", "'none'"],
@@ -103,16 +107,10 @@ export const sceneHeaders = (origin: string | null, frames: WrapperFrames = "she
     "cache-control": "no-store",
   }) as const;
 
-const FRAME_CSS = `iframe{height:100%;min-height:0;width:100%;border:0;background:white}`;
-
-const SHELL_CSS = `.docshell{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);flex:1;min-height:0;overflow:hidden}`;
-
-const FOCUS_CSS = `button[data-control]{height:30px;padding:0 11px;border:0;border-radius:8px;background:none;color:var(--fg-muted);font:500 12.5px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;transition:background .12s,color .12s}
-button[data-control]:hover{background:var(--hover);color:var(--fg)}
-.vbar-exit{display:none;position:fixed;top:10px;right:10px;width:30px;height:30px;border:1px solid var(--line-strong);border-radius:8px;background:var(--bg-raised);color:var(--fg-muted);font-size:16px;line-height:1;cursor:pointer;opacity:.45;transition:opacity .12s}
-.vbar-exit:hover,.vbar-exit:focus-visible{opacity:1}
-body.focus .vbar{display:none}
-body.focus .vbar-exit{display:block}`;
+const FRAME_CSS = `iframe{height:100%;min-height:0;width:100%;border:0;background:var(--bg)}
+.docshell>iframe{position:absolute;inset:0;width:100%;height:100%}
+.vstage>iframe{display:block;width:100%;height:100%}
+.docshell[data-kind="html"] .vstage>iframe{width:calc(100% / var(--vzoom,1));height:calc(100% / var(--vzoom,1));transform:scale(var(--vzoom,1));transform-origin:0 0}`;
 
 export const NOTICE_CSS = `.vnotice{display:flex;flex:0 0 auto;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--bg-raised);color:var(--fg-muted);font:12.5px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 .vnotice-text{margin:0;flex:1 1 280px;min-width:0}
@@ -120,40 +118,9 @@ export const NOTICE_CSS = `.vnotice{display:flex;flex:0 0 auto;flex-wrap:wrap;al
 .vnotice-link:hover{text-decoration-color:currentColor}
 .vnotice-error{flex:1 1 100%;margin:0;color:#ff9a9a;font-size:12px}`;
 
-const DOCUMENT_CSS = `${FOCUS_CSS}
-${SHELL_CSS}
-${PANEL_CSS}
+const DOCUMENT_CSS = `${PANEL_CSS}
 ${FRAME_CSS}
 ${NOTICE_CSS}`;
-
-const FOCUS_CONTROL = `<button type="button" title="Focus mode (F)" data-control="focus">Focus</button>`;
-
-const FOCUS_EXIT = `<button class="vbar-exit" type="button" aria-label="Exit focus mode" title="Exit focus mode (Esc)">×</button>`;
-
-const FOCUS_SCRIPT = `const exitButton = document.querySelector(".vbar-exit");
-const setFocus = (on) => {
-  document.body.classList.toggle("focus", on);
-  if (on && exitButton) exitButton.focus();
-};
-const focusButton = document.querySelector('[data-control="focus"]');
-if (focusButton) focusButton.addEventListener("click", () => setFocus(true));
-if (exitButton) exitButton.addEventListener("click", () => setFocus(false));
-const isEditable = (target) => {
-  if (target === null || typeof target !== "object") return false;
-  if (target.isContentEditable === true) return true;
-  if (typeof target.closest === "function")
-    return target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']") !== null;
-  const tag = typeof target.tagName === "string" ? target.tagName.toLowerCase() : "";
-  return tag === "input" || tag === "textarea" || tag === "select";
-};
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") setFocus(false);
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  if (event.key === "f" || event.key === "F") {
-    if (isEditable(event.target)) return;
-    setFocus(!document.body.classList.contains("focus"));
-  }
-});`;
 
 const scriptValue = (value: string | number): string => JSON.stringify(value).replaceAll("<", "\\u003c");
 
@@ -185,9 +152,10 @@ const markStale = (revision) => {
 };
 
 const bumpBadge = (revision) => {
-  const badge = document.querySelector(".vbar-version");
+  const badge = document.querySelector("[data-version]");
   if (badge === null || typeof revision.revisionNumber !== "number") return;
   badge.textContent = "v" + revision.revisionNumber;
+  if (typeof badge.setAttribute === "function") badge.setAttribute("data-version", String(revision.revisionNumber));
 };
 
 const stopPolling = () => {
@@ -297,6 +265,7 @@ export type ArtifactFrame = {
   readonly images?: string | null;
   readonly frames?: WrapperFrames | undefined;
   readonly live?: ShareCanvasLiveConfig | undefined;
+  readonly scene?: SceneNav | null | undefined;
 };
 
 export type ArtifactPage = { readonly html: string; readonly headers: Record<string, string> };
@@ -312,6 +281,7 @@ type ArtifactSlots = {
   readonly comments?: WrapperComments | undefined;
   readonly designRequest?: DesignRequestShellConfig | undefined;
   readonly banner?: ViewerBanner | undefined;
+  readonly facts?: ShellFacts | undefined;
 };
 
 export function bannerMarkup(banner: ViewerBanner | undefined): string {
@@ -330,12 +300,31 @@ export const wrapperHeaders = (
     ? { ...VIEWER_HEADERS, "content-security-policy": viewerPolicy(frames) }
     : { ...sceneHeaders(images, frames) };
 
+type ShellKind = "markdown" | "canvas" | "deck" | "html";
+
+const kindOf = (value: string): ShellKind =>
+  value === "markdown" || value === "canvas" || value === "deck" ? value : "html";
+
+const factsOf = (
+  model: ViewerModel,
+  refresh: ViewerRefresh,
+  comments: WrapperComments | undefined,
+  scene: SceneNav | null | undefined,
+): ShellFacts => ({
+  kind: kindOf(model.kind),
+  title: model.title,
+  revisionNumber: refresh.revisionNumber,
+  comments: model.comments.kind === "page" && comments !== undefined,
+  openThreads: commentThreads(model.comments).filter((thread) => thread.resolvedAt === null).length,
+  scene: scene ?? null,
+  playing: scene?.playing === true,
+});
+
 function artifactPage(slots: ArtifactSlots): ArtifactPage {
   const comments = slots.comments;
   const assets = [comments?.assets].filter((set): set is Assets => set !== undefined);
   const bridge = comments === undefined ? "" : escapeAttribute(comments.bridge);
-  const bar = artifactBar({ chrome: slots.chrome, control: FOCUS_CONTROL, ...slots.bar });
-  const chrome = bar === "" ? "" : slots.chrome === "embed" ? bar : `${bar}\n${FOCUS_EXIT}`;
+  const bar = slots.chrome === "embed" ? artifactBar({ chrome: slots.chrome, ...slots.bar }) : "";
   const commentsData =
     comments === undefined
       ? ""
@@ -349,6 +338,15 @@ function artifactPage(slots: ArtifactSlots): ArtifactPage {
   const tail = payloads.length === 0 ? "" : `${payloads.join("\n")}\n${assetsScripts(...assets)}`;
   const live = slots.live;
   const refresh: ViewerRefresh = live === undefined ? slots.refresh : { ...slots.refresh, plan: { kind: "none" } };
+  const iframe = `<iframe sandbox="${SANDBOX}" referrerpolicy="no-referrer" srcdoc="${slots.srcdoc}${bridge}"></iframe>`;
+  const facts = slots.chrome === "anonymous" ? slots.facts : undefined;
+  const liveBar = live === undefined ? "" : SHARE_CANVAS_LIVE_BAR;
+  const shell =
+    facts === undefined
+      ? `<div class="docshell${shellCommentsClass(comments !== undefined)}" id="docshell">${iframe}${commentsHost(comments !== undefined)}</div>`
+      : publicShell({ facts, content: `${liveBar}${iframe}` });
+  const poller = viewerRefreshScript(refresh);
+  const pollerTag = poller === "" ? "" : `<script>\n${poller}\n</script>`;
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Artifact</title>
 ${FAVICON_LINK}
@@ -358,16 +356,10 @@ ${VIEWER_CHROME_CSS}
 ${DOCUMENT_CSS}${live === undefined ? "" : `\n${SHARE_CANVAS_LIVE_CSS}`}
 </style>
 ${assets.length === 0 ? "" : assetsHead(...assets)}</head>
-<body>${chrome}
-${bannerMarkup(slots.banner)}<div class="docshell${shellCommentsClass(comments !== undefined)}" id="docshell">
-<iframe sandbox="${SANDBOX}" referrerpolicy="no-referrer" srcdoc="${slots.srcdoc}${bridge}"></iframe>
-${commentsHost(comments !== undefined)}${live === undefined ? "" : SHARE_CANVAS_LIVE_BAR}
-</div>
+<body>${bar}${bannerMarkup(slots.banner)}
+${shell}${facts === undefined ? liveBar : ""}
 ${tail}
-<script>
-${FOCUS_SCRIPT}
-${viewerRefreshScript(refresh)}
-</script>${designRequest === undefined ? "" : `\n<script>\n${designRequestShellScript()}\n</script>`}${
+${facts === undefined ? "" : `<script>\n${shellScript()}\n</script>\n`}${pollerTag}${designRequest === undefined ? "" : `\n<script>\n${designRequestShellScript()}\n</script>`}${
     live === undefined
       ? ""
       : `\n<script type="application/json" id="share-live-config">${escapeJsonText(JSON.stringify(live))}</script>\n<script>\n${SHARE_CANVAS_LIVE_SCRIPT}\n</script>`
@@ -375,8 +367,9 @@ ${viewerRefreshScript(refresh)}
   return { html, headers: wrapperHeaders(slots.images, slots.frames) };
 }
 
-export const artifactView = (model: ViewerModel, frame: ArtifactFrame): ArtifactPage =>
-  artifactPage({
+export const artifactView = (model: ViewerModel, frame: ArtifactFrame): ArtifactPage => {
+  const comments = bridgeComments(model.comments);
+  return artifactPage({
     srcdoc: frame.srcdoc,
     images: frame.images,
     frames: frame.frames,
@@ -389,14 +382,35 @@ export const artifactView = (model: ViewerModel, frame: ArtifactFrame): Artifact
       revisionNumber: model.revision.number,
     },
     refresh: model.refresh,
-    comments: bridgeComments(model.comments),
+    comments,
     designRequest: model.designRequest,
     banner: model.banner,
+    facts: model.chrome === "anonymous" ? factsOf(model, model.refresh, comments, frame.scene) : undefined,
   });
+};
 
 export const wrapperPage = (
   escaped: string,
   chrome: ViewerChrome,
   refresh: ViewerRefresh,
   comments?: WrapperComments,
-): string => artifactPage({ srcdoc: escaped, chrome, refresh, comments }).html;
+  facts?: ShellFacts,
+): string =>
+  artifactPage({
+    srcdoc: escaped,
+    chrome,
+    refresh,
+    comments,
+    facts:
+      chrome === "anonymous"
+        ? (facts ?? {
+            kind: "html",
+            title: "Artifact",
+            revisionNumber: refresh.revisionNumber,
+            comments: comments !== undefined,
+            openThreads: 0,
+            scene: null,
+            playing: false,
+          })
+        : undefined,
+  }).html;

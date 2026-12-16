@@ -714,18 +714,23 @@ test("the public link names a missing or malformed target instead of drawing the
   assert.equal(known.status, 200, "a target the Design holds still opens");
 });
 
-test("the public link serves the same canvas document with the same navigation", async () => {
+test("the public link serves the canvas content in the shared shell, with server navigation", async () => {
   const owner = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?embed=1&frame=checkout", bearer: true });
   const shared = await shareView({ bytes: SCENE_BYTES, kind: "canvas", query: "?frame=checkout", showComments: true });
   assert.equal(shared.status, 200);
   assert.equal(shared.csp, SCENE_PAGE_POLICY);
-  assert.equal(srcdocOf(shared.body), srcdocOf(owner.body), "one renderer, one document");
   const document = srcdocOf(shared.body);
   assert.ok(document.includes('data-frame-id="checkout"'), "the public frame is rendered markup");
-  assert.ok(document.includes('data-target="checkout" aria-current="true"'), "the public index follows the same link");
+  assert.equal(document.includes('class="scene-tools"'), false, "the in-scene tools stay out of the link");
+  assert.equal(document.includes('id="frame-index"'), false, "nor the in-scene index");
+  assert.equal(document.includes("scene-artboard-bar"), false, "nor the artboard bar");
+  assert.equal(srcdocOf(owner.body).includes('id="frame-index"'), true, "the session viewer keeps its chrome");
+  assert.ok(shared.body.includes(`href="?page=${FIXTURE_PAGE.id}"`), "the wrapper dock links the pages");
   assert.equal(document.includes('"formatVersion"'), false, "and never the stored JSON as text");
   assert.ok(shared.body.includes("/share/" + SHARE_TOKEN + "?meta=1"), "the public poller is the share one");
-  assert.equal(shared.body.includes('<a class="vbar-cell vbar-back"'), false, "no owner chrome on the public page");
+  assert.equal(shared.body.includes("vbar-back"), false, "no back link on the public page");
+  assert.ok(shared.body.includes('data-control="signIn"'), "Sign in rides the bar");
+  assert.ok(shared.body.includes('data-control="play"'), "Play rides the bar");
 });
 
 test("a canvas reads its threads for the pins and still mounts no comments panel or bridge", async () => {
@@ -744,13 +749,8 @@ test("a canvas reads its threads for the pins and still mounts no comments panel
 });
 
 test("a deck renders as slides with the counter and no strip, on both viewers", async () => {
-  const deck = renderSceneDocument(
-    scene,
-    undefined,
-    { origin: "http://localhost", artifactId: ARTIFACT_ID, digests: new Set() },
-    [],
-    "deck",
-  );
+  const images = { origin: "http://localhost", artifactId: ARTIFACT_ID, digests: new Set<string>() };
+  const deck = renderSceneDocument(scene, undefined, images, [], "deck");
   const owner = await ownerView({ bytes: SCENE_BYTES, kind: "deck", bearer: true });
   assert.equal(owner.status, 200);
   assert.equal(owner.csp, SCENE_PAGE_POLICY, "the deck keeps the canvas policy unchanged");
@@ -760,7 +760,15 @@ test("a deck renders as slides with the counter and no strip, on both viewers", 
   assert.ok(/<nav class="scene-index"[^>]*hidden/.test(srcdocOf(owner.body)), "no index strip by default");
   const shared = await shareView({ bytes: SCENE_BYTES, kind: "deck" });
   assert.equal(shared.status, 200);
-  assert.equal(srcdocOf(shared.body), deck, "the public link presents the same deck");
+  const document = srcdocOf(shared.body);
+  assert.equal(
+    document,
+    renderSceneDocument(scene, undefined, images, [], "deck", {}, { kind: "canvas" }, undefined, null, true),
+    "the public link presents the same deck without the in-scene chrome",
+  );
+  assert.equal(document.includes('class="scene-tools"'), false, "no in-scene tools for the link");
+  assert.ok(shared.body.includes('href="?frame=home"'), "the wrapper dock lists the slides");
+  assert.ok(shared.body.includes('href="?view=play&amp;frame=home"'), "Play is a plain link to the first slide");
 });
 
 test("a deck's ?frame deep link picks the slide and its counter", async () => {

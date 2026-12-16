@@ -80,9 +80,11 @@ an old version it reads **Go back to the current version to comment**. A reader 
 
 ## The public link
 
-A public link does not open the deck screen. It renders the deck in the viewer, one slide at a time,
-with **Back**, **Forward**, a **Slides** list and a counter. It stays read-only and never shows
-comments, whatever the **Show comments to visitors** option says.
+A public link does not open the deck screen. It renders the deck in the shared read-only shell, one
+slide at a time: **Play** opens Play full screen, the bottom bar carries **Previous slide**, the
+counter and **Next slide** as plain links, the left dock lists the **Slides** and the right dock zooms
+from 50% to 150%. It stays read-only and never shows comments, whatever the **Show comments to
+visitors** option says.
 
 ## What it does not do yet
 
