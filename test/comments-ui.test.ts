@@ -41,14 +41,12 @@ test("every editor chrome, selection and comment action uses the shared noninter
   assert.deepEqual(
     [...actions.slice(0, 1), ...toolbarActions, ...actions.slice(1)],
     [
-      ["refresh", '"Retry history"'],
+      ["left", '"Previous thread"'],
       ["plus", '"Add row"'],
       ["plus", '"Add column"'],
       ["trash", '"Delete row"'],
       ["trash", '"Delete column"'],
       ["trash", '"Delete table"'],
-      ["history", "{`Restore version ${revision.revisionNumber}"],
-      ["left", '"Previous thread"'],
       ["right", '"Next thread"'],
       ["x", '"Close thread"'],
       ["trash", "{`Delete reply by ${authorName(entry.author)}"],

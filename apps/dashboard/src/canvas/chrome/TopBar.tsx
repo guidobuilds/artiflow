@@ -56,7 +56,7 @@ export function TopBar({
       version={{
         number: revisionNumber,
         old: oldVersion,
-        open: revisionsOpen || oldVersion,
+        open: revisionsOpen,
         onToggle: onToggleRevisions,
         onReturn: onReturnRevisions,
       }}

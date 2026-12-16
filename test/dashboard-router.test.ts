@@ -87,7 +87,7 @@ test("every path the entry dispatched still mounts the same screen", () => {
   assert.match(router, /search: canvasSearch\(migrated\),\s*replace: true,/);
   assert.match(
     router,
-    /<DeckPage artifactId=\{artifactId\} frame=\{search\.frame \?\? null\} revision=\{search\.revision \?\? null\} \/>/,
+    /<DeckPage\s+artifactId=\{artifactId\}\s+frame=\{search\.frame \?\? null\}\s+revision=\{search\.revision \?\? null\}\s+compare=\{search\.compare \?\? null\}\s+\/>/,
   );
 });
 

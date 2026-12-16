@@ -5,7 +5,11 @@ import { useNavigate } from "@tanstack/react-router";
 import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
 import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
-import { useArtifactPanel } from "@/components/chrome/use-artifact-panel.ts";
+import {
+  narrowPanelViewport,
+  useArtifactPanel,
+  type ArtifactPanelController,
+} from "@/components/chrome/use-artifact-panel.ts";
 import { browserCommentStorage } from "@/comment-visibility.ts";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
@@ -19,7 +23,11 @@ import { artifactRoleOf, getArtifactDetail } from "../editor-api.ts";
 import { viewStatus } from "../artifact-status.ts";
 import { queryKeys } from "../query/keys.ts";
 import { deckSearch } from "../route-search.ts";
-import { RevisionChrome } from "../revisions/RevisionChrome.tsx";
+import { compareActive } from "../revisions/version-compare-model.ts";
+import { VersionCompare } from "../revisions/version-compare.tsx";
+import { VersionHistoryPanel } from "../revisions/version-history-panel.tsx";
+import { useRestoreVersion } from "../revisions/use-restore-version.ts";
+import { useVersionHistory } from "../revisions/use-version-history.ts";
 import { UNKNOWN_REVISION_NOTICE } from "../revisions/revision-access.ts";
 import { useOnline } from "../lib/use-online.ts";
 import { sceneHandoffOf } from "../canvas/scene-surface.ts";
@@ -42,11 +50,15 @@ export default function DeckPage({
   artifactId,
   frame,
   revision = null,
+  compare = null,
 }: {
   artifactId: string;
   frame: string | null;
   revision?: string | null;
+  compare?: string | null;
 }) {
+  const commentStorage = useRef(browserCommentStorage());
+  const panel = useArtifactPanel({ commentStorage: commentStorage.current });
   const published = useQuery({
     queryKey: queryKeys.artifact.published(artifactId, revision),
     queryFn: () => getPublishedScene(artifactId, revision),
@@ -55,21 +67,35 @@ export default function DeckPage({
     void published.refetch();
   }, [published]);
   if (published.data === undefined) return <DeckNotice text="Loading deck…" busy />;
-  return <OpenedDeck artifactId={artifactId} frame={frame} revision={revision} answer={published.data} retry={retry} />;
+  return (
+    <OpenedDeck
+      artifactId={artifactId}
+      frame={frame}
+      revision={revision}
+      compare={compare}
+      answer={published.data}
+      retry={retry}
+      panel={panel}
+    />
+  );
 }
 
 function OpenedDeck({
   artifactId,
   frame,
   revision,
+  compare,
   answer,
   retry,
+  panel,
 }: {
   artifactId: string;
   frame: string | null;
   revision: string | null;
+  compare: string | null;
   answer: PublishedAnswer;
   retry: () => void;
+  panel: ArtifactPanelController;
 }) {
   if (!answer.ok) {
     if (revision !== null && answer.code === "not_found")
@@ -81,19 +107,32 @@ function OpenedDeck({
     if (answer.code === "no_current_revision") return <DeckNotice text="This deck has not been published yet." />;
     return <DeckNotice text="Could not load this deck." retry={retry} />;
   }
-  return <DeckPresentation artifactId={artifactId} frame={frame} revision={revision} published={answer.value} />;
+  return (
+    <DeckPresentation
+      artifactId={artifactId}
+      frame={frame}
+      revision={revision}
+      compare={compare}
+      published={answer.value}
+      panel={panel}
+    />
+  );
 }
 
 function DeckPresentation({
   artifactId,
   frame,
   revision,
+  compare,
   published,
+  panel,
 }: {
   artifactId: string;
   frame: string | null;
   revision: string | null;
+  compare: string | null;
   published: PublishedScene;
+  panel: ArtifactPanelController;
 }) {
   const navigate = useNavigate();
   const detail = useQuery({
@@ -107,11 +146,11 @@ function DeckPresentation({
     void navigate({
       to: "/canvas/$artifactId",
       params: { artifactId },
-      search: deckSearch({ frame, revision }),
+      search: { frame: frame ?? undefined, revision: revision ?? undefined, compare: compare ?? undefined },
       replace: true,
       resetScroll: false,
     });
-  }, [artifactId, frame, handoff, navigate, revision]);
+  }, [artifactId, compare, frame, handoff, navigate, revision]);
   const scene = published.scene;
   const slides = scene.frames;
   const slide = deckSlideOf(slides, frame);
@@ -123,23 +162,34 @@ function DeckPresentation({
   const title = titleOverride ?? (detail.data?.ok ? detail.data.value.title : null) ?? "Untitled deck";
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const stage = useRef<HTMLDivElement | null>(null);
-  const commentStorage = useRef(browserCommentStorage());
-  const panel = useArtifactPanel({ commentStorage: commentStorage.current });
   const [showResolved, setShowResolved] = useState(false);
   const [box, setBox] = useState<PresentBox>(NO_BOX);
   const [presented, setPresented] = useState(false);
+  const comparing = compareActive(revision, compare);
   const show = useCallback(
-    (next: string | null, nextRevision: string | null = revision) => {
+    (next: string | null, nextRevision: string | null = revision, nextCompare: string | null = compare) => {
       void navigate({
         to: "/deck/$artifactId",
         params: { artifactId },
-        search: deckSearch({ frame: next, revision: nextRevision }),
+        search: deckSearch({
+          frame: next,
+          revision: nextRevision,
+          compare: nextRevision === null ? null : nextCompare,
+        }),
         replace: true,
         resetScroll: false,
       });
     },
-    [artifactId, navigate, revision],
+    [artifactId, compare, navigate, revision],
   );
+  const history = useVersionHistory(artifactId);
+  const currentVersionId = history.versions[0]?.id ?? null;
+  const restoreVersion = useRestoreVersion({
+    artifactId,
+    currentId: currentVersionId,
+    onRestored: () => show(frame, null),
+  });
+  useDismissLayer(revision !== null, () => show(frame, null), DISMISS_LEVEL.oldVersion);
   useEffect(() => {
     const element = stage.current;
     if (element === null) return;
@@ -152,7 +202,7 @@ function DeckPresentation({
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [slide?.id, detail.data === undefined]);
+  }, [slide?.id, detail.data === undefined, compare]);
   useEffect(() => {
     const sync = () => setPresented(document.fullscreenElement === stage.current);
     document.addEventListener("fullscreenchange", sync);
@@ -174,6 +224,7 @@ function DeckPresentation({
     [frame, show, slides],
   );
   useEffect(() => {
+    if (comparing) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -183,7 +234,7 @@ function DeckPresentation({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step]);
+  }, [comparing, step]);
   const enterPresent = () => {
     const node = stage.current;
     if (node !== null && typeof node.requestFullscreen === "function") {
@@ -201,7 +252,14 @@ function DeckPresentation({
     access: role,
     artifact: "deck",
     entry: "app",
-    phase: revision !== null ? "old-version" : total === 0 ? "empty" : "ready",
+    phase:
+      compare !== null && revision !== null
+        ? "compare"
+        : revision !== null
+          ? "old-version"
+          : total === 0
+            ? "empty"
+            : "ready",
     playing: false,
     agentWorking: false,
     step: null,
@@ -231,7 +289,39 @@ function DeckPresentation({
     oldVersion: revision !== null ? published.revisionNumber : null,
     agent: null,
   });
-  const panelNode = panel.panel === "comments" ? <SceneCommentsPanel /> : null;
+  const compareTarget = comparing ? { revisionId: revision!, compareId: compare! } : null;
+  const panelNode =
+    panel.panel === "comments" ? (
+      <SceneCommentsPanel />
+    ) : panel.panel === "history" ? (
+      <VersionHistoryPanel
+        versions={history.versions}
+        status={history.status}
+        currentId={currentVersionId}
+        viewingId={revision}
+        controls={controls}
+        notice={restoreVersion.notice}
+        restoringId={restoreVersion.restoringId}
+        comparing={comparing}
+        onView={(id) => {
+          show(frame, id, null);
+          if (narrowPanelViewport()) panel.close();
+        }}
+        onCompare={(id) => {
+          if (currentVersionId === null) return;
+          void navigate({
+            to: "/deck/$artifactId",
+            params: { artifactId },
+            search: deckSearch({ frame, revision: id, compare: currentVersionId }),
+            resetScroll: false,
+          });
+          if (narrowPanelViewport()) panel.close();
+        }}
+        onRestore={(version) => void restoreVersion.restore(version)}
+        onRetry={history.refresh}
+        onClose={() => panel.close()}
+      />
+    ) : null;
   return (
     <SceneComments value={sceneComments}>
       <TooltipProvider>
@@ -251,11 +341,8 @@ function DeckPresentation({
               version={{
                 number: published.revisionNumber > 0 ? published.revisionNumber : null,
                 old: revision !== null,
-                open: panel.panel === "history" || revision !== null,
-                onToggle: () => {
-                  if (revision !== null) return;
-                  panel.toggle("history");
-                },
+                open: panel.panel === "history",
+                onToggle: () => panel.toggle("history"),
                 onReturn: () => show(frame, null),
               }}
               comments={{
@@ -270,79 +357,73 @@ function DeckPresentation({
             />
           }
         >
-          <div className="flex h-full min-h-0 flex-col">
-            {revision !== null || panel.panel === "history" ? (
-              <RevisionChrome
-                artifactId={artifactId}
-                pinnedId={revision}
-                currentHref={deckCurrentHref(artifactId, frame)}
-                onOpen={(next) => show(frame, next)}
-              />
-            ) : null}
-            <div ref={stage} className={presented ? "deck-stage deck-stage-presented" : "deck-stage"}>
-              {slide === null ? (
-                <p className="deck-empty" role="status">
-                  This deck has no slides yet.
-                </p>
-              ) : (
-                <div
-                  className="deck-fit"
-                  style={{ width: slide.w, height: slide.h, transform: `translate(-50%, -50%) scale(${scale})` }}
-                >
-                  <DeckSlide
-                    scene={scene}
-                    frame={slide}
-                    designId={artifactId}
-                    systemSignature={systemSignature}
-                    publishedRevision={revision}
-                  />
-                </div>
-              )}
-              {total === 0 ? null : (
-                <div className="canvas-present-actions">
-                  <button
-                    type="button"
-                    className="canvas-present-button"
-                    disabled={index <= 0}
-                    onClick={() => step(-1)}
-                  >
-                    Previous
-                  </button>
-                  <p className="deck-counter" aria-live="polite">
-                    {index + 1} / {total}
+          {compareTarget !== null ? (
+            <VersionCompare
+              artifactId={artifactId}
+              kind="deck"
+              revisionId={compareTarget.revisionId}
+              compareId={compareTarget.compareId}
+              frame={frame ?? slide?.id ?? null}
+              onExit={() => show(frame, null)}
+            />
+          ) : (
+            <div className="flex h-full min-h-0 flex-col">
+              <div ref={stage} className={presented ? "deck-stage deck-stage-presented" : "deck-stage"}>
+                {slide === null ? (
+                  <p className="deck-empty" role="status">
+                    This deck has no slides yet.
                   </p>
-                  <button
-                    type="button"
-                    className="canvas-present-button"
-                    disabled={index < 0 || index >= total - 1}
-                    onClick={() => step(1)}
+                ) : (
+                  <div
+                    className="deck-fit"
+                    style={{ width: slide.w, height: slide.h, transform: `translate(-50%, -50%) scale(${scale})` }}
                   >
-                    Next
-                  </button>
-                  {presented ? (
-                    <button type="button" className="canvas-present-button canvas-present-exit" onClick={exitPresent}>
-                      Exit presentation
+                    <DeckSlide
+                      scene={scene}
+                      frame={slide}
+                      designId={artifactId}
+                      systemSignature={systemSignature}
+                      publishedRevision={revision}
+                    />
+                  </div>
+                )}
+                {total === 0 ? null : (
+                  <div className="canvas-present-actions">
+                    <button
+                      type="button"
+                      className="canvas-present-button"
+                      disabled={index <= 0}
+                      onClick={() => step(-1)}
+                    >
+                      Previous
                     </button>
-                  ) : null}
-                </div>
-              )}
-              <SceneCommentChrome />
+                    <p className="deck-counter" aria-live="polite">
+                      {index + 1} / {total}
+                    </p>
+                    <button
+                      type="button"
+                      className="canvas-present-button"
+                      disabled={index < 0 || index >= total - 1}
+                      onClick={() => step(1)}
+                    >
+                      Next
+                    </button>
+                    {presented ? (
+                      <button type="button" className="canvas-present-button canvas-present-exit" onClick={exitPresent}>
+                        Exit presentation
+                      </button>
+                    ) : null}
+                  </div>
+                )}
+                <SceneCommentChrome />
+              </div>
             </div>
-          </div>
+          )}
         </ArtifactFrame>
-        <SceneCommentDock />
+        {compareTarget === null ? <SceneCommentDock /> : null}
       </TooltipProvider>
     </SceneComments>
   );
-}
-
-function deckCurrentHref(artifactId: string, frame: string | null): string {
-  const search = deckSearch({ frame, revision: null });
-  const query = new URLSearchParams();
-  if (search.frame !== undefined) query.set("frame", search.frame);
-  const path = `/deck/${encodeURIComponent(artifactId)}`;
-  const suffix = query.toString();
-  return suffix === "" ? path : `${path}?${suffix}`;
 }
 
 function DeckNotice({

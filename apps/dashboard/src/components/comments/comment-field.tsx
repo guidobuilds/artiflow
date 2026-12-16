@@ -177,12 +177,12 @@ export function CommentField({
         </div>
       </div>
       {republished ? (
-        <p role="status" className="mt-1.5 text-[13px] text-fg-muted">
+        <p role="status" className={cn("mt-1.5 text-[13px] text-fg-muted", bare && "mx-[10px] mb-2")}>
           This artifact was republished while your draft was open. The page reloads when you finish.
         </p>
       ) : null}
       {shownError ? (
-        <p role="alert" className="mt-1.5 text-[13px] text-danger-text">
+        <p role="alert" className={cn("mt-1.5 text-[13px] text-danger-text", bare && "mx-[10px] mb-2")}>
           {shownError}
         </p>
       ) : null}

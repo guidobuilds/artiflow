@@ -203,8 +203,8 @@ test("Share leaves the menu and lives on the shared bar", () => {
 const topBarOf = (page: string): string => {
   const start = page.indexOf("<ArtifactTopBar");
   assert.notEqual(start, -1, "the viewer renders the shared artifact top bar");
-  const end = page.indexOf("<RevisionChrome", start);
-  assert.ok(end > start, "the top bar closes before the revision chrome");
+  const end = page.indexOf("\n  );", start);
+  assert.ok(end > start, "the top bar closes over its props");
   return page.slice(start, end);
 };
 
@@ -216,6 +216,8 @@ test("the viewer renders the shared artifact top bar with the editor title and p
   assert.match(bar, /titleId="editor-title"/, "the page title id comes from the shared bar");
   assert.match(bar, /titleId="editor-title"/, "the page title id comes from the shared bar");
   assert.match(page, /labelledBy="editor-title"/, "the frame labels itself with the bar title");
+  assert.match(page, /<VersionHistoryPanel/, "the page draws the shared history panel");
+  assert.equal(page.includes("RevisionChrome"), false, "the old revision strip is gone");
   assert.equal(page.includes("editor-topbar"), false, "no hand-written top bar remains");
   assert.equal(page.includes("html-view-doc"), false, "the old title trigger class is gone");
 });

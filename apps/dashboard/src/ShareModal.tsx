@@ -8,7 +8,6 @@ import {
   createShare,
   dismissToken,
   listLinks,
-  listRevisions,
   listShares,
   revealToken,
   revokeLink,
@@ -19,6 +18,7 @@ import {
   type ShareGrant,
   type TokenReveal,
 } from "./auth-client.ts";
+import { listRevisions } from "./revisions/revisions-api.ts";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import { Avatar, UserAvatar } from "@/components/ui/avatar.tsx";
 import { Dialog, DialogContent, DialogHead, DialogSection, DialogTitle } from "@/components/ui/dialog.tsx";
@@ -29,6 +29,8 @@ import { useToast } from "@/components/ui/toast.tsx";
 import { queryKeys } from "./query/keys.ts";
 import { useSessionUser } from "./query/session.ts";
 import { invalidateLinkList, invalidateShareList, shareRows } from "./query/shares.ts";
+
+const dayOf = (iso: string): string => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : "date unknown");
 
 export default function ShareModal({
   artifactId,
@@ -286,7 +288,7 @@ export default function ShareModal({
                     >
                       {revisions.map((revision) => (
                         <option key={revision.id} value={revision.id}>
-                          Version {revision.number} · {revision.createdLabel}
+                          Version {revision.number} · {dayOf(revision.createdAt)}
                         </option>
                       ))}
                     </select>

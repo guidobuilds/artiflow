@@ -3,9 +3,14 @@ import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
 import {
+  activeDocumentCollab,
+  documentRestoreBlockedReason,
+  documentRevisionNumberOf,
   editorRevisionMode,
   parseRevisionDocument,
   REVISION_NOT_FOUND_CODE,
+  restoreExpectedRevisionOf,
+  restoredDocumentState,
 } from "../apps/dashboard/src/revisions/editor-revisions.ts";
 import { getRevisionDocument, revisionDocumentPath } from "../apps/dashboard/src/revisions/revision-document-api.ts";
 
@@ -94,65 +99,40 @@ test("a pinned revision turns every write surface off and keeps reading on", () 
   const pinned = editorRevisionMode({ kind: "markdown", canEdit: true, pinnedRevision: REVISION });
   assert.equal(pinned.pinned, true);
   assert.equal(pinned.readOnly, true, "an editor opening an old version types nowhere");
-  assert.equal(pinned.restore, true, "but an editor can still restore the version it is reading");
   assert.equal(pinned.autosave, false, "and nothing autosaves over the old text");
   assert.equal(pinned.collab, false, "and no live session is joined for a version that cannot change");
-  assert.equal(pinned.comments, "read-only");
 
   const live = editorRevisionMode({ kind: "markdown", canEdit: true, pinnedRevision: null });
   assert.equal(live.readOnly, false);
   assert.equal(live.autosave, true);
   assert.equal(live.collab, true);
-  assert.equal(live.comments, "editable");
 
   const viewer = editorRevisionMode({ kind: "markdown", canEdit: false, pinnedRevision: null });
   assert.equal(viewer.readOnly, true, "a viewer never writes even on the current version");
-  assert.equal(viewer.comments, "read-only");
-  assert.equal(viewer.restore, false);
-  assert.equal(
-    editorRevisionMode({ kind: "markdown", canEdit: false, pinnedRevision: REVISION }).restore,
-    false,
-    "a reader never restores",
-  );
-  assert.equal(live.restore, false, "nothing to restore on the current version");
 });
 
-test("only the kinds the server can compare offer a comparison of two revisions", () => {
-  assert.equal(editorRevisionMode({ kind: "markdown", canEdit: true, pinnedRevision: null }).compare, false);
-  assert.equal(editorRevisionMode({ kind: "html", canEdit: true, pinnedRevision: null }).compare, false);
-  assert.equal(editorRevisionMode({ kind: "canvas", canEdit: true, pinnedRevision: null }).compare, true);
-  assert.equal(editorRevisionMode({ kind: "deck", canEdit: true, pinnedRevision: null }).compare, true);
-});
-
-test("the editor keeps one version list, links each version and never refetches over an old one", () => {
+test("the editor keeps one version list and opens it in the shared panel", () => {
   const page = read(`${SRC}/EditorPage.tsx`);
-  const chrome = read(`${SRC}/revisions/RevisionChrome.tsx`);
-  const banner = read(`${SRC}/revisions/RevisionBanner.tsx`);
-  assert.doesNotMatch(page, /RevisionChrome/, "the chrome's own list never duplicates version history in the editor");
+  assert.doesNotMatch(page, /RevisionChrome|RevisionBanner/);
   assert.doesNotMatch(page, /<select/, "the editor grows no second revision picker");
-  assert.match(page, /import \{ RevisionBanner \} from "@\/revisions\/RevisionBanner\.tsx";/);
+  assert.match(page, /import \{ VersionHistoryPanel \} from "@\/revisions\/version-history-panel\.tsx";/);
+  assert.match(page, /<VersionHistoryPanel[\s\S]*?versions=\{history\.versions\}/);
+  assert.match(page, /status=\{history\.status\}/);
+  assert.match(page, /controls=\{controls\}/);
+  assert.match(page, /viewingId=\{pinnedRevision\}/);
   assert.match(
     page,
-    /<RevisionBanner\n\s+label=\{viewingRevisionLabel\(pinned\.revisionNumber\)\}/,
-    "a pinned version is named by the banner alone",
-  );
-  assert.match(
-    page,
-    /\{revision\.id === pinnedRevision \? null : \(\n\s+<TextLink className="mt-2" onClick=\{\(\) => onOpenRevision\(revision\.id\)\}>\n\s+\{`View version \$\{revision\.revisionNumber\}`\}/,
-    "the one history panel opens a version, and never re-opens the pinned one",
-  );
-  assert.match(
-    page,
-    /detail=\{multipleTabs \? "A version holds the whole document, so its tabs are not shown\." : null\}/,
+    /note=\{\s*multipleTabs && pinnedRevision !== null\s*\? "A version holds the whole document, so its tabs are not shown\."\s*: null\s*\}/,
     "a version that covers every tab says so instead of guessing one",
   );
+  assert.match(page, /restoringId=\{restoringId\}/);
+  assert.match(page, /notice=\{restoreNotice \|\| null\}/);
+  assert.equal(page.includes("Restoring creates a new version"), false, "the old paragraph is gone");
   assert.match(
     page,
     /\{pinnedRevision === null \? \(\n\s+<DocumentTabSwitcher/,
-    "a pinned version hides the tab switcher it cannot serve",
+    "a pinned version hides the tab switcher",
   );
-  assert.match(chrome, /<RevisionBanner/, "canvas, deck and view keep the shared banner");
-  assert.match(banner, /Back to current/);
   assert.match(
     page,
     /if \(collab !== null \|\| !editor \|\| pinnedRevision !== null \|\| initial\.revisionId === null\) return;/,
@@ -166,24 +146,196 @@ test("the editor keeps one version list, links each version and never refetches 
 
 test("restoring a pinned version keeps the tab it was pinned over and returns to current", () => {
   const page = read(`${SRC}/EditorPage.tsx`);
+  const finish = page.slice(page.indexOf("const finishRestore = async"), page.indexOf("const restore = async"));
   const restore = page.slice(page.indexOf("const restore = async"), page.indexOf("const hideSelectionMenu"));
   assert.match(
+    restore,
+    /Restore version \$\{version\.number\} as a new version\?/,
+    "the confirmation names the version",
+  );
+  assert.match(
+    restore,
+    /Everyone editing this document sees it immediately/,
+    "the collaborative path keeps its warning",
+  );
+  assert.match(restore, /This discards your unsaved local edits/, "the dirty draft path keeps its warning");
+  assert.equal(
+    (restore.match(/expectedRevisionId: restoreExpectedRevisionOf\(\{/g) ?? []).length,
+    3,
+    "all three restore paths choose the expected revision through the pure rule",
+  );
+  const plainConfirm = restore.slice(
+    restore.indexOf("if (controller === null)"),
+    restore.indexOf("if (\n      !window.confirm("),
+  );
+  assert.match(
+    plainConfirm,
+    /window\.confirm\(`Restore version \$\{version\.number\} as a new version\?`\)/,
+    "the sessionless old view confirms without the collaborative warning",
+  );
+  assert.match(restore, /tabId,/);
+  assert.match(
+    restore,
+    /restoreErrorMessage\(restored\.code, "document"\)|restoreErrorMessage\(result\.code, "document"\)/,
+  );
+  assert.match(finish, /toast\.toast\(`Version \$\{version\.number\} restored as v\$\{/);
+  assert.match(restore, /refreshDocument\(\);/);
+  assert.match(finish, /onOpenRevision\(null\)/);
+});
+
+test("a pinned version restores against the current revision and never reuses a closed collab session", () => {
+  assert.equal(
+    restoreExpectedRevisionOf({
+      pinned: true,
+      collaborative: false,
+      hasLocalSession: false,
+      currentRevisionId: "current-id",
+      knownRevisionId: "old-id",
+    }),
+    "current-id",
+    "viewing an old version always sends the current one",
+  );
+  assert.equal(
+    restoreExpectedRevisionOf({
+      pinned: true,
+      collaborative: true,
+      hasLocalSession: true,
+      currentRevisionId: "current-id",
+      knownRevisionId: "old-id",
+    }),
+    "current-id",
+    "a stale collaborative state still names the current revision while pinned",
+  );
+  assert.equal(
+    restoreExpectedRevisionOf({
+      pinned: true,
+      collaborative: false,
+      hasLocalSession: false,
+      currentRevisionId: null,
+      knownRevisionId: "old-id",
+    }),
+    "old-id",
+    "without a current revision the known one is the only guard left",
+  );
+  assert.equal(
+    restoreExpectedRevisionOf({
+      pinned: false,
+      collaborative: true,
+      hasLocalSession: true,
+      currentRevisionId: "detail-id",
+      knownRevisionId: "live-id",
+    }),
+    "live-id",
+  );
+  assert.equal(
+    restoreExpectedRevisionOf({
+      pinned: false,
+      collaborative: false,
+      hasLocalSession: true,
+      currentRevisionId: "detail-id",
+      knownRevisionId: "live-id",
+    }),
+    "live-id",
+  );
+  assert.equal(
+    restoreExpectedRevisionOf({
+      pinned: false,
+      collaborative: false,
+      hasLocalSession: false,
+      currentRevisionId: "detail-id",
+      knownRevisionId: null,
+    }),
+    "detail-id",
+  );
+  const collab = { tabId: "main", outcome: "ok" };
+  assert.equal(activeDocumentCollab({ collaborative: true, collab, tabId: "main" }), collab);
+  assert.equal(activeDocumentCollab({ collaborative: false, collab, tabId: "main" }), null);
+  assert.equal(activeDocumentCollab({ collaborative: true, collab, tabId: "notes" }), null);
+  assert.equal(activeDocumentCollab({ collaborative: true, collab: null, tabId: "main" }), null);
+  assert.equal(documentRestoreBlockedReason({ busy: true, reloadRequired: true }), "One moment");
+  assert.equal(documentRestoreBlockedReason({ busy: false, reloadRequired: true }), "Reload the page first");
+  assert.equal(documentRestoreBlockedReason({ busy: false, reloadRequired: false }), null);
+  const page = read(`${SRC}/EditorPage.tsx`);
+  assert.match(
     page,
-    /restore=\{\n\s+restoreRevisionAllowed\(\{ canEdit: canRestore, viewingId: pinned\.id, currentId: currentRevisionId \}\)\n\s+\? \{ onRestore: \(\) => void restore\(pinned\), restoring: restoringPinned \}/,
-    "the banner restores through the editor's own path",
+    /const liveCollab = activeDocumentCollab\(\{ collaborative: mode\.collab, collab, tabId \}\);/,
+    "the view only receives a collab session for a live, matching tab",
   );
   assert.match(
-    restore,
-    /const restored = await restoreRevision\(\n\s+initial\.artifactId,\n\s+revision\.id,\n\s+currentRevisionId \?\? knownRevisionId,\n\s+tabId,\n\s+\);/,
-    "a pinned restore names the tab it was pinned over",
+    page,
+    /collab=\{liveCollab !== null && liveCollab\.outcome\.ok \? liveCollab\.outcome\.session : null\}/,
   );
-  assert.match(restore, /setPinnedNotice\(restoreRefusal\(restored\.code\)\)/, "a refusal is named");
   assert.match(
-    restore,
-    /refreshDocument\(\);\n\s+onOpenRevision\(null\);\n\s+return;/,
-    "a restored version leaves the reader on current",
+    page,
+    /fallback=\{liveCollab !== null && !liveCollab\.outcome\.ok \? liveCollab\.outcome\.fallback : null\}/,
   );
-  assert.match(page, /code === "restore_pending_changes"/, "unpublished edits keep their own refusal");
+  assert.match(
+    page,
+    /restoreBlockedReason=\{documentRestoreBlockedReason\(\{\s*busy,\s*reloadRequired: state\.code === "reload_required",\s*\}\)\}/,
+  );
+});
+
+test("after a restore the new version is current for the bar, the panel and the next expected revision", () => {
+  const restored = { revisionId: "rev-3", revisionNumber: 3 };
+  const state = restoredDocumentState(
+    { revisionId: "rev-2", revisionNumber: 2, text: "typed", dirty: true, status: "unsaved" },
+    restored,
+  );
+  assert.deepEqual(state, {
+    revisionId: "rev-3",
+    revisionNumber: 3,
+    text: "typed",
+    dirty: true,
+    status: "unsaved",
+  });
+  assert.equal(
+    documentRevisionNumberOf({ pinned: false, initial: 2, reported: 2, current: 3 }),
+    3,
+    "the live bar counts the refreshed detail revision over a stale report",
+  );
+  assert.equal(
+    documentRevisionNumberOf({ pinned: false, initial: 2, reported: 4, current: 3 }),
+    4,
+    "a save report still wins when it is newer",
+  );
+  assert.equal(
+    documentRevisionNumberOf({ pinned: true, initial: 1, reported: 1, current: 3 }),
+    1,
+    "viewing an old version keeps showing that version",
+  );
+  const refreshedDetailRevisionId = restored.revisionId;
+  assert.equal(refreshedDetailRevisionId ?? state.revisionId, "rev-3", "the panel's current card follows detail");
+  for (const collaborative of [true, false]) {
+    assert.equal(
+      restoreExpectedRevisionOf({
+        pinned: false,
+        collaborative,
+        hasLocalSession: true,
+        currentRevisionId: refreshedDetailRevisionId,
+        knownRevisionId: state.revisionId,
+      }),
+      "rev-3",
+      "the next restore sends the restored revision",
+    );
+  }
+  const page = read(`${SRC}/EditorPage.tsx`);
+  const finish = page.slice(page.indexOf("const finishRestore = async"), page.indexOf("const restore = async"));
+  assert.match(
+    finish,
+    /await client\.invalidateQueries\(\{ queryKey: queryKeys\.artifact\.byId\(initial\.artifactId\) \}\);/,
+  );
+  assert.match(
+    finish,
+    /await client\.refetchQueries\(\{\s*queryKey: queryKeys\.artifact\.document\(initial\.artifactId, tabId\),\s*exact: true,\s*\}\);/,
+    "the inactive current document query is refreshed before leaving the old view",
+  );
+  assert.ok(finish.indexOf("invalidateQueries") < finish.indexOf("toast.toast"));
+  assert.ok(finish.indexOf("refetchQueries") < finish.indexOf("toast.toast"));
+  assert.ok(finish.indexOf("toast.toast") < finish.indexOf("onOpenRevision(null)"));
+  const restore = page.slice(page.indexOf("const restore = async"), page.indexOf("const hideSelectionMenu"));
+  assert.equal((restore.match(/await finishRestore\(/g) ?? []).length, 3, "the three paths share one ending");
+  assert.match(page, /const opening = initialRef\.current;[\s\S]*new Autosave\(\s*opening/);
+  assert.match(page, /\}, \[canEdit, collab, editor, initialRef, tabId, refreshDocument\]\);/);
 });
 
 test("a pinned version keeps its comments answerable but offers no new comment", () => {

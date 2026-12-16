@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import type { InteriorPointAnchor } from "@artiflow/domain/comment-anchors";
@@ -9,6 +10,7 @@ import {
   COMMENT_DOCK_MARGIN,
   COMMENT_DOCK_WIDTH,
   commentDockAtOf,
+  interiorCommentAutoResolveOf,
   interiorCommentPickingOf,
   interiorCommentResolveOf,
   interiorSnapshotTrustedOf,
@@ -255,6 +257,42 @@ test("a saved external change registers the first settled snapshot and resolves 
     ["thread-1"],
     "the reload resolves the disappeared element in the same load",
   );
+});
+
+test("automatic resolution only runs on a live, editable design with permission", () => {
+  assert.equal(
+    interiorCommentAutoResolveOf({ live: true, editable: true, canResolve: true }),
+    true,
+    "a live and editable design with permission resolves automatically",
+  );
+  assert.equal(
+    interiorCommentAutoResolveOf({ live: false, editable: true, canResolve: true }),
+    false,
+    "an old version or a comparison never resolves by itself",
+  );
+  assert.equal(
+    interiorCommentAutoResolveOf({ live: true, editable: false, canResolve: true }),
+    false,
+    "a locked design never resolves by itself",
+  );
+  assert.equal(
+    interiorCommentAutoResolveOf({ live: true, editable: true, canResolve: false }),
+    false,
+    "someone without permission never resolves by itself",
+  );
+  assert.equal(interiorCommentAutoResolveOf({ live: false, editable: false, canResolve: false }), false);
+  const workspace = readFileSync(new URL("../apps/dashboard/src/canvas/canvas-workspace.tsx", import.meta.url), "utf8");
+  assert.match(
+    workspace,
+    /autoResolve: interiorCommentAutoResolveOf\(\{\s*live: route\.revision === null && route\.compare === null,\s*editable: !controls\.editLocked,\s*canResolve: topControls\.resolve\.kind === "enabled",\s*\}\)/,
+  );
+  const scene = readFileSync(new URL("../apps/dashboard/src/canvas/scene-comments.tsx", import.meta.url), "utf8");
+  assert.match(scene, /autoResolve = false/);
+  assert.match(scene, /if \(!autoResolve \|\| !permission\.resolve \|\| interiorFrameId === null\) return;/);
+  const layer = readFileSync(new URL("../apps/dashboard/src/canvas/interior-comments.tsx", import.meta.url), "utf8");
+  assert.equal(layer.includes("savedDigest"), false, "the interior layer no longer takes its old data props");
+  assert.equal(layer.includes("artifactId"), false);
+  assert.equal(layer.includes("revisionId"), false);
 });
 
 test("only the shared comment mode opens interior picking, and only where the comment is allowed", () => {

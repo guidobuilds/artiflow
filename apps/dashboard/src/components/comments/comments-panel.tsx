@@ -9,6 +9,7 @@ import { commentErrorMessage } from "./comment-errors.ts";
 import { CommentCard } from "./comment-card.tsx";
 import { CommentField } from "./comment-field.tsx";
 import { CommentQuote } from "./comment-quote.tsx";
+import { PanelSkeletonCards } from "./panel-skeleton.tsx";
 import { defaultActiveCommentId, orderCommentThreads, type CommentAnchorPosition } from "./comments-order.ts";
 import type { CommentThread, CommentThreadsStatus, ThreadReply } from "./comment-types.ts";
 
@@ -43,16 +44,6 @@ export type CommentsPanelProps = {
   onDraftTyped?: (typed: boolean) => void;
   viewerId?: string | null;
 };
-
-function SkeletonCard() {
-  return (
-    <div
-      aria-hidden="true"
-      data-comment-skeleton=""
-      className="mt-2 h-[86px] rounded-[10px] border border-line bg-surface-2"
-    />
-  );
-}
 
 export function CommentsPanel({
   id = "document-comments",
@@ -260,12 +251,7 @@ export function CommentsPanel({
             />
           </div>
         ) : null}
-        {status === "loading" ? (
-          <div>
-            <SkeletonCard />
-            <SkeletonCard />
-          </div>
-        ) : null}
+        {status === "loading" ? <PanelSkeletonCards /> : null}
         {status === "error" ? (
           <div role="alert" className="grid justify-items-start gap-2 pt-2 text-[13px] text-fg-muted">
             <p>Could not load comments.</p>

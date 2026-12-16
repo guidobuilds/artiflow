@@ -13,6 +13,8 @@ import { queryKeys } from "../query/keys.ts";
 import { useOnline } from "../lib/use-online.ts";
 
 import type { CanvasRoute } from "../route-search.ts";
+import { compareActive } from "../revisions/version-compare-model.ts";
+import type { ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 import { canvasActionsOf } from "./canvas-actions.ts";
 import { canvasControlsOf, type CanvasAccess } from "./canvas-access.ts";
 import { readerSceneOf } from "./canvas-live.ts";
@@ -43,6 +45,7 @@ export function ReadingCanvas({
   capabilities,
   access = "view",
   route,
+  panel,
 }: {
   artifactId: string;
   scene: Scene;
@@ -54,6 +57,7 @@ export function ReadingCanvas({
   capabilities: Parameters<typeof canvasActionsOf>[0];
   access?: Exclude<CanvasAccess, "edit">;
   route: CanvasRoute;
+  panel: ArtifactPanelController;
 }) {
   const canvas = useCanvasView({ firstFrame: publishedScene.frames[0]?.id ?? null });
   const detail = useQuery({
@@ -133,7 +137,11 @@ export function ReadingCanvas({
     frames,
     activeFrame: canvas.activeFrame,
   });
-  useCanvasNavigationShortcuts({ stepFrame: navigation.stepFrame, setUtility: canvas.setUtility });
+  useCanvasNavigationShortcuts({
+    enabled: !compareActive(route.revision, route.compare),
+    stepFrame: navigation.stepFrame,
+    setUtility: canvas.setUtility,
+  });
   const gestures = useStageGestures({
     stage,
     scale,
@@ -170,7 +178,7 @@ export function ReadingCanvas({
     access: role,
     artifact: "canvas",
     entry: "app",
-    phase: route.revision !== null ? "old-version" : playable ? "ready" : "empty",
+    phase: route.compare !== null ? "compare" : route.revision !== null ? "old-version" : playable ? "ready" : "empty",
     playing: false,
     agentWorking: isPhaseLive(agent.phase),
     step: null,
@@ -214,6 +222,7 @@ export function ReadingCanvas({
       <div className="min-w-0 flex-1">
         <CanvasWorkspace
           route={route}
+          panel={panel}
           controls={controls}
           topControls={topControls}
           status={status}

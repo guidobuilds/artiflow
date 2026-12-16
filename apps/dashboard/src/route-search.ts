@@ -37,6 +37,7 @@ export type CanvasSearch = {
   width?: ArtboardViewportWidth;
   page?: string;
   revision?: string;
+  compare?: string;
 };
 export type CanvasSearchParams = Partial<CanvasSearch>;
 export type CanvasSearchInput = {
@@ -45,6 +46,7 @@ export type CanvasSearchInput = {
   page?: string | null;
   width?: ArtboardViewportWidth | number | string | null;
   revision?: string | null;
+  compare?: string | null;
 };
 export type CanvasRoute = {
   view: "canvas" | "focus" | "play";
@@ -52,10 +54,11 @@ export type CanvasRoute = {
   page: string | null;
   width: ArtboardViewportWidth;
   revision: string | null;
+  compare: string | null;
 };
-export type DeckSearch = { frame?: string; revision?: string };
+export type DeckSearch = { frame?: string; revision?: string; compare?: string };
 export type DeckSearchParams = Partial<DeckSearch>;
-export type DeckSearchInput = { frame?: string | null; revision?: string | null };
+export type DeckSearchInput = { frame?: string | null; revision?: string | null; compare?: string | null };
 export type ViewSearch = { revision?: string; view?: "focus" };
 export type ViewSearchParams = Partial<ViewSearch>;
 export type ViewSearchInput = { revision?: string | null; view?: "focus" | null };
@@ -137,6 +140,8 @@ export function parseCanvasSearch(search: Record<string, unknown>): CanvasSearch
   const parsed: CanvasSearch = {};
   const revision = revisionOf(search.revision);
   if (revision !== null) parsed.revision = revision;
+  const compare = revision === null ? null : revisionOf(search.compare);
+  if (compare !== null) parsed.compare = compare;
   if (link.page !== null) parsed.page = link.page;
   if (view === "focus" || view === "play") {
     if (frameId === null) return parsed;
@@ -166,6 +171,7 @@ export function canvasRouteOf(search: CanvasSearch): CanvasRoute {
     page: search.page ?? null,
     width: search.width ?? DEFAULT_ARTBOARD_VIEWPORT,
     revision: search.revision ?? null,
+    compare: search.compare ?? null,
   };
 }
 
@@ -190,6 +196,8 @@ export function parseDeckSearch(search: Record<string, unknown>): DeckSearch {
   const parsed: DeckSearch = {};
   if (frame !== "") parsed.frame = frame;
   if (revision !== null) parsed.revision = revision;
+  const compare = revision === null ? null : revisionOf(search.compare);
+  if (compare !== null) parsed.compare = compare;
   return parsed;
 }
 
@@ -240,6 +248,7 @@ export function canvasSearch(input: CanvasSearchInput = {}): CanvasSearchParams 
     ...(input.page === undefined || input.page === null ? {} : { page: input.page }),
     ...(input.width === undefined || input.width === null ? {} : { width: input.width }),
     ...(input.revision === undefined || input.revision === null ? {} : { revision: input.revision }),
+    ...(input.compare === undefined || input.compare === null ? {} : { compare: input.compare }),
   });
   const href = sceneViewHref("/surface", {
     view: search.view ?? "canvas",
@@ -261,6 +270,7 @@ export function canvasSearch(input: CanvasSearchInput = {}): CanvasSearchParams 
   }
   if (page !== null) written.page = page;
   if (search.revision !== undefined) written.revision = search.revision;
+  if (search.compare !== undefined) written.compare = search.compare;
   return written;
 }
 
@@ -271,6 +281,7 @@ export function deckSearch(input: string | null | DeckSearchInput): DeckSearchPa
   return parseDeckSearch({
     ...(input.frame === undefined || input.frame === null ? {} : { frame: input.frame }),
     ...(input.revision === undefined || input.revision === null ? {} : { revision: input.revision }),
+    ...(input.compare === undefined || input.compare === null ? {} : { compare: input.compare }),
   });
 }
 

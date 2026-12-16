@@ -16,7 +16,6 @@ export type Document = {
   seq?: number;
   publishedSeq?: number;
 };
-export type Revision = { id: string; revisionNumber: number; sizeBytes: number; createdAt: string };
 export type SavedRevision = { revisionId: string; revisionNumber: number; seq?: number };
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value > 0;
@@ -89,20 +88,6 @@ export const getDocument = (id: string, tabId?: string) =>
         }
       : null;
   });
-export const listRevisions = (id: string) =>
-  manageRequest<Revision[]>(`${path(id)}/revisions`, "GET", (body) => {
-    if (!record(body) || !Array.isArray(body.revisions)) return null;
-    const rows = body.revisions.map((row): Revision | null =>
-      record(row) &&
-      typeof row.id === "string" &&
-      positive(row.revisionNumber) &&
-      typeof row.sizeBytes === "number" &&
-      typeof row.createdAt === "string"
-        ? { id: row.id, revisionNumber: row.revisionNumber, sizeBytes: row.sizeBytes, createdAt: row.createdAt }
-        : null,
-    );
-    return rows.every((row) => row !== null) ? rows : null;
-  });
 export const getArtifactDetail = (id: string) =>
   manageRequest<DetailWire>(path(id), "GET", (body) => {
     if (!record(body) || typeof body.id !== "string" || body.id === "") return null;
@@ -160,11 +145,6 @@ export const saveDocument = (
       ? { text, ...revisionGuard(expectedRevisionId), ...tabBody(tabId) }
       : { text, expectedSeq, ...tabBody(tabId) },
   );
-export const restoreRevision = (id: string, revisionId: string, expectedRevisionId: string | null, tabId?: string) =>
-  manageRequest(`${path(id)}/revisions/${encodeURIComponent(revisionId)}/restore`, "POST", saved, {
-    ...revisionGuard(expectedRevisionId),
-    ...tabBody(tabId),
-  });
 
 export async function openArtifact(
   artifact: { id: string; viewerHref: string; kind: string },

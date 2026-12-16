@@ -21,7 +21,7 @@ type BrowserWindow = {
 
 const browserWindow = (): BrowserWindow | null => (globalThis as { window?: BrowserWindow }).window ?? null;
 
-const narrowViewport = (): boolean => browserWindow()?.matchMedia?.(NARROW_QUERY).matches === true;
+export const narrowPanelViewport = (): boolean => browserWindow()?.matchMedia?.(NARROW_QUERY).matches === true;
 
 export const hashAfterPanelChange = (href: string, panel: ArtifactPanelState): string =>
   panel === "comments" ? href : threadHashUrl(href, null);
@@ -66,7 +66,7 @@ export function useArtifactPanel(options: UseArtifactPanelOptions = {}): Artifac
   const { commentStorage = null, narrow } = options;
   const [panel, setPanel] = useState<ArtifactPanelState>(() => {
     if (options.initial !== undefined) return options.initial;
-    const narrowNow = narrow ?? narrowViewport();
+    const narrowNow = narrow ?? narrowPanelViewport();
     const hash = browserWindow()?.location?.hash ?? "";
     return initialArtifactPanel({
       storedVisible: readCommentsVisible(commentStorage, false),

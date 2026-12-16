@@ -160,6 +160,9 @@ test("the deck header is the shared artifact top bar with capability-gated actio
   assert.match(page, /kind="deck"/);
   assert.match(page, /titleId="deck-title"/);
   assert.match(page, /labelledBy="deck-title"/);
+  assert.match(page, /<VersionHistoryPanel/, "the deck history lives in the shared panel");
+  assert.equal(page.includes("RevisionChrome"), false, "the revision strip is gone");
+  assert.match(page, /panelNode =[\s\S]*?panel\.panel === "history"/);
   assert.match(page, /artifactControlsOf\(\{/);
   assert.match(page, /access: role,/);
   assert.match(page, /artifact: "deck"/);
@@ -173,11 +176,8 @@ test("the deck header is the shared artifact top bar with capability-gated actio
   assert.equal(page.includes("<ShareModal"), false, "the shared bar owns Share");
   assert.equal(page.includes("<DeleteModal"), false, "the shared bar owns Delete");
   assert.equal(page.includes("setPanel"), false, "the local share and delete panels are gone");
-  assert.match(
-    page,
-    /revision !== null \|\| panel\.panel === "history" \? \(\s*<RevisionChrome/,
-    "the version button toggles the revision chrome",
-  );
+  assert.match(page, /open: panel\.panel === "history"/, "history is open only while its panel is open");
+  assert.match(page, /onToggle: \(\) => panel\.toggle\("history"\)/, "the history button toggles always");
   assert.equal(page.includes("canvas-topbar"), false, "the deck no longer draws the canvas bar");
   assert.equal(page.includes("getScene("), false, "a deck never loads the editor draft");
 });
@@ -207,7 +207,7 @@ test("focus stays an overlay on the mounted stage, and the deck reuses the canva
   assert.match(page, /This artifact is not a deck, so it has no deck presentation\./);
   assert.match(page, /\{index \+ 1\} \/ \{total\}/);
   assert.match(page, /requestFullscreen/);
-  assert.match(page, /deckSearch\(\{ frame: next, revision: nextRevision \}\)/);
+  assert.match(page, /deckSearch\(\{\s*frame: next,\s*revision: nextRevision,\s*compare:/);
   assert.equal(page.includes("getScene("), false, "a deck never loads the editor draft");
   assert.match(router, /path: "\/deck\/\$artifactId"/);
   assert.match(router, /queryFn: \(\) => getPublishedScene\(params\.artifactId\)/);

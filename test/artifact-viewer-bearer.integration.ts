@@ -414,19 +414,16 @@ test("markdown embed omits back navigation and title and escapes the document", 
   assert.equal(editor.headers.get("location"), `/edit/${markdownId}`);
 });
 
-test("the comparison page refuses a kind with nothing to compare", async () => {
+test("the comparison route sends every kind to its surface and needs a credential", async () => {
   const revision = await currentRevisionOf(artifactId);
-  for (const id of [artifactId, markdownId]) {
-    const response = await viewer(undefined, owner.cookie, `${id}/compare?from=${revision}&to=${revision}`);
-    assert.equal(response.status, 409, id);
-    const page = await response.text();
-    assert.match(page, /Comparison is available for a Design with at least two publications/, id);
-    assert.doesNotMatch(page, /viewer-actions|viewer-management-data|data-versions-open/, id);
-  }
+  const html = await viewer(undefined, owner.cookie, `${artifactId}/compare?from=${revision}&to=${revision}`);
+  assert.equal(html.status, 302);
+  assert.equal(html.headers.get("location"), `/view/${artifactId}`);
+  const markdown = await viewer(undefined, owner.cookie, `${markdownId}/compare?from=${revision}&to=${revision}`);
+  assert.equal(markdown.status, 302);
+  assert.equal(markdown.headers.get("location"), `/edit/${markdownId}`);
   const anonymous = await viewer(undefined, undefined, `${artifactId}/compare?from=${revision}&to=${revision}`);
   assert.equal(anonymous.status, 401, "compare needs a credential");
-  const malformed = await viewer(undefined, owner.cookie, `${artifactId}/compare?from=nope&to=nope`);
-  assert.equal(malformed.status, 409, "a kind with nothing to compare is refused before the ids are read");
 });
 
 test("embed does not change authentication or artifact permissions", async () => {

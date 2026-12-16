@@ -733,13 +733,6 @@ body:has([data-artifact-frame]) {
     transform: translateX(0);
   }
 }
-.editor-notice {
-  max-width: var(--doc-page-width);
-  margin: 12px auto;
-  padding: 8px 24px;
-  font-size: 12px;
-  color: var(--fg-muted);
-}
 .selection-bubble {
   display: flex;
   align-items: center;
@@ -1274,41 +1267,6 @@ mark.viewer-comment-mark-flash {
   }
 }
 
-.canvas-revision-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 16px;
-  padding: 6px 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-raised);
-  font-size: 12px;
-}
-.canvas-revision-select {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--fg-muted);
-}
-.canvas-revision-select select {
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--bg);
-  color: var(--fg);
-  font-size: 12px;
-}
-.canvas-revision-banner {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-}
-.canvas-revision-detail {
-  color: var(--fg-muted);
-  font-size: 11px;
-}
 .html-view-stage {
   position: relative;
   display: flex;
@@ -1335,16 +1293,6 @@ mark.viewer-comment-mark-flash {
   top: 12px;
   right: 12px;
   z-index: 30;
-}
-.canvas-revision-banner a,
-.canvas-revision-banner button {
-  color: var(--fg);
-  font-weight: 500;
-  text-decoration: underline;
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
 }
 .artifact-action-button {
   height: 28px;

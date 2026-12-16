@@ -306,16 +306,12 @@ export function CanvasStage({
           {agent === null ? null : <AgentCursor agent={agent} origin={layout.origin} scale={scale} />}
           {artboardFrame === null ? null : (
             <InteriorCommentLayer
-              artifactId={artifactId}
-              revisionId={revisionId}
               frameId={artboardFrame.id}
               frameW={artboardFrame.w}
               frameH={artboardFrame.h}
               placement={placementOf(artboardFrame.id)}
               scale={scale}
               snapshot={interior.interiorSnapshotFrame === artboardFrame.id ? interiorSnapshot : null}
-              savedDigest={interior.interiorSavedDigest}
-              readOnly={readOnly}
               picking={commentPicking}
               request={commentRequest}
               onRequestSnapshot={interior.requestInteriorSnapshot}

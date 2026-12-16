@@ -342,8 +342,8 @@ export function ArtifactTopBar({
           tooltipAlign="center"
           icon="history"
           text={version.number === null ? undefined : `v${version.number}`}
-          pressed={version.old ? undefined : version.open}
-          aria-expanded={version.old ? undefined : version.open}
+          pressed={version.open}
+          aria-expanded={version.open}
           tone={version.old ? "hot" : "default"}
           onClick={version.onToggle}
         />

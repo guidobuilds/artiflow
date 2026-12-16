@@ -134,6 +134,10 @@ export function SceneComments({ value, children }: { value: ScenePinContextValue
   return <ScenePinContext.Provider value={value}>{children}</ScenePinContext.Provider>;
 }
 
+export function ScenePinsSuppressed({ children }: { children: ReactNode }) {
+  return <ScenePinContext.Provider value={null}>{children}</ScenePinContext.Provider>;
+}
+
 export function SceneCommentReadingBar() {
   const pins = useScenePins();
   if (pins === null || !pins.permission.create) return null;
@@ -211,6 +215,7 @@ export type SceneCommentsOptions = {
   showResolved: boolean;
   onShowResolvedChange: (next: boolean) => void;
   canCreate: boolean;
+  autoResolve?: boolean;
   interior?: InteriorSession;
   stageRef?: RefObject<HTMLElement | null>;
 };
@@ -225,6 +230,7 @@ export function useSceneComments({
   showResolved,
   onShowResolvedChange,
   canCreate,
+  autoResolve = false,
   interior,
   stageRef,
 }: SceneCommentsOptions): ScenePinContextValue {
@@ -398,7 +404,7 @@ export function useSceneComments({
 
   const resolving = useRef(new Set<string>());
   useEffect(() => {
-    if (!permission.resolve || interiorFrameId === null) return;
+    if (!autoResolve || !permission.resolve || interiorFrameId === null) return;
     if (comments.status === "loading" || comments.status === "error") return;
     for (const id of interiorCommentResolveOf({
       snapshot: interiorSnapshot,

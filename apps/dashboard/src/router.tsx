@@ -153,7 +153,14 @@ function CanvasRoute() {
 function DeckRoute() {
   const { artifactId } = deckRoute.useParams();
   const search = deckRoute.useSearch();
-  return <DeckPage artifactId={artifactId} frame={search.frame ?? null} revision={search.revision ?? null} />;
+  return (
+    <DeckPage
+      artifactId={artifactId}
+      frame={search.frame ?? null}
+      revision={search.revision ?? null}
+      compare={search.compare ?? null}
+    />
+  );
 }
 
 function ViewRoute() {
@@ -184,12 +191,13 @@ async function prefetchDeck({
   params: { artifactId: string };
   location: { search: Record<string, unknown> };
 }) {
+  const search = parseDeckSearch(location.search);
+  const revision = search.revision ?? null;
   const published = await context.queryClient.fetchQuery({
-    queryKey: queryKeys.artifact.published(params.artifactId),
-    queryFn: () => getPublishedScene(params.artifactId),
+    queryKey: queryKeys.artifact.published(params.artifactId, revision),
+    queryFn: () => getPublishedScene(params.artifactId, revision),
   });
   if (!published.ok) return;
-  const search = parseDeckSearch(location.search);
   const frame = search.frame ?? null;
   const slides = published.value.scene.frames;
   if (!deckFrameFallsBack(slides, frame)) return;
@@ -198,7 +206,7 @@ async function prefetchDeck({
   throw redirect({
     to: "/deck/$artifactId",
     params,
-    search: deckSearch({ frame: slide.id, revision: search.revision ?? null }),
+    search: deckSearch({ frame: slide.id, revision: search.revision ?? null, compare: search.compare ?? null }),
     replace: true,
     resetScroll: false,
   });

@@ -19,16 +19,12 @@ export type InteriorCommentRequest = {
 };
 
 type LayerProps = {
-  readonly artifactId: string;
-  readonly revisionId: string;
   readonly frameId: string;
   readonly frameW: number;
   readonly frameH: number;
   readonly placement: { readonly x: number; readonly y: number };
   readonly scale: number;
   readonly snapshot: InteriorSnapshot | null;
-  readonly savedDigest: string | null;
-  readonly readOnly: boolean;
   readonly picking: boolean;
   readonly request: InteriorCommentRequest | null;
   readonly onRequestSnapshot: () => void;

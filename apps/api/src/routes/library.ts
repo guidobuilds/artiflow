@@ -27,26 +27,19 @@ import {
   type SharedArtifactListResponse,
 } from "@artiflow/contracts/artifacts";
 import { originOf } from "../viewer/artifact.ts";
-import { escapeAttribute, missingTargetPage, NOT_FOUND_HEADERS, NOT_FOUND_PAGE } from "../viewer/chrome/theme.ts";
+import { missingTargetPage, NOT_FOUND_HEADERS, NOT_FOUND_PAGE } from "../viewer/chrome/theme.ts";
 import { commentConfig, commentThreads } from "../viewer/model.ts";
 import { prepareViewer } from "../viewer/prepare.ts";
 import { htmlView } from "../viewer/views/html.ts";
 import { markdownView, renderMarkdownFragment } from "../viewer/views/markdown.ts";
-import {
-  CANVAS_RENDER_VIEW,
-  renderSceneDocumentAndFrames,
-  renderViewOf,
-  sceneView,
-  type SceneImages,
-} from "../viewer/views/scene.ts";
-import { compareView, comparisonUnavailablePage, type CompareSide } from "../viewer/views/compare.ts";
+import { renderViewOf, sceneView, type SceneImages } from "../viewer/views/scene.ts";
 import { canEdit, documentFor } from "./editing.ts";
 
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
 import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
-import { DEFAULT_ARTBOARD_VIEWPORT, parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
+import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
 import { acceptsSceneAnchors } from "@artiflow/domain/comment-anchors";
 import {
   acceptsTextOperations,
@@ -390,7 +383,15 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     const artifactId = c.req.param("id");
     const row = await readableArtifact(db, artifactId, viewerId);
     if (!row) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
-    if (!rendersScene(row.kind)) return c.html(comparisonUnavailablePage(), 409, NOT_FOUND_HEADERS);
+    if (!rendersScene(row.kind)) {
+      const id = encodeURIComponent(artifactId);
+      const normal = editsDocumentInApp(row.kind)
+        ? `/edit/${id}`
+        : rendersSandboxedHtml(row.kind)
+          ? `/view/${id}`
+          : `/artifact/${id}`;
+      return c.redirect(normal, 302);
+    }
     const from = c.req.query("from") ?? "";
     const to = c.req.query("to") ?? "";
     if (!isUuid(from) || !isUuid(to)) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
@@ -410,53 +411,11 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       requested !== null && scene.frames.some((entry) => entry.id === requested);
     if (requested !== null && !(hasFrame(beforeScene) && hasFrame(afterScene)))
       return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
-    const frameOf = (scene: Scene | SceneV2): string | null => {
-      if (requested !== null) return requested;
-      const first = scene.frames[0]?.id ?? null;
-      return first !== null && afterScene.frames.some((entry) => entry.id === first) ? first : null;
-    };
-    const origin = originOf(c.req.url);
-    const sideOf = async (scene: Scene | SceneV2, revision: RevisionRow, label: "A" | "B") => {
-      const frameId = frameOf(scene);
-      const images: SceneImages | undefined =
-        origin === null ? undefined : { origin, artifactId, digests: await sceneAssetDigests(db, artifactId, scene) };
-      const artboards = await resolveSceneArtboards(
-        scene,
-        viewerId,
-        artboardDepsOf({ db, artifactStore: store, viewerId, origin, maxBytes }),
-      );
-      const document = renderSceneDocumentAndFrames(
-        scene,
-        frameId ?? undefined,
-        images,
-        [],
-        row.kind,
-        artboards,
-        frameId === null ? CANVAS_RENDER_VIEW : { kind: "focus", width: DEFAULT_ARTBOARD_VIEWPORT },
-      );
-      return {
-        label,
-        revisionId: revision.id,
-        number: revision.revisionNumber,
-        publishedAt: revision.createdAt.toISOString(),
-        srcdoc: escapeAttribute(document.html),
-        frames: document.frames,
-      } satisfies CompareSide;
-    };
-    const [sideA, sideB] = await Promise.all([sideOf(beforeScene, before, "A"), sideOf(afterScene, after, "B")]);
-    const frameName =
-      requested !== null
-        ? (beforeScene.frames.find((entry) => entry.id === requested)?.name ?? requested)
-        : (beforeScene.frames[0]?.name ?? null);
-    const page = compareView({
-      artifactId,
-      title: row.title,
-      kind: row.kind,
-      frameName,
-      sides: [sideA, sideB],
-      images: origin ?? undefined,
-    });
-    return c.html(page.html, 200, { ...page.headers, "x-robots-tag": "noindex" });
+    const surface = editsSceneInApp(row.kind) ? "canvas" : presentsSlides(row.kind) ? "deck" : null;
+    if (surface === null) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+    const query = new URLSearchParams({ revision: from, compare: to });
+    if (requested !== null) query.set("frame", requested);
+    return c.redirect(`/${surface}/${encodeURIComponent(artifactId)}?${query.toString()}`, 302);
   });
 
   app.get("/artifact/:id/comments", async (c) => {

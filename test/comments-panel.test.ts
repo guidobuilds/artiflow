@@ -165,6 +165,7 @@ test("the field frees Send and shows the message after a failure, also when moun
   assert.match(panelSource, /<CommentQuote text=\{draft\.quotedText\} flush \/>/);
   assert.match(fieldSource, /useEffect\(\(\) => mountCommentField\(gate\.current\), \[\]\);/);
   assert.match(fieldSource, /role="alert"/);
+  assert.match(fieldSource, /bare && "mx-\[10px\] mb-2"/, "bare field messages clear the box border");
 });
 
 test("the selection menu for someone who can only comment shows only Comment", () => {

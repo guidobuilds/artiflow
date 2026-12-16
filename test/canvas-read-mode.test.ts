@@ -100,7 +100,8 @@ test("R3 the reader registers navigation shortcuts and nothing else", () => {
   }
   assert.match(
     reading,
-    /useCanvasNavigationShortcuts\(\{ stepFrame: navigation\.stepFrame, setUtility: canvas\.setUtility \}\)/,
+    /useCanvasNavigationShortcuts\(\{\s*enabled: !compareActive\(route\.revision, route\.compare\),\s*stepFrame: navigation\.stepFrame,\s*setUtility: canvas\.setUtility,\s*\}\)/,
+    "the reading shortcuts turn off while comparing",
   );
 });
 

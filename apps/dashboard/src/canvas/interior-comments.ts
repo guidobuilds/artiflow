@@ -103,6 +103,16 @@ export const interiorSnapshotTrustedOf = ({
   snapshot: InteriorSnapshot;
 }): boolean => bridgeReady && writesSettled && pendingOperations === 0 && snapshot.root.children.length > 0;
 
+export const interiorCommentAutoResolveOf = ({
+  live,
+  editable,
+  canResolve,
+}: {
+  live: boolean;
+  editable: boolean;
+  canResolve: boolean;
+}): boolean => live && editable && canResolve;
+
 export const interiorCommentResolveOf = ({
   snapshot,
   frameId,

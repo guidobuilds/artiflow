@@ -9,13 +9,16 @@ export const editableTarget = (target: EventTarget | null): boolean =>
   (target.isContentEditable || target.closest("input, textarea, select") !== null);
 
 export function useCanvasNavigationShortcuts({
+  enabled = true,
   stepFrame,
   setUtility,
 }: {
+  enabled?: boolean;
   stepFrame: (delta: number) => void;
   setUtility: Dispatch<SetStateAction<CanvasUtility | null>>;
 }) {
   useEffect(() => {
+    if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
       if (editableTarget(event.target)) return;
       const intent = navigationShortcutOf(event);
@@ -26,5 +29,5 @@ export function useCanvasNavigationShortcuts({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [stepFrame, setUtility]);
+  }, [enabled, stepFrame, setUtility]);
 }

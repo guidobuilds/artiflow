@@ -1,4 +1,5 @@
 export const DISMISS_LEVEL = {
+  oldVersion: 5,
   selection: 10,
   interaction: 20,
   panel: 40,

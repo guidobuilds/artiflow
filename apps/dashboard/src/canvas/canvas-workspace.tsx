@@ -5,14 +5,18 @@ import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
 
 import type { ArtifactStatus, ArtifactStatusAction } from "../artifact-status.ts";
 import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
-import { useArtifactPanel } from "@/components/chrome/use-artifact-panel.ts";
-import { browserCommentStorage } from "@/comment-visibility.ts";
+import { narrowPanelViewport, type ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 
 import { canvasSearch, type CanvasRoute } from "../route-search.ts";
 import { canvasAddressOf } from "./canvas-address.ts";
-import { RevisionChrome } from "../revisions/RevisionChrome.tsx";
+import { compareActive } from "../revisions/version-compare-model.ts";
+import { VersionCompare } from "../revisions/version-compare.tsx";
+import { VersionHistoryPanel } from "../revisions/version-history-panel.tsx";
+import { useRestoreVersion } from "../revisions/use-restore-version.ts";
+import { useVersionHistory } from "../revisions/use-version-history.ts";
+import { interiorCommentAutoResolveOf } from "./interior-comments.ts";
 import {
   frameArtboardModeOf,
   frameNodesOf,
@@ -74,6 +78,7 @@ export type CanvasWorkspaceEditing = {
 
 export type CanvasWorkspaceProps = {
   readonly route?: CanvasRoute;
+  readonly panel: ArtifactPanelController;
   readonly publishedArtboards?: boolean;
   readonly controls: CanvasControls;
   readonly documentTitle: string;
@@ -112,27 +117,12 @@ const CANVAS_ROUTE: CanvasRoute = {
   page: null,
   width: DEFAULT_ARTBOARD_VIEWPORT,
   revision: null,
+  compare: null,
 };
-
-function currentRevisionHref(artifactId: string, route: CanvasRoute): string {
-  const search = canvasSearch({
-    view: route.view === "canvas" ? null : route.view,
-    frame: route.frame,
-    page: route.page,
-    width: route.width,
-    revision: null,
-  });
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(search)) {
-    if (value !== undefined) query.set(key, String(value));
-  }
-  const path = `/canvas/${encodeURIComponent(artifactId)}`;
-  const suffix = query.toString();
-  return suffix === "" ? path : `${path}?${suffix}`;
-}
 
 export function CanvasWorkspace({
   route = CANVAS_ROUTE,
+  panel,
   publishedArtboards = false,
   controls,
   documentTitle,
@@ -165,12 +155,11 @@ export function CanvasWorkspace({
   agent,
 }: CanvasWorkspaceProps) {
   const { tool, setTool, claimPage } = gestures;
+  const comparing = compareActive(route.revision, route.compare);
   const [titleOverride, setTitleOverride] = useState<string | null>(null);
-  const commentStorage = useRef(browserCommentStorage());
-  const panel = useArtifactPanel({ commentStorage: commentStorage.current });
   const [showResolved, setShowResolved] = useState(false);
   useCanvasToolShortcuts({
-    enabled: controls.toolActions,
+    enabled: controls.toolActions && !comparing,
     tool,
     setTool,
     textEditing: interior.interiorText !== null,
@@ -236,6 +225,11 @@ export function CanvasWorkspace({
     showResolved,
     onShowResolvedChange: setShowResolved,
     canCreate: topControls.comment.kind === "enabled",
+    autoResolve: interiorCommentAutoResolveOf({
+      live: route.revision === null && route.compare === null,
+      editable: !controls.editLocked,
+      canResolve: topControls.resolve.kind === "enabled",
+    }),
     interior,
     stageRef: stage,
   });
@@ -309,6 +303,7 @@ export function CanvasWorkspace({
       page?: string | null;
       width?: ArtboardViewportWidth | null;
       revision?: string | null;
+      compare?: string | null;
     }) =>
       canvasSearch({
         view: route.view,
@@ -316,9 +311,10 @@ export function CanvasWorkspace({
         page: route.page,
         width: route.width,
         revision: route.revision,
+        compare: route.compare,
         ...patch,
       }),
-    [route.frame, route.page, route.revision, route.view, route.width],
+    [route.compare, route.frame, route.page, route.revision, route.view, route.width],
   );
   const openPresent = useCallback(
     (frameId: string) => {
@@ -387,12 +383,19 @@ export function CanvasWorkspace({
       void navigate({
         to: "/canvas/$artifactId",
         params: { artifactId },
-        search: keptSearch({ revision: revisionId }),
+        search: keptSearch({ revision: revisionId, compare: null }),
         resetScroll: false,
       });
     },
     [artifactId, keptSearch, navigate],
   );
+  const history = useVersionHistory(artifactId);
+  const currentVersionId = history.versions[0]?.id ?? null;
+  const restoreVersion = useRestoreVersion({
+    artifactId,
+    currentId: currentVersionId,
+    onRestored: () => openRevision(null),
+  });
   const address = canvasAddressOf(scene, { frame: route.view === "canvas" ? route.frame : null, page: route.page });
   const centeredFor = useRef<string | null>(null);
   useEffect(() => {
@@ -476,6 +479,7 @@ export function CanvasWorkspace({
     setSelected([]);
     setArtboardSelected(null);
   }, [endTextEdit]);
+  useDismissLayer(route.revision !== null, () => openRevision(null), DISMISS_LEVEL.oldVersion);
   useDismissLayer(interior.interiorText !== null, interior.stopInteriorText, DISMISS_LEVEL.textEdit);
   useDismissLayer(interaction !== null, () => setInteraction(null), DISMISS_LEVEL.interaction);
   useDismissLayer(
@@ -498,6 +502,7 @@ export function CanvasWorkspace({
   const play = () => {
     if (playableTarget !== null) openPresent(playableTarget.id);
   };
+  const compareTarget = comparing ? { revisionId: route.revision!, compareId: route.compare! } : null;
   const panelNode =
     panel.panel === "comments" ? (
       <SceneCommentsPanel />
@@ -521,6 +526,39 @@ export function CanvasWorkspace({
         interior={interior}
         edits={edits}
       />
+    ) : panel.panel === "history" ? (
+      <VersionHistoryPanel
+        versions={history.versions}
+        status={history.status}
+        currentId={currentVersionId}
+        viewingId={route.revision}
+        controls={topControls}
+        notice={restoreVersion.notice}
+        restoringId={restoreVersion.restoringId}
+        comparing={comparing}
+        onView={(id) => {
+          openRevision(id);
+          if (narrowPanelViewport()) panel.close();
+        }}
+        onCompare={(id) => {
+          if (currentVersionId === null) return;
+          void navigate({
+            to: "/canvas/$artifactId",
+            params: { artifactId },
+            search: keptSearch({
+              view: "canvas",
+              frame: route.frame ?? activeFrame,
+              revision: id,
+              compare: currentVersionId,
+            }),
+            resetScroll: false,
+          });
+          if (narrowPanelViewport()) panel.close();
+        }}
+        onRestore={(version) => void restoreVersion.restore(version)}
+        onRetry={history.refresh}
+        onClose={() => panel.close()}
+      />
     ) : null;
   return (
     <SceneComments value={sceneComments}>
@@ -536,11 +574,8 @@ export function CanvasWorkspace({
             status={status}
             statusActions={statusActions}
             oldVersion={route.revision !== null}
-            revisionsOpen={panel.panel === "history" || route.revision !== null}
-            onToggleRevisions={() => {
-              if (route.revision !== null) return;
-              panel.toggle("history");
-            }}
+            revisionsOpen={panel.panel === "history"}
+            onToggleRevisions={() => panel.toggle("history")}
             onReturnRevisions={() => openRevision(null)}
             onPlay={play}
             onReload={() => statusActions.reload?.()}
@@ -554,159 +589,162 @@ export function CanvasWorkspace({
         }
         panel={panelNode}
       >
-        <div className="flex h-full min-h-0 flex-col">
-          {route.revision !== null || panel.panel === "history" ? (
-            <RevisionChrome
-              artifactId={artifactId}
-              pinnedId={route.revision}
-              currentHref={currentRevisionHref(artifactId, route)}
-              onOpen={openRevision}
-            />
-          ) : null}
-          <div className="canvas-workspace">
-            <div className="canvas-stage-wrap" ref={stage}>
-              <CanvasStage
-                controls={controls}
-                hasSurface={hasSurface}
-                tool={tool}
-                onTool={setTool}
-                view={stageView}
-                scale={scale}
-                guidesVisible={guidesVisible}
-                scene={scene}
-                layout={layout}
-                frames={frames}
-                placementOf={placementOf}
-                frame={frame}
-                artboardSelected={artboardSelected}
-                interaction={interaction}
-                readOnly={controls.editLocked}
-                page={page}
-                pages={pages}
-                onFocus={openFocus}
-                onPresent={openPresent}
-                toggleInteraction={toggleInteraction}
-                editScene={editScene}
-                showFrame={showFrame}
-                setArtboardSelected={setArtboardSelected}
-                setInspectorClosedFor={setInspectorClosedFor}
-                nodeMarkup={nodeMarkup}
-                artifactId={artifactId}
-                revisionId={revisionId ?? ""}
-                visibleNotes={visibleNotes}
-                interior={interior}
-                gestures={gestures}
-                edits={edits}
-                systemSignature={systemSignature}
-                suppressedReload={editing?.suppressedReload}
-                publishedArtboards={publishedArtboards}
-                publishedRevision={route.revision}
-                agent={agent ?? null}
-              />
-              {agent === undefined || agent === null || agent.notice === null ? null : (
-                <div className="canvas-agent-status">
-                  <p className="canvas-agent-notice" role="alert">
-                    {agent.notice}
-                  </p>
-                </div>
-              )}
-              {marquee === null ? null : (
-                <div
-                  aria-hidden="true"
-                  className="canvas-marquee"
-                  style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
+        {compareTarget !== null ? (
+          <VersionCompare
+            artifactId={artifactId}
+            kind="canvas"
+            revisionId={compareTarget.revisionId}
+            compareId={compareTarget.compareId}
+            frame={route.frame ?? activeFrame}
+            onExit={() => openRevision(null)}
+          />
+        ) : (
+          <div className="flex h-full min-h-0 flex-col">
+            <div className="canvas-workspace">
+              <div className="canvas-stage-wrap" ref={stage}>
+                <CanvasStage
+                  controls={controls}
+                  hasSurface={hasSurface}
+                  tool={tool}
+                  onTool={setTool}
+                  view={stageView}
+                  scale={scale}
+                  guidesVisible={guidesVisible}
+                  scene={scene}
+                  layout={layout}
+                  frames={frames}
+                  placementOf={placementOf}
+                  frame={frame}
+                  artboardSelected={artboardSelected}
+                  interaction={interaction}
+                  readOnly={controls.editLocked}
+                  page={page}
+                  pages={pages}
+                  onFocus={openFocus}
+                  onPresent={openPresent}
+                  toggleInteraction={toggleInteraction}
+                  editScene={editScene}
+                  showFrame={showFrame}
+                  setArtboardSelected={setArtboardSelected}
+                  setInspectorClosedFor={setInspectorClosedFor}
+                  nodeMarkup={nodeMarkup}
+                  artifactId={artifactId}
+                  revisionId={revisionId ?? ""}
+                  visibleNotes={visibleNotes}
+                  interior={interior}
+                  gestures={gestures}
+                  edits={edits}
+                  systemSignature={systemSignature}
+                  suppressedReload={editing?.suppressedReload}
+                  publishedArtboards={publishedArtboards}
+                  publishedRevision={route.revision}
+                  agent={agent ?? null}
                 />
-              )}
-              <PagesPanel
-                controls={controls}
-                pages={pages}
-                currentId={page?.id ?? null}
-                readOnly={controls.editLocked}
-                itemCount={pageItemCount}
-                removeBlocked={pageRemoveBlocked}
-                onShow={showPage}
-                onCreate={createPage}
-                onRename={renamePage}
-                onMove={movePage}
-                onRemove={dropPage}
-                layers={
-                  layerRowList.length === 0 && looseRowList.length === 0 && interiorLayersShown === false ? null : (
-                    <LayersPanel
-                      controls={controls}
-                      layerRowList={layerRowList}
-                      looseRowList={looseRowList}
-                      layerRow={layerRow}
-                      interiorMoveRefusal={interior.interiorMoveRefusal}
-                      interiorLayersShown={interiorLayersShown}
-                      interiorKey={interiorKey}
-                      interiorSnapshot={interior.interiorSnapshot}
-                      interiorSelection={interior.interiorSelection}
-                      interiorView={interior.interiorView}
-                      requestInteriorMove={interior.requestInteriorMove}
-                      setInteriorMoveRefusal={interior.setInteriorMoveRefusal}
-                      setInteriorSelection={interior.setInteriorSelection}
-                    />
-                  )
-                }
-              />
-              {interactiveArtboard === null ? null : (
-                <InteractBanner
-                  name={interactiveArtboard.name}
-                  frameId={interactiveArtboard.id}
-                  setInteraction={setInteraction}
-                />
-              )}
-              <ToolPill
-                controls={controls}
-                readOnly={controls.editLocked}
-                hasFrame={frame !== null}
-                tool={tool}
-                onTool={setTool}
-                canUndo={canUndo}
-                canRedo={canRedo}
-                undo={undo}
-                redo={redo}
-                selected={selected}
-                add={add}
-                bringSelectedToFront={bringSelectedToFront}
-                sendSelectedToBack={sendSelectedToBack}
-                removeSelected={removeSelected}
-              />
-              {controls.toolActions ? null : <SceneCommentReadingBar />}
-              <ZoomControl
-                zoomLevel={zoomLevel}
-                fitted={fitted}
-                viewport={viewportBox}
-                zoomAt={zoomAt}
-                setFitted={setFitted}
-                zoomTo={zoomTo}
-                fitBox={fitBox}
-                selectionBox={zoomSelectionBox}
-              />
-              <UtilityDock
-                controls={controls}
-                open={utility}
-                onOpen={setUtility}
-                guidesKind={scene.guides?.kind ?? null}
-                guidesVisible={guidesVisible}
-                readOnly={controls.editLocked}
-                onChooseGuides={chooseGuides}
-                onToggleGuides={() => setGuidesVisible((visible) => !visible)}
-                system={
-                  <DesignSystemPanel
-                    scene={scene}
-                    frame={frame}
-                    disabled={controls.editLocked || !controls.designSystemEdit}
-                    onChange={commitOverrides}
+                {agent === undefined || agent === null || agent.notice === null ? null : (
+                  <div className="canvas-agent-status">
+                    <p className="canvas-agent-notice" role="alert">
+                      {agent.notice}
+                    </p>
+                  </div>
+                )}
+                {marquee === null ? null : (
+                  <div
+                    aria-hidden="true"
+                    className="canvas-marquee"
+                    style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
                   />
-                }
-              />
+                )}
+                <PagesPanel
+                  controls={controls}
+                  pages={pages}
+                  currentId={page?.id ?? null}
+                  readOnly={controls.editLocked}
+                  itemCount={pageItemCount}
+                  removeBlocked={pageRemoveBlocked}
+                  onShow={showPage}
+                  onCreate={createPage}
+                  onRename={renamePage}
+                  onMove={movePage}
+                  onRemove={dropPage}
+                  layers={
+                    layerRowList.length === 0 && looseRowList.length === 0 && interiorLayersShown === false ? null : (
+                      <LayersPanel
+                        controls={controls}
+                        layerRowList={layerRowList}
+                        looseRowList={looseRowList}
+                        layerRow={layerRow}
+                        interiorMoveRefusal={interior.interiorMoveRefusal}
+                        interiorLayersShown={interiorLayersShown}
+                        interiorKey={interiorKey}
+                        interiorSnapshot={interior.interiorSnapshot}
+                        interiorSelection={interior.interiorSelection}
+                        interiorView={interior.interiorView}
+                        requestInteriorMove={interior.requestInteriorMove}
+                        setInteriorMoveRefusal={interior.setInteriorMoveRefusal}
+                        setInteriorSelection={interior.setInteriorSelection}
+                      />
+                    )
+                  }
+                />
+                {interactiveArtboard === null ? null : (
+                  <InteractBanner
+                    name={interactiveArtboard.name}
+                    frameId={interactiveArtboard.id}
+                    setInteraction={setInteraction}
+                  />
+                )}
+                <ToolPill
+                  controls={controls}
+                  readOnly={controls.editLocked}
+                  hasFrame={frame !== null}
+                  tool={tool}
+                  onTool={setTool}
+                  canUndo={canUndo}
+                  canRedo={canRedo}
+                  undo={undo}
+                  redo={redo}
+                  selected={selected}
+                  add={add}
+                  bringSelectedToFront={bringSelectedToFront}
+                  sendSelectedToBack={sendSelectedToBack}
+                  removeSelected={removeSelected}
+                />
+                {controls.toolActions ? null : <SceneCommentReadingBar />}
+                <ZoomControl
+                  zoomLevel={zoomLevel}
+                  fitted={fitted}
+                  viewport={viewportBox}
+                  zoomAt={zoomAt}
+                  setFitted={setFitted}
+                  zoomTo={zoomTo}
+                  fitBox={fitBox}
+                  selectionBox={zoomSelectionBox}
+                />
+                <UtilityDock
+                  controls={controls}
+                  open={utility}
+                  onOpen={setUtility}
+                  guidesKind={scene.guides?.kind ?? null}
+                  guidesVisible={guidesVisible}
+                  readOnly={controls.editLocked}
+                  onChooseGuides={chooseGuides}
+                  onToggleGuides={() => setGuidesVisible((visible) => !visible)}
+                  system={
+                    <DesignSystemPanel
+                      scene={scene}
+                      frame={frame}
+                      disabled={controls.editLocked || !controls.designSystemEdit}
+                      onChange={commitOverrides}
+                    />
+                  }
+                />
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </ArtifactFrame>
-      <SceneCommentDock />
-      {focusFrame === null || focusPlan.kind !== "focus" ? null : (
+      {compareTarget === null ? <SceneCommentDock /> : null}
+      {compareTarget !== null || focusFrame === null || focusPlan.kind !== "focus" ? null : (
         <FocusMode
           open
           frame={focusFrame}
@@ -719,7 +757,7 @@ export function CanvasWorkspace({
           publishedRevision={route.revision}
         />
       )}
-      {presentFrame === null || focusFrame !== null ? null : (
+      {compareTarget !== null || presentFrame === null || focusFrame !== null ? null : (
         <PresentMode
           open
           frame={presentFrame}

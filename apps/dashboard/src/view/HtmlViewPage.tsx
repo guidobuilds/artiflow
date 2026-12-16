@@ -5,7 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
 import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
-import { useArtifactPanel } from "@/components/chrome/use-artifact-panel.ts";
+import { narrowPanelViewport, useArtifactPanel } from "@/components/chrome/use-artifact-panel.ts";
 import { CommentField } from "@/components/comments/comment-field.tsx";
 import { CommentPopover } from "@/components/comments/comment-popover.tsx";
 import { CommentsPanel } from "@/components/comments/comments-panel.tsx";
@@ -13,6 +13,8 @@ import type { CommentAnchorPosition } from "@/components/comments/comments-order
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
+import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
+import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import { browserCommentStorage, openThreadCount } from "@/comment-visibility.ts";
 import { listComments } from "@/comments-api.ts";
 import { artifactRoleOf, getArtifactDetail } from "@/editor-api.ts";
@@ -26,7 +28,8 @@ import { commentPanelStatus } from "@/query/comments.ts";
 import { queryKeys } from "@/query/keys.ts";
 import { useSessionUser } from "@/query/session.ts";
 import { viewSearch } from "@/route-search.ts";
-import { RevisionChrome } from "@/revisions/RevisionChrome.tsx";
+import { VersionHistoryPanel } from "@/revisions/version-history-panel.tsx";
+import { useVersionHistory } from "@/revisions/use-version-history.ts";
 import { frameThread, htmlViewTransport } from "@/view/html-view-transport.ts";
 import { UNKNOWN_REVISION_NOTICE } from "@/revisions/revision-access.ts";
 
@@ -61,6 +64,7 @@ export default function HtmlViewPage({
   const [frameNode, setFrameNode] = useState<HTMLIFrameElement | null>(null);
   const commentStorage = useRef(browserCommentStorage());
   const panel = useArtifactPanel({ commentStorage: commentStorage.current });
+  const history = useVersionHistory(artifactId);
   const viewerId = useSessionUser()?.id ?? null;
   const wasHidden = useRef(false);
 
@@ -180,6 +184,7 @@ export default function HtmlViewPage({
     },
     [artifactId, focus, navigate],
   );
+  useDismissLayer(revision !== null, () => openRevision(null), DISMISS_LEVEL.oldVersion);
 
   const retry = useCallback(() => {
     void detail.refetch();
@@ -232,7 +237,6 @@ export default function HtmlViewPage({
     oldVersion: revision !== null ? value.revisionNumber : null,
     agent: null,
   });
-  const showRevisions = !focus && (revision !== null || panel.panel === "history");
   const placements: Record<string, CommentAnchorPosition> = {};
   frameComments.shown.forEach((thread, index) => {
     const stale = frameComments.staleIds.includes(thread.id);
@@ -250,7 +254,7 @@ export default function HtmlViewPage({
     }
     panel.open("comments");
   };
-  const commentsPanel =
+  const panelNode =
     panel.panel === "comments" ? (
       <CommentsPanel
         threads={frameComments.shown}
@@ -270,6 +274,23 @@ export default function HtmlViewPage({
         onClose={closeComments}
         viewerId={viewerId}
       />
+    ) : panel.panel === "history" ? (
+      <VersionHistoryPanel
+        versions={history.versions}
+        status={history.status}
+        currentId={history.versions[0]?.id ?? null}
+        viewingId={revision}
+        controls={controls}
+        onView={(id) => {
+          openRevision(id);
+          if (narrowPanelViewport()) panel.close();
+        }}
+        onCompare={() => {}}
+        onRestore={() => {}}
+        restoringId={null}
+        onRetry={history.refresh}
+        onClose={() => panel.close()}
+      />
     ) : null;
   const bar = focus ? null : (
     <ArtifactTopBar
@@ -284,11 +305,8 @@ export default function HtmlViewPage({
       version={{
         number: value.revisionNumber > 0 ? value.revisionNumber : null,
         old: revision !== null,
-        open: panel.panel === "history" || revision !== null,
-        onToggle: () => {
-          if (revision !== null) return;
-          panel.toggle("history");
-        },
+        open: panel.panel === "history",
+        onToggle: () => panel.toggle("history"),
         onReturn: () => openRevision(null),
       }}
       extraActions={
@@ -321,16 +339,8 @@ export default function HtmlViewPage({
   return (
     <div ref={frameComments.rootRef} className="h-dvh w-full min-w-0">
       <TooltipProvider>
-        <ArtifactFrame labelledBy="editor-title" bar={bar} mode={focus ? "full" : "normal"} panel={commentsPanel}>
+        <ArtifactFrame labelledBy="editor-title" bar={bar} mode={focus ? "full" : "normal"} panel={panelNode}>
           <div className="flex h-full min-h-0 flex-col">
-            {showRevisions ? (
-              <RevisionChrome
-                artifactId={artifactId}
-                pinnedId={revision}
-                currentHref={`/view/${encodeURIComponent(artifactId)}`}
-                onOpen={openRevision}
-              />
-            ) : null}
             <div className="html-view-stage" data-view="html">
               <iframe
                 ref={setFrameNode}

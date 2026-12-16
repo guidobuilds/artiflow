@@ -189,13 +189,8 @@ test("toolbar active predicates follow marks, lists, link and table selections",
 import { Autosave, AUTOSAVE_MS } from "../apps/dashboard/src/editor-autosave.ts";
 import * as insertMenu from "../apps/dashboard/src/editor-markdown.ts";
 import { markdown, markdownExtensions } from "../apps/dashboard/src/editor-markdown.ts";
-import {
-  getDocument,
-  listRevisions,
-  saveDocument,
-  restoreRevision,
-  openArtifact,
-} from "../apps/dashboard/src/editor-api.ts";
+import { getDocument, saveDocument, openArtifact } from "../apps/dashboard/src/editor-api.ts";
+import { listRevisions, restoreRevision } from "../apps/dashboard/src/revisions/revisions-api.ts";
 import { SELECTION_MENU_KEY } from "../apps/dashboard/src/components/editor/selection-menu-key.ts";
 import { EditorState, Plugin } from "@tiptap/pm/state";
 import { Schema } from "@tiptap/pm/model";
@@ -816,13 +811,12 @@ test("editor wiring keeps explicit discard confirmations, history and reader con
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(page, /window\.confirm\("Reload from server and discard your unsaved local edits\?"\)/);
   assert.match(page, /window\.confirm\(\s*`Restore version/);
-  assert.match(page, /restoreRevision\(\s*initial\.artifactId,\s*revision\.id,\s*knownRevisionId,\s*tabId\)/);
+  assert.match(page, /restoreRevision\(\{/);
+  assert.match(page, /<VersionHistoryPanel/);
   assert.match(page, /editor\?\.setEditable\(!readOnly, false\)/);
   assert.match(page, /emitUpdate: false/);
   assert.match(page, /beforeunload/);
-  assert.match(page, /Version \{revision\.revisionNumber\}/);
-  assert.match(page, /dateTime=\{revision\.createdAt\}/);
-  assert.match(page, /disabled=\{\s*busy \|\| readOnly/);
+  assert.match(page, /restoringId=\{restoringId\}/);
   const router = readFileSync(new URL("../apps/dashboard/src/router.tsx", import.meta.url), "utf8");
   assert.match(router, /<EditorPage artifactId=/);
   for (const file of ["LibraryPage.tsx", "CommandPalette.tsx"]) {
@@ -847,7 +841,7 @@ test("a caller who may only read keeps the document and the comments, and loses 
   assert.match(page, /documentStatus\(\{/, "the status comes from the shared table");
   assert.match(
     page,
-    /if \(!editor \|\| collab !== null \|\| !canEdit\) return;\n\s*const controller = new Autosave\(/,
+    /if \(!editor \|\| collab !== null \|\| !canEdit\) return;\n\s*const opening = initialRef\.current;\n\s*const controller = new Autosave\(\s*opening,/,
     "no autosave runs for a reader",
   );
   assert.match(
@@ -862,14 +856,15 @@ test("a caller who may only read keeps the document and the comments, and loses 
   );
   assert.match(
     page,
-    /readOnlyViewer \|\| \(collab !== null && collab\.tabId === tabId\)/,
-    "a reader renders without a session",
+    /readOnlyViewer \|\| liveCollab !== null/,
+    "a reader renders without a session and a live view only sees the matching session",
   );
   assert.match(
     page,
-    /\{readOnly \? null : \(\s*<IconAction\s+icon="history"\s+label=\{`Restore version/,
-    "restoring a version is not offered",
+    /<VersionHistoryPanel[\s\S]*?controls=\{controls\}/,
+    "restoring a version follows the shared control table",
   );
+  assert.doesNotMatch(page, /Restore version \$\{revision\./, "the old history list with its own restore rule is gone");
   assert.match(page, /const comments = useArtifactComments\(\{/, "the comment panel still mounts for a reader");
 });
 
@@ -961,7 +956,7 @@ test("editing requests reuse same-origin JSON/Origin conventions and retain type
     assert.equal((await listRevisions("a")).ok, true);
     assert.equal((await saveDocument("a", "next", "r1", 4)).ok, true);
     assert.equal((await saveDocument("a", "whole", "r1")).ok, true);
-    assert.equal((await restoreRevision("a", "r1", "r2")).ok, true);
+    assert.equal((await restoreRevision({ artifactId: "a", revisionId: "r1", expectedRevisionId: "r2" })).ok, true);
     assert.deepEqual(
       calls.map((c) => [c.url, c.init.method]),
       [
@@ -1193,7 +1188,10 @@ test("a tab-scoped read, save and restore name the tab while the main tab keeps 
   try {
     assert.equal((await getDocument("a", "notes")).ok, true);
     assert.equal((await saveDocument("a", "next", "r1", 4, "notes")).ok, true);
-    assert.equal((await restoreRevision("a", "r1", "r2", "notes")).ok, true);
+    assert.equal(
+      (await restoreRevision({ artifactId: "a", revisionId: "r1", expectedRevisionId: "r2", tabId: "notes" })).ok,
+      true,
+    );
     assert.equal((await getDocument("a")).ok, true);
     assert.equal((await saveDocument("a", "whole", "r1")).ok, true);
     assert.deepEqual(
@@ -1242,7 +1240,7 @@ test("an unpublished tab reads, saves and restores without a revision guard", as
       "a tab that was never published reads as an empty editable document",
     );
     assert.equal((await saveDocument("a", "first", null)).ok, true, "the first save publishes revision 1");
-    assert.equal((await restoreRevision("a", "r1", null)).ok, true);
+    assert.equal((await restoreRevision({ artifactId: "a", revisionId: "r1", expectedRevisionId: null })).ok, true);
     assert.deepEqual(
       JSON.parse(calls[1]!.init.body as string),
       { text: "first" },
