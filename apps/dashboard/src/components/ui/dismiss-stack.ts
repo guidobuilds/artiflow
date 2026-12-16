@@ -6,6 +6,7 @@ export const DISMISS_LEVEL = {
   rename: 50,
   popover: 60,
   dialog: 70,
+  confirmation: 75,
   commentPick: 80,
   textEdit: 85,
   commentField: 90,
@@ -24,7 +25,7 @@ export type DismissKey = {
 
 export type DismissStack = {
   readonly register: (level: number, close: () => void) => () => void;
-  readonly block: () => () => void;
+  readonly block: (level?: number) => () => void;
   readonly blocked: () => boolean;
   readonly top: () => DismissEntry | null;
   readonly size: () => number;
@@ -35,16 +36,22 @@ export type DismissStack = {
 export const createDismissStack = (): DismissStack => {
   let entries: DismissEntry[] = [];
   let counter = 0;
-  let blockers = 0;
+  let blockers: { readonly level: number }[] = [];
   const top = (): DismissEntry | null =>
     entries.reduce<DismissEntry | null>((best, entry) => {
       if (best === null) return entry;
       if (entry.level !== best.level) return entry.level > best.level ? entry : best;
       return entry.order > best.order ? entry : best;
     }, null);
+  const blockLevel = (): number | null =>
+    blockers.length === 0 ? null : Math.max(...blockers.map((entry) => entry.level));
+  const shielded = (entry: DismissEntry): boolean => {
+    const level = blockLevel();
+    return level !== null && entry.level <= level;
+  };
   const dismissTop = (): boolean => {
     const entry = top();
-    if (entry === null || blockers > 0) return false;
+    if (entry === null || shielded(entry)) return false;
     entry.close();
     return true;
   };
@@ -57,23 +64,24 @@ export const createDismissStack = (): DismissStack => {
         entries = entries.filter((candidate) => candidate !== entry);
       };
     },
-    block: () => {
-      blockers += 1;
+    block: (level = DISMISS_LEVEL.dialog) => {
+      const token = { level };
+      blockers = [...blockers, token];
       let released = false;
       return () => {
         if (released) return;
         released = true;
-        blockers -= 1;
+        blockers = blockers.filter((candidate) => candidate !== token);
       };
     },
-    blocked: () => blockers > 0,
+    blocked: () => blockers.length > 0,
     top,
     size: () => entries.length,
     dismissTop,
     handleKey: (event) => {
       if (event.key !== "Escape" || event.isComposing === true) return false;
-      if (blockers > 0) return false;
-      if (top() === null) return false;
+      const entry = top();
+      if (entry === null || shielded(entry)) return false;
       event.preventDefault();
       event.stopPropagation();
       return dismissTop();

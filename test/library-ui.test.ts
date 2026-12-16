@@ -82,17 +82,27 @@ test("ordinary authorization links use neutral underlined styling", () => {
   }
 });
 
-test("revealed links retain their controls with a neutral temporary notice only", () => {
+test("the public link copies when known and offers a selectable address when the clipboard refuses", () => {
   const share = source("../apps/dashboard/src/ShareModal.tsx");
-  const notice = share.slice(share.indexOf("{notice ? ("), share.indexOf('{links.kind === "error"'));
-  assert.match(notice, /role="status"/);
-  assert.doesNotMatch(notice, /danger/);
-  assert.match(notice, /text-fg-subtle/);
-  assert.match(notice, /notice\.url/);
-  assert.match(notice, /Copy URL/);
-  assert.match(notice, /dismissToken\(\)/);
-  assert.doesNotMatch(share, /TOKEN_ONCE_WARNING/);
-  assert.doesNotMatch(source("../apps/dashboard/src/auth-client.ts"), /export const TOKEN_ONCE_WARNING/);
+  assert.match(share, /copyAddress/);
+  assert.match(share, /toast\.toast\("Link copied"\)/);
+  assert.match(
+    share,
+    /Renew the link to copy it: the address is only shown once/,
+    "an unknown address cannot be copied and says why",
+  );
+  assert.match(share, /knownUrl === null \? LINK_COPY_REASON : undefined/);
+  assert.match(share, /urlField && knownUrl !== null \? \(/);
+  assert.match(share, /readOnly/);
+  assert.match(share, /Link options/);
+  assert.match(share, /aria-expanded=\{linkOptionsOpen\}/);
+  assert.match(share, /Follow the latest publication/);
+  assert.match(share, /Stay on one version/);
+  assert.match(share, /Renew link/);
+  assert.match(share, /The current address stops working for everyone who has it\./);
+  assert.match(share, /It stops working right away for everyone who has it\./);
+  assert.match(share, /Turn off/);
+  assert.match(share, /Keep it/);
 });
 
 test("library and sign-in omit development copy while polling remains wired", () => {
@@ -481,6 +491,18 @@ test("sidebar recent titles truncate inside the fixed column and keep the full t
   assert.match(recent, /onClick=\{item\.onOpen\}\s*title=\{item\.title\}/);
   assert.match(recent, /className="flex h-8 min-w-0 cursor-pointer/);
   assert.match(recent, /<span className="min-w-0 flex-1 truncate">\{item\.title\}<\/span>/);
+});
+
+test("closing the library share window returns focus to the row's More actions button", () => {
+  const page = source("../apps/dashboard/src/LibraryPage.tsx");
+  assert.match(page, /const actionButtons = useRef\(new Map<string, HTMLButtonElement>\(\)\);/);
+  assert.match(page, /const shareReturnFocus = useRef<HTMLButtonElement>\(null\);/);
+  assert.match(page, /shareReturnFocus\.current = actionButtons\.current\.get\(artifact\.id\) \?\? null;/);
+  assert.match(page, /<ShareModal[\s\S]*?returnFocus=\{shareReturnFocus\}/);
+  const share = source("../apps/dashboard/src/ShareModal.tsx");
+  assert.match(share, /onCloseAutoFocus=\{\(event\) => \{/);
+  assert.match(share, /event\.preventDefault\(\);/);
+  assert.match(share, /target\.focus\(\{ preventScroll: true \}\);/);
 });
 
 test("the library clears its selection on any view change, including back and forward", () => {

@@ -352,21 +352,16 @@ test("a requested revision is served only when it belongs to this design", async
   );
 
   const missing = await view(world, `/artifact/${ARTIFACT}?revision=${MISSING_REVISION}`);
-  assert.deepEqual(
-    [missing.status, missing.location],
-    [302, `/canvas/${ARTIFACT}?revision=${MISSING_REVISION}`],
-    "an unknown revision is forwarded so the app can say it is missing",
-  );
+  assert.equal(missing.status, 404, "an unknown revision is refused before the app opens");
+  assert.match(missing.body, /That version doesn’t exist/);
 
   const foreign = await view(world, `/artifact/${ARTIFACT}?revision=${FOREIGN_REVISION}`);
-  assert.deepEqual(
-    [foreign.status, foreign.location],
-    [302, `/canvas/${ARTIFACT}?revision=${FOREIGN_REVISION}`],
-    "a foreign revision id is forwarded, not rendered here",
-  );
+  assert.equal(foreign.status, 404, "a foreign revision id is refused, not rendered here");
+  assert.match(foreign.body, /That version doesn’t exist/);
 
   const malformed = await view(world, `/artifact/${ARTIFACT}?revision=not-a-revision`);
   assert.equal(malformed.status, 404);
+  assert.match(malformed.body, /That version doesn’t exist/);
 
   const stranger = await view(world, `/artifact/${ARTIFACT}?revision=${OLD_REVISION}`, null);
   assert.equal(stranger.status, 401, "the artifact's own permissions gate every revision");

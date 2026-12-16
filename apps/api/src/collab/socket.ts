@@ -21,6 +21,7 @@ import { isTabId, MAIN_TAB_ID } from "../domain/documents/service.ts";
 import { isUuid } from "../http/index.ts";
 import { canEdit, documentFor } from "../routes/editing.ts";
 import type { Room, RoomConnection, Rooms } from "./rooms.ts";
+import { onShareAccessChanged } from "./share-changes.ts";
 
 export const COLLAB_PATH = "/api/collab";
 export const COLLAB_CLOSE_UNAUTHORIZED = 4401;
@@ -28,6 +29,7 @@ export const COLLAB_CLOSE_FORBIDDEN = 4403;
 export const COLLAB_CLOSE_NOT_FOUND = 4404;
 export const COLLAB_CLOSE_PROTOCOL = 1002;
 export const COLLAB_CLOSE_GOING_AWAY = 1001;
+export const COLLAB_CLOSE_TRY_AGAIN = 1013;
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
@@ -84,7 +86,13 @@ export type AttachCollabInput = {
   reauthorizeMs?: number;
 };
 
-export type CollabServer = { close: () => Promise<void>; socketCount: () => number };
+export type CollabServer = {
+  close: () => Promise<void>;
+  socketCount: () => number;
+  reauthorize: (input: { artifactId: string; userId: string }) => void;
+};
+
+type OpenSession = { artifactId: string; userId: string; reauthorize: () => void };
 
 function headersOf(request: IncomingMessage): Headers {
   const headers = new Headers();
@@ -171,15 +179,18 @@ async function serveSocket(input: {
   rooms: Rooms;
   authorize: CollabAuthorizer;
   reauthorizeMs: number;
+  sessions: Set<OpenSession>;
 }): Promise<void> {
   const { ws, artifactId, tabId, rooms, authorize } = input;
   const queued: Uint8Array[] = [];
   let ready = false;
   let closed = false;
   let cleanup: (() => void) | null = null;
+  let terminateTimer: ReturnType<typeof setTimeout> | null = null;
   let dispatch: (bytes: Uint8Array) => void = (): void => undefined;
 
   ws.on("message", (data: RawData, isBinary: boolean) => {
+    if (closed) return;
     if (!isBinary) return;
     const bytes = bytesOf(data);
     if (bytes === null) return;
@@ -191,6 +202,10 @@ async function serveSocket(input: {
   });
   ws.on("close", () => {
     closed = true;
+    if (terminateTimer !== null) {
+      clearTimeout(terminateTimer);
+      terminateTimer = null;
+    }
     const pending = cleanup;
     cleanup = null;
     pending?.();
@@ -221,24 +236,63 @@ async function serveSocket(input: {
   };
   room.awareness.on("update", onAwareness);
 
-  const reauthorize = setInterval(() => {
-    authorize({ headers: input.headers, artifactId }).then(
-      (current) => {
-        if (closed) return;
-        if (!current.ok) ws.close(current.code, current.reason);
-        else if (current.userId !== authorization.userId) ws.close(COLLAB_CLOSE_UNAUTHORIZED, "unauthorized");
-      },
-      () => undefined,
-    );
-  }, input.reauthorizeMs);
-  reauthorize.unref?.();
+  let reauthorize: ReturnType<typeof setInterval> | null = null;
+  let session: OpenSession | null = null;
+  let released = false;
 
   const release = (): void => {
-    clearInterval(reauthorize);
+    if (released) return;
+    released = true;
+    if (reauthorize !== null) clearInterval(reauthorize);
+    if (terminateTimer !== null) {
+      clearTimeout(terminateTimer);
+      terminateTimer = null;
+    }
+    if (session !== null) input.sessions.delete(session);
     room.awareness.off("update", onAwareness);
     removeAwarenessStates(room.awareness, [...controlled], null);
     void rooms.leave({ room, connection });
   };
+
+  const refuse = (code: number, reason: string): void => {
+    if (closed) return;
+    closed = true;
+    ready = false;
+    queued.length = 0;
+    cleanup = null;
+    release();
+    ws.close(code, reason);
+    terminateTimer = setTimeout(() => {
+      ws.terminate();
+    }, CLOSE_TIMEOUT_MS);
+    terminateTimer.unref?.();
+  };
+
+  const applyAuthorization = (current: CollabAuthorization): boolean => {
+    if (closed) return false;
+    if (!current.ok) {
+      refuse(current.code, current.reason);
+      return false;
+    }
+    if (current.userId !== authorization.userId) {
+      refuse(COLLAB_CLOSE_UNAUTHORIZED, "unauthorized");
+      return false;
+    }
+    return true;
+  };
+  const checkAuthorization = (): void => {
+    authorize({ headers: input.headers, artifactId }).then(
+      (current) => {
+        applyAuthorization(current);
+      },
+      () => undefined,
+    );
+  };
+  reauthorize = setInterval(checkAuthorization, input.reauthorizeMs);
+  reauthorize.unref?.();
+  const openSession: OpenSession = { artifactId, userId: authorization.userId, reauthorize: checkAuthorization };
+  session = openSession;
+  input.sessions.add(openSession);
   cleanup = release;
   if (closed) {
     cleanup = null;
@@ -246,7 +300,16 @@ async function serveSocket(input: {
     return;
   }
 
+  const current = await authorize({ headers: input.headers, artifactId }).catch(() => null);
+  if (closed) return;
+  if (current === null) {
+    refuse(COLLAB_CLOSE_TRY_AGAIN, "try_again_later");
+    return;
+  }
+  if (!applyAuthorization(current)) return;
+
   dispatch = (bytes: Uint8Array): void => {
+    if (closed) return;
     const decoder = decoding.createDecoder(bytes);
     const encoder = encoding.createEncoder();
     try {
@@ -260,20 +323,30 @@ async function serveSocket(input: {
       if (messageType === MESSAGE_AWARENESS)
         applyAwarenessUpdate(room.awareness, decoding.readVarUint8Array(decoder), connection);
     } catch {
-      ws.close(COLLAB_CLOSE_PROTOCOL, "protocol_error");
+      refuse(COLLAB_CLOSE_PROTOCOL, "protocol_error");
     }
   };
 
   sendSyncStepOne(ws, room.doc);
   sendAwarenessStates(ws, room.awareness);
   ready = true;
-  for (const message of queued.splice(0)) dispatch(message);
+  for (const message of queued.splice(0)) {
+    if (closed) break;
+    dispatch(message);
+  }
+}
+
+export function attachCollabToShareChanges(collab: CollabServer): () => void {
+  return onShareAccessChanged((event) => {
+    collab.reauthorize(event);
+  });
 }
 
 export function attachCollabServer(input: AttachCollabInput): CollabServer {
   const prefix = `${input.path ?? COLLAB_PATH}/`;
   const wss = new WebSocketServer({ noServer: true });
   const sockets = new Set<WebSocket>();
+  const sessions = new Set<OpenSession>();
   let closing = false;
 
   const refuse = (socket: Duplex, status: string): void => {
@@ -319,6 +392,7 @@ export function attachCollabServer(input: AttachCollabInput): CollabServer {
         rooms: input.rooms,
         authorize: input.authorize,
         reauthorizeMs: input.reauthorizeMs ?? COLLAB_REAUTHORIZE_MS,
+        sessions,
       });
     });
   };
@@ -335,6 +409,11 @@ export function attachCollabServer(input: AttachCollabInput): CollabServer {
 
   return {
     socketCount: (): number => sockets.size,
+    reauthorize: ({ artifactId, userId }): void => {
+      for (const session of Array.from(sessions)) {
+        if (session.artifactId === artifactId && session.userId === userId) session.reauthorize();
+      }
+    },
     close: async (): Promise<void> => {
       closing = true;
       input.server.off("upgrade", onUpgrade);

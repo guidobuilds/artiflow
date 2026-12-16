@@ -16,6 +16,7 @@ export function ArtifactPopover({
   outsideIgnoreRef,
   contentId,
   bodyClassName,
+  align = "start",
   children,
 }: {
   open: boolean;
@@ -29,10 +30,16 @@ export function ArtifactPopover({
   outsideIgnoreRef?: RefObject<HTMLElement | null>;
   contentId?: string;
   bodyClassName?: string;
+  align?: "start" | "end";
   children: ReactNode;
 }) {
   const windowRef = useRef<HTMLDivElement>(null);
-  const anchor = <span aria-hidden="true" className="pointer-events-none absolute top-[50px] left-[46px] size-0" />;
+  const anchor = (
+    <span
+      aria-hidden="true"
+      className={cn("pointer-events-none absolute top-[50px] size-0", align === "end" ? "right-[8px]" : "left-[46px]")}
+    />
+  );
   return (
     <Popover
       open={open}
@@ -40,7 +47,7 @@ export function ArtifactPopover({
       anchor={anchor}
       label={title}
       side="bottom"
-      align="start"
+      align={align}
       sideOffset={0}
       alignOffset={0}
       avoidCollisions={false}
@@ -54,12 +61,12 @@ export function ArtifactPopover({
         if (autoFocus) windowRef.current?.focus({ preventScroll: true });
       }}
       className={cn(
-        "max-w-[calc(100cqw-16px)] rounded-[12px] p-[8px_14px_14px] shadow-pop",
+        "flex max-h-[calc(100dvh-58px)] max-w-[calc(100cqw-16px)] flex-col rounded-[12px] p-[8px_14px_14px] shadow-pop",
         width === 340 ? "w-[340px]" : "w-[320px]",
       )}
     >
-      <div ref={windowRef} tabIndex={-1} className="outline-none">
-        <header className="flex h-11 items-center gap-2">
+      <div ref={windowRef} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
+        <header className="relative z-10 flex h-11 shrink-0 items-center gap-2">
           <h2 className="m-0 min-w-0 flex-1 truncate text-[15px] font-semibold">{title}</h2>
           <ToolbarButton
             label="Close"
@@ -70,7 +77,9 @@ export function ArtifactPopover({
             className="-mr-1.5 w-9 @max-[681px]:h-11 @max-[681px]:w-11 @max-[681px]:min-w-11"
           />
         </header>
-        <div className={cn("min-h-0 text-[13px] text-fg-muted", bodyClassName)}>{children}</div>
+        <div className={cn("-m-2 min-h-0 overflow-y-auto p-2 text-[13px] text-fg-muted", bodyClassName)}>
+          {children}
+        </div>
       </div>
     </Popover>
   );

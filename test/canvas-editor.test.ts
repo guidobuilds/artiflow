@@ -1563,7 +1563,7 @@ test("the canvas chrome is one shared bar, a pages panel, an edit pill, the zoom
     false,
     "the bar offers no loose Share button beside the menu item",
   );
-  assert.match(sharedBar, /<ShareModal artifactId=\{artifactId\}/, "Share reuses the library modal");
+  assert.match(sharedBar, /<ShareWindow[\s\S]*?artifactId=\{artifactId\}/, "Share uses the shared share window");
   assert.match(sharedBar, /<ArtifactDeleteWindow/, "Delete uses the shared confirmation window");
   assert.match(sharedBar, /data-artifact-bar/, "the bar is addressable for focus mode");
   assert.equal(css.includes(".artifact-topbar"), false, "the old bar classes and rules are gone");
@@ -1700,24 +1700,16 @@ test("the canvas chrome is one shared bar, a pages panel, an edit pill, the zoom
   );
 });
 
-test("the canvas route is gated by the registry and leaves the markdown route untouched", () => {
+test("the canvas route is gated by the access gate and leaves the markdown route untouched", () => {
   const router = source("../apps/dashboard/src/router.tsx");
-  const guard = router.match(/const ARTIFACT_ID = (\/.*\/);\n/)?.[1];
-  assert.ok(guard, "the editors share one artifact identifier gate");
-  const artifactId = new RegExp(guard.slice(1, guard.lastIndexOf("/")));
-  assert.equal(artifactId.test("0f0a0b1c-2d3e-4f50-8a9b-0c1d2e3f4a5b"), true);
-  assert.equal(artifactId.test("not-a-uuid"), false);
-  assert.equal(artifactId.test("0f0a0b1c-2d3e-4f50-8a9b-0c1d2e3f4a5"), false);
-  assert.match(router, /path: "\/canvas\/\$artifactId"/);
-  assert.match(router, /path: "\/edit\/\$artifactId"/);
+  assert.doesNotMatch(router, /const ARTIFACT_ID =/, "a non-UUID segment reaches the gate instead of the generic 404");
+  assert.doesNotMatch(router, /params: \{\s*parse:/);
+  for (const path of ["/canvas/$artifactId", "/edit/$artifactId", "/deck/$artifactId", "/view/$artifactId"])
+    assert.ok(router.includes(`path: "${path}"`), path);
   assert.equal(
-    (
-      router.match(
-        /params: \{\s*parse: \(params\) => \(ARTIFACT_ID\.test\(params\.artifactId\) \? params : false\),\s*\}/g,
-      ) ?? []
-    ).length,
+    (router.match(/<ArtifactAccessGate key=\{artifactId\} artifactId=\{artifactId\}>/g) ?? []).length,
     4,
-    "a non-UUID segment must not mount the canvas, the deck, the editor or the page view",
+    "all four artifact routes mount the shared access gate",
   );
   assert.match(router, /<CanvasEditorPage artifactId=/);
   assert.match(router, /<EditorPage artifactId=/);

@@ -7,6 +7,7 @@ import { defaultParseSearch, defaultStringifySearch } from "@tanstack/router-cor
 import { parseConsentSearch } from "../apps/dashboard/src/auth-client.ts";
 
 const ROUTER = "../apps/dashboard/src/router.tsx";
+const LOADERS = "../apps/dashboard/src/access/artifact-loaders.ts";
 const MAIN = "../apps/dashboard/src/main.tsx";
 
 const SIGNED_BA_PARAMS = [
@@ -40,6 +41,14 @@ const SIGNED_CONSENT_QUERY = [
 ].join("&");
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
+
+function routeBlock(router: string, path: string): string {
+  for (const candidate of router.split("createRoute({").slice(1)) {
+    const block = candidate.split("\n});")[0]!;
+    if (block.includes(`path: "${path}"`)) return block;
+  }
+  throw new Error(`the router no longer declares ${path}`);
+}
 
 test("the router owns the route tree and carries the query client", () => {
   const router = read(ROUTER);
@@ -83,8 +92,9 @@ test("every path the entry dispatched still mounts the same screen", () => {
   assert.match(router, /<AdminUsersPage filter=\{search\} \/>/);
   assert.match(router, /<EditorPage artifactId=\{artifactId\} \/>/);
   assert.match(router, /<CanvasEditorPage artifactId=\{artifactId\} route=\{canvasRouteOf\(search\)\} \/>/);
-  assert.match(router, /presentMigrationOf\(Object\.fromEntries\(new URLSearchParams\(location\.searchStr\)\)\)/);
-  assert.match(router, /search: canvasSearch\(migrated\),\s*replace: true,/);
+  const loaders = read(LOADERS);
+  assert.match(loaders, /presentMigrationOf\(Object\.fromEntries\(new URLSearchParams\(location\.searchStr\)\)\)/);
+  assert.match(loaders, /search: canvasSearch\(migrated\),\s*replace: true,/);
   assert.match(
     router,
     /<DeckPage\s+artifactId=\{artifactId\}\s+frame=\{search\.frame \?\? null\}\s+revision=\{search\.revision \?\? null\}\s+compare=\{search\.compare \?\? null\}\s+\/>/,
@@ -148,29 +158,34 @@ test("nothing dehydrates or hydrates the query cache", () => {
 
 test("the detail routes prefetch their read on intent", () => {
   const router = read(ROUTER);
-  assert.match(router, /import \{ getDocument \} from "\.\/editor-api\.ts";/);
-  assert.match(router, /import \{ getPublishedScene, getScene \} from "\.\/canvas\/scene-api\.ts";/);
+  const loaders = read(LOADERS);
+  assert.match(loaders, /import \{ getDocument \} from "\.\.\/editor-api\.ts";/);
+  assert.match(loaders, /import \{ getPublishedScene, getScene \} from "\.\.\/canvas\/scene-api\.ts";/);
   assert.match(router, /defaultPreload: "intent"/);
   assert.match(
-    router,
+    loaders,
     /async function prefetchDocument\(\{[\s\S]*?queryKey: queryKeys\.artifact\.document\(params\.artifactId\)[\s\S]*?queryFn: \(\) => getDocument\(params\.artifactId\)/,
   );
   assert.match(
-    router,
+    loaders,
     /async function prefetchScene\(\{[\s\S]*?queryKey: queryKeys\.artifact\.published\(params\.artifactId\)[\s\S]*?queryFn: \(\) => getPublishedScene\(params\.artifactId\)/,
     "the canvas route asks for the published read, which every requester may see",
   );
   assert.match(
-    router,
+    loaders,
     /canvasOpeningOf\(published\)\.kind !== "edit"[\s\S]*?queryKey: queryKeys\.artifact\.scene\(params\.artifactId\)[\s\S]*?queryFn: \(\) => getScene\(params\.artifactId\)/,
     "only an editor also prefetches the draft",
   );
-  assert.match(router, /path: "\/edit\/\$artifactId",\s*beforeLoad: requireSession,\s*loader: prefetchDocument,/);
+  assert.match(router, /path: "\/edit\/\$artifactId",\s*loader: prefetchDocument,/);
   assert.match(
     router,
-    /path: "\/canvas\/\$artifactId",\s*validateSearch: validateCanvasSearch,\s*beforeLoad: requireSession,\s*loader: prefetchScene,/,
+    /path: "\/canvas\/\$artifactId",\s*validateSearch: validateCanvasSearch,\s*loader: prefetchScene,/,
     "the canvas route validates its search, normalizes the legacy present and still prefetches the published read",
   );
+  for (const route of ["/edit/$artifactId", "/canvas/$artifactId", "/deck/$artifactId", "/view/$artifactId"])
+    assert.doesNotMatch(routeBlock(router, route), /beforeLoad: requireSession/, route);
+  assert.match(router, /const ArtifactAccessGate|ArtifactAccessGate/);
+  assert.match(router, /<ArtifactAccessGate key=\{artifactId\} artifactId=\{artifactId\}>/);
 });
 
 test("the dashboard leaves tanstack's default search round-trip to the unsigned routes", () => {

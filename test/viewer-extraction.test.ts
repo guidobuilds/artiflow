@@ -44,9 +44,11 @@ test("the old module paths are re-export surfaces carrying no behaviour", () => 
 });
 
 const FROM_THEME = [
+  "accessPage",
   "escapeAttribute",
   "FAVICON_LINK",
   "FAVICON_PATH",
+  "missingTargetPage",
   "NOT_FOUND_CSP",
   "NOT_FOUND_HEADERS",
   "NOT_FOUND_PAGE",
@@ -152,15 +154,18 @@ test("the bar builds the header and mounts no dialog", () => {
   assert.equal(/kind|embed/.test(source), false, "and nothing in it branches on the artifact kind or an embed flag");
 });
 
-test("the theme and the panel import nothing, so nothing can change them from outside", () => {
-  for (const [name, path] of [
-    ["theme", "../apps/api/src/viewer/chrome/theme.ts"],
-    ["panel", "../apps/api/src/viewer/chrome/panel.ts"],
-  ] as const) {
-    const source = sourceOf(path);
-    assert.equal(/^\s*import\b/m.test(source), false, `${name} imports nothing`);
-    assert.equal(/from\s+"/.test(source), false, `${name} re-exports nothing either`);
-  }
+test("the theme imports only the pure access definitions, and the panel imports nothing", () => {
+  const themeSource = sourceOf("../apps/api/src/viewer/chrome/theme.ts");
+  const imports = [...themeSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(
+    imports,
+    ["@artiflow/domain/artifact-access"],
+    "the theme reads only the pure screen definitions, never app or view code",
+  );
+  assert.equal(/from\s+"\./.test(themeSource), false, "the theme imports no local module");
+  const panelSource = sourceOf("../apps/api/src/viewer/chrome/panel.ts");
+  assert.equal(/^\s*import\b/m.test(panelSource), false, "panel imports nothing");
+  assert.equal(/from\s+"/.test(panelSource), false, "panel re-exports nothing either");
 });
 
 test("no view imports another view, and none reaches back through an old path", () => {

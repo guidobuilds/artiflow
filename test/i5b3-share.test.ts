@@ -19,7 +19,7 @@ import { loadConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
-import { NOT_FOUND_PAGE, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
+import { accessPage, NOT_FOUND_PAGE, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
@@ -37,6 +37,7 @@ const publicOrigin = ENV_READY ? loadConfig(process.env).publicOrigin : "";
 const HTML_A = `<!doctype html><html><body><h1>Share A</h1><script>document.title = "pwn"</script><p>quotes "a" 'b' &amp; more</p></body></html>`;
 const HTML_B = `<!doctype html><p>second artifact body</p>`;
 const MUTATION = { origin: publicOrigin, "content-type": "application/json" };
+const LINK_PAGE = accessPage({ reason: "link" });
 
 type Owner = { cookie: string; userId: string; email: string };
 type Artifact = { id: string; revisionId: string };
@@ -386,7 +387,7 @@ test("a revoked token stops delivering bytes while its row is retained", { skip:
     200,
   );
   const reply = await read(`/share/${link.token}`);
-  assert.deepEqual([reply.status, reply.text], [404, NOT_FOUND_PAGE]);
+  assert.deepEqual([reply.status, reply.text], [404, LINK_PAGE]);
   const row = await pool.query<{ revokedAt: Date | null }>(
     `select "revokedAt" from "artifactPublicLinks" where "id" = $1`,
     [link.id],
@@ -408,7 +409,7 @@ test(
     const newToken = await read(`/share/${rotated.json?.token as string}`);
     assert.deepEqual(
       [oldToken.status, oldToken.text, newToken.status, srcdocOf(newToken.text).startsWith(HTML_A)],
-      [404, NOT_FOUND_PAGE, 200, true],
+      [404, LINK_PAGE, 200, true],
       "the predecessor is dead, the successor renders",
     );
   },
@@ -513,7 +514,7 @@ test("?meta=1 on a revoked token is the same 404 as bytes mode", { skip: SKIP, t
   const meta = await read(`/share/${link.token}?meta=1`);
   const bytes = await read(`/share/${link.token}`);
   const refused = bytes.text;
-  assert.deepEqual([bytes.status, refused], [404, NOT_FOUND_PAGE], "the byte path is refused first");
+  assert.deepEqual([bytes.status, refused], [404, LINK_PAGE], "the byte path is refused first");
   assert.deepEqual(
     [meta.status, meta.text],
     [404, refused],

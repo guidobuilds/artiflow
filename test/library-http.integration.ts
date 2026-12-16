@@ -214,18 +214,23 @@ test(
     const foreignView = await read(`/artifact/${hostile.id}`, {}, b);
     const missingView = await read(`/artifact/${randomUUID()}`, {}, a);
     assert.deepEqual(
+      [foreign.status, missing.status, foreign.text === missing.text],
+      [404, 404, true],
+      "the JSON details keep foreign and missing artifacts indistinguishable",
+    );
+    assert.deepEqual(
       [
-        foreign.status,
-        missing.status,
-        foreign.text === missing.text,
         foreignView.status,
+        missingView.status,
         foreignView.text === missingView.text,
         foreignView.headers.get("content-type"),
         foreignView.headers.get("content-security-policy"),
       ],
-      [404, 404, true, 404, true, "text/html; charset=UTF-8", NOT_FOUND_CSP],
-      "foreign and missing artifacts answer identically, as the branded HTML page",
+      [403, 404, false, "text/html; charset=UTF-8", NOT_FOUND_CSP],
+      "the signed-in browser pages tell denied access apart from a missing artifact",
     );
+    assert.match(foreignView.text, /You don’t have access/);
+    assert.match(missingView.text, /This artifact doesn’t exist/);
     const anonymous = await read(`/artifact/${hostile.id}`);
     assert.deepEqual([anonymous.status, anonymous.json], [401, { error: "unauthorized" }]);
     assert.equal((await markArtifactDeleted(database.db, doomed.id, a.userId)).ok, true);

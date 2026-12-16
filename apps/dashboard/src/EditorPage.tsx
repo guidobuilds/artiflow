@@ -9,6 +9,7 @@ import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { artifactControlsOf, type ArtifactControls } from "@artiflow/domain/artifact-controls";
+import { AccessFailureScreen } from "@/access/access-failure-screen.tsx";
 import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
 import {
@@ -45,7 +46,6 @@ import {
   restoredDocumentState,
 } from "@/revisions/editor-revisions.ts";
 import { getRevisionDocument } from "@/revisions/revision-document-api.ts";
-import { UNKNOWN_REVISION_NOTICE } from "@/revisions/revision-access.ts";
 import { restoreErrorMessage, restoreRevision, type RestoredVersion, type Version } from "@/revisions/revisions-api.ts";
 import { useVersionHistory } from "@/revisions/use-version-history.ts";
 import { VersionHistoryPanel } from "@/revisions/version-history-panel.tsx";
@@ -57,6 +57,7 @@ import {
   metadataFromDetail,
   type EditorFreshness,
 } from "./lib/editor-freshness.ts";
+import { useLastGood } from "./query/use-last-good.ts";
 import { Autosave, type SaveState } from "./editor-autosave.ts";
 import {
   awarenessPeople,
@@ -223,27 +224,27 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     queryKey: queryKeys.artifact.detail(artifactId),
     queryFn: () => getArtifactDetail(artifactId),
   });
-  const detail = detailQuery.data?.ok ? detailQuery.data.value : null;
+  const detail = useLastGood(detailQuery.data?.ok ? detailQuery.data.value : null);
   const canEdit = detail?.canEdit === true;
   const result = documentQuery.data;
-  const document = result?.ok ? result.value : null;
+  const retainedDocument = useLastGood(result?.ok ? result.value : null);
+  const keepRetained =
+    result === undefined || result.ok || (result.code !== REVISION_NOT_FOUND_CODE && result.code !== "wrong_kind");
+  const document = keepRetained ? retainedDocument : null;
   const mode = editorRevisionMode({ kind: document?.kind ?? "", canEdit, pinnedRevision });
   const editable = !mode.readOnly;
   const currentRevisionId = detail?.revision?.id ?? null;
   const currentRevisionNumber = detail?.revision?.revisionNumber ?? null;
   const tabs = tabsQuery.data?.ok ? tabsQuery.data.value.tabs : [];
   const switched = documentQuery.isPlaceholderData;
-  const unknownRevision = result !== undefined && !result.ok && result.code === REVISION_NOT_FOUND_CODE;
+  const failure = result !== undefined && !result.ok ? result : null;
+  const particular = failure !== null && (failure.code === "wrong_kind" || failure.code === "forbidden");
   const error =
-    result && !result.ok
-      ? unknownRevision
-        ? UNKNOWN_REVISION_NOTICE
-        : result.code === "wrong_kind"
-          ? "HTML artifacts use the viewer, not the markdown editor."
-          : result.code === "forbidden"
-            ? "Read-only: this document is not available for editing."
-            : "Could not load this document."
-      : "";
+    failure === null || !particular
+      ? ""
+      : failure.code === "wrong_kind"
+        ? "HTML artifacts use the viewer, not the markdown editor."
+        : "Read-only: this document is not available for editing.";
   const [collab, setCollab] = useState<{ tabId: string; outcome: CollabOutcome } | null>(null);
   const session = useSession();
   const readOnlyViewer = detail !== null && mode.readOnly;
@@ -314,33 +315,21 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     <TooltipProvider>
       <div className="min-w-0 flex-1">
         {document === null || detail === null ? (
-          error ? (
-            <section className="p-7" aria-busy={false}>
-              <TextLink href="/library">Back to library</TextLink>
-              <p role="alert" className="mt-6">
-                {error}
-              </p>
-              {error && !unknownRevision ? (
-                <TextLink href={`/artifact/${encodeURIComponent(artifactId)}`}>Open viewer</TextLink>
-              ) : null}
-              {pinnedRevision === null ? null : (
-                <p className="mt-6">
-                  <TextLink onClick={() => openRevision(null)}>Back to current</TextLink>
-                </p>
-              )}
-            </section>
-          ) : (
-            <DocumentLoadingFrame
-              artifactId={artifactId}
-              title={detail?.title ?? "Document"}
-              tabId={tabId}
-              role={role}
-              controls={loadingControls}
-              canDelete={false}
-              onReload={() => {}}
-              onRenamed={() => {}}
-            />
-          )
+          <EditorFallback
+            artifactId={artifactId}
+            tabId={tabId}
+            title={detail?.title ?? "Document"}
+            role={role}
+            controls={loadingControls}
+            pinnedRevision={pinnedRevision}
+            failure={failure}
+            particular={particular}
+            error={error}
+            onOpenRevision={openRevision}
+            onRetry={() => {
+              void documentQuery.refetch();
+            }}
+          />
         ) : (
           <DocumentShell
             key={artifactId}
@@ -380,6 +369,62 @@ type EditorStatusActions = {
   load: () => void;
   follow: () => void;
 };
+export function EditorFallback({
+  artifactId,
+  tabId,
+  title,
+  role,
+  controls,
+  pinnedRevision,
+  failure,
+  particular,
+  error,
+  onOpenRevision,
+  onRetry,
+}: {
+  artifactId: string;
+  tabId: string;
+  title: string;
+  role: ArtifactAccess;
+  controls: ArtifactControls;
+  pinnedRevision: string | null;
+  failure: { readonly code: string } | null;
+  particular: boolean;
+  error: string;
+  onOpenRevision: (next: string | null) => void;
+  onRetry: () => void;
+}) {
+  if (failure !== null && !particular)
+    return <AccessFailureScreen code={failure.code} version={pinnedRevision !== null} onRetry={onRetry} />;
+  if (error !== "") {
+    return (
+      <section className="p-7">
+        <TextLink href="/library">Back to library</TextLink>
+        <p role="alert" className="mt-6">
+          {error}
+        </p>
+        <TextLink href={`/artifact/${encodeURIComponent(artifactId)}`}>Open viewer</TextLink>
+        {pinnedRevision === null ? null : (
+          <p className="mt-6">
+            <TextLink onClick={() => onOpenRevision(null)}>Back to current</TextLink>
+          </p>
+        )}
+      </section>
+    );
+  }
+  return (
+    <DocumentLoadingFrame
+      artifactId={artifactId}
+      title={title}
+      tabId={tabId}
+      role={role}
+      controls={controls}
+      canDelete={false}
+      onReload={() => {}}
+      onRenamed={() => {}}
+    />
+  );
+}
 function DocumentLoadingFrame({
   artifactId,
   title,

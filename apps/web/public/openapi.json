@@ -3216,7 +3216,7 @@
       "get": {
         "operationId": "listShares",
         "summary": "List invitations",
-        "description": "Lists the accounts this artifact is shared with, oldest first, at most 200 rows.",
+        "description": "Lists the accounts this artifact is shared with, oldest first, at most 200 rows. Each row carries its role.",
         "tags": [
           "Sharing"
         ],
@@ -3311,7 +3311,7 @@
       "post": {
         "operationId": "createShare",
         "summary": "Invite an account",
-        "description": "Grants read access to an existing account on this instance. The route has no role parameter.",
+        "description": "Grants access to an existing account on this instance with the chosen role, reader when role is omitted.",
         "tags": [
           "Sharing"
         ],
@@ -3336,7 +3336,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The email address of an existing account.",
+          "description": "The email address of an existing account and an optional role.",
           "content": {
             "application/json": {
               "schema": {
@@ -3357,7 +3357,7 @@
             }
           },
           "400": {
-            "description": "The email is not plausible, or it belongs to the owner.",
+            "description": "The email is not plausible, the role is unknown (invalid_role), or the email belongs to the owner.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3436,6 +3436,131 @@
       }
     },
     "/artifacts/{artifactId}/shares/{shareId}": {
+      "patch": {
+        "operationId": "updateShareRole",
+        "summary": "Change an invitation role",
+        "description": "Changes the role of an existing grant. The new role applies on the account's next request.",
+        "tags": [
+          "Sharing"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "shares:manage"
+            ]
+          }
+        ],
+        "x-required-scope": "shares:manage",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "shareId",
+            "in": "path",
+            "required": true,
+            "description": "Invitation id returned by the share list or create call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The new role: reader, commenter or editor.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateShareRoleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated invitation id and role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareRoleResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "role is not one of the accepted roles (invalid_role).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or the invitation is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "revokeShare",
         "summary": "Revoke an invitation",
@@ -4008,7 +4133,7 @@
           "error"
         ],
         "additionalProperties": false,
-        "description": "A route refusal. Codes include invalid_request, text_required, not_found, gone, forbidden, insufficient_scope, invalid_token, method_not_allowed, conflict, concurrent_commit, concurrent_edit, wrong_kind, no_current_revision, already_shared, already_revoked, revision_not_found, comment_not_found, recipient_not_found, artifact_unavailable and internal_error."
+        "description": "A route refusal. Codes include invalid_request, text_required, not_found, gone, forbidden, insufficient_scope, invalid_token, method_not_allowed, conflict, concurrent_commit, concurrent_edit, wrong_kind, no_current_revision, already_shared, already_revoked, invalid_role, revision_not_found, comment_not_found, recipient_not_found, artifact_unavailable and internal_error."
       },
       "TooLargeError": {
         "type": "object",
@@ -6095,12 +6220,21 @@
                 },
                 "createdAt": {
                   "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "reader",
+                    "editor",
+                    "commenter"
+                  ]
                 }
               },
               "required": [
                 "id",
                 "sharedWith",
-                "createdAt"
+                "createdAt",
+                "role"
               ],
               "additionalProperties": false
             }
@@ -6116,10 +6250,57 @@
         "properties": {
           "email": {
             "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "reader",
+              "editor",
+              "commenter"
+            ]
           }
         },
         "required": [
           "email"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateShareRoleRequest": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "reader",
+              "editor",
+              "commenter"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "additionalProperties": false
+      },
+      "ShareRoleResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "reader",
+              "editor",
+              "commenter"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "role"
         ],
         "additionalProperties": false
       },
@@ -6144,12 +6325,21 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "reader",
+              "editor",
+              "commenter"
+            ]
           }
         },
         "required": [
           "id",
           "sharedWith",
-          "createdAt"
+          "createdAt",
+          "role"
         ],
         "additionalProperties": {}
       },

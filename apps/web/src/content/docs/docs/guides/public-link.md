@@ -21,36 +21,41 @@ link, decides which version it shows, and turns it off again.
 ## Steps
 
 1. Open **Share…** from the library row menu, or choose **Share** in the top bar in any editor.
-2. Find **Public link**. While it is off, the status reads **Off** and the dialog says **Only the
-   people above can open it.**
-3. Under **What the link shows**, choose one:
+2. Find the public link row. While it is off, it reads **No public link** and carries a **Create public
+   link** button.
+3. Open **Link options** under the row and choose one:
    - **Follow the latest publication** keeps the link on the current version.
-   - **Stay on one version** pins it. Choose the version from the select, labelled **Version N · date**.
-4. Choose **Create public link**. The URL appears once with **Copy URL** and the warning **This URL is
-   shown once and is never stored. After you dismiss it, rotate the link to get a new one.**
-5. Copy the URL and send it. Choose **Dismiss** when you are done; the dialog then shows a masked URL
-   and the current setting.
-6. Optionally tick **Show comments** for a Page or a Doc. It is off by default. A Design or a Deck has
-   no such option, and a pinned link never shows comments whatever the option says.
-7. To replace a link you lost, choose **Rotate link**, confirm **Rotate the link? The current URL stops
-   working for everyone who has it.**, and copy the new URL.
-8. To stop sharing, choose **Revoke link**. The status returns to **Off** and the old URL stops
+   - **Stay on one version** pins it. Choose the version from the select.
+4. Choose **Create public link**. The URL is copied to the clipboard and the toast reads **Link
+   copied**. While the window stays open, **Copy public link** copies it again. The server keeps only
+   the hash of the token, so a new window cannot copy an existing address again: choose **Renew link**
+   to get a new one.
+5. Send the URL. If the clipboard refuses, the address appears in a selectable field under the row.
+6. Optionally tick **Show comments to visitors** for a Page or a Doc. It is off by default. A Design or
+   a Deck has no such option, and a pinned link never shows comments whatever the option says.
+7. In **Link options**, **Renew link** replaces a link you lost; confirm **The current address stops
+   working for everyone who has it.** and choose **Renew**.
+8. To stop sharing, choose **Turn off this link**, confirm **It stops working right away for everyone
+   who has it.** and choose **Turn off**. The row returns to **No public link** and the old URL stops
    resolving.
 
-![The Share dialog after Create public link: the status reads Anyone with it can read, the URL is shown once with Copy URL, and Rotate link and Revoke link sit below.](../../../../assets/docs/share-public-link.png)
+![The share window after Create public link: the row reads Anyone with the link can view, with Copy public link and Turn off this link at the right.](../../../../assets/docs/share-public-link.png)
 
 ## What a visitor gets
 
 - A Page or a Doc rendered read-only, behind a bar that carries the brand and **Focus** only: no title,
   no version, no link back to the app.
 - A Design or a Deck in the viewer, one screen or one slide at a time, with no editing tools.
-- With **Show comments** on, a Page or a Doc also shows its existing threads read-only, with names but
+- With **Show comments to visitors** on, a Page or a Doc also shows its existing threads read-only, with names but
   no email addresses. Visitors can never post, edit or resolve.
 - A pinned link shows the pinned version, with a banner that says so. It does not follow newer
   publications and never shows comments.
 
-A public link does not expire on its own. It stops when the owner revokes or rotates it, or when the
-artifact is deleted. Copies that someone already opened elsewhere are not recalled.
+A public link does not expire on its own. It stops when the owner turns it off or renews it, or when
+the artifact is deleted. A turned-off or renewed link answers the screen **This link was turned off**,
+with a **Sign in** action. An unknown token, a deleted artifact or a pinned version that no longer exists
+answers the shared **This artifact doesn’t exist** screen. Copies that someone already opened
+elsewhere are not recalled.
 
 ## Embedding
 
@@ -60,19 +65,20 @@ the public page.
 
 ## Verify it worked
 
-- [ ] The dialog reads **Anyone with it can read** and shows the link was created.
+- [ ] The row reads **Anyone with the link can view** and the toast said **Link copied**.
 - [ ] Opening the URL in a private window shows the artifact without signing in.
 - [ ] The visitor has no **Share…**, **Delete…**, edit or comment control.
-- [ ] After **Revoke link**, the same URL shows **This page isn't here.**
+- [ ] After **Turn off this link**, the same URL shows **This link was turned off**.
 
 ## Troubleshooting
 
-| Symptom                                     | Likely cause                                                                        | Fix                                                                             |
-| ------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| The old URL shows **This page isn't here.** | The link was revoked or rotated, or the artifact was deleted                        | Create or rotate a link, and send the new URL                                   |
-| The URL was lost                            | A link is shown only once when it is created                                        | Choose **Rotate link** to get a new one                                         |
-| The link shows an older version             | The link is pinned to one version                                                   | Create a link that follows the latest publication                               |
-| Comments are missing from the link          | **Show comments** is off, the link is pinned, or the artifact is a Design or a Deck | Turn the option on, unpin the link, or accept that scene links have no comments |
+| Symptom                                        | Likely cause                                                                                    | Fix                                                                             |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| The old URL shows **This link was turned off** | The link was turned off or renewed                                                              | Create or renew a link, and send the new URL                                    |
+| The URL shows **This artifact doesn’t exist**  | The token is unknown, the artifact was deleted, or its pinned version is gone                   | Create a new link, or ask the owner to restore or share it                      |
+| The URL was lost                               | The server stores only the hash, so the address is shown only when created                      | Choose **Renew link** in **Link options** to get a new one                      |
+| The link shows an older version                | The link is pinned to one version                                                               | Create a link that follows the latest publication                               |
+| Comments are missing from the link             | **Show comments to visitors** is off, the link is pinned, or the artifact is a Design or a Deck | Turn the option on, unpin the link, or accept that scene links have no comments |
 
 ## Related
 

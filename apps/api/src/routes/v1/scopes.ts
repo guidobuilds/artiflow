@@ -1,4 +1,4 @@
-export type ApiV1Method = "GET" | "HEAD" | "PUT" | "POST" | "DELETE";
+export type ApiV1Method = "GET" | "HEAD" | "PUT" | "POST" | "PATCH" | "DELETE";
 
 export type ScopeRule = { method: ApiV1Method; path: string; scope: string };
 
@@ -32,6 +32,7 @@ export const API_V1_RULES: readonly ScopeRule[] = [
   { method: "GET", path: "/api/links/resolve", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/shares", scope: "shares:manage" },
   { method: "POST", path: "/api/artifacts/:id/shares", scope: "shares:manage" },
+  { method: "PATCH", path: "/api/artifacts/:id/shares/:cid", scope: "shares:manage" },
   { method: "DELETE", path: "/api/artifacts/:id/shares/:cid", scope: "shares:manage" },
   { method: "GET", path: "/api/artifacts/:id/links", scope: "shares:manage" },
   { method: "POST", path: "/api/artifacts/:id/links", scope: "shares:manage" },

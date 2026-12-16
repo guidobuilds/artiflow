@@ -135,10 +135,11 @@ test(
       [
         created.status,
         created.json?.sharedWith,
+        created.json?.role,
         UUID_RE.test(created.json?.id as string),
         typeof created.json?.createdAt,
       ],
-      [201, { email: b.email }, true, "string"],
+      [201, { email: b.email }, "reader", true, "string"],
     );
     const id = created.json?.id as string;
     const duplicate = await send("POST", sharesPath(), { email: b.email }, a);
@@ -155,9 +156,10 @@ test(
           share.id,
           share.sharedWithUserId,
           (share.sharedWith as Record<string, string>).email,
+          share.role,
         ]),
       ],
-      [200, [[id, b.userId, b.email]]],
+      [200, [[id, b.userId, b.email, "reader"]]],
     );
     assert.deepEqual(
       [await send("DELETE", `${sharesPath()}/${id}`, {}, a)],
@@ -347,3 +349,198 @@ test(
     assert.deepEqual([noOrigin.status, foreign.status, notJson.status, deleteNoOrigin.status], [403, 403, 415, 403]);
   },
 );
+
+test(
+  "invitations carry each role, default to reader and refuse unknown roles before lookup",
+  { skip: SKIP, timeout: 60_000 },
+  async () => {
+    const recipientEditor = await seedOwner("Role Editor");
+    const recipientCommenter = await seedOwner("Role Commenter");
+    const id = await seed(a, "Role invitation artifact");
+    const invited = [
+      await send("POST", sharesPath(id), { email: recipientEditor.email, role: "editor" }, a),
+      await send("POST", sharesPath(id), { email: recipientCommenter.email, role: "commenter" }, a),
+      await send("POST", sharesPath(id), { email: b.email }, a),
+    ];
+    assert.deepEqual(
+      invited.map((reply) => [reply.status, reply.json?.role]),
+      [
+        [201, "editor"],
+        [201, "commenter"],
+        [201, "reader"],
+      ],
+      "every supported role is stored and returned, and no role means reader",
+    );
+    const bad = await send("POST", sharesPath(id), { email: recipientEditor.email, role: "owner" }, a);
+    assert.deepEqual([bad.status, bad.json], [400, { error: "invalid_role" }]);
+    const beforeLookup = await send(
+      "POST",
+      sharesPath(id),
+      { email: `nobody-${randomUUID()}@example.test`, role: "owner" },
+      a,
+    );
+    assert.deepEqual(
+      [beforeLookup.status, beforeLookup.json],
+      [400, { error: "invalid_role" }],
+      "the role is checked before the account lookup",
+    );
+    assert.deepEqual((await send("POST", sharesPath(id), { email: recipientEditor.email, role: "" }, a)).json, {
+      error: "invalid_role",
+    });
+    const rows = listedAll(await read(sharesPath(id), {}, a));
+    assert.deepEqual(
+      rows.map((row) => [row.sharedWith, row.role]),
+      [
+        [{ email: recipientEditor.email }, "editor"],
+        [{ email: recipientCommenter.email }, "commenter"],
+        [{ email: b.email }, "reader"],
+      ],
+    );
+  },
+);
+
+test(
+  "the owner changes a grant through each role and the change is listed",
+  { skip: SKIP, timeout: 60_000 },
+  async () => {
+    const id = await seed(a, "Role change artifact");
+    const recipient = await seedOwner("Role Change Recipient");
+    const shareId = (await send("POST", sharesPath(id), { email: recipient.email }, a)).json?.id as string;
+    for (const role of ["commenter", "editor", "reader"]) {
+      const changed = await send("PATCH", `${sharesPath(id)}/${shareId}`, { role }, a);
+      assert.deepEqual([changed.status, changed.json], [200, { id: shareId, role }], role);
+      assert.deepEqual(
+        listedAll(await read(sharesPath(id), {}, a)).map((row) => row.role),
+        [role],
+        `the list reports ${role}`,
+      );
+    }
+    assert.deepEqual(
+      [await send("PATCH", `${sharesPath(id)}/${shareId}`, { role: "owner" }, a)].map((reply) => [
+        reply.status,
+        reply.json,
+      ]),
+      [[400, { error: "invalid_role" }]],
+    );
+    assert.deepEqual(
+      [
+        await send("PATCH", `${sharesPath(id)}/${shareId}`, {}, a),
+        await send("PATCH", `${sharesPath(id)}/${shareId}`, { role: 42 }, a),
+      ].map((reply) => [reply.status, reply.json]),
+      [
+        [400, { error: "invalid_role" }],
+        [400, { error: "invalid_role" }],
+      ],
+    );
+  },
+);
+
+test(
+  "a grant of another artifact, a malformed id and a foreign artifact answer the same 404",
+  { skip: SKIP, timeout: 60_000 },
+  async () => {
+    const first = await seed(a, "First patch artifact");
+    const second = await seed(a, "Second patch artifact");
+    const shareId = (await send("POST", sharesPath(first), { email: b.email }, a)).json?.id as string;
+    const refusals = await Promise.all([
+      send("PATCH", `${sharesPath(second)}/${shareId}`, { role: "editor" }, a),
+      send("PATCH", `${sharesPath(first)}/not-a-uuid`, { role: "editor" }, a),
+      send("PATCH", `${sharesPath(randomUUID())}/${shareId}`, { role: "editor" }, a),
+    ]);
+    assert.deepEqual(
+      refusals.map((reply) => [reply.status, reply.text]),
+      Array.from({ length: 3 }, () => [404, '{"error":"not_found"}']),
+    );
+    assert.deepEqual(
+      listedAll(await read(sharesPath(first), {}, a)).map((row) => row.role),
+      ["reader"],
+      "the refused changes moved nothing",
+    );
+  },
+);
+
+test(
+  "an editor, a commenter, a reader and a stranger are all refused every share route",
+  { skip: SKIP, timeout: 60_000 },
+  async () => {
+    const id = await seed(a, "Role gate artifact");
+    const people = {
+      editor: await seedOwner("Gate Editor"),
+      commenter: await seedOwner("Gate Commenter"),
+      reader: await seedOwner("Gate Reader"),
+      stranger: await seedOwner("Gate Stranger"),
+    };
+    await send("POST", sharesPath(id), { email: people.editor.email, role: "editor" }, a);
+    await send("POST", sharesPath(id), { email: people.commenter.email, role: "commenter" }, a);
+    const readerShare = await send("POST", sharesPath(id), { email: people.reader.email, role: "reader" }, a);
+    const targetShare = await send("POST", sharesPath(id), { email: b.email, role: "reader" }, a);
+    const shareId = targetShare.json?.id as string;
+    const attempts = [people.editor, people.commenter, people.reader, people.stranger];
+    for (const person of attempts) {
+      const replies = [
+        await read(sharesPath(id), {}, person),
+        await send("POST", sharesPath(id), { email: `new-${randomUUID()}@example.test` }, person),
+        await send("PATCH", `${sharesPath(id)}/${shareId}`, { role: "editor" }, person),
+        await send("DELETE", `${sharesPath(id)}/${shareId}`, {}, person),
+        await send("DELETE", `${sharesPath(id)}/${readerShare.json?.id as string}`, {}, person),
+      ];
+      assert.deepEqual(
+        replies.map((reply) => [reply.status, reply.text]),
+        Array.from({ length: 5 }, () => [404, '{"error":"not_found"}']),
+        `every route hides from ${person.email}`,
+      );
+    }
+    assert.deepEqual(
+      listedAll(await read(sharesPath(id), {}, a))
+        .map((row) => row.role)
+        .sort(),
+      ["commenter", "editor", "reader", "reader"],
+      "no refused attempt changed or removed a grant",
+    );
+  },
+);
+
+test("the new PATCH route keeps the exact-Origin and JSON discipline", { skip: SKIP, timeout: 60_000 }, async () => {
+  const id = await seed(a, "Patch guard artifact");
+  const shareId = (await send("POST", sharesPath(id), { email: b.email }, a)).json?.id as string;
+  const path = `${sharesPath(id)}/${shareId}`;
+  const noOrigin = await read(
+    path,
+    { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ role: "editor" }) },
+    a,
+  );
+  const foreign = await send("PATCH", path, { role: "editor" }, a, { origin: "http://127.0.0.1:5173.evil.test" });
+  const notJson = await send("PATCH", path, { role: "editor" }, a, { "content-type": "text/plain" });
+  const noBodyType = await read(
+    path,
+    { method: "PATCH", headers: { origin: publicOrigin }, body: JSON.stringify({ role: "editor" }) },
+    a,
+  );
+  assert.deepEqual(
+    [
+      noOrigin.status,
+      noOrigin.json,
+      foreign.status,
+      foreign.json,
+      notJson.status,
+      notJson.json,
+      noBodyType.status,
+      noBodyType.json,
+    ],
+    [
+      403,
+      { error: "origin_not_allowed" },
+      403,
+      { error: "origin_not_allowed" },
+      415,
+      { error: "json_content_type_required" },
+      415,
+      { error: "json_content_type_required" },
+    ],
+  );
+  assert.deepEqual(
+    listedAll(await read(sharesPath(id), {}, a)).map((row) => row.role),
+    ["reader"],
+    "no guarded refusal changed the role",
+  );
+});

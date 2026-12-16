@@ -448,9 +448,12 @@ integration("a public link opens without a session and revoking it denies access
   const revoked = await read(sharePath);
   assert.equal(revoked.status, 404);
   assert.equal(revoked.headers.get("cache-control"), "no-store");
+  assert.match(revoked.text, /This link was turned off/);
+  assert.equal(revoked.text.includes("Pricing comparison"), false);
   const unknown = await read(`/share/${"A".repeat(43)}`);
   assert.equal(unknown.status, 404);
-  assert.equal(revoked.text, unknown.text, "a revoked link is indistinguishable from an unknown token");
+  assert.match(unknown.text, /This artifact doesn’t exist/);
+  assert.notEqual(revoked.text, unknown.text, "a revoked link is named apart from an unknown token");
 
   const stillOwner = await read(`/artifact/${artifactId}`, { headers: { cookie }, redirect: "manual" });
   assert.equal(stillOwner.status, 302, "revocation withdraws public access only");

@@ -90,7 +90,8 @@ Larger pages go through the [staged upload tools](/docs/api/mcp-transfers/).
 ## 3. Open the page
 
 Open `<origin>/artifact/<artifactId>` while signed in, or choose **Open** in the library. The server
-sends you to the viewer at `/view/<artifactId>`.
+sends you to the viewer at `/view/<artifactId>`. When you are signed out, that address shows the
+**Sign in to open this** screen and returns you there after you sign in.
 
 The bar above the page shows **Pricing comparison**, `v1`, **Focus** and **Comment**, with **Revisions** below it. Click the title to open the
 page title menu with **Version 1**, **Share…**, **Rename** and **Delete…**. **Focus** (or `F`) hides
@@ -108,21 +109,21 @@ Page. The row menu (**⋯**) offers **Open**, **Share…** and **Delete…**.
 Open the row menu (**⋯**) on the row and choose **Share…**. The dialog is titled **Share “Pricing
 comparison”**.
 
-1. Under **Invite by email**, type the address of an existing account on this instance and press
-   **Share**. The hint reads: "They need an account on this server. They can read, not edit."
-2. The address appears under **People with access** with the role **Reader**. **Remove** takes the
-   access away again.
+1. Type the address of an existing account in the field labelled **Email**, choose **Can view**,
+   **Can comment** or **Can edit** under **Role for the invitation**, and choose **Invite**.
+2. The address appears in the people list with the chosen role. Change it with the select labelled
+   **Role for their-email**, or choose **Remove** there to take the access away again.
 
 Ask that person to open their library. The artifact is under **Shared with me**, with your email on
 the row, and their row menu offers **Open** only. The agent cannot share: access is always set in the
 dashboard.
 
-Optionally, under **Public link**, choose **Create public link** and then **Copy URL**. The status
-reads **Anyone with it can read**, and the URL opens without an account. **Revoke link** makes it stop
-resolving for everyone. The full URL is shown only when the link is created; **Rotate link** replaces
-it with a new one.
+Optionally, choose **Create public link**. The URL is copied and the toast reads **Link copied**, and
+it opens without an account. The row reads **Anyone with the link can view**. **Turn off this link**
+makes it stop resolving for everyone. The full URL is known only while the window stays open;
+**Renew link** in **Link options** replaces it with a new one.
 
-![The Share dialog after inviting tomas@example.com, who is listed as Reader under People with access.](../../../../assets/docs/share-dialog.png)
+![The share window after inviting tomas@example.com, who is listed with a role select.](../../../../assets/docs/share-dialog.png)
 
 ## Check your work
 

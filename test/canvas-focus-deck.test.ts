@@ -188,6 +188,7 @@ test("focus stays an overlay on the mounted stage, and the deck reuses the canva
   const stage = source("../apps/dashboard/src/deck/DeckStage.tsx");
   const page = source("../apps/dashboard/src/deck/DeckPage.tsx");
   const router = source("../apps/dashboard/src/router.tsx");
+  const loaders = source("../apps/dashboard/src/access/artifact-loaders.ts");
   const caddy = source("../docker/Caddyfile");
   const vite = source("../apps/dashboard/vite.config.ts");
   assert.match(workspace, /<CanvasStage/);
@@ -203,14 +204,17 @@ test("focus stays an overlay on the mounted stage, and the deck reuses the canva
   assert.match(stage, /<ArtboardCard/);
   assert.match(stage, /frameNodesOf\(frame\)/);
   assert.match(page, /This deck has no slides yet\./);
-  assert.match(page, /This deck does not exist or is not shared with you\./);
+  assert.match(
+    page,
+    /return <AccessFailureScreen code=\{answer\.code\} version=\{revision !== null\} onRetry=\{retry\} \/>;/,
+  );
   assert.match(page, /This artifact is not a deck, so it has no deck presentation\./);
   assert.match(page, /\{index \+ 1\} \/ \{total\}/);
   assert.match(page, /requestFullscreen/);
   assert.match(page, /deckSearch\(\{\s*frame: next,\s*revision: nextRevision,\s*compare:/);
   assert.equal(page.includes("getScene("), false, "a deck never loads the editor draft");
   assert.match(router, /path: "\/deck\/\$artifactId"/);
-  assert.match(router, /queryFn: \(\) => getPublishedScene\(params\.artifactId\)/);
+  assert.match(loaders, /queryFn: \(\) => getPublishedScene\(params\.artifactId\)/);
   assert.match(caddy, /try_files \{path\} \/index\.html/);
   assert.equal(caddy.includes("/canvas"), false, "the edge does not special-case the canvas path");
   assert.equal(caddy.includes("/view"), false, "the edge does not special-case the app view path");

@@ -197,6 +197,7 @@ test("R9 the reader still dismisses layers and still browses pages and artboards
 test("R10 the page picks its container from the published answer, and the route asks for it first", () => {
   const page = read("CanvasEditorPage.tsx");
   const router = readFileSync(new URL("../apps/dashboard/src/router.tsx", import.meta.url), "utf8");
+  const loaders = readFileSync(new URL("../apps/dashboard/src/access/artifact-loaders.ts", import.meta.url), "utf8");
   assert.match(
     page,
     /nextCanvasOpening\(decided\.current, published\.data\)/,
@@ -235,11 +236,12 @@ test("R10 the page picks its container from the published answer, and the route 
   assert.doesNotMatch(page, /Open viewer/, "a reader is no longer bounced to the old viewer");
   assert.doesNotMatch(page, /artifact\/\$\{encodeURIComponent\(artifactId\)\}/);
   assert.match(
-    router,
+    loaders,
     /queryKey: queryKeys\.artifact\.published\(params\.artifactId\),\s*queryFn: \(\) => getPublishedScene\(params\.artifactId\)/,
     "the canvas route prefetches the published read",
   );
-  const loader = router.slice(router.indexOf("async function prefetchScene"), router.indexOf("const rootRoute"));
+  assert.match(router, /loader: prefetchScene,/);
+  const loader = loaders.slice(loaders.indexOf("async function prefetchScene"), loaders.length);
   assert.match(loader, /canvasOpeningOf\(published\)\.kind !== "edit"/, "only an editor also prefetches the draft");
   assert.ok(
     loader.indexOf("published(params.artifactId)") < loader.indexOf("scene(params.artifactId)"),

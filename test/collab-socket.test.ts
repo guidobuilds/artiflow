@@ -27,7 +27,15 @@ import {
   createRooms,
   type Rooms,
 } from "../apps/api/src/collab/rooms.ts";
-import { attachCollabServer, documentAuthorizer, type CollabAuthorizer } from "../apps/api/src/collab/socket.ts";
+import { announceShareAccessChanged } from "../apps/api/src/collab/share-changes.ts";
+import {
+  attachCollabServer,
+  attachCollabToShareChanges,
+  COLLAB_CLOSE_TRY_AGAIN,
+  documentAuthorizer,
+  type CollabAuthorizer,
+  type CollabServer,
+} from "../apps/api/src/collab/socket.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const DOC_ID = "6f1c2a9e-4b7d-4e3a-9c1f-2d8e5b7a4c10";
@@ -258,20 +266,26 @@ function socketFor(cookie: string): typeof OriginWebSocket {
 type Harness = {
   baseUrl: string;
   rooms: Rooms;
+  collab: CollabServer;
   close: () => Promise<void>;
 };
 
-async function startHarness(rooms: Rooms, reauthorizeMs?: number): Promise<Harness> {
+async function startHarness(
+  rooms: Rooms,
+  reauthorizeMs?: number,
+  authorize: CollabAuthorizer = authorizer,
+): Promise<Harness> {
   const server = createServer((_request, response) => {
     response.statusCode = 404;
     response.end();
   });
-  const collab = attachCollabServer({ server, rooms, authorize: authorizer, allowedOrigin: ORIGIN, reauthorizeMs });
+  const collab = attachCollabServer({ server, rooms, authorize, allowedOrigin: ORIGIN, reauthorizeMs });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   return {
     baseUrl: `ws://127.0.0.1:${port}/api/collab`,
     rooms,
+    collab,
     close: async (): Promise<void> => {
       await collab.close();
       await rooms.closeAll();
@@ -282,6 +296,47 @@ async function startHarness(rooms: Rooms, reauthorizeMs?: number): Promise<Harne
 
 function collabFor(seeded: ReturnType<typeof fakeStore>, artifactStore: ArtifactStore) {
   return createRooms({ store: seeded.store, artifactStore, debounceMs: 25, log: (): void => undefined });
+}
+
+function gatedJoin(rooms: Rooms): { rooms: Rooms; joined: Promise<void>; release: () => void } {
+  let release: () => void = () => undefined;
+  let started: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const joined = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  return {
+    rooms: {
+      ...rooms,
+      join: async (input) => {
+        started();
+        await gate;
+        return rooms.join(input);
+      },
+    },
+    joined,
+    release,
+  };
+}
+
+function varUintBytes(value: number): number[] {
+  const bytes: number[] = [];
+  let remaining = value;
+  while (remaining > 127) {
+    bytes.push((remaining % 128) | 128);
+    remaining = Math.floor(remaining / 128);
+  }
+  bytes.push(remaining);
+  return bytes;
+}
+
+function editMessage(text: string): Uint8Array {
+  const doc = new Y.Doc();
+  writeDocument(doc, text);
+  const update = Y.encodeStateAsUpdate(doc);
+  return Uint8Array.from([0, 2, ...varUintBytes(update.byteLength), ...update]);
 }
 
 type Refusal = { code: number | null; reason: string; messages: number };
@@ -561,6 +616,123 @@ test("an open socket is closed once its access is revoked", async () => {
   }
 });
 
+test("a share change to reader or commenter closes an open editor without waiting for the interval", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const rooms = collabFor(seeded, artifactStore);
+  const harness = await startHarness(rooms, 60_000);
+  const detach = attachCollabToShareChanges(harness.collab);
+  const key = `person-2:${DOC_ID}`;
+  const granted = ACCESS.get(key);
+  assert.ok(granted, "the editor starts with access");
+  try {
+    for (const role of ["reader", "commenter"]) {
+      ACCESS.set(key, granted);
+      const socket = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+        origin: ORIGIN,
+        headers: { cookie: `${SESSION_COOKIE}=person-2` },
+      });
+      let code: number | null = null;
+      socket.on("close", (closed: number) => {
+        code = closed;
+      });
+      socket.on("error", () => undefined);
+      await waitFor(() => rooms.size() === 1, "the editor to join the room");
+      assert.equal(code, null, "an editor stays connected");
+      ACCESS.set(key, { access: role, kind: "markdown" });
+      announceShareAccessChanged({ artifactId: DOC_ID, userId: "person-2" });
+      await waitFor(() => code !== null, `the ${role} downgrade to close the socket`);
+      assert.equal(code, 4403, `an editor changed to ${role} no longer qualifies`);
+      socket.terminate();
+      await waitFor(() => rooms.size() === 0, "the room to close after the socket");
+    }
+  } finally {
+    ACCESS.set(key, granted);
+    detach();
+    await harness.close();
+  }
+});
+
+test("removing a share closes that editor as not found without waiting for the interval", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const rooms = collabFor(seeded, artifactStore);
+  const harness = await startHarness(rooms, 60_000);
+  const detach = attachCollabToShareChanges(harness.collab);
+  const key = `person-2:${DOC_ID}`;
+  const granted = ACCESS.get(key);
+  assert.ok(granted, "the editor starts with access");
+  const socket = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-2` },
+  });
+  let code: number | null = null;
+  socket.on("close", (closed: number) => {
+    code = closed;
+  });
+  socket.on("error", () => undefined);
+  try {
+    await waitFor(() => rooms.size() === 1, "the editor to join the room");
+    ACCESS.delete(key);
+    announceShareAccessChanged({ artifactId: DOC_ID, userId: "person-2" });
+    await waitFor(() => code !== null, "the removed editor's socket to close");
+    assert.equal(code, 4404);
+  } finally {
+    ACCESS.set(key, granted);
+    socket.terminate();
+    detach();
+    await harness.close();
+  }
+});
+
+test("changing a reader to editor leaves the open sessions of other people untouched", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const rooms = collabFor(seeded, artifactStore);
+  const harness = await startHarness(rooms, 60_000);
+  const detach = attachCollabToShareChanges(harness.collab);
+  const readerKey = `person-3:${DOC_ID}`;
+  const readerAccess = ACCESS.get(readerKey);
+  assert.ok(readerAccess, "the reader starts with read access");
+  const owner = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-1` },
+  });
+  const editor = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-2` },
+  });
+  let ownerCode: number | null = null;
+  let editorCode: number | null = null;
+  owner.on("close", (closed: number) => {
+    ownerCode = closed;
+  });
+  editor.on("close", (closed: number) => {
+    editorCode = closed;
+  });
+  owner.on("error", () => undefined);
+  editor.on("error", () => undefined);
+  try {
+    await waitFor(() => rooms.room(DOC_ID, MAIN_TAB_ID)?.clients.size === 2, "both sessions to join");
+    ACCESS.set(readerKey, { access: "editor", kind: "markdown" });
+    announceShareAccessChanged({ artifactId: DOC_ID, userId: "person-3" });
+    announceShareAccessChanged({ artifactId: DOC_ID, userId: "person-2" });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(ownerCode, null, "the owner's session stays open");
+    assert.equal(editorCode, null, "an editor who still qualifies stays open");
+    assert.equal(rooms.room(DOC_ID, MAIN_TAB_ID)?.clients.size, 2, "both sessions are still attached");
+  } finally {
+    ACCESS.set(readerKey, readerAccess);
+    owner.terminate();
+    editor.terminate();
+    detach();
+    await harness.close();
+  }
+});
+
 test("the legacy artifact address and an explicit main address join the same main-tab room", async () => {
   const seeded = fakeStore({ artifactId: DOC_ID, publishedSeq: 2 });
   const { store: artifactStore, driver } = memoryStore();
@@ -667,6 +839,427 @@ test("a malformed tab address is refused and an unknown tab closes the socket", 
       messages: 0,
     });
   } finally {
+    await harness.close();
+  }
+});
+
+test("a share removed while the room is joining closes the socket without applying a queued edit", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const base = collabFor(seeded, artifactStore);
+  const gated = gatedJoin(base);
+  const harness = await startHarness(gated.rooms, 60_000);
+  const key = `person-2:${DOC_ID}`;
+  const granted = ACCESS.get(key);
+  assert.ok(granted, "the editor starts with access");
+  const socket = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-2` },
+  });
+  let code: number | null = null;
+  socket.on("close", (closed: number) => {
+    code = closed;
+  });
+  socket.on("error", () => undefined);
+  const opened = new Promise<void>((resolve) => {
+    socket.on("open", () => resolve());
+  });
+  try {
+    await Promise.all([gated.joined, opened]);
+    ACCESS.delete(key);
+    socket.send(editMessage("# Queued\n\nwhile the share was removed"));
+    gated.release();
+    await waitFor(() => code !== null, "the socket to close");
+    assert.equal(code, 4404);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(seeded.operations.length, 0, "the queued edit was never applied");
+    assert.equal(base.size(), 0, "the room was released");
+  } finally {
+    ACCESS.set(key, granted);
+    socket.terminate();
+    await harness.close();
+  }
+});
+
+test("an editor changed to a viewer while the room is joining has its queued edit refused", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const base = collabFor(seeded, artifactStore);
+  const gated = gatedJoin(base);
+  const harness = await startHarness(gated.rooms, 60_000);
+  const key = `person-2:${DOC_ID}`;
+  const granted = ACCESS.get(key);
+  assert.ok(granted, "the editor starts with access");
+  const socket = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-2` },
+  });
+  let code: number | null = null;
+  socket.on("close", (closed: number) => {
+    code = closed;
+  });
+  socket.on("error", () => undefined);
+  const opened = new Promise<void>((resolve) => {
+    socket.on("open", () => resolve());
+  });
+  try {
+    await Promise.all([gated.joined, opened]);
+    ACCESS.set(key, { access: "reader", kind: "markdown" });
+    socket.send(editMessage("# Queued\n\nwhile the role was downgraded"));
+    gated.release();
+    await waitFor(() => code !== null, "the socket to close");
+    assert.equal(code, 4403);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(seeded.operations.length, 0, "the queued edit was refused");
+    assert.equal(base.size(), 0, "the room was released");
+  } finally {
+    ACCESS.set(key, granted);
+    socket.terminate();
+    await harness.close();
+  }
+});
+
+test("a normal connection still synchronises its queued messages", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const base = collabFor(seeded, artifactStore);
+  const gated = gatedJoin(base);
+  const harness = await startHarness(gated.rooms, 60_000);
+  const doc = new Y.Doc();
+  const provider = new WebsocketProvider(harness.baseUrl, DOC_ID, doc, {
+    disableBc: true,
+    WebSocketPolyfill: socketFor("person-1") as never,
+  });
+  try {
+    await gated.joined;
+    await waitFor(() => provider.ws !== null && provider.ws.readyState === 1, "the client socket to open");
+    writeDocument(doc, `# Queued before the join\n\n${START}`);
+    gated.release();
+    await waitFor(() => provider.synced, "the normal connection to synchronise");
+    assert.match(documentText(doc), /Queued before the join/);
+    await waitFor(() => seeded.operations.length >= 1, "the queued edit to flush");
+  } finally {
+    provider.destroy();
+    doc.destroy();
+    await harness.close();
+  }
+});
+
+test("a socket closed during the second authorization read releases its room once", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const base = collabFor(seeded, artifactStore);
+  let leaves = 0;
+  const rooms: Rooms = {
+    ...base,
+    leave: async (input) => {
+      leaves += 1;
+      return base.leave(input);
+    },
+  };
+  let reads = 0;
+  let releaseRead: () => void = () => undefined;
+  let readStarted: () => void = () => undefined;
+  const readGate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  const waiting = new Promise<void>((resolve) => {
+    readStarted = resolve;
+  });
+  const authorize: CollabAuthorizer = async (input) => {
+    reads += 1;
+    if (reads === 2) {
+      readStarted();
+      await readGate;
+    }
+    return authorizer(input);
+  };
+  const harness = await startHarness(rooms, 60_000, authorize);
+  const socket = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-1` },
+  });
+  socket.on("error", () => undefined);
+  try {
+    await waiting;
+    assert.equal(leaves, 0, "the room is joined while the second read is pending");
+    assert.equal(base.size(), 1);
+    assert.equal(reads, 2);
+    socket.close();
+    await waitFor(() => leaves === 1, "the closed socket to release its room");
+    await waitFor(() => base.size() === 0, "the room to be removed");
+    releaseRead();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(leaves, 1, "the room is released once");
+    harness.collab.reauthorize({ artifactId: DOC_ID, userId: "person-1" });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(reads, 2, "the closed session is no longer reauthorized");
+  } finally {
+    releaseRead();
+    socket.terminate();
+    await harness.close();
+  }
+});
+
+test("an edit sent after a periodic refusal by a silent client is not applied and the socket is terminated", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const base = collabFor(seeded, artifactStore);
+  const harness = await startHarness(base, 20);
+  const key = `person-2:${DOC_ID}`;
+  const granted = ACCESS.get(key);
+  assert.ok(granted, "the editor starts with access");
+  const socket = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-2` },
+  });
+  socket.on("error", () => undefined);
+  const opened = new Promise<void>((resolve) => {
+    socket.once("open", () => resolve());
+  });
+  const synced = new Promise<void>((resolve) => {
+    socket.once("message", () => resolve());
+  });
+  try {
+    await Promise.all([opened, synced]);
+    socket.pause();
+    ACCESS.set(key, { access: "reader", kind: "markdown" });
+    await waitFor(() => base.size() === 0, "the refused session to leave its room");
+    socket.send(editMessage("# Refused\n\nwritten after the refusal"));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(seeded.operations.length, 0, "the edit after the refusal was not applied");
+    assert.equal(harness.collab.socketCount(), 1, "the silent client has not answered the close");
+    await waitFor(() => harness.collab.socketCount() === 0, "the silent client to be terminated", 2500);
+  } finally {
+    ACCESS.set(key, granted);
+    socket.terminate();
+    await harness.close();
+  }
+});
+
+test("an edit sent after an announced refusal by a silent client is not applied and the socket is terminated", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const base = collabFor(seeded, artifactStore);
+  const harness = await startHarness(base, 60_000);
+  const detach = attachCollabToShareChanges(harness.collab);
+  const key = `person-2:${DOC_ID}`;
+  const granted = ACCESS.get(key);
+  assert.ok(granted, "the editor starts with access");
+  const socket = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-2` },
+  });
+  socket.on("error", () => undefined);
+  const opened = new Promise<void>((resolve) => {
+    socket.once("open", () => resolve());
+  });
+  const synced = new Promise<void>((resolve) => {
+    socket.once("message", () => resolve());
+  });
+  try {
+    await Promise.all([opened, synced]);
+    socket.pause();
+    ACCESS.delete(key);
+    announceShareAccessChanged({ artifactId: DOC_ID, userId: "person-2" });
+    await waitFor(() => base.size() === 0, "the refused session to leave its room");
+    socket.send(editMessage("# Refused\n\nwritten after the announced refusal"));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(seeded.operations.length, 0, "the edit after the refusal was not applied");
+    assert.equal(harness.collab.socketCount(), 1, "the silent client has not answered the close");
+    await waitFor(() => harness.collab.socketCount() === 0, "the silent client to be terminated", 2500);
+  } finally {
+    ACCESS.set(key, granted);
+    socket.terminate();
+    detach();
+    await harness.close();
+  }
+});
+
+test("a failed second read closes with try again later, applies nothing and releases the room once", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const base = collabFor(seeded, artifactStore);
+  let leaves = 0;
+  const rooms: Rooms = {
+    ...base,
+    leave: async (input) => {
+      leaves += 1;
+      return base.leave(input);
+    },
+  };
+  let reads = 0;
+  let rejectRead: (error: Error) => void = () => undefined;
+  let readStarted: () => void = () => undefined;
+  const readGate = new Promise<never>((_, reject) => {
+    rejectRead = reject;
+  });
+  const waiting = new Promise<void>((resolve) => {
+    readStarted = resolve;
+  });
+  const authorize: CollabAuthorizer = async (input) => {
+    reads += 1;
+    if (reads === 2) {
+      readStarted();
+      await readGate;
+    }
+    return authorizer(input);
+  };
+  const harness = await startHarness(rooms, 60_000, authorize);
+  const socket = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-2` },
+  });
+  let code: number | null = null;
+  socket.on("close", (closed: number) => {
+    code = closed;
+  });
+  socket.on("error", () => undefined);
+  const opened = new Promise<void>((resolve) => {
+    socket.once("open", () => resolve());
+  });
+  try {
+    await Promise.all([opened, waiting]);
+    socket.send(editMessage("# Queued\n\nwhile the second read was pending"));
+    rejectRead(new Error("lookup failed"));
+    await waitFor(() => code !== null, "the socket to close after the failed read");
+    assert.equal(code, COLLAB_CLOSE_TRY_AGAIN);
+    assert.equal(code, 1013);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(seeded.operations.length, 0, "the queued edit was not applied");
+    assert.equal(leaves, 1, "the room was released once");
+    await waitFor(() => base.size() === 0, "the room to be removed");
+    harness.collab.reauthorize({ artifactId: DOC_ID, userId: "person-2" });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(reads, 2, "the closed session is no longer reauthorized");
+  } finally {
+    rejectRead(new Error("cleanup"));
+    socket.terminate();
+    await harness.close();
+  }
+});
+
+test("a failed periodic read keeps the open session", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const base = collabFor(seeded, artifactStore);
+  let reads = 0;
+  const authorize: CollabAuthorizer = async (input) => {
+    reads += 1;
+    if (reads >= 3) throw new Error("periodic lookup failed");
+    return authorizer(input);
+  };
+  const harness = await startHarness(base, 20, authorize);
+  const socket = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-1` },
+  });
+  let code: number | null = null;
+  socket.on("close", (closed: number) => {
+    code = closed;
+  });
+  socket.on("error", () => undefined);
+  const synced = new Promise<void>((resolve) => {
+    socket.once("message", () => resolve());
+  });
+  try {
+    await synced;
+    await waitFor(() => reads >= 3, "the periodic read to fail");
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(code, null, "the session stays open after a failed periodic read");
+    assert.equal(harness.collab.socketCount(), 1);
+    assert.equal(base.size(), 1, "the room is still joined");
+    const before = reads;
+    harness.collab.reauthorize({ artifactId: DOC_ID, userId: "person-1" });
+    await waitFor(() => reads > before, "the registered session to be checked again");
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(code, null);
+    assert.equal(harness.collab.socketCount(), 1);
+  } finally {
+    socket.terminate();
+    await harness.close();
+  }
+});
+
+test("a malformed queued message stops the loop so the following edit is not applied and reaches nobody", async () => {
+  const seeded = fakeStore({ artifactId: DOC_ID });
+  const { store: artifactStore, driver } = memoryStore();
+  seeded.seedSnapshot(driver, START);
+  const base = collabFor(seeded, artifactStore);
+  let reads = 0;
+  let releaseRead: () => void = () => undefined;
+  let readStarted: () => void = () => undefined;
+  const readGate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  const waiting = new Promise<void>((resolve) => {
+    readStarted = resolve;
+  });
+  const authorize: CollabAuthorizer = async (input) => {
+    reads += 1;
+    if (reads === 2) {
+      readStarted();
+      await readGate;
+    }
+    return authorizer(input);
+  };
+  const harness = await startHarness(base, 60_000, authorize);
+  const first = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-2` },
+  });
+  first.on("error", () => undefined);
+  let firstCode: number | null = null;
+  first.on("close", (closed: number) => {
+    firstCode = closed;
+  });
+  const firstOpened = new Promise<void>((resolve) => {
+    first.once("open", () => resolve());
+  });
+  const second = new OriginWebSocket(`${harness.baseUrl}/${DOC_ID}`, {
+    origin: ORIGIN,
+    headers: { cookie: `${SESSION_COOKIE}=person-1` },
+  });
+  second.on("error", () => undefined);
+  const secondMessages: unknown[] = [];
+  second.on("message", (data: unknown) => secondMessages.push(data));
+  const secondSynced = new Promise<void>((resolve) => {
+    second.once("message", () => resolve());
+  });
+  let secondCode: number | null = null;
+  second.on("close", (closed: number) => {
+    secondCode = closed;
+  });
+  try {
+    await Promise.all([firstOpened, waiting]);
+    await secondSynced;
+    await waitFor(() => base.room(DOC_ID, MAIN_TAB_ID)?.clients.size === 2, "the second person to join the same room");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const deliveredBefore = secondMessages.length;
+    first.send(Uint8Array.from([0, 99]));
+    first.send(editMessage("# Queued after the malformed message\n\nshould never apply"));
+    releaseRead();
+    await waitFor(() => firstCode !== null, "the first client to be refused as a protocol error");
+    assert.equal(firstCode, 1002);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(seeded.operations.length, 0, "nothing was saved");
+    assert.equal(base.room(DOC_ID, MAIN_TAB_ID)?.clients.size, 1, "only the second person stays in the room");
+    assert.equal(secondMessages.length, deliveredBefore, "nothing reaches the second person");
+    assert.equal(secondCode, null, "the second person's session stays open");
+    const room = base.room(DOC_ID, MAIN_TAB_ID);
+    assert.ok(room, "the room is still open for the second person");
+    assert.equal(readMarkdownFromFragment(room.doc.getXmlFragment(COLLAB_MARKDOWN_FIELD)), START);
+  } finally {
+    first.terminate();
+    second.terminate();
     await harness.close();
   }
 });

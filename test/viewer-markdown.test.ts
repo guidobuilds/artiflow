@@ -294,5 +294,5 @@ test("the HTML viewer keeps the sandbox and its policy, and adds a Focus control
 
 test("the server 404 is one static page with no script and no external request", () => {
   assert.equal(/<script|https?:\/\/|<iframe/.test(NOT_FOUND_PAGE), false);
-  assert.ok(NOT_FOUND_PAGE.includes('<a href="/">Back to your library</a>'));
+  assert.ok(NOT_FOUND_PAGE.includes('<a class="cta p" href="/library">Go to library</a>'));
 });

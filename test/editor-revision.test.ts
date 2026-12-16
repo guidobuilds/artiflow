@@ -140,8 +140,12 @@ test("the editor keeps one version list and opens it in the shared panel", () =>
   );
   assert.match(page, /queryKeys\.artifact\.revisionDocument\(artifactId, pinnedRevision\)/);
   assert.match(page, /getRevisionDocument\(artifactId, pinnedRevision\)/);
-  assert.match(page, /UNKNOWN_REVISION_NOTICE/, "an unknown revision is named instead of shown empty");
-  assert.match(page, /result\.code === REVISION_NOT_FOUND_CODE/);
+  assert.match(
+    page,
+    /<AccessFailureScreen\s+code=\{failure\.code\}\s+version=\{pinnedRevision !== null\}/,
+    "an unknown revision opens the shared version screen",
+  );
+  assert.doesNotMatch(page, /UNKNOWN_REVISION_NOTICE/, "the old inline notice is retired from the editor");
 });
 
 test("restoring a pinned version keeps the tab it was pinned over and returns to current", () => {

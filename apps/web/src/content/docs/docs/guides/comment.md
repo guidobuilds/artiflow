@@ -16,8 +16,8 @@ closes it.
 
 ## Prerequisites
 
-- The artifact in your library, and an account that can comment: the owner, or an account with the
-  editor or commenter role. An invitation from the share dialog is read-only.
+- The artifact in your library, and an account that can comment: the owner, or an account invited
+  with **Can comment** or **Can edit**. A **Can view** invitation cannot comment.
 - The artifact open on the surface for its type.
 
 ## Steps
@@ -34,14 +34,15 @@ closes it.
    - In a Design or on a Deck, click the artboard, element or slide.
 
    A numbered pin appears where you clicked, and **New comment** opens with the quoted selection. In a
-   Doc the thread opens in the margin beside the passage.
+   Doc the selection carries a comment mark and the thread opens in the comments panel beside the text.
 
 3. Write the comment and choose **Comment**. The pin keeps its number and the thread opens with your
    name and the quote.
 4. Open a pin and type in **Reply…**, then choose **Reply**. Replies stay one level below the thread,
    so a reply to a reply is not offered.
 5. Choose **Resolve** when the thread is settled. Resolved threads stay in the artifact and can be
-   reopened with **Reopen**. On a Doc, **Show resolved** shows or hides them.
+   reopened with **Reopen**. On a Doc, **Show resolved comments** in the comments panel shows or hides
+   them.
 6. Delete your own comment with **Delete** on the thread or on your reply. Deleting a root removes its
    replies.
 
@@ -67,4 +68,4 @@ closes it.
 - [Pages](/docs/artifacts/pages/) and [Docs](/docs/artifacts/markdown/) describe the anchors for each
   type.
 - [Edit a document in the browser](/docs/guides/edit-document/) covers the editor around comments.
-- [Share with a person](/docs/guides/invite-people/) explains what an invited reader can do.
+- [Share with a person](/docs/guides/invite-people/) explains what each role can do.

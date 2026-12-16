@@ -34,7 +34,7 @@ tools bar; a commenter sees **Suggestions** and **Add comment**.
 The top bar carries the back link, the title menu, the status button, the version button, the people
 who are here, the comments button and, for the owner, **Share**. The title menu offers **Rename** to
 the owner, **Copy link to this artifact**, **Export** with the Markdown, Word and PDF formats,
-**Reload**, **Shortcuts**, **Show resolved comments** and **Delete**. The version button reads `v1`,
+**Reload**, **Shortcuts** and **Delete**. The version button reads `v1`,
 `v2` and so on and toggles the history panel; a previous version opens read-only and the version button
 turns to **Viewing version N. Open the history** with **Back to the current version** beside it.
 
@@ -74,8 +74,8 @@ You can keep writing above, between and below the placeholders while the agent w
 including anyone with a public link, see only the sections the agent has delivered, each one
 appearing in turn. A delivered batch lands whole, so a section appears when the agent's batch arrives
 rather than character by character; the status window is what reports presence and progress while the
-agent works. A link pinned to a version stays on that version, and a revoked link stops
-showing anything. With reduced motion turned on, nothing blinks, pulses or animates.
+agent works. A link pinned to a version stays on that version, and a revoked link shows that
+it was turned off. With reduced motion turned on, nothing blinks, pulses or animates.
 
 ## What renders
 
@@ -88,14 +88,15 @@ showing anything. With reduced motion turned on, nothing blinks, pulses or anima
 
 ## Comments on a Doc
 
-Select text and choose **Comment** to start a thread anchored to that selection. The selection is
-quoted as it appears in the source. If the text changes later, the thread is marked **Text changed**
-instead of being moved to different words. You can reply (one level deep), resolve and reopen, and a
-comment never changes the document or adds a revision. Bodies are capped at 4000 characters and quoted
-selections at 2000.
+Select text and choose **Comment on this** in the floating menu, or **Add comment** in the tools bar, to
+start a thread anchored to that selection. The selection is quoted as it appears in the source. If the
+text changes later, the thread is marked **Text changed** instead of being moved to different words.
+You can reply (one level deep), resolve and reopen, and a comment never changes the document or adds a
+revision. Bodies are capped at 4000 characters and quoted selections at 2000. Resolved threads are shown
+or hidden with **Show resolved comments** in the comments panel.
 
-The owner can comment. An invitation from the share dialog does not grant commenting, so an invited
-reader sees the document without the comment tools.
+The owner, and anyone invited with **Can comment** or **Can edit**, can comment. A **Can view**
+invitation cannot comment, so that reader sees the document without the comment tools.
 
 ## Versions and copies
 

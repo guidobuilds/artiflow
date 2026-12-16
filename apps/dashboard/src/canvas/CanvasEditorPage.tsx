@@ -2,18 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
+import { accessFailureKeepsOpenView } from "@artiflow/domain/artifact-access";
+import { AccessFailureScreen } from "@/access/access-failure-screen.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { useArtifactPanel, type ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 import { browserCommentStorage } from "@/comment-visibility.ts";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { getArtifactDetail } from "../editor-api.ts";
+import { useLastGood } from "../query/use-last-good.ts";
 import { sceneHandoffOf } from "./scene-surface.ts";
 import { queryKeys } from "../query/keys.ts";
 import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
 
 import type { CanvasRoute } from "../route-search.ts";
 import { EditingCanvas } from "./canvas-editing.tsx";
-import { nextCanvasOpening, type CanvasOpening } from "./canvas-opening.ts";
+import { nextCanvasOpening, type CanvasOpening, type PublishedAnswer } from "./canvas-opening.ts";
 import { ReadingCanvas } from "./canvas-reading.tsx";
 import { retainedWriter } from "./canvas-retention.ts";
 import { getPublishedScene, getScene, type PublishedScene, type SceneDraft } from "./scene-api.ts";
@@ -66,7 +69,8 @@ function OpenedCanvas({
     queryKey: queryKeys.artifact.detail(artifactId),
     queryFn: () => getArtifactDetail(artifactId),
   });
-  const kind = detail.data?.ok ? (detail.data.value.kind ?? "") : null;
+  const detailValue = useLastGood(detail.data?.ok ? detail.data.value : null);
+  const kind = detailValue === null ? null : (detailValue.kind ?? "");
   const handoff = kind === null ? null : sceneHandoffOf("canvas", kind, artifactId);
   useEffect(() => {
     if (handoff === null) return;
@@ -94,26 +98,29 @@ function OpenedCanvas({
   const retryPublished = useCallback(() => {
     void published.refetch();
   }, [published]);
+  const lastPublished = useLastGood(published.data?.ok ? published.data.value : null);
+  const pinnedAnswer: PublishedAnswer | undefined =
+    published.data === undefined
+      ? undefined
+      : !published.data.ok && accessFailureKeepsOpenView(published.data.code) && lastPublished !== null
+        ? { ok: true, value: lastPublished }
+        : published.data;
   const opening = published.data === undefined ? decided.current : nextCanvasOpening(decided.current, published.data);
   if (decidedOpening(opening)) decided.current = opening;
-  if (detail.data === undefined || (!pinned && opening === null) || published.data === undefined)
+  if (detailValue === null || (!pinned && opening === null) || pinnedAnswer === undefined)
     return <CanvasNotice text="Loading canvas…" busy />;
   if (handoff !== null) return <CanvasNotice text="Opening deck…" busy />;
   if (pinned) {
-    if (!published.data.ok) {
-      if (published.data.code === "wrong_kind")
+    if (!pinnedAnswer.ok) {
+      if (pinnedAnswer.code === "wrong_kind")
         return <CanvasNotice text="This artifact is not a canvas, so it has no canvas editor." />;
-      if (!detail.data.ok && (detail.data.code === "not_found" || detail.data.code === "forbidden"))
-        return <CanvasNotice text="This canvas does not exist or is not shared with you." />;
-      if (published.data.code === "not_found")
-        return <CanvasNotice text="This revision does not exist." href={`/canvas/${encodeURIComponent(artifactId)}`} />;
-      return <CanvasNotice text="Could not load this canvas." retry={retryPublished} />;
+      return <AccessFailureScreen code={pinnedAnswer.code} version onRetry={retryPublished} />;
     }
     return (
       <PublishedCanvas
         key={`${artifactId}:${route.revision}`}
         artifactId={artifactId}
-        published={published.data.value}
+        published={pinnedAnswer.value}
         publishedAt={published.dataUpdatedAt}
         refreshPublished={retryPublished}
         access="view"
@@ -138,10 +145,11 @@ function OpenedCanvas({
         panel={panel}
       />
     );
-  if (opening.kind === "missing") return <CanvasNotice text="This canvas does not exist or is not shared with you." />;
+  if (opening.kind === "missing") return <AccessFailureScreen code="not_found" onRetry={retryPublished} />;
   if (opening.kind === "wrong_kind")
     return <CanvasNotice text="This artifact is not a canvas, so it has no canvas editor." />;
-  return <CanvasNotice text="Could not load this canvas." retry={retryPublished} />;
+  if (opening.kind === "failed") return <AccessFailureScreen code={opening.code} onRetry={retryPublished} />;
+  return <AccessFailureScreen code="http_500" onRetry={retryPublished} />;
 }
 
 function DraftCanvas({
@@ -188,21 +196,11 @@ function DraftCanvas({
     );
   }
   const failed = scene.data !== undefined && !scene.data.ok ? scene.data : null;
-  const error =
-    failed === null
-      ? ""
-      : failed.code === "wrong_kind"
-        ? "This artifact is not a canvas, so it has no canvas editor."
-        : failed.code === "forbidden"
-          ? "Read-only: this canvas is not available for editing."
-          : "Could not load this canvas.";
-  return (
-    <CanvasNotice
-      text={error || "Loading canvas…"}
-      busy={failed === null}
-      {...(error === "" ? {} : { retry: retryRemote })}
-    />
-  );
+  if (failed === null) return <CanvasNotice text="Loading canvas…" busy />;
+  if (failed.code === "wrong_kind")
+    return <CanvasNotice text="This artifact is not a canvas, so it has no canvas editor." />;
+  if (failed.code === "forbidden") return <CanvasNotice text="Read-only: this canvas is not available for editing." />;
+  return <AccessFailureScreen code={failed.code} onRetry={retryRemote} />;
 }
 
 function PublishedCanvas({
@@ -226,8 +224,9 @@ function PublishedCanvas({
     queryKey: queryKeys.artifact.detail(artifactId),
     queryFn: () => getArtifactDetail(artifactId),
   });
-  const documentTitle = (detail.data?.ok ? detail.data.value.title : null) ?? "Untitled design";
-  const capabilities = detail.data?.ok === true ? (detail.data.value.capabilities ?? null) : null;
+  const detailValue = useLastGood(detail.data?.ok ? detail.data.value : null);
+  const documentTitle = detailValue?.title ?? "Untitled design";
+  const capabilities = detailValue?.capabilities ?? null;
   return (
     <ReadingCanvas
       artifactId={artifactId}

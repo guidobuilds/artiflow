@@ -105,6 +105,39 @@ test("the tools bar, the tabs button and the zoom dock live in the shared frame"
   assert.match(editor, /<DocumentEmptyReadOnly \/>/);
 });
 
+test("the editor shows the failure screen, then the inline error, then the loading frame", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const page = read("apps/dashboard/src/EditorPage.tsx");
+  const fallback = page.slice(
+    page.indexOf("export function EditorFallback("),
+    page.indexOf("function DocumentLoadingFrame("),
+  );
+  const failureAt = fallback.indexOf("failure !== null && !particular");
+  const errorAt = fallback.indexOf('error !== ""');
+  const loadingAt = fallback.indexOf("<DocumentLoadingFrame");
+  assert.ok(failureAt >= 0, "the shared failure screen handles the failures that are not particular");
+  assert.ok(errorAt > failureAt, "the inline error only shows when the failure is particular");
+  assert.ok(loadingAt > errorAt, "the loading frame is the last fallback");
+  assert.match(
+    fallback,
+    /<AccessFailureScreen code=\{failure\.code\} version=\{pinnedRevision !== null\} onRetry=\{onRetry\} \/>/,
+  );
+  assert.match(fallback, /<p role="alert" className="mt-6">\s*\{error\}\s*<\/p>/);
+  assert.match(fallback, />Back to library<\/TextLink>/);
+  assert.match(fallback, />Open viewer<\/TextLink>/);
+  assert.match(fallback, />Back to current<\/TextLink>/);
+  assert.equal(fallback.includes("Loading document…"), false, "the loading copy lives in the loading column");
+  assert.equal(fallback.includes("aria-busy"), false, "the error section is never busy, because it never loads");
+  assert.equal(fallback.includes('role={error ? "alert" : "status"}'), false, "the message is always an alert");
+  const call = page.slice(page.indexOf("<EditorFallback"), page.indexOf("<DocumentShell"));
+  assert.match(call, /failure=\{failure\}/);
+  assert.match(call, /particular=\{particular\}/);
+  assert.match(call, /error=\{error\}/);
+  assert.match(call, /onRetry=\{\(\) => \{\s*void documentQuery\.refetch\(\);\s*\}\}/);
+  assert.equal(page.includes("unknownRevision"), false, "the old inline unknown-revision flag is gone");
+  assert.equal(page.includes("UNKNOWN_REVISION_NOTICE"), false, "the old inline notice import is gone");
+});
+
 test("the document top bar reports its state through the shared status button", () => {
   const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
   const page = read("apps/dashboard/src/EditorPage.tsx");
@@ -863,10 +896,10 @@ test("the editor offers sharing only to a caller who can share, through the shar
   assert.doesNotMatch(page, /<IconAction icon="users"/, "no loose Share action sits in the bar");
   assert.match(
     bar,
-    /<ShareModal artifactId=\{artifactId\} title=\{title\} kind=\{kind\}/,
-    "the shared bar reuses the library modal",
+    /<ShareWindow[\s\S]*?artifactId=\{artifactId\}[\s\S]*?kind=\{kind\}/,
+    "the shared bar uses the shared share window",
   );
-  assert.equal(page.includes("<ShareModal"), false, "the document keeps no copy of the modal");
+  assert.equal(page.includes("<ShareModal"), false, "the document keeps no copy of the share surface");
 });
 
 test("the document chrome renders the shared artifact top bar with its version action", () => {
