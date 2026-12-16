@@ -1296,6 +1296,55 @@ const MCP_SLIDE_ANCHOR = {
   x: 0.25,
   y: 0.5,
 };
+
+const MCP_DECK_SLIDE_HTML = '<!doctype html><html><body><button data-testid="cta">Start free</button></body></html>';
+const mcpDeckHtmlScene = (slideHtml = MCP_DECK_SLIDE_HTML): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "slide-html",
+        name: "HTML slide",
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 720,
+        page: "page-1",
+        html: slideHtml,
+        mode: "fixed",
+      },
+      {
+        id: "slide-plain",
+        name: "Plain slide",
+        x: 1280,
+        y: 0,
+        w: 1280,
+        h: 720,
+        page: "page-1",
+        nodes: [{ id: "plain-node", type: "text", x: 40, y: 40, w: 320, h: 60, text: "Hello" }],
+      },
+    ],
+  }) as unknown as Scene;
+const MCP_DECK_ARTBOARD_ANCHOR = {
+  kind: "artboard-point",
+  boardId: "slide-html",
+  htmlDigest: sceneArtboardDigest(MCP_DECK_SLIDE_HTML),
+  selector: 'button[data-testid="cta"]',
+  textHint: "Start free",
+  x: 0.4,
+  y: 0.6,
+  viewportWidth: 1280,
+};
+const MCP_DECK_BOARD_ANCHOR = { kind: "board-point", boardId: "slide-plain", nodeId: "plain-node", x: 0.25, y: 0.5 };
+const MCP_DECK_INTERIOR_ANCHOR = {
+  kind: "interior-point",
+  frameId: "slide-html",
+  nodeId: "0/1/0",
+  tag: "button",
+  digest: "0123456789abcdef",
+  point: { x: 0.4, y: 0.6 },
+};
 const draftStateOf = async (artifactId: string): Promise<{ tabs: number; drafts: number }> => {
   const rows = await pool.query<{ tabs: number; drafts: number }>(
     `select (select count(*)::int from "documentTabs" where "artifactId" = $1) as tabs, (select count(*)::int from "documentDrafts" where "artifactId" = $1) as drafts`,
@@ -1328,6 +1377,43 @@ toolTest("MCP comments on a never-opened design and presentation save every anch
   assert.equal(typeof slideAdded.id, "string");
   assert.equal((await commentsOf(designId)).length, 3);
   assert.equal((await commentsOf(deckId)).length, 1);
+});
+
+toolTest("MCP comments on a deck HTML slide accept artboard-point with replies, resolve and refusals", async () => {
+  const deck = await commitBytes(new TextEncoder().encode(canonicalScene(mcpDeckHtmlScene())), "deck");
+  const artifactId = String(deck.artifactId);
+  const added = expectOk(
+    await callTool(writeToken, "artifact_add_comment", {
+      artifactId,
+      anchor: MCP_DECK_ARTBOARD_ANCHOR,
+      body: "HTML slide note",
+    }),
+  ).id;
+  const roots = await commentsOf(artifactId);
+  assert.equal(roots.length, 1);
+  assert.deepEqual(roots[0]!.anchor, MCP_DECK_ARTBOARD_ANCHOR);
+  const replyId = expectOk(
+    await callTool(writeToken, "artifact_reply_comment", { artifactId, commentId: added, body: "Slide reply" }),
+  ).id;
+  const replied = await commentsOf(artifactId);
+  assert.deepEqual(
+    replied[0]!.replies.map((row) => row.id),
+    [replyId],
+  );
+  expectOk(await callTool(writeToken, "artifact_resolve_comment", { artifactId, commentId: added }));
+  assert.ok(Number.isFinite(Date.parse((await commentsOf(artifactId))[0]!.resolvedAt!)));
+  expectOk(await callTool(writeToken, "artifact_unresolve_comment", { artifactId, commentId: added }));
+  assert.equal((await commentsOf(artifactId))[0]!.resolvedAt, null);
+  for (const [anchor, error] of [
+    [{ ...MCP_DECK_ARTBOARD_ANCHOR, boardId: "gone" }, "unknown_frame"],
+    [{ ...MCP_DECK_ARTBOARD_ANCHOR, boardId: "slide-plain" }, "unknown_source"],
+    [{ ...MCP_DECK_ARTBOARD_ANCHOR, htmlDigest: "a".repeat(64) }, "revision_mismatch"],
+    [MCP_DECK_BOARD_ANCHOR, "unsupported_anchor_kind"],
+    [MCP_DECK_INTERIOR_ANCHOR, "unsupported_anchor_kind"],
+  ] as const) {
+    expectError(await callTool(writeToken, "artifact_add_comment", { artifactId, anchor, body: "Refused" }), error);
+  }
+  assert.equal((await commentsOf(artifactId)).length, 1, "refusals add no thread");
 });
 
 toolTest("an MCP caller without access to a never-opened design is refused and creates no draft", async () => {

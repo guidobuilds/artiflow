@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import vm from "node:vm";
 
+import { BRIDGE_CHANNEL, BRIDGE_VERSION } from "@artiflow/domain/html-bridge";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
 import {
@@ -17,6 +19,14 @@ import {
 
 import { renderSceneDocument, type SceneArtboards } from "../apps/api/src/viewer/scene.ts";
 import { sceneThreadPlacement as viewerPlacement } from "../apps/api/src/viewer/comments-data.ts";
+import { selectionBridgeScript } from "../apps/api/src/viewer/selection-bridge-script.ts";
+import {
+  SCENE_PIN_CHANNEL,
+  SCENE_PIN_VERSION,
+  scenePinBridgeScript,
+  scenePinThreadKeyOf,
+  scenePinWireOf,
+} from "../apps/dashboard/src/canvas/scene-pin-bridge.ts";
 
 const scene = (frames: Scene["frames"], nodes?: Scene["nodes"]): Scene =>
   ({
@@ -24,6 +34,162 @@ const scene = (frames: Scene["frames"], nodes?: Scene["nodes"]): Scene =>
     frames,
     ...(nodes === undefined ? {} : { nodes }),
   }) as Scene;
+
+type BridgeListener = (event: Record<string, unknown>) => void;
+
+class BridgeElement {
+  readonly tagName: string;
+  readonly attributes = new Map<string, string>();
+  readonly listeners = new Map<string, BridgeListener[]>();
+  readonly style: Record<string, string> = {};
+  readonly children: BridgeElement[] = [];
+  parentElement: BridgeElement | null = null;
+  id = "";
+  textContent = "";
+  className = "";
+  title = "";
+  type = "";
+  rect = { left: 0, top: 0, width: 0, height: 0 };
+
+  constructor(tagName: string) {
+    this.tagName = tagName.toUpperCase();
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, String(value));
+  }
+
+  addEventListener(type: string, listener: BridgeListener): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+
+  appendChild(child: BridgeElement): BridgeElement {
+    child.parentElement = this;
+    this.children.push(child);
+    return child;
+  }
+
+  getBoundingClientRect() {
+    const { left, top, width, height } = this.rect;
+    return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top };
+  }
+
+  scrollIntoView(): void {}
+
+  animate(): void {}
+}
+
+const bridgeElements = (root: BridgeElement): BridgeElement[] => {
+  const found: BridgeElement[] = [root];
+  for (const child of root.children) found.push(...bridgeElements(child));
+  return found;
+};
+
+const bridgeMatch = (element: BridgeElement, part: string): boolean => {
+  const attribute = /^([a-zA-Z][a-zA-Z0-9-]*)?\[([^=\]]+)="((?:\\.|[^"])*)"\]$/.exec(part);
+  if (attribute !== null) {
+    const tag = attribute[1];
+    if (tag !== undefined && element.tagName.toLowerCase() !== tag.toLowerCase()) return false;
+    return element.getAttribute(attribute[2]!) === attribute[3]!.replace(/\\(.)/g, "$1");
+  }
+  if (part.startsWith("[")) throw new Error("invalid selector");
+  if (part.startsWith("#")) return element.id === part.slice(1);
+  if (/^[a-zA-Z][a-zA-Z0-9-]*$/.test(part)) return element.tagName.toLowerCase() === part.toLowerCase();
+  throw new Error("invalid selector");
+};
+
+const bridgeQuery = (root: BridgeElement, selector: string): BridgeElement[] => {
+  const parts = selector
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+  const all = bridgeElements(root);
+  return all.filter((element) => parts.some((part) => bridgeMatch(element, part)));
+};
+
+const bridgeDom = () => {
+  const html = new BridgeElement("html");
+  const body = new BridgeElement("body");
+  html.appendChild(body);
+  const created: BridgeElement[] = [];
+  const documentListeners = new Map<string, BridgeListener[]>();
+  const document = {
+    readyState: "complete",
+    documentElement: html,
+    createElement: (tagName: string): BridgeElement => {
+      const element = new BridgeElement(tagName);
+      created.push(element);
+      return element;
+    },
+    getElementById: (id: string): BridgeElement | null =>
+      bridgeElements(html).find((element) => element.id === id) ?? null,
+    querySelectorAll: (selector: string): BridgeElement[] => bridgeQuery(html, selector),
+    addEventListener: (type: string, listener: BridgeListener): void => {
+      documentListeners.set(type, [...(documentListeners.get(type) ?? []), listener]);
+    },
+  };
+  const windowListeners = new Map<string, BridgeListener[]>();
+  const parentMessages: unknown[] = [];
+  const parent = {
+    postMessage: (message: unknown): void => {
+      parentMessages.push(message);
+    },
+  };
+  const window = {
+    parent,
+    scrollX: 0,
+    scrollY: 0,
+    innerWidth: 1280,
+    innerHeight: 800,
+    addEventListener: (type: string, listener: BridgeListener): void => {
+      windowListeners.set(type, [...(windowListeners.get(type) ?? []), listener]);
+    },
+  };
+  const run = (script: string): void => {
+    const context = { document, window, Element: BridgeElement, console };
+    vm.runInNewContext(script, context, { filename: "bridge.js" });
+  };
+  const dispatchWindow = (type: string, event: Record<string, unknown>): void => {
+    for (const listener of windowListeners.get(type) ?? []) listener(event);
+  };
+  return {
+    html,
+    body,
+    created,
+    documentListeners,
+    windowListeners,
+    parentMessages,
+    parent,
+    window,
+    document,
+    run,
+    dispatchWindow,
+  };
+};
+
+const bridgeScriptOf = (html: string): string => {
+  const match = /<script[^>]*>([\s\S]*?)<\/script>/.exec(html);
+  if (match === null) assert.fail("the bridge script is missing");
+  return match[1] ?? "";
+};
+
+const nestedButtonDom = () => {
+  const env = bridgeDom();
+  const wrapper = new BridgeElement("div");
+  wrapper.textContent = "Start free";
+  wrapper.rect = { left: 0, top: 0, width: 200, height: 100 };
+  env.body.appendChild(wrapper);
+  const button = new BridgeElement("button");
+  button.setAttribute("data-testid", "cta");
+  button.textContent = "Start free";
+  button.rect = { left: 10, top: 20, width: 100, height: 40 };
+  wrapper.appendChild(button);
+  return { ...env, wrapper, button };
+};
 
 const pinMarkup = (html: string): string[] => html.match(/<span class="scene-pin"[^>]*>[^<]*<\/span>/g) ?? [];
 
@@ -217,6 +383,207 @@ test("artboard pins share the old viewer's number and element ratios, and a mism
   assert.deepEqual(JSON.parse(embedded[1] ?? "[]"), [
     { id: "thread-a", number: 1, selector: current.selector, textHint: current.textHint, x: 0.4, y: 0.6 },
   ]);
+});
+
+test("a deck HTML slide draws its artboard pins without the design request surface", () => {
+  const html = '<!doctype html><div><button data-testid="cta">Start free</button></div>';
+  const digest = sceneArtboardDigest(html);
+  const deck = {
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page", name: "Page" }],
+    frames: [{ id: "slide-a", name: "Slide A", x: 0, y: 0, w: 400, h: 300, html, mode: "fixed", page: "page" }],
+  } as unknown as Scene;
+  const thread = {
+    id: "thread-deck",
+    anchor: {
+      kind: "artboard-point" as const,
+      boardId: "slide-a",
+      htmlDigest: digest,
+      selector: 'button[data-testid="cta"]',
+      textHint: "",
+      x: 0.4,
+      y: 0.6,
+      viewportWidth: 1280,
+    },
+  };
+  assert.deepEqual(artboardPinsOf([thread], "slide-a", { kind: "inline", htmlDigest: digest }), [
+    {
+      id: "thread-deck",
+      number: 1,
+      frameId: "slide-a",
+      selector: thread.anchor.selector,
+      textHint: thread.anchor.textHint,
+      x: 0.4,
+      y: 0.6,
+    },
+  ]);
+  const page = renderSceneDocument(
+    deck,
+    undefined,
+    undefined,
+    [thread],
+    "deck",
+    { "slide-a": { kind: "ready", html, revisionNumber: null, origin: null } },
+    { kind: "canvas" },
+    {
+      nonce: "design-nonce",
+      canComment: true,
+      commentsEndpoint: "/api/artifacts/deck-1/comments",
+      expectedRevisionId: "revision-deck",
+      designId: "deck-1",
+      designTitle: "Deck",
+    },
+  );
+  assert.equal(page.includes("data-request-start"), false, "a deck never grows the request surface");
+  assert.equal(page.includes("data-artiflow-selection="), false, "a deck never adopts the selection surface");
+  const encoded = /src="data:text\/html;charset=utf-8;base64,([^"]+)"/.exec(page);
+  if (encoded === null) assert.fail("the HTML slide iframe is missing");
+  const framed = Buffer.from(encoded[1] ?? "", "base64").toString("utf8");
+  const embedded = /const PINS = (\[[\s\S]*?\]);/.exec(framed);
+  if (embedded === null) assert.fail("the deck artboard pins are missing");
+  assert.deepEqual(JSON.parse(embedded[1] ?? "[]"), [
+    {
+      id: "thread-deck",
+      number: 1,
+      selector: thread.anchor.selector,
+      textHint: thread.anchor.textHint,
+      x: 0.4,
+      y: 0.6,
+    },
+  ]);
+  const env = nestedButtonDom();
+  env.run(bridgeScriptOf(framed));
+  const marks = env.created.filter((element) => element.className === "artiflow-selection-pin");
+  assert.equal(marks.length, 1, "the deck mounts one pin mark");
+  const mark = marks[0]!;
+  assert.equal(mark.tagName, "SPAN", "a deck pin is a non-actionable mark");
+  assert.equal(mark.title, "Comment 1");
+  assert.equal(mark.style.display, "grid");
+  assert.equal(mark.style.transform, "translate(50px,44px)");
+  assert.equal(mark.listeners.get("click"), undefined, "the deck pin posts no design action");
+  env.dispatchWindow("message", {
+    source: env.parent,
+    data: {
+      channel: BRIDGE_CHANNEL,
+      version: BRIDGE_VERSION,
+      nonce: "pins:slide-a",
+      type: "mode",
+      on: true,
+    },
+  });
+  assert.equal(env.document.documentElement.style.cursor ?? "", "", "selection stays disabled on a deck");
+  const click = env.documentListeners.get("click")?.[0];
+  assert.ok(click, "the bridge still listens for pointer input");
+  click({ target: env.button, clientX: 20, clientY: 30, preventDefault: () => {}, stopPropagation: () => {} });
+  assert.equal(
+    env.parentMessages.some(
+      (message) => typeof message === "object" && message !== null && (message as { type?: string }).type === "select",
+    ),
+    false,
+    "the deck bridge never proposes a selection",
+  );
+});
+
+test("the shared selection bridge keeps design marks actionable and labeled as change requests", () => {
+  const env = nestedButtonDom();
+  env.run(
+    bridgeScriptOf(
+      selectionBridgeScript({
+        nonce: "design-nonce",
+        pins: [
+          {
+            id: "thread-a",
+            number: 1,
+            selector: 'button[data-testid="cta"]',
+            textHint: "",
+            x: 0.4,
+            y: 0.6,
+          },
+        ],
+        nodes: [],
+        allowSelect: true,
+      }),
+    ),
+  );
+  const mark = env.created.find((element) => element.className === "artiflow-selection-pin");
+  assert.ok(mark);
+  assert.equal(mark.tagName, "BUTTON");
+  assert.equal(mark.title, "Change request 1");
+  assert.equal(mark.style.display, "grid");
+  assert.equal(mark.style.transform, "translate(50px,44px)");
+  const click = mark.listeners.get("click")?.[0];
+  assert.ok(click);
+  click({ preventDefault: () => {}, stopPropagation: () => {} });
+  assert.equal(
+    env.parentMessages.some(
+      (message) =>
+        typeof message === "object" && message !== null && (message as { type?: string }).type === "pin-click",
+    ),
+    true,
+  );
+});
+
+test("the dashboard bridge resolves a unique nested selector before an ambiguous hint and handles escaped ids", () => {
+  const env = nestedButtonDom();
+  const spaced = new BridgeElement("p");
+  spaced.id = "a b";
+  spaced.textContent = "Spaced";
+  spaced.rect = { left: 5, top: 6, width: 10, height: 10 };
+  env.body.appendChild(spaced);
+  env.run(bridgeScriptOf(scenePinBridgeScript("pin-nonce")));
+  env.dispatchWindow("message", {
+    data: {
+      channel: SCENE_PIN_CHANNEL,
+      version: SCENE_PIN_VERSION,
+      nonce: "pin-nonce",
+      type: "pins",
+      pins: [
+        { id: "nested", number: 1, selector: 'button[data-testid="cta"]', textHint: "", x: 0.4, y: 0.6 },
+        { id: "escaped", number: 2, selector: "#a\\ b", textHint: "", x: 0.5, y: 0.5 },
+        { id: "invalid", number: 3, selector: "[bad", textHint: "Start free", x: 0.5, y: 0.5 },
+      ],
+    },
+  });
+  const placed = env.parentMessages.find(
+    (message) => typeof message === "object" && message !== null && (message as { type?: string }).type === "placed",
+  ) as { pins: { id: string; left: number; top: number; visible: boolean }[] } | undefined;
+  assert.ok(placed, "the dashboard bridge publishes its placed pins");
+  const byId = new Map(placed.pins.map((pin) => [pin.id, JSON.parse(JSON.stringify(pin)) as typeof pin]));
+  assert.deepEqual(byId.get("nested"), { id: "nested", left: 50, top: 44, visible: true });
+  assert.deepEqual(byId.get("escaped"), { id: "escaped", left: 10, top: 11, visible: true });
+  assert.equal(byId.get("invalid")?.visible, false, "an invalid selector falls back to the ambiguous hint");
+});
+
+test("resolving an HTML-slide comment removes its pin and reopening restores it from the same keyed wire", () => {
+  const html = '<!doctype html><div><button data-testid="cta">Start free</button></div>';
+  const digest = sceneArtboardDigest(html);
+  const identity = { kind: "inline" as const, htmlDigest: digest };
+  const anchor = {
+    kind: "artboard-point" as const,
+    boardId: "frame-a",
+    htmlDigest: digest,
+    selector: 'button[data-testid="cta"]',
+    textHint: "",
+    x: 0.4,
+    y: 0.6,
+    viewportWidth: 1280,
+  };
+  const open = { id: "thread-a", anchor, resolvedAt: null };
+  const keyOpen = scenePinThreadKeyOf([open]);
+  const wireOpen = scenePinWireOf([open], "frame-a", identity, false);
+  assert.deepEqual(wireOpen, [
+    { id: "thread-a", number: 1, selector: 'button[data-testid="cta"]', textHint: "", x: 0.4, y: 0.6 },
+  ]);
+  const resolved = { ...open, resolvedAt: "2026-01-01T00:00:00.000Z" };
+  assert.notEqual(scenePinThreadKeyOf([resolved]), keyOpen, "resolution state is part of the wire key");
+  assert.deepEqual(scenePinWireOf([resolved], "frame-a", identity, false), [], "a resolved thread hides its pin");
+  assert.deepEqual(scenePinWireOf([resolved], "frame-a", identity, true), wireOpen, "Show resolved keeps the pin");
+  const reopened = { ...open, resolvedAt: null };
+  assert.equal(scenePinThreadKeyOf([reopened]), keyOpen, "reopening returns to the original wire key");
+  assert.deepEqual(scenePinWireOf([reopened], "frame-a", identity, false), wireOpen);
+  const frame = readFileSync(new URL("../apps/dashboard/src/canvas/artboard-frame.tsx", import.meta.url), "utf8");
+  assert.match(frame, /scenePinThreadKeyOf\(scenePins\.threads\)/);
+  assert.match(frame, /scenePinWireOf\(scenePins\.threads, frame\.id, identity, showResolved\)/);
 });
 
 test("an artboard pin offset matches the old selection bridge formula", () => {

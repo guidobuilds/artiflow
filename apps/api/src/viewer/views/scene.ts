@@ -290,6 +290,19 @@ const artboardBridgeOf = (
   };
 };
 
+const deckPinBridgeOf = (
+  frame: SceneRenderFrame,
+  threads: readonly { id: string; anchor?: unknown }[],
+): ArtboardBridge | undefined => {
+  const pins = artboardThreadPins(threads, frame);
+  if (pins.length === 0) return undefined;
+  const nonce = `pins:${frame.id}`;
+  return {
+    nonce,
+    script: selectionBridgeScript({ nonce, pins, nodes: [], allowSelect: false, marker: false, mode: "comment" }),
+  };
+};
+
 export type SceneRenderView =
   | { readonly kind: "canvas" }
   | { readonly kind: "focus"; readonly width: ArtboardViewportWidth }
@@ -718,7 +731,7 @@ export function renderSceneDocumentAndFrames(
           artboardOf(frame),
           CANVAS_RENDER_VIEW,
           false,
-          undefined,
+          deckPinBridgeOf(frame, threads),
           design,
         )
       : markedLive(

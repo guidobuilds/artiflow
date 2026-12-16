@@ -565,6 +565,55 @@ const interiorAnchor = {
   point: { x: 0.4, y: 0.6 },
 };
 const slideAnchor = { kind: "slide-point", slideId: "slide-1", nodeId: "slide-node", x: 0.25, y: 0.5 };
+
+const DECK_SLIDE_HTML = '<!doctype html><html><body><button data-testid="cta">Start free</button></body></html>';
+const deckHtmlScene = (): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "slide-html",
+        name: "HTML slide",
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 720,
+        page: "page-1",
+        html: DECK_SLIDE_HTML,
+        mode: "fixed",
+      },
+      {
+        id: "slide-plain",
+        name: "Plain slide",
+        x: 1280,
+        y: 0,
+        w: 1280,
+        h: 720,
+        page: "page-1",
+        nodes: [{ id: "plain-node", type: "text", x: 40, y: 40, w: 320, h: 60, text: "Hello" }],
+      },
+    ],
+  }) as unknown as Scene;
+const deckArtboardAnchor = {
+  kind: "artboard-point",
+  boardId: "slide-html",
+  htmlDigest: sceneArtboardDigest(DECK_SLIDE_HTML),
+  selector: 'button[data-testid="cta"]',
+  textHint: "Start free",
+  x: 0.4,
+  y: 0.6,
+  viewportWidth: 1280,
+};
+const deckBoardAnchor = { kind: "board-point", boardId: "slide-plain", nodeId: "plain-node", x: 0.25, y: 0.5 };
+const deckInteriorAnchor = {
+  kind: "interior-point",
+  frameId: "slide-html",
+  nodeId: "0/1/0",
+  tag: "button",
+  digest: "0123456789abcdef",
+  point: { x: 0.4, y: 0.6 },
+};
 const draftStateOf = async (artifactId: string): Promise<{ tabs: number; drafts: number }> => {
   const rows = await pool.query<{ tabs: number; drafts: number }>(
     `select (select count(*)::int from "documentTabs" where "artifactId" = $1) as tabs, (select count(*)::int from "documentDrafts" where "artifactId" = $1) as drafts`,
@@ -602,6 +651,54 @@ test("commenting on a never-opened design and presentation saves every anchor ki
   assert.equal(deckThreads.status, 200);
   assert.equal(deckThreads.json.comments!.length, 1);
 });
+
+test(
+  "a deck accepts an artboard-point on its HTML slide with replies, resolve and refusals",
+  { skip: SKIP },
+  async () => {
+    const deck = await seed(canonicalScene(deckHtmlScene()), "deck");
+    const revision = await currentRevisionOf(deck);
+    const deckPath = `/api/artifacts/${deck}/comments`;
+    const created = await request(deckPath, owner, "POST", {
+      anchor: deckArtboardAnchor,
+      body: "HTML slide note",
+      expectedRevisionId: revision,
+    });
+    assert.equal(created.status, 201, JSON.stringify(created));
+    const id = created.json.id!;
+    const listed = await request(deckPath, owner);
+    assert.equal(listed.status, 200);
+    assert.equal(listed.json.comments!.length, 1);
+    assert.deepEqual(listed.json.comments![0]!.anchor, deckArtboardAnchor);
+    const reply = await request(deckPath, owner, "POST", { parentId: id, body: "Slide reply" });
+    assert.equal(reply.status, 201, JSON.stringify(reply));
+    const replied = await request(deckPath, owner);
+    assert.deepEqual(
+      replied.json.comments![0]!.replies.map((row) => row.id),
+      [reply.json.id],
+    );
+    const resolved = await request(`${deckPath}/${id}/resolve`, owner, "POST", {});
+    assert.equal(resolved.status, 200);
+    assert.ok((await request(deckPath, owner)).json.comments![0]!.resolvedAt);
+    const unresolved = await request(`${deckPath}/${id}/unresolve`, owner, "POST", {});
+    assert.equal(unresolved.status, 200);
+    assert.equal((await request(deckPath, owner)).json.comments![0]!.resolvedAt, null);
+    for (const [anchor, error] of [
+      [{ ...deckArtboardAnchor, boardId: "gone" }, "unknown_frame"],
+      [{ ...deckArtboardAnchor, boardId: "slide-plain" }, "unknown_source"],
+      [{ ...deckArtboardAnchor, htmlDigest: "a".repeat(64) }, "revision_mismatch"],
+      [deckBoardAnchor, "unsupported_anchor_kind"],
+      [deckInteriorAnchor, "unsupported_anchor_kind"],
+    ] as const) {
+      const refused = await request(deckPath, owner, "POST", { anchor, body: "Refused", expectedRevisionId: revision });
+      assert.deepEqual(refused, { status: 400, json: { error } });
+    }
+    assert.equal((await request(deckPath, owner)).json.comments!.length, 1, "refusals add no thread");
+    const deleted = await request(`${deckPath}/${id}`, owner, "DELETE");
+    assert.equal(deleted.status, 200);
+    assert.deepEqual((await request(deckPath, owner)).json.comments, []);
+  },
+);
 
 test("a user without access to a never-opened design is refused and creates no draft", { skip: SKIP }, async () => {
   const design = await seed(canonicalScene(designScene()), "canvas");

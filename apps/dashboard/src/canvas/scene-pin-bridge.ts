@@ -1,4 +1,5 @@
 import { MAX_SELECTION_HINT, MAX_SELECTION_SELECTOR, MAX_SELECTION_VIEWPORT } from "@artiflow/domain/html-bridge";
+import { artboardPinsOf, type ScenePinFrameIdentity } from "@artiflow/domain/scene-thread-placement";
 
 export const SCENE_PIN_CHANNEL = "artiflow-scene-pins";
 export const SCENE_PIN_VERSION = 1;
@@ -10,6 +11,33 @@ export type ScenePinWire = {
   readonly textHint: string;
   readonly x: number;
   readonly y: number;
+};
+
+type ScenePinThread = {
+  readonly id: string;
+  readonly resolvedAt?: string | null;
+  readonly anchor?: unknown;
+};
+
+export const scenePinThreadKeyOf = (threads: readonly ScenePinThread[]): string =>
+  threads.map((thread) => `${thread.id}:${thread.resolvedAt ?? ""}:${JSON.stringify(thread.anchor)}`).join("\n");
+
+export const scenePinWireOf = (
+  threads: readonly ScenePinThread[],
+  frameId: string,
+  identity: ScenePinFrameIdentity | null,
+  showResolved: boolean,
+): ScenePinWire[] => {
+  if (identity === null) return [];
+  const rows = showResolved ? threads : threads.filter((thread) => (thread.resolvedAt ?? null) === null);
+  return artboardPinsOf(rows, frameId, identity).map(({ id, number, selector, textHint, x, y }) => ({
+    id,
+    number,
+    selector,
+    textHint,
+    x,
+    y,
+  }));
 };
 
 export type ScenePinPlaced = {
@@ -123,14 +151,31 @@ export function scenePinBridgeScript(nonce: string): string {
     const text = (element.textContent || "").replace(/\\s+/g, " ").trim().slice(0, HINT_LIMIT);
     return text === "" ? null : { selector: "", textHint: text };
   };
+  const unescapeId = (value) =>
+    value.replace(/\\\\([0-9a-fA-F]{1,6}\\s?|[\\s\\S])/g, (match, escaped) => {
+      if (!/^[0-9a-fA-F]/.test(escaped)) return escaped;
+      const code = parseInt(escaped, 16);
+      const rest = escaped.replace(/^[0-9a-fA-F]{1,6}\\s?/, "");
+      if (code === 0 || code > 1114111 || (code >= 55296 && code <= 57343)) return String.fromCodePoint(65533) + rest;
+      return String.fromCodePoint(code) + rest;
+    });
+  const resolveSelector = (selector) => {
+    let matches = [];
+    try { matches = Array.from(document.querySelectorAll(selector)); } catch (error) { matches = []; }
+    if (matches.length === 1) return matches[0];
+    if (matches.length > 1) return null;
+    if (selector.charAt(0) === "#" && typeof document.getElementById === "function") {
+      const found = document.getElementById(unescapeId(selector.slice(1)));
+      return found ? found : null;
+    }
+    return null;
+  };
   const resolve = (pin) => {
     try {
       const selector = (pin.selector || "").trim();
-      if (selector.startsWith("#")) return document.getElementById(selector.slice(1));
-      if (selector.startsWith("[")) {
-        let matches = [];
-        try { matches = Array.from(document.querySelectorAll(selector)); } catch (error) { matches = []; }
-        return matches.length === 1 ? matches[0] : null;
+      if (selector !== "") {
+        const bySelector = resolveSelector(selector);
+        if (bySelector) return bySelector;
       }
       const hint = (pin.textHint || "").replace(/\\s+/g, " ").trim();
       if (!hint) return null;

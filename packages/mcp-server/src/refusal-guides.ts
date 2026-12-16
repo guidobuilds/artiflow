@@ -375,7 +375,7 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
     code: "unsupported_anchor_kind",
     meaning: "This artifact kind does not accept that anchor kind.",
-    when: "A comment used an anchor the kind does not address: a markdown document takes text-range or block, a Page takes element or page-point, a Design takes board-point, artboard-point or interior-point.",
+    when: "A comment used an anchor the kind does not address: a markdown document takes text-range or block, a Page takes element or page-point, a Design takes board-point, artboard-point or interior-point, and a deck takes slide-point or artboard-point for an HTML slide.",
     fix: "Send the anchor kinds this artifact kind accepts, and the fields the one you picked requires.",
   },
   {
