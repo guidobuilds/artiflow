@@ -884,10 +884,10 @@ test("the editor offers sharing only to a caller who can share, through the shar
   assert.doesNotMatch(page, /<IconAction icon="users"/, "no loose Share action sits in the bar");
   assert.match(
     bar,
-    /<ShareModal artifactId=\{artifactId\} title=\{title\} kind=\{kind\}/,
-    "the shared bar reuses the library modal",
+    /<ShareWindow[\s\S]*?artifactId=\{artifactId\}[\s\S]*?kind=\{kind\}/,
+    "the shared bar uses the shared share window",
   );
-  assert.equal(page.includes("<ShareModal"), false, "the document keeps no copy of the modal");
+  assert.equal(page.includes("<ShareModal"), false, "the document keeps no copy of the share surface");
 });
 
 test("the document chrome renders the shared artifact top bar with its version action", () => {

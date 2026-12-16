@@ -1,6 +1,6 @@
 ---
 title: Share with a person
-description: Invite an existing account to read an artifact, see who has access, and remove an invitation.
+description: Invite an existing account to read, comment or edit an artifact, change their role, and remove their access.
 quadrant: how-to
 reader: user
 sidebar:
@@ -10,8 +10,9 @@ next:
   label: Publish a public link
 ---
 
-An invitation gives one person on the same instance read access to one artifact. This guide invites
-that person, checks the list, and removes access again.
+An invitation gives one person on the same instance access to one artifact with a role: **Can view**,
+**Can comment** or **Can edit**. This guide invites that person, changes the role, and removes access
+again.
 
 ## Prerequisites
 
@@ -20,43 +21,51 @@ that person, checks the list, and removes access again.
 
 ## Steps
 
-1. Open the share dialog:
-   - In the library, open the row menu (**⋯**, "More actions for the title") and choose **Share…**.
-   - In the Markdown editor, on a Page, on a Design or on a Deck, choose **Share** in the top bar.
-2. In **Share “title”**, type the person's email address under **Invite by email**. The hint reads
-   **They need an account on this server. They can read, not edit.**
-3. Choose **Share**. The address appears under **People with access** as **Reader**, with you as
-   **Owner** above it.
-4. Ask the person to open **Shared with me** in their own library. The row carries your email.
-5. To remove access, choose **Remove** on that person's row. The account stops reading the artifact on
-   its next open.
+1. Open the share surface:
+   - In the library, open the row menu (**⋯**, "More actions for the title") and choose **Share…**. The
+     window is titled **Share “title”**.
+   - In a Markdown editor, on a Page, on a Design or on a Deck, choose **Share** in the top bar. The
+     window opens under the bar, anchored to the right.
+2. In the email field, labelled **Email**, type the person's address. Choose the role for this
+   invitation under **Role for the invitation**: **Can view**, **Can comment** or **Can edit**. It
+   starts in **Can view**.
+3. Choose **Invite**, or press Enter in the email field. Until the address looks like an email the
+   button is grey with the reason **Write an email first**; while it sends it reads **One moment**.
+   When it works the field empties and the person appears in the list with the chosen role.
+4. Change a person's role with the select labelled **Role for their-email**. The old value stays on
+   screen until the server confirms. Choose **Remove** in that select to take their access away at
+   once.
+5. Ask the person to open **Shared with me** in their own library. The row carries your email.
 
-![The Share dialog for Pricing comparison: you as Owner, tomas@example.com as Reader with Remove, and the public link Off.](../../../../assets/docs/share-dialog.png)
+![The share window for Pricing comparison: you as Owner, the invited accounts with their role selects, and the public link Off.](../../../../assets/docs/share-dialog.png)
 
 ## What the invited person sees
 
-- The artifact in **Shared with me**, opened read-only: a Doc in the editor whose status window says
-  **You can view**, a Page in its viewer, a Deck on its deck screen, a Design on a read-only canvas.
+- The artifact in **Shared with me**, opened with their role. A **Can view** account sees a Doc in the
+  editor whose status window says **You can view**, a Page in its viewer, a Deck on its deck screen, a
+  Design on a read-only canvas. **Can comment** adds comments, and **Can edit** adds editing where the
+  type has an editor.
 - No **Share** button and no **Delete** in the title menu. Their library row menu offers **Open** and
   a disabled **Shared by** line that names the owner.
-- No commenting. An invitation from this dialog is a reader invitation.
+- Changes apply on the next request, including within an open document: an editor changed to **Can
+  view** can no longer write there.
 
 ## Verify it worked
 
-- [ ] **People with access** lists the address once, as **Reader**.
+- [ ] The people list shows the address once, with the chosen role.
 - [ ] The person sees the artifact under **Shared with me**.
-- [ ] The person opens it and cannot edit or comment.
+- [ ] The person can do what the role allows and nothing more.
 - [ ] After **Remove**, the row is gone and the artifact disappears from their **Shared with me**.
 
 ## Troubleshooting
 
-| Message on the form                                      | Meaning                                            | Fix                                                        |
-| -------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------- |
-| **No user with that email address has an account here.** | The address is not registered on this instance     | Check the spelling; ask your operator to invite the person |
-| **You cannot share an artifact with your own account.**  | You are already the owner                          | Nothing to share; the artifact is already yours            |
-| **That account can already read this artifact.**         | An invitation already exists for that account      | Check the list above the form                              |
-| **Enter one valid email address, then try again.**       | The field does not hold one email address          | Type one address, without spaces or a second address       |
-| **This artifact is not yours, or it no longer exists.**  | You are not the owner, or the artifact was deleted | Share from the owner's account                             |
+| Message on the form                                               | Meaning                                            | Fix                                                               |
+| ----------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------- |
+| **No user with that email address has an account here.**          | The address is not registered on this instance     | Check the spelling; ask your operator to invite the person        |
+| **You cannot share an artifact with your own account.**           | You are already the owner                          | Nothing to share; the artifact is already yours                   |
+| **That account already has access. Change its role in the list.** | An invitation already exists for that account      | Change the role in the people list instead of inviting them again |
+| **Enter one valid email address, then try again.**                | The field does not hold one email address          | Type one address, without spaces or a second address              |
+| **This artifact is not yours, or it no longer exists.**           | You are not the owner, or the artifact was deleted | Share from the owner's account                                    |
 
 A deactivated account cannot be invited: the form answers as if no account existed. An invitation made
 before the account was deactivated keeps its row, so a reactivated account returns to the artifact it

@@ -188,8 +188,8 @@ test("Share leaves the menu and lives on the shared bar", () => {
   assert.match(bar, /controls\.share\.kind === "absent"/, "the Share button is gated by the control table");
   assert.match(
     bar,
-    /<ShareModal artifactId=\{artifactId\} title=\{title\} kind=\{kind\}/,
-    "Share opens the library modal",
+    /<ShareWindow[\s\S]*?artifactId=\{artifactId\}[\s\S]*?kind=\{kind\}/,
+    "Share opens the shared share window",
   );
   assert.equal(menu.includes("Share"), false, "Share no longer lives in the menu");
   assert.equal(page.includes("ShareModal"), false, "the page keeps no modal copy");

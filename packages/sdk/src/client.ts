@@ -32,6 +32,7 @@ import {
   linkListResponseSchema,
   linkRevealSchema,
   shareListResponseSchema,
+  type CreateShareRequest,
   type LinkListResponse,
   type LinkReveal,
   type ShareListResponse,
@@ -182,7 +183,7 @@ export function createSdkClient(options: SdkClientOptions = {}) {
       if (!response.ok) return fail(response.status, payload, "list_failed");
       return accept(shareListResponseSchema, response.status, payload, "list_unreadable");
     },
-    createShare: async (id: string, body: { email: string }): Promise<SdkResult<ShareListResponse>> => {
+    createShare: async (id: string, body: CreateShareRequest): Promise<SdkResult<ShareListResponse>> => {
       const { response, payload } = await mutation(`/api/artifacts/${encodeURIComponent(id)}/shares`, body, "POST");
       if (!response.ok) return fail(response.status, payload, "create_failed");
       return accept(shareListResponseSchema, response.status, payload, "create_unreadable");

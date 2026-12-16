@@ -5,7 +5,12 @@ import { ConfigError, loadConfig } from "./config.ts";
 import { emailPasswordEnabled } from "./auth.ts";
 import { createAuthHolder } from "./auth-holder.ts";
 import { attachRoomsToDocumentWrites, createRooms } from "./collab/rooms.ts";
-import { COLLAB_PATH, attachCollabServer, createSessionAuthorizer } from "./collab/socket.ts";
+import {
+  COLLAB_PATH,
+  attachCollabServer,
+  attachCollabToShareChanges,
+  createSessionAuthorizer,
+} from "./collab/socket.ts";
 import { createDatabase } from "./adapters/postgres/db/client.ts";
 import { createApiApp } from "./app.ts";
 import { createStorageBackend } from "./adapters/storage/select.ts";
@@ -84,6 +89,7 @@ const collab = attachCollabServer({
   allowedOrigin: config.publicOrigin,
 });
 const detachRoomInvalidation = attachRoomsToDocumentWrites(rooms);
+const detachShareAccess = attachCollabToShareChanges(collab);
 
 const stagingGc = startStagingGcLoop({ database, artifactStore: store });
 const revisionGc = startRevisionGcLoop({ database, artifactStore: store });
@@ -97,6 +103,7 @@ async function shutdown(signal: string): Promise<void> {
   console.log(`[api] ${signal} received, shutting down`);
 
   detachRoomInvalidation();
+  detachShareAccess();
   await collab.close();
   await rooms.closeAll();
   await new Promise<void>((resolve) => {

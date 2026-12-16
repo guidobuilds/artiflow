@@ -73,6 +73,10 @@ test("the scope table maps every phase-1 read to artifacts:read and nothing else
   assert.equal(requiredScope("GET", "/api/artifacts/11111111-1111-4111-8111-111111111111/shares"), "shares:manage");
   assert.equal(requiredScope("POST", "/api/artifacts/11111111-1111-4111-8111-111111111111/shares"), "shares:manage");
   assert.equal(
+    requiredScope("PATCH", "/api/artifacts/11111111-1111-4111-8111-111111111111/shares/c1"),
+    "shares:manage",
+  );
+  assert.equal(
     requiredScope("DELETE", "/api/artifacts/11111111-1111-4111-8111-111111111111/shares/c1"),
     "shares:manage",
   );

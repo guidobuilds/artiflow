@@ -76,7 +76,7 @@ current revision, and calls `sceneView`. Because `presentsSlides(kind)` is true,
 the scene as slides with the deck controller: **Back**, **Forward**, a **Slides** list and the counter.
 
 The link is read-only. A public link never shows comment actions on a scene, and
-`publicCommentsPlan` does not expose comments for a scene, whatever the **Show comments** option says.
+`publicCommentsPlan` does not expose comments for a scene, whatever the **Show comments to visitors** option says.
 The same metadata poll as every viewer applies: the server-rendered page polls
 `/share/<token>?meta=1` every 8 seconds and reloads when the revision number or SHA-256 changes. A
 pinned link does not poll.

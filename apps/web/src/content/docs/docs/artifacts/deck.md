@@ -52,7 +52,7 @@ comment actions.
 
 A public link does not open the deck screen. It renders the deck in the viewer, one slide at a time,
 with **Back**, **Forward**, a **Slides** list and a counter. It stays read-only and never shows
-comments, whatever the **Show comments** option says.
+comments, whatever the **Show comments to visitors** option says.
 
 ## What it does not do yet
 
