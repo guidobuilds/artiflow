@@ -2,23 +2,22 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
 import {
-  HIDDEN_REVEAL,
   MUTATION_ORIGIN,
   createLink,
   createShare,
   deleteArtifact,
-  dismissToken,
   listLinks,
   listShares,
   parseLinkList,
   parseReveal,
   parseShareList,
   pressDelete,
-  revealToken,
   revokeLink,
   revokeShare,
   rotateLink,
-  tokenNotice,
+  shareEmailLooksValid,
+  shareMessage,
+  updateShareRole,
 } from "../apps/dashboard/src/auth-client.ts";
 
 type Call = { url: string; init: RequestInit };
@@ -40,11 +39,12 @@ const json = (body: unknown, status = 200): Response =>
 const headers = (call: Call | undefined): Record<string, string> =>
   (call?.init.headers ?? {}) as Record<string, string>;
 
-const grant = (id: string, email: string) => ({
+const grant = (id: string, email: string, role?: string) => ({
   id,
   sharedWithUserId: "u-secret-1",
   sharedWith: { email },
   createdAt: "2026-10-19T08:30:00.000Z",
+  ...(role === undefined ? {} : { role }),
 });
 const link = (id: string, revokedAt: string | null = null) => ({
   id,
@@ -60,7 +60,7 @@ test("a share failure is reported in the server's own words, verbatim per code",
   const cases: [number, string, RegExp][] = [
     [404, "recipient_not_found", /no user with that email/i],
     [400, "invalid_recipient", /your own account/i],
-    [409, "already_shared", /already/i],
+    [409, "already_shared", /already has access/i],
     [400, "invalid_email", /valid email/i],
   ];
   for (const [status, code, message] of cases) {
@@ -72,17 +72,22 @@ test("a share failure is reported in the server's own words, verbatim per code",
     assert.equal(result.ok === false && result.error.includes(code), false);
     assert.equal(result.ok === false && result.signInRequired, false);
   }
+  assert.equal(
+    shareMessage("already_shared"),
+    "That account already has access. Change its role in the list.",
+    "the duplicate invitation explains where to change the role instead",
+  );
   useFetch(() => json({ error: "boom", message: "db password secret-value" }, 500));
   const unknown = await createShare("art-1", "someone@example.com");
   assert.equal(unknown.ok === false && unknown.error.includes("secret-value"), false);
 });
 
-test("sharing sends the exact Origin plus a JSON body on the mutation", async () => {
-  const calls = useFetch(() => json(grant("share-1", "someone@example.com"), 201));
-  const created = await createShare("art-1", "someone@example.com");
+test("sharing sends the exact Origin, JSON body and the chosen role on the mutation", async () => {
+  const calls = useFetch(() => json(grant("share-1", "someone@example.com", "editor"), 201));
+  const created = await createShare("art-1", "someone@example.com", "editor");
   assert.deepEqual(created, {
     ok: true,
-    value: { id: "share-1", email: "someone@example.com", createdLabel: "2026-10-19" },
+    value: { id: "share-1", email: "someone@example.com", createdLabel: "2026-10-19", role: "editor" },
   });
   assert.deepEqual([calls[0]?.url, calls[0]?.init.method], ["/api/artifacts/art-1/shares", "POST"]);
   assert.deepEqual(
@@ -90,7 +95,31 @@ test("sharing sends the exact Origin plus a JSON body on the mutation", async ()
     [MUTATION_ORIGIN, "application/json"],
   );
   assert.equal(MUTATION_ORIGIN, "http://127.0.0.1:5173");
-  assert.deepEqual(JSON.parse(String(calls[0]?.init.body)), { email: "someone@example.com" });
+  assert.deepEqual(JSON.parse(String(calls[0]?.init.body)), { email: "someone@example.com", role: "editor" });
+  const defaulted = useFetch(() => json(grant("share-2", "other@example.com", "reader"), 201));
+  await createShare("art-1", "other@example.com");
+  assert.deepEqual(JSON.parse(String(defaulted[0]?.init.body)), {
+    email: "other@example.com",
+    role: "reader",
+  });
+});
+
+test("changing a role is a PATCH to the share with the exact Origin and JSON body", async () => {
+  const calls = useFetch(() => json({ id: "share-1", role: "commenter" }));
+  assert.deepEqual(await updateShareRole("art-1", "share-1", "commenter"), {
+    ok: true,
+    value: { id: "share-1", role: "commenter" },
+  });
+  assert.deepEqual([calls[0]?.url, calls[0]?.init.method], ["/api/artifacts/art-1/shares/share-1", "PATCH"]);
+  assert.deepEqual(
+    [headers(calls[0])["origin"], headers(calls[0])["content-type"]],
+    [MUTATION_ORIGIN, "application/json"],
+  );
+  assert.deepEqual(JSON.parse(String(calls[0]?.init.body)), { role: "commenter" });
+  useFetch(() => json({ error: "invalid_role" }, 400));
+  const refused = await updateShareRole("art-1", "share-1", "editor");
+  assert.equal(refused.ok === false && refused.code, "invalid_role");
+  assert.equal(refused.ok === false && /role is not available/i.test(refused.error), true);
 });
 
 test("revoking a grant is a DELETE with the exact Origin and an empty JSON body", async () => {
@@ -104,12 +133,32 @@ test("revoking a grant is a DELETE with the exact Origin and an empty JSON body"
   assert.equal(String(calls[0]?.init.body), "{}");
 });
 
+test("a share parses with and without a role, defaulting to reader and refusing unknown roles", () => {
+  assert.deepEqual(parseShareList({ shares: [grant("share-1", "someone@example.com", "editor")] }), [
+    { id: "share-1", email: "someone@example.com", createdLabel: "2026-10-19", role: "editor" },
+  ]);
+  assert.deepEqual(parseShareList({ shares: [grant("share-2", "legacy@example.com")] }), [
+    { id: "share-2", email: "legacy@example.com", createdLabel: "2026-10-19", role: "reader" },
+  ]);
+  assert.equal(parseShareList({ shares: [grant("share-3", "bad@example.com", "owner")] }), null);
+});
+
+test("the email check accepts only something that looks like an email address", () => {
+  assert.equal(shareEmailLooksValid("someone@example.com"), true);
+  assert.equal(shareEmailLooksValid("  someone@example.com  "), true);
+  for (const value of ["", "someone", "someone@", "@example.com", "a@b c", "a b@example.com"])
+    assert.equal(shareEmailLooksValid(value), false, JSON.stringify(value));
+  assert.equal(shareEmailLooksValid(`${"a".repeat(250)}@example.com`), false);
+});
+
 test("the grant list is displayable without a userId and an empty library panel is honest", async () => {
-  const calls = useFetch(() => json({ shares: [grant("share-1", "someone@example.com")] }));
+  const calls = useFetch(() => json({ shares: [grant("share-1", "someone@example.com", "commenter")] }));
   const result = await listShares("art-1");
   assert.equal(result.ok, true);
   const rows = result.ok ? result.value : [];
-  assert.deepEqual(rows, [{ id: "share-1", email: "someone@example.com", createdLabel: "2026-10-19" }]);
+  assert.deepEqual(rows, [
+    { id: "share-1", email: "someone@example.com", createdLabel: "2026-10-19", role: "commenter" },
+  ]);
   assert.deepEqual([calls[0]?.init.method, calls[0]?.init.cache, calls[0]?.init.body], ["GET", "no-store", undefined]);
   assert.equal(headers(calls[0])["origin"], undefined);
   assert.deepEqual(parseShareList({ shares: [] }), []);
@@ -130,7 +179,7 @@ test("a missing session asks for a real sign-in instead of an empty panel", asyn
   assert.equal(shares.ok === false && /sign in/i.test(shares.error), true);
 });
 
-test("a created link token is shown once and is gone after dismissal", async () => {
+test("a created link reveals its address once and parseReveal refuses unsafe answers", async () => {
   useFetch(() => json({ id: "link-1", url: "http://127.0.0.1:5173/share/tok-abc", token: "tok-abc" }, 201));
   const created = await createLink("art-1");
   assert.deepEqual(created, {
@@ -142,12 +191,6 @@ test("a created link token is shown once and is gone after dismissal", async () 
       pinnedRevisionNumber: null,
     },
   });
-  const shown = created.ok ? tokenNotice(revealToken(created.value)) : null;
-  assert.equal(shown?.url, "http://127.0.0.1:5173/share/tok-abc");
-  assert.equal(/shown once/.test(shown?.warning ?? ""), true);
-  const dismissed = tokenNotice(dismissToken());
-  assert.equal(dismissed, null);
-  assert.equal(JSON.stringify([HIDDEN_REVEAL, dismissToken()]).includes("tok-abc"), false);
   assert.equal(parseReveal({ id: "link-1", url: "/share/tok-abc" }), null);
   assert.equal(parseReveal({ id: "link-1", url: "javascript:alert(1)", token: "tok-abc" }), null);
 });

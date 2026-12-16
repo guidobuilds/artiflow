@@ -101,6 +101,8 @@ export default function LibraryPage({
   const [exampleOpen, setExampleOpen] = useState(false);
   const [selectedHref, setSelectedHref] = useState<string | null>(null);
   const collection = useRef<HTMLDivElement>(null);
+  const actionButtons = useRef(new Map<string, HTMLButtonElement>());
+  const shareReturnFocus = useRef<HTMLButtonElement>(null);
   const [active, setActive] = useState<{ artifact: ArtifactSummary; panel: "share" | "delete" } | null>(null);
   const [removed, setRemoved] = useState<string[]>([]);
   const [layout, setLayout] = useState<Layout>(() => preference("artiflow-library-layout", ["list", "grid"], "grid"));
@@ -121,12 +123,16 @@ export default function LibraryPage({
   useEffect(() => {
     try {
       localStorage.setItem("artiflow-library-layout", layout);
-    } catch {}
+    } catch {
+      return;
+    }
   }, [layout]);
   useEffect(() => {
     try {
       localStorage.setItem("artiflow-library-sort", sort);
-    } catch {}
+    } catch {
+      return;
+    }
   }, [sort]);
 
   const didDelete = (id: string) => {
@@ -268,6 +274,10 @@ export default function LibraryPage({
           trigger={
             <button
               type="button"
+              ref={(node) => {
+                if (node === null) actionButtons.current.delete(artifact.id);
+                else actionButtons.current.set(artifact.id, node);
+              }}
               aria-label={`More actions for ${artifact.title}`}
               className="grid size-8 cursor-pointer place-items-center rounded-sm text-fg-muted transition-colors duration-120 hover:bg-hover hover:text-fg"
             >
@@ -284,7 +294,13 @@ export default function LibraryPage({
             </MenuItem>
           ) : (
             <>
-              <MenuItem icon="users" onClick={() => setActive({ artifact, panel: "share" })}>
+              <MenuItem
+                icon="users"
+                onClick={() => {
+                  shareReturnFocus.current = actionButtons.current.get(artifact.id) ?? null;
+                  setActive({ artifact, panel: "share" });
+                }}
+              >
                 Share…
               </MenuItem>
               <MenuSeparator />
@@ -552,6 +568,7 @@ export default function LibraryPage({
           artifactId={active.artifact.id}
           title={active.artifact.title}
           kind={active.artifact.kind}
+          returnFocus={shareReturnFocus}
           onClose={() => setActive(null)}
         />
       ) : null}

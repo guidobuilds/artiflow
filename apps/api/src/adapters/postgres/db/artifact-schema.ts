@@ -16,6 +16,7 @@ import {
 
 import { MAX_COMMENT_BODY, MAX_COMMENT_QUOTE } from "@artiflow/contracts/comments";
 import { ARTIFACT_KINDS, DEFAULT_ARTIFACT_KIND } from "@artiflow/domain/kinds";
+import { DEFAULT_SHARE_ROLE, SHARE_ROLES } from "@artiflow/contracts/shares";
 import {
   DOCUMENT_AUTHOR_KINDS,
   DOCUMENT_FORMAT_VERSION,
@@ -32,8 +33,7 @@ export const DOCUMENT_OPERATION_RESULTS = ["applied", "rejected"] as const;
 
 export { ARTIFACT_KINDS, DEFAULT_ARTIFACT_KIND };
 export { DOCUMENT_FORMAT_VERSION, DOCUMENT_AUTHOR_KINDS, DOCUMENT_SUGGESTION_STATUSES };
-export const SHARE_ROLES = ["reader", "editor", "commenter"] as const;
-export const DEFAULT_SHARE_ROLE = "reader";
+export { SHARE_ROLES, DEFAULT_SHARE_ROLE };
 
 const date = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const ownerRef = (name: string) =>

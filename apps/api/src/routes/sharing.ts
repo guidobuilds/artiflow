@@ -37,9 +37,17 @@ import { ACTIVE_ACCOUNT_STATUS } from "../identity/account-status.ts";
 import { readPrincipal } from "../http/principal.ts";
 import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
+import { announceShareAccessChanged } from "../collab/share-changes.ts";
 import { liveReservationsOf, readerLiveSceneOf } from "./generation-reader-scene.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
-import type { LinkListResponse, LinkReveal, ShareListResponse } from "@artiflow/contracts/shares";
+import {
+  DEFAULT_SHARE_ROLE,
+  isShareRole,
+  type LinkListResponse,
+  type LinkReveal,
+  type ShareListResponse,
+  type ShareRole,
+} from "@artiflow/contracts/shares";
 
 type SharingAuth = ReturnType<typeof createAuth>;
 export type SharingOptions = {
@@ -56,6 +64,7 @@ async function listShares(db: AppDb, artifactId: string) {
       sharedWithUserId: artifactShares.sharedWithUserId,
       email: user.email,
       createdAt: artifactShares.createdAt,
+      role: artifactShares.role,
     })
     .from(artifactShares)
     .innerJoin(user, eq(user.id, artifactShares.sharedWithUserId))
@@ -73,13 +82,27 @@ async function findRecipient(db: AppDb, email: string) {
   )[0];
 }
 
-async function grantShare(db: AppDb, artifactId: string, recipientId: string, ownerId: string) {
+async function grantShare(db: AppDb, artifactId: string, recipientId: string, ownerId: string, role: ShareRole) {
   return (
     await db
       .insert(artifactShares)
-      .values({ artifactId, sharedWithUserId: recipientId, grantedByUserId: ownerId })
+      .values({ artifactId, sharedWithUserId: recipientId, grantedByUserId: ownerId, role })
       .onConflictDoNothing({ target: [artifactShares.artifactId, artifactShares.sharedWithUserId] })
-      .returning({ id: artifactShares.id, createdAt: artifactShares.createdAt })
+      .returning({ id: artifactShares.id, createdAt: artifactShares.createdAt, role: artifactShares.role })
+  )[0];
+}
+
+async function updateShareRole(db: AppDb, shareId: string, artifactId: string, role: ShareRole) {
+  return (
+    await db
+      .update(artifactShares)
+      .set({ role })
+      .where(and(eq(artifactShares.id, shareId), eq(artifactShares.artifactId, artifactId)))
+      .returning({
+        id: artifactShares.id,
+        role: artifactShares.role,
+        sharedWithUserId: artifactShares.sharedWithUserId,
+      })
   )[0];
 }
 
@@ -87,7 +110,7 @@ async function revokeShare(db: AppDb, shareId: string, artifactId: string) {
   return db
     .delete(artifactShares)
     .where(and(eq(artifactShares.id, shareId), eq(artifactShares.artifactId, artifactId)))
-    .returning({ id: artifactShares.id });
+    .returning({ id: artifactShares.id, sharedWithUserId: artifactShares.sharedWithUserId });
 }
 
 async function listLinks(db: AppDb, artifactId: string) {
@@ -297,6 +320,7 @@ export function createSharingApp(options: SharingOptions): Hono {
       sharedWithUserId: row.sharedWithUserId,
       sharedWith: { email: row.email },
       createdAt: row.createdAt.toISOString(),
+      role: row.role as ShareRole,
     }));
     return c.json({ shares } satisfies ShareListResponse);
   });
@@ -307,15 +331,28 @@ export function createSharingApp(options: SharingOptions): Hono {
     const ownerId = readPrincipal(c.req.raw.headers)?.userId ?? (await sessionUserId(auth, c.req.raw.headers));
     if (!ownerId) return c.json({ error: "unauthorized" }, 401);
     if (!(await ownedArtifactId(db, c.req.param("id"), ownerId))) return c.json({ error: "not_found" }, 404);
-    const body = (await c.req.json().catch(() => null)) as { email?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { email?: unknown; role?: unknown } | null;
     const email = normalizeEmail(body?.email);
     if (!email) return c.json({ error: "invalid_email" }, 400);
+    let role: ShareRole = DEFAULT_SHARE_ROLE;
+    if (body?.role !== undefined) {
+      if (!isShareRole(body.role)) return c.json({ error: "invalid_role" }, 400);
+      role = body.role;
+    }
     const recipient = await findRecipient(db, email);
     if (!recipient) return c.json({ error: "recipient_not_found" }, 404);
     if (recipient.id === ownerId) return c.json({ error: "invalid_recipient" }, 400);
-    const row = await grantShare(db, c.req.param("id"), recipient.id, ownerId);
+    const row = await grantShare(db, c.req.param("id"), recipient.id, ownerId, role);
     if (!row) return c.json({ error: "already_shared" }, 409);
-    return c.json({ id: row.id, sharedWith: { email: recipient.email }, createdAt: row.createdAt.toISOString() }, 201);
+    return c.json(
+      {
+        id: row.id,
+        sharedWith: { email: recipient.email },
+        createdAt: row.createdAt.toISOString(),
+        role: row.role as ShareRole,
+      },
+      201,
+    );
   });
 
   app.delete("/api/artifacts/:id/shares/:shareId", async (c) => {
@@ -328,7 +365,26 @@ export function createSharingApp(options: SharingOptions): Hono {
     const shareId = c.req.param("shareId");
     if (!UUID_RE.test(shareId)) return c.json({ error: "not_found" }, 404);
     const revoked = await revokeShare(db, shareId, artifactId);
-    return revoked.length === 0 ? c.json({ error: "not_found" }, 404) : c.json({ ok: true }, 200);
+    if (revoked.length === 0) return c.json({ error: "not_found" }, 404);
+    for (const row of revoked) announceShareAccessChanged({ artifactId, userId: row.sharedWithUserId });
+    return c.json({ ok: true }, 200);
+  });
+
+  app.patch("/api/artifacts/:id/shares/:shareId", async (c) => {
+    const rejected = guard(c, publicOrigin, options.principal === true);
+    if (rejected) return rejected;
+    const ownerId = readPrincipal(c.req.raw.headers)?.userId ?? (await sessionUserId(auth, c.req.raw.headers));
+    if (!ownerId) return c.json({ error: "unauthorized" }, 401);
+    const artifactId = c.req.param("id");
+    if (!(await ownedArtifactId(db, artifactId, ownerId))) return c.json({ error: "not_found" }, 404);
+    const shareId = c.req.param("shareId");
+    if (!UUID_RE.test(shareId)) return c.json({ error: "not_found" }, 404);
+    const body = (await c.req.json().catch(() => null)) as { role?: unknown } | null;
+    if (!isShareRole(body?.role)) return c.json({ error: "invalid_role" }, 400);
+    const updated = await updateShareRole(db, shareId, artifactId, body.role);
+    if (!updated) return c.json({ error: "not_found" }, 404);
+    announceShareAccessChanged({ artifactId, userId: updated.sharedWithUserId });
+    return c.json({ id: updated.id, role: updated.role as ShareRole }, 200);
   });
 
   app.get("/api/artifacts/:id/links", async (c) => {

@@ -1,6 +1,6 @@
 ---
 title: How it works
-description: "The mental model for an Artiflow library: who owns an artifact, who can read it, what a revision is, and what sharing changes."
+description: "The mental model for an Artiflow library: who owns an artifact, who can read, comment or edit it, what a revision is, and what sharing changes."
 quadrant: explanation
 reader: user
 sidebar:
@@ -12,8 +12,8 @@ next:
 
 An **artifact** is one published object that one account owns. It has a type, a title, a current
 version and a history of every version before it. Artiflow checks access every time someone opens an
-artifact, so the same artifact can be private to you, readable by a few colleagues, or readable by
-anyone holding a link.
+artifact, so the same artifact can be private to you, shared with a few colleagues by role, or
+readable by anyone holding a link.
 
 ## The library
 
@@ -44,16 +44,16 @@ There are three ways to reach an artifact, and each one carries its own permissi
 ```text
 your agent ── publishes ──> artifact <── reads ── owner (dashboard)
                                 |
-                                +── invitation ──> account on this instance (read-only today)
+                                +── invitation ──> account on this instance (reader, commenter or editor)
                                 |
                                 +── public link ──> anyone with the URL (read-only)
 ```
 
-| Who                  | How they get in                                                | What they can do                                                                                                                             |
-| -------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owner                | Signs in with the account that published the artifact          | Read it, edit it where its type has an editor, comment, restore a version, share it, delete it                                               |
-| Invited account      | The owner invites an email address that already has an account | Read it. An invitation is read-only today                                                                                                    |
-| Anyone with the link | The owner turns on a public link                               | Read the version the link shows. No account, no editing, no commenting. Comments are visible only when the owner turned on **Show comments** |
+| Who                  | How they get in                                         | What they can do                                                                                                                                         |
+| -------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner                | Signs in with the account that published the artifact   | Read it, edit it where its type has an editor, comment, restore a version, share it, delete it                                                           |
+| Invited account      | The owner invites an email address and chooses its role | Read it as **Can view**, read and comment as **Can comment**, or also edit where the type has an editor as **Can edit**. It never shares or deletes.     |
+| Anyone with the link | The owner turns on a public link                        | Read the version the link shows. No account, no editing, no commenting. Comments are visible only when the owner turned on **Show comments to visitors** |
 
 ## What it guarantees
 
@@ -69,7 +69,6 @@ your agent ── publishes ──> artifact <── reads ── owner (dashboa
 ## What it does not do
 
 - **No folders or workspaces.** The library is one flat list, filtered by ownership and type.
-- **No role picker in the share dialog.** Every invitation is a reader invitation.
 - **No partial sharing.** A person either has read access to the whole artifact or none.
 - **No recall.** Deleting an artifact or revoking a link stops new opens; a copy someone already
   opened elsewhere is not taken back.

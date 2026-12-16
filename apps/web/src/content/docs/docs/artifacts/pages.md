@@ -60,7 +60,7 @@ A public link renders the same page in the same sandbox, behind a bar that carri
 **Focus** only: no title, no version and no link back to the app. Visitors cannot comment, edit, see
 the version history or learn who else has access.
 
-If the owner turns on **Show comments**, visitors see the existing threads read-only, with names but
+If the owner turns on **Show comments to visitors**, visitors see the existing threads read-only, with names but
 no email addresses. The option is off by default, and a link that is pinned to one version never shows
 comments.
 

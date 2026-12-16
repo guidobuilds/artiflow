@@ -16,8 +16,8 @@ closes it.
 
 ## Prerequisites
 
-- The artifact in your library, and an account that can comment: the owner, or an account with the
-  editor or commenter role. An invitation from the share dialog is read-only.
+- The artifact in your library, and an account that can comment: the owner, or an account invited
+  with **Can comment** or **Can edit**. A **Can view** invitation cannot comment.
 - The artifact open on the surface for its type.
 
 ## Steps
@@ -66,4 +66,4 @@ closes it.
 - [Pages](/docs/artifacts/pages/) and [Docs](/docs/artifacts/markdown/) describe the anchors for each
   type.
 - [Edit a document in the browser](/docs/guides/edit-document/) covers the editor around comments.
-- [Share with a person](/docs/guides/invite-people/) explains what an invited reader can do.
+- [Share with a person](/docs/guides/invite-people/) explains what each role can do.
