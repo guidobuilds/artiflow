@@ -39,8 +39,8 @@ instance.
 
 The panel opens the artifact read-only in the Artiflow frame: the 52px app top bar with the
 `artiflow` wordmark, the artifact title, **You can view**, the version and **Open in Artiflow**,
-with no Back to library, Share or editing tools. A Document opens in its reading view and Design,
-Presentation and Page render as the viewer shows them.
+with no Back to library, Share or editing tools. A Doc opens in its reading view; Designs, Decks and
+Pages render as the viewer shows them.
 
 ## Progressive writing
 

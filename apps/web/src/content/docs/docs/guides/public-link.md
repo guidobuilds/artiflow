@@ -1,6 +1,6 @@
 ---
 title: Publish a public link
-description: Create a read-only link for an artifact, choose the version it shows, rotate it and revoke it again.
+description: Create a read-only link for an artifact, choose the version it shows, renew it and turn it off again.
 quadrant: how-to
 reader: user
 sidebar:
@@ -15,12 +15,12 @@ link, decides which version it shows, and turns it off again.
 
 ## Prerequisites
 
-- The artifact is yours: only the owner creates, rotates or revokes its link.
+- The artifact is yours: only the owner creates, renews or turns off its link.
 - A decision about what the link shows: the latest publication, or one version that stays fixed.
 
 ## Steps
 
-1. Open **Share…** from the library row menu, or choose **Share** in the top bar in any editor.
+1. Open **Share…** from the library row menu, or choose **Share** in the top bar in any artifact view.
 2. Find the public link row. While it is off, it reads **No public link** and carries a **Create public
    link** button.
 3. Open **Link options** under the row and choose one:
@@ -39,13 +39,14 @@ link, decides which version it shows, and turns it off again.
    who has it.** and choose **Turn off**. The row returns to **No public link** and the old URL stops
    resolving.
 
-![The share window after Create public link: the row reads Anyone with the link can view, with Copy public link and Turn off this link at the right.](../../../../assets/docs/share-public-link.png)
+![The Share window after the link is active: the row reads Anyone with the link can view, Show comments to visitors is ticked, and Link options is expanded, showing This link follows the latest publication and Renew link.](../../../../assets/docs/share-public-link.png)
 
 ## What a visitor gets
 
 - A Page, a Doc, a Design or a Deck rendered read-only in the shared shell: the **artiflow** logo, the
   title menu, the **You can view** status, the version as a plain fact (`v1`, `v2` and so on),
-  **Sign in** and **Play**. There is no way back to the app and no version history.
+  **Sign in** and **Play** (**Read full screen** on a Doc). There is no way back to the app and no
+  version history.
 - Play and navigation follow the type. A Doc reads full screen; a Page plays with **Reload page**;
   a Design plays one screen at a time with **Restart from the first screen**, **Phone width** and
   **Desktop width**; a Deck steps with **Previous slide** and **Next slide**. The bottom left dock
@@ -69,7 +70,7 @@ elsewhere are not recalled.
 ## Embedding
 
 An owner or an invited person can request the artifact alone, without the bar, the comments and the
-document menu, by adding `?embed=1` to the artifact link. A public link ignores the parameter and shows
+title menu, by adding `?embed=1` to the artifact link. A public link ignores the parameter and shows
 the public page.
 
 ## Verify it worked

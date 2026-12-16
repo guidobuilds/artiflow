@@ -113,14 +113,16 @@ Two families, self-hosted: Geist and Geist Mono.
 - **Radius:** 8px for controls inside the app, 12px for cards, 14–16px for modals and large panels.
   Landing buttons are pills.
 - **App shell:** a 248px left sidebar on `--side-bg`, then the content on white.
-- **Viewer:** a single 48px bar, then the artifact edge to edge.
-- **Viewer exception:** the 48px bar with no overlays is the public viewer only. Inside the app the
-  artifact views keep a fixed 52px top bar and float their controls over the stage: tools centred,
-  pages and layers, tabs or **Slides** at the left and zoom at the right, 16px from the bottom edge.
-  Bottom bars are 48px high with 5px padding, a 1px `--line-strong` border and a 13px radius. The
-  design stage is `--surface` with 1px `--line-strong` dots on a 22px grid. With a desktop panel open
-  the tools centre shifts left by 160px and the right dock sits 336px from the edge; the leftover
-  zoom dock keeps only the percentage.
+- **Viewer:** a fixed 52px top bar, then the artifact edge to edge, with the controls floated over the
+  stage: tools centred, pages and layers, tabs or **Slides** at the left and zoom at the right, 16px
+  from the bottom edge. Bottom bars are 48px high with 5px padding, a 1px `--line-strong` border and a
+  13px radius. The design stage is `--surface` with 1px `--line-strong` dots on a 22px grid. With a
+  desktop panel open the tools centre shifts left by 160px and the right dock sits 336px from the edge;
+  the leftover zoom dock keeps only the percentage.
+- **Public link:** the same 52px bar, then the artifact edge to edge, carrying the `artiflow` wordmark,
+  the title menu, **You can view**, the version as a fact, **Sign in**, **Play** and, where the type
+  has them, the type's floating tools bar and docks at 16px from the bottom edge. There is no back
+  link and no editing control.
 - **Outside-app panels:** the OpenCode plugin panel and the MCP Apps viewer keep the 52px app top
   bar with the `artiflow` wordmark, the artifact title, **You can view**, the version and **Open in
   Artiflow** on the right, read-only.

@@ -24,7 +24,7 @@ again.
 1. Open the share surface:
    - In the library, open the row menu (**⋯**, "More actions for the title") and choose **Share…**. The
      window is titled **Share “title”**.
-   - In a Markdown editor, on a Page, on a Design or on a Deck, choose **Share** in the top bar. The
+   - In a Doc editor, on a Page, on a Design or on a Deck, choose **Share** in the top bar. The
      window opens under the bar, anchored to the right.
 2. In the email field, labelled **Email**, type the person's address. Choose the role for this
    invitation under **Role for the invitation**: **Can view**, **Can comment** or **Can edit**. It
@@ -37,7 +37,7 @@ again.
    once.
 5. Ask the person to open **Shared with me** in their own library. The row carries your email.
 
-![The share window for Pricing comparison: you as Owner, the invited accounts with their role selects, and the public link Off.](../../../../assets/docs/share-dialog.png)
+![The Share window for Untitled document: you as Owner, the invited accounts with their role selects, and the public link row reading Anyone with the link can view.](../../../../assets/docs/share-dialog.png)
 
 ## What the invited person sees
 

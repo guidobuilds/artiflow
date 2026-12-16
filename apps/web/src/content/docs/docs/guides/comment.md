@@ -26,8 +26,7 @@ closes it.
    - On a Page, choose **Add comment (C)** in the bottom bar, or press `C`.
    - In a Doc, select the passage and choose **Comment on this** in the floating selection menu,
      choose **Add comment** in the tools bar, or press `C` when the cursor is not in the text.
-   - In a Design or on a Deck, choose **Comment** on the stage. Choose **Done** when you have placed the
-     pin.
+   - In a Design or on a Deck, choose **Add comment (C)** in the tools bar, or press `C`.
 2. Place the anchor:
    - On a Page, click the element or the point the thread belongs to.
    - In a Doc, the passage you selected is the anchor.
@@ -57,7 +56,7 @@ closes it.
 
 | Symptom                                                         | Likely cause                                             | Fix                                                                      |
 | --------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------ |
-| No **Comment** control appears                                  | The account cannot comment on this artifact              | Ask the owner, or comment from the owner's account                       |
+| No **Add comment** control appears                              | The account cannot comment on this artifact              | Ask the owner, or comment from the owner's account                       |
 | A thread shows **Text changed**                                 | The document changed since the comment was written       | Read the thread; the quote is kept from the version it was written on    |
 | A thread on a Page shows **Element changed**                    | The element's text or appearance changed                 | The pin stays on the element; resolve the thread if it no longer applies |
 | **This artifact was republished while your draft was open.**    | A new revision landed while you were writing             | Finish or cancel the comment; the page reloads as soon as you do         |

@@ -34,8 +34,8 @@ A Page opens in the viewer, not in an editor, with the shared 52 px top bar:
   leaves full screen first and then Play; the X **Exit** in the top bar leaves Play at once. An old
   `?view=focus` link opens Play.
 - The title menu: **Rename**, **Copy link to this artifact**, **Export** (blocked as **Not available
-  for this type yet**), **Reload**, **Shortcuts**, **Show resolved comments** and **Delete**. Only the
-  owner sees **Rename**, **Delete** and the **Share** button.
+  for this type yet**), **Reload**, **Shortcuts** and **Delete**. Only the owner sees **Rename**,
+  **Delete** and the **Share** button.
 
 The page fills the stage below the top bar, and three bars float over it:
 
@@ -63,17 +63,18 @@ The status button opens a window with the role message (**You can view** or **Yo
 comment**), loading, offline and newer-version notices. A newer published version waiting for a comment
 to finish shows there instead of under the bar.
 
-The version button shows and hides **Revisions**, which lists the published versions and starts
-hidden. Choosing an older one shows it read-only with a **Viewing revision N** banner, **Back to
-current** and, for the owner, **Restore**; **Revisions** stays visible in that version. The next open
-shows the current version again.
+The version button shows and hides **Version history**, which lists the published versions and starts
+hidden. Choosing an older one opens it read-only; the version button then reads **Viewing version N.
+Open the history** and **Back to the current version** appears beside it. The owner can choose
+**Restore version N** in the panel to publish that content again as a new version. **Version history**
+stays open in that version; the next open shows the current version again.
 
 ## Comments on a page
 
 A comment on a Page attaches to the element you click, or to the point you click. The pin follows the
 element when the layout moves it. When the element's text or appearance changes, the thread stays and
 is marked **Element changed**. You can reply, resolve and reopen a thread, and see resolved threads
-with **Show resolved**.
+with **Show resolved comments**.
 
 Comment bodies are capped at 4000 characters and a quoted selection at 2000.
 
@@ -116,4 +117,4 @@ open with the text and the error or reason.
 
 - [Docs](/docs/artifacts/markdown/) are the type to choose when people edit the text.
 - [Comment on an artifact](/docs/guides/comment/) walks through a thread from start to resolve.
-- [Publish a public link](/docs/guides/public-link/) covers visitors and revocation.
+- [Publish a public link](/docs/guides/public-link/) covers visitors and turning a link off.

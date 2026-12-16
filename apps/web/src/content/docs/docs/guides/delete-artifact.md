@@ -19,8 +19,8 @@ cannot be undone, so read the confirmation before you start.
 
 ## Steps
 
-1. In the library, open the artifact's row menu (**⋯**) and choose **Delete…**. On a Page or a Design
-   you can also open the document menu on the title and choose **Delete…**.
+1. In the library, open the artifact's row menu (**⋯**) and choose **Delete…**. In any artifact view
+   you can also open the title menu and choose **Delete**.
 2. Read the confirmation. It names the artifact and its type, and states that the viewer and every
    share and public link stop at once.
 3. Choose **Delete artifact**. This arms the action; it does not delete yet.
@@ -34,7 +34,7 @@ cannot be undone, so read the confirmation before you start.
 
 - The viewer, for you and for every invited account.
 - Every invitation: the artifact disappears from **Shared with me**.
-- Every public link: the URL answers **This page isn't here.**
+- Every public link: the URL answers **This artifact doesn’t exist**.
 - Every version, including versions you might have wanted to keep.
 
 A copy that someone opened or downloaded before the delete is not recalled.
@@ -43,7 +43,7 @@ A copy that someone opened or downloaded before the delete is not recalled.
 
 - [ ] The row is gone from **Library** and from **Owned by me**.
 - [ ] An invited person no longer sees it under **Shared with me**.
-- [ ] A public link to the artifact shows **This page isn't here.**
+- [ ] A public link to the artifact shows **This artifact doesn’t exist**.
 
 ## Troubleshooting
 
