@@ -39,6 +39,7 @@ export type MarkdownCommentsProps = {
   onShowResolvedChange: (next: boolean) => void;
   blocks?: readonly CommentBlockSpan[];
   anchorTops: Record<string, number>;
+  markerStale: Record<string, boolean>;
   activeId: string | null;
   onActivate: (id: string | null) => void;
   onClose: () => void;
@@ -69,6 +70,7 @@ const toPanelThread = (
   source: string,
   blocks: readonly CommentBlockSpan[],
   staleLabel: string,
+  markerStale: boolean | undefined,
 ): PanelThread => ({
   id: thread.id,
   author: threadAuthor(thread),
@@ -78,7 +80,7 @@ const toPanelThread = (
   resolvedAt: thread.resolvedAt,
   canDelete: thread.canDelete,
   replies: thread.replies.map(toReply),
-  stale: commentThreadIsStale(source, blocks, thread.anchor, thread.quotedText),
+  stale: markerStale ?? commentThreadIsStale(source, blocks, thread.anchor, thread.quotedText),
   staleLabel,
 });
 
@@ -96,6 +98,7 @@ export default function MarkdownComments({
   onShowResolvedChange,
   blocks = [],
   anchorTops,
+  markerStale,
   activeId,
   onActivate,
   onClose,
@@ -158,7 +161,9 @@ export default function MarkdownComments({
     await refresh();
     return message;
   };
-  const threads = list.comments.map((thread) => toPanelThread(thread, source, blocks, "Text changed"));
+  const threads = list.comments.map((thread) =>
+    toPanelThread(thread, source, blocks, "Text changed", markerStale[thread.id]),
+  );
   const blockedReason = draftBlockedReason(draft);
   const draftError = outdatedDraft
     ? "The document changed; select the text again."

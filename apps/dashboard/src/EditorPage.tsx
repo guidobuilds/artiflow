@@ -20,15 +20,11 @@ import {
 } from "@/components/chrome/use-artifact-panel.ts";
 import type { ArtifactPerson } from "@/components/chrome/artifact-people.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
-import {
-  commentDecorations,
-  commentThreadAtPosition,
-  selectionMenuVisible,
-  sourceBlockSpan,
-} from "@artiflow/domain/comment-anchors";
+import { commentThreadAtPosition, selectionMenuVisible, sourceBlockSpan } from "@artiflow/domain/comment-anchors";
 import { MARKDOWN_DOC_FIELD } from "@artiflow/domain/markdown-doc";
 import type { CommentList } from "./comments-api.ts";
 import { placeableThreadsOf } from "./comment-anchor-ranges.ts";
+import { mapMarkers, selectionOffset, syncMarkers, type EditorMarker } from "./editor-comment-markers.ts";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import type { PollerVisibility } from "@artiflow/sdk/poll";
 import { artifactRoleOf, getArtifactDetail, getDocument, saveDocument, type Document } from "./editor-api.ts";
@@ -139,8 +135,7 @@ import {
   writePageZoom,
 } from "./document-page.ts";
 
-const markerKey = new PluginKey("commentMarkers");
-
+const markerKey = new PluginKey<EditorMarker[]>("commentMarkers");
 const presenceOf = (user: Record<string, unknown>): { name: string; color: string } => ({
   name: typeof user.name === "string" && user.name !== "" ? user.name : "Someone",
   color: typeof user.color === "string" && /^#[0-9a-fA-F]{6}$/.test(user.color) ? user.color : "#2f6fd0",
@@ -918,7 +913,10 @@ function DocumentEditor({
     previousPanel.current = panel.panel;
   }, [panel.panel]);
   const activeThread = activeThreadState;
-  const [anchorTops, setAnchorTops] = useState<Record<string, number>>({});
+  const [locations, setLocations] = useState<{ tops: Record<string, number>; stale: Record<string, boolean> }>({
+    tops: {},
+    stale: {},
+  });
   const canvasRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [scrollerNode, setScrollerNode] = useState<HTMLDivElement | null>(null);
@@ -955,14 +953,12 @@ function DocumentEditor({
   const resolvedIds = useRef(new Set<string>());
   resolvedIds.current = new Set(comments.list.comments.filter((thread) => thread.resolvedAt !== null).map((t) => t.id));
   const markerRanges = (editorState: EditorState) => {
-    const runs: { text: string; from: number }[] = [];
-    editorState.doc.descendants((node, from) => {
-      if (node.isText) runs.push({ text: node.text!, from });
-    });
-    const threads = placeableThreadsOf(markers.current.source, markers.current.blocks, markers.current.data.comments)
-      .filter((thread) => live.current.showResolved || thread.resolvedAt === null)
-      .map((thread) => ({ id: thread.id, anchor: thread.anchor, quotedText: thread.quotedText }));
-    return commentDecorations(markers.current.source, threads, runs);
+    const visible = new Set(
+      markers.current.data.comments
+        .filter((thread) => live.current.showResolved || thread.resolvedAt === null)
+        .map((thread) => thread.id),
+    );
+    return (markerKey.getState(editorState) ?? []).filter((range) => range.from < range.to && visible.has(range.id));
   };
   const editor = useEditor({
     extensions: [
@@ -983,8 +979,23 @@ function DocumentEditor({
       Extension.create({
         name: "commentMarkers",
         addProseMirrorPlugins: () => [
-          new Plugin({
+          new Plugin<EditorMarker[]>({
             key: markerKey,
+            state: {
+              init: () => [],
+              apply: (transaction, previous) => {
+                if (!transaction.getMeta(markerKey)) return mapMarkers(transaction, previous);
+                const { source, blocks, data } = markers.current;
+                const ids = new Set(data.comments.map((thread) => thread.id));
+                const retained = previous.filter((range) => ids.has(range.id));
+                return syncMarkers(
+                  transaction.doc,
+                  source,
+                  placeableThreadsOf(source, blocks, data.comments),
+                  retained,
+                );
+              },
+            },
             props: {
               decorations: (editorState) =>
                 DecorationSet.create(
@@ -993,7 +1004,7 @@ function DocumentEditor({
                     Decoration.inline(range.from, range.to, {
                       class: [
                         range.className,
-                        range.id === activeThread ? "comment-marker-active" : "",
+                        range.id === live.current.active ? "comment-marker-active" : "",
                         resolvedIds.current.has(range.id) ? "comment-marker-resolved" : "",
                       ]
                         .filter(Boolean)
@@ -1005,14 +1016,9 @@ function DocumentEditor({
                 ),
               handleClick: (view, position, event) => {
                 const ranges = markerRanges(view.state);
-                const threads = placeableThreadsOf(
-                  markers.current.source,
-                  markers.current.blocks,
-                  markers.current.data.comments,
-                );
-                let id = commentThreadAtPosition(position, ranges, threads);
+                let id = commentThreadAtPosition(position, ranges, ranges);
                 if (!id && event.target instanceof Element && event.target.closest("[data-comment-id]"))
-                  id = commentThreadAtPosition(position - 1, ranges, threads);
+                  id = commentThreadAtPosition(position - 1, ranges, ranges);
                 if (id) selectThread(id);
                 return false;
               },
@@ -1027,11 +1033,8 @@ function DocumentEditor({
                   !view.state.selection.empty
                 )
                   return false;
-                const id = commentThreadAtPosition(
-                  view.state.selection.from,
-                  markerRanges(view.state),
-                  placeableThreadsOf(markers.current.source, markers.current.blocks, markers.current.data.comments),
-                );
+                const ranges = markerRanges(view.state);
+                const id = commentThreadAtPosition(view.state.selection.from, ranges, ranges);
                 if (!id) return false;
                 selectThread(id);
                 return true;
@@ -1590,7 +1593,7 @@ function DocumentEditor({
   };
   useEffect(() => {
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(markerKey, true));
-  }, [editor, comments, state.text, showResolved, activeThread]);
+  }, [editor, comments, state.text, showResolved, activeThread, suggestionBlocks]);
   const hideSelectionMenu = useCallback(() => {
     dismissed.current = true;
     editor?.commands.setMeta(SELECTION_MENU_KEY, "hide");
@@ -1643,7 +1646,7 @@ function DocumentEditor({
     commentSerial.current += 1;
     setCommentSelection({
       text: editor.state.doc.textBetween(from, to, "\n"),
-      span,
+      span: { ...span, renderedOffset: selectionOffset(editor.state.doc, from, to) },
       serial: commentSerial.current,
       top: Math.max(0, position.top - commentShelfTop()),
     });
@@ -1710,12 +1713,15 @@ function DocumentEditor({
     const scroller = scrollerRef.current;
     if (!view || !canvas || !scroller || editor?.isDestroyed) return;
     const base = canvas.getBoundingClientRect().top + scroller.scrollTop;
-    const next: Record<string, number> = {};
+    const tops: Record<string, number> = {};
+    const stale: Record<string, boolean> = {};
     for (const range of markerRanges(view.state)) {
       const top = Math.max(0, view.coordsAtPos(range.from).top + scroller.scrollTop - base);
-      next[range.id] = next[range.id] === undefined ? top : Math.min(next[range.id]!, top);
+      tops[range.id] = tops[range.id] === undefined ? top : Math.min(tops[range.id]!, top);
+      stale[range.id] = range.stale;
     }
-    setAnchorTops((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
+    const next = { tops, stale };
+    setLocations((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
   }, [editor]);
   useEffect(() => {
     measureAnchors();
@@ -1755,7 +1761,8 @@ function DocumentEditor({
         showResolved={showResolved}
         onShowResolvedChange={onShowResolvedChange}
         blocks={commentBlocks}
-        anchorTops={anchorTops}
+        anchorTops={locations.tops}
+        markerStale={locations.stale}
         activeId={activeThread}
         onActivate={(id) => {
           setActiveThread(id);

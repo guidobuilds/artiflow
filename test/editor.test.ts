@@ -5,12 +5,73 @@ import { compileFunction } from "node:vm";
 import { Editor } from "@tiptap/core";
 import { history } from "@tiptap/pm/history";
 import { placeableThreadsOf } from "../apps/dashboard/src/comment-anchor-ranges.ts";
+import { mapMarkers, selectionOffset, syncMarkers } from "../apps/dashboard/src/editor-comment-markers.ts";
 import {
   anchorText,
+  anchorFromOffsets,
   mapRenderedSelection,
   sourceBlockSpan,
   commentThreadAtPosition,
 } from "@artiflow/domain/comment-anchors";
+
+test("the selected occurrence survives repeated text, formatting, nested cells and overlapping matches", () => {
+  for (const [source, text] of [
+    ["Una palabra y otra palabra.", "palabra"],
+    ["First\n\n[one](https://one) and **one**", "one"],
+    ["| A | B |\n| --- | --- |\n| same | same |", "same"],
+    ["aaaa", "aa"],
+  ] as const) {
+    const editor = new Editor({ element: null, extensions: markdownExtensions, content: markdown.parse(source) });
+    try {
+      const { doc } = editor.state;
+      let from = 0;
+      doc.descendants((node, pos) => {
+        if (node.text?.includes(text)) from = pos + node.text.lastIndexOf(text);
+      });
+      assert.ok(from);
+      const block = doc.resolve(from).index(0);
+      const result = mapRenderedSelection(source, text, {
+        ...sourceBlockSpan(source, block, block),
+        renderedOffset: selectionOffset(doc, from, from + text.length),
+      });
+      const start = source.lastIndexOf(text);
+      assert.deepEqual(result.anchor, anchorFromOffsets(source, start, start + text.length), source);
+      assert.deepEqual(result.candidates, []);
+    } finally {
+      editor.destroy();
+    }
+  }
+});
+
+test("comment markers follow edits at both boundaries and survive stale server coordinates", () => {
+  const source = "Hola guido como estas?";
+  const editor = new Editor({ element: null, extensions: markdownExtensions, content: markdown.parse(source) });
+  try {
+    const thread = { id: "thread", quotedText: "como", createdAt: "", anchor: anchorFromOffsets(source, 11, 15)! };
+    let state = editor.state;
+    let markers = syncMarkers(state.doc, source, [thread], []);
+    for (const [pos, text] of [
+      [12, "caffa "],
+      [22, "!"],
+      [1, "como "],
+    ] as const) {
+      const tr = state.tr.insertText(text, pos);
+      markers = mapMarkers(tr, markers);
+      state = state.apply(tr);
+      markers = syncMarkers(state.doc, state.doc.textContent, [thread], markers);
+      const [marker] = markers;
+      assert.ok(marker);
+      assert.equal(marker.from, state.doc.textContent.lastIndexOf("como") + 1);
+      assert.equal(state.doc.textBetween(marker.from, marker.to), "como");
+      assert.equal(marker.stale, false);
+      assert.equal(commentThreadAtPosition(marker.from, markers, markers), thread.id);
+    }
+    const changed = mapMarkers(state.tr.insertText("x", markers[0]!.from + 1), markers);
+    assert.equal(changed[0]!.stale, true);
+  } finally {
+    editor.destroy();
+  }
+});
 
 test("editor selection block indexes map stored noncanonical markdown without editing it", () => {
   const source = "# Heading\n\nsame\n\n> **same** and *more*\n> continuation\n\n| A | B |\n| --- | --- |\n| C | D |\n";

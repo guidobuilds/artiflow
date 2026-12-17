@@ -256,7 +256,7 @@ test("the shell keeps the shared panel preference and the earlier anchor depende
   assert.match(page, /<ArtifactFrame\b/, "the document is drawn by the shared frame");
   assert.match(page, /panel=\{panelNode\}/, "the shell hands the frame its one panel");
   assert.match(page, /const measureAnchors = useCallback\(\(\) => \{/);
-  assert.match(page, /const next: Record<string, number> = \{\};/);
+  assert.match(page, /const tops: Record<string, number> = \{\};/);
 });
 
 test("the zoom dock exposes minus, the reset value, plus and fit", () => {

@@ -326,7 +326,7 @@ export function anchorFromOffsets(source: string, start: number, end: number): C
 }
 export const selectionMenuVisible = (editable: boolean, from: number, to: number, dismissed: boolean): boolean =>
   editable && from < to && !dismissed;
-export type SourceSpan = { start: number; end: number };
+export type SourceSpan = { start: number; end: number; renderedOffset?: number };
 export type RenderedCandidate = { anchor: CommentAnchor; snippet: string };
 export type RenderedSelection = {
   kind: "anchor" | "candidates";
@@ -387,7 +387,10 @@ export function mapRenderedSelection(source: string, selectedText: string, span:
   });
   const raw = source.slice(span.start, span.end);
   const tokens = quoteMarkdown.parse(raw, {});
-  if (tokens.some((token) => token.type === "table_open")) {
+  if (
+    tokens.some((token) => token.type === "table_open") &&
+    (span.renderedOffset === undefined || /[\t\n]/.test(selectedText))
+  ) {
     const text = selectedText.trim();
     const matches: number[] = [];
     for (let at = text ? raw.indexOf(text) : -1; at >= 0; at = raw.indexOf(text, at + 1)) matches.push(at);
@@ -466,6 +469,8 @@ export function mapRenderedSelection(source: string, selectedText: string, span:
   const candidates: RenderedCandidate[] = [];
   for (let index = visible.indexOf(needle); index >= 0; index = visible.indexOf(needle, index + 1)) {
     const anchor = anchorFromOffsets(source, mappedStarts[index]!, mappedEnds[index + needle.length - 1]!);
+    if (anchor && index === span.renderedOffset)
+      return { kind: "anchor", anchor, quotedText: selectedText, candidates: [] };
     if (anchor)
       candidates.push({ anchor, snippet: visible.slice(Math.max(0, index - 32), index + needle.length + 32).trim() });
   }
